@@ -100,3 +100,27 @@ def test_crowd_stray_ages_are_not_priced(tmp_path: Path) -> None:
 def test_crowd_base_uses_nano_banana_2_lite() -> None:
     assert MODEL_ROUTES["cast_crowd"].primary == "google/nano-banana-2-lite"
     assert MODEL_ROUTES["cast_crowd"].fallback == ["google/nano-banana-pro"]
+
+
+def test_extra_runs_base_then_its_authored_age_and_state(tmp_path: Path) -> None:
+    """xtr_ uses cast lineage; crd_ remains a single group plate."""
+    from pipeline.media.reference_workflow import _tasks
+
+    nodes = _people_nodes() + [
+        {"cid": "age_shop_boy_young", "fields": {
+            "cast_id": "xtr_shop_boy", "band": "young",
+        }},
+        {"cid": "state_shop_boy_apron", "fields": {
+            "cast_id": "xtr_shop_boy", "age_id": "age_shop_boy_young", "name": "apron",
+        }},
+    ]
+    sa = StoryAtomGraph.open(_sa_project(tmp_path, nodes))
+
+    tasks = _tasks(sa, include_featured_cast=False)
+    by_id = {(task.cid, task.role): task for task in tasks}
+    assert ("xtr_shop_boy", "cast") in by_id
+    assert ("state_shop_boy_apron", "cast_state") in by_id
+    assert by_id[("state_shop_boy_apron", "cast_state")].base is not None
+    assert by_id[("state_shop_boy_apron", "cast_state")].base.as_posix().endswith(
+        "cast/composites/xtr_shop_boy_ref.png"
+    )

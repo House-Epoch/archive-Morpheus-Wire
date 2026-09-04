@@ -832,7 +832,7 @@ def _harvest_chronicle(
             continue
         for part in chr_node.get("participants") or []:
             pref = str(part)
-            if pref.startswith("cast_") and pref not in cast_present:
+            if pref.startswith(("cast_", "xtr_", "crd_")) and pref not in cast_present:
                 cast_present.append(pref)
             elif pref.startswith("loc_") and not location:
                 location = pref
@@ -1639,6 +1639,7 @@ def _packaged_media_leaves(graph: dict[str, Any]) -> dict[str, dict[str, str]]:
 def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
     packaged = _packaged_prompts(graph)
     leaves = _packaged_media_leaves(graph)
+    chr_by_id = {str(row.get("cid") or ""): row for row in _nodes_by_prefix(graph, "chr_")}
     frames = []
     for item in _nodes_by_prefix(graph, "frame_"):
         parent_scene, parent_beat = _frame_parent_ids(item)
@@ -1661,13 +1662,26 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
 
         # Subjects may be cast_age_state tokens ("cast_x at age_y [in state_z]"),
         # objects, or bare cast ids. Normalize so translate builds cast_blocking.
-        subjects = item.get("subjects") or []
+        # Frames commonly point at their authored chronicle rather than
+        # repeating its participants. This is an explicit Story Atom pointer,
+        # not a Morpheus inference: project the named chr_ row before building
+        # visibility/reference bindings.
+        subjects = list(item.get("subjects") or [])
+        props = list(item.get("props") or [])
+        dialogue = list(item.get("dialogue") or [])
+        location = _harvest_chronicle(
+            [str(item.get("evt_id") or item.get("event_id") or "")],
+            chr_by_id,
+            cast_present=subjects,
+            props_present=props,
+            sublocations=[],
+            dialogue_ids=dialogue,
+            location=item.get("location"),
+        )
         cast_age_state = _normalize_cast_age_state_list(
             item.get("cast_age_state") or subjects
         )
-        prop_state = _normalize_prop_state_list(
-            item.get("prop_state") or item.get("props") or []
-        )
+        prop_state = _normalize_prop_state_list(item.get("prop_state") or props)
         position = item.get("position") if isinstance(item.get("position"), dict) else {}
 
         # v1.5 resolves the world -> scene -> beat cascade onto the frame as
@@ -1692,7 +1706,7 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 "event_id": item.get("evt_id") or item.get("event_id"),
                 "parent_scene_id": parent_scene,
                 "parent_beat_id": parent_beat,
-                "location": item.get("location"),
+                "location": location,
                 "shot": item.get("shot"),
                 "angle": item.get("angle"),
                 "view": item.get("view"),
@@ -1701,8 +1715,8 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 "subjects": subjects,
                 "cast_age_state": cast_age_state,
                 "prop_state": prop_state,
-                "props": item.get("props") or [],
-                "dialogue": item.get("dialogue") or [],
+                "props": props,
+                "dialogue": dialogue,
                 "dialogue_block": item.get("dialogue_block")
                 if isinstance(item.get("dialogue_block"), list)
                 else [],
@@ -1859,7 +1873,7 @@ def _normalize_cast_age_state_list(raw: Any) -> list[dict[str, Any]]:
         # "cast_ren at age_ren_grown in state_ren_walked_the_sea_wall"
         # or film frames: "cast_mei at age_mei_adolescent" (state optional)
         m = re.match(
-            r"(cast_[\w]+)(?:\s+at\s+(age_[\w]+))?(?:\s+in\s+(state_[\w]+))?",
+            r"((?:cast|xtr|crd)_[\w]+)(?:\s+at\s+(age_[\w]+))?(?:\s+in\s+(state_[\w]+))?",
             text,
             flags=re.IGNORECASE,
         )
@@ -1872,7 +1886,7 @@ def _normalize_cast_age_state_list(raw: Any) -> list[dict[str, Any]]:
                 }
             )
             continue
-        if text.startswith("cast_"):
+        if text.startswith(("cast_", "xtr_", "crd_")):
             # Bare id with trailing junk stripped at first space
             cast_id = text.split()[0]
             out.append({"cast_id": cast_id, "age_id": "", "state_id": "state"})

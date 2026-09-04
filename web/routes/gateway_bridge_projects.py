@@ -1502,7 +1502,7 @@ async def bridge_list_projects(
     limit: int = 20,
     offset: int = 0,
     hydrate: bool = False,
-    sort: str = "created",
+    sort: str = "updated",
     project_id: str | None = None,
     deps: GatewayBridgeProjectDependencies,
 ) -> dict[str, Any]:
@@ -1545,11 +1545,19 @@ async def bridge_list_projects(
             ),
             reverse=True,
         )
-    else:
+    elif sort == "created":
         all_rows.sort(
             key=lambda row: (
                 str(row.get("created_at") or ""),
                 str(row.get("updated_at") or ""),
+            ),
+            reverse=True,
+        )
+    else:
+        all_rows.sort(
+            key=lambda row: (
+                str(row.get("updated_at") or ""),
+                str(row.get("created_at") or ""),
             ),
             reverse=True,
         )
@@ -2860,7 +2868,7 @@ def register_gateway_bridge_project_routes(
         limit: int = 20,
         offset: int = 0,
         hydrate: bool = False,
-        sort: str = "created",
+        sort: str = "updated",
         project_id: str | None = Query(None, alias="id"),
     ) -> dict[str, Any]:
         return await bridge_list_projects(

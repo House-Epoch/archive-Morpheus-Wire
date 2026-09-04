@@ -1288,6 +1288,21 @@ class StoryAtomGraph:
                 seen_cast.add(text)
                 cast.append({"cast_id": text, "age_id": "", "state_id": ""})
 
+        # Some frame/panel waves deliberately keep a compact picture node and
+        # point at the canonical chronicle row. Follow that authored evt_ /
+        # event_id pointer for every identity participant, including extras and
+        # crowds; never guess from prose or a display label.
+        for source in (node, leaf):
+            event_id = _text(source.get("evt_id") or source.get("event_id"))
+            chronicle = self.node(event_id) if event_id.startswith("chr_") else None
+            if not isinstance(chronicle, dict):
+                continue
+            for raw in chronicle.get("participants") or []:
+                participant = _text(raw.get("cid") or raw.get("id") if isinstance(raw, dict) else raw)
+                if participant.startswith(("cast_", "xtr_", "crd_")) and participant not in seen_cast:
+                    seen_cast.add(participant)
+                    cast.append({"cast_id": participant, "age_id": "", "state_id": ""})
+
         # Props are plain ids on a frame (`props`) and bound to a mode on a
         # panel (`prop_state`: "prop_x in mode_y"). The mode is the prop's
         # appearance in this shot, so it is a reference in its own right.

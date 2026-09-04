@@ -936,15 +936,14 @@ def _tasks(
 ) -> list[_ReferenceTask]:
     root = sa.project_dir
     tasks: list[_ReferenceTask] = []
-    ages_by_id = (
-        {_text(row.get("cid")): row for row in sa.nodes("age_")}
-        if include_featured_cast
-        else {}
-    )
+    # Extra identities share the cast reference lineage even under revisioned
+    # package authority. Keep the full age index so xtr_ children can run in
+    # the graph-native lane while featured cast remains package-owned.
+    ages_by_id = {_text(row.get("cid")): row for row in sa.nodes("age_")}
     cast_by_age: dict[str, str] = {}
     for age_id, row in ages_by_id.items():
         cast_by_age[age_id] = _text(row.get("cast_id")) or next(
-            (parent for parent in _parents(row) if parent.startswith("cast_")), ""
+            (parent for parent in _parents(row) if parent.startswith(("cast_", "xtr_"))), ""
         )
 
     extras = sa.extras() if hasattr(sa, "extras") else []
@@ -972,10 +971,11 @@ def _tasks(
         if owner:
             ages_for_cast.setdefault(owner, []).append(row)
     skipped_ages: set[str] = set()
-    for row in (sa.nodes("age_") if include_featured_cast else []):
+    extra_ids = {_text(row.get("cid")) for row in extras}
+    for row in sa.nodes("age_"):
         cid = _text(row.get("cid"))
         cast_id = cast_by_age.get(cid, "")
-        if not cid or not cast_id:
+        if not cid or not cast_id or (not include_featured_cast and cast_id not in extra_ids):
             continue
         if _skip_uploaded_base_age(sa, row, cast_id, ages_for_cast.get(cast_id) or []):
             skipped_ages.add(cid)
@@ -988,16 +988,16 @@ def _tasks(
                 root / "cast" / "composites" / f"{cast_id}_ref.png",
             )
         )
-    for row in (sa.nodes("state_") if include_featured_cast else []):
+    for row in sa.nodes("state_"):
         cid = _text(row.get("cid"))
         parents = _parents(row)
         age_id = _text(row.get("age_id")) or next(
             (parent for parent in parents if parent.startswith("age_")), ""
         )
         cast_id = _text(row.get("cast_id")) or cast_by_age.get(age_id, "") or next(
-            (parent for parent in parents if parent.startswith("cast_")), ""
+            (parent for parent in parents if parent.startswith(("cast_", "xtr_"))), ""
         )
-        if cid and cast_id:
+        if cid and cast_id and (include_featured_cast or cast_id in extra_ids):
             base = _pick_state_base(
                 root,
                 cast_id,
@@ -1145,6 +1145,33 @@ def _graph_native_reference_ids(sa: StoryAtomGraph) -> set[str]:
         for row in getter() or []:
             if isinstance(row, dict) and _text(row.get("cid")):
                 ids.add(_text(row.get("cid")))
+    extras_getter = getattr(sa, "extras", None)
+    nodes_getter = getattr(sa, "nodes", None)
+    extra_ids = {
+        _text(row.get("cid"))
+        for row in (extras_getter() if callable(extras_getter) else [])
+        if isinstance(row, dict)
+    }
+    age_rows = nodes_getter("age_") if callable(nodes_getter) else []
+    state_rows = nodes_getter("state_") if callable(nodes_getter) else []
+    extra_age_ids: set[str] = set()
+    for row in age_rows:
+        owner = _text(row.get("cast_id")) or next(
+            (parent for parent in _parents(row) if parent.startswith("xtr_")), ""
+        )
+        if owner in extra_ids and _text(row.get("cid")):
+            extra_age_ids.add(_text(row.get("cid")))
+    ids |= extra_age_ids
+    for row in state_rows:
+        parents = _parents(row)
+        owner = _text(row.get("cast_id")) or next(
+            (parent for parent in parents if parent.startswith("xtr_")), ""
+        )
+        age_id = _text(row.get("age_id")) or next(
+            (parent for parent in parents if parent.startswith("age_")), ""
+        )
+        if (owner in extra_ids or age_id in extra_age_ids) and _text(row.get("cid")):
+            ids.add(_text(row.get("cid")))
     return ids
 
 
@@ -1324,6 +1351,7 @@ def _select_reference_tasks(
         include_featured_cast=not strict_agent_authority,
         strict_agent_authority=strict_agent_authority,
     )
+    graph_native_ids = _graph_native_reference_ids(sa)
     expanded_parent_ids: set[str] = set()
     if wanted:
         parents = {
@@ -1363,7 +1391,10 @@ def _select_reference_tasks(
                 # fail-closed at render time.
                 skipped.append(task.cid)
                 continue
-            if not (task.role == "location" and task.cid in recoverable_subloc_ids):
+            if not (
+                (task.role == "location" and task.cid in recoverable_subloc_ids)
+                or task.cid in graph_native_ids
+            ):
                 raise MediaWorkflowError(
                     f"{task.cid} has no exact Story Atom {task.role} reference package"
                 )

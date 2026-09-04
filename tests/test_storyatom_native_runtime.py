@@ -939,18 +939,22 @@ def test_multi_age_state_edits_the_age_plate_not_the_base(tmp_path: Path) -> Non
     assert Path(handler.calls[0].base_image) == age_plate
 
 
-def test_frame_reference_ids_resolve_place_and_keep_extras(tmp_path: Path) -> None:
+def test_frame_reference_ids_resolve_place_and_keep_chronicle_participants(tmp_path: Path) -> None:
     project = _project(
         tmp_path,
         [
             {"cid": "cast_lyra", "fields": {"name": "Lyra"}},
             {"cid": "xtr_cook", "fields": {"name": "cook"}},
+            {"cid": "crd_dancers", "fields": {"name": "dancers"}},
+            {"cid": "chr_dance_001", "fields": {
+                "participants": ["xtr_cook", "crd_dancers"],
+            }},
             {"cid": "subloc_high_forest_dance_terrace", "fields": {"name": "dance terrace"}},
             {
                 "cid": "panel_0001",
                 "fields": {
                     "cast_age_state": ["cast_lyra at age_lyra_adult in state_lyra_high_forest_party"],
-                    "extras": ["xtr_cook"],
+                    "evt_id": "chr_dance_001",
                     "location": "rad_180",
                     "edges": [{"type": "views", "to": "rad_180"}],
                 },
@@ -975,6 +979,7 @@ def test_frame_reference_ids_resolve_place_and_keep_extras(tmp_path: Path) -> No
     cast_ids = {entry["cast_id"] for entry in ids["cast"]}
     assert "cast_lyra" in cast_ids
     assert "xtr_cook" in cast_ids
+    assert "crd_dancers" in cast_ids
 
 
 def test_native_restyle_keeps_still_current_and_invalidates_clip(tmp_path: Path) -> None:

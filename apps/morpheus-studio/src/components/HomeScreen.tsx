@@ -468,7 +468,7 @@ export function HomeScreen() {
           bridgeService.listProjects({
             limit: HOME_PROJECT_PAGE_LIMIT,
             offset: projectListPage * HOME_PROJECT_PAGE_LIMIT,
-            sort: 'created',
+            sort: 'updated',
           }),
           bridgeService.listProjects({
             limit: RECENT_PROJECT_LIMIT + 2,
@@ -479,9 +479,17 @@ export function HomeScreen() {
         if (!cancelled) {
           setDisplayProjects(withoutPendingDeletes(page.items));
           setProjectListTotal(page.total);
-          const recents = withoutPendingDeletes(recentPage.items).filter(
+          const recentCandidates = withoutPendingDeletes(recentPage.items);
+          // Older projects predate the durable last_opened_at column. The
+          // gateway has already ordered those rows by updatedAt as a stable
+          // fallback; filtering them here made the entire Recent panel blank
+          // until a user happened to reopen one through this exact client.
+          const explicitlyOpened = recentCandidates.filter(
             (project) => project.lastOpenedAt,
           );
+          const recents = explicitlyOpened.length > 0
+            ? explicitlyOpened
+            : recentCandidates.slice(0, RECENT_PROJECT_LIMIT);
           setRecentOpenedProjects(recents);
           // Take the headline card from the server's ordering too, not from
           // localStorage. `last_opened_at` is stamped by the select route

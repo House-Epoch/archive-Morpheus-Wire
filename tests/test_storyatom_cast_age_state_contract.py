@@ -257,3 +257,25 @@ def test_comic_page_number_and_sfx_come_from_the_authored_nodes() -> None:
     assert panel["dialogue"] == [{"id": "dlgx_chr_0031_0001", "lettering": "balloon"}]
     assert panel["cast_age_state"][0]["state_id"] == "state_ren_walked"
     assert panel["prop_state"][0]["state_id"] == "mode_ledger_shut"
+
+
+def test_frame_inherits_extra_and_crowd_participants_from_its_chronicle() -> None:
+    """A picture's evt_ pointer is canonical visibility when the frame is compact."""
+    from pipeline.storyatom.v15_graph import project_frames
+
+    graph = {"nodes": [
+        {"cid": "chr_market_arrival", "type": "index", "fields": {
+            "participants": ["xtr_porter", "crd_market", "cast_mei", "prop_basket"],
+            "dialogue": ["dlg_market_001"],
+        }},
+        {"cid": "frame_market_arrival", "type": "frame", "fields": {
+            "evt_id": "chr_market_arrival", "composition": "arrival at the market",
+        }},
+    ], "edges": []}
+
+    frame = project_frames(graph)[0]
+    assert {row["cast_id"] for row in frame["cast_age_state"]} == {
+        "cast_mei", "xtr_porter", "crd_market",
+    }
+    assert frame["props"] == ["prop_basket"]
+    assert frame["dialogue"] == ["dlg_market_001"]

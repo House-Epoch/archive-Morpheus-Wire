@@ -25,5 +25,35 @@ Rules that bind every change:
    gateway event loop (use `asyncio.to_thread`). When the site is slow, read
    `railway logs --service web | grep event_loop_stall` before theorising.
 
+## Cloud-only execution and storage contract
+
+Morpheus Wire is operated as a **stateless cloud-execution system**. This is
+mandatory for every feature, repair, test, migration, and operational tool:
+
+1. Supabase Postgres is the only durable authority for project records, job
+   state, leases, retry/recovery decisions, and audit facts. Supabase Storage
+   is the only durable authority for project inputs, Story Atom handoffs,
+   checkpoints, and generated artifacts.
+2. A worker's filesystem is disposable scratch space only. It may hydrate a
+   per-job workspace from Supabase Storage to execute tools that require file
+   paths, but it must persist every resumable input, checkpoint, output, and
+   state transition to Supabase before relying on it.
+3. No request, retry, deploy, worker restart, or failover may depend on a
+   prior pod, local project directory, local cache, or developer machine. A
+   replacement worker must be able to resume solely by reading Supabase and
+   Storage.
+4. Do not introduce local-only persistence, local queue truth, background
+   state that cannot be rehydrated, or a fallback that treats disk as an
+   authority. Local files may be fixtures or ephemeral test/worker scratch,
+   never production truth.
+5. At safe Story Atom and media wave boundaries, persist cloud checkpoints
+   before advancing. Recovery must hydrate the latest durable checkpoint and
+   use its durable fence/lease state; it must not infer progress from leftover
+   files.
+6. Tests and production verification for persistence or recovery must exercise
+   this cloud path: create/hydrate from Storage, persist to Storage and
+   Supabase, discard scratch, then rehydrate and resume. A test that resumes
+   from an existing local directory does not prove the contract.
+
 Local development: `docs/03-runbooks/Local Development.md`.
 Deploying: `docs/03-runbooks/Deploy.md`. Vendor pin: `docs/03-runbooks/Vendor Pin Bump.md`.
