@@ -39,7 +39,7 @@ interface RenderedEmail {
 const resendApiKey = Deno.env.get("RESEND_API_KEY") ?? "";
 const hookSecret = (Deno.env.get("SEND_EMAIL_HOOK_SECRET") ?? "").replace("v1,whsec_", "");
 const supabaseUrl = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
-const supportEmail = Deno.env.get("SUPPORT_EMAIL") ?? "info@houseepoch.com";
+const supportEmail = Deno.env.get("SUPPORT_EMAIL") ?? "info@morpheuswire.io";
 const fromAddress = Deno.env.get("AUTH_FROM_EMAIL") ?? "Morpheus Wire <io@morpheuswire.io>";
 
 function escapeHtml(value: string) {
@@ -66,44 +66,93 @@ function normalizeAction(action: string): EmailActionType | "unknown" {
   return "unknown";
 }
 
-function actionLabel(action: EmailActionType | "unknown") {
+const appUrl = (Deno.env.get("APP_URL") ?? "https://app.morpheuswire.io").replace(/\/+$/, "");
+
+const BRAND = {
+  purple: "#6f5cff",
+  cyan: "#4dc9ff",
+  ink: "#111827",
+  inkSoft: "#4b5563",
+  inkMuted: "#6b7280",
+  line: "#e4e8ef",
+  pageBg: "#f3f5f9",
+  cardBg: "#ffffff",
+  panelBg: "#f7f8fb",
+};
+
+interface ActionCopy {
+  kicker: string;
+  subject: string;
+  intro: string;
+  cta: string;
+  why: string;
+}
+
+function actionCopy(action: EmailActionType | "unknown"): ActionCopy {
+  const scanner = " The link opens a short handoff page first, so mail scanners cannot use it before you do.";
   switch (action) {
     case "signup":
-      return "Confirm your account";
+      return {
+        kicker: "Welcome",
+        subject: "Confirm your account",
+        intro: "Thanks for joining Morpheus Wire. Confirm your email address to open the studio." + scanner,
+        cta: "Confirm my email",
+        why: "If you did not create a Morpheus Wire account, you can ignore this email.",
+      };
     case "recovery":
-      return "Reset your password";
+      return {
+        kicker: "Password reset",
+        subject: "Reset your password",
+        intro: "Use the button below to choose a new password for your Morpheus Wire account." + scanner,
+        cta: "Choose a new password",
+        why: "If you did not ask for a reset, ignore this email. Your password stays the same.",
+      };
     case "invite":
-      return "Accept your invite";
+      return {
+        kicker: "Invitation",
+        subject: "You are invited to Morpheus Wire",
+        intro: "Someone has invited you to create projects in the Morpheus Wire studio. Accept the invitation to set up your account." + scanner,
+        cta: "Accept invitation",
+        why: "If you were not expecting an invitation, you can ignore this email.",
+      };
     case "magiclink":
     case "magic_link":
-      return "Sign in to Morpheus Wire";
+      return {
+        kicker: "Sign in",
+        subject: "Your sign-in link",
+        intro: "Here is the link you asked for to sign in to Morpheus Wire without a password." + scanner,
+        cta: "Sign in to Morpheus Wire",
+        why: "If you did not request this link, you can ignore this email.",
+      };
     case "email_change":
-      return "Confirm your email change";
+      return {
+        kicker: "Email change",
+        subject: "Confirm your new email address",
+        intro: "You asked to change the email address on your Morpheus Wire account. Confirm to finish." + scanner,
+        cta: "Confirm email change",
+        why: "If you did not request this change, contact support right away.",
+      };
     case "reauthentication":
-      return "Confirm sensitive account change";
+      return {
+        kicker: "Security check",
+        subject: "Confirm it is you",
+        intro: "Confirm this sensitive account change from the link below, or enter the one-time code in the studio." + scanner,
+        cta: "Confirm it is me",
+        why: "If you did not request this, you can ignore this email.",
+      };
     default:
-      return "Continue your Morpheus Wire access flow";
+      return {
+        kicker: "Account",
+        subject: "Continue with Morpheus Wire",
+        intro: "Use the button below to continue the step you started in the studio." + scanner,
+        cta: "Continue",
+        why: "If you did not start this, you can ignore this email.",
+      };
   }
 }
 
-function actionBody(action: EmailActionType | "unknown") {
-  switch (action) {
-    case "signup":
-      return "Finish confirming your approved account before entering the studio.";
-    case "recovery":
-      return "Start a controlled password reset. The verification token is only consumed after you continue from the handoff page.";
-    case "invite":
-      return "Accept the invite and finish creating your account.";
-    case "magiclink":
-    case "magic_link":
-      return "Continue the sign-in flow from a prefetch-safe handoff page.";
-    case "email_change":
-      return "Confirm the requested email change from a protected handoff page.";
-    case "reauthentication":
-      return "Complete the required reauthentication step to continue.";
-    default:
-      return "Continue the current authentication step from a protected handoff page.";
-  }
+function actionLabel(action: EmailActionType | "unknown") {
+  return actionCopy(action).subject;
 }
 
 function buildVerifyUrl(tokenHash: string, action: string, redirectTo: string) {
@@ -122,52 +171,88 @@ function buildHandoffUrl(verifyUrl: string, action: string, redirectTo: string) 
   return handoffUrl.toString();
 }
 
+// Same shell as core/email_shell.py: tables, inline styles, hosted PNG logo
+// with alt text, solid colour fallbacks beside gradients, hidden preheader.
 function renderEmail(to: string, action: EmailActionType | "unknown", handoffUrl: string, otpCode: string): RenderedEmail {
-  const subject = actionLabel(action);
-  const summary = actionBody(action);
-  const safeSupportEmail = escapeHtml(supportEmail);
-  const safeHandoffUrl = escapeHtml(handoffUrl);
-  const safeOtpCode = escapeHtml(otpCode);
+  const copy = actionCopy(action);
+  const subject = copy.subject;
+  const support = escapeHtml(supportEmail);
+  const href = escapeHtml(handoffUrl);
+  const code = escapeHtml(otpCode);
   const safeTo = escapeHtml(to);
+  const iconUrl = `${appUrl}/email/logo-icon.png`;
+  const year = new Date().getUTCFullYear();
 
   const html = `<!doctype html>
 <html lang="en">
-  <body style="margin:0;padding:0;background:#07111b;color:#f4f8fb;font-family:Inter,Arial,sans-serif;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#07111b;padding:32px 16px;">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>${escapeHtml(subject)}</title>
+  </head>
+  <body style="margin:0;padding:0;background:${BRAND.pageBg};font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${escapeHtml(copy.intro)}</div>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="${BRAND.pageBg}" style="background:${BRAND.pageBg};">
       <tr>
-        <td align="center">
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#0d1824;border:1px solid #193042;border-radius:20px;overflow:hidden;">
+        <td align="center" style="padding:32px 16px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;">
             <tr>
-              <td style="padding:32px 32px 20px;background:linear-gradient(135deg,#0d1824 0%,#13293c 100%);border-bottom:1px solid #193042;">
-                <div style="display:inline-block;padding:10px 14px;border:1px solid rgba(255,255,255,0.12);border-radius:999px;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#d8eef7;">
-                  Morpheus Wire
-                </div>
-                <h1 style="margin:20px 0 10px;font-size:30px;line-height:1.05;color:#ffffff;">${escapeHtml(subject)}</h1>
-                <p style="margin:0;font-size:15px;line-height:1.6;color:#c7d7e5;">${escapeHtml(summary)}</p>
-              </td>
+              <td bgcolor="${BRAND.purple}" style="height:6px;line-height:6px;font-size:6px;border-radius:18px 18px 0 0;background:${BRAND.purple};background-image:linear-gradient(90deg,${BRAND.purple},${BRAND.cyan});">&nbsp;</td>
             </tr>
             <tr>
-              <td style="padding:28px 32px 12px;">
-                <p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#c7d7e5;">This email was requested for <strong style="color:#ffffff;">${safeTo}</strong>.</p>
-                <p style="margin:0 0 22px;font-size:14px;line-height:1.6;color:#c7d7e5;">Use the button below to continue. It opens a handoff page first, so security scanners do not consume the verification token before you do.</p>
-                <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 22px;">
+              <td bgcolor="${BRAND.cardBg}" style="background:${BRAND.cardBg};border:1px solid ${BRAND.line};border-top:0;border-radius:0 0 18px 18px;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                   <tr>
-                    <td align="center" bgcolor="#65d3ff" style="border-radius:999px;">
-                      <a href="${safeHandoffUrl}" style="display:inline-block;padding:14px 22px;font-size:14px;font-weight:700;color:#031018;text-decoration:none;">Open secure handoff</a>
+                    <td style="padding:28px 36px 4px;">
+                      <table role="presentation" cellspacing="0" cellpadding="0">
+                        <tr>
+                          <td style="padding-right:12px;vertical-align:middle;"><a href="${appUrl}" style="text-decoration:none;"><img src="${iconUrl}" width="44" height="44" alt="Morpheus Wire" style="display:block;width:44px;height:44px;border:0;outline:none;"></a></td>
+                          <td style="vertical-align:middle;"><a href="${appUrl}" style="text-decoration:none;font-size:20px;font-weight:700;letter-spacing:-0.01em;color:${BRAND.ink};">Morpheus Wire</a><br><span style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:${BRAND.purple};">Dream. Connect. Build.</span></td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:20px 36px 8px;">
+                      <p style="margin:0 0 10px;font-size:11px;letter-spacing:0.16em;text-transform:uppercase;font-weight:700;color:${BRAND.purple};">${escapeHtml(copy.kicker)}</p>
+                      <h1 style="margin:0 0 12px;font-size:26px;line-height:1.25;font-weight:700;color:${BRAND.ink};">${escapeHtml(subject)}</h1>
+                      <p style="margin:0 0 24px;font-size:16px;line-height:1.65;color:${BRAND.inkSoft};">${escapeHtml(copy.intro)}</p>
+                      <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 18px;">
+                        <tr>
+                          <td align="center" bgcolor="${BRAND.purple}" style="border-radius:999px;background:${BRAND.purple};background-image:linear-gradient(90deg,${BRAND.purple},${BRAND.cyan});">
+                            <a href="${href}" style="display:inline-block;padding:14px 28px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px;">${escapeHtml(copy.cta)}</a>
+                          </td>
+                        </tr>
+                      </table>
+                      <p style="margin:0 0 24px;font-size:13px;line-height:1.7;color:${BRAND.inkMuted};">If the button does not open, copy this link into your browser:<br><a href="${href}" style="color:${BRAND.purple};word-break:break-all;">${href}</a></p>
+                      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 24px;">
+                        <tr>
+                          <td bgcolor="${BRAND.panelBg}" align="center" style="padding:18px;border:1px solid ${BRAND.line};border-radius:12px;background:${BRAND.panelBg};">
+                            <p style="margin:0 0 6px;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:${BRAND.inkMuted};">One-time code for support-assisted recovery</p>
+                            <p style="margin:0;font-size:28px;letter-spacing:0.22em;font-weight:700;color:${BRAND.ink};font-family:Menlo,Consolas,monospace;">${code}</p>
+                          </td>
+                        </tr>
+                      </table>
+                      <p style="margin:0 0 18px;font-size:13px;line-height:1.7;color:${BRAND.inkMuted};">Sent to ${safeTo}.</p>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:0 36px;"><div style="height:1px;line-height:1px;font-size:1px;background:${BRAND.line};">&nbsp;</div></td>
+                  </tr>
+                  <tr>
+                    <td style="padding:20px 36px 28px;">
+                      <p style="margin:0 0 10px;font-size:13px;line-height:1.7;color:${BRAND.inkMuted};">Questions? Reply to this email or write to <a href="mailto:${support}" style="color:${BRAND.purple};">${support}</a>.</p>
+                      <p style="margin:0 0 10px;font-size:12px;line-height:1.7;color:${BRAND.inkMuted};">${escapeHtml(copy.why)}</p>
+                      <table role="presentation" cellspacing="0" cellpadding="0" style="margin-top:6px;">
+                        <tr>
+                          <td style="padding-right:8px;vertical-align:middle;"><img src="${iconUrl}" width="20" height="20" alt="" style="display:block;width:20px;height:20px;border:0;"></td>
+                          <td style="font-size:12px;line-height:1.6;color:${BRAND.inkMuted};vertical-align:middle;">Morpheus Wire · <a href="https://morpheuswire.io" style="color:${BRAND.inkMuted};">morpheuswire.io</a> · © ${year}</td>
+                        </tr>
+                      </table>
                     </td>
                   </tr>
                 </table>
-                <div style="margin:0 0 22px;padding:16px 18px;border-radius:16px;background:#09131d;border:1px solid #193042;">
-                  <p style="margin:0 0 8px;font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#8db9d0;">Fallback</p>
-                  <p style="margin:0 0 10px;font-size:14px;line-height:1.6;color:#c7d7e5;">If your email client blocks rich formatting, copy this URL into the browser:</p>
-                  <p style="margin:0;font-size:13px;line-height:1.7;word-break:break-all;color:#ffffff;">${safeHandoffUrl}</p>
-                </div>
-                <div style="margin:0 0 22px;padding:16px 18px;border-radius:16px;background:#09131d;border:1px solid #193042;">
-                  <p style="margin:0 0 8px;font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#8db9d0;">One-time code</p>
-                  <p style="margin:0 0 10px;font-size:14px;line-height:1.6;color:#c7d7e5;">For support-assisted recovery, keep this code available:</p>
-                  <p style="margin:0;font-size:22px;letter-spacing:0.18em;font-weight:700;color:#ffffff;">${safeOtpCode}</p>
-                </div>
-                <p style="margin:0;font-size:13px;line-height:1.7;color:#8db9d0;">Need help now? Contact <a href="mailto:${safeSupportEmail}" style="color:#d8eef7;">${safeSupportEmail}</a>.</p>
               </td>
             </tr>
           </table>
@@ -178,15 +263,22 @@ function renderEmail(to: string, action: EmailActionType | "unknown", handoffUrl
 </html>`;
 
   const text = [
-    `MORPHEUS WIRE`,
-    ``,
+    "MORPHEUS WIRE",
+    copy.kicker,
+    "",
     subject,
-    summary,
-    ``,
-    `Requested for: ${to}`,
-    `Open secure handoff: ${handoffUrl}`,
-    `Support-assisted code: ${otpCode}`,
-    `Need help? ${supportEmail}`,
+    "",
+    copy.intro,
+    "",
+    `${copy.cta}: ${handoffUrl}`,
+    "",
+    `One-time code for support-assisted recovery: ${otpCode}`,
+    "",
+    `Sent to ${to}.`,
+    `Questions? Write to ${supportEmail}.`,
+    copy.why,
+    "",
+    "Morpheus Wire · https://morpheuswire.io",
   ].join("\n");
 
   return { to, subject, html, text };

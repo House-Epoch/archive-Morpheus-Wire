@@ -124,16 +124,6 @@ def _record_send(key: str) -> None:
     _recent_sends[key] = now
 
 
-def _escape_html(value: str) -> str:
-    return (
-        value.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-        .replace("'", "&#39;")
-    )
-
-
 def _render_email(
     *,
     subject: str,
@@ -141,73 +131,32 @@ def _render_email(
     facts: list[tuple[str, str]],
     cta_label: str,
     cta_url: str,
+    kicker: str = "",
+    why: str = "",
+    preheader: str = "",
 ) -> tuple[str, str]:
-    """Render (html, text) in the same dark, image-free shell as the auth
-    emails so both email families read as one product."""
-    support = _support_email()
-    safe_subject = _escape_html(subject)
-    safe_intro = _escape_html(intro)
-    safe_cta_url = _escape_html(cta_url)
-    safe_support = _escape_html(support)
+    """Render (html, text) through the shared branded shell (core.email_shell).
 
-    fact_rows = "".join(
-        '<tr>'
-        f'<td style="padding:6px 14px 6px 0;font-size:11px;letter-spacing:0.14em;'
-        f'text-transform:uppercase;color:#8db9d0;white-space:nowrap;">{_escape_html(label)}</td>'
-        f'<td style="padding:6px 0;font-size:14px;line-height:1.6;color:#ffffff;">{_escape_html(value)}</td>'
-        "</tr>"
-        for label, value in facts
+    The HTML carries the wordmark as a hosted PNG with alt text, solid
+    colour fallbacks and a hidden preheader; the text twin carries every
+    fact and link so a client that rejects HTML loses nothing.
+    """
+    from core.email_shell import EmailContent, render
+
+    return render(
+        EmailContent(
+            subject=subject,
+            intro=intro,
+            facts=list(facts),
+            cta_label=cta_label,
+            cta_url=cta_url,
+            kicker=kicker,
+            why=why,
+            preheader=preheader,
+            support_email=_support_email(),
+            app_url=_app_url(),
+        )
     )
-    facts_block = (
-        '<div style="margin:0 0 22px;padding:16px 18px;border-radius:16px;background:#09131d;border:1px solid #193042;">'
-        f'<table role="presentation" cellspacing="0" cellpadding="0">{fact_rows}</table></div>'
-        if fact_rows
-        else ""
-    )
-
-    html = f"""<!doctype html>
-<html lang="en">
-  <body style="margin:0;padding:0;background:#07111b;color:#f4f8fb;font-family:Inter,Arial,sans-serif;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#07111b;padding:32px 16px;">
-      <tr>
-        <td align="center">
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#0d1824;border:1px solid #193042;border-radius:20px;overflow:hidden;">
-            <tr>
-              <td style="padding:32px 32px 20px;background:linear-gradient(135deg,#0d1824 0%,#13293c 100%);border-bottom:1px solid #193042;">
-                <div style="display:inline-block;padding:10px 14px;border:1px solid rgba(255,255,255,0.12);border-radius:999px;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#d8eef7;">
-                  Morpheus Wire
-                </div>
-                <h1 style="margin:20px 0 10px;font-size:30px;line-height:1.05;color:#ffffff;">{safe_subject}</h1>
-                <p style="margin:0;font-size:15px;line-height:1.6;color:#c7d7e5;">{safe_intro}</p>
-              </td>
-            </tr>
-            <tr>
-              <td style="padding:28px 32px 24px;">
-                {facts_block}
-                <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 22px;">
-                  <tr>
-                    <td align="center" bgcolor="#65d3ff" style="border-radius:999px;">
-                      <a href="{safe_cta_url}" style="display:inline-block;padding:14px 22px;font-size:14px;font-weight:700;color:#031018;text-decoration:none;">{_escape_html(cta_label)}</a>
-                    </td>
-                  </tr>
-                </table>
-                <p style="margin:0 0 14px;font-size:13px;line-height:1.7;word-break:break-all;color:#8db9d0;">Or open this URL: <span style="color:#ffffff;">{safe_cta_url}</span></p>
-                <p style="margin:0;font-size:13px;line-height:1.7;color:#8db9d0;">Need help? Contact <a href="mailto:{safe_support}" style="color:#d8eef7;">{safe_support}</a>.</p>
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
-</html>"""
-
-    text_lines = ["MORPHEUS WIRE", "", subject, intro, ""]
-    text_lines.extend(f"{label}: {value}" for label, value in facts)
-    if facts:
-        text_lines.append("")
-    text_lines.extend([f"{cta_label}: {cta_url}", f"Need help? {support}"])
-    return html, "\n".join(text_lines)
 
 
 async def _deliver(*, to: str, subject: str, html: str, text: str) -> bool:
@@ -281,6 +230,13 @@ async def send_phase_complete_email(
         facts=[("Project", project_label), ("Milestone", subject)],
         cta_label="Continue your project",
         cta_url=continue_url,
+        kicker="Project update",
+        preheader=f"{project_label}: {subject}. Your next step is ready.",
+        why=(
+            "You receive project updates because notifications are on for this "
+            f"account. Turn them off any time from your profile at {_app_url()}/profile "
+            "or with the bell on the project."
+        ),
     )
     delivered = await _deliver(
         to=recipient, subject=f"{subject} — {project_label}", html=html, text=text
@@ -331,11 +287,14 @@ async def send_purchase_receipt_email(*, to: str, order: dict[str, Any]) -> bool
         subject="Thanks for your purchase",
         intro=(
             f"Your payment for {description} went through and everything is "
-            "ready to use. This email is your receipt."
+            "ready to use. Keep this email as your receipt."
         ),
         facts=facts,
         cta_label="Open the studio",
         cta_url=f"{_app_url()}/",
+        kicker="Receipt",
+        preheader=f"Receipt for {description}: ${amount_usd:,.2f} USD.",
+        why="This receipt was sent to the account that made the purchase.",
     )
     delivered = await _deliver(
         to=recipient,

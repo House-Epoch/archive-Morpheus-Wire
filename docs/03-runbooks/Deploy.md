@@ -65,7 +65,11 @@ read the output. Product email needs `RESEND_API_KEY` on both Railway
 services (`core/email_notifications.py` no-ops without it) and, for auth
 mail through Resend, `supabase config push` with the same key in the shell
 (`[auth.email.smtp]` in `supabase/config.toml`) or the `send-email` hook
-from `supabase/AUTH_EMAIL_ROLLOUT.md`.
+from `supabase/AUTH_EMAIL_ROLLOUT.md`. Every email family renders through
+the branded shell in `core/email_shell.py` (icon PNG served from the Studio
+at `/email/logo-icon.png`, plain-text twin always sent); the auth templates
+under `supabase/templates/` are generated from it with
+`python scripts/generate_auth_email_templates.py` and must not be edited by hand.
 
 ## Rollback
 
