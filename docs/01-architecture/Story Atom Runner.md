@@ -62,6 +62,14 @@ landed on no happening, and the outline shipped as a five-moment film with no
 warning at the gate. Surfacing the vendor's `main.problems.json` count at the
 outline gate is still open.
 
+Pin `32b33f65` (story-atom #100): Acting's hard pace band no longer refuses an
+over-long spoken span. `acting_pace_repair` clamps `end_s` to the word count
+at 2.5 w/s, moves the surplus into `reaction_after_s`, keeps the original on
+the row as `pace_repaired_from_end_s` and records a call note. Live "The
+Orchid and the Florist" (2026-09-04): a five-word line at 2.7 s was refused on
+three attempts and the video job ended `provider_output_invalid` after clip
+planning had succeeded for every scene.
+
 Scope decides which waves run (`_SCOPE_STAGE_WAVES` in the adapter):
 feature-length / short-film, trailer, comic.
 
