@@ -910,13 +910,26 @@ def user_project_dir(owner_user_id: str, project_id: str) -> Path:
     """
     if not owner_user_id:
         raise HTTPException(status_code=401, detail="Authentication required.")
-    owner_root = (PROJECTS_ROOT / owner_user_id).resolve()
-    if not str(owner_root).startswith(str(PROJECTS_ROOT.resolve())):
+    # Lexical, not ``Path.resolve()``: resolve() stats every path component on
+    # the projects volume, and this runs on the request loop for every card
+    # and every media URL. Under sidecar I/O the loop watchdog sampled it as
+    # the blocking frame 16 times in 2 000 log lines (2026-09-04). The ids are
+    # single path segments by contract, so the traversal check is a string
+    # check; PROJECTS_ROOT is resolved once at import.
+    root = str(PROJECTS_ROOT)
+    owner_root = os.path.normpath(os.path.join(root, owner_user_id))
+    if _is_single_segment(owner_user_id) is False or not owner_root.startswith(root + os.sep):
         raise HTTPException(status_code=403, detail="Owner path escapes the project root.")
-    project_dir = (owner_root / project_id).resolve()
-    if not str(project_dir).startswith(str(owner_root)):
+    project_dir = os.path.normpath(os.path.join(owner_root, project_id))
+    if _is_single_segment(project_id) is False or not project_dir.startswith(owner_root + os.sep):
         raise HTTPException(status_code=403, detail="Project path escapes the owner root.")
-    return project_dir
+    return Path(project_dir)
+
+
+def _is_single_segment(value: str) -> bool:
+    """True when ``value`` names one directory: no separators, not ``.``/``..``, not empty."""
+    text = str(value or "")
+    return bool(text) and text not in {".", ".."} and "/" not in text and "\\" not in text and "\x00" not in text
 
 
 async def resolve_authorized_project_dir(owner_user_id: str, project_id: str) -> Path:

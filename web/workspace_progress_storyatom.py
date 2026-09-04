@@ -73,6 +73,26 @@ def derive_storyatom_status(
 ) -> tuple[str, int] | None:
     """Return the authoritative active-project checkpoint, or ``None``.
 
+    One composite read: gate facts, production reconciliation, handoff
+    consumption and progression all walk the same packaged graph, so the
+    whole derivation runs under one ``story_atom_graph_read_scope``. Without
+    it the live gateway reopened the handle 87 times per project card
+    (2026-09-04, Strangers in the Night: 8.0 s → 1 open).
+    """
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+    with story_atom_graph_read_scope():
+        return _derive_storyatom_status(project_dir, approvals, graph=graph)
+
+
+def _derive_storyatom_status(
+    project_dir: Path | str,
+    approvals: dict[str, Any] | None = None,
+    *,
+    graph: StoryAtomGraph | None = None,
+) -> tuple[str, int] | None:
+    """Return the authoritative active-project checkpoint, or ``None``.
+
     The gate never treats a queue attempt as production truth.  Expected media
     ids come from Story Atom; completion comes from durable Morpheus production
     state.  A failed 56-frame attempt with 55 durable frames therefore remains

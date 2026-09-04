@@ -55,11 +55,26 @@ async function login(page: Page, email: string, password: string) {
   // Wait for password field (credentials mode)
   await expect(page.getByLabel('Password')).toBeVisible({ timeout: 10_000 });
   await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  // The access portal has a "Sign in" mode tab as well as the submit button;
+  // only the form's own button submits.
+  await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
 
   // Wait for the home screen to load
   await expect(page.getByTestId('nav-brand-home')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('home-projects-loading')).toBeHidden({ timeout: 30_000 });
+}
+
+/** The workspace budget the Studio itself enforces (ProjectWorkspace's 75 s attempt timeout). */
+const WORKSPACE_OPEN_BUDGET_MS = 75_000;
+
+async function openedWorkspace(page: Page) {
+  // The loading splash carries data-morpheus-app-rendered="loading" until the
+  // workspace snapshot lands; the shell then renders. An open slower than the
+  // Studio's own budget is the live regression this smoke exists to catch.
+  await expect(page.locator('[data-morpheus-app-rendered="loading"]')).toBeHidden({ timeout: WORKSPACE_OPEN_BUDGET_MS });
+  await expect(page.getByTestId('project-workspace-shell').or(page.getByTestId('project-workspace-mobile'))).toBeVisible({
+    timeout: 15_000,
+  });
 }
 
 async function logout(page: Page) {
@@ -114,8 +129,7 @@ test.describe('@smoke Project Lifecycle', () => {
     test.skip(!hasProjects, 'Skip: no existing projects');
 
     await firstProject.click();
-    await page.waitForSelector('text=Workspace', { timeout: 10_000 });
-    await expect(page.locator('text=Workspace')).toBeVisible();
+    await openedWorkspace(page);
   });
 });
 
@@ -176,7 +190,7 @@ test.describe('@smoke Pipeline Phases (UI presence)', () => {
     test.skip(!hasProjects, 'Skip: no projects to open');
 
     await firstProject.click();
-    await page.waitForSelector('text=Workspace', { timeout: 10_000 });
+    await openedWorkspace(page);
 
     // Look for phase-related actions (exact text varies by project state)
     const actionButtons = page.locator('button').filter({ hasText: /Generate|Start|Kickoff|Run|Approve/i });
@@ -189,8 +203,8 @@ test.describe('@smoke Pipeline Phases (UI presence)', () => {
     test.skip(!hasProjects, 'Skip: no projects to open');
 
     await firstProject.click();
-    await page.waitForSelector('[data-testid="agent-panel"]', { timeout: 10_000 });
-    await expect(page.locator('[data-testid="agent-panel"]')).toBeVisible();
+    await openedWorkspace(page);
+    await expect(page.locator('[data-testid="agent-panel"]')).toBeVisible({ timeout: 15_000 });
   });
 });
 
@@ -206,7 +220,12 @@ test.describe('@smoke Navigation & Layout', () => {
   test('video export wizard is present in DOM', async ({ page }) => {
     test.skip(!LIVE_STACK_CONFIGURED, LIVE_STACK_SKIP_REASON);
     await login(page, TEST_EMAIL, TEST_PASSWORD);
-    await expect(page.locator('[data-testid="video-export-wizard"]')).toBeAttached();
-    await logout(page);
+    // The wizard lives in the project workspace, not on the home screen.
+    const firstProject = page.locator('[data-testid^="project-card-"]').first();
+    const hasProjects = await firstProject.isVisible().catch(() => false);
+    test.skip(!hasProjects, 'Skip: no projects to open');
+    await firstProject.click();
+    await openedWorkspace(page);
+    await expect(page.locator('[data-testid="video-export-wizard"]')).toBeAttached({ timeout: 15_000 });
   });
 });

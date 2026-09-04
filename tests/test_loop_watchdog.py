@@ -68,3 +68,31 @@ def test_install_is_idempotent_and_honours_the_kill_switch(monkeypatch) -> None:
         assert loop_watchdog.install_loop_watchdog("svc") is None
 
     asyncio.run(scenario())
+
+
+def test_repo_frames_keep_the_entry_point_when_the_stack_is_deep() -> None:
+    """The innermost frames name the blocking call; the outermost name who paid for it."""
+    import sys
+
+    from core.loop_watchdog import _MAX_FRAMES_PER_THREAD, _MAX_OUTER_FRAMES, _repo_frames
+
+    captured: list = []
+
+    def _leaf() -> None:
+        captured.append(sys._getframe())  # noqa: SLF001 - sampling our own stack on purpose
+
+    def _descend(n: int) -> None:
+        if n == 0:
+            _leaf()
+        else:
+            _descend(n - 1)
+
+    def _entry_point_route() -> None:
+        _descend(_MAX_FRAMES_PER_THREAD + _MAX_OUTER_FRAMES + 4)
+
+    _entry_point_route()
+    rows = _repo_frames(captured[0])
+    assert rows[0].endswith("_leaf"), rows[0]
+    assert "…" in rows
+    assert any(row.endswith("_entry_point_route") for row in rows), rows
+    assert len(rows) == _MAX_FRAMES_PER_THREAD + _MAX_OUTER_FRAMES + 1
