@@ -40,6 +40,8 @@ DIRECT_PHASE_BY_OPERATION = {
     # Media-style change on a project that has already rendered. Authoring is
     # untouched — the story did not change, only how it is drawn.
     "media_restyle": None,
+    # Entity swap: edits rendered frames in place; no authoring, no phase.
+    "entity_swap": None,
     # Free swaps and branch restores complete entirely inside the queue's
     # durable prelaunch fence. The claimed row deliberately has no child.
     "media_style_change": None,
@@ -68,6 +70,7 @@ RENDER_BY_OPERATION = {
     "export": "export",
     "media_restyle": "restyle",
     "media_style_change": None,
+    "entity_swap": "swap",
 }
 # UI target-phase fallback (jobs enqueued without an explicit operation).
 # Job/operation key is authoritative. Bare target 5 is omitted on purpose:
@@ -201,7 +204,7 @@ def _render_command(
 ) -> list[str]:
     # Every media operation executes directly from Story Atom plus Morpheus
     # production state.
-    if render in {"references", "frames", "clips", "pages", "export", "restyle"}:
+    if render in {"references", "frames", "clips", "pages", "export", "restyle", "swap"}:
         command = [
             sys.executable,
             "-m",
@@ -240,7 +243,7 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     phase = DIRECT_PHASE_BY_OPERATION[operation]
     requested_only = tuple(getattr(args, "only", ()) or ())
     targeted_media_retry = bool(
-        requested_only and render not in {None, "export", "restyle"}
+        requested_only and render not in {None, "export", "restyle", "swap"}
     )
     if targeted_media_retry:
         _require_expected_authoring_revision(args)

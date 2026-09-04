@@ -67,6 +67,7 @@ from pipeline.storyatom.graph_edit import (
 )
 from pipeline.storyatom.graph_handle import PictureUnit, StoryAtomGraph, open_story_atom_graph
 from pipeline.storyatom.story_patch import propose_story_edit
+from pipeline.media.estimate import quote_impact
 
 LOGGER = logging.getLogger("pipeline.llm.project_tools")
 
@@ -102,11 +103,6 @@ _NODE_PREFIXES: dict[str, str] = {
 }
 _HEAVY_NODE_KEYS = {"rehydrated", "run", "cid_history", "raw", "trace"}
 
-# Quote basis for estimate_edit_cost. The spend plan prices the actual run; this
-# only tells the user roughly what an approval will cost before they approve.
-_IMAGE_USD = 0.034   # google/nano-banana-2-lite reference or frame
-_CLIP_USD = 0.48     # grok-imagine-video-1.5 at 480p, ~6 s
-_PAGE_USD = 0.25     # comic page
 
 _MUTATING_PROJECT_TOOLS = {
     "graph_write",
@@ -123,6 +119,7 @@ _MUTATING_PROJECT_TOOLS = {
     "write_project_file",
     "append_project_file",
     "update_entity_reference_and_propagate",
+    "swap_entity",
     # Media-Tools surface (pipeline.llm.media_tools_agent)
     "edit_frame",
     "regenerate_frame",
@@ -176,7 +173,9 @@ READ_TOOLS: list[dict[str, Any]] = [
     _tool("estimate_edit_cost", "How many references, frames, pages and clips an edit to these nodes forces to be redrawn, and the approximate price. The spend plan prices the actual run.", {"node_type": _STR, "node_id": _STR, "target_refs": {"type": "array", "items": _STR}, "max_frames": _INT}),
     _tool("preview_contact_tree", "Every picture that binds this entity (cast, prop or location) as a subject or setting.", {"entity_id": _STR}, ("entity_id",)),
     _tool("plan_media_edit", "Which pictures a media edit scoped to an entity or explicit picture ids would touch.", {"entity_id": _STR, "picture_ids": {"type": "array", "items": _STR}, "scene_id": _STR}),
+    _tool("preview_entity_swap", "Plan swapping one cast member or prop into every rendered frame that shows them, without writing anything: which frames, whether each is an edit-only swap (frame + previous plate + new plate) or a targeted replace (frame + new plate with a description of the figure), which frames are skipped and why, and the credit quote. Use before quoting a recast or a reference replacement.", {"entity_id": _STR, "new_reference_rel": _STR, "frame_ids": {"type": "array", "items": _STR}}, ("entity_id",)),
     _tool("get_frame_context", "Everything about one frame or panel: fields, image and video prompts, subjects, location, dialogue ids, and whether its image/video exist.", {"frame_id": _STR}, ("frame_id",)),
+    _tool("review_picture", "LOOK at a rendered frame with the vision model, alongside the plates it was drawn from: who is actually in it, whether each figure matches its plate, duplicate faces, wardrobe or staging errors, and a suggested edit prompt. Read-only; costs LLM usage, never media. Use when the user asks what is wrong with a shot or whether a swap or edit is needed.", {"frame_id": _STR, "question": _STR}, ("frame_id",)),
     _tool("search_frames", "Find frames/panels whose prompt or description mentions the query words.", {"query": _STR, "scene_id": _STR, "max_results": _INT}, ("query",)),
     _tool("find_frames_with_cast", "Frames/panels whose subjects include this cast id.", {"cast_id": _STR, "scene_id": _STR, "max_results": _INT}, ("cast_id",)),
     _tool("find_frames_with_entity", "Frames/panels that bind this entity (cast, prop, location) as subject or setting.", {"kind": _STR, "id": _STR, "scene_id": _STR, "max_results": _INT}, ("kind", "id")),
@@ -207,6 +206,7 @@ WRITE_TOOLS: list[dict[str, Any]] = [
     _tool("restore_previous_version", "Restore the graph from a kept backup (0 = most recent).", {"version": {"type": "integer", "minimum": 0}}),
     _tool("update_entity_reference_and_propagate", "Compatibility preflight for entity-look changes. It reports impact and can apply graph fields only when propagate=false. Direct reference regeneration and frame propagation are refused; those paid operations must run through the spend-gated media stages.", {"entity_kind": _STR, "entity_id": _STR, "updates": _OBJ, "reference_edit_prompt": _STR, "regenerate_reference": _BOOL, "state_tag": _STR, "propagate": _BOOL, "frame_edit_prompt": _STR, "scene_id": _STR, "max_frames": _INT, "dry_run": _BOOL}, ("entity_kind", "entity_id")),
     _tool("approve", "Approve a human gate (outline, entity, references, script, timeline, video) and continue the pipeline. Requires an idempotency_key.", {"gate": _STR, "idempotency_key": _STR}, ("gate", "idempotency_key")),
+    _tool("swap_entity", "After the user approved the quote from preview_entity_swap: record the swap request and hand it to the worker as an entity_swap job. Every rendered frame showing the entity is edited in place (never redrawn), a pre-swap copy is kept, and the clips that start on those frames go stale for the next video run. Priced as one frame image per edited frame.", {"entity_id": _STR, "new_reference_rel": _STR, "frame_ids": {"type": "array", "items": _STR}}, ("entity_id",)),
     _tool("upload_request", "Ask the user to upload an image for a cast/location/prop/frame/cover target. Returns the route the Studio should post to.", {"target_type": _STR, "target_id": _STR, "media_kind": _STR}, ("target_type", "target_id")),
 ]
 
@@ -330,32 +330,13 @@ def _impact_cost(
     *,
     page_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    page_count = len(page_ids) if page_ids is not None else len(impact.panels)
-    priced = (
-        ("references", "Reference re-renders", len(impact.references), _IMAGE_USD),
-        ("frames", "Frame re-renders", len(impact.frames), _IMAGE_USD),
-        ("pages", "Page re-renders", page_count, _PAGE_USD),
-        ("clips", "Clip re-renders", len(impact.clips), _CLIP_USD),
-    )
-    total_usd = sum(count * unit_usd for _stage, _label, count, unit_usd in priced)
-    credits = job_credits_billed(total_usd) if total_usd > 0 else 0
-    return {
-        "available": True,
-        "total_usd": round(total_usd, 4),
-        "credits": int(credits),
-        "credits_billed": int(credits),
-        "lines": [
-            {
-                "stage": stage,
-                "label": label,
-                "count": count,
-                "credits_billed": int(job_credits_billed(count * unit_usd)),
-            }
-            for stage, label, count, unit_usd in priced
-            if count
-        ],
-        "basis": "approximate per-item provider list price with the standard markup; the spend plan prices the actual run",
-    }
+    """The approval-card quote for an edit's redraws, priced by ``pipeline.media.estimate``.
+
+    One quote for every surface (WP-11 D4): the card, ``plan_preview`` and the
+    upload commit form read the same provider list prices and credit
+    conversion as the ledger.
+    """
+    return quote_impact(impact, page_ids=page_ids).to_dict()
 
 
 def _merge_impacts(impacts: list[EditImpact]) -> EditImpact:
@@ -720,6 +701,102 @@ def make_project_tool_executor(
         cost = _impact_cost(EditImpact(frames=[p["cid"] for p in pictures if p["kind"] == "frame"], panels=[p["cid"] for p in pictures if p["kind"] == "panel"]))
         return _dumps({"entity_id": entity_id or "", "scene_id": scene_id or "", "pictures": pictures, "touching_pictures": [p["cid"] for p in pictures], "cost": cost})
 
+    def _swap_plan_payload(entity_id: str, new_reference_rel: str | None, frame_ids: list[str] | None) -> tuple[Any, dict[str, Any]]:
+        from pipeline.media.entity_swap import plan_entity_swap
+        from pipeline.media.estimate import quote_units
+
+        plan = plan_entity_swap(
+            _graph(fresh=True),
+            str(entity_id or "").strip(),
+            new_reference_rel=str(new_reference_rel or "").strip() or None,
+            frame_ids=[str(item) for item in (frame_ids or []) if str(item).strip()] or None,
+        )
+        quote = quote_units(edits=len(plan.edits))
+        payload = {**plan.to_dict(), "cost": quote.to_dict()}
+        return plan, payload
+
+    def _preview_entity_swap(entity_id: str, new_reference_rel: str | None = None, frame_ids: list[str] | None = None) -> str:
+        _plan, payload = _swap_plan_payload(entity_id, new_reference_rel, frame_ids)
+        payload["note"] = (
+            "Nothing was written. Show the frames and the cost; on approval call swap_entity "
+            "with the same arguments."
+        )
+        return _dumps(payload)
+
+    def _swap_entity(entity_id: str, new_reference_rel: str | None = None, frame_ids: list[str] | None = None) -> str:
+        from pipeline.media.entity_swap import write_swap_spec
+
+        plan, payload = _swap_plan_payload(entity_id, new_reference_rel, frame_ids)
+        if not plan.edits:
+            payload.update({"ok": False, "enqueued": False, "error": "no rendered frame shows this entity; nothing to swap"})
+            return _dumps(payload)
+        spec_path = write_swap_spec(
+            project_root,
+            plan.entity_id,
+            new_reference_rel=new_reference_rel,
+            frame_ids=plan.frame_ids,
+            actor=_actor_id() or "morpheus",
+        )
+        _publish_project_files([spec_path])
+        job: dict[str, Any] | None = None
+        enqueue_error = ""
+        try:
+            from web.sidecar_app import _spawn_pipeline_phase_job
+
+            job = _run_sync(
+                _spawn_pipeline_phase_job(
+                    "entity_swap",
+                    5,
+                    display_name=f"Swap {plan.entity_name} in {len(plan.edits)} frame(s)",
+                    running_message=f"Swapping {plan.entity_name} into {len(plan.edits)} frame(s)…",
+                    completion_message=f"{plan.entity_name} swapped into {len(plan.edits)} frame(s).",
+                    retry_targets=[plan.entity_id],
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - report, never pretend the job exists
+            enqueue_error = f"{type(exc).__name__}: {exc}"
+            LOGGER.warning("entity_swap_enqueue_failed entity=%s", plan.entity_id, exc_info=True)
+        payload.update(
+            {
+                "ok": job is not None,
+                "enqueued": job is not None,
+                "job": job,
+                "spec": spec_path.relative_to(project_root).as_posix(),
+                "error": enqueue_error or None,
+                "note": (
+                    "The worker edits each frame in place, keeps a pre-swap copy under frames/pre_swap/, "
+                    "and the clips on those frames go stale for the next video run."
+                ),
+            }
+        )
+        _record("swap_entity", [plan.entity_id, *plan.frame_ids], payload)
+        return _dumps(payload)
+
+    def _review_picture(frame_id: str, question: str = "") -> str:
+        from pipeline.llm.vision_review import review_picture
+
+        payload = review_picture(project_root, frame_id, question=question, api_key=api_key)
+        return _dumps(payload)
+
+    def _publish_project_files(paths: Sequence[Path]) -> None:
+        """Make small request files durable so the worker's hydrated tree carries them."""
+        async def _publish() -> None:
+            if persistence_backend is None:
+                return
+            await persistence_backend.ensure_project(project_root, include_graph_snapshot=False)
+            for target in paths:
+                if target.is_file() and _is_within(target, project_root):
+                    await persistence_backend.ensure_asset_synced(
+                        project_root,
+                        target.relative_to(project_root).as_posix(),
+                        local_path=target,
+                    )
+
+        try:
+            _run_sync(_publish())
+        except Exception:  # noqa: BLE001 - the worker can still read a local tree
+            LOGGER.warning("project_file_publish_failed", exc_info=True)
+
     def _get_frame_context(frame_id: str) -> str:
         sa = _graph()
         target = str(frame_id or "").strip()
@@ -1074,6 +1151,14 @@ def make_project_tool_executor(
             return json.loads(_create_graph_node(str(operation.get("node_type") or ""), dict(operation.get("data") or {})))
         if kind in {"delete_graph_node", "graph_delete"}:
             return json.loads(_delete_graph_node(str(operation.get("node_id") or ""), operation.get("node_type")))
+        if kind in {"swap", "swap_entity", "entity_swap"}:
+            return json.loads(
+                _swap_entity(
+                    str(operation.get("entity_id") or operation.get("node_id") or ""),
+                    operation.get("new_reference_rel"),
+                    operation.get("frame_ids"),
+                )
+            )
         if kind in {"render", "regenerate", "run_dirty_media", "dirty_media"}:
             targets = operation.get("targets") or [{"node_type": operation.get("node_type"), "node_id": operation.get("node_id")}]
             ids = [str(t.get("node_id") or t.get("id") or "") for t in targets if isinstance(t, dict)]
@@ -1264,6 +1349,9 @@ def make_project_tool_executor(
         "locate_change": lambda **kw: _locate_change(kw["query"]),
         "plan_edit": lambda **kw: _plan_edit(kw.get("request") or "", kw.get("target_refs") or []),
         "estimate_edit_cost": lambda **kw: _estimate_edit_cost(kw.get("node_type"), kw.get("node_id"), kw.get("target_refs"), kw.get("max_frames")),
+        "preview_entity_swap": lambda **kw: _preview_entity_swap(kw["entity_id"], kw.get("new_reference_rel"), kw.get("frame_ids")),
+        "review_picture": lambda **kw: _review_picture(kw["frame_id"], str(kw.get("question") or "")),
+        "swap_entity": lambda **kw: _swap_entity(kw["entity_id"], kw.get("new_reference_rel"), kw.get("frame_ids")),
         "preview_contact_tree": lambda **kw: _preview_contact_tree(kw["entity_id"]),
         "plan_media_edit": lambda **kw: _plan_media_edit(kw.get("entity_id"), kw.get("picture_ids"), kw.get("scene_id")),
         "get_frame_context": lambda **kw: _get_frame_context(kw["frame_id"]),

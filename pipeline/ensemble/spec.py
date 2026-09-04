@@ -35,6 +35,9 @@ PIPELINE_OPERATIONS = frozenset(
         # Not a phase: converts rendered media to a newly chosen media style,
         # then re-renders the clips its converted frames feed.
         "media_restyle",
+        # Not a phase: edits an entity into every rendered frame that shows it
+        # (WP-11 O6), priced as frame images; clips go stale by content hash.
+        "entity_swap",
     }
 )
 CANONICAL_PIPELINE_OPERATIONS = frozenset(

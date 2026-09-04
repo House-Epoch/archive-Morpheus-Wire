@@ -25,6 +25,7 @@ Usage::
 from .base import BaseHandler
 from .cast_image import CastImageHandler
 from .frame import FrameHandler
+from .image_edit import ImageEditHandler
 from .location_grid import LocationGridHandler
 from .models import (
     MODEL_ROUTES,
@@ -59,6 +60,7 @@ HANDLER_REGISTRY: dict[str, type[BaseHandler]] = {
     "cast_image": CastImageHandler,
     "location_grid": LocationGridHandler,
     "frame": FrameHandler,
+    "image_edit": ImageEditHandler,
     "video_clip": VideoClipHandler,
     "xai_image": XAIImageHandler,
     "restyle_image": RestyleImageHandler,

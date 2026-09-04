@@ -202,6 +202,12 @@ still the edited one in the Outline tab.
 
 ### S3 — One credit quote
 
+> **Status 2026-09-03:** built — `pipeline/media/estimate.py` (`quote_units`,
+> `quote_impact`, `STAGE_PRICING` from `core.financials.MODEL_COSTS`,
+> credits via `core.charge_rates`); `estimate_edit_cost`, `plan_preview` and
+> `preview_entity_swap` read it; the USD constants are gone.
+> `tests/test_media_estimate.py`.
+
 1. `pipeline/media/estimate.py::quote(project_dir, *, references, frames,
    pages, clips) -> Quote` using `core/financials` (credit ratio, model
    costs) and `core/charge_rates.CHARGE_SLOTS`; `Quote.credits`,
@@ -244,6 +250,21 @@ revision list shows two entries.
 
 ### S5 — Swap
 
+> **Status 2026-09-03:** built and proved offline — `pipeline/media/entity_swap.py`
+> (`plan_entity_swap`: three-image swap when a previous plate is kept, else a
+> two-image `replace_entity` edit with a `prior_description` from the frame's
+> blocking marks; `run_entity_swap`: pre-swap copy, restamp with the new bytes'
+> hash so the clip goes stale; `run_entity_swap_lane`: priced and reserved as
+> `frames` items). Wired end to end: `image_edit` handler registered,
+> `pipeline.media.cli --render swap --only <entity>`, bridge operation
+> `entity_swap` → `Native_media_render_swap`, worker passes `--only`,
+> `paid_stages_for_job("entity_swap") == ("frames",)`, agent tools
+> `preview_entity_swap` (read, quotes) and `swap_entity` (writes
+> `reports/swaps/<entity>.json`, enqueues via `_spawn_pipeline_phase_job`).
+> `tests/test_entity_swap.py` (8) + bridge test. Live canary (one frame on a
+> production title, ~1 credit) pending deploy. Props use the same paths; a
+> prop's previous plate is read from `props/previous/`.
+
 1. `pipeline/media/entity_swap.py::plan_swap(sa, entity_id, new_reference_rel, frame_ids?) -> SwapPlan`
    — for cast, `cast_swap.swap_targets` with `previous` from
    `snapshot_cast_references`; for props, the same shape over
@@ -284,6 +305,13 @@ changed; accept, jobs run.
 
 ### S7 — Supplied prop as base
 
+> **Status 2026-09-03:** step 1 built — `resolver._prop_artifact_pointer`
+> returns the uploaded plate (`supplied: true`) before any mode cell when the
+> prop's base row was operator-supplied; generated props are unchanged.
+> `tests/test_supplied_prop_is_base.py`. Step 2 (the mode grid as an edit of
+> the supplied plate) not built; the grid already renders with the plate as
+> `base_image`.
+
 1. `pipeline/storyatom/packages/resolver.py:134` `_prop_artifact_pointer`:
    when the prop's base row is `user_uploaded`, resolve the **base** plate
    first for frames (the upload is the object), and the mode cell only when
@@ -300,6 +328,15 @@ binding resolves to the upload; canary: upload a prop, render one frame,
 the pack's `reference_packing` carries the upload's sha.
 
 ### S8 — Review a picture
+
+> **Status 2026-09-03:** built — `pipeline/llm/vision_review.py`
+> (`review_picture`: frame first, then the plates it was drawn from, each
+> named; `REVIEW_SCHEMA` with verdict, entities seen, issues incl.
+> `duplicate_identity`, suggested edit prompt) and the read tool
+> `review_picture`. `tests/test_vision_review.py`. Live proof with the real
+> seat on a Strangers frame: [[2026-09-03 WP-11 S8 Vision Review Proof]] —
+> mechanics proved; the identity judgement is advisory and needs a
+> face-comparison instruction before it drives an automatic edit.
 
 1. `pipeline/llm/vision_review.py::review_picture(project_dir, frame_id, question) -> Review`
    using `xai_client.generate_json_with_images` (WP-10 seat) with the frame

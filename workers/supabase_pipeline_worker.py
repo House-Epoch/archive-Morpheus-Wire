@@ -2235,7 +2235,7 @@ def _build_pipeline_command(
                 str(expected_authoring_revision).strip(),
             ]
         )
-    if operation in {"reference_build", "frame_generation", "video_generation"}:
+    if operation in {"reference_build", "frame_generation", "video_generation", "entity_swap"}:
         for target in dict.fromkeys(
             str(item).strip() for item in only or () if str(item).strip()
         ):

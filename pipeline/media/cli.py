@@ -29,10 +29,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--render",
         required=True,
-        choices=("references", "frames", "clips", "pages", "export", "restyle"),
+        choices=("references", "frames", "clips", "pages", "export", "restyle", "swap"),
     )
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--force", action="store_true")
+    parser.add_argument(
+        "--new-reference",
+        default="",
+        help="swap only: project-relative path of the plate to swap in (else the entity's current plate)",
+    )
+    parser.add_argument(
+        "--frame",
+        action="append",
+        default=[],
+        help="swap only: narrow the edit to these frame ids (else every rendered frame showing the entity)",
+    )
     parser.add_argument(
         "--expected-authoring-revision",
         default="",
@@ -55,6 +66,7 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
         "pages": ["cast_asset", "location_asset", "prop_asset"],
         "clips": ["cast_asset", "location_asset", "prop_asset", "frame_image"],
         "restyle": ["cast_asset", "location_asset", "prop_asset", "frame_image", "comic_page"],
+        "swap": ["cast_asset", "prop_asset", "frame_image"],
     }.get(args.render)
     if input_kinds:
         try:
@@ -108,12 +120,32 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
         "references": "cast_image",
         "clips": "video_clip",
         "restyle": "restyle_image",
+        "swap": "image_edit",
     }.get(args.render, "frame")
     handler = get_handler(
         handler_name,
         replicate_token=str(os.getenv("REPLICATE_API_TOKEN") or ""),
         xai_key=str(os.getenv("XAI_API_KEY") or ""),
     )
+    if args.render == "swap":
+        # One entity per run: ``--only`` names who is being swapped, the
+        # approved request file (or the flags) says with what and where.
+        from pipeline.media.entity_swap import run_entity_swap_lane
+
+        targets = [str(item).strip() for item in args.only if str(item).strip()]
+        if len(targets) != 1:
+            raise RuntimeError("--render swap takes exactly one --only <entity_id>")
+        report = await run_entity_swap_lane(
+            args.project_dir,
+            entity_id=targets[0],
+            new_reference_rel=str(args.new_reference or "").strip() or None,
+            frame_ids=[str(item).strip() for item in args.frame if str(item).strip()] or None,
+            handler=handler,
+            expected_authoring_revision=(
+                str(args.expected_authoring_revision or "").strip() or None
+            ),
+        )
+        return report.to_dict()
     if args.render == "references":
         from pipeline.media.reference_workflow import run_reference_generation
         operation = run_reference_generation

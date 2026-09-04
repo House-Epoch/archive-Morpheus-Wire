@@ -146,6 +146,16 @@ def _prop_artifact_pointer(
     """
     prop_id = str(keys.get("prop_id") or keys.get("cid") or "").strip()
     mode_id = str(keys.get("mode_id") or "").strip()
+    # An uploaded prop plate is the object itself (WP-11 O9): the frame binds
+    # it directly, the way an uploaded cast plate is identity truth, instead
+    # of a mode-grid cell the model redrew from it. Users reported uploaded
+    # props "not used"; this is why — the grid cell won every lookup.
+    if prop_id:
+        base_row = get_artifact(state, prop_id)
+        if _operator_supplied(base_row):
+            base = _artifact_pointer(project_dir, state, prop_id)
+            if base.get("exists") and base.get("path"):
+                return {**base, "supplied": True}
     candidates: list[str] = []
     if prop_id and mode_id:
         candidates.extend(
@@ -186,6 +196,22 @@ def _artifact_pointer(project_dir: Path, state: dict[str, Any], cid: str, *, fie
     digest = _artifact_digest(abs_path, row) if abs_path is not None else ""
     exists = durable_artifact_exists(project_dir, row, rel=rel)
     return {"cid": cid, "path": rel, "digest": digest, "exists": exists, "status": str(row.get("status") or "")}
+
+
+_SUPPLIED_MARKERS = frozenset({"user_uploaded", "user-upload", "uploaded", "ui_upload", "user_upload"})
+
+
+def _operator_supplied(row: dict[str, Any]) -> bool:
+    """True when the operator uploaded this plate (the same test the supplied-root pointer uses)."""
+    marker = str(row.get("modified_by") or row.get("source") or "").lower()
+    status = str(row.get("status") or "").lower()
+    source_asset = str(row.get("source_asset_id") or "").strip()
+    return (
+        row.get("user_uploaded") is True
+        or marker in _SUPPLIED_MARKERS
+        or status == "user_uploaded"
+        or (str(row.get("source_mode") or "").lower() == "supplied" and bool(source_asset))
+    )
 
 
 def _supplied_source_pointer(
