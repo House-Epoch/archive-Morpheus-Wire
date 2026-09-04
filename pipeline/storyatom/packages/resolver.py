@@ -640,7 +640,17 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
     root = Path(project_dir); production = state if state is not None else load_production_state(root)
     package_artifacts = package_artifacts or {}; resolved = ResolvedBindings()
     kind = str(package.get("package_kind") or "")
-    if kind.endswith("_base") and isinstance(package.get("reference_contract"), dict):
+    # An entity alias may retain an operator-lock marker after a prior UI
+    # action, even when the current Story Atom package explicitly selected the
+    # generated branch.  The package is the contract authority: do not let
+    # mutable alias provenance turn a generated base into a supplied root on a
+    # subsequent plan, or the post-render binding digest changes and the gate
+    # immediately marks the successful package stale.
+    if (
+        kind.endswith("_base")
+        and str(package.get("source_mode") or "").strip() == "supplied"
+        and isinstance(package.get("reference_contract"), dict)
+    ):
         entity_id = str(
             package.get("entity_id") or package.get("cast_id")
             or package.get("prop_id") or package.get("location_id") or ""

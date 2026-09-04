@@ -263,6 +263,39 @@ async def test_canonical_ui_upload_binding_stays_current_after_materialization(
     assert state["artifacts"]["pkg_cast_mei"]["status"] == "complete"
 
 
+def test_generated_base_ignores_stale_operator_alias_provenance(tmp_path: Path) -> None:
+    """A generated Story Atom contract must not adopt a UI alias as its root."""
+    canonical_rel = "cast/composites/cast_mei_ref.png"
+    _png(tmp_path / canonical_rel)
+    package = {
+        "package_kind": "cast_base",
+        "package_id": "pkg_cast_mei",
+        "cast_id": "cast_mei",
+        "entity_id": "cast_mei",
+        "entity_kind": "cast",
+        "source_mode": "generated",
+        "reference_contract_type": "gen_reference",
+        "reference_assets": [],
+        "provider_ready": True,
+        "reference_contract": {"schema": "storyatom.reference_contract.v1"},
+    }
+    state = empty_state()
+    stamp_artifact(
+        state,
+        "cast_mei",
+        image_artifact_id=canonical_rel,
+        source_asset_id=canonical_rel,
+        status="user_uploaded",
+        modified_by="ui_upload",
+        package_id="pkg_cast_mei",
+        input_package_hash="sha256:previous-generated-package",
+    )
+
+    bindings = resolve_bindings(tmp_path, package, state=state)
+
+    assert not [row for row in bindings.items if row.get("role") == "supplied_root"]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("kind", "id_field", "entity_id", "expected_path", "aspect"),
