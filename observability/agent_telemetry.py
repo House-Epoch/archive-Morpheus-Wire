@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Callable, Iterator
 
+from observability.pii_redactor import _redact_string
+
 from core.logging import configure_logging
 
 LOGGER = configure_logging("morpheuswire-runtime")
@@ -223,7 +225,11 @@ class AgentRunHandle:
     def fail(self, exc: BaseException) -> None:
         self.status = "failed"
         self.error_type = type(exc).__name__
-        self.error_message = str(exc)[:1000]
+        # str(exc) on an httpx error carries the full request URL (signed
+        # Storage URLs with their token) and provider bodies can echo prompt
+        # text and emails; this lands in morpheuswire_agent_runs unredacted
+        # (2026-09-04 audit). Same redactor the log formatter uses.
+        self.error_message = _redact_string(str(exc))[:1000]
 
     def finish_row(self) -> dict[str, Any]:
         finished = dict(self.row)

@@ -27,7 +27,7 @@ from pipeline.media.billing import (
     media_item_rate,
     reserve_media_item,
 )
-from core.windows_path import path_for_io
+from core.windows_path import path_for_io, path_write_bytes_atomic
 from media.paths import (
     cast_age_identity_path, cast_composite_path, cast_state_variant_rel,
     frame_image_path, location_photo_grid_path, location_primary_path,
@@ -1032,7 +1032,10 @@ def _copy_verified_output(root: Path, source: Any, rel: str, *, kind: str) -> st
     dest = root / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
     if source_path != dest:
-        dest.write_bytes(source_path.read_bytes())
+        # Temp file + rename: a kill mid-copy used to leave a truncated
+        # frame or clip at the canonical path, which billing then treated as
+        # the durable artifact and charged for (2026-09-04 audit, D-19).
+        path_write_bytes_atomic(dest, source_path.read_bytes())
     if not dest.is_file() or dest.stat().st_size <= 0:
         raise RuntimeError(f"{kind} artifact was not materialized at {rel}")
     return rel
@@ -2287,6 +2290,7 @@ async def execute_planned_item(
         }
         status = COMPLETE
         transport_segments = 0
+        overflow_failed = False
         if transport_prompts:
             from pipeline.ensemble.clip_dialogue import apply_provider_continuations
 
@@ -2300,10 +2304,20 @@ async def execute_planned_item(
                 logical_base_s=float(provider_primary_s),
             )
             if transport.status == "failed":
-                raise RuntimeError(
-                    f"provider_duration_window_failed: {transport.detail or 'see audit'}"
+                # The primary clip is already written and its cost row
+                # recorded. Raising here used to drop the delivered clip,
+                # release the lease and re-render it on the next healer pass
+                # (2026-09-04 audit, D-17; Reliability Contract rule 1). The
+                # overflow window is an annotation, like the Whisper verdict.
+                overflow_failed = True
+                dialogue_extra["provider_overflow_status"] = "failed"
+                dialogue_extra["provider_overflow_detail"] = transport.detail or "see audit"
+                LOGGER.warning(
+                    "provider_duration_window_failed clip=%s detail=%s",
+                    spec.clip_id,
+                    transport.detail or "see audit",
                 )
-            transport_segments = transport.segments
+            transport_segments = transport.segments if transport.status != "failed" else 0
             dialogue_extra["provider_overflow_segments"] = transport_segments
         if spec.owned_dialogue or spec.primary_dialogue or spec.extension_duration_s:
             from pipeline.ensemble.clip_dialogue import complete_clip_dialogue
@@ -2327,7 +2341,7 @@ async def execute_planned_item(
                 logical_total_s=float(spec.duration_s + spec.extension_duration_s),
             )
             if outcome.extended:
-                dest.write_bytes(outcome.video_path.read_bytes())
+                path_write_bytes_atomic(dest, outcome.video_path.read_bytes())
             dialogue_extra.update(
                 {
                     "dialogue_status": outcome.status,
@@ -2357,6 +2371,8 @@ async def execute_planned_item(
                 )
         elif transport_segments:
             dialogue_extra["dialogue_segments"] = transport_segments
+        if overflow_failed and status == "complete":
+            status = "complete_with_provider_overflow_warning"
         _stamp_clip_aliases(
             state,
             item,

@@ -282,14 +282,18 @@ async def run_add_frame(
             except Exception:
                 logger.warning("add_frame: cache invalidation after rollback failed")
 
-    # The frame did not land (splice failed or was rolled back): delete the
-    # orphaned candidate image so it does not linger unreferenced.
-    if not inserted:
-        try:
-            if os.path.exists(output_path_from_result):
-                os.remove(output_path_from_result)
-        except OSError:
-            logger.warning("add_frame: could not remove orphaned candidate image %s", output_path_from_result)
+    # The frame did not land (splice failed or was rolled back). The render
+    # is paid for: the provider call was billed the moment it returned, so
+    # deleting the only copy turned a manifest bug into a second charge when
+    # the user tried again (2026-09-04 audit, D-23; Reliability Contract
+    # rule 1). Keep the file where it is and say so; the ledger entry below
+    # carries the path so the assistant can offer to attach it.
+    if not inserted and os.path.exists(output_path_from_result):
+        logger.warning(
+            "add_frame: keeping paid render at %s although it was not inserted (%s)",
+            output_path_from_result,
+            error,
+        )
 
     append_ledger_entry(
         project_dir,
