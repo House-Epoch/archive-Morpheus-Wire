@@ -1,7 +1,7 @@
 ---
 aliases: [deletion ledger, what was removed, cutover ledger]
 tags: [type/ledger, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-04
 ---
 # Deletion Ledger
 
@@ -95,5 +95,71 @@ The worker spawned three PDF generators after every completed job. Two were dead
 The Dockerfile `ENV` line, the `.env.example` entry and the Railway variable for
 `MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS` are now unread; they go with the
 retired-flags box of [[WP-2 Configuration and Schema Hygiene]].
+
+## Audit 2026-09-04: what is still dead ([[2026-09-04 Production Audit]] § Cleanup; [[WP-12 Production Readiness]] Part K)
+
+Import analysis over 434 production modules (185,957 lines) and the Studio's
+238 files. Reachability from `web.gateway`, `web.sidecar_app`,
+`workers/supabase_pipeline_worker.py`, `bin/`, CI and the Dockerfile.
+
+**Tier 1, safe to delete (no production importer):**
+
+| Lines | Path | Only importer |
+|---|---|---|
+| 751 | `scripts/validation/repair_location_cast_mapping.py` | none; reads `narrative_graph.json` |
+| 484 | `scripts/export_featured_demo.py` | none; reads `narrative_graph.json` |
+| 110 | `pipeline/contracts/__main__.py` | none |
+| 92 | `scripts/workflow_observability.py` | none |
+| 67 | `scripts/generate_project_cover.py` | none |
+| 248 | `pipeline/storyatom/__main__.py` + `cli.py` | none |
+| 1,926 | `scripts/live_pipeline_probe.py` | its tests; reads `narrative_graph.json` |
+| 669 | `pipeline/storyatom/sa_video_prompt.py` | its test |
+| 829 | `scripts/reconcile_provider_billing.py` + `core/provider_billing.py` | `tests/test_stripe_gateway.py` (keep only if WP-12 Part D schedules it) |
+| 508 | `core/event_registry.py` | lint-as-test only (keep both or drop both) |
+| 365 | `pipeline/ensemble/contracts.py` | its test |
+| 262 | `pipeline/media/frame_edit.py` | two tests |
+| 228 | `pipeline/storyatom/frame_prompt.py` | four tests |
+| 223 | `core/credit_stops.py` | its test |
+| 161 | `scripts/retry_proof_jobs.py` | its test |
+| 139 | `pipeline/reporting.py` | its test |
+| 121 | `pipeline/cast_identity_quality.py` | its test |
+| 85 | `scripts/sync_projects_to_supabase.py` | its test |
+| 75 | `pipeline/storyatom/reuse.py` | its test |
+| 31 | `pipeline/agent/operations/_envelope.py` | one test |
+
+Studio: `WorkerActivity.tsx` (774), `LeftPanel.tsx` (565),
+`FrameAtomDetails.tsx` (246), ten shadcn leftovers under `components/ui/`
+plus `useMousePosition`, `useInView`, `use-mobile` and `lib/utils.ts` (676);
+with them nine dependencies (`@radix-ui/react-{dialog,label,separator,slot,toggle,tooltip}`,
+`class-variance-authority`, `clsx`, `tailwind-merge`), `tw-animate-css`,
+`@testing-library/dom`, `components.json`. `requirements.txt`: `aiofiles`,
+`cairosvg` (and the Dockerfile's `libcairo2`), `reportlab`, `xai-sdk`;
+missing: `playwright`, `matplotlib`, `json_repair`. `CONTRIBUTING.md`
+lines 6–22 and 45 describe the retired engine.
+
+**Tier 2, consolidate:** 204 delegation shims (71 of 147 functions in
+`gateway_app.py`, 81 of 159 in `sidecar_app.py`; `sidecar_replicate_runtime.py`
+is 16 shims and nothing else); `sidecar_chat_context.PHASE_NAMES` is
+byte-identical to the v5 ladder in `phase_schedule.py` and
+`core/economy.STAGE_LABELS` is a third vocabulary; 27 `_utc_now`, 23 JSON
+readers, 6 atomic writers, 8 env-truthy parsers; six pricing tables; holds,
+post-paid and the dead `credit_stops.py` side by side; four Supabase REST
+clients.
+
+**Tier 3, needs a decision:** the legacy narrative-graph upload branch in
+`persistence/assets/core.py:1966-1975, 2188-2196` (this ledger called it a
+skip-set; it is a dual-write when Story Atom is not ready, which
+`AGENTS.md` rule 1 forbids); `pipeline/ensemble/` (3,746 live lines) and the
+six `phase6_*` modules under retired names; the shadow workflow ledger
+(~3,700 lines, still recording the retired spatial and graph-schema vars);
+`pipeline/contracts/` (512 lines declaring `narrative_graph.v5.json`); ten
+Dockerfile ENV lines, four CI lines and `scripts/cloud-install.sh` for
+retired lanes, all forwarded by the worker into the Story Atom child env;
+21.7 MB of fixtures (19 MB one package-smoke graph); tracked `.cursor/`,
+`.vscode/tasks.json`, `.claude/launch.json`. Env vars: 152 read but
+undocumented; `MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC` in `.env.example` vs
+`…_DEDUP_TTL_SECONDS` in code; `MORPHEUSWIRE_SERVICE_ROLE` defaults to `web`
+in four modules and `worker` in the sidecar. Tests: the `e2e` marker is used
+by zero tests; fourteen test files exist only to cover Tier 1.
 
 Related: [[2026-09-03 Cleanup Report]] · [[Execution Plan]] · [[ADR-006 Retire v5 authoring and the prompt library]]

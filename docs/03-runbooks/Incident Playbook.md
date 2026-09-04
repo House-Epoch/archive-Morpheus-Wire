@@ -1,7 +1,7 @@
 ---
 aliases: [incident, on-call, triage]
 tags: [type/runbook, area/ops, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-04
 ---
 # Incident Playbook
 
@@ -37,6 +37,23 @@ re-render. Never re-render paid clips to satisfy a verifier.
   service; WP-3 removes the sidecar.
 - Blank project list → `fetch_user_projects_rows` failed; the gateway falls
   back to a recent cache for a bounded time.
+
+## The landing page appears after opening a project
+
+Treat this as **session loss**, not a workspace bug. Check, in order:
+
+1. Browser: is the `sb-*-auth-token` localStorage key gone, and did the tab
+   make any `supabase.co` request? No key and no request means the session
+   was cleared by a SIGNED_OUT event, not by a failed refresh.
+2. Was any other client (a Playwright smoke, a live probe, another browser)
+   signed in as the same account and did it sign out? Sign-out is global
+   scope until WP-12 Part A; every session of the user is revoked.
+3. Supabase auth audit log for a `logout` at the minute in question.
+4. `railway logs --service web` for `gateway_request` lines on
+   `/auth/bootstrap` and `/bridge/projects/{id}/workspace` (once Part A
+   lands; today there is no request log, so the server side has no evidence).
+
+Reproduced live on 2026-09-04: [[2026-09-04 Production Audit]] § Incident.
 
 ## Media missing from the Studio
 

@@ -1,7 +1,7 @@
 ---
 aliases: [studio, SPA, frontend, morpheus-studio]
 tags: [type/concept, area/web, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-04
 source: apps/morpheus-studio · web/routes/gateway_static.py
 ---
 # Studio Frontend
@@ -76,6 +76,16 @@ The target replacement for this whole table is one `PipelineState` object render
 | 503 `Retry-After: 2` on any request | GoTrue user lookup blip (`auth_middleware.py`) | Verify JWTs locally against the project JWKS; GoTrue only on cache miss |
 | 502/503/504 "Runtime is starting / busy / restarted" | per-project sidecar lifecycle (`proxy.py`) | Gone with the sidecar |
 | Boot overlay in `index.html` and "taking longer than expected" banner | app failed to render in 4.5 s / 8 s | Keep as last resort; should not trigger once the shell is served from cache |
+| Marketing landing page with "Sign in" while `?surface=studio` is in the URL | Supabase emitted SIGNED_OUT mid-session (global-scope sign-out from another client, revoked session) — `App.tsx` `onAuthStateChange` | An explicit "You were signed out" state that keeps the studio surface and offers Sign in; sign-out uses the local scope ([[WP-12 Production Readiness]] Part A) |
+| Sign-in form whose Continue does nothing | `/auth/config` failed (abort, 503, timeout) and `authEnabled` is false | "Sign-in service unreachable" with Retry; `config_failed` telemetry (Part A) |
+
+> [!todo] Behavioural gaps from [[2026-09-04 Production Audit]] § Studio front end (fix: [[WP-12 Production Readiness]] Part I)
+> Only the auth wrapper has a fetch timeout (F-3); pollers never back off
+> and four ignore tab visibility (F-4); a failed refresh after 401 keeps
+> polling with a dead token (F-5); forty user actions swallow errors to the
+> console (F-6); the access token rides in `?access_token=` on cover URLs
+> (A-2); recharts, Stripe and sonner sit in the initial vendor chunk (F-1);
+> the workspace poll re-resolves every signed URL per tick (F-2).
 
 ## Bundle and cache (as built)
 

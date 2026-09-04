@@ -1,7 +1,7 @@
 ---
 aliases: [execution plan, work packages, roadmap]
 tags: [type/plan, project/morpheus-wire, status/active]
-updated: 2026-09-03
+updated: 2026-09-04
 ---
 # Execution Plan
 
@@ -25,6 +25,7 @@ SQL and verification steps, written to be picked up cold.
 | 9 | Sound leaf handler — [[WP-9 Sound Handler]] | later |
 | 10 | Director agents (frame, clip) and callsheet — [[WP-10 Director Agents and Callsheet]] | exploration, unscheduled |
 | 11 | Morpheus assistant: story edits through the store, media jobs, swap, upload commit form, vision review — [[WP-11 Morpheus Assistant]] | next, after [[Sidecar Retirement]] step 4 |
+| 12 | Production readiness: the fixes for [[2026-09-04 Production Audit]] (silent logout, verified data-integrity bugs, job payload and approval durability, pricing truth, one graph open per request, truthful readiness and alerts, pipeline money safety, front-end resilience, observability floor, cleanup) — [[WP-12 Production Readiness]] | **active 2026-09-04**; parts A–C before any other package, the rest interleave |
 
 ## WP-1 Derived status and terminal classes
 

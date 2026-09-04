@@ -1,7 +1,7 @@
 ---
 aliases: [observability, logging, tracing, alerts, events]
 tags: [type/concept, area/ops, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-04
 source: core/logging.py · core/correlation.py · core/alerts.py · observability/* · persistence/pipeline_events.py
 ---
 # Observability
@@ -57,5 +57,30 @@ submitted prompts per unit in production state, and registers the callsheet
 PDF as `report_kind="callsheet"` next to the `test_report` row. Director LLM
 calls are ordinary `morpheuswire_api_call_logs` rows with
 `handler in ("frame_director", "clip_director")`.
+
+## Gaps measured on 2026-09-04
+
+[[2026-09-04 Production Audit]] § Observability lists nine production
+failure modes against what detects them; only the stalled-project sweep
+notifies anyone, and only through the optional webhook. The floor
+[[WP-12 Production Readiness]] Parts A, F and J add, in leverage order:
+
+1. A `gateway_request` line per request (O-1); today uvicorn's access log is
+   off and nothing else records method, path, status or duration.
+2. One alert sink wired to loop stalls, worker breaker open, quarantine,
+   dead-letter, `/ready` flips and client-error rate (O-3); the worker never
+   calls `core.alerts` today.
+3. Truthful readiness: GoTrue probe on the gateway, loop-tick age and
+   breaker state on the worker.
+4. The post-deploy probe as a required CI job (O-6); the live Playwright
+   smoke has zero CI coverage.
+5. Build sha and user id on client-error rows, hidden sourcemaps, the
+   correlation id shown in error toasts and sent as `X-Request-Id` (O-4).
+6. `media_signed_url_db_pending` demoted from INFO (432 lines in three
+   minutes on 2026-09-04; 3,000 Railway lines cover six minutes) and
+   retention jobs for client errors and pipeline events (O-2).
+
+Metrics on `/metrics` are process-local sliding-window gauges that reset on
+deploy; Prometheus `rate()` over them is wrong (O-5).
 
 Related: [[Reliability Contract]] · [[Incident Playbook]] · [[Data Model]]

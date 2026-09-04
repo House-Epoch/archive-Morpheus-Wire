@@ -1,7 +1,7 @@
 ---
 aliases: [gateway, web service, API edge]
 tags: [type/concept, area/web, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-04
 source: web/gateway_app.py · web/routes/* · web/auth_middleware.py · web/proxy.py
 ---
 # Gateway
@@ -68,5 +68,25 @@ is described in [[Sidecar Retirement]].
    a double click never creates two jobs.
 4. Errors return problem details with a correlation id; the body never
    contains ports, paths or stack text.
+5. Nothing blocks the event loop on a request path: no Story Atom graph open,
+   file read, JSON decode of a file, `rglob`, `subprocess`, `time.sleep`,
+   hashing of file bytes or advisory lock outside `asyncio.to_thread`
+   (`AGENTS.md` rule 7; lint rule MW002 once WP-12 Part G lands).
+6. Every request leaves one structured `gateway_request` log line: method,
+   route template, status, duration, correlation id, user id, graph opens.
+
+> [!todo] Gaps found by [[2026-09-04 Production Audit]] (fixes: [[WP-12 Production Readiness]])
+> - Invariant 5 is still violated by hydrate and mirror disk I/O plus a
+>   `time.sleep` lock poll on `/select`, list and workspace open (S-2), by
+>   the media-tools routes' graph opens and `rglob` (S-3), and by the
+>   gateway's own REST helper decoding any body size on the loop (S-9).
+> - Invariant 6 does not exist yet: uvicorn runs with `access_log=False` and
+>   there is no request-log middleware (O-1); the 2026-09-04 session-loss
+>   incident could not be reconstructed server-side.
+> - `/auth/lookup` is unauthenticated, reveals whether an email has an
+>   account, and pages the whole GoTrue user list on the loop (A-3).
+> - `/ready` probes PostgREST only; a rotated anon key stays green (S-7).
+> - The Studio's sign-out uses supabase-js's global scope, which revokes every
+>   session of the user on every device (S-1).
 
 Related: [[Security and Multi-tenancy]] · [[Studio Frontend]] · [[Worker and Job Lifecycle]]
