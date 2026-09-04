@@ -31,13 +31,20 @@ You may not:
 
 ---
 
-# EXACTLY ONE FRAME PER CLIP
+# ONE OPENING FRAME PER CLIP, AND SOMETIMES A TERMINAL ONE
 
-Every clip owns **exactly one approved frame**, and every approved frame produces exactly one clip in the same order. Each approved frame is the only reason to open a new clip; nothing else opens one, and nothing merges two. `clip_count` equals the approved frame count. The owned frame is emitted as `role: opening_anchor`, `order: 1`, and nothing else sits in `frames[]`.
+Every clip opens on **one approved frame** (`role: opening_anchor`, `order: 1`), and every approved frame is owned by exactly one clip. An approved frame is the only reason to open a new clip, and a frame opens one unless the frame before it can carry it as a terminal anchor.
 
-The video provider takes that one image as the **first moment** of the clip and generates forward from it. There is no second picture to arrive at: the clip resolves into the `tail_state` you author, not into the next frame. Neighboring frames are continuity context only; they tell you where the story has been and where it is going, never what this clip's generation is anchored on.
+A clip may also own the **next** frame as `role: terminal_anchor`, `order: 2`, when both of these hold:
 
-A clip is one playable temporal unit that begins on its frame.
+- that frame continues this picture: its `reuse` points at this clip's opening frame, or up a chain that reaches it (same place, same view or an adjacent wedge, same people, same light);
+- the two frames carry one continuous exchange or one continuous action: a question and its answer, a line and the reaction it earns, a reach and the contact.
+
+Then the provider is given the opening still as the first moment and the terminal still as the moment to arrive at, and the clip plays the exchange as one held shot instead of two cuts. `clip_count` is the number of clips, which is now at most the frame count. Never own more than two frames, never skip a frame, never own a frame that a cut separates from this one.
+
+Twenty-four cuts in 128 seconds is a slideshow. A six-line exchange with the same two people in the same room wants two or three held clips, not six.
+
+A clip is one playable temporal unit that begins on its opening frame and, when it has one, resolves into its terminal frame; otherwise it resolves into the `tail_state` you author.
 
 ---
 
@@ -89,15 +96,17 @@ Before choosing durations, inspect the complete effective dialogue ledger. It is
 
 Every effective `spk_` / `dlgx_` identity must be scheduled exactly once, in canonical order. Do not rewrite, omit, duplicate, or compress lines, and do not schedule both a source `spk_` and the `dlgx_` that replaced it when only one belongs to the effective set.
 
-Plan at the pace Acting will perform: a natural line runs about **15 words per 10 seconds** (`slot_s = 10 × words ÷ 15`), plus roughly `0.6 s` of breath between lines, plus any reaction room the exchange needs. That gives practical capacity:
+Plan at the pace people speak on camera: **2.5 words per second** (`slot_s = words ÷ 2.5`), plus `0.6 s` of breath between lines, plus any reaction room the exchange needs. Slower than that is not gravitas; it is a provider stretching a line or filling with silence, and the run pays for the seconds. That gives practical capacity:
 
 | Duration | Roughly holds |
 |----------|---------------|
-| 2 s | one line of ≤3 words, or no speech |
-| 4 s | one 6-word line |
-| 6 s | two short lines with a breath between |
-| 10 s | about 15 words across one to three lines |
-| 10 s + 15 s extension | about 37 words of the same continuous exchange |
+| 2 s | one line of ≤4 words, or no speech |
+| 4 s | one 9-word line, or two 3-word lines |
+| 6 s | about 13 words across two lines with a breath between |
+| 10 s | about 23 words across two to four lines |
+| 10 s + 15 s extension | about 58 words of the same continuous exchange |
+
+The floor is mechanical: `speech_floor_s = ceil(Σ words ÷ 2.5 + 0.6 × lines)` over every line the clip speaks (its own pictures' lines plus carried ones). `primary_duration_s + extension_budget_s` is never below it; package code raises the clock to the floor if a plan comes in short, so plan to the floor yourself rather than being corrected.
 
 Speech capacity is a hard constraint. Speech is sequential unless canonical dialogue or performance already establishes interruption or overlap; when it does, keep that overlap on the same clip clock rather than serializing it. A general free-for-all overlap is not allowed.
 

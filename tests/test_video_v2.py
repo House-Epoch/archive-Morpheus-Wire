@@ -256,7 +256,7 @@ class VideoV2ContractTests(unittest.TestCase):
             ],
         }
         problems = _clip_plan_problems(plan, frames)
-        self.assertTrue(any("exactly one frame" in item for item in problems))
+        self.assertTrue(any("at most one terminal frame" in item for item in problems))
 
     def test_planner_speech_on_extension_requires_budget(self) -> None:
         from storyatom.package.video_contract import video_agent_intake_problems

@@ -40,6 +40,7 @@ from storyatom.llm.client import (
 from storyatom.package.speech_emit import speech_emit_problems
 from storyatom.package.video_contract import (
     VIDEO_LAYER_FORMATS,
+    apply_speech_floor,
     canonical_video_context,
     complete_clip_speech,
     effective_dialogue_rows,
@@ -433,7 +434,9 @@ def _video_graph_context(
                 "# FINAL EXACT OUTPUT LEDGER — immediately before your answer",
                 "These are observability rows that package code gathers from exact owned "
                 "frames. Do not emit event_ids or movement_ids. Every frames[].order "
-                "restarts at 1. Every clip owns exactly one frame and "
+                "restarts at 1. Every clip owns its opening frame and may also own the "
+                "next frame as terminal_anchor when that frame continues the same "
+                "picture (position.reuse) and the same continuous exchange; "
                 "primary_duration_s is an integer from 2 through 10.",
                 *closure_rows,
             ]
@@ -912,6 +915,8 @@ def _write_nodes(
         written.append(cid)
         for problem in canon.validate(cid):
             problems.append(f"{spec.name}: {cid} — {problem}")
+        for problem in _wardrobe_state_problems(cid, item):
+            problems.append(f"{spec.name}: {cid} — {problem}")
         edges += _write_edges(
             spec,
             item.get(EDGES_KEY),
@@ -1249,6 +1254,43 @@ def _write_patches(
     return written
 
 
+_WARDROBE_SLOTS = ("headware", "top", "bottoms", "footware")
+_WARDROBE_EMPTY_WORDS = frozenset({"none", "n/a", "na", "-", "unknown", "tbd", ""})
+
+
+def _wardrobe_state_problems(cid: str, item: dict[str, Any]) -> list[str]:
+    """A wardrobe-base state must dress every slot with a garment or a concrete absence.
+
+    Live 2026-09-02 a state read "straight-leg trousers to the knee" and a
+    plate lost its footwear; the slots were present but hollow. Each slot is
+    a made garment (cut, material, fastening, wear) or a stated absence
+    ("bare head", "bare feet"), never a bare "none" and never empty.
+    """
+    if not cid.startswith("state_") or cid.startswith("state_trigger_"):
+        return []
+    if str(item.get("kind") or "").strip().lower() != "wardrobe":
+        return []
+    wardrobe = item.get("wardrobe")
+    if not isinstance(wardrobe, dict):
+        return ["wardrobe must be an object with headware, top, bottoms and footware"]
+    problems: list[str] = []
+    for slot in _WARDROBE_SLOTS:
+        value = str(wardrobe.get(slot) or "").strip()
+        if value.lower() in _WARDROBE_EMPTY_WORDS:
+            problems.append(
+                f"wardrobe.{slot} is missing; name the garment (cut, material, fastening, wear) "
+                "or a concrete absence such as 'bare feet'"
+            )
+        elif len(value.split()) < 2 and value.lower() not in {"barefoot", "bareheaded"}:
+            problems.append(
+                f"wardrobe.{slot} '{value}' is a tag, not a garment; name cut, material or wear"
+            )
+    lowered = " ".join(str(wardrobe.get(slot) or "") for slot in _WARDROBE_SLOTS).lower()
+    if "trousers" in lowered and "to the knee" in lowered:
+        problems.append("wardrobe contradicts itself: trousers that end at the knee are shorts or breeches; say which")
+    return problems
+
+
 def _complete_stored_clip_plan(
     store: Store,
     scope: str | None,
@@ -1274,6 +1316,7 @@ def _complete_stored_clip_plan(
     view, pictures, _opener = canonical_video_context(store, subject, scope)
     rows = [row for row in clips if isinstance(row, dict)]
     completed = complete_clip_speech(view, subject, pictures, rows)
+    completed = apply_speech_floor(view, completed)
     if completed is rows:
         return plan
     by_id = {id(row): new for row, new in zip(rows, completed)}

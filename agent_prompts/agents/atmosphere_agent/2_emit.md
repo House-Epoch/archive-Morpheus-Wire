@@ -54,7 +54,7 @@ Each patch row is:
 
 | Field | Req | Contents |
 |---|---|---|
-| `world_condition` | yes | One concrete sentence describing the visible state of ordinary life surrounding the foreground event. No light, weather, sound, mood shorthand, or camera language. |
+| `world_condition` | yes | One concrete sentence describing the visible state of ordinary life surrounding the foreground event. No light, weather, sound, mood shorthand, or camera language. Never quote your reasoning or the source ("the source describes…", "no living activity registers…"); state what is there, or state that the place is empty in four words and stop. |
 | `social_context` | yes | What kind of public, private, domestic, occupational, ceremonial, recreational, institutional, ecological, or emergency situation this is. |
 | `population_density` | yes | `empty`, `sparse`, `moderate`, `busy`, `dense`, or `mass`; explain the story-supported reason in prose after the token. |
 | `background_activity[]` | yes | Ordered visible activities from most narratively relevant to least; may be empty only when the world is truthfully empty or inactive. |

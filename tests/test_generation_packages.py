@@ -159,19 +159,27 @@ class PrimitiveTests(unittest.TestCase):
             "of": "frame_scene_0001_0002", "same": 90,
             "difference": "Ren now looks up from the ledger.",
         })
-        self.assertIn("Continues from frame_scene_0001_0002", package["prompt"])
-        self.assertIn("EDIT: Ren now looks up from the ledger.", package["prompt"])
+        # the edit instruction leads the prompt; the renderer reads it first
+        self.assertTrue(package["prompt"].startswith("EDIT IMAGE: Ren now looks up from the ledger."))
+        self.assertIn("edit the provided previous frame frame_scene_0001_0002", package["prompt"])
+
+    def test_reuse_at_the_gate_is_bound(self) -> None:
+        package = frame_package([self._positioned(reuse={
+            "of": "frame_scene_0001_0002", "same": 50, "difference": "he looks up",
+        })]).packages[0]
+        self.assertEqual(package["reference_bindings"]["reuse"]["same"], 50)
+        self.assertTrue(package["prompt"].startswith("EDIT IMAGE: he looks up"))
 
     def test_reuse_below_the_gate_or_unnamed_is_not_bound(self) -> None:
-        """Blocking's own gate: >=75% the same picture, and name the change."""
+        """Blocking's own gate: >=50% the same picture, and name the change."""
         for reuse in (
-            {"of": "frame_scene_0001_0002", "same": 50, "difference": "he looks up"},
+            {"of": "frame_scene_0001_0002", "same": 40, "difference": "he looks up"},
             {"of": "frame_scene_0001_0002", "same": 90, "difference": ""},
             {"of": "", "same": 90, "difference": "he looks up"},
         ):
             package = frame_package([self._positioned(reuse=reuse)]).packages[0]
             self.assertNotIn("reuse", package["reference_bindings"])
-            self.assertNotIn("Continues from", package["prompt"])
+            self.assertNotIn("EDIT IMAGE", package["prompt"])
 
     def test_a_frame_without_reuse_keeps_its_binding_shape(self) -> None:
         """An unconditional key would rewrite every existing frame's hash."""

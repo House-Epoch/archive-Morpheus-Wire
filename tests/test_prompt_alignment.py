@@ -361,7 +361,7 @@ class BlockingFacingLookingTests(unittest.TestCase):
         self.assertGreaterEqual(len(stagings), 1)
 
     def test_example_reuses_the_nearest_earlier_frame_above_the_gate(self) -> None:
-        """Reuse is optional in the emit contract; when present it must be legal."""
+        """Reuse is expected on continued pictures; when present it must be legal."""
         raw = example_document("blocking_agent")
         assert raw is not None
         doc = json.loads(raw)
@@ -377,11 +377,14 @@ class BlockingFacingLookingTests(unittest.TestCase):
             of = str(reuse.get("of") or "")
             same = int(reuse.get("same") or 0)
             difference = str(reuse.get("difference") or "")
-            self.assertGreaterEqual(same, 75)
+            self.assertGreaterEqual(same, 50)
+            self.assertLessEqual(same, 100)
             self.assertTrue(difference.strip())
             self.assertIn(of, seen)
-            self.assertIn(of, str((patch.get("value") or {}).get("staging") or ""))
+            # staging stands on its own: it never leans on the earlier picture by name
+            self.assertNotIn(of, str((patch.get("value") or {}).get("staging") or ""))
             seen.append(cid)
+        self.assertTrue(any((p.get("value") or {}).get("reuse") for p in doc.get("patches") or []))
 
     def test_synopsis_forbids_ordered_event_lists(self) -> None:
         text = _pack("synopsis_agent")

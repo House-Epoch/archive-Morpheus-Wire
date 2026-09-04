@@ -28,7 +28,7 @@ Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this 
 |------|-----|----------|
 | `clip_id` | yes | `clip_<container>_<nnnn>` |
 | `sequence` | yes | 1-based |
-| `frames[]` | yes | exactly one owned approved frame: `{frame_id, role: opening_anchor, order: 1}` |
+| `frames[]` | yes | the owned approved frame `{frame_id, role: opening_anchor, order: 1}`, plus at most one `{frame_id, role: terminal_anchor, order: 2}` when the next frame continues this picture (its `reuse` points here or up this chain) and the two frames carry one continuous exchange or action |
 | `references.required[]` | yes | intentional canonical image refs (may be empty only when no bound visual identity/place/prop requires one) |
 | `references.optional[]` | yes | intentional optional refs |
 | `primary_duration_s` | yes | integer `2..10`; prefer `2` for quick visual beats |
@@ -36,7 +36,7 @@ Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this 
 | `speech[]` | yes | effective `spk_` / `dlgx_` ids this clip performs, delivery order |
 | `tail_state` | yes | object with usable terminal intent |
 
-`frames[]` rules: every clip owns exactly one approved frame and every approved frame appears in exactly one clip. Preserve approved frame order exactly, use `role: opening_anchor`, and use clip-local `order: 1`. Never merge frames or list the same `frame_id` twice. `clip_count` equals the approved frame count.
+`frames[]` rules: every clip opens on one approved frame (`role: opening_anchor`, `order: 1`) and every approved frame appears in exactly one clip. A clip may also own the next approved frame as `role: terminal_anchor`, `order: 2` when that frame continues this picture and the same exchange or action. Preserve approved frame order exactly, never skip a frame, never list the same `frame_id` twice, never own more than two. `clip_count` equals the number of clips, at most the approved frame count.
 
 ### Each `speech[]` row
 

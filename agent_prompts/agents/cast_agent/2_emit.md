@@ -47,7 +47,7 @@ Agent: `cast_agent`.
 | `tags` | yes | same declare tags |
 | `band` | yes | one of the five closed bands (matches slug) |
 | `stage` | no | species' own stage word when it differs from band |
-| `build` `height` `face` `hair` `marks` | yes | body at this stage; infer if source silent; `hair` = cut/length/texture (colour stays on cast `color.hair`) |
+| `build` `height` `face` `hair` `marks` | yes | body at this stage; infer if source silent. Each is a sentence of measurable facts the renderer can draw, never a tag: `hair` names length, texture, how it is worn and how it moves (*"black, straight, cut level at the shoulders, tucked behind the left ear"*, never *"short"*); `face` names shape, brow, eyes, mouth and one wear mark; `marks` names one permanent distinguishing mark or states there is none. Colour stays on cast `color`. |
 | `pitch` `timbre` `tone` `delivery` | no | required when this person has more than one `age_` |
 | `edges[]` | yes | `belongs_to` -> parent `cast_` |
 
@@ -109,7 +109,7 @@ Agent: `cast_agent`.
       "build": "Heavy through shoulders and forearms; stands square.",
       "height": "A hand taller than most men on the quay.",
       "face": "Long and deep-lined; nose broken once and set badly.",
-      "hair": "Cut short, receding at the temples.",
+      "hair": "Cropped close at the sides, a finger longer on top and pushed back off the brow; coarse, straight, receding at the temples; never moves.",
       "marks": "White rope scar across the right hand; two fingers do not straighten.",
       "edges": [{"to": "cast_ren", "type": "belongs_to"}]
     }
