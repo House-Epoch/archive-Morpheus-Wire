@@ -212,7 +212,6 @@ def _operator_supplied(row: dict[str, Any]) -> bool:
         row.get("user_uploaded") is True
         or marker in _SUPPLIED_MARKERS
         or status == "user_uploaded"
-        or (str(row.get("source_mode") or "").lower() == "supplied" and bool(source_asset))
     )
 
 
@@ -233,18 +232,11 @@ def _supplied_source_pointer(
     row = get_artifact(state, entity_id)
     marker = str(row.get("modified_by") or row.get("source") or "").lower()
     source_asset = str(row.get("source_asset_id") or "").strip()
-    operator_supplied = (
-        row.get("user_uploaded") is True
-        or marker
-        in {
-            "user_uploaded",
-            "user-upload",
-            "uploaded",
-            "ui_upload",
-            "user_upload",
-        }
-        or (str(row.get("source_mode") or "").lower() == "supplied" and bool(source_asset))
-    )
+    # ``source_mode`` is copied onto canonical materialized output. It is not
+    # operator provenance: treating it as such feeds a generated plate back as
+    # a supplied root, mutates the binding hash after render, and makes the
+    # package immediately stale on its gate check.
+    operator_supplied = _operator_supplied(row)
     if not operator_supplied:
         return None
     rel = source_asset or str(row.get("image_artifact_id") or "").strip()
