@@ -516,6 +516,7 @@ The runtime is **Python** (`requirements.txt`: FastAPI, uvicorn, httpx, pydantic
 Required env keys:
 
 - `OPENAI_API` (or `OPENAI_API_KEY`) — wave 0.5 when `expand_prompt_agent` dispatches (`OPENAI_MODEL=gpt-5.6-sol`)
+  - The `openai-sol` tier is one continuous Sol attempt (`OPENAI_REQUEST_TIMEOUT_SECONDS`, default 540) and then a recorded `grok-4.6` call at the same reasoning effort if that call did not succeed, exactly like Chrono's lane; the whole tree ends inside the embedding runtime's 1,206 s subprocess lease.
 - `XAI_API_KEY` — every dispatched agent except wave 0.5 and waves 5–6 (`XAI_MODEL=grok-4.3`)
 - `DEEPSEEK_API` — waves 5 and 6 (`DEEPSEEK_MODEL=deepseek-v4-flash`)
 

@@ -35,6 +35,7 @@ from storyatom.llm.client import (
     ClientPool,
     RetryPolicy,
     chat_json_chrono,
+    chat_json_sol_tier,
     chat_json_with_retry,
 )
 from storyatom.package.speech_emit import speech_emit_problems
@@ -724,6 +725,24 @@ async def call_agent(
             max_tokens=max_tokens,
             images=images,
             retry=retry,
+        )
+    elif spec.model == "openai-sol" and callable(
+        getattr(client_pool, "explicit_client", None)
+    ):
+        # The Sol tier is one long reasoning answer per call, like Chrono:
+        # one continuous bounded attempt, then a recorded Grok lane. Running
+        # it through the plain tier client used to cut three attempts at
+        # 180 s each and end the outline job on a bare TimeoutError.
+        result = await chat_json_sol_tier(
+            client_pool,
+            payload.system,
+            user_text,
+            reasoning_effort=spec.reasoning_effort,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            images=images,
+            retry=retry,
+            lane=spec.name,
         )
     else:
         result = await chat_json_with_retry(

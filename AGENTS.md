@@ -20,7 +20,9 @@ created on demand.
 
 ### Secrets (only needed for the LLM pipeline, not for tests or the web service)
 - `OPENAI_API` (or `OPENAI_API_KEY`) — optional wave 0.5 `expand_prompt_agent`
-  (`OPENAI_MODEL=gpt-5.6-sol`, reasoning effort high).
+  (`OPENAI_MODEL=gpt-5.6-sol`, reasoning effort high). The tier gets one continuous
+  attempt (`OPENAI_REQUEST_TIMEOUT_SECONDS`, default 540) and then falls back to a
+  recorded `grok-4.6` call at the same effort; see `storyatom/llm/client.py::chat_json_sol_tier`.
 - `XAI_API_KEY` — xAI/Grok waves (1, 2, 2.5, 3, 3.5, 4, 7).
 - `DEEPSEEK_API` — DeepSeek waves (3.2, 5, 6).
 - A missing key stops `run` before the first call, naming the variable. Optional overrides:
