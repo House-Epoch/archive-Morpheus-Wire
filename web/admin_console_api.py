@@ -143,6 +143,7 @@ async def create_team(request: Request) -> JSONResponse:
     billing_email = str((body or {}).get("billing_email") or "").strip() or None
 
     from persistence import get_teams_persistence
+    from persistence.teams import TeamSlugTakenError
     persistence = get_teams_persistence()
     if persistence is None:
         raise HTTPException(status_code=503, detail="persistence_unavailable")
@@ -154,6 +155,9 @@ async def create_team(request: Request) -> JSONResponse:
             tier=tier,
             billing_email=billing_email,
         )
+    except TeamSlugTakenError as exc:
+        # Never a takeover: the slug belongs to another team (audit D-6).
+        raise HTTPException(status_code=409, detail=f"team_slug_taken: {exc}")
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=f"team_create_failed: {exc}")
     if not team or not team.get("id"):

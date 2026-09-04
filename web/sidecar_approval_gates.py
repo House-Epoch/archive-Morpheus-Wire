@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
@@ -153,6 +154,24 @@ def apply_gate_approval(
     return approvals
 
 
+class CheckpointStateSyncError(RuntimeError):
+    """The durable gate-approval row could not be written.
+
+    Approvals are durable rows, never only files (Reliability Contract rule
+    9). Callers must not spawn the paid job this approval unlocks until the
+    row is confirmed; the sidecar routes turn this into a retryable 503.
+    """
+
+
+def _unconfigured_supabase_allowed() -> bool:
+    return str(os.getenv("MORPHEUSWIRE_ALLOW_UNCONFIGURED_SUPABASE") or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
 async def sync_checkpoint_state_to_supabase(
     project_id: str,
     approvals: dict[str, Any] | None,
@@ -161,8 +180,19 @@ async def sync_checkpoint_state_to_supabase(
     persistence: Any,
     log_exception: Callable[..., None],
 ) -> None:
+    """Write the approval state to ``user_projects``; raise when it did not land.
+
+    Before 2026-09-04 a failed write was logged at WARNING and the caller
+    spawned the paid job anyway; the next pod then re-read the durable row,
+    saw no approval, and re-offered the gate while the job had already spent
+    (2026-09-04 Production Audit, D-4).
+    """
     if persistence is None:
-        return
+        if _unconfigured_supabase_allowed():
+            # Offline harnesses (the CI package smoke) boot without Supabase
+            # on purpose; there is no durable row to write there.
+            return
+        raise CheckpointStateSyncError("persistence unavailable; approval not durable")
     try:
         await persistence.update_user_project_checkpoint_state(
             project_id,
@@ -174,7 +204,8 @@ async def sync_checkpoint_state_to_supabase(
             "SupabasePersistence",
             "checkpoint_state_sync_failed",
             exc,
-            level=logging.WARNING,
+            level=logging.ERROR,
             project_id=project_id,
             current_gate=current_gate,
         )
+        raise CheckpointStateSyncError(f"{type(exc).__name__}: {exc}") from exc

@@ -27,6 +27,10 @@ def normalize_team_role(value: str | None) -> str:
     return role if role in TEAM_ROLES else "member"
 
 
+class TeamSlugTakenError(RuntimeError):
+    """The requested team slug already belongs to another team."""
+
+
 class Teams(Grants):
     async def fetch_team(self, team_id: str) -> dict[str, Any] | None:
         team_id_clean = str(team_id or "").strip()
@@ -75,11 +79,27 @@ class Teams(Grants):
             "billing_email": str(billing_email or "").strip() or None,
             "metadata": metadata or {},
         }
-        rows = await self.upsert_rows(
-            MORPHEUSWIRE_TEAMS_TABLE,
-            team_payload,
-            on_conflict="slug",
-        )
+        # A plain insert. This used to be an upsert on the globally unique
+        # ``slug``: a second user creating "Studio" rewrote the existing
+        # team's owner, name, tier and billing email and then added
+        # themselves as owner (2026-09-04 Production Audit, D-6). A taken
+        # slug is now a conflict the caller reports, never a takeover.
+        try:
+            response = await self._request(
+                "POST",
+                f"/rest/v1/{MORPHEUSWIRE_TEAMS_TABLE}",
+                headers=self._headers({"Prefer": "return=representation"}),
+                json=team_payload,
+            )
+        except RuntimeError as exc:
+            detail = str(exc)
+            if "409" in detail or "23505" in detail or "duplicate key" in detail.lower():
+                raise TeamSlugTakenError(
+                    f"team slug already exists: {team_payload['slug']}"
+                ) from exc
+            raise
+        data = response.json()
+        rows = data if isinstance(data, list) else [data]
         team = rows[0] if rows else team_payload
         team_id = str(team.get("id") or "").strip()
         if team_id:

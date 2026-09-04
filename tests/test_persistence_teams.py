@@ -31,16 +31,29 @@ def test_stable_team_slug_normalizes_human_names():
     assert normalize_team_role("operator") == "member"
 
 
-def test_create_team_upserts_team_and_owner_membership():
+def test_create_team_inserts_team_and_upserts_owner_membership():
     client = _client()
+    inserts = []
     calls = []
+
+    class _Response:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def json(self):
+            return self._rows
+
+    async def fake_request(method, path, **kwargs):
+        # The team row is a plain insert (never an upsert on the unique slug,
+        # which let a second user take over an existing team -- audit D-6).
+        inserts.append((method, path, kwargs.get("json")))
+        return _Response([{**kwargs.get("json"), "id": "team_1"}])
 
     async def fake_upsert(table, payload, *, on_conflict):
         calls.append((table, payload, on_conflict))
-        if table == MORPHEUSWIRE_TEAMS_TABLE:
-            return [{**payload, "id": "team_1"}]
         return [payload]
 
+    client._request = fake_request
     client.upsert_rows = fake_upsert
 
     result = asyncio.run(
@@ -54,13 +67,13 @@ def test_create_team_upserts_team_and_owner_membership():
 
     assert isinstance(client, Teams)
     assert result["id"] == "team_1"
-    team_table, team_payload, team_conflict = calls[0]
-    member_table, member_payload, member_conflict = calls[1]
-    assert team_table == MORPHEUSWIRE_TEAMS_TABLE
-    assert team_conflict == "slug"
+    method, path, team_payload = inserts[0]
+    assert method == "POST"
+    assert path == f"/rest/v1/{MORPHEUSWIRE_TEAMS_TABLE}"
     assert team_payload["slug"] == "the-studio-team"
     assert team_payload["tier"] == "free"
     assert team_payload["billing_email"] == "billing@example.com"
+    member_table, member_payload, member_conflict = calls[0]
     assert member_table == MORPHEUSWIRE_TEAM_MEMBERS_TABLE
     assert member_conflict == "team_id,user_id"
     assert member_payload == {"team_id": "team_1", "user_id": "user_123456789", "role": "owner"}

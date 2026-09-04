@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import re
 import time
@@ -293,6 +294,12 @@ class _Unset:
 
 _UNSET = _Unset()
 
+# Returned by ``_read_pipeline_job_payload_strict`` when the read itself
+# failed, so writers can tell "no stored payload" from "could not read it".
+_PAYLOAD_READ_FAILED = object()
+
+LOGGER = logging.getLogger("persistence.pipeline_jobs")
+
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -530,7 +537,23 @@ class PipelineJobs(GraphSnapshots):
         Payload merging is best-effort metadata preservation, never a gate on
         the write itself: a transient Supabase 5xx here must degrade to "no
         metadata carried forward" rather than fail the status transition the
-        caller actually asked for.
+        caller actually asked for. Writers that must not replace the payload
+        blind use ``_read_pipeline_job_payload_strict`` instead.
+        """
+        existing = await self._read_pipeline_job_payload_strict(project_id, job_key)
+        return None if existing is _PAYLOAD_READ_FAILED else existing
+
+    async def _read_pipeline_job_payload_strict(self, project_id: str, job_key: str) -> Any:
+        """Like ``_read_pipeline_job_payload`` but returns ``_PAYLOAD_READ_FAILED``
+        when the read itself failed, so a writer can tell "the row has no
+        payload" from "I could not read the payload".
+
+        The 2-second heartbeat replaces the JSONB wholesale after merging the
+        stored metadata forward; when the read failed it used to skip the
+        merge and write the caller's partial snapshot, stripping
+        ``economy_hold_id``, ``circuit_breaker``, attempt and retry counts and
+        the spend binding -- and every later heartbeat preserved the stripped
+        row (2026-09-04 Production Audit, D-3).
         """
         try:
             rows = await self.select_rows(
@@ -542,8 +565,14 @@ class PipelineJobs(GraphSnapshots):
                     "limit": "1",
                 },
             )
-        except Exception:  # noqa: bare-except-ok
-            return None
+        except Exception as exc:  # noqa: BLE001 - reported to the caller as a sentinel
+            LOGGER.warning(
+                "pipeline_job_payload_read_failed project=%s job=%s error_type=%s",
+                project_id,
+                job_key,
+                type(exc).__name__,
+            )
+            return _PAYLOAD_READ_FAILED
         return rows[0].get("payload") if rows else None
 
     async def _read_pipeline_job_pause_state(
@@ -771,17 +800,31 @@ class PipelineJobs(GraphSnapshots):
             row["target_phase"] = target_phase
         if payload is not None:
             payload_out = dict(payload)
-            existing_payload = await self._read_pipeline_job_payload(project_id, job_key)
-            if isinstance(existing_payload, dict):
-                _preserve_pipeline_payload_metadata(
-                    existing_payload,
-                    payload_out,
-                    skip_keys=frozenset(payload_drop_keys or ()),
+            existing_payload = await self._read_pipeline_job_payload_strict(project_id, job_key)
+            if existing_payload is _PAYLOAD_READ_FAILED:
+                # Could not read the stored payload, so the preserve pass
+                # cannot run. Writing the caller's snapshot anyway would
+                # strip the hold id, breaker and retry budget from the row
+                # (D-3). Leave the payload column alone for this heartbeat:
+                # the lease still refreshes (updated_at), and the next tick
+                # carries the payload once the read succeeds. The RPC keeps
+                # the stored payload when p_payload is null.
+                LOGGER.warning(
+                    "pipeline_job_heartbeat_payload_skipped project=%s job=%s reason=payload_read_failed",
+                    project_id,
+                    job_key,
                 )
             else:
-                # Still strip the clear-marker so it never lands in the row.
-                payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, None)
-            row["payload"] = payload_out
+                if isinstance(existing_payload, dict):
+                    _preserve_pipeline_payload_metadata(
+                        existing_payload,
+                        payload_out,
+                        skip_keys=frozenset(payload_drop_keys or ()),
+                    )
+                else:
+                    # Still strip the clear-marker so it never lands in the row.
+                    payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, None)
+                row["payload"] = payload_out
         token = str(project_fence_token or "").strip()
         if token and project_fence_version is not None:
             result = await self.rpc(
@@ -812,6 +855,128 @@ class PipelineJobs(GraphSnapshots):
             payload=row,
             filters=filters,
         )
+        return bool(rows)
+
+    async def _transition_unfenced_job_if_owned(
+        self,
+        *,
+        project_id: str,
+        job_key: str,
+        worker_name: str | None,
+        status: str,
+        progress: int,
+        message: str,
+        active_phase: int | None = None,
+        target_phase: int | None = None,
+        cancel_requested: bool | None = None,
+        payload: dict[str, Any] | None = None,
+        result: dict[str, Any] | None = None,
+        owner_user_id: str | None = None,
+        owner_email: str | None = None,
+        attempt_count: int | None = None,
+        next_eligible_at: str | None | _Unset = _UNSET,
+        payload_drop_keys: frozenset[str] | None = None,
+    ) -> bool:
+        """Ownership-filtered PATCH for rows without a fence token.
+
+        The row must still be ``running`` and still claimed by ``worker_name``
+        (``worker_name IS NULL`` for an unclaimed row). Returns ``False`` when
+        nothing matched: another actor already transitioned the row and this
+        worker's state must not be stamped over it.
+        """
+        now = _utc_now()
+        row: dict[str, Any] = {
+            "status": status,
+            "progress": int(progress),
+            "message": message,
+            "active_phase": active_phase,
+            "target_phase": target_phase,
+            "result": result or {},
+            "worker_name": None if status == "queued" else worker_name,
+            "claimed_by": None if status == "queued" else worker_name,
+            "completed_at": now if status in {"complete", "error"} else None,
+            "updated_at": now,
+        }
+        if cancel_requested is not None:
+            row["cancel_requested"] = bool(cancel_requested)
+        if status == "queued":
+            row["attempt_count"] = 0
+            row["next_eligible_at"] = None
+            row["started_at"] = None
+            row["completed_at"] = None
+        if attempt_count is not None:
+            row["attempt_count"] = int(attempt_count)
+        if not isinstance(next_eligible_at, _Unset):
+            row["next_eligible_at"] = next_eligible_at
+        owner_user_id_clean = (owner_user_id or "").strip()
+        owner_email_clean = (owner_email or "").strip()
+        if owner_user_id_clean:
+            row["owner_user_id"] = owner_user_id_clean
+        if owner_email_clean:
+            row["owner_email"] = owner_email_clean
+
+        if payload is not None or status == "queued":
+            payload_out: dict[str, Any] = dict(payload or {})
+            drop_keys = frozenset(payload_drop_keys or frozenset())
+            existing_payload = await self._read_pipeline_job_payload_strict(project_id, job_key)
+            if existing_payload is _PAYLOAD_READ_FAILED:
+                # A terminal write must still land; the caller's payload is
+                # the fullest picture available. Say so.
+                LOGGER.warning(
+                    "pipeline_job_transition_payload_unmerged project=%s job=%s status=%s",
+                    project_id,
+                    job_key,
+                    status,
+                )
+                existing_payload = None
+            if status == "queued":
+                for key in _PIPELINE_QUEUED_CLEARED_KEYS:
+                    payload_out.pop(key, None)
+                clear_revision_pin = bool(
+                    payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, False)
+                )
+                _preserve_pipeline_payload_metadata(
+                    existing_payload,
+                    payload_out,
+                    skip_keys=_PIPELINE_QUEUED_PRESERVE_SKIP_KEYS | drop_keys,
+                )
+                if clear_revision_pin:
+                    for key in _PIPELINE_DISPATCH_REVISION_KEYS:
+                        payload_out.pop(key, None)
+                else:
+                    dispatch_revision = _pipeline_payload_revision(payload_out)
+                    if dispatch_revision:
+                        payload_out.setdefault("dispatch_revision", dispatch_revision)
+                    else:
+                        payload_out["dispatch_revision"] = _current_service_build_revision()
+            else:
+                if isinstance(existing_payload, dict):
+                    _preserve_pipeline_payload_metadata(
+                        existing_payload, payload_out, skip_keys=drop_keys
+                    )
+                payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, None)
+            for key in drop_keys:
+                payload_out.pop(key, None)
+            row["payload"] = payload_out
+
+        worker_clean = str(worker_name or "").strip()
+        filters = {
+            "project_id": f"eq.{project_id}",
+            "job_key": f"eq.{job_key}",
+            "status": "eq.running",
+            "worker_name": f"eq.{worker_clean}" if worker_clean else "is.null",
+        }
+        rows = await self.update_rows(
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE, payload=row, filters=filters
+        )
+        if not rows:
+            LOGGER.warning(
+                "pipeline_job_transition_ownership_lost project=%s job=%s status=%s worker=%s",
+                project_id,
+                job_key,
+                status,
+                worker_clean or None,
+            )
         return bool(rows)
 
     async def transition_pipeline_job_if_owned(
@@ -846,9 +1011,17 @@ class PipelineJobs(GraphSnapshots):
         """
         token = str(project_fence_token or "").strip()
         if not token or project_fence_version is None:
-            await self.update_pipeline_job(
+            # Legacy (unfenced) rows: an ownership-filtered PATCH, never the
+            # unconditional upsert it used to be. The upsert returned True
+            # after stamping whatever state this worker held over a row
+            # another actor may already have completed, cancelled or
+            # settled -- a duplicate paid run or an undone Stop
+            # (2026-09-04 Production Audit, D-8). Zero rows matched means the
+            # row is no longer this worker's to transition.
+            return await self._transition_unfenced_job_if_owned(
                 project_id=project_id,
                 job_key=job_key,
+                worker_name=worker_name,
                 status=status,
                 progress=progress,
                 message=message,
@@ -857,14 +1030,12 @@ class PipelineJobs(GraphSnapshots):
                 cancel_requested=cancel_requested,
                 payload=payload,
                 result=result,
-                worker_name=None if status == "queued" else worker_name,
                 owner_user_id=owner_user_id,
                 owner_email=owner_email,
                 attempt_count=attempt_count,
                 next_eligible_at=next_eligible_at,
                 payload_drop_keys=payload_drop_keys,
             )
-            return True
 
         payload_out: dict[str, Any] | None = None
         if payload is not None or status == "queued":
