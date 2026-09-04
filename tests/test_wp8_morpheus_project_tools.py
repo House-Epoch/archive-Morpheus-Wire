@@ -408,3 +408,75 @@ def test_run_sync_without_a_host_loop_still_runs_locally() -> None:
 
     project_tools.register_host_loop(None)
     assert project_tools._run_sync(_plain()) == 7
+
+
+def _fake_sidecar_spawn(monkeypatch: pytest.MonkeyPatch, spawned: list[dict]) -> None:
+    import sys
+    import types
+
+    module = types.ModuleType("web.sidecar_app")
+
+    async def _spawn_pipeline_phase_job(name: str, phase: int, **kwargs) -> dict:
+        spawned.append({"name": name, "phase": phase, **kwargs})
+        return {"id": name, "status": "queued"}
+
+    module._spawn_pipeline_phase_job = _spawn_pipeline_phase_job  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "web.sidecar_app", module)
+
+
+class _AuthPersistence:
+    def __init__(self) -> None:
+        self.authorizations: list[dict] = []
+
+    async def create_media_execution_authorization(self, **kwargs) -> dict:
+        self.authorizations.append(kwargs)
+        return {"id": kwargs["authorization_id"], **kwargs}
+
+
+def test_swap_entity_records_the_spend_authorization_before_it_enqueues(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Live 2026-09-04: the user approved ~19 credits in chat, the worker took
+    # the job, and every frame failed with "media execution authorization
+    # missing". The approval is the consent; swap_entity must write it.
+    project, execute = _executor(tmp_path)
+    persistence = _AuthPersistence()
+    spawned: list[dict] = []
+    monkeypatch.setenv("MORPHEUSWIRE_MEDIA_BILLING_MODE", "per_item")
+    monkeypatch.setattr("pipeline.media.billing.get_persistence_client", lambda: persistence)
+    monkeypatch.setattr(
+        "web.sidecar_identity_context.current_request_user_ctx", lambda: {"id": "user-42"}
+    )
+    _fake_sidecar_spawn(monkeypatch, spawned)
+
+    receipt = json.loads(execute("swap_entity", json.dumps({"entity_id": "cast_ada"})))
+
+    assert receipt["ok"] is True and receipt["enqueued"] is True
+    assert receipt["frames"] == ["frame_0001"]
+    assert len(persistence.authorizations) == 1
+    auth = persistence.authorizations[0]
+    assert auth["stage"] == "frames"
+    assert auth["actor_id"] == "user-42"
+    assert auth["project_id"] == project.name
+    assert auth["idempotency_key"].startswith("swap:cast_ada:")
+    assert auth["metadata"]["source"] == "morpheus_swap_entity"
+    assert receipt["authorization"]["id"] == auth["authorization_id"]
+    assert spawned and spawned[0]["name"] == "entity_swap"
+
+
+def test_swap_entity_refuses_to_enqueue_when_the_spend_cannot_be_authorized(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _project, execute = _executor(tmp_path)
+    spawned: list[dict] = []
+    monkeypatch.setenv("MORPHEUSWIRE_MEDIA_BILLING_MODE", "per_item")
+    monkeypatch.setattr("pipeline.media.billing.get_persistence_client", lambda: _AuthPersistence())
+    monkeypatch.setattr("web.sidecar_identity_context.current_request_user_ctx", lambda: {})
+    monkeypatch.setattr("web.sidecar_identity_context.resolve_spawn_owner_user_id", lambda: "")
+    _fake_sidecar_spawn(monkeypatch, spawned)
+
+    receipt = json.loads(execute("swap_entity", json.dumps({"entity_id": "cast_ada"})))
+
+    assert receipt["ok"] is False and receipt["enqueued"] is False
+    assert "spend authorization failed" in receipt["error"]
+    assert spawned == []
