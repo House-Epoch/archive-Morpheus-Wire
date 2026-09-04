@@ -99,6 +99,14 @@ plan runs in each running sidecar. Threads doing that hold the GIL, so even
    |---|---|---|---|
    | before | 87 | 7.3 | `video_review`, 92 |
    | after | 1 | 1.55 | `video_review`, 92 |
+   The probe's stall scan (2 000 lines, 79 `web-gateway` events) also named
+   two blockers on the gateway loop itself, both fixed in the same PR:
+   `user_project_dir` called `Path.resolve()` (a stat per path component on
+   the projects volume) for every card and media URL — now a lexical
+   single-segment check (`tests/test_gateway_user_project_dir.py`); and
+   `select_rows` decoded multi-hundred-KB project-asset pages on the loop
+   under the signed-URL route — responses ≥ 128 KB now decode in a worker
+   thread (`persistence/client.py::_decode_json`).
 2. The loop watchdog keeps the outermost repo frames as well as the innermost
    (`core/loop_watchdog.py::_repo_frames`), so the next report names the route
    that paid for the block, not only the leaf.

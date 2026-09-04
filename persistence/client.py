@@ -519,8 +519,19 @@ class SupabaseClient:
             params=params,
             headers=self._headers(),
         )
-        data = response.json()
+        data = await self._decode_json(response)
         return data if isinstance(data, list) else []
+
+    #: Responses at least this large are decoded in a worker thread. A page of
+    #: 1 000 project-asset rows is several hundred KB; decoding it on the event
+    #: loop was sampled as the blocking frame under the signed-URL route
+    #: (``list_project_assets`` → ``select_rows``) on the live gateway, 2026-09-04.
+    _DECODE_OFF_LOOP_BYTES = 128 * 1024
+
+    async def _decode_json(self, response: httpx.Response) -> Any:
+        if len(response.content) >= self._DECODE_OFF_LOOP_BYTES:
+            return await asyncio.to_thread(response.json)
+        return response.json()
 
     async def rpc(self, function_name: str, payload: dict[str, Any] | None = None) -> Any:
         response = await self._request(
