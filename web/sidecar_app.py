@@ -56,6 +56,7 @@ from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_runtime as _sidecar_worker_runtime
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
 from web.sidecar_workspace_snapshot import WorkspaceSnapshotExecutor
+from web.ui_route_audit import UiRouteAuditScheduler
 from pipeline.ensemble.spec import uses_ensemble_engine
 from pipeline.runtime.processes import isolated_process_kwargs
 from pipeline.kernel.workflow_ledger import (
@@ -870,22 +871,19 @@ app.include_router(
         )
     )
 )
+# The audit line and the UI phase report are persisted off the event loop and
+# coalesced per project (web/ui_route_audit.py). Building the report opens the
+# Story Atom package and derives gate facts; doing that inline on every Studio
+# request was the ~1 s ``blocking_call_on_loop`` stall the LoopWatchdog logged
+# under ``ui_route_audit_middleware`` on 2026-09-04 (AGENTS.md rule 7).
+_ui_route_audit = UiRouteAuditScheduler(
+    append_event=append_ui_event,
+    write_report=write_ui_phase_report,
+)
+
+
 def _record_ui_route_audit(project_dir: Path | None, project_id: str | None, event: dict[str, Any]) -> None:
-    if project_dir is None or not project_id:
-        return
-    try:
-        append_ui_event(project_dir, event)
-        write_ui_phase_report(project_id, project_dir)
-    except Exception:
-        logging.getLogger("HTTP").warning(
-            "Failed to persist UI route audit",
-            extra={
-                "event": "ui_route_audit_failed",
-                "project_id": project_id,
-                "fields": {"path": event.get("path"), "method": event.get("method")},
-            },
-            exc_info=True,
-        )
+    _ui_route_audit.record(project_dir, project_id, event)
 
 
 

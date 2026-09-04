@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,10 +20,13 @@ class ReportRouteDependencies:
 def create_report_router(deps: ReportRouteDependencies) -> APIRouter:
     router = APIRouter()
 
-    def report_payload(project_id: str, *, agent: str | None = None) -> dict[str, Any]:
+    async def report_payload(project_id: str, *, agent: str | None = None) -> dict[str, Any]:
         project_dir = deps.assert_project(project_id)
-        path = deps.write_ui_phase_report(project_id, project_dir)
-        payload = deps.load_ui_phase_report(project_dir) | {
+        # Building the report opens the Story Atom package and derives gate
+        # facts; keep that off the gateway loop (AGENTS.md rule 7).
+        path = await asyncio.to_thread(deps.write_ui_phase_report, project_id, project_dir)
+        report = await asyncio.to_thread(deps.load_ui_phase_report, project_dir)
+        payload = report | {
             "path": deps.project_file_url(path.relative_to(project_dir).as_posix())
         }
         if agent is not None:
@@ -31,10 +35,10 @@ def create_report_router(deps: ReportRouteDependencies) -> APIRouter:
 
     @router.get("/api/projects/{project_id}/diagnostics")
     async def get_workspace_diagnostics(project_id: str) -> dict[str, Any]:
-        return report_payload(project_id)
+        return await report_payload(project_id)
 
     @router.get("/api/projects/{project_id}/greenlight")
     async def get_greenlight_report(project_id: str) -> dict[str, Any]:
-        return report_payload(project_id, agent="greenlight")
+        return await report_payload(project_id, agent="greenlight")
 
     return router

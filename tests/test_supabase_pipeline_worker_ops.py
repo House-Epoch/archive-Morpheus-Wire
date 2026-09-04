@@ -1402,6 +1402,45 @@ def test_classify_empty_asyncio_timeout_for_bounded_checkpoint_recovery() -> Non
     assert cause == "provider_transport_timeout"
 
 
+@pytest.mark.parametrize(
+    "terminal_line",
+    [
+        "TimeoutError",
+        "asyncio.exceptions.TimeoutError",
+        "asyncio.TimeoutError",
+        "concurrent.futures._base.TimeoutError",
+        "builtins.TimeoutError",
+    ],
+)
+def test_classify_bare_timeout_class_name_for_bounded_checkpoint_recovery(
+    terminal_line: str,
+) -> None:
+    # CPython prints an argument-less exception as the bare class name, no
+    # colon: exactly what live Bauxum/atom_outline died with on 2026-09-04
+    # after the provider tree exhausted itself (filed ``unknown`` until now).
+    cause = worker._classify_failure_cause(
+        [
+            "  File \"/usr/local/lib/python3.12/asyncio/timeouts.py\", line 115, in __aexit__",
+            "    raise TimeoutError from exc_val",
+            terminal_line,
+        ],
+        1,
+    )
+
+    assert cause == "provider_transport_timeout"
+    assert worker._AUTOMATIC_CHECKPOINT_RETRY_LIMITS["provider_transport_timeout"] >= 1
+
+
+def test_bare_timeout_match_needs_its_own_line() -> None:
+    # A message that merely mentions the word is not the terminal line.
+    cause = worker._classify_failure_cause(
+        ["RuntimeError: wrapped TimeoutError inside a longer message"],
+        1,
+    )
+
+    assert cause != "provider_transport_timeout"
+
+
 def test_story_atom_status_error_survives_verbose_trace_tail(
     monkeypatch, tmp_path: Path
 ) -> None:

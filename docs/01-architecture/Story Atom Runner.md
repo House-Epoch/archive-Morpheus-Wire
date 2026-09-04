@@ -44,6 +44,16 @@ Wave 0.5 is the sole model exception in the roster: `expand_prompt_agent` uses
 OpenAI `gpt-5.6-sol` at high reasoning effort. Every other agent keeps its
 existing Grok or DeepSeek tier.
 
+Since pin `f37dd00d` (story-atom #98) the `openai-sol` tier runs like Chrono's
+lane: **one** continuous Sol attempt bounded by `OPENAI_REQUEST_TIMEOUT_SECONDS`
+(default 540 s), then a recorded `grok-4.6` call at the same reasoning effort
+under the ordinary transport retry, stamped into `usage.json` as
+`fallback_from: openai`. The whole tree ends inside the adapter's 1,206 s
+subprocess lease. Before that pin the tier ran the default 3 x 180 s tree with
+no second provider, and live `Bauxum` (2026-09-04) died as a bare
+`TimeoutError` that the worker filed `unknown`; the worker now classifies the
+bare class name as `provider_transport_timeout` (checkpoint retry, budget 4).
+
 Scope decides which waves run (`_SCOPE_STAGE_WAVES` in the adapter):
 feature-length / short-film, trailer, comic.
 

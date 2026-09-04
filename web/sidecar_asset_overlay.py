@@ -1,8 +1,10 @@
 """Asset-index overlay helpers for sidecar workspace refresh."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -32,15 +34,30 @@ ASSET_KINDS_FOR_GRAPH_OVERLAY: tuple[str, ...] = (
 )
 
 
-async def overlay_asset_index_onto_local_graph(
+@dataclass
+class _OverlayPreparation:
+    """Everything the row pass needs, computed off the event loop."""
+
+    story_atom_graph: dict[str, Any] | None
+    production: dict[str, Any]
+    style_before: tuple[str, str]
+    style_after: tuple[str, str] | Any
+
+
+def _prepare_overlay(
     project_id: str,
-    persistence: Any,
-    projects_root: Path,
+    project_dir: Path,
     *,
-    log_event: LogEvent = _default_log_event,
-) -> None:
-    """Patch production-state pointers from the indexed project assets."""
-    project_dir = projects_root / project_id
+    log_event: LogEvent,
+) -> _OverlayPreparation:
+    """Decode the authored graph and load production state (blocking I/O).
+
+    Runs in a worker thread: every call here opens files and, for a Story Atom
+    project, decodes the packaged graph. On the gateway loop that decode was
+    the ``blocking_call_on_loop`` stall the LoopWatchdog kept reporting under
+    ``project_ws._refresh_snapshot`` (live 2026-09-04, ~1 s per tick per
+    open workspace).
+    """
     from web.workspace_sockets import storyatom_sandbox_dir
 
     story_atom_sandbox = storyatom_sandbox_dir(project_dir)
@@ -91,36 +108,25 @@ async def overlay_asset_index_onto_local_graph(
         str(production.get("media_style_prefix") or ""),
     )
     style_after = ensure_production_style(project_dir, production)
-    rows = await persistence.list_project_assets(
-        project_id,
-        asset_kinds=list(ASSET_KINDS_FOR_GRAPH_OVERLAY),
+    return _OverlayPreparation(
+        story_atom_graph=story_atom_graph,
+        production=production,
+        style_before=style_before,
+        style_after=style_after,
     )
-    if not rows:
-        production_path = production_state_path(project_dir)
-        if production.get("artifacts") and (
-            not production_path.is_file() or style_before != style_after
-        ):
-            save_production_state(project_dir, production)
-        if production_path.is_file():
-            try:
-                await persistence.ensure_asset_synced(
-                    project_dir,
-                    production_path.relative_to(project_dir).as_posix(),
-                    local_path=production_path,
-                )
-            except Exception as exc:  # noqa: BLE001 - refresh remains best-effort
-                logging.getLogger("ScaffoldRefresh").warning(
-                    "Production-state object sync failed for %s: %s",
-                    project_id,
-                    exc,
-                )
-        log_event(
-            logging.getLogger("AssetIndexOverlay"),
-            logging.DEBUG,
-            "asset_index_overlay_no_rows",
-            project_id=project_id,
-        )
-        return
+
+
+def _stamp_rows_onto_production(
+    project_dir: Path,
+    production: dict[str, Any],
+    rows: list[dict[str, Any]],
+    story_atom_graph: dict[str, Any] | None,
+) -> tuple[bool, list[str]]:
+    """Resolve every asset row to its cid(s) and stamp the pointer (CPU-bound).
+
+    Runs in a worker thread; ``indexed_asset_cids`` walks every production
+    row's artifact paths per asset row, which is quadratic in project size.
+    """
     production_changed = False
     production_decisions: list[str] = []
     for row in rows:
@@ -157,12 +163,73 @@ async def overlay_asset_index_onto_local_graph(
         production_decisions.append(
             f"production_state:{logical_norm}:{','.join(cids)}"
         )
+    return production_changed, production_decisions
+
+
+async def overlay_asset_index_onto_local_graph(
+    project_id: str,
+    persistence: Any,
+    projects_root: Path,
+    *,
+    log_event: LogEvent = _default_log_event,
+) -> None:
+    """Patch production-state pointers from the indexed project assets.
+
+    The blocking parts (graph decode, production-state load/save, the per-row
+    cid resolution) run in worker threads; only the Supabase calls stay on the
+    loop. AGENTS.md rule 7: never open a Story Atom graph on the gateway loop.
+    """
+    project_dir = projects_root / project_id
+    prepared = await asyncio.to_thread(
+        _prepare_overlay, project_id, project_dir, log_event=log_event
+    )
+    production = prepared.production
+    story_atom_graph = prepared.story_atom_graph
+    style_before = prepared.style_before
+    style_after = prepared.style_after
+    rows = await persistence.list_project_assets(
+        project_id,
+        asset_kinds=list(ASSET_KINDS_FOR_GRAPH_OVERLAY),
+    )
+    if not rows:
+        production_path = production_state_path(project_dir)
+        if production.get("artifacts") and (
+            not production_path.is_file() or style_before != style_after
+        ):
+            await asyncio.to_thread(save_production_state, project_dir, production)
+        if production_path.is_file():
+            try:
+                await persistence.ensure_asset_synced(
+                    project_dir,
+                    production_path.relative_to(project_dir).as_posix(),
+                    local_path=production_path,
+                )
+            except Exception as exc:  # noqa: BLE001 - refresh remains best-effort
+                logging.getLogger("ScaffoldRefresh").warning(
+                    "Production-state object sync failed for %s: %s",
+                    project_id,
+                    exc,
+                )
+        log_event(
+            logging.getLogger("AssetIndexOverlay"),
+            logging.DEBUG,
+            "asset_index_overlay_no_rows",
+            project_id=project_id,
+        )
+        return
+    production_changed, production_decisions = await asyncio.to_thread(
+        _stamp_rows_onto_production,
+        project_dir,
+        production,
+        list(rows),
+        story_atom_graph,
+    )
 
     production_path = production_state_path(project_dir)
     if production_changed or (
         production.get("artifacts") and not production_path.is_file()
     ):
-        save_production_state(project_dir, production)
+        await asyncio.to_thread(save_production_state, project_dir, production)
     if production_path.is_file():
         try:
             await persistence.ensure_asset_synced(

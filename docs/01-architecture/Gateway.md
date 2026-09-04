@@ -80,6 +80,13 @@ is described in [[Sidecar Retirement]].
 >   `time.sleep` lock poll on `/select`, list and workspace open (S-2), by
 >   the media-tools routes' graph opens and `rglob` (S-3), and by the
 >   gateway's own REST helper decoding any body size on the loop (S-9).
+> - Closed 2026-09-04 (the same audit's LoopWatchdog stalls): the UI route
+>   audit middleware rebuilt the whole UI phase report on the loop for every
+>   Studio request (~1 s each), and the asset-index overlay resolved every
+>   asset row against the decoded Story Atom graph on the loop inside the
+>   project websocket refresh. Both now run in worker threads, the audit
+>   coalesced per project (`web/ui_route_audit.py`,
+>   `web/sidecar_asset_overlay.py`, `web/routes/reports.py`).
 > - Invariant 6 does not exist yet: uvicorn runs with `access_log=False` and
 >   there is no request-log middleware (O-1); the 2026-09-04 session-loss
 >   incident could not be reconstructed server-side.
