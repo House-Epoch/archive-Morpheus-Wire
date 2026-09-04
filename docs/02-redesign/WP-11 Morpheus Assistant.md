@@ -306,8 +306,10 @@ changed; accept, jobs run.
 ### S7 — Supplied prop as base
 
 > **Status 2026-09-03:** step 1 built — `resolver._prop_artifact_pointer`
-> returns the uploaded plate (`supplied: true`) before any mode cell when the
-> prop's base row was operator-supplied; generated props are unchanged.
+> returns the uploaded plate before any mode cell when the prop's base row
+> was operator-supplied; generated props are unchanged. The pointer shape is
+> untouched because it feeds the binding digest: an extra key marked every
+> frame stale in the frozen smoke trace even where the path did not move.
 > `tests/test_supplied_prop_is_base.py`. Step 2 (the mode grid as an edit of
 > the supplied plate) not built; the grid already renders with the plate as
 > `base_image`.

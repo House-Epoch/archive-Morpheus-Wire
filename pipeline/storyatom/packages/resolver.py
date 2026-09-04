@@ -149,13 +149,15 @@ def _prop_artifact_pointer(
     # An uploaded prop plate is the object itself (WP-11 O9): the frame binds
     # it directly, the way an uploaded cast plate is identity truth, instead
     # of a mode-grid cell the model redrew from it. Users reported uploaded
-    # props "not used"; this is why — the grid cell won every lookup.
+    # props "not used"; this is why — the grid cell won every lookup. The
+    # pointer shape is unchanged on purpose: it feeds the binding digest, and
+    # an extra key would mark every frame stale where the path did not move.
     if prop_id:
         base_row = get_artifact(state, prop_id)
         if _operator_supplied(base_row):
             base = _artifact_pointer(project_dir, state, prop_id)
             if base.get("exists") and base.get("path"):
-                return {**base, "supplied": True}
+                return base
     candidates: list[str] = []
     if prop_id and mode_id:
         candidates.extend(

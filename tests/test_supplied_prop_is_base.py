@@ -52,8 +52,10 @@ def test_an_uploaded_prop_plate_is_what_frames_bind(tmp_path: Path) -> None:
     pointer = _prop_artifact_pointer(tmp_path, state, {"prop_id": "prop_key", "mode_id": "mode_key_rusted"})
 
     assert pointer["path"] == "props/generated/prop_key.png"
-    assert pointer.get("supplied") is True
     assert pointer["exists"] is True
+    # The pointer shape feeds the binding digest: no extra keys, so a frame
+    # whose path did not move is not marked stale by this rule.
+    assert set(pointer) == {"cid", "path", "digest", "exists", "status"}
 
 
 def test_a_generated_prop_still_binds_its_mode_cell_first(tmp_path: Path) -> None:
@@ -62,7 +64,6 @@ def test_a_generated_prop_still_binds_its_mode_cell_first(tmp_path: Path) -> Non
     pointer = _prop_artifact_pointer(tmp_path, state, {"prop_id": "prop_key", "mode_id": "mode_key_rusted"})
 
     assert pointer["path"] == "props/grids/prop_key_modes.png"
-    assert "supplied" not in pointer
 
 
 def test_an_uploaded_prop_with_no_mode_binds_the_plate_too(tmp_path: Path) -> None:
@@ -71,4 +72,3 @@ def test_an_uploaded_prop_with_no_mode_binds_the_plate_too(tmp_path: Path) -> No
     pointer = _prop_artifact_pointer(tmp_path, state, {"prop_id": "prop_key", "mode_id": ""})
 
     assert pointer["path"] == "props/generated/prop_key.png"
-    assert pointer.get("supplied") is True
