@@ -350,3 +350,61 @@ def test_project_file_write_rejects_symlink_escape(tmp_path: Path) -> None:
         )
 
     assert sentinel.read_text(encoding="utf-8") == "unchanged"
+
+
+def test_run_sync_hands_loop_bound_work_to_the_registered_host_loop() -> None:
+    # Live 2026-09-04: swap_entity ran on a tool thread, _run_sync started a
+    # fresh loop, and the sidecar's job spawner failed with "Event ... is
+    # bound to a different event loop". With the host loop registered, the
+    # worker thread must run the coroutine on that loop and wait for it.
+    import asyncio
+    import threading
+
+    from pipeline.llm import project_tools
+
+    host = asyncio.new_event_loop()
+    ready = threading.Event()
+
+    def _serve() -> None:
+        asyncio.set_event_loop(host)
+        host.call_soon(ready.set)
+        host.run_forever()
+
+    thread = threading.Thread(target=_serve, name="host-loop", daemon=True)
+    thread.start()
+    ready.wait(5)
+
+    gate: dict[str, asyncio.Event] = {}
+
+    async def _make_gate() -> None:
+        gate["event"] = asyncio.Event()
+
+    asyncio.run_coroutine_threadsafe(_make_gate(), host).result(5)
+
+    async def _needs_host_loop() -> str:
+        # Touches the loop-bound Event; under a fresh asyncio.run this raises.
+        host_event = gate["event"]
+        host_event.set()
+        await host_event.wait()
+        return f"ran on {threading.current_thread().name}"
+
+    project_tools.register_host_loop(host)
+    try:
+        result = project_tools._run_sync(_needs_host_loop())
+    finally:
+        project_tools.register_host_loop(None)
+        host.call_soon_threadsafe(host.stop)
+        thread.join(5)
+        host.close()
+
+    assert result == "ran on host-loop"
+
+
+def test_run_sync_without_a_host_loop_still_runs_locally() -> None:
+    from pipeline.llm import project_tools
+
+    async def _plain() -> int:
+        return 7
+
+    project_tools.register_host_loop(None)
+    assert project_tools._run_sync(_plain()) == 7

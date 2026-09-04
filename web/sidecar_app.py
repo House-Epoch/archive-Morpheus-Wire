@@ -678,6 +678,14 @@ async def lifespan(app: FastAPI):
         ),
     )
     server_loop = asyncio.get_running_loop()
+    # Morpheus tool bodies run on worker threads; the coroutines they need
+    # (job spawn, persistence, plan store) belong to this loop.
+    try:
+        from pipeline.llm.project_tools import register_host_loop
+
+        register_host_loop(server_loop)
+    except Exception:  # pragma: no cover - never block boot  # noqa: bare-except-ok
+        LOGGER.warning("project_tools_host_loop_register_failed", exc_info=True)
     persistence = get_projects_persistence(supabase_http_client)
     # Forward every WARNING+ log_event from pipeline/handlers/base, web gateway,
     # server.py, and the pipeline into morpheuswire_pipeline_events so the

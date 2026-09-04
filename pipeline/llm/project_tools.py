@@ -253,11 +253,32 @@ def build_project_tools(
 # ── helpers ────────────────────────────────────────────────────────────────
 
 
+# The sidecar's event loop, registered at boot. Tool bodies run on
+# ``asyncio.to_thread`` workers, and the coroutines they need -- the job
+# spawner, the persistence client, the plan store -- own objects bound to
+# that loop. Running them under a fresh ``asyncio.run`` on the worker thread
+# is what produced "Event ... is bound to a different event loop" live on
+# 2026-09-04: the approved Bowen swap reached swap_entity and the queue
+# hand-off died there. With the host loop known, the worker thread hands the
+# coroutine to it and blocks on the result; the loop is free at that point
+# because the tool executor is the thing it is waiting on.
+_HOST_LOOP: asyncio.AbstractEventLoop | None = None
+
+
+def register_host_loop(loop: asyncio.AbstractEventLoop | None) -> None:
+    """Name the loop that owns the persistence and job machinery (sidecar boot)."""
+    global _HOST_LOOP
+    _HOST_LOOP = loop
+
+
 def _run_sync(coro: Any) -> Any:
     """Run a coroutine from a worker thread or from inside a running loop."""
     try:
         asyncio.get_running_loop()
     except RuntimeError:
+        host = _HOST_LOOP
+        if host is not None and host.is_running() and not host.is_closed():
+            return asyncio.run_coroutine_threadsafe(coro, host).result()
         return asyncio.run(coro)
     box: dict[str, Any] = {}
 
