@@ -3991,6 +3991,7 @@ _chat_runtime = _sidecar_chat_runtime.SidecarChatRuntime(
     workspace_state=_workspace_state,
     status_from_phase_files=_status_from_phase_files,
     xai_api_key=lambda: XAI_API_KEY,
+    owner_user_id=lambda: _SPAWN_OWNER_USER_ID or None,
 )
 _chat_context_deps = _chat_runtime.chat_context_deps
 _focus_target_context_summary = _chat_runtime.focus_target_context_summary

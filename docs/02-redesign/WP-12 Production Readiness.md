@@ -220,15 +220,32 @@ under production packages with no non-test importer (a lint-as-test).
 
 | Part | PR | Status |
 |---|---|---|
-| Docs (this note, the report, vault updates) | — | in progress 2026-09-04 |
-| A | — | next |
-| B | — | next |
-| C | — | next |
-| D | — | after B |
-| E | — | after A |
-| F | — | after A |
+| Docs (this note, the report, vault updates) | [#636](https://github.com/houseepoch/morpheuse-wire/pull/636) | merged 2026-09-04 |
+| A — silent logout, request log | [#638](https://github.com/houseepoch/morpheuse-wire/pull/638) | merged and **proved live** 2026-09-04 (below) |
+| B — verified data-integrity bugs | [#637](https://github.com/houseepoch/morpheuse-wire/pull/637) | merged 2026-09-04 |
+| C — job payloads, approvals, team slugs, user Stops | [#639](https://github.com/houseepoch/morpheuse-wire/pull/639) | merged 2026-09-04; the smoke passed on its build |
+| D — pricing truth | see the PR that carries this row | pinned model, rate-card rows and sync migration, harvested rows re-priced, video input charge, execute turns settled; tier seeds left as a decision |
+| E | — | next |
+| F | — | after E |
 | G | — | after E |
-| H | — | after C |
+| H | — | next |
 | I | — | any time |
 | J | — | after F |
 | K | — | any time |
+
+## Live proof 2026-09-04
+
+After #636, #637, #638 and #639 were on `main` (`bd3e1243`, built 05:33–05:45Z):
+
+- `railway logs --service web`: 176 `gateway_request` lines in the last 389,
+  zero `media_signed_url_db_pending`, zero `web-gateway` `event_loop_stall`.
+- `python scripts/post_deploy_probe.py` (full, with the Playwright smoke,
+  run from the checkout that holds the test account): latency p95 within
+  budget on all four routes; 28 `runtime` (sidecar) stalls, all
+  `blocking_call_on_loop` in Story Atom graph opens — Part G / [[Sidecar Retirement]];
+  smoke signed in (38.5 s), opened the first workspace (35.0 s), found the
+  agent panel (31.0 s), signed out. **PASS.**
+- Part B's `cancel_subscription`, privacy maps and background syncs, and
+  Part C's heartbeat, approval and team paths are proven by their unit tests;
+  a live canary of a user Stop and of a gate approval under a failing
+  durable write is still to run.

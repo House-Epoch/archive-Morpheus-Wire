@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from core.financials import DEFAULT_TEXT_MODEL
 from core.usage_tracking import activate_usage_context
 
 from .project_tools import (
@@ -22,7 +23,7 @@ from .project_tools import (
 from .xai_client import SyncXAIClient
 
 LOGGER = logging.getLogger("pipeline.llm.morpheus_agent")
-DEFAULT_MORPHEUS_AGENT_MODEL = "grok-latest"
+DEFAULT_MORPHEUS_AGENT_MODEL = DEFAULT_TEXT_MODEL
 MORPHEUS_CORE_PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "m_core.md"
 
 VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")

@@ -26,10 +26,19 @@ def test_fallback_pricing_helpers_return_known_costs() -> None:
         output_tokens=1_000_000,
     ) == 18.0
     # Cached tokens are a subset of input — fully-cached 1M prompt + 1M output
-    # = 1M * $0.20 cached + 1M * $2.50 output = $2.70 (not $1.25+$0.20+$2.50).
+    # = 1M * cached + 1M * output (not input + cached + output). grok-latest
+    # resolves to grok-4.6 ($0.50 cached, $6.00 output) since 2026-09-04.
     assert estimate_token_cost(
         provider="xai",
         model="grok-latest",
+        input_tokens=1_000_000,
+        output_tokens=1_000_000,
+        cached_input_tokens=1_000_000,
+    ) == 6.50
+    # The explicit grok-4.3 card still prices its own way.
+    assert estimate_token_cost(
+        provider="xai",
+        model="grok-4.3",
         input_tokens=1_000_000,
         output_tokens=1_000_000,
         cached_input_tokens=1_000_000,

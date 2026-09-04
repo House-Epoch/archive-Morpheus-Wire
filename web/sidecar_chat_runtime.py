@@ -1,14 +1,118 @@
 """Runtime adapter for sidecar Morpheus chat wiring."""
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from core.usage_tracking import activate_usage_context, get_usage_tracker, run_on_tracker_loop
 from pipeline.llm.morpheus_agent import MorpheusAgent, MorpheusResult
 from web import sidecar_chat_context as _chat_context
+
+LOGGER = logging.getLogger("web.sidecar_chat_runtime")
+
+# Chat modes whose LLM usage is charged to the wallet. The agreement form
+# quotes "Rewrites (LLM usage)" and says it will be charged, but until
+# 2026-09-04 nothing debited it: the rows landed with a null usage job and no
+# settlement path ever selected them (Production Audit, M-4). Suggest-mode
+# turns (questions, planning, quotes) stay platform-absorbed.
+CHARGED_CHAT_MODES = frozenset({"execute"})
+
+
+def run_agent_with_usage_job(
+    *,
+    project_id: str,
+    owner_user_id: str | None,
+    mode: str,
+    run: Callable[[], MorpheusResult],
+) -> MorpheusResult:
+    """Run one agent turn under a persisted usage job and settle it if charged.
+
+    The usage job is created through the tracker before the run so every
+    provider call the agent makes attaches to it (``token_usage.usage_job_id``
+    is a foreign key into ``usage_jobs``). For charged modes the queued rows
+    are drained and settled through ``settle_postpaid_usage_job``, which
+    charges only the not-yet-charged delta, so a retry cannot double-bill.
+    A settlement failure is logged at ERROR and reported on the result; it
+    never fails the chat turn.
+    """
+    tracker = get_usage_tracker()
+    charged = mode in CHARGED_CHAT_MODES
+    if tracker is None:
+        return run()
+    job = None
+    try:
+        job = run_on_tracker_loop(
+            lambda: tracker.start_job(
+                project_id=project_id,
+                job_type="morpheus_execute" if charged else "morpheus_chat",
+                user_id=owner_user_id,
+                handler="morpheus_chat",
+                metadata={
+                    "mode": mode,
+                    "billing_mode": "postpaid_usage" if charged else "platform_absorbed",
+                },
+            )
+        )
+    except Exception as exc:  # noqa: BLE001 - attribution must never block the chat
+        LOGGER.warning("morpheus_chat_usage_job_start_failed project=%s error_type=%s", project_id, type(exc).__name__)
+        job = None
+
+    status = "succeeded"
+    try:
+        with activate_usage_context(
+            usage_job_id=job.id if job is not None else None,
+            project_id=project_id,
+            user_id=owner_user_id,
+            handler="morpheus_chat",
+        ):
+            result = run()
+    except Exception:
+        status = "failed"
+        raise
+    finally:
+        if job is not None:
+            try:
+                run_on_tracker_loop(lambda: tracker.complete_job(job, status=status))
+            except Exception as exc:  # noqa: BLE001
+                LOGGER.warning("morpheus_chat_usage_job_close_failed job=%s error_type=%s", job.id, type(exc).__name__)
+
+    if not (charged and job is not None):
+        return result
+    if not owner_user_id:
+        LOGGER.error("morpheus_execute_settlement_skipped project=%s reason=no_owner_user_id job=%s", project_id, job.id)
+        if result.settlement is not None:
+            result.settlement["llm_usage"] = {"usage_job_id": job.id, "error": "no_owner_user_id"}
+        return result
+    try:
+        from core.economy_settlement import settle_postpaid_usage_job
+
+        run_on_tracker_loop(tracker.drain_pending)
+        charge = run_on_tracker_loop(
+            lambda: settle_postpaid_usage_job(
+                owner_user_id,
+                f"{project_id}:morpheus_execute",
+                usage_job_id=job.id,
+            ),
+            timeout=60.0,
+        )
+        LOGGER.info("morpheus_execute_settled project=%s job=%s charge=%s", project_id, job.id, charge)
+        if result.settlement is not None:
+            result.settlement["llm_usage"] = {"usage_job_id": job.id, "charge": charge}
+    except Exception as exc:  # noqa: BLE001 - never fail the turn after the work is done
+        LOGGER.error(
+            "morpheus_execute_settlement_failed project=%s job=%s error_type=%s",
+            project_id,
+            job.id,
+            type(exc).__name__,
+            exc_info=True,
+        )
+        if result.settlement is not None:
+            result.settlement["llm_usage"] = {"usage_job_id": job.id, "error": type(exc).__name__}
+    return result
 
 # One agent run per project at a time. Chat turns now execute on worker
 # threads (asyncio.to_thread in web/routes/chat.py) alongside gate edits
@@ -81,6 +185,9 @@ class SidecarChatRuntime:
     status_from_phase_files: Callable[[Path, dict[str, Any]], tuple[str, Any]]
     xai_api_key: Callable[[], str]
     morpheus_agent_factory: Callable[[str, Path, Path, Path], Any] = _default_agent_factory
+    # The wallet an execute turn is charged to (the project's owner as the
+    # sidecar was spawned for). None means attribute but never charge.
+    owner_user_id: Callable[[], str | None] = lambda: None
 
     def chat_context_deps(self) -> _chat_context.ChatContextDependencies:
         return _chat_context.ChatContextDependencies(
@@ -188,12 +295,21 @@ class SidecarChatRuntime:
 
         project_root = self.project_dir()
         agent = self.morpheus_agent_factory(api_key, project_root, self.app_dir, self.skills_dir)
-        with _agent_lock(project_root):
-            return agent.run(
-                content,
-                system_prompt=system_prompt,
-                mode=mode_normalized,
-                cache_key=f"{project_root.name}-ui-chat-{mode_normalized}",
-                max_tool_turns=16,
-                conversation_history=conversation_history or [],
-            )
+
+        def _run() -> MorpheusResult:
+            with _agent_lock(project_root):
+                return agent.run(
+                    content,
+                    system_prompt=system_prompt,
+                    mode=mode_normalized,
+                    cache_key=f"{project_root.name}-ui-chat-{mode_normalized}",
+                    max_tool_turns=16,
+                    conversation_history=conversation_history or [],
+                )
+
+        return run_agent_with_usage_job(
+            project_id=project_root.name,
+            owner_user_id=self.owner_user_id(),
+            mode=mode_normalized,
+            run=_run,
+        )

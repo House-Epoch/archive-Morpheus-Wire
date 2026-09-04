@@ -547,13 +547,17 @@ def _build_provider_profile(provider: str | None) -> "_ProviderProfile":
             supports_vision=False,
             min_max_tokens=int(os.getenv("MORPHEUSWIRE_DEEPSEEK_MIN_MAX_TOKENS", "16000")),
         )
-    # Single xAI model surface. `grok-latest` always points at the current Grok
-    # release; it honours strict json_schema and is multimodal.
+    # Single xAI model surface, pinned to core.financials.DEFAULT_TEXT_MODEL.
+    # `grok-latest` floats to xAI's newest release, which is how the default
+    # surface was billed at the wrong card (2026-09-04 audit, M-1). The
+    # pinned model honours strict json_schema and is multimodal.
+    from core.financials import DEFAULT_TEXT_MODEL
+
     return _ProviderProfile(
         name="xai",
         label="xai",
         base_url=XAI_BASE_URL,
-        default_model=os.getenv("MORPHEUSWIRE_GROK_MODEL", "grok-latest"),
+        default_model=os.getenv("MORPHEUSWIRE_GROK_MODEL", DEFAULT_TEXT_MODEL),
         api_key_envs=("XAI_API_KEY",),
         supports_json_schema=True,
         supports_vision=True,

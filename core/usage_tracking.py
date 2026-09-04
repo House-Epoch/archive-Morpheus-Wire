@@ -91,6 +91,13 @@ class PricingRow:
 
 # Official aliases → rate-card keys (lookup only; stored model name is unchanged).
 _PRICING_MODEL_ALIASES: dict[str, str] = {
+    # docs.x.ai: a bare "-latest" name is aliased to the newest stable model.
+    # Pricing the alias at grok-4.3's card estimated every default call at
+    # 62% of input and 42% of output cost once xAI moved it to grok-4.6
+    # (2026-09-04 Production Audit, M-1). The default surface is now pinned
+    # (core.financials.DEFAULT_TEXT_MODEL); this alias covers env overrides.
+    "grok-latest": "grok-4.6",
+    "grok-4.6-latest": "grok-4.6",
     "grok-4.3-latest": "grok-4.3",
     "grok-4.5-latest": "grok-4.5",
     "grok-build-latest": "grok-4.5",
@@ -141,9 +148,13 @@ def lookup_pricing_row(provider: str, model: str) -> PricingRow | None:
 # Rate card. Token models: USD per 1M tokens. Image/video: per_call_usd base
 # unit (handlers apply duration / resolution multipliers via estimate_per_call_cost).
 FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
-    # ── xAI Grok text (docs.x.ai, 2026-07-11) ─────────────────────────────
-    # grok-latest → grok-4.3 alias. Reasoning billed at output rate.
-    ("xai", "grok-latest"):                   PricingRow("xai", "grok-latest",                   1.25, 2.50, 2.50, 0.20),
+    # ── xAI Grok text (docs.x.ai, verified 2026-09-04) ────────────────────
+    # Reasoning billed at output rate. Rows are the <200k-context tier; the
+    # >=200k tier doubles every number and is not modelled here.
+    # grok-latest resolves to grok-4.6 through _PRICING_MODEL_ALIASES; this
+    # row exists for stored rows that carry the alias name verbatim.
+    ("xai", "grok-latest"):                   PricingRow("xai", "grok-latest",                   2.00, 6.00, 6.00, 0.50),
+    ("xai", "grok-4.6"):                      PricingRow("xai", "grok-4.6",                      2.00, 6.00, 6.00, 0.50),
     ("xai", "grok-4.3"):                      PricingRow("xai", "grok-4.3",                      1.25, 2.50, 2.50, 0.20),
     ("xai", "grok-4.5"):                      PricingRow("xai", "grok-4.5",                      2.00, 6.00, 6.00, 0.30),
     # Grok 4.20 family now lists at the same $1.25/$2.50 card as 4.3.
@@ -164,6 +175,15 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     ("deepseek", "deepseek-v4-pro"):          PricingRow("deepseek", "deepseek-v4-pro",          0.435, 0.87, 0.87, 0.003625),
     ("deepseek", "deepseek-chat"):            PricingRow("deepseek", "deepseek-chat",            0.14, 0.28, 0.28, 0.0028),
     ("deepseek", "deepseek-reasoner"):        PricingRow("deepseek", "deepseek-reasoner",        0.14, 0.28, 0.28, 0.0028),
+
+    # ── OpenAI text (developers.openai.com/api/docs/pricing, 2026-09-04) ──
+    # Story Atom's prompt-expansion and chrono waves run on gpt-5.6-sol. The
+    # vendor's own calculator has no OpenAI table and reported these calls at
+    # $0.00; Morpheus now re-prices every harvested row from this card
+    # (2026-09-04 Production Audit, M-2).
+    ("openai", "gpt-5.6-sol"):                PricingRow("openai", "gpt-5.6-sol",                4.00, 20.00, 20.00, 0.40),
+    ("openai", "gpt-5.6-terra"):              PricingRow("openai", "gpt-5.6-terra",              2.00, 12.00, 12.00, 0.20),
+    ("openai", "gpt-5.6-luna"):               PricingRow("openai", "gpt-5.6-luna",               0.20, 1.20, 1.20, 0.02),
 
     # ── xAI native image / video (docs.x.ai Imagine pricing) ───────────────
     ("xai", "grok-imagine-image"):            PricingRow("xai", "grok-imagine-image",            per_call_usd=0.02, unit="image"),
@@ -191,6 +211,12 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # clip (see _video_reference_image_cost_usd).
     ("xai", "grok-imagine-video"):            PricingRow("xai", "grok-imagine-video",            per_call_usd=0.05, unit="second"),
     ("xai", "grok-imagine-video-1.5"):        PricingRow("xai", "grok-imagine-video-1.5",        per_call_usd=0.08, unit="second"),
+    # Media INPUT rows for the native video SKUs: one unit per reference image
+    # handed to the call. Recorded by handlers/video_clip.py as a second cost
+    # row next to the seconds row; it was defined in handlers/base.py and
+    # never recorded until 2026-09-04 (Production Audit, M-5).
+    ("xai", "grok-imagine-video-1.5:image-input"): PricingRow("xai", "grok-imagine-video-1.5:image-input", per_call_usd=0.01, unit="image"),
+    ("xai", "grok-imagine-video:image-input"):     PricingRow("xai", "grok-imagine-video:image-input",     per_call_usd=0.002, unit="image"),
 
     # ── Replicate flat-rate generation ─────────────────────────────────────
     ("replicate", "prunaai/p-image"):          PricingRow("replicate", "prunaai/p-image",          per_call_usd=0.005, unit="image"),
@@ -227,10 +253,12 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     ("replicate", "openai/gpt-image-2"):       PricingRow("replicate", "openai/gpt-image-2",       per_call_usd=0.25,  unit="image"),
 
     # ── Transcription (runs on every dialogue clip in Phase 6) ─────────────
-    # incredibly-fast-whisper bills per run on Replicate hardware; flat
-    # per-call estimate. whisper-1 is $0.006/min — flat estimate for the
-    # short (<= ~20s) dialogue clips the pipeline transcribes.
-    ("replicate", "vaibhavs10/incredibly-fast-whisper"): PricingRow("replicate", "vaibhavs10/incredibly-fast-whisper", per_call_usd=0.0062, unit="call"),
+    # incredibly-fast-whisper bills per run on Replicate hardware; the model
+    # page lists "approximately $0.00098 to run" (about 1,020 runs per $1,
+    # read 2026-09-04). The previous $0.0062 over-billed every dialogue clip
+    # about six times (Production Audit, M-8). whisper-1 is $0.006/min — flat
+    # estimate for the short (<= ~20s) dialogue clips the pipeline transcribes.
+    ("replicate", "vaibhavs10/incredibly-fast-whisper"): PricingRow("replicate", "vaibhavs10/incredibly-fast-whisper", per_call_usd=0.001, unit="call"),
     ("openai", "whisper-1"):                   PricingRow("openai", "whisper-1",                   per_call_usd=0.002, unit="call"),
 }
 
@@ -1065,6 +1093,28 @@ def install_usage_tracker(loop: asyncio.AbstractEventLoop | None = None) -> None
     if tracker is None:
         return
     tracker.ensure_running(loop=loop)
+
+
+def run_on_tracker_loop(coro_factory: Callable[[], Any], *, timeout: float = 30.0) -> Any:
+    """Run ``coro_factory()`` to completion from a thread that owns no loop.
+
+    Used by synchronous code running under ``asyncio.to_thread`` (the
+    Morpheus chat runtime) that needs a *persisted* usage job before the
+    provider calls attach to it -- ``track_job_sync`` cannot give one: it
+    hands back a handle whose id the tracker never wrote. On the tracker's
+    own loop when it is running (the writes land in order with the rest of
+    the queue); on a throwaway loop otherwise. Raises from inside a running
+    loop, where the caller must ``await`` instead.
+    """
+    tracker = get_usage_tracker()
+    loop = tracker._loop if tracker is not None else None  # noqa: SLF001
+    if loop is not None and loop.is_running():
+        return asyncio.run_coroutine_threadsafe(coro_factory(), loop).result(timeout=timeout)
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro_factory())
+    raise RuntimeError("run_on_tracker_loop called from inside a running event loop")
 
 
 def flush_usage_tracker_sync() -> int:
