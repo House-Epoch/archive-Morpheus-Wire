@@ -1158,6 +1158,82 @@ def acting_pace_problems(acting: dict[str, Any], texts: dict[str, str]) -> list[
                 "put the remaining time into reaction_after_s or silence"
             )
     return problems
+
+
+_PACE_REPAIR_STAMP = "pace_repaired_from_end_s"
+
+
+def acting_pace_repair(acting: dict[str, Any], texts: dict[str, str]) -> list[str]:
+    """Clamp an over-long spoken span to natural pace; the surplus becomes a pause.
+
+    The hard band above refuses a span that is too slow for its words, and the
+    problem text tells the author the arithmetic fix: set ``end_s`` from the
+    word count and put the remaining time into ``reaction_after_s``. Live
+    2026-09-04 ("The Orchid and the Florist") the model answered a five-word
+    line at 2.7 s (1.9 w/s) on every attempt; each answer was refused as
+    unreadable, the embedding runtime retried the wave twice and the video
+    job ended terminal on a 0.7 s pause. That fix is arithmetic, not a
+    judgment about content, so it is applied here before the band is checked:
+    ``end_s`` moves to ``start_s + words / 2.5``, the surplus is added to the
+    row's ``reaction_after_s``, and the original ``end_s`` stays on the row as
+    ``pace_repaired_from_end_s`` so nothing is replaced quietly. Too-fast spans
+    are left to the refusal: extending a span can collide with the next line.
+    """
+    notes: list[str] = []
+    rows = acting.get("dialogue_ownership")
+    if not isinstance(rows, list):
+        return notes
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        dialogue_id = _text(row.get("dialogue_id"))
+        start = _number(row.get("start_s"))
+        end = _number(row.get("end_s"))
+        if not dialogue_id or start is None or end is None:
+            continue
+        span = float(end) - float(start)
+        words = len([part for part in texts.get(dialogue_id, "").split() if part])
+        if span <= 0 or words < _ACTING_PACE_HARD_MIN_WORDS:
+            continue
+        pace = words / span
+        if pace >= _ACTING_PACE_HARD_MIN_WPS:
+            continue
+        natural = words / _SPEECH_WORDS_PER_SECOND
+        new_end = round(float(start) + natural, 2)
+        surplus = round(float(end) - new_end, 2)
+        if surplus <= 0:
+            continue
+        reaction = _number(row.get("reaction_after_s"))
+        row[_PACE_REPAIR_STAMP] = float(end)
+        row["end_s"] = new_end
+        row["reaction_after_s"] = round((float(reaction) if reaction is not None else 0.0) + surplus, 2)
+        notes.append(
+            f"{dialogue_id}: {words} words over {span:.1f}s was {pace:.1f} w/s; end_s clamped to "
+            f"{new_end:.1f}s ({_SPEECH_WORDS_PER_SECOND} w/s) and {surplus:.1f}s moved to reaction_after_s"
+        )
+    return notes
+
+
+def acting_pace_repair_notes(acting: dict[str, Any]) -> list[str]:
+    """The repairs :func:`acting_pace_repair` stamped on the rows, as notes."""
+    notes: list[str] = []
+    rows = acting.get("dialogue_ownership")
+    if not isinstance(rows, list):
+        return notes
+    for row in rows:
+        if not isinstance(row, dict) or _PACE_REPAIR_STAMP not in row:
+            continue
+        original = _number(row.get(_PACE_REPAIR_STAMP))
+        end = _number(row.get("end_s"))
+        if original is None or end is None:
+            continue
+        notes.append(
+            f"{_text(row.get('dialogue_id'))}: end_s repaired from {float(original):.1f}s to "
+            f"{float(end):.1f}s; surplus moved to reaction_after_s"
+        )
+    return notes
+
+
 _ACTING_PACE_SLOW_MIN_WORDS = 3
 
 
@@ -1239,7 +1315,10 @@ def video_agent_emit_notes(
         row["dialogue_id"]: row["text"]
         for row in effective_dialogue_rows(view, subject, frames)
     }
-    return [f"{agent_name}: {note}" for note in acting_pace_notes(value, texts)]
+    return [
+        f"{agent_name}: {note}"
+        for note in acting_pace_repair_notes(value) + acting_pace_notes(value, texts)
+    ]
 
 
 def video_agent_emit_problems(
@@ -1284,6 +1363,9 @@ def video_agent_emit_problems(
             row["dialogue_id"]: row["text"]
             for row in effective_dialogue_rows(view, subject, frames)
         }
+        # Arithmetic repair first (recorded on the rows and as notes); only a
+        # span the repair cannot fix reaches the hard band below.
+        acting_pace_repair(value, texts)
         return [
             f"{agent_name}: {problem}"
             for problem in (
@@ -1309,6 +1391,8 @@ __all__ = [
     "VIDEO_LAYER_FIELDS",
     "_motion_plan_problems",
     "acting_pace_notes",
+    "acting_pace_repair",
+    "acting_pace_repair_notes",
     "motion_plan_notes",
     "video_agent_emit_notes",
     "VIDEO_LAYER_FORMATS",

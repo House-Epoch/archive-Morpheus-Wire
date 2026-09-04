@@ -78,3 +78,67 @@ class ActingPaceNotesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ActingPaceRepairTests(unittest.TestCase):
+    """An over-long span is clamped, recorded, and no longer refused.
+
+    Live 2026-09-04 ("The Orchid and the Florist"): a five-word line at 2.7 s
+    (1.9 w/s) was refused on every attempt and the video job ended terminal.
+    """
+
+    def _row(self, end_s: float, **extra):
+        row = {"dialogue_id": "spk_clean", "clip_id": "clip_1", "start_s": 1.0, "end_s": end_s}
+        row.update(extra)
+        return row
+
+    def test_a_slow_span_is_clamped_and_the_surplus_becomes_a_pause(self) -> None:
+        from storyatom.package.video_contract import acting_pace_problems, acting_pace_repair
+
+        # 10 words over 7.0 s = 1.4 w/s, below the 2.0 hard floor.
+        acting = _acting([self._row(8.0)])
+        notes = acting_pace_repair(acting, TEXTS)
+        row = acting["dialogue_ownership"][0]
+        self.assertEqual(row["end_s"], 5.0)  # 1.0 + 10 / 2.5
+        self.assertEqual(row["reaction_after_s"], 3.0)
+        self.assertEqual(row["pace_repaired_from_end_s"], 8.0)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("clamped to 5.0s", notes[0])
+        self.assertEqual(acting_pace_problems(acting, TEXTS), [])
+
+    def test_an_existing_pause_is_extended_not_replaced(self) -> None:
+        from storyatom.package.video_contract import acting_pace_repair
+
+        acting = _acting([self._row(8.0, reaction_after_s=0.5)])
+        acting_pace_repair(acting, TEXTS)
+        self.assertEqual(acting["dialogue_ownership"][0]["reaction_after_s"], 3.5)
+
+    def test_a_natural_span_is_untouched(self) -> None:
+        from storyatom.package.video_contract import acting_pace_repair
+
+        acting = _acting([self._row(5.0)])
+        self.assertEqual(acting_pace_repair(acting, TEXTS), [])
+        self.assertNotIn("pace_repaired_from_end_s", acting["dialogue_ownership"][0])
+
+    def test_a_too_fast_span_is_left_to_the_refusal(self) -> None:
+        from storyatom.package.video_contract import acting_pace_problems, acting_pace_repair
+
+        # 10 words over 1.0 s = 10 w/s: extending could collide with the next line.
+        acting = _acting([self._row(2.0)])
+        self.assertEqual(acting_pace_repair(acting, TEXTS), [])
+        self.assertEqual(len(acting_pace_problems(acting, TEXTS)), 1)
+
+    def test_short_lines_are_never_repaired(self) -> None:
+        from storyatom.package.video_contract import acting_pace_repair
+
+        acting = _acting([{"dialogue_id": "spk_short", "clip_id": "clip_1", "start_s": 0.0, "end_s": 4.0}])
+        self.assertEqual(acting_pace_repair(acting, TEXTS), [])
+
+    def test_repair_notes_read_the_stamp_back(self) -> None:
+        from storyatom.package.video_contract import acting_pace_repair, acting_pace_repair_notes
+
+        acting = _acting([self._row(8.0)])
+        acting_pace_repair(acting, TEXTS)
+        notes = acting_pace_repair_notes(acting)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("repaired from 8.0s to 5.0s", notes[0])
