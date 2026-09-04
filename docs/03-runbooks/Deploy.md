@@ -47,6 +47,26 @@ updated: 2026-09-04
 `MORPHEUSWIRE_AUTH_LOOKUP_RATE_LIMIT` (per-address `/auth/lookup` calls per minute, default 30). Full reference:
 [[Environment Variables]]. `STORY_ATOM_REF` must **not** be set on Railway.
 
+## Migrations
+
+From the repo root on a machine where the CLI is linked (`supabase/.temp/`
+present):
+
+```
+supabase migration list --linked      # blank REMOTE column = not applied
+supabase db push --linked --dry-run   # shows exactly what would run
+supabase db push --linked
+```
+
+Migrations are forward-only. `db push` runs every unapplied file in
+`supabase/migrations/` in timestamp order and stops at the first error;
+a `NOTICE` (as when `pg_cron` was absent on 2026-09-04) does not stop it, so
+read the output. Product email needs `RESEND_API_KEY` on both Railway
+services (`core/email_notifications.py` no-ops without it) and, for auth
+mail through Resend, `supabase config push` with the same key in the shell
+(`[auth.email.smtp]` in `supabase/config.toml`) or the `send-email` hook
+from `supabase/AUTH_EMAIL_ROLLOUT.md`.
+
 ## Rollback
 
 Application: redeploy the previous Railway deployment for both services

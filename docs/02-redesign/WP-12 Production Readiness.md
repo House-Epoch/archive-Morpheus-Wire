@@ -278,6 +278,15 @@ budget, 0 gateway stalls, smoke sign-in → workspace → agent panel):
   `/auth/lookup` answers within the limit; `/metrics` stays public until
   `MORPHEUSWIRE_METRICS_TOKEN` is set.
 
+Migrations, 2026-09-04 07:20Z: `supabase db push --linked` applied the six
+pending files (the three from 09-02/09-03 the owner had not run, the rate
+card sync, the hot-path indexes, the retention function) and then
+`20260904150000_enable_pg_cron_schedule_prune.sql`, which enabled `pg_cron`
+and scheduled `morpheuswire_prune_telemetry` nightly (`cron.job` has the row;
+102 pricing rows; both retention indexes and the function exist). The CLI
+is linked and authenticated on the owner's machine, so migrations are no
+longer an owner-by-hand step.
+
 - Part B's `cancel_subscription`, privacy maps and background syncs, and
   Part C's heartbeat, approval and team paths are proven by their unit tests;
   a live canary of a user Stop and of a gate approval under a failing
