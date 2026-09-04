@@ -306,6 +306,20 @@ def gateway_log(level: int, event: str, /, **fields: Any) -> None:
     log_event(LOGGER, level, event, **fields)
 
 
+# Bodies at or above this size are decoded in a worker thread. The owner's
+# `user_projects` page carries manifest_summary and concept JSON per row, and
+# admin routes pull whole tables through the same helper; decoding those on
+# the loop is the same stall class #634 removed from the persistence client
+# (2026-09-04 audit, S-9).
+_REST_DECODE_OFF_LOOP_BYTES = 128 * 1024
+
+
+async def _decode_json_off_loop(response: httpx.Response) -> Any:
+    if len(response.content) >= _REST_DECODE_OFF_LOOP_BYTES:
+        return await asyncio.to_thread(response.json)
+    return response.json()
+
+
 # Explicit opt-in for booting the gateway with no Supabase project attached.
 # Meant for offline harnesses only: the CI package-smoke walkthrough boots the
 # real gateway on a runner that has no secrets, and the frozen Story Atom
@@ -454,7 +468,7 @@ async def supabase_rest_write(
         pass
 
     try:
-        payload = response.json()
+        payload = await _decode_json_off_loop(response)
     except ValueError:
         # httpx raises ValueError (JSONDecodeError) on non-JSON bodies; on a
         # 2xx with an empty body we treat it as "no rows affected".
@@ -522,7 +536,7 @@ async def supabase_rest_select(
             headers={"x-correlation-id": cid},
         )
 
-    payload = response.json()
+    payload = await _decode_json_off_loop(response)
     rows = payload if isinstance(payload, list) else []
 
     if cache_ttl > 0:
@@ -1410,7 +1424,7 @@ class RuntimeManager:
             try:
                 response = await client.get(url, timeout=2.0)
                 if response.is_success:
-                    payload = response.json()
+                    payload = await _decode_json_off_loop(response)
                     manifest_project_id = str(payload.get("projectId") or "")
                     slug = str(payload.get("slug") or "")
                     # @AI_WARN: bare-except-ok suppression (inspection report

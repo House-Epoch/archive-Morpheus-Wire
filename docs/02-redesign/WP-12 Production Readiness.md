@@ -154,7 +154,14 @@ run for a merge to `main` shows the probe job green.
 
 Files: `persistence/assets/core.py`, `core/file_lock.py`, `media/mirror.py`,
 `web/routes/media_tools.py`, `web/gateway_app.py`, `web/admin_console/*`,
-`scripts/morpheus_lint.py` (rule MW002), a new `tests/test_loop_lag.py`.
+`scripts/loop_lint.py` (rule MW002, its own script rather than a `morpheus_lint.py` plugin so it can carry an allowlist), a new `tests/test_loop_lag.py`.
+
+Run the guard locally with:
+
+```
+python scripts/loop_lint.py
+python scripts/loop_lint.py --write-allowlist   # only after removing a violation
+```
 
 Acceptance: MW002 green with the allowlist empty for `web/routes/`; the
 loop-lag test asserts zero stalls across config, lookup, list, workspace,
@@ -227,7 +234,7 @@ under production packages with no non-test importer (a lint-as-test).
 | D — pricing truth | [#640](https://github.com/houseepoch/morpheuse-wire/pull/640) | merged 2026-09-04: pinned model, rate-card rows and sync migration, harvested rows re-priced, video input charge, execute turns settled; tier seeds left as a decision; migration `20260904120000_rate_card_sync_2026_09_04.sql` to apply |
 | E — one graph open per request | [#641](https://github.com/houseepoch/morpheuse-wire/pull/641), [#642](https://github.com/houseepoch/morpheuse-wire/pull/642), E.3 in the PR that carries this row | merged 2026-09-04. Live after #641: workspace reads open the graph **once** (was 2–3). #642 added per-phase `spans` to the request log, which showed `read_model` at 3.3–5.8 s while the open itself took 50–95 ms; profiling the uncached snapshot on the frozen Orchid fixture found 93 of 100 s in `StoryAtomGraph.pictures()` (238 calls per build, each rescanning every dialogue row per picture). E.3 memoises pictures, leaf lookups, node lookups and a dialogue-link index per handle: uncached build 27.4 s → under 5 s locally. Hot-path indexes in `20260904130000_hot_path_indexes.sql` (to apply). L-6 (owner-rows read) and L-7 (>1,000-row usage sums) remain |
 | F — truthful readiness, alerts, probe in CI | [#643](https://github.com/houseepoch/morpheuse-wire/pull/643) | merged 2026-09-04: `/ready` probes GoTrue with the anon key; worker `/ready` follows the claim loop; stalls, quarantine, dead-letter and Supabase loss alert; `gateway_loop_stalls_total` on `/metrics`; `post-deploy-probe.yml` needs `RAILWAY_TOKEN`, `TEST_ACCOUNT_USER`, `TEST_ACCOUNT_PASSWORD` secrets and `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` on both services |
-| G | — | next |
+| G — remaining on-loop work and the guard | see the PR that carries this row | S-3 frame reference graph reads, reference-folder walks and edit presets run in `asyncio.to_thread` under one read scope; S-9 gateway REST bodies ≥ 128 KB decode in a thread; S-2 the hydrate merge under the advisory lock runs in a thread; L-5 admin PostgREST helpers share one pooled client per loop. Guard: `scripts/loop_lint.py` (MW002) walks every `async def` under `web/`, `persistence/`, `media/`, `core/` for blocking calls not handed to a thread; `tests/test_loop_lint.py` fails on any key missing from `scripts/loop_lint_allowlist.txt` (126 known entries at merge; burn down, never grow). Not done: the allowlist is not yet empty for `web/routes/` (mostly small `load_json`/`write_text` on onboarding files and `request.json()`), and `tests/test_loop_lag.py` is still to write |
 | H — pipeline money safety | see the PR that carries this row (first slice) | D-17 overflow-window failure annotates (`complete_with_provider_overflow_warning`) instead of dropping the delivered clip; D-19 canonical artifact copies are atomic; D-23 add-frame keeps a paid render it could not splice; agent-run error text redacted. Still open: D-16 (executor releases the lease after a provider returned), D-18 (download failure re-renders), D-20 (transport timeout after create), D-24 (failure classes), D-25/D-26 |
 | I | — | any time |
 | J | — | after F |

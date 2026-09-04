@@ -360,29 +360,11 @@ async def _active_reference_rel_paths(project_dir: Path, frame_id: str) -> list[
     else:
         rels.append(head_rel)
 
-    story_atom = open_story_atom_graph(project_dir)
-    paths: list[Path] = []
-    if story_atom.ready:
-        picture = next(
-            (item for item in story_atom.pictures() if item.cid == frame_id),
-            None,
-        )
-        if picture is not None:
-            refs = story_atom.frame_reference_ids(picture)
-            cids: list[str] = []
-            for cast in refs.get("cast") or []:
-                if isinstance(cast, dict):
-                    cids.extend(
-                        str(cast.get(key) or "").strip()
-                        for key in ("state_id", "age_id", "cast_id")
-                    )
-            cids.extend(str(item or "").strip() for item in refs.get("props") or [])
-            cids.extend(str(item or "").strip() for item in refs.get("prop_modes") or [])
-            cids.append(str(refs.get("location") or "").strip())
-            for cid in dict.fromkeys(item for item in cids if item):
-                rel = artifact_rel(story_atom.production, cid, "image")
-                if rel:
-                    paths.append(project_dir / rel)
+    # Graph open and reference resolution off the loop (AGENTS.md rule 7;
+    # 2026-09-04 audit S-3: these ran on the gateway loop per frame panel).
+    paths: list[Path] = await asyncio.to_thread(
+        _under_read_scope, _reference_paths_from_graph, project_dir, frame_id
+    )
 
     for path in paths:
         try:
@@ -400,18 +382,48 @@ async def _active_reference_rel_paths(project_dir: Path, frame_id: str) -> list[
         if rel not in rels:
             rels.append(rel)
 
-    custom_dir = root / "media_tools" / "references" / _reference_frame_segment(frame_id)
-    if custom_dir.exists():
-        for path in sorted(custom_dir.rglob("*")):
-            if not path.is_file() or path.suffix.lower() not in _REFERENCE_IMAGE_SUFFIXES:
-                continue
-            try:
-                rel = path.resolve().relative_to(root).as_posix()
-            except ValueError:
-                continue
-            if rel not in rels:
-                rels.append(rel)
+    for rel in await asyncio.to_thread(_custom_reference_rel_paths, project_dir, frame_id):
+        if rel not in rels:
+            rels.append(rel)
     return rels
+
+
+def _under_read_scope(fn: Any, *args: Any) -> Any:
+    """Run one synchronous Story Atom read under a single graph scope (thread-side)."""
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+    with story_atom_graph_read_scope():
+        return fn(*args)
+
+
+def _reference_paths_from_graph(project_dir: Path, frame_id: str) -> list[Path]:
+    """Reference image paths the graph binds to one frame. Synchronous; thread-side."""
+    story_atom = open_story_atom_graph(project_dir)
+    paths: list[Path] = []
+    if not story_atom.ready:
+        return paths
+    picture = next(
+        (item for item in story_atom.pictures() if item.cid == frame_id),
+        None,
+    )
+    if picture is None:
+        return paths
+    refs = story_atom.frame_reference_ids(picture)
+    cids: list[str] = []
+    for cast in refs.get("cast") or []:
+        if isinstance(cast, dict):
+            cids.extend(
+                str(cast.get(key) or "").strip()
+                for key in ("state_id", "age_id", "cast_id")
+            )
+    cids.extend(str(item or "").strip() for item in refs.get("props") or [])
+    cids.extend(str(item or "").strip() for item in refs.get("prop_modes") or [])
+    cids.append(str(refs.get("location") or "").strip())
+    for cid in dict.fromkeys(item for item in cids if item):
+        rel = artifact_rel(story_atom.production, cid, "image")
+        if rel:
+            paths.append(project_dir / rel)
+    return paths
 
 
 def _custom_reference_rel_paths(project_dir: Path, context_id: str) -> list[str]:
@@ -453,7 +465,7 @@ async def _add_frame_default_reference_rel_paths(
                 rels.append(rel)
 
     context_id = _add_frame_reference_context(after_frame_id, before_frame_id)
-    for rel in _custom_reference_rel_paths(project_dir, context_id):
+    for rel in await asyncio.to_thread(_custom_reference_rel_paths, project_dir, context_id):
         if rel not in rels:
             rels.append(rel)
     return rels
@@ -521,7 +533,7 @@ async def _remote_reference_rel_paths(project_dir: Path) -> list[str]:
 
 async def _available_reference_rel_paths(project_dir: Path) -> list[str]:
     rels: list[str] = []
-    for rel in _local_reference_rel_paths(project_dir):
+    for rel in await asyncio.to_thread(_local_reference_rel_paths, project_dir):
         if rel not in rels:
             rels.append(rel)
     for rel in await _remote_reference_rel_paths(project_dir):
@@ -1482,9 +1494,12 @@ def register_media_tools_routes(app: FastAPI) -> None:
         if not owner_user_id:
             raise HTTPException(status_code=401, detail="missing user id")
         project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+        presets = await asyncio.to_thread(
+            _under_read_scope, _edit_preset_payloads, project_dir, frame_id
+        )
         return {
             "frame_id": frame_id or "",
-            "presets": _edit_preset_payloads(project_dir, frame_id),
+            "presets": presets,
         }
 
     @app.post("/bridge/projects/{project_id}/media/reframe")

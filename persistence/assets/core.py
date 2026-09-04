@@ -2556,11 +2556,17 @@ class Assets(Economy):
                         ):
                             # Merge and replacement are one cross-process
                             # transaction with render and tree-sync writers.
-                            with advisory_path_lock(target):
-                                merged = _merge_hydrated_production_state(
-                                    target, content
-                                )
-                                _write_bytes_atomic(target, merged)
+                            # In a thread: the lock polls with time.sleep and
+                            # the merge parses multi-MB JSON, which on the
+                            # gateway loop stalled every request for as long
+                            # as it ran (2026-09-04 audit, S-2).
+                            def _merge_under_lock(path: Path = target, remote: bytes = content) -> bytes:
+                                with advisory_path_lock(path):
+                                    merged_bytes = _merge_hydrated_production_state(path, remote)
+                                    _write_bytes_atomic(path, merged_bytes)
+                                    return merged_bytes
+
+                            merged = await asyncio.to_thread(_merge_under_lock)
                         elif (
                             _is_story_atom_graph_file(target)
                             and _local_story_atom_graph_is_ahead(target, content)

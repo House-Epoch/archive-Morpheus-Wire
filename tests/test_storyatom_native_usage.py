@@ -411,7 +411,10 @@ def test_storyatom_billing_preserves_provider_reported_ticks(
     assert captured[0]["provider_reported_cost_usd"] == pytest.approx(
         ticks / TICKS_PER_USD
     )
-    assert captured[0]["estimated_cost_usd"] == pytest.approx(0.012)
+    # Provider-reported ticks are the charge; the vendor estimate is advisory
+    # metadata only (WP-12 Part D, D-11).
+    assert captured[0]["estimated_cost_usd"] is None
+    assert captured[0]["metadata"]["story_atom_estimate_usd"] == pytest.approx(0.012)
 
 
 def test_storyatom_billing_uses_valid_fallback_after_malformed_cost_fields(
