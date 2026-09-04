@@ -132,6 +132,24 @@ account, run outline → references → script → frames → video → export, 
 confirm: every job attempt 1, zero `error` rows, ledger debits equal credits,
 export downloadable. The 2026-09-01 proof took 31 minutes and 191 credits.
 
+## Driving the live Studio after a deploy
+
+`apps/morpheus-studio/e2e/live/driver.mjs` holds a persistent Chromium profile
+signed in with the same `TEST_ACCOUNT_USER` / `TEST_USER_PASSWORD` the smoke
+uses (read from the environment; the probe's `check_smoke` shows the handoff
+from `.env.local`). It never prints credentials. From `apps/morpheus-studio`:
+
+```bash
+node e2e/live/driver.mjs login                       # sign in once, keep the profile
+node e2e/live/driver.mjs shot out.png "/?surface=studio&project=<id>"
+node e2e/live/driver.mjs task ./some-task.mjs        # default export: async ({page, expect, helpers}) => result
+```
+
+`helpers.openProject(page, id)` waits for the workspace shell the way the
+smoke does; a task returns JSON on stdout. Use it to retry a failed stage,
+approve a gate, or create a project through the real wizard when proving a
+fix on production, instead of hand-editing job rows.
+
 ## Pre-commit and lint
 
 `.pre-commit-config.yaml` runs `scripts/morpheus_lint.py` (no silent
