@@ -168,6 +168,62 @@ class Projects(SupabaseClient):
         )
         return rows[0] if rows else None
 
+    # ---- gate waiting / reminders (migration 20260811140000) --------------
+    # ``gate_waiting_since`` marks when a project started waiting on a human
+    # gate; ``gate_last_reminded_at`` when it last nudged. The worker stamps
+    # the first when a job lands, clears both when a job starts, and the
+    # approval sync clears both when the gate is approved.
+
+    async def mark_gate_waiting(self, project_id: str, *, now: str | None = None) -> None:
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            return
+        # Only the first landing sets the clock; a re-run of the same phase
+        # must not reset a reminder chain that is already counting.
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{MORPHEUSWIRE_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}", "gate_waiting_since": "is.null"},
+            headers=self._headers({"Prefer": "return=minimal"}),
+            json={"gate_waiting_since": now or _utc_now()},
+        )
+
+    async def clear_gate_waiting(self, project_id: str) -> None:
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            return
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{MORPHEUSWIRE_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}", "gate_waiting_since": "not.is.null"},
+            headers=self._headers({"Prefer": "return=minimal"}),
+            json={"gate_waiting_since": None, "gate_last_reminded_at": None},
+        )
+
+    async def mark_gate_reminded(self, project_id: str, *, now: str | None = None) -> None:
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            return
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{MORPHEUSWIRE_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}"},
+            headers=self._headers({"Prefer": "return=minimal"}),
+            json={"gate_last_reminded_at": now or _utc_now()},
+        )
+
+    async def list_gate_waiting_projects(self, *, limit: int = 500) -> list[dict[str, Any]]:
+        """Projects parked at a gate, oldest wait first (uses ix_projects_gate_waiting)."""
+        return await self.select_rows(
+            MORPHEUSWIRE_PROJECTS_TABLE,
+            filters={
+                "gate_waiting_since": "not.is.null",
+                "order": "gate_waiting_since.asc",
+                "limit": str(max(1, int(limit))),
+            },
+            columns="id,name,owner_user_id,owner_email,gate_notify_opt_in,gate_waiting_since,gate_last_reminded_at",
+        )
+
     async def fetch_user_project_approvals(self, project_id: str) -> dict[str, str] | None:
         project_id_clean = str(project_id or "").strip()
         if not project_id_clean:

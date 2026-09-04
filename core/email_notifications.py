@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
@@ -220,9 +221,9 @@ async def send_phase_complete_email(
     subject = (completion_message or "").strip() or f"Phase {target_phase} completed"
     continue_url = f"{_app_url()}/?project={quote(project_id, safe='')}"
     intro = (
-        f"Your project “{project_label}” just finished a pipeline phase "
-        "and is ready for your next step. Jump back into the studio to review "
-        "the results and continue."
+        f"“{project_label}” just finished a step and is waiting for your review. "
+        "Open the studio to look it over, then approve it or ask for changes. "
+        "Nothing continues until you do."
     )
     html, text = _render_email(
         subject=subject,
@@ -245,6 +246,60 @@ async def send_phase_complete_email(
         _record_send(dedup_key)
     else:
         await _release_cross_process("phase_complete", claim_reference)
+    return delivered
+
+
+async def send_gate_reminder_email(
+    *,
+    to: str,
+    project_id: str,
+    project_name: str,
+    waiting_since: Any,
+    now: datetime | None = None,
+) -> bool:
+    """Nudge the owner of a project that has sat at a gate for days.
+
+    One reminder per project per day at most (the sweep itself spaces them
+    five days apart via ``gate_last_reminded_at``); approving the gate clears
+    the stamps and ends the chain.
+    """
+    from core.gate_reminders import reminder_message, reminder_subject
+
+    recipient = (to or "").strip()
+    if not recipient or not email_notifications_configured():
+        return False
+    moment = now or datetime.now(timezone.utc)
+    day = moment.strftime("%Y-%m-%d")
+    dedup_key = f"gate_reminder:{recipient}:{project_id}:{day}"
+    claim_reference = f"{recipient}:{project_id}:{day}"
+    if _seen_recently(dedup_key):
+        return False
+    if not await _claim_cross_process("gate_reminder", claim_reference):
+        return False
+
+    project_label = (project_name or "").strip() or project_id
+    subject = reminder_subject(project_label)
+    intro = reminder_message(project_label, waiting_since=waiting_since, now=moment)
+    continue_url = f"{_app_url()}/?project={quote(project_id, safe='')}"
+    html, text = _render_email(
+        subject=subject,
+        intro=intro,
+        facts=[("Project", project_label), ("Status", "Waiting for your review")],
+        cta_label="Review and continue",
+        cta_url=continue_url,
+        kicker="Waiting for you",
+        preheader=f"{project_label} needs your go-ahead to carry on.",
+        why=(
+            "You receive these reminders because notifications are on for this "
+            "project. Approving the step stops them; you can also turn them off "
+            f"with the bell on the project or from your profile at {_app_url()}/profile."
+        ),
+    )
+    delivered = await _deliver(to=recipient, subject=subject, html=html, text=text)
+    if delivered:
+        _record_send(dedup_key)
+    else:
+        await _release_cross_process("gate_reminder", claim_reference)
     return delivered
 
 
@@ -344,6 +399,7 @@ async def resolve_user_email(user_id: str) -> str | None:
 __all__ = [
     "email_notifications_configured",
     "send_phase_complete_email",
+    "send_gate_reminder_email",
     "send_purchase_receipt_email",
     "resolve_user_email",
 ]

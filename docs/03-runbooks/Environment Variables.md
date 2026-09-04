@@ -59,6 +59,8 @@ see [[Financial Reconciliation]].
 Rate limits: `PROJECT_CREATE_RATE_LIMIT_*`, `COVER_UPLOAD_RATE_LIMIT_*`,
 `BETA_SIGNUP_RATE_LIMIT_*`, `CONTACT_RATE_LIMIT_*`,
 `MORPHEUSWIRE_AUTH_LOOKUP_RATE_LIMIT` (per-address `/auth/lookup` calls per minute, default 30).
+Email: `RESEND_API_KEY`, `MORPHEUSWIRE_NOTIFY_FROM_EMAIL`, `MORPHEUSWIRE_APP_URL`,
+`MORPHEUSWIRE_NOTIFY_DEDUP_TTL_SECONDS`, `MORPHEUSWIRE_GATE_REMINDER_SWEEP_SECONDS` (worker, default 1800).
 
 ## Story engine and vendor
 

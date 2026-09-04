@@ -70,6 +70,11 @@ the branded shell in `core/email_shell.py` (icon PNG served from the Studio
 at `/email/logo-icon.png`, plain-text twin always sent); the auth templates
 under `supabase/templates/` are generated from it with
 `python scripts/generate_auth_email_templates.py` and must not be edited by hand.
+Gate-ready mail: the worker stamps `morpheuswire_projects.gate_waiting_since`
+when a job lands, sends the review email, and every
+`MORPHEUSWIRE_GATE_REMINDER_SWEEP_SECONDS` (default 1800) re-nudges projects
+that have waited five days (`core/gate_reminders.py`); approving the gate or
+starting a job clears the stamps.
 
 ## Rollback
 

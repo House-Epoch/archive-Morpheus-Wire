@@ -199,6 +199,20 @@ async def sync_checkpoint_state_to_supabase(
             approvals or {},
             current_gate=current_gate,
         )
+        # The user acted: the "waiting for you" reminder chain ends here.
+        # Best effort — a failed clear costs one extra reminder, never a gate.
+        clear_waiting = getattr(persistence, "clear_gate_waiting", None)
+        if callable(clear_waiting):
+            try:
+                await clear_waiting(project_id)
+            except Exception as clear_exc:  # noqa: BLE001 - reminder bookkeeping only
+                log_exception(
+                    "SupabasePersistence",
+                    "gate_waiting_clear_failed",
+                    clear_exc,
+                    level=logging.DEBUG,
+                    project_id=project_id,
+                )
     except Exception as exc:
         log_exception(
             "SupabasePersistence",

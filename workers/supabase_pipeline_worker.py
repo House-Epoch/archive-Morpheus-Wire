@@ -7747,6 +7747,112 @@ async def _maybe_send_phase_completion_email(
     )
 
 
+# ---- gate reminders ("tell me when it needs me") ----------------------------
+# Migration 20260811140000 added the stamps and core/gate_reminders.py the
+# rules; until 2026-09-04 nothing wrote the stamps or ran the sweep, so the
+# only mail a waiting project ever sent was the one at completion.
+
+WORKER_GATE_REMINDER_SWEEP_SECONDS = float(
+    os.getenv("MORPHEUSWIRE_GATE_REMINDER_SWEEP_SECONDS", "1800") or "1800"
+)
+_LAST_GATE_REMINDER_SWEEP = 0.0
+
+
+async def _mark_gate_waiting_best_effort(persistence, project_id: str) -> None:
+    mark = getattr(persistence, "mark_gate_waiting", None)
+    if not callable(mark) or not project_id:
+        return
+    try:
+        await mark(project_id)
+    except Exception:
+        LOGGER.debug("gate_waiting_mark_failed project=%s", project_id, exc_info=True)
+
+
+async def _clear_gate_waiting_best_effort(persistence, project_id: str) -> None:
+    clear = getattr(persistence, "clear_gate_waiting", None)
+    if not callable(clear) or not project_id:
+        return
+    try:
+        await clear(project_id)
+    except Exception:
+        LOGGER.debug("gate_waiting_clear_failed project=%s", project_id, exc_info=True)
+
+
+async def _maybe_sweep_gate_reminders(persistence) -> None:
+    global _LAST_GATE_REMINDER_SWEEP
+    now = time.monotonic()
+    if now - _LAST_GATE_REMINDER_SWEEP < WORKER_GATE_REMINDER_SWEEP_SECONDS:
+        return
+    _LAST_GATE_REMINDER_SWEEP = now
+    try:
+        sent = await _sweep_gate_reminders(persistence)
+    except Exception:
+        LOGGER.debug("gate_reminder_sweep_failed", exc_info=True)
+        return
+    if sent:
+        LOGGER.info("gate_reminder_sweep_sent count=%d", sent)
+
+
+async def _sweep_gate_reminders(persistence, *, now=None) -> int:
+    """Email every project that has waited at a gate long enough for a nudge.
+
+    Preferences fail closed exactly like the completion email: an unreadable
+    profile row means no send. Returns the number of reminders handed to the
+    provider.
+    """
+    if not email_notifications.email_notifications_configured():
+        return 0
+    lister = getattr(persistence, "list_gate_waiting_projects", None)
+    if not callable(lister):
+        return 0
+    rows = await lister()
+    sent = 0
+    for row in rows or []:
+        project_id = str(row.get("id") or "").strip()
+        if not project_id:
+            continue
+        if not gate_reminders.due_for_reminder(
+            row.get("gate_waiting_since"), row.get("gate_last_reminded_at"), now=now
+        ):
+            continue
+        owner_user_id = str(row.get("owner_user_id") or "").strip()
+        if not owner_user_id:
+            continue
+        try:
+            profile_rows = await persistence.select_rows(
+                "user_profiles",
+                columns="phase_complete_email_opt_in",
+                filters={"user_id": f"eq.{owner_user_id}", "limit": "1"},
+            )
+        except Exception:
+            LOGGER.debug("gate_reminder_preference_unreadable project=%s", project_id, exc_info=True)
+            continue
+        profile_opt_in = profile_rows[0].get("phase_complete_email_opt_in") if profile_rows else None
+        if not gate_reminders.notifications_enabled(row.get("gate_notify_opt_in"), profile_opt_in):
+            continue
+        owner_email = str(row.get("owner_email") or "").strip()
+        if not owner_email:
+            owner_email = (await email_notifications.resolve_user_email(owner_user_id)) or ""
+        if not owner_email:
+            continue
+        delivered = await email_notifications.send_gate_reminder_email(
+            to=owner_email,
+            project_id=project_id,
+            project_name=str(row.get("name") or ""),
+            waiting_since=row.get("gate_waiting_since"),
+            now=now,
+        )
+        if delivered:
+            sent += 1
+            mark = getattr(persistence, "mark_gate_reminded", None)
+            if callable(mark):
+                try:
+                    await mark(project_id)
+                except Exception:
+                    LOGGER.debug("gate_reminded_mark_failed project=%s", project_id, exc_info=True)
+    return sent
+
+
 async def _job_improvement_capture_decision(
     persistence,
     *,
@@ -10236,6 +10342,9 @@ async def _run_claimed_job_body(
                     "listing_progress": listing_fields.get("progress"),
                 },
             )
+            # The project now waits on a person: start the reminder clock
+            # (core/gate_reminders.py) whether or not the first email sends.
+            await _mark_gate_waiting_best_effort(persistence, project_id)
             try:
                 await _maybe_send_phase_completion_email(
                     persistence,
@@ -11721,6 +11830,8 @@ async def main() -> None:
     shutdown_state: dict[str, Any] = {"signal": None, "task": None}
 
     async def _supervise_job(job: dict) -> None:
+        # A job is running: the project is no longer waiting at a gate.
+        await _clear_gate_waiting_best_effort(persistence, str(job.get("project_id") or ""))
         try:
             await run_claimed_job(job)
         except Exception as exc:
@@ -12120,6 +12231,7 @@ async def main() -> None:
                 raise
             if not job:
                 slot_sem.release()
+                await _maybe_sweep_gate_reminders(persistence)
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
             if not _job_matches_worker_revision(job):
