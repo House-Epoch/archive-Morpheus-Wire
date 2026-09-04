@@ -50,11 +50,13 @@ PRE_SWAP_REL_DIR = Path("frames") / "pre_swap"
 #: prose to be tidied: it is the input that decides what the model does, and
 #: "correcting" it is changing the behaviour of every swap without saying so.
 #: The bracketed names are the only substitution.
+# The operator's words (2026-09-04), kept verbatim including spelling: a
+# generation prompt is an input, not prose.
 SWAP_PROMPT = (
-    "edit image only swap out the entity of image 2 {previous_name} with the new entity "
-    "image3 {current_name}. Maintain structure of the orginal entities pose but replace "
-    "them with the new entity blended into the scene with proportionate adjustments "
-    "needed. Maintain everything else without changing."
+    "edit image swap the entity defined with the new entity proffessionally seemlessly "
+    "merged with the new lighting and coloring, maintain targets pose and position. "
+    "Swap out the entity of image 2 {previous_name} with the new entity image3 "
+    "{current_name}. Maintain everything else without changing."
 )
 
 
