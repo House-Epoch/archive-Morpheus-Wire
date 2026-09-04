@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { EmailOtpType, Session, SupabaseClient } from '@supabase/supabase-js';
 import { useMorpheusStore } from './store';
 import { useShallow } from 'zustand/react/shallow';
@@ -439,6 +439,17 @@ function StudioRuntime({
   const isInitialStudioEntryRef = useRef(true);
   const showNavigation = true;
 
+  useLayoutEffect(() => {
+    if (!isInitialStudioEntryRef.current) {
+      return;
+    }
+    isInitialStudioEntryRef.current = false;
+    if (!deepLinkProjectIdRef.current) {
+      selectProject(null);
+      setCurrentView('home');
+    }
+  }, [selectProject, setCurrentView]);
+
   useEffect(() => {
     const handler = () => onOpenNewsMore();
     window.addEventListener('morpheus:open-news-more', handler);
@@ -536,18 +547,6 @@ function StudioRuntime({
           }
           // Unknown id (deleted project, foreign link) or select failed —
           // fall through to the normal flow rather than dead-ending.
-        }
-
-        if (isInitialStudioEntryRef.current) {
-          isInitialStudioEntryRef.current = false;
-          // First arrival always lands on the Studio directory. Persisted
-          // state is useful while working inside a tab, but it is never an
-          // authority to reopen a project on a fresh app entry.
-          if (currentProjectId || currentView !== 'home') {
-            selectProject(null);
-            setCurrentView('home');
-          }
-          return;
         }
 
         const persistedStillValid = currentProjectId
