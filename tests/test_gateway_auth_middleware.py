@@ -24,10 +24,14 @@ class _RequestStub:
         *,
         headers: dict[str, str] | None = None,
         query_params: dict[str, str] | None = None,
+        method: str = "GET",
+        path: str = "/bridge/projects/p1/cover",
     ) -> None:
         self.headers = headers or {}
         self.query_params = query_params or {}
         self.state = SimpleNamespace()
+        self.method = method
+        self.url = SimpleNamespace(path=path)
 
 
 class _FakeHttpClient:
@@ -70,6 +74,32 @@ def test_bearer_token_prefers_authorization_header_and_supports_query_fallback()
 
     assert bearer_token_from_request(header_request) == "header-token"
     assert access_token_from_request(query_request) == "query-token"
+
+
+def test_query_token_is_only_read_for_media_style_gets() -> None:
+    # The Studio stamps ?access_token= onto image, file and archive URLs
+    # because those elements cannot send a header. Anything else must not
+    # authenticate from the query string (2026-09-04 audit, A-2).
+    for path in (
+        "/bridge/projects/p1/cover",
+        "/api/projects/p1/file/frames/f1.png",
+        "/runtime/p1/api/projects/p1/thumbnail/f1.png",
+        "/share/token123/select",
+    ):
+        assert access_token_from_request(_RequestStub(query_params={"access_token": "t"}, path=path)) == "t"
+
+    for method, path in (
+        ("GET", "/api/profile"),
+        ("GET", "/auth/bootstrap"),
+        ("GET", "/api/team/t1/financials/export.xlsx"),
+        ("POST", "/bridge/projects/p1/cover"),
+        ("DELETE", "/bridge/projects/p1"),
+    ):
+        stub = _RequestStub(query_params={"access_token": "t"}, method=method, path=path)
+        assert access_token_from_request(stub) is None, (method, path)
+    # The header still wins everywhere.
+    stub = _RequestStub(headers={"authorization": "Bearer h"}, method="POST", path="/api/profile")
+    assert bearer_token_from_request(stub) == "h"
 
 
 def test_bearer_token_supports_websocket_subprotocol_without_url_credential() -> None:

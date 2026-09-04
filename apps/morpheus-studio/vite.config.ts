@@ -143,6 +143,11 @@ export default defineConfig(({ mode }) => {
             return 'vendor-motion';
           if (id.includes('lucide-react')) return 'vendor-icons';
           if (id.includes('zustand') || id.includes('immer')) return 'vendor-state';
+          // Charts and Stripe are only needed by lazily loaded surfaces
+          // (billing, admin console); keep them out of the shared vendor
+          // chunk that every visitor downloads before sign-in (audit F-1).
+          if (id.includes('recharts') || id.includes('/d3-') || id.includes('victory-vendor')) return 'vendor-charts';
+          if (id.includes('@stripe')) return 'vendor-stripe';
           return 'vendor';
         },
       },

@@ -1,3 +1,5 @@
+import { fetchWithTimeout } from '../lib/fetchWithTimeout';
+import { notifySessionLost } from '../lib/sessionLoss';
 import type { Project } from '../types';
 import {
   configureBackendBaseForProject,
@@ -94,7 +96,7 @@ export async function bridgeFetch<T>(path: string, options: RequestInit = {}, al
   callerHeaders.forEach((value, name) => {
     headers[name] = value;
   });
-  const response = await fetch(`${bridgeBaseUrl}${path}`, {
+  const response = await fetchWithTimeout(`${bridgeBaseUrl}${path}`, {
     ...options,
     headers,
   });
@@ -116,6 +118,7 @@ export async function bridgeFetch<T>(path: string, options: RequestInit = {}, al
     // user manually reloads (the 95% 401 rate observed on 2026‑04‑23).
     if (allowRetry && response.status === 401) {
       const fresh = await refreshApiAccessToken();
+      if (!fresh) notifySessionLost('refresh_failed');
       if (fresh) {
         bridgeAccessToken = fresh;
         // Strip any caller-provided Authorization from options.headers

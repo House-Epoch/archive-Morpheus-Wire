@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -130,8 +131,32 @@ def bearer_token_from_request(request: Request | WebSocket) -> str | None:
             if token:
                 return token
 
+    if not _query_token_allowed(request):
+        return None
     query_token = request.query_params.get("access_token")
     return query_token.strip() or None if query_token else None
+
+
+# `<img>`/`<video>`/download URLs cannot carry an Authorization header, so
+# the Studio stamps `?access_token=` onto exactly these paths
+# (`shouldAttachAccessToken` in apps/morpheus-studio/src/services/api.ts).
+# Accepting the query credential anywhere else meant a JWT in any pasted
+# or logged URL authenticated every route (2026-09-04 Production Audit,
+# A-2). Mutations never read it.
+_QUERY_TOKEN_PATH_RE = re.compile(
+    r"^(?:/bridge/projects/"
+    r"|/share/"
+    r"|/api/projects/[^/]+/(?:file|thumbnail|archive)"
+    r"|/runtime/[^/]+/api/projects/[^/]+/(?:file|thumbnail|archive))"
+)
+
+
+def _query_token_allowed(request: Request | WebSocket) -> bool:
+    method = str(getattr(request, "method", "GET") or "GET").upper()
+    if method not in {"GET", "HEAD"}:
+        return False
+    path = str(getattr(getattr(request, "url", None), "path", "") or "")
+    return bool(_QUERY_TOKEN_PATH_RE.match(path))
 
 
 access_token_from_request = bearer_token_from_request

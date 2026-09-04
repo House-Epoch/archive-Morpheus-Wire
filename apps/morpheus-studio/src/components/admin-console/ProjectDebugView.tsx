@@ -682,7 +682,10 @@ export function ProjectDebugView({
   // Light auto-refresh while the pipeline is running.
   useEffect(() => {
     if (!overview || overview.active_phase == null) return;
-    const timer = window.setInterval(() => void loadOverview(), 10_000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void loadOverview();
+    }, 10_000);
     return () => window.clearInterval(timer);
   }, [overview, loadOverview]);
 

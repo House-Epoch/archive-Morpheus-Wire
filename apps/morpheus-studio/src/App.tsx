@@ -75,6 +75,7 @@ import {
 } from './lib/auth';
 import {
   classifySessionLoss,
+  onSessionLost,
   SESSION_LOST_COPY,
   signOutThisBrowser,
   type SessionLossReason,
@@ -935,6 +936,27 @@ function App() {
   // resetAccessFlow), we mirror that here without re-broadcasting so the
   // session clears instantly in every open tab instead of waiting for
   // the next token-refresh or bootstrap refetch to notice.
+  // An API client saw a 401 that a token refresh could not cure: end this
+  // browser's session once and show the signed-out state instead of letting
+  // every poller keep failing with the dead token (audit F-5).
+  useEffect(() => {
+    return onSessionLost((reason) => {
+      if (!sessionRef.current?.access_token) return;
+      setSessionLoss(reason);
+      reportAuthTelemetry({
+        event: 'session_lost',
+        context: { reason, surface: surfaceRef.current },
+      });
+      localSignOutRef.current = true;
+      void signOutThisBrowser(supabaseClient).finally(() => {
+        localSignOutRef.current = false;
+      });
+      setSession(null);
+      setBootstrap(null);
+      setLookup(null);
+    });
+  }, [supabaseClient]);
+
   useEffect(() => {
     const off = onTabEvent((event) => {
       if (event.type === 'auth:signed_out') {

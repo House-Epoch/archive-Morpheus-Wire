@@ -83,7 +83,10 @@ export function OverviewHub({
   useEffect(() => {
     // Deferred so the effect body itself never sets state synchronously.
     const initial = window.setTimeout(() => void load(), 0);
-    const timer = window.setInterval(() => void load(), 15_000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void load();
+    }, 15_000);
     return () => {
       window.clearTimeout(initial);
       window.clearInterval(timer);
