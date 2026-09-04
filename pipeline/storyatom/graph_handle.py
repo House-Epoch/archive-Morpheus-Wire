@@ -16,7 +16,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar, Iterable
+from typing import Any, Callable, ClassVar, Iterable
 
 from core.request_metrics import note_story_atom_open
 from pipeline.media_style import lead_with_media_style_prefix, resolve_media_style_prefix
@@ -202,6 +202,26 @@ class StoryAtomGraph:
     # a memo each call re-merges the whole node list, and the loop watchdog
     # logged 1-5 s stalls in _nodes_by_prefix under pictures() (2026-09-02).
     _projection: dict[tuple[str, int, int], list[dict[str, Any]]] = field(default_factory=dict, repr=False, compare=False)
+    # Per-handle memo of derived read models (picture units, leaf and
+    # dialogue-link indexes), keyed on the node list's identity and length
+    # like `_projection`. One workspace snapshot asked for pictures() 238
+    # times and each call rescanned every dialogue row for every picture:
+    # 27 s of CPU per uncached build on a 134-frame project, 79 million
+    # string normalisations (profiled 2026-09-04, WP-12 Part E.3).
+    _memo: dict[str, tuple[tuple[int, int], Any]] = field(default_factory=dict, repr=False, compare=False)
+
+    def _graph_key(self) -> tuple[int, int]:
+        node_list = self.graph.get("nodes") or []
+        return (id(node_list), len(node_list))
+
+    def _memoized(self, name: str, build: Callable[[], Any]) -> Any:
+        key = self._graph_key()
+        entry = self._memo.get(name)
+        if entry is not None and entry[0] == key:
+            return entry[1]
+        value = build()
+        self._memo[name] = (key, value)
+        return value
 
     # ── construction ────────────────────────────────────────────────────
 
@@ -275,19 +295,32 @@ class StoryAtomGraph:
         except Exception:  # noqa: BLE001 - store is evidence, never a crash
             return False
 
+    def _node_index(self) -> dict[str, dict[str, Any]]:
+        """cid → raw node, built once per graph (node() scanned every row per call)."""
+
+        def _build() -> dict[str, dict[str, Any]]:
+            index: dict[str, dict[str, Any]] = {}
+            for node in self.graph.get("nodes") or []:
+                if not isinstance(node, dict):
+                    continue
+                cid = _text(node.get("cid") or node.get("id"))
+                if cid and cid not in index:
+                    index[cid] = node
+            return index
+
+        return self._memoized("node_index", _build)
+
     def node(self, cid: str) -> dict[str, Any] | None:
         want = _text(cid)
         if not want:
             return None
-        for node in self.graph.get("nodes") or []:
-            if not isinstance(node, dict):
-                continue
-            if _text(node.get("cid") or node.get("id")) == want:
-                rows = _nodes_by_prefix(
-                    {"nodes": [node]},
-                    want.split("_")[0] + "_" if "_" in want else want,
-                )
-                return rows[0] if rows else None
+        node = self._node_index().get(want)
+        if node is not None:
+            rows = _nodes_by_prefix(
+                {"nodes": [node]},
+                want.split("_")[0] + "_" if "_" in want else want,
+            )
+            return rows[0] if rows else None
         # Fallback: scan by exact cid via all prefixes is expensive; linear search fields
         for prefix in (
             "frame_",
@@ -434,8 +467,19 @@ class StoryAtomGraph:
     # ── picture units (frame_ / panel_) ─────────────────────────────────
 
     def pictures(self, *, kinds: Iterable[str] | None = None) -> list[PictureUnit]:
-        """All picture units in delivery order when available."""
+        """All picture units in delivery order when available.
+
+        Memoised per handle and kind set; PictureUnit is frozen, so callers
+        share the units and get their own list.
+        """
         want = {str(k).strip().lower() for k in (kinds or ("frame", "panel")) if str(k).strip()}
+        units = self._memoized(
+            "pictures:" + ",".join(sorted(want)),
+            lambda: self._build_pictures(want),
+        )
+        return list(units)
+
+    def _build_pictures(self, want: set[str]) -> list[PictureUnit]:
         units: list[PictureUnit] = []
         if "frame" in want:
             for row in self.nodes("frame_"):
@@ -596,46 +640,80 @@ class StoryAtomGraph:
             add(edge.get("to") or edge.get("to_cid") or edge.get("cid"))
             add(edge.get("from") or edge.get("from_cid"))
         if cid:
+            for token in self._picture_link_index().get(cid, ()):
+                add(token)
+        return tuple(found)
+
+    def _picture_link_index(self) -> dict[str, list[str]]:
+        """cid → ids linked to it by dialogue placement, dialogue edges and graph edges.
+
+        Built once per graph, in the same order the per-picture scan used to
+        visit them (dialogue rows first, then graph edges), so
+        ``_dialogue_ids_on_picture`` returns exactly what it did when it
+        rescanned every row for every picture.
+        """
+
+        def _build() -> dict[str, list[str]]:
+            index: dict[str, list[str]] = {}
+
+            def link(target: str, token: str) -> None:
+                if target:
+                    index.setdefault(target, []).append(token)
+
             for dlg in self.dialogue():
                 did = _text(dlg.get("cid"))
-                placed = _text(
-                    dlg.get("frame_id") or dlg.get("panel_id") or dlg.get("of")
-                )
-                if placed == cid:
-                    add(did)
+                placed = _text(dlg.get("frame_id") or dlg.get("panel_id") or dlg.get("of"))
+                link(placed, did)
                 for edge in _rows(dlg.get("edges")):
                     if not isinstance(edge, dict):
                         continue
                     dest = _text(edge.get("to") or edge.get("to_cid"))
                     src = _text(edge.get("from") or edge.get("from_cid"))
-                    if dest == cid or src == cid:
-                        add(did)
+                    link(dest, did)
+                    if src != dest:
+                        link(src, did)
             for edge in _rows(self.graph.get("edges")):
                 if not isinstance(edge, dict):
                     continue
                 src = _text(edge.get("from_cid") or edge.get("from"))
                 dest = _text(edge.get("to_cid") or edge.get("to"))
-                if src == cid:
-                    add(dest)
-                if dest == cid:
-                    add(src)
-        return tuple(found)
+                link(src, dest)
+                link(dest, src)
+            return index
+
+        return self._memoized("picture_link_index", _build)
+
+    def _leaf_index(self, prefix: str) -> tuple[dict[str, dict[str, Any]], list[tuple[str, dict[str, Any]]]]:
+        """(cid → leaf row, [(of-text, leaf row)]) for one leaf prefix, built once."""
+
+        def _build() -> tuple[dict[str, dict[str, Any]], list[tuple[str, dict[str, Any]]]]:
+            by_cid: dict[str, dict[str, Any]] = {}
+            by_of: list[tuple[str, dict[str, Any]]] = []
+            for row in self.nodes(prefix):
+                cid = _text(row.get("cid"))
+                if cid and cid not in by_cid:
+                    by_cid[cid] = row
+                of = _text(row.get("of") or row.get("picture") or row.get("parent"))
+                if of:
+                    by_of.append((of, row))
+            return by_cid, by_of
+
+        return self._memoized(f"leaf_index:{prefix}", _build)
 
     def _leaf_for(self, cid: str, prefix: str) -> dict[str, Any] | None:
         want = _text(cid)
         if not want:
             return None
-        for row in self.nodes(prefix):
-            if _text(row.get("cid")) == want:
-                return row
+        by_cid, by_of = self._leaf_index(prefix)
+        row = by_cid.get(want)
+        if row is not None:
+            return dict(row)
         # Some packages name leaves by picture without the full prefix match
         # already covered; also accept of= edge.
-        for row in self.nodes(prefix):
-            of = row.get("of") or row.get("picture") or row.get("parent")
-            if _text(of) and want.endswith(_text(of)):
-                return row
-            if _text(of) and want == f"{prefix.rstrip('_')}_{_text(of)}":
-                return row
+        stem = f"{prefix.rstrip('_')}_"
+        for of, row in by_of:
+            if want.endswith(of) or want == f"{stem}{of}":
+                return dict(row)
         return None
 
     # ── prompts with media_style_prefix ─────────────────────────────────
