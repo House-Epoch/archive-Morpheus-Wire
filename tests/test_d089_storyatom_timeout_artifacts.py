@@ -165,31 +165,48 @@ def test_spawn_streaming_times_out_without_agent_progress(tmp_path: Path) -> Non
 def test_spawn_streaming_resets_idle_deadline_on_agent_progress(
     tmp_path: Path,
 ) -> None:
+    # The child outlives the idle deadline several times over, and the
+    # progress writer keeps stamping a fresh artifact until the child exits,
+    # so the only way the call returns 0 is through the deadline reset. The
+    # earlier single write at 0.2 s raced interpreter start-up and the poll
+    # slice on a loaded machine and failed 2 of 3 runs on an unmodified tree.
     sandbox = tmp_path / "sandbox"
     agents = sandbox / "agents" / "wave_3" / "story"
     agents.mkdir(parents=True)
     script = tmp_path / "child.py"
-    script.write_text("import time; time.sleep(0.75)\n", encoding="utf-8")
+    child_sleep = 2.0
+    idle_timeout = 0.5
+    script.write_text(f"import time; time.sleep({child_sleep})\n", encoding="utf-8")
 
-    def _write_progress() -> None:
-        time.sleep(0.2)
-        (agents / "main.usage.json").write_text("{}", encoding="utf-8")
+    stop = threading.Event()
+    stamps = 0
 
-    writer = threading.Thread(target=_write_progress)
+    def _keep_writing_progress() -> None:
+        nonlocal stamps
+        while not stop.is_set():
+            (agents / f"main.usage.{stamps}.json").write_text("{}", encoding="utf-8")
+            stamps += 1
+            stop.wait(idle_timeout / 4)
+
+    writer = threading.Thread(target=_keep_writing_progress, daemon=True)
     writer.start()
     started = time.monotonic()
-    returncode, _out, _err = sa_adapter._spawn_streaming(
-        [sys.executable, str(script)],
-        cwd=str(tmp_path),
-        env=os.environ.copy(),
-        timeout=0.4,
-        progress_dir=sandbox,
-    )
+    try:
+        returncode, _out, _err = sa_adapter._spawn_streaming(
+            [sys.executable, str(script)],
+            cwd=str(tmp_path),
+            env=os.environ.copy(),
+            timeout=idle_timeout,
+            progress_dir=sandbox,
+        )
+    finally:
+        stop.set()
+        writer.join(timeout=5)
     elapsed = time.monotonic() - started
-    writer.join()
 
     assert returncode == 0
-    assert elapsed >= 0.7
+    assert elapsed >= child_sleep * 0.9
+    assert stamps >= 3
 
 
 def test_checkpoint_requeue_syncs_usage_and_status_with_retry_marker(
