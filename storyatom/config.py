@@ -37,6 +37,16 @@ def _int(name: str, default: int) -> int:
     return int(raw)
 
 
+def _float(name: str, default: float) -> float:
+    raw = _env(name)
+    if raw is None or raw.strip() == "":
+        return default
+    value = float(raw)
+    # A zero or negative deadline is not a shorter deadline, it is no deadline
+    # at all; refuse it the way `_int` refuses garbage, by keeping the default.
+    return value if value > 0 else default
+
+
 def _env(name: str, default: str = "", env: Mapping[str, str] | None = None) -> str:
     """Read an env var, tolerating case variants of its name.
 
@@ -162,6 +172,10 @@ class Config:
     openai_base_url: str = "https://api.openai.com/v1"
     openai_model: str = "gpt-5.6-sol"
     openai_max_output_tokens: int = 128_000
+    # Per-attempt wall-clock deadline for the `openai-sol` tier. Sol reasoning
+    # calls routinely outlive the 180-second default transport window; the
+    # tier gets one continuous attempt this long before its recorded xAI lane.
+    openai_request_timeout: float = 540.0
 
     @property
     def max_upload_bytes(self) -> int:
@@ -306,4 +320,5 @@ def load_config() -> Config:
         openai_base_url=_env("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
         openai_model=_env("OPENAI_MODEL", "gpt-5.6-sol"),
         openai_max_output_tokens=_int("OPENAI_MAX_OUTPUT_TOKENS", 128_000),
+        openai_request_timeout=_float("OPENAI_REQUEST_TIMEOUT_SECONDS", 540.0),
     )
