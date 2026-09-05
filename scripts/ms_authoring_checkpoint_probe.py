@@ -28,27 +28,44 @@ from pipeline.storyatom.packages.registry import PackageRegistry
 from pipeline.storyatom.v15_graph import refresh_project_graph_if_store_ahead
 
 _CHECKPOINT = '''
-import json, sys
+import asyncio, json, sys
 from pathlib import Path
+from types import SimpleNamespace
+from storyatom.agents.runner import call_agent
+from storyatom.llm.client import LlmResult
+from storyatom.waves.spec import AGENTS
 from storyatom.store.db import Store
 from storyatom.package.handoff import compile_generation_handoff
 from storyatom.package.rehydrate import rehydrate_graph
 from storyatom.package.projected_store import ProjectedStore
 r = json.load(sys.stdin)
 root = Path(r['scratch'])
+evidence = None
 if r['mode'] == 'graph':
     store = ProjectedStore.read(root / 'graph.json')
     print(json.dumps({'handoff': compile_generation_handoff(store)}))
 else:
     with Store(root / 'store.db', r['project']) as store:
         if r['mode'] == 'create':
-            store.write_node(cid='prop_key', type='prop', wave='2', authored_by='prop_agent',
-                             run='synthetic', fields={'description': 'A fictional brass key.'})
-            call = store.begin_authoring_call(run='synthetic', agent='dialogue_agent',
-                    wave='2.5', scope=None, target='slice_1')
-            store.finish_authoring_call(call, parsed=True, has_more=True)
+            class SyntheticClient:
+                async def chat_json(self, system, user, **kwargs):
+                    return LlmResult(content=json.dumps({'nodes': [
+                        {'cid': 'prop_key', 'description': 'A fictional brass key.'},
+                        {'description': 'A fictional prop with no identity; this write must be refused.'}],
+                        'has_more': False}), model='synthetic', finish_reason='stop',
+                        input_tokens=0, output_tokens=0, provider='synthetic')
+            call = store.begin_authoring_call(run='synthetic', agent='prop_agent',
+                    wave='2', scope=None, target=None)
+            result = asyncio.run(call_agent(spec=AGENTS['prop_agent'],
+                payload=SimpleNamespace(system='Synthetic probe', user='Synthetic probe',
+                    images=None, prefix_hash='synthetic'), client=SyntheticClient(),
+                store=store, run='synthetic'))
+            store.finish_authoring_call(call, parsed=result.parsed, has_more=result.has_more,
+                                        blocking_problems=result.blocking_problems)
+            evidence = {'output': result.text, 'parsed': result.parsed, 'has_more': result.has_more,
+                        'writes': result.cid_writes, 'blocking_problems': result.blocking_problems}
         print(json.dumps({'handoff': compile_generation_handoff(store),
-                          'graph': rehydrate_graph(store)}))
+                          'graph': rehydrate_graph(store), 'authoring_evidence': evidence}))
 '''
 
 
@@ -122,6 +139,9 @@ async def probe() -> dict:
                 content=json.dumps(original['graph'], sort_keys=True).encode(), media_type='application/json', role='graph')
             package = await cloud.put(project_id=project, user_id=user,
                 content=json.dumps(original['handoff'], sort_keys=True).encode(), media_type='application/json', role='package')
+            receipt = await cloud.put(project_id=project, user_id=user,
+                content=json.dumps(original['authoring_evidence'], sort_keys=True).encode(),
+                media_type='application/json', role='observation')
             initially_blocked = blocked(original['handoff'], scratch)
         scratch_discarded = not Path(directory).exists()
         await client.aclose()
@@ -130,6 +150,7 @@ async def probe() -> dict:
         _, database_bytes = await recovered.read(project_id=project, user_id=user, artifact_id=checkpoint.artifact_id)
         _, graph_bytes = await recovered.read(project_id=project, user_id=user, artifact_id=graph.artifact_id)
         _, package_bytes = await recovered.read(project_id=project, user_id=user, artifact_id=package.artifact_id)
+        _, receipt_bytes = await recovered.read(project_id=project, user_id=user, artifact_id=receipt.artifact_id)
         with tempfile.TemporaryDirectory(prefix='ms-authoring-restored-') as directory:
             scratch = Path(directory)
             (scratch / 'store.db').write_bytes(database_bytes)
@@ -149,14 +170,19 @@ async def probe() -> dict:
                 'restored_package_blocks_production': blocked(from_package, scratch),
                 'runtime_graph_recovery_blocks_production': blocked(from_recovery, scratch),
                 'identical_revision_and_payload': original['handoff'] == from_database == from_graph == from_package == from_recovery,
+                'valid_json_false_completion_still_blocked': original['authoring_evidence']['parsed']
+                    and not original['authoring_evidence']['has_more'] and bool(original['authoring_evidence']['blocking_problems']),
+                'rejected_output_retained_verbatim': json.loads(receipt_bytes) == original['authoring_evidence'],
+                'recovery_keeps_refusal_reasons': recovered_graph['unfinished_authoring_calls'][0]['blocking_problems']
+                    == original['authoring_evidence']['blocking_problems'],
             }
         return {'ok': all(checks.values()), 'story_atom_revision': STORY_ATOM_PINNED_REF,
                 'project_id': project, 'namespace': namespace, 'checks': checks,
-                'artifacts': [artifact.reference() for artifact in (checkpoint, graph, package)],
+                'artifacts': [artifact.reference() for artifact in (checkpoint, graph, package, receipt)],
                 'scope': 'Real Supabase DB/Storage, synthetic authoring, pinned vendor and actual package planner',
                 'limitations': ['No generation', 'No application restart or browser workflow',
                                 'No full source-span coverage proof'],
-                'cleanup': 'Exact isolated project and three artifacts retained; no unrelated records changed'}
+                'cleanup': 'Exact isolated project and four artifacts retained; no unrelated records changed'}
     finally:
         await client.aclose()
         if recovered_client is not None:
@@ -168,6 +194,6 @@ if __name__ == '__main__':
         result = asyncio.run(probe())
         print(json.dumps(result, indent=2))
         raise SystemExit(0 if result['ok'] else 1)
-    except Exception as exc:
+    except Exception as exc:  # noqa: bare-except-ok -- structured failure, nonzero exit, no secret exception bodies
         print(json.dumps({'ok': False, 'error_type': type(exc).__name__}))
         raise SystemExit(1)

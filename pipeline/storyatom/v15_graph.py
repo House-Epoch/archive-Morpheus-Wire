@@ -304,8 +304,10 @@ def store_unfinished_authoring_calls(sandbox_dir: Path | str) -> list[dict[str, 
                 raise
             if not present:
                 return None
-            rows = con.execute("""
-                SELECT c.agent, c.wave, c.scope, c.target, c.status
+            columns = {row['name'] for row in con.execute('PRAGMA table_info(authoring_calls)')}
+            blockers = 'c.blocking_problems' if 'blocking_problems' in columns else "'[]'"
+            rows = con.execute(f"""
+                SELECT c.agent, c.wave, c.scope, c.target, c.status, {blockers} AS blocking_problems
                 FROM authoring_calls c
                 WHERE c.sequence = (
                     SELECT max(n.sequence) FROM authoring_calls n
@@ -314,7 +316,16 @@ def store_unfinished_authoring_calls(sandbox_dir: Path | str) -> list[dict[str, 
                 ) AND c.status <> 'complete'
                 ORDER BY c.sequence
             """).fetchall()
-            return [dict(row) for row in rows]
+            findings = []
+            for row in rows:
+                finding = dict(row)
+                blocking_problems = json.loads(finding.pop('blocking_problems'))
+                if not isinstance(blocking_problems, list) or any(not isinstance(item, str) for item in blocking_problems):
+                    raise ValueError('Story Atom authoring completion ledger has invalid blocking problems')
+                if blocking_problems:
+                    finding['blocking_problems'] = blocking_problems
+                findings.append(finding)
+            return findings
         finally:
             con.close()
     except sqlite3.Error as exc:

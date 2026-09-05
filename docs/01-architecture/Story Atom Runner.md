@@ -6,13 +6,17 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 ---
 # Story Atom Runner
 
-The MS handoff draft pins `79244797e01b42a8b1505fc47d1050d29b401473`.
+The MS handoff draft pins `642f0ccc48fd6966440df1aebb7f36b4b0339479`.
 It records unfinished/interrupted authorship in checkpoint and graph projections,
 returns exit 2 for failed authoring waves, blocks packages from incomplete
 authorship, and resolves runtime required context beyond the old three-hop
 cutoff. Morpheus rejects its `authoring_incomplete` gap before pricing or graph
 recovery. This draft is not deployed or release-ready; see
 [[MS Handoff Takeover Audit]] for evidence and remaining integration work.
+This pin also treats refused authored writes and invalid completion flags as
+incomplete, with `blocking_problems` retained through cloud checkpoint and graph
+recovery. Successfully stored content's advisory quality findings remain advisory.
+See [[MS Authoring Refusal Proof]] for the latest cross-repository evidence.
 
 Story Atom is the only story model. It is a separate private repository,
 vendored as the git submodule `vendors/story_atom` and pinned by one file,
