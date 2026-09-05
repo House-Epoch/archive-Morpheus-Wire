@@ -1,5 +1,34 @@
 # MS handoff verification — incomplete release
 
+## Takeover retest (2026-09-05)
+
+The earlier results below are historical. The current implementation and scope
+are in [[MS Handoff Takeover Audit]]. No end-to-end release is claimed.
+
+- Morpheus code `0dc5748c3ea0f7e2bdd6b6e1023c4bb5e693802a`, pinned Story Atom
+  `79244797e01b42a8b1505fc47d1050d29b401473`: full non-live backend run
+  **3,267 passed, 7 failed, 8 skipped, 1 deselected** in 406.10 seconds.
+  The failures are the same seven previously documented (the vendor-pin test
+  passes). Focused package/cloud/director/recovery regression: **131 passed**.
+- Story Atom at that exact pin: **21 focused tests and 16 subtests passed**;
+  full pytest **1,606 passed, 198 failed, 5 skipped, 3,656 subtests passed**.
+  Fresh baseline comparison found the same 107 unique failing identities and
+  no new ones; displayed failure totals include failed subtests.
+- All 26 supplied prompt checks and the committed vendor pin check pass.
+- [MS Authoring Checkpoint Evidence.json](MS%20Authoring%20Checkpoint%20Evidence.json)
+  records eight passing real-cloud assertions in isolated project
+  `ms-test-0d160d3630714dca`: discarded scratch, fresh clients/subprocesses,
+  checkpoint/graph/package rehydration and actual Morpheus graph recovery and
+  planner preserve the unfinished-authoring blocker. No provider was called.
+- Native Browser is now available. No UI changes or browser verification were
+  performed. Isolated runtime and paid budget remain unspecified; Docker's
+  engine is unavailable. CI run `33958784773` did not start jobs due to account
+  billing/spending restrictions; `STORY_ATOM_READ_TOKEN` remains absent.
+
+Full suites remain red. This evidence does not prove source coverage, complete
+application restart, actual predecessor context, generation or cinematic quality.
+Both PRs remain drafts; no production merge or deploy occurred.
+
 ## Reproduction
 
 Use Python 3.12 and the repository requirements, including requirements-dev.txt.

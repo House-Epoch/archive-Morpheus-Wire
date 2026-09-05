@@ -74,6 +74,11 @@ could otherwise discard the vendor's finding before graph-only recompilation.
   identities**, with 107 unique failing identities in both (pytest includes
   failed subtests in the displayed failure total). This is not a green suite.
 - Morpheus targeted package/artifact/director and recovery regression: **131 passed**.
+- Morpheus full backend at `0dc5748c3ea0f7e2bdd6b6e1023c4bb5e693802a`:
+  **3,267 passed, 7 failed, 8 skipped, 1 deselected**, 406.10 seconds.
+  All seven failing identities match the previous handoff's documented failures;
+  no new failing identities appeared. The full suite is not green.
+  The committed pin check and 26 supplied prompt checks also pass.
 - Real Supabase checkpoint probe: **all eight assertions passed**, using only
   isolated project `ms-test-0d160d3630714dca`. Checkpoint, graph and package were
   uploaded, their original scratch discarded, downloaded through a fresh
@@ -91,7 +96,7 @@ application instance, browser E2E, real generation or cinematic quality.
 Reproduce with Python 3.12 and the committed vendor:
 
 ```powershell
-python -m pytest tests/test_ms_authoring_gate.py tests/test_ms_cloud_artifacts.py tests/test_ms_director_release.py tests/test_storyatom_packages.py tests/test_package_revision_authority.py -q
+python -m pytest tests/test_ms_authoring_gate.py tests/test_ms_checkpoint_projection.py tests/test_ms_cloud_artifacts.py tests/test_ms_director_release.py tests/test_storyatom_packages.py tests/test_package_revision_authority.py tests/test_storyatom_graph_read_scope.py tests/test_hydrate_force_refresh.py -q
 python scripts/ms_authoring_checkpoint_probe.py
 python scripts/bump_story_atom.py --check
 ```
@@ -116,7 +121,9 @@ block still has empty project/environment/service/token identifiers and supplies
 no isolated Supabase target. The production gateway still starts database-wide
 maintenance, so it was not launched under isolated-test-record authorization.
 No paid-generation budget has been provided. `STORY_ATOM_READ_TOKEN` is still
-absent from the Morpheus repository's secret-name inventory. CI acceptance and
+absent from the Morpheus repository's secret-name inventory. GitHub CI run
+`33958784773` could not start jobs due to account billing/spending restrictions.
+CI acceptance and
 production container/preview checks remain open.
 
 Next implementation dependency is WP02's durable budget/receipt/acceptance
