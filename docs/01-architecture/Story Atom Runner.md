@@ -6,7 +6,7 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 ---
 # Story Atom Runner
 
-The MS handoff draft pins `e4953956880176319524df583d786bfa3e1f66f1`.
+The MS handoff draft pins `79244797e01b42a8b1505fc47d1050d29b401473`.
 It records unfinished/interrupted authorship in checkpoint and graph projections,
 returns exit 2 for failed authoring waves, blocks packages from incomplete
 authorship, and resolves runtime required context beyond the old three-hop

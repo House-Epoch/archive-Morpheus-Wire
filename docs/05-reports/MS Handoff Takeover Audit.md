@@ -52,26 +52,36 @@ Story Atom commit `e4953956880176319524df583d786bfa3e1f66f1`:
   cycles/renamed handles, reports wrong-scope dependencies and raises on object
   overflow. Explicit diagnostic hop limits report unloaded IDs.
 
+Follow-up commit `79244797e01b42a8b1505fc47d1050d29b401473` permits repairing
+upstream waves while retaining a later unfinished subject. This is the final
+vendor pin for this increment. Its focused suite passes 21 tests and 16 subtests.
+
 Morpheus's actual package planner rejects this whole-handoff blocker before
 reference recovery, filtering, prior-artifact adoption or pricing. Forced and
 targeted retries cannot convert it into an optional variant or recoverable clip
 gap. Paid artifacts remain stored. The supported submodule and pin file both
-name the published Story Atom commit above; no editable sibling install is used.
+name the final published Story Atom commit above; no editable sibling install is used.
+Morpheus's SQLite-to-graph recovery also carries completion findings, including
+when node counts have not changed or no packaged graph exists. A malformed
+present completion ledger fails explicitly. This closes a recovery path that
+could otherwise discard the vendor's finding before graph-only recompilation.
 
 ## Verification and limits
 
-- Story Atom focused: **20 passed, 16 subtests passed**.
+- Story Atom focused: **21 passed, 16 subtests passed** at `7924479`.
 - Story Atom full pytest: **1,605 passed, 198 failed, 5 skipped, 3,656 subtests
   passed**. Fresh untouched-baseline comparison has **zero new failing test
   identities**, with 107 unique failing identities in both (pytest includes
   failed subtests in the displayed failure total). This is not a green suite.
-- Morpheus targeted package/artifact/director regression: **123 passed**.
+- Morpheus targeted package/artifact/director and recovery regression: **131 passed**.
 - Real Supabase checkpoint probe: **all seven assertions passed**, using only
   isolated project `ms-test-59b716eefa354861`. Checkpoint, graph and package were
   uploaded, their original scratch discarded, downloaded through a fresh
   client, and consumed by new pinned Story Atom subprocesses and the real
   Morpheus package planner. All representations remained blocked with identical
-  package payload/revision. No provider was invoked.
+  package payload/revision. No provider was invoked. This cloud probe ran at
+  Story Atom `e495395`; the subsequent upstream-resume-only fix was tested by
+  the focused suite, including the pinned subprocess recovery tests.
 
 See [[MS Authoring Checkpoint Evidence.json]] for exact immutable identities,
 checksums and limitations. This proves cloud persistence of these execution

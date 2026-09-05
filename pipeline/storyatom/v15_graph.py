@@ -277,6 +277,50 @@ def graph_from_store_nodes(nodes: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def store_unfinished_authoring_calls(sandbox_dir: Path | str) -> list[dict[str, Any]] | None:
+    """Read the pinned checkpoint's execution findings without importing it.
+
+    None means an older/absent checkpoint with no such ledger, not proof of
+    completeness. A present but unreadable ledger fails explicitly. This prevents
+    a graph recovery from erasing an unfinished authoring result.
+    """
+    import sqlite3
+
+    path = Path(sandbox_dir) / 'store.db'
+    if not path.is_file() or path.stat().st_size == 0:
+        return None
+    try:
+        con = sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)
+        try:
+            con.row_factory = sqlite3.Row
+            # Historical test fixtures can contain non-SQLite checkpoint bytes.
+            try:
+                present = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='authoring_calls'").fetchone()
+            except sqlite3.DatabaseError:
+                with path.open('rb') as checkpoint:
+                    is_sqlite = checkpoint.read(16) == b'SQLite format 3\x00'
+                if not is_sqlite:
+                    return None
+                raise
+            if not present:
+                return None
+            rows = con.execute("""
+                SELECT c.agent, c.wave, c.scope, c.target, c.status
+                FROM authoring_calls c
+                WHERE c.sequence = (
+                    SELECT max(n.sequence) FROM authoring_calls n
+                    WHERE n.project = c.project AND n.agent = c.agent
+                      AND n.scope = c.scope AND n.target = c.target
+                ) AND c.status <> 'complete'
+                ORDER BY c.sequence
+            """).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        raise ValueError('Story Atom authoring completion ledger is unreadable; operator must restore the checkpoint') from exc
+
+
 def write_project_graph(sandbox_dir: Path | str, payload: dict[str, Any]) -> Path:
     dest = Path(sandbox_dir) / "graph" / "project_graph.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -311,12 +355,15 @@ def refresh_project_graph_if_store_ahead(sandbox_dir: Path | str) -> dict[str, A
     """Rewrite ``project_graph.json`` when ``store.db`` holds more authored nodes."""
     sandbox = Path(sandbox_dir)
     packaged = _load_packaged_graph_files(sandbox)
+    unfinished = store_unfinished_authoring_calls(sandbox)
+    if packaged is not None and unfinished is not None:
+        packaged = {**packaged, 'unfinished_authoring_calls': unfinished}
     # Freshness needs identities only. Loading every current row also decodes
     # large ``fields``/``body`` payloads; on a 215 MB production checkpoint,
     # doing that for every workspace reader cost ~7.5 seconds per call. Read
     # full rows only on the uncommon self-heal path where the store is ahead.
     store_cids = store_node_cids(sandbox)
-    if not store_is_ahead(packaged, store_cids):
+    if not store_is_ahead(packaged, store_cids) and not (packaged is None and unfinished):
         return packaged
     store_nodes = store_current_nodes(sandbox)
     packaged_counts = authored_prefix_counts(_node_cids(packaged))
@@ -328,6 +375,8 @@ def refresh_project_graph_if_store_ahead(sandbox_dir: Path | str) -> dict[str, A
         projected = _merge_missing_store_nodes(packaged, store_nodes)
     else:
         projected = graph_from_store_nodes(store_nodes)
+    if unfinished is not None:
+        projected['unfinished_authoring_calls'] = unfinished
     write_project_graph(sandbox, projected)
     return projected
 

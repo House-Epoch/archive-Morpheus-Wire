@@ -4,7 +4,7 @@ Status: implementation in progress; no release or end-to-end verification claime
 
 Takeover update: [[MS Handoff Takeover Audit]] records an independent runtime
 audit and the next tested increment. Story Atom is now pinned to
-`e4953956880176319524df583d786bfa3e1f66f1`: unfinished-authoring gates, checkpoint
+`79244797e01b42a8b1505fc47d1050d29b401473`: unfinished-authoring gates, checkpoint
 and graph-projection findings, and complete runtime working-set traversal.
 Morpheus blocks those findings before recovery/pricing. Real cloud checkpoint
 evidence is in [[MS Authoring Checkpoint Evidence.json]]. All release gates
