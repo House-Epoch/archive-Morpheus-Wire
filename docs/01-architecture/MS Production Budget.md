@@ -42,6 +42,14 @@ charges, and this service creates no wallet credit holds.
 - Delivered artifact settlement uses the immutable artifact service to read
   and verify Storage bytes first. The SQL row must belong to the same project.
 - Snapshot reads do not enqueue work or perform recovery.
+- Numeric cap revisions use compare-and-swap against the current complete
+  revision stamp. Immutable authorization history and one outbox event record
+  each revision; delayed replay acknowledges history without restoring an older
+  cap. Limits cannot fall below committed plus held money, retained repair
+  capacity, consumed counters or per-target attempts. Unsubmitted old-revision
+  attempts cannot dispatch and recovery identifies their stale reservation;
+  submitted results can still reconcile. Coverage,
+  frame allocation and tariff changes require their separate revision workflow.
 
 Tariff snapshots explicitly identify provider, model, operation, revision,
 recording time, every billed meter, bounded fees and taxes. Input/output meters
@@ -50,7 +58,7 @@ bound, and overflowing totals fail before a reservation RPC.
 
 ## Validation and remaining work
 
-Ten Python tariff tests and eleven ephemeral PostgreSQL SQL contract tests pass.
+Ten Python tariff tests and fourteen ephemeral PostgreSQL SQL contract tests pass.
 The SQL tests execute the migration/functions against minimal prerequisite
 tables, including service/browser roles, receipt loss, cancellation, duplicate
 calls and billing discrepancy cases. They do **not** prove the complete existing
@@ -62,10 +70,26 @@ tests with `python -m pytest tests/test_ms_tariffs.py -q`. The SQL check has a
 separate CI job; the existing account-level GitHub Actions restriction is not
 bypassed or considered cleared by local success.
 
+[[MS Main Production Proof]] adds an actual production-schema rehearsal: the
+unshipped migration compiled, and service-role create/reserve/outbox/cancel
+operations passed inside a transaction that was completely rolled back.
+This does not apply the migration or prove provider dispatch/concurrency.
+
+The hosted PostgreSQL probe adds four races through separate database sessions:
+last available money, duplicate submission permission, competing cap revisions,
+and cap reduction versus reservation. It also reconnects after losing a
+submission outcome and retains the unresolved hold. All six assertions passed,
+including cleanup. Its synthetic prerequisite tables live in a uniquely named
+Supabase schema; application tables are untouched. This proves database
+contention and reconnect semantics, not a real provider's idempotency or a
+running worker integration. Reproduce with the explicit private
+`MS_POSTGRES_TEST_DSN` and `scripts/ms_budget_postgres_probe.py --output <path>`;
+its optional client dependency is in `tests/postgres/requirements.txt`.
+
 Still required: apply and validate against the isolated dev Supabase; atomic
-worker/outbox scheduling and every paid provider/agent call site; authorization
-revision changes; branch/coverage/slot compare-and-swap and accepted-take
-history; cross-worker contention; actual request reconciliation; whole-run
+worker/outbox scheduling and every paid provider/agent call site;
+branch/coverage/slot compare-and-swap and accepted-take
+history; worker-integrated contention; actual provider request reconciliation; whole-run
 cost and recovery evidence. No MS release gate is complete from these helpers
 and tests alone. Keep adaptive scheduling disabled until those conditions hold.
 

@@ -61,6 +61,11 @@ console option, and returned a direct console link to Studio. Real requests:
 
 ## Open deployment prerequisites
 
+These database findings describe **dev**. [[MS Main Production Proof]] verifies
+that current production/main has all 124 main migrations and working SQL access
+through its saved pooler connection. The failed management token does not block
+that production SQL route.
+
 Supabase CLI authentication returns Unauthorized for the process/user token and
 the project token (the same credential). Dashboard authentication also needs a
 fresh sign-in. No schema migration or auth configuration push has been claimed.

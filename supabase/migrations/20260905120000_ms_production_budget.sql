@@ -49,6 +49,18 @@ create table if not exists public.morpheuswire_production_attempts (
   unique (run_id, id)
 );
 
+-- Authorizations are append-only history. A cap change never rewrites a paid
+-- attempt's original tariff, request identity or revision stamp.
+create table if not exists public.morpheuswire_production_budget_revisions (
+  run_id uuid not null references public.morpheuswire_production_budgets(id) on delete restrict,
+  budget_revision text not null,
+  previous_revision_stamp jsonb,
+  revision_stamp jsonb not null,
+  plan jsonb not null,
+  created_at timestamptz not null default now(),
+  primary key (run_id, budget_revision)
+);
+
 create index if not exists mw_production_attempt_target
   on public.morpheuswire_production_attempts(run_id, category, target_id);
 create index if not exists mw_production_budget_project
@@ -59,6 +71,12 @@ create unique index if not exists mw_production_provider_receipt_identity
 
 alter table public.morpheuswire_production_budgets enable row level security;
 alter table public.morpheuswire_production_attempts enable row level security;
+alter table public.morpheuswire_production_budget_revisions enable row level security;
+revoke all on public.morpheuswire_production_budget_revisions from public, anon, authenticated;
+grant select, insert on public.morpheuswire_production_budget_revisions to service_role;
+drop policy if exists mw_production_budget_revision_service on public.morpheuswire_production_budget_revisions;
+create policy mw_production_budget_revision_service on public.morpheuswire_production_budget_revisions
+  for all to service_role using (true) with check (true);
 revoke all on public.morpheuswire_production_budgets, public.morpheuswire_production_attempts from anon, authenticated;
 grant select, insert, update on public.morpheuswire_production_budgets, public.morpheuswire_production_attempts to service_role;
 drop policy if exists mw_production_budget_service on public.morpheuswire_production_budgets;
@@ -99,10 +117,96 @@ begin
     values(p_run_id,p_project_id,p_owner_user_id,p_plan,p_revision_stamp) on conflict (id) do nothing;
   select * into existing from public.morpheuswire_production_budgets where id=p_run_id for update;
   if existing.project_id is distinct from p_project_id or existing.owner_user_id is distinct from p_owner_user_id
-     or existing.plan is distinct from p_plan or existing.revision_stamp is distinct from p_revision_stamp then
+     or not ((existing.plan=p_plan and existing.revision_stamp=p_revision_stamp)
+       or exists (select 1 from public.morpheuswire_production_budget_revisions
+         where run_id=p_run_id and previous_revision_stamp is null
+           and plan=p_plan and revision_stamp=p_revision_stamp)) then
     raise exception 'production_run_identity_conflict';
   end if;
+  insert into public.morpheuswire_production_budget_revisions(run_id,budget_revision,revision_stamp,plan)
+    values(p_run_id,p_plan->>'budget_revision',p_revision_stamp,p_plan)
+    on conflict (run_id,budget_revision) do nothing;
   return to_jsonb(existing);
+end;
+$$;
+
+create or replace function public.morpheuswire_revise_production_budget(
+  p_run_id uuid,p_owner_user_id uuid,p_expected_revision_stamp jsonb,p_plan jsonb,p_revision_stamp jsonb
+) returns jsonb language plpgsql security invoker set search_path = public, pg_temp as $$
+declare
+  budget public.morpheuswire_production_budgets%rowtype;
+  prior public.morpheuswire_production_budget_revisions%rowtype;
+  field text;
+  mutable_fields text[] := array['budget_revision','authorized_micro_usd','repair_hold_micro_usd',
+    'image_attempt_cap','video_attempt_cap','agent_call_cap','generated_video_ms_cap',
+    'delivered_video_ms_cap','per_image_attempt_cap','per_clip_attempt_cap',
+    'contract_repair_call_cap','semantic_replan_cap'];
+begin
+  select * into budget from public.morpheuswire_production_budgets where id=p_run_id for update;
+  if not found or budget.owner_user_id is distinct from p_owner_user_id then
+    raise exception 'production_run_forbidden';
+  end if;
+  if jsonb_typeof(p_plan) is distinct from 'object' or jsonb_typeof(p_revision_stamp) is distinct from 'object'
+     or jsonb_typeof(p_expected_revision_stamp) is distinct from 'object'
+     or coalesce(p_plan->>'budget_revision','') !~ '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'
+     or p_revision_stamp->>'budget_revision' is distinct from p_plan->>'budget_revision'
+     or p_plan->>'budget_revision' is not distinct from p_expected_revision_stamp->>'budget_revision'
+     or p_revision_stamp-'budget_revision' is distinct from p_expected_revision_stamp-'budget_revision' then
+    raise exception 'production_budget_revision_invalid';
+  end if;
+  select * into prior from public.morpheuswire_production_budget_revisions
+    where run_id=p_run_id and budget_revision=p_plan->>'budget_revision';
+  if found then
+    if prior.plan is distinct from p_plan or prior.revision_stamp is distinct from p_revision_stamp
+       or prior.previous_revision_stamp is distinct from p_expected_revision_stamp then
+      raise exception 'production_budget_revision_identity_conflict';
+    end if;
+    -- A delayed replay acknowledges history; it cannot restore an old cap.
+    return to_jsonb(budget);
+  end if;
+  if budget.state <> 'authorized' or budget.revision_stamp is distinct from p_expected_revision_stamp then
+    raise exception 'production_revision_or_state_conflict';
+  end if;
+  if p_plan-mutable_fields is distinct from budget.plan-mutable_fields then
+    raise exception 'production_budget_structure_change_requires_coverage_revision';
+  end if;
+  foreach field in array mutable_fields loop
+    if field='budget_revision' then continue; end if;
+    if coalesce(p_plan->>field,'') !~ '^[0-9]+$' or (p_plan->>field)::numeric > 9223372036854775807 then
+      raise exception 'production_plan_invalid: %',field;
+    end if;
+  end loop;
+  if (p_plan->>'per_image_attempt_cap')::bigint<1 or (p_plan->>'per_clip_attempt_cap')::bigint<1
+     or (p_plan->>'repair_hold_micro_usd')::bigint>(p_plan->>'authorized_micro_usd')::bigint then
+    raise exception 'production_plan_invalid';
+  end if;
+  if budget.committed_micro_usd::numeric+budget.held_micro_usd>(p_plan->>'authorized_micro_usd')::bigint
+     or budget.normal_committed_micro_usd::numeric+budget.normal_held_micro_usd>
+       (p_plan->>'authorized_micro_usd')::bigint-(p_plan->>'repair_hold_micro_usd')::bigint then
+    raise exception 'production_budget_below_committed_and_held';
+  end if;
+  foreach field in array array['image_attempt_cap','video_attempt_cap','agent_call_cap','generated_video_ms_cap'] loop
+    if (budget.counters->>field)::bigint>(p_plan->>field)::bigint then
+      raise exception 'production_budget_below_consumed_capacity';
+    end if;
+  end loop;
+  if exists (select 1 from public.morpheuswire_production_attempts
+    where run_id=p_run_id and status<>'canceled' group by category,target_id,purpose
+    having count(*) > case when category='image' then (p_plan->>'per_image_attempt_cap')::bigint
+      when category='video' then (p_plan->>'per_clip_attempt_cap')::bigint
+      when purpose='contract_repair' then (p_plan->>'contract_repair_call_cap')::bigint
+      when purpose='semantic_replan' then (p_plan->>'semantic_replan_cap')::bigint
+      else (p_plan->>'agent_call_cap')::bigint end) then
+    raise exception 'production_budget_below_target_attempts';
+  end if;
+  insert into public.morpheuswire_production_budget_revisions(run_id,budget_revision,previous_revision_stamp,revision_stamp,plan)
+    values(p_run_id,p_plan->>'budget_revision',p_expected_revision_stamp,p_revision_stamp,p_plan);
+  update public.morpheuswire_production_budgets set plan=p_plan,revision_stamp=p_revision_stamp,updated_at=now()
+    where id=p_run_id returning * into budget;
+  insert into public.morpheuswire_outbox_events(run_id,stage_key,event_type,payload)
+    values(p_run_id,'budget','ms_production_budget_revised',jsonb_build_object(
+      'project_id',budget.project_id,'previous_revision_stamp',p_expected_revision_stamp,'revision_stamp',p_revision_stamp));
+  return to_jsonb(budget);
 end;
 $$;
 
@@ -292,6 +396,8 @@ begin
   end if;
   return jsonb_build_object('attempt',to_jsonb(attempt),'action',case
     when attempt.provider_request_id is not null and attempt.status <> 'complete' then 'recover_same_request'
+    when attempt.status='reserved' and budget.revision_stamp is distinct from attempt.revision_stamp
+      then 'cancel_stale_reservation'
     when attempt.status='reserved' then 'await_fenced_dispatch'
     when attempt.status='reconcile_required' then 'operator_reconciliation'
     else 'no_submission' end);
@@ -404,6 +510,7 @@ end;
 $$;
 
 revoke all on function public.morpheuswire_create_production_budget(uuid,text,uuid,jsonb,jsonb),
+  public.morpheuswire_revise_production_budget(uuid,uuid,jsonb,jsonb,jsonb),
   public.morpheuswire_reserve_production_attempt(uuid,uuid,uuid,text,text,boolean,text,jsonb,jsonb,bigint,bigint,text),
   public.morpheuswire_begin_production_submission(uuid,uuid,uuid,uuid,uuid,bigint,text),
   public.morpheuswire_record_production_receipt(uuid,uuid,uuid,text,text,jsonb),
@@ -411,6 +518,7 @@ revoke all on function public.morpheuswire_create_production_budget(uuid,text,uu
   public.morpheuswire_cancel_production_attempt(uuid,uuid,uuid),
   public.morpheuswire_settle_production_attempt(uuid,uuid,uuid,bigint,bigint,text,uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.morpheuswire_create_production_budget(uuid,text,uuid,jsonb,jsonb),
+  public.morpheuswire_revise_production_budget(uuid,uuid,jsonb,jsonb,jsonb),
   public.morpheuswire_reserve_production_attempt(uuid,uuid,uuid,text,text,boolean,text,jsonb,jsonb,bigint,bigint,text),
   public.morpheuswire_begin_production_submission(uuid,uuid,uuid,uuid,uuid,bigint,text),
   public.morpheuswire_record_production_receipt(uuid,uuid,uuid,text,text,jsonb),

@@ -38,6 +38,24 @@ class ProductionBudget:
             'p_plan': plan, 'p_revision_stamp': revision_stamp,
         })
 
+    async def revise(self, *, run_id: str, user_id: str, expected_revision_stamp: dict,
+                     plan: dict, revision_stamp: dict) -> dict:
+        """Change numeric caps atomically without erasing prior authorization.
+
+        Coverage, tariff and accepted-board changes have separate ownership.
+        Existing submitted attempts keep their old receipts and holds; old
+        unsubmitted attempts must be canceled before replacement reservation.
+        """
+        for stamp in (expected_revision_stamp, revision_stamp):
+            await contract_call({'operation': 'validate', 'type': 'RevisionStamp', 'value': stamp})
+        await contract_call({'operation': 'validate', 'type': 'BudgetPlan', 'value': plan})
+        if plan['budget_revision'] != revision_stamp['budget_revision']:
+            raise ValueError('Budget revision must match the frozen production revisions')
+        return await self.client.rpc('morpheuswire_revise_production_budget', {
+            **self._ids(run_id, user_id), 'p_expected_revision_stamp': expected_revision_stamp,
+            'p_plan': plan, 'p_revision_stamp': revision_stamp,
+        })
+
     async def reserve_attempt(self, *, run_id: str, user_id: str, attempt_id: str,
                               target_id: str, category: str, repair: bool,
                               request_digest: str, tariff: TariffSnapshot,

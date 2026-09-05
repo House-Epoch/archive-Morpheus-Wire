@@ -168,6 +168,7 @@ test('browser roles cannot call reservation RPCs or read production money tables
   await db.exec('reset role; set role authenticated');
   try {
     await assert.rejects(db.query('select * from morpheuswire_production_budgets'),/permission denied/);
+    await assert.rejects(db.query('select * from morpheuswire_production_budget_revisions'),/permission denied/);
     await assert.rejects(rpc('recover_production_attempt',[randomUUID(),owner,randomUUID()]),/permission denied/);
   } finally { await db.exec('reset role; set role service_role'); }
 });
@@ -197,4 +198,47 @@ test('successful paid output cannot be discarded by settling as failed or cancel
   await assert.rejects(rpc('settle_production_attempt',[id,owner,a.id,10,0,'provider_failed',null,final]),/outcome_conflict/);
   await assert.rejects(rpc('settle_production_attempt',[id,owner,a.id,10,0,'canceled',null,final]),/artifact_required/);
   assert.equal(Number((await budget(id)).held_micro_usd),20);
+});
+
+test('cap revisions preserve unknown holds and reject reductions below money or capacity already consumed', async () => {
+  const id=await run(); const a=await reserve(id); await begin(id,a.id);
+  const next={...revision,budget_revision:'budget-v2'};
+  const revise=(changes)=>rpc('revise_production_budget',[id,owner,revision,{...basePlan,budget_revision:'budget-v2',...changes},next]);
+  await assert.rejects(revise({authorized_micro_usd:19,repair_hold_micro_usd:0}),/below_committed_and_held/);
+  await assert.rejects(revise({authorized_micro_usd:30,repair_hold_micro_usd:15}),/below_committed_and_held/);
+  await assert.rejects(revise({image_attempt_cap:0}),/below_consumed_capacity/);
+  await revise({authorized_micro_usd:35});
+  assert.equal(Number((await budget(id)).held_micro_usd),20);
+  assert.equal((await rpc('recover_production_attempt',[id,owner,a.id])).action,'operator_reconciliation');
+  await receipt(id,a.id);
+  await rpc('settle_production_attempt',[id,owner,a.id,12,0,'provider_failed',null]);
+  assert.equal(Number((await budget(id)).committed_micro_usd),12);
+});
+
+test('compare-and-swap revisions are idempotent and delayed replay never reinstates an old cap', async () => {
+  const id=await run();
+  const v2={...revision,budget_revision:'budget-v2'},v3={...revision,budget_revision:'budget-v3'};
+  const p2={...basePlan,budget_revision:'budget-v2',authorized_micro_usd:150};
+  const args=[id,owner,revision,p2,v2];
+  await rpc('revise_production_budget',args); await rpc('revise_production_budget',args);
+  await assert.rejects(rpc('revise_production_budget',[id,owner,revision,{...p2,authorized_micro_usd:160},v2]),/identity_conflict/);
+  await assert.rejects(rpc('revise_production_budget',[id,owner,revision,{...basePlan,budget_revision:'budget-v3'},v3]),/revision_or_state_conflict/);
+  await rpc('revise_production_budget',[id,owner,v2,{...basePlan,budget_revision:'budget-v3',authorized_micro_usd:200},v3]);
+  assert.equal((await rpc('revise_production_budget',args)).plan.authorized_micro_usd,200);
+  assert.equal((await rpc('create_production_budget',[id,'test-project',owner,basePlan,revision])).plan.authorized_micro_usd,200);
+  assert.equal((await db.query('select count(*) from morpheuswire_production_budget_revisions where run_id=$1',[id])).rows[0].count,3);
+  assert.equal((await db.query("select count(*) from morpheuswire_outbox_events where run_id=$1 and event_type='ms_production_budget_revised'",[id])).rows[0].count,2);
+});
+
+test('budget revision cannot mutate coverage, reuse a revision ID, or submit a stale reservation', async () => {
+  const id=await run(); const a=await reserve(id);
+  const v2={...revision,budget_revision:'budget-v2'};
+  await assert.rejects(rpc('revise_production_budget',[id,owner,revision,{...basePlan,budget_revision:'budget-v2',upper_frames:12},v2]),/structure_change/);
+  await assert.rejects(rpc('revise_production_budget',[id,other,revision,{...basePlan,budget_revision:'budget-v2'},v2]),/forbidden/);
+  await assert.rejects(rpc('revise_production_budget',[id,owner,revision,basePlan,revision]),/revision_invalid/);
+  await rpc('revise_production_budget',[id,owner,revision,{...basePlan,budget_revision:'budget-v2'},v2]);
+  assert.equal((await rpc('recover_production_attempt',[id,owner,a.id])).action,'cancel_stale_reservation');
+  await assert.rejects(begin(id,a.id),/revision_or_state_conflict/);
+  await rpc('cancel_production_attempt',[id,owner,a.id]);
+  assert.equal(Number((await budget(id)).held_micro_usd),0);
 });
