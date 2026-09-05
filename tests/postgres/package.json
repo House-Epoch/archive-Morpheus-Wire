@@ -2,6 +2,6 @@
   "name": "morpheus-postgres-contract-tests",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test budget.test.mjs" },
+  "scripts": { "test": "node --test budget.test.mjs board.test.mjs" },
   "devDependencies": { "@electric-sql/pglite": "0.5.8" }
 }

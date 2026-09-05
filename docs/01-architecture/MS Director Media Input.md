@@ -57,8 +57,9 @@ The image and observation are explicitly synthetic evaluation fixtures. No LLM
 or image provider was called; this is not cinematic-quality evidence.
 
 The live image executor does not yet call this boundary for every frame. Durable
-take acceptance, board advancement, observer execution, canonical context
-producers and the paid director/image adapter remain open. No complete adaptive
+take acceptance and board advancement now have a tested cloud boundary in
+[[MS Frame Acceptance]]. Observer execution, canonical context producers and
+the paid director/image adapter remain open. No complete adaptive
 pipeline or browser generation proof is claimed. Acceptance must commit before
 the next frame's director is scheduled; an unavailable observer waits explicitly.
 See [[MS Production Budget]] and [[MS Authoring Refusal Proof]].

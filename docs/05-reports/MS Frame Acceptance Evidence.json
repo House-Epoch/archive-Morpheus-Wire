@@ -1,0 +1,67 @@
+{
+  "at": "2026-09-05T13:48:25.875912+00:00",
+  "namespace": "ms_frame_probe_260a3d31e8cd4f60bc2cebdd5c2c0a4b",
+  "checks": {
+    "fresh_process_rehydrates_exact_evidence_and_replays_once": true,
+    "each_frame_commits_with_actual_prior_image_and_observation": true,
+    "independent_sessions_commit_one_board_revision": true,
+    "replacement_invalidates_dependents_and_retains_paid_history": true,
+    "owned_isolated_schema_removed": true
+  },
+  "scope": "Hosted Postgres transactions, real Supabase Storage, fresh Python recovery; synthetic media and paid-operation receipts",
+  "limitations": [
+    "No provider calls or real charges",
+    "No human/LLM media inspection or cinematic-quality claim",
+    "No production schema migration, worker wiring, Studio generation or live deployment proof"
+  ],
+  "project_id": "ms-test-d433fa0646cc4ea5",
+  "migration_sha256": {
+    "20260905120000_ms_production_budget.sql": "b8f4e49f2dd97d911f8ee9cc0620721255e94882c8ed4864e42fdb13cd86be19",
+    "20260905140000_ms_frame_acceptance.sql": "3f4c32b11a9c890f55ee1a244d1e0ad27fd0f7a99e8a58415e6ea3f8e157f793"
+  },
+  "races": [
+    {
+      "pid": 3078653,
+      "ok": true,
+      "invalidated": [
+        "frame_0002",
+        "frame_0003"
+      ]
+    },
+    {
+      "pid": 3078670,
+      "ok": false,
+      "code": "production_revision_or_state_conflict"
+    }
+  ],
+  "run_id": "01143078-efc6-405f-a7ba-c10c2f93419e",
+  "final_revision_stamp": {
+    "branch_id": "branch_main",
+    "look_revision": "look_v1",
+    "board_revision": "board_906d3d79e60246158ea79f5202050bbc",
+    "story_revision": "story_v1",
+    "budget_revision": "budget_v1",
+    "catalog_revision": "catalog_v1",
+    "coverage_revision": "coverage_v1",
+    "capability_revision": "cap_fixture_image_v1"
+  },
+  "recovery": {
+    "replayed": true,
+    "acceptance_id": "2d881455-b87e-4e30-b539-43569d6311d3",
+    "current_revision_stamp": {
+      "branch_id": "branch_main",
+      "look_revision": "look_v1",
+      "board_revision": "board_e312ab7976f24949a48db0e23c7b870f",
+      "story_revision": "story_v1",
+      "budget_revision": "budget_v1",
+      "catalog_revision": "catalog_v1",
+      "coverage_revision": "coverage_v1",
+      "capability_revision": "cap_fixture_image_v1"
+    },
+    "next_frame_id": "frame_0002",
+    "record_digest": "8429b06a1aa4f93deff76df8ab8f6bb433e4636061b0eda9c802623f58a66848",
+    "process_id": 19296
+  },
+  "ok": true,
+  "storage_cleanup": "Isolated synthetic project and immutable artifacts retained for audit"
+}
