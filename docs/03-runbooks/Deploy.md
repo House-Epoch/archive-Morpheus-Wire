@@ -110,6 +110,12 @@ It fails closed on any of three facts, and writes `output/post_deploy_probe.json
    opens the first workspace inside the Studio's own 75 s budget, finds the
    agent panel, signs out.
 
+   Set `TEST_WORKSPACE_PROJECT_ID` to a known existing workspace when the test
+   account also owns incomplete onboarding projects. The smoke selects that
+   project from the real directory and fails if it is unavailable. A skipped
+   workspace check does not count as a passing deployment probe; all three
+   required live checks must execute and pass.
+
 > [!danger] The test account must not be the owner account
 > The Studio's Sign out calls `supabaseClient.auth.signOut()` with the
 > default **global** scope, which revokes every session of that user on
