@@ -25,6 +25,7 @@ from pipeline.production.artifacts import CloudArtifacts
 from pipeline.storyatom.packages.planner import plan_packages
 from pipeline.storyatom.packages.reader import PackageIncompleteError, PackageManifest
 from pipeline.storyatom.packages.registry import PackageRegistry
+from pipeline.storyatom.v15_graph import refresh_project_graph_if_store_ahead
 
 _CHECKPOINT = '''
 import json, sys
@@ -133,6 +134,9 @@ async def probe() -> dict:
             scratch = Path(directory)
             (scratch / 'store.db').write_bytes(database_bytes)
             from_database = (await vendor('inspect', scratch, project))['handoff']
+            recovered_graph = refresh_project_graph_if_store_ahead(scratch)
+            (scratch / 'graph.json').write_text(json.dumps(recovered_graph), encoding='utf-8')
+            from_recovery = (await vendor('graph', scratch, project))['handoff']
             (scratch / 'graph.json').write_bytes(graph_bytes)
             from_graph = (await vendor('graph', scratch, project))['handoff']
             from_package = json.loads(package_bytes)
@@ -143,7 +147,8 @@ async def probe() -> dict:
                 'restored_checkpoint_blocks_production': blocked(from_database, scratch),
                 'restored_graph_blocks_production': blocked(from_graph, scratch),
                 'restored_package_blocks_production': blocked(from_package, scratch),
-                'identical_revision_and_payload': original['handoff'] == from_database == from_graph == from_package,
+                'runtime_graph_recovery_blocks_production': blocked(from_recovery, scratch),
+                'identical_revision_and_payload': original['handoff'] == from_database == from_graph == from_package == from_recovery,
             }
         return {'ok': all(checks.values()), 'story_atom_revision': STORY_ATOM_PINNED_REF,
                 'project_id': project, 'namespace': namespace, 'checks': checks,

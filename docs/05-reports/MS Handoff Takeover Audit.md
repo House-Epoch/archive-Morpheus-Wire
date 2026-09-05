@@ -69,21 +69,21 @@ could otherwise discard the vendor's finding before graph-only recompilation.
 ## Verification and limits
 
 - Story Atom focused: **21 passed, 16 subtests passed** at `7924479`.
-- Story Atom full pytest: **1,605 passed, 198 failed, 5 skipped, 3,656 subtests
+- Story Atom full pytest at `7924479`: **1,606 passed, 198 failed, 5 skipped, 3,656 subtests
   passed**. Fresh untouched-baseline comparison has **zero new failing test
   identities**, with 107 unique failing identities in both (pytest includes
   failed subtests in the displayed failure total). This is not a green suite.
 - Morpheus targeted package/artifact/director and recovery regression: **131 passed**.
-- Real Supabase checkpoint probe: **all seven assertions passed**, using only
-  isolated project `ms-test-59b716eefa354861`. Checkpoint, graph and package were
+- Real Supabase checkpoint probe: **all eight assertions passed**, using only
+  isolated project `ms-test-0d160d3630714dca`. Checkpoint, graph and package were
   uploaded, their original scratch discarded, downloaded through a fresh
   client, and consumed by new pinned Story Atom subprocesses and the real
   Morpheus package planner. All representations remained blocked with identical
-  package payload/revision. No provider was invoked. This cloud probe ran at
-  Story Atom `e495395`; the subsequent upstream-resume-only fix was tested by
-  the focused suite, including the pinned subprocess recovery tests.
+  package payload/revision. No provider was invoked. The final probe ran at
+  Story Atom `7924479` and also exercised Morpheus's actual graph-recovery
+  projection after rehydrating the checkpoint from Storage.
 
-See [[MS Authoring Checkpoint Evidence.json]] for exact immutable identities,
+See [MS Authoring Checkpoint Evidence.json](MS%20Authoring%20Checkpoint%20Evidence.json) for exact immutable identities,
 checksums and limitations. This proves cloud persistence of these execution
 findings. It does not prove full source coverage, an app restart, a second clean
 application instance, browser E2E, real generation or cinematic quality.

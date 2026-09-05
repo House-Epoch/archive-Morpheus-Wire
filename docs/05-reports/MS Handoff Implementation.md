@@ -7,7 +7,7 @@ audit and the next tested increment. Story Atom is now pinned to
 `79244797e01b42a8b1505fc47d1050d29b401473`: unfinished-authoring gates, checkpoint
 and graph-projection findings, and complete runtime working-set traversal.
 Morpheus blocks those findings before recovery/pricing. Real cloud checkpoint
-evidence is in [[MS Authoring Checkpoint Evidence.json]]. All release gates
+evidence is in [MS Authoring Checkpoint Evidence.json](MS%20Authoring%20Checkpoint%20Evidence.json). All release gates
 listed below remain open; the historical results below are the prior baseline.
 
 Baselines fetched from origin/main on 2026-09-05:
