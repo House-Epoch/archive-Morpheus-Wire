@@ -164,7 +164,45 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
   const [expandStory, setExpandStory] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isLoadingConcept, setIsLoadingConcept] = useState(() => bridgeService.isAvailable());
+  const [conceptLoadFailed, setConceptLoadFailed] = useState(false);
+  const [savedVisualReferences, setSavedVisualReferences] = useState<VisualReferenceSeed[]>([]);
   const uploadedFilesRef = useRef<UploadedFile[]>([]);
+  const conceptProjectId = currentProject?.id;
+
+  // A reopened draft may have a durable source but no generated description.
+  // Read the real concept rather than relying on browser state or that summary.
+  useEffect(() => {
+    if (!conceptProjectId || !bridgeService.isAvailable()) {
+      setIsLoadingConcept(false);
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingConcept(true);
+    setConceptLoadFailed(false);
+    API.concept.get(conceptProjectId).then((saved) => {
+      if (cancelled) return;
+      setIdeaText((current) => saved.sourceText || saved.synopsis || current);
+      setSavedVisualReferences(saved.visualReferences || []);
+      const style = MEDIA_STYLES.find((entry) => entry.id === saved.mediaStyle);
+      if (style) {
+        setSelectedMediaStyle(style.id);
+        setMediaStyleTouched(true);
+      }
+      if (saved.frameBudget != null) setFrameBudget(clampFrameBudget(saved.frameBudget));
+      setExpandStory(Boolean(saved.expandPrompt));
+      if (saved.creativityLevel === 'strict' || saved.creativityLevel === 'balanced' || saved.creativityLevel === 'creative') {
+        setSelectedCreativity(saved.creativityLevel);
+      }
+    }).catch(() => {
+      if (cancelled) return;
+      setConceptLoadFailed(true);
+      setSubmitError('Could not load the saved source. Reopen this project before continuing so saved work is not overwritten.');
+    }).finally(() => {
+      if (!cancelled) setIsLoadingConcept(false);
+    });
+    return () => { cancelled = true; };
+  }, [conceptProjectId]);
 
   useEffect(() => {
     uploadedFilesRef.current = uploadedFiles;
@@ -338,7 +376,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
       try {
         const uploadedTextBlocks: string[] = [];
         const uploadedSourceDocuments: SourceDocument[] = [];
-        const visualReferences: VisualReferenceSeed[] = [];
+        const visualReferences: VisualReferenceSeed[] = [...savedVisualReferences];
         for (const upload of uploadedFiles) {
           if (upload.file) {
             const uploaded = await API.concept.uploadFile(currentProject.id, upload.file);
@@ -526,6 +564,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                   data-testid="onboarding-idea"
                   value={ideaText}
                   onChange={(e) => setIdeaText(e.target.value)}
+                  disabled={isLoadingConcept || conceptLoadFailed}
                   placeholder="Describe it, paste your script, or drop images in here."
                   className="story-intake-input"
                   style={{ minHeight: isMobile ? '150px' : '200px' }}
@@ -874,7 +913,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
             className="btn-accent"
             data-testid={step === 3 ? 'onboarding-submit' : 'onboarding-next'}
             onClick={handleNext}
-            disabled={!canProceed() || isSubmitting}
+            disabled={!canProceed() || isSubmitting || isLoadingConcept || conceptLoadFailed}
             aria-busy={isSubmitting}
           >
             {step === 3 ? (

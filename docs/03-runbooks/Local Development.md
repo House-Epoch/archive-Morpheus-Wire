@@ -39,6 +39,24 @@ Python must be **3.12** (the image, CI and Story Atom agree). Node 22.
 
 ## Start
 
+For cloud storage/UI verification without paid work, keep
+`MORPHEUSWIRE_LOCAL_DEV=1`, `MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=0` and
+`MORPHEUSWIRE_LOCAL_ALLOW_GENERATION=0`. The gateway skips global bucket
+provisioning, payment reconciliation, pruning, alert sweeps and outbox draining
+in local mode. Existing cloud buckets and real Supabase authentication are still
+required. Request-scoped project operations use the normal durable cloud path.
+Generation submission returns `local_generation_disabled` before prelaunch,
+spending or job creation; polling does not auto-dispatch work. Hosted behavior
+is unchanged. Enable local generation only with a configured execution target
+and authorized budget; this flag does not replace normal spend authorization.
+
+Run only gateway + Studio for unpaid checks (gateway dynamically starts the
+project runtime when a mutation needs it). Give each recovery instance a new
+`MORPHEUSWIRE_PROJECTS_ROOT` and temporary directory. Never copy the prior
+instance's project scratch into the replacement: reopen the browser project
+and prove its source/checkpoints hydrate from Supabase. The Studio reloads saved
+draft source from the concept API, including when no description was generated.
+
 ```bash
 bin/local-dev.sh        # or bin/local-dev.ps1 / bin/dev.bat on Windows
 ```
