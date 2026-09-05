@@ -12,6 +12,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  production-sql:
+    name: Production budget SQL contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tests/postgres/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: tests/postgres
+      - run: npm test
+        working-directory: tests/postgres
   backend:
     name: Backend (Python 3.12)
     runs-on: ubuntu-latest
