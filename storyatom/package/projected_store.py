@@ -16,6 +16,18 @@ from storyatom.store.db import ANY_SCOPE, AmbiguousScopeError, Node, Scope
 class ProjectedStore:
     def __init__(self, payload: dict[str, Any]) -> None:
         self._nodes = [self._node(row) for row in payload.get("nodes", [])]
+        self._unfinished = payload.get('unfinished_authoring_calls', [])
+        if not isinstance(self._unfinished, list) or any(
+            not isinstance(call, dict)
+            or any(not isinstance(call.get(key), str) for key in ('agent', 'wave', 'scope', 'target', 'status'))
+            or call['status'] not in ('started', 'incomplete', 'unparsed')
+            for call in self._unfinished
+        ):
+            raise ValueError('Malformed unfinished authoring call projection')
+
+    def unfinished_authoring_calls(self, *, scope: str | None = None) -> list[dict]:
+        return [dict(call) for call in self._unfinished
+                if scope is None or call['scope'] in ('', scope)]
 
     @staticmethod
     def _node(row: dict[str, Any]) -> Node:

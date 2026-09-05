@@ -254,6 +254,67 @@ class Store:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._ensure_schema()
+        self._ensure_authoring_calls()
+
+    def _ensure_authoring_calls(self) -> None:
+        # Execution facts travel inside the authoring checkpoint. Hosted callers
+        # must persist this SQLite artifact to Storage before advancing a job.
+        # Do not create story nodes or rewrite any historical authored content.
+        with self._lock, self._conn:
+            self._conn.execute("""
+                CREATE TABLE IF NOT EXISTS authoring_calls (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project TEXT NOT NULL, run TEXT NOT NULL,
+                    agent TEXT NOT NULL, wave TEXT NOT NULL,
+                    scope TEXT NOT NULL, target TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN
+                        ('started', 'complete', 'incomplete', 'unparsed'))
+                )
+            """)
+            self._conn.execute("""
+                CREATE INDEX IF NOT EXISTS authoring_calls_identity
+                ON authoring_calls(project, scope, agent, target, sequence)
+            """)
+
+    def begin_authoring_call(self, *, run: str, agent: str, wave: str,
+                             scope: str | None, target: str | None) -> int:
+        with self._lock, self._conn:
+            cursor = self._conn.execute("""
+                INSERT INTO authoring_calls(project, run, agent, wave, scope, target, status)
+                VALUES (?, ?, ?, ?, ?, ?, 'started')
+            """, (self.project, run, agent, wave, scope or '', target or ''))
+            return int(cursor.lastrowid)
+
+    def finish_authoring_call(self, sequence: int, *, parsed: bool, has_more: bool) -> None:
+        status = 'unparsed' if not parsed else 'incomplete' if has_more else 'complete'
+        with self._lock, self._conn:
+            cursor = self._conn.execute("""
+                UPDATE authoring_calls SET status = ?
+                WHERE sequence = ? AND project = ? AND status = 'started'
+            """, (status, sequence, self.project))
+            if cursor.rowcount != 1:
+                raise ValueError('Authoring call is absent or already finished')
+
+    def unfinished_authoring_calls(self, *, scope: str | None = None) -> list[dict]:
+        """Latest result for each exact subject, including interrupted calls.
+
+        A scoped package includes shared authorship; another medium's failures
+        do not contaminate it. Empty scope means the whole-project export.
+        Older checkpoints without this ledger remain explicitly legacy: absence
+        is not evidence of source coverage, and this method does not invent it.
+        """
+        with self._lock:
+            rows = self._conn.execute("""
+                SELECT c.* FROM authoring_calls c
+                WHERE c.project = ? AND (? IS NULL OR c.scope IN ('', ?))
+                  AND c.sequence = (
+                    SELECT max(newer.sequence) FROM authoring_calls newer
+                    WHERE newer.project = c.project AND newer.agent = c.agent
+                      AND newer.scope = c.scope AND newer.target = c.target
+                  ) AND c.status <> 'complete'
+                ORDER BY c.sequence
+            """, (self.project, scope, scope)).fetchall()
+            return [dict(row) for row in rows]
 
     @classmethod
     def open(cls, sandbox: Path, project: str) -> "Store":

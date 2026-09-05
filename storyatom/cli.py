@@ -565,6 +565,7 @@ async def run_waves(
 
 def cmd_run(cfg: Config, args: Any) -> int:
     """Run the waves, stopping at the first gate that is due."""
+    from storyatom.waves.runner import AuthoringWaveFailed
     from storyatom.waves.spec import WAVE_ORDER
 
     project = SandboxProject.open(cfg.sandbox_root, args.project_id)
@@ -590,7 +591,7 @@ def cmd_run(cfg: Config, args: Any) -> int:
                 on_event=_event_printer(verbose=args.verbose),
             )
         )
-    except ValueError as e:
+    except (ValueError, AuthoringWaveFailed) as e:
         print(e, file=sys.stderr)
         return 2
     except Exception:

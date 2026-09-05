@@ -501,6 +501,7 @@ class WaveRunner:
                     [self.run_agent(spec, primer=primer) for spec in specs]
                 )
             self._fail_on_unparsed_authorship(report)
+            self._fail_on_incomplete_authorship(report)
             self._open_gate_if_due(report)
         finally:
             self._write_run_report()
@@ -534,6 +535,17 @@ class WaveRunner:
             f"authoring call(s): {labels}; exact outputs are preserved under "
             f"agents/wave_{report.wave}, and downstream waves were not started"
         )
+
+    @staticmethod
+    def _fail_on_incomplete_authorship(report: WaveReport) -> None:
+        failed = [call for agent in report.agents for call in agent.calls if call.has_more]
+        if failed:
+            labels = ', '.join(f'{call.agent}:{call.target or "main"}' for call in failed)
+            raise AuthoringWaveFailed(
+                f'authoring_incomplete: wave {report.wave}: {labels}; Story Atom must '
+                'complete these exact subjects before downstream authorship or production. '
+                'Authored output is preserved; no automatic extra call was purchased.'
+            )
 
     async def run_agent(self, spec: AgentSpec, *, primer: _Primer | None = None) -> AgentReport:
         """One agent: its priming call, then the rest of its fan-out.
@@ -776,6 +788,10 @@ class WaveRunner:
                 )
                 try:
                     payload = self._payload(ctx.spec, target, ask)
+                    authoring_call = self.store.begin_authoring_call(
+                        run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
+                        scope=ctx.scope, target=target,
+                    )
                     result = await call_agent(
                         spec=ctx.spec,
                         payload=payload,
@@ -789,6 +805,9 @@ class WaveRunner:
                         call=_call_label(ctx.spec, target),
                         subject=target,
                         client_pool=self.client_pool,
+                    )
+                    self.store.finish_authoring_call(
+                        authoring_call, parsed=result.parsed, has_more=result.has_more,
                     )
                 finally:
                     self._in_flight = max(0, self._in_flight - 1)

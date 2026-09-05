@@ -818,5 +818,19 @@ def compile_packages(store: Any, *, scope: str | None = None, families: set[str]
     if "cast" in selected: _compile_cast(view,out)
     if "clip" in selected: _compile_clips(view,out)
     if "comic" in selected: _compile_comic(view,frames,out)
+    # An explicit unfinished/interrupted authoring result is not an advisory
+    # aesthetic warning. Even manual packaging of a rehydrated checkpoint must
+    # refuse production until that exact authoring subject completes.
+    read_unfinished = getattr(view, "unfinished_authoring_calls", None)
+    unfinished = read_unfinished(scope=getattr(view, "scope", scope)) if callable(read_unfinished) else []
+    if unfinished:
+        for call in unfinished:
+            out.gaps.append(Gap(
+                "authoring_incomplete", f"{call['agent']}:{call['target'] or 'main'}",
+                f"Story Atom wave {call['wave']} authoring is {call['status']}; "
+                "complete this exact subject before production",
+            ))
+        for package in out.packages:
+            package["provider_ready"] = False
     return {"format":"storyatom.generation_packages.v1","families":sorted(selected),"package_count":len(out.packages),
             "packages":out.packages,"gaps":[{"kind":gap.kind,"where":gap.where,"detail":gap.detail} for gap in out.gaps]}

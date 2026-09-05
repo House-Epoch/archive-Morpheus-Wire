@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from storyatom import canon
+from storyatom.contracts import ContractError
 from storyatom.graph.derive import applies_pointers
 from storyatom.store.db import Node, Store, iter_strings
 from storyatom.store.query import registry
@@ -19,6 +20,7 @@ __all__ = ["EVENT", "MAX_HOPS", "WorkingSet", "ids_in", "resolve", "prefixes_for
 
 EVENT = "chr_"
 MAX_HOPS = 3
+MAX_OBJECTS = 100_000
 
 
 @dataclass(frozen=True)
@@ -69,9 +71,19 @@ def resolve(
     scope: str | None,
     withhold: tuple[str, ...] = (),
     applicable_hop: bool = True,
-    max_hops: int = MAX_HOPS,
+    max_hops: int | None = None,
+    max_objects: int = MAX_OBJECTS,
 ) -> WorkingSet:
-    """Resolve one chunk's declared graph neighborhood within its authority set."""
+    """Resolve to a fixed point within the role's declared authority set.
+
+    Explicit hop bounds remain available to diagnostic callers. Runtime calls
+    use complete traversal; exceeding the object limit fails before an agent
+    call instead of returning a silently truncated required working set.
+    """
+    if type(max_objects) is not int or max_objects < 1:
+        raise ValueError('max_objects must be a positive integer')
+    if max_hops is not None and (type(max_hops) is not int or max_hops < 0):
+        raise ValueError('max_hops must be a nonnegative integer or None')
     seeds: set[str] = {node.cid for node in roots}
     named: set[str] = set()
     for node in roots:
@@ -94,30 +106,40 @@ def resolve(
     known: set[str] = set(seeds)
     held: dict[str, Node] = {}
     roots_by_cid = {node.cid for node in roots}
+    if len(roots_by_cid) > max_objects:
+        raise ContractError('CONTEXT_OVERFLOW', '/required_ids', 'required roots exceed configured object capacity')
+    followed: set[str] = set()
+    loaded_handles: set[str] = set(roots_by_cid)
+    rows_by_prefix = {prefix: registry(store, prefix, scope=scope) for prefix in wanted}
     owners: set[str] = {cid for cid in seeds if cid in declared}
     # Events the root chunk itself stands at. This set never grows from joined
     # nodes, preventing an applicable body from dragging unrelated events in.
     present: frozenset[str] = frozenset(owners)
 
-    for _ in range(max(0, max_hops)):
+    hop = 0
+    while max_hops is None or hop < max_hops:
+        hop += 1
         arrivals: list[Node] = []
         descended: list[Node] = []
         routed: dict[str, tuple[str, ...]] = {}
 
         # Forward pointer resolution.
         for cid in sorted(known):
-            if cid in held or cid in roots_by_cid:
+            if cid in followed or cid in held or cid in roots_by_cid:
                 continue
+            followed.add(cid)
             namespace = canon.namespace_for(cid)
             if namespace is None or namespace.prefix not in wanted:
                 continue
             node = _resolve(store, cid, scope)
             if node is not None and _in_scope(node, scope):
-                arrivals.append(node)
+                loaded_handles.add(cid)
+                if node.cid not in held and node.cid not in roots_by_cid:
+                    arrivals.append(node)
 
         # Reverse owner traversal from roots/descended owners only.
         for prefix, owner_prefix in owned:
-            for node in registry(store, prefix, scope=scope):
+            for node in rows_by_prefix[prefix]:
                 if node.cid in held or node.cid in roots_by_cid:
                     continue
                 if any(
@@ -140,7 +162,7 @@ def resolve(
                 )
                 if field
             ))
-            for node in registry(store, prefix, scope=scope):
+            for node in rows_by_prefix[prefix]:
                 if node.cid in held or node.cid in roots_by_cid:
                     continue
                 if _routes_to(node, pointers, present, declared, scope=scope):
@@ -150,6 +172,9 @@ def resolve(
         if not arrivals:
             break
         for node in arrivals:
+            if node.cid not in held and len(held) + len(roots_by_cid) >= max_objects:
+                raise ContractError('CONTEXT_OVERFLOW', '/required_ids',
+                                    'required working set exceeds configured object capacity')
             held[node.cid] = node
             known.add(node.cid)
             hold = routed.get(node.cid, ())
@@ -159,7 +184,9 @@ def resolve(
 
     return WorkingSet(
         nodes=_ordered(store, held, wanted, scope),
-        unresolved=_unresolved(named, declared, roots_by_cid, wanted),
+        # Globally declared is not necessarily loaded: a node can belong to
+        # another medium or lie past a diagnostic caller's explicit hop bound.
+        unresolved=_unresolved(named, set(held) | loaded_handles, roots_by_cid, wanted),
     )
 
 
