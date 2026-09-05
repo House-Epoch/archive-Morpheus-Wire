@@ -115,3 +115,28 @@ Legacy success-path test fixtures now use stored advisory diagnostics instead
 of expecting refused writes to advance; dedicated rejection tests assert the
 new failure behavior. The suite is still not green. Complete source/utterance
 accounting and the rendered-image director loop remain separate open work.
+
+## Required context stops before submission (2026-09-05)
+
+The runtime previously rendered missing load-bearing IDs under a warning and
+told the downstream agent to compose from what was present. It now rejects the
+payload before provider submission when the working set has unresolved IDs,
+belongs to another scope, overflows its explicit object bound, or loses its
+required target. Exact IDs and the failure code are persisted atomically as an
+incomplete authoring subject with `context_preflight: provider_submitted=false`.
+This is execution evidence, never a fabricated model response or zero-cost
+settlement. The run report records the blocker and later waves stop.
+
+The existing checkpoint/graph/package gate carries that finding. A previous
+successful authoring call cannot hide a new failed preflight. Supplying the
+missing object and successfully reauthoring that exact subject can supersede
+the failure; historical rows remain. Other subjects and scopes cannot clear it.
+The guard follows the existing declared load-bearing namespaces. It does not
+certify complete canonical production context or replace its typed producer.
+
+Verification: 32 focused tests and 20 subtests passed. The full suite reports
+1,618 passed, 198 failed, 5 skipped and 3,660 passing subtests; all 107 failing
+identities match the previous published feature head. Success-path fixtures now
+declare their required dependencies. Tests for absent events assert zero model
+attempts and retained execution findings. Hosted cloud evidence belongs to the
+dependent Morpheus probe; no local checkpoint test proves cloud recovery alone.

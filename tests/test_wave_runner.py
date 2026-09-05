@@ -937,6 +937,8 @@ class TestWaveSevenSlice(RunnerTestCase):
         """
         scope = self.policy.scope.name
         for number, event in ((1, "chr_0001"), (2, "chr_0002")):
+            self.store.write_node(cid=event, type='chr', wave='3', authored_by='chrono_agent',
+                run='run1', scope=scope, fields={})
             self.store.write_node(
                 cid=f"scene_{number:04d}", type="scene", wave="4",
                 authored_by="scene_agent", run="run1", scope=scope,
@@ -1033,6 +1035,8 @@ class TestWaveSevenSlice(RunnerTestCase):
     def test_shot_tour_grounds_each_view_in_the_place_wrap(self) -> None:
         """The agent has to see the environment the camera faces, not hunt for it."""
         scope = self.policy.scope.name
+        self.store.write_node(cid='chr_0001', type='chr', wave='3', authored_by='chrono_agent',
+            run='run1', scope=scope, fields={})
         self.store.write_node(
             cid="loc_chandlers_shop", type="loc", wave="2",
             authored_by="location_agent", run="run1", scope=scope,
@@ -1074,6 +1078,8 @@ class TestWaveSevenSlice(RunnerTestCase):
     def test_a_chunk_wave_six_composed_nothing_for_says_so(self) -> None:
         """An empty join is a sentence, not an absence — see registries.py."""
         self.seed_chunks()
+        self.store.write_node(cid='chr_0003', type='chr', wave='3', authored_by='chrono_agent',
+            run='run1', scope=self.policy.scope.name, fields={})
         self.store.write_node(
             cid="scene_0003", type="scene", wave="4", authored_by="scene_agent",
             run="run1", scope=self.policy.scope.name,
@@ -1139,6 +1145,8 @@ class TestChunkHandoff(RunnerTestCase):
         """One scene per chunk, one frame apiece, in delivery order."""
         scope = self.policy.scope.name
         for number in range(1, chunks + 1):
+            self.store.write_node(cid=f'chr_{number:04d}', type='chr', wave='3', authored_by='chrono_agent',
+                run='run1', scope=scope, fields={})
             self.store.write_node(
                 cid=f"scene_{number:04d}", type="scene", wave="4",
                 authored_by="scene_agent", run="run1", scope=scope,
@@ -1267,7 +1275,7 @@ class TestWorkingSet(RunnerTestCase):
     and they are at segment 9 — so a fan-out's prefix is still one hash.
     """
 
-    def seed_scene(self) -> None:
+    def seed_scene(self, *, missing_event: bool = False) -> None:
         """One scene and the material it names, plus material it does not.
 
         `chr_0002`, `mov_chr_0002_0001` and `dlg_0009` belong to a scene this
@@ -1321,6 +1329,9 @@ class TestWorkingSet(RunnerTestCase):
         write(cid="beat_0002", type="beat", wave="5", authored_by="beat_agent",
               run="run1", scope=scope,
               fields={"scene_id": "scene_0002", "intent": "elsewhere"})
+        if not missing_event:
+            write(cid='evt_beat_0001_0001', type='evt', wave='5', authored_by='beat_agent',
+                run='run1', scope=scope, fields={})
 
     @staticmethod
     def slice_of(user: str) -> str:
@@ -1375,9 +1386,12 @@ class TestWorkingSet(RunnerTestCase):
 
     def test_an_id_no_node_declares_is_reported_and_never_invented(self) -> None:
         """The 291 nested `evt_` objects, and the zero `evt_` nodes beside them."""
-        first = self.frame_slices()[0]
-        self.assertIn("## NAMED AND NOT DECLARED", first)
-        self.assertIn("evt_beat_0001_0001", first)
+        self.seed_scene(missing_event=True)
+        runner = self.runner(lambda n, user: answer())
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'evt_beat_0001_0001'):
+            self.run_async(runner.run_agent(AGENTS['frame_agent']))
+        self.assertEqual(self.client.attempts, 0)
+        self.assertIsNone(self.store.node('evt_beat_0001_0001'))
 
     def test_the_agent_s_own_load_bearing_column_is_the_bound(self) -> None:
         """Context Assembly §2's column, made operative rather than advisory.
@@ -1472,6 +1486,7 @@ class TestAuditFields(RunnerTestCase):
         write(cid="scene_0001", type="scene", wave="4", authored_by="scene_agent",
               run="run1", scope=self.policy.scope.name,
               fields={"number": 1, "events": ["chr_0001"]})
+        self.seed_cast('ren')
         write(
             cid="chr_0001", type="chr", wave="3", authored_by="chrono_agent",
             run="run1", fields=self.FIELDS,
@@ -3072,6 +3087,8 @@ class TestEventsReachTheGraph(RunnerTestCase):
     """
 
     def seed_scene(self) -> None:
+        self.store.write_node(cid='chr_0001', type='chr', wave='3', authored_by='chrono_agent',
+            run='run1', scope=self.policy.scope.name, fields={})
         self.store.write_node(
             cid="scene_0001", type="scene", wave="4", authored_by="scene_agent",
             run="run1", scope=self.policy.scope.name,
@@ -3128,9 +3145,9 @@ class TestEventsReachTheGraph(RunnerTestCase):
         Note where it *is* caught today, and where it is not. `diagnose.checks`
         fires only on a `<prefix>_id` key holding objects — `evt_id: [{...}]` —
         and the live run used `events: [{...}]`, which it does not read. The
-        first thing that says anything is `frame_agent`'s slice at wave 6, in
-        the prompt text, under `## NAMED AND NOT DECLARED`. Nothing reaches
-        `problems`, and nothing reaches `run_report.json`.
+        frame-agent context preflight now blocks before submission at wave 6,
+        records the exact missing IDs, and prevents a production-ready package.
+        The beat emit itself still needs a structural producer contract.
         """
         report = self.beats([
             {"cid": "beat_scene_0001_0001", "scene_id": "scene_0001",
@@ -3153,7 +3170,7 @@ class TestEventsReachTheGraph(RunnerTestCase):
         )
 
     def test_the_gap_is_visible_to_the_wave_that_pays_for_it(self) -> None:
-        """The one place it does surface: wave 6's slice, one wave too late."""
+        """Wave 6 refuses the missing event before buying a frame-author call."""
         self.seed_scene()
         self.store.write_node(
             cid="beat_scene_0001_0001", type="beat", wave="5",
@@ -3166,11 +3183,11 @@ class TestEventsReachTheGraph(RunnerTestCase):
             lambda n, user: answer([{"cid": "frame_scene_0001_0001"}])
         )
 
-        self.run_async(runner.run_agent(AGENTS["frame_agent"]))
-
-        sliced = self.slice_of(self.client.prompts[0][1])
-        self.assertIn("## NAMED AND NOT DECLARED", sliced)
-        self.assertIn("evt_beat_scene_0001_0001_0001", sliced)
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'evt_beat_scene_0001_0001_0001'):
+            self.run_async(runner.run_agent(AGENTS["frame_agent"]))
+        self.assertEqual(self.client.attempts, 0)
+        self.assertIn('evt_beat_scene_0001_0001_0001',
+            self.store.unfinished_authoring_calls()[0]['blocking_problems'][0])
 
 
 # --------------------------------------------------------------------------- #

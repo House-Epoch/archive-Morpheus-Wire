@@ -300,6 +300,24 @@ class Store:
             if cursor.rowcount != 1:
                 raise ValueError('Authoring call is absent or already finished')
 
+    def record_authoring_preflight_failure(self, *, run: str, agent: str, wave: str,
+                                           scope: str | None, target: str | None,
+                                           problem: str) -> int:
+        """Persist a blocked subject before any provider submission, atomically.
+
+        This is execution evidence, not an authored model result. It follows
+        the same exact-subject supersession and checkpoint rules as failures
+        after submission, so manual packaging cannot bypass missing context.
+        """
+        if not isinstance(problem, str) or not problem.startswith('context_preflight:'):
+            raise ValueError('An explicit context preflight failure is required')
+        with self._lock, self._conn:
+            cursor = self._conn.execute("""
+                INSERT INTO authoring_calls(project, run, agent, wave, scope, target, status, blocking_problems)
+                VALUES (?, ?, ?, ?, ?, ?, 'incomplete', ?)
+            """, (self.project, run, agent, wave, scope or '', target or '', json.dumps([problem], ensure_ascii=False)))
+            return int(cursor.lastrowid)
+
     def unfinished_authoring_calls(self, *, scope: str | None = None) -> list[dict]:
         """Latest result for each exact subject, including interrupted calls.
 
