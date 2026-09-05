@@ -106,6 +106,10 @@ test('director attribution is immutable, owned and linked to the active pipeline
   const state=await rpc('recover_production_attempt',[id,owner,attempt]);
   assert.equal(state.action,'operator_reconciliation');
   assert.deepEqual(state.attempt.diagnostic_manifests,[diagnostic]);
+  await rpc('record_production_diagnostic',diagnosticArgs);
+  const lateDiagnostic=await asset('observation');
+  await rpc('record_production_diagnostic',diagnosticArgs.map((v,i)=>i===4?lateDiagnostic:v));
+  assert.deepEqual((await rpc('recover_production_attempt',[id,owner,attempt])).attempt.diagnostic_manifests,[diagnostic,lateDiagnostic]);
   assert.equal(state.attempt.maximum_micro_usd,5); assert.equal(state.attempt.actual_micro_usd,null);
   await assert.rejects(rpc('record_production_diagnostic',diagnosticArgs.map((v,i)=>i===1?other:v)),/run_forbidden/);
 });

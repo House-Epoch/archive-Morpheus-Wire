@@ -45,6 +45,16 @@ class InjectedCrash(RuntimeError):
     pass
 
 
+class ResponseEvents(httpx.AsyncByteStream):
+    def __init__(self, body):
+        self.body = body
+
+    async def __aiter__(self):
+        for kind, response in [('response.created', {'id': self.body['id'], 'status': 'in_progress', 'output': []}),
+                               ('response.completed', self.body)]:
+            yield b'data: '+canonical({'type': kind, 'response': response})+b'\n\n'
+
+
 class Client(ProbeClient):
     async def select_rows(self, table, *, filters, columns=None):
         if table not in {'morpheuswire_production_budgets', 'morpheuswire_production_attempts'}:
@@ -189,6 +199,8 @@ async def probe():
                 sent = json.loads(request.content)
                 assert sent['input'][0]['content'] == prepared.assembled.instruction
                 assert sent['input'][1]['content'][2]['type'] == 'input_image'
+                assert sent['stream'] is True
+                return httpx.Response(200, headers={'content-type': 'text/event-stream'}, stream=ResponseEvents(body))
             else:
                 assert request.url.path == '/v1/responses/'+body['id']
             return httpx.Response(200, json=body)
@@ -206,6 +218,10 @@ async def probe():
             raise AssertionError('Crash was not injected')
         except InjectedCrash:
             pass
+        persisted = await service.budget.recover_attempt(run_id=execute_args['run_id'], user_id=user, attempt_id=execute_args['attempt_id'])
+        assert persisted['attempt']['provider_request_id'] == body['id'] and persisted['action'] == 'recover_same_request'
+        assert persisted['attempt']['response_manifest'] is None
+        report['checks']['early_stream_identity_is_durable_before_terminal_body'] = True
         http = transport(provider)
         clients.append(http)
         service = PaidImageDirector(Client(storage, namespace), transport=http, limits=LIMITS, namespace=NAMESPACE)
@@ -268,8 +284,15 @@ async def probe():
         report['checks']['unknown_submission_keeps_hold_without_repurchase'] = True
         rejected_calls = []
 
-        def rejected_response(request):
+        async def rejected_response(request):
             rejected_calls.append(request.method)
+            # A replacement worker can inspect an in-flight submission before
+            # the original HTTP task receives a rejection. Keep its late
+            # diagnostic even after that inspection enters reconciliation.
+            concurrent = await rejected.budget.recover_attempt(run_id=rejected_args['run_id'],
+                user_id=user, attempt_id=rejected_args['attempt_id'])
+            assert concurrent['action'] == 'operator_reconciliation'
+            assert concurrent['attempt']['status'] == 'reconcile_required'
             return httpx.Response(400, json={'error': 'Synthetic unsupported parameter'})
 
         rejected, rejected_args = await make_run(rejected_response)
@@ -278,9 +301,14 @@ async def probe():
         diagnostic = result['diagnostic_reference']
         replay = await rejected.execute(**rejected_args)
         assert replay['attempt']['diagnostic_manifests'] == [diagnostic] and rejected_calls == ['POST']
+        repeated = await rejected.budget.record_diagnostic(run_id=rejected_args['run_id'], user_id=user,
+            attempt_id=rejected_args['attempt_id'], request_digest=replay['attempt']['request_digest'],
+            diagnostic_manifest=diagnostic)
+        assert repeated['diagnostic_manifests'] == [diagnostic] and repeated['status'] == 'reconcile_required'
         _, raw = await cloud.read(project_id=project, user_id=user, artifact_id=diagnostic['artifact_id'])
         assert json.loads(raw)['status_code'] == 400
         report['checks']['http_rejection_is_cloud_evidence_without_hold_release_or_retry'] = True
+        report['checks']['late_diagnostic_survives_concurrent_reconciliation_and_replay'] = True
         empty_body = {'id': 'synthetic-'+uuid4().hex, 'status': 'completed', 'model': 'synthetic-model',
             'usage': {'cost_in_usd_ticks': 10001}, 'output': []}
         empty, empty_args = await make_run(lambda request: httpx.Response(200, json=empty_body))
@@ -313,7 +341,7 @@ async def probe():
         for http in clients:
             await http.aclose()
         await storage.aclose()
-    report['ok'] = len(report['checks']) == 9 and 'error_type' not in report and 'cleanup_error_type' not in report
+    report['ok'] = len(report['checks']) == 11 and 'error_type' not in report and 'cleanup_error_type' not in report
     report['storage_cleanup'] = 'Isolated synthetic project and immutable artifacts retained for audit'
     return report
 

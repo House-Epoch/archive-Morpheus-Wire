@@ -1,4 +1,5 @@
 """Real HTTP transport, exact media request builder; provider I/O is intercepted."""
+import asyncio
 import base64
 import json
 from dataclasses import replace
@@ -44,6 +45,9 @@ async def test_exact_instruction_and_cloud_pixels_reach_responses_without_persis
     changed = request_for(prepared, reference, replace(route(), max_output_tokens=1001))
     assert request.record['request_digest'] != changed.record['request_digest']
     assert prepared.input_digest == request.record['input_digest'] == changed.record['input_digest']
+    assert request.payload['stream'] is True
+    legacy = request_for(prepared, reference, replace(route(), stream=False))
+    assert 'stream' not in legacy.payload and legacy.record['request_digest'] != request.record['request_digest']
 
 
 @pytest.mark.asyncio
@@ -144,5 +148,120 @@ async def test_recovery_uses_exact_provider_id_get_without_post_and_caps_respons
         with pytest.raises(PaidDirectorError, match='byte limit'):
             await transport.retrieve('response-123')
         assert methods == ['GET', 'GET']
+    finally:
+        await transport.aclose()
+
+
+def sse(kind, response):
+    return ('event: '+kind+'\r\ndata: '+json.dumps({'type': kind, 'response': response})+'\r\n\r\n').encode()
+
+
+class EventStream(httpx.AsyncByteStream):
+    def __init__(self, factory):
+        self.factory = factory
+
+    async def __aiter__(self):
+        async for part in self.factory():
+            yield part
+
+
+@pytest.mark.asyncio
+async def test_stream_persists_early_identity_before_reading_terminal_output_and_keeps_raw_usage():
+    receipts, methods = [], []
+    terminal = {'id': 'early-123', 'model': 'synthetic', 'status': 'completed', 'output': [],
+        'usage': {'cost_in_usd_ticks': 1234567, 'future_provider_field': {'preserve': True}}}
+
+    async def parts():
+        created = sse('response.created', {'id': 'early-123', 'status': 'in_progress', 'output': []})
+        for index in range(0, len(created), 3):
+            yield created[index:index+3]
+        assert receipts == ['early-123']
+        yield sse('response.in_progress', {'id': 'early-123', 'output': []})
+        yield sse('response.completed', terminal)
+
+    async def provider(request):
+        methods.append(request.method)
+        return httpx.Response(200, headers={'content-type': 'text/event-stream'}, stream=EventStream(parts))
+
+    async def persist(identity):
+        receipts.append(identity)
+
+    transport = XaiResponsesTransport(api_key='synthetic', timeout_seconds=10, maximum_response_bytes=10000,
+        _transport=httpx.MockTransport(provider))
+    try:
+        assert await transport.submit({'stream': True}, on_identity=persist) == terminal
+        assert receipts == ['early-123'] and methods == ['POST']
+    finally:
+        await transport.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('ending', ['timeout', 'eof', 'changed_id', 'malformed', 'oversized'])
+async def test_stream_failure_preserves_early_receipt_without_another_post(ending):
+    receipts, methods = [], []
+
+    async def parts():
+        yield sse('response.created', {'id': 'early-123'})
+        assert receipts == ['early-123']
+        if ending == 'timeout':
+            raise httpx.ReadTimeout('Synthetic disconnect')
+        if ending == 'changed_id':
+            yield sse('response.completed', {'id': 'different'})
+        elif ending == 'malformed':
+            yield b'data: not-json\n\n'
+        elif ending == 'oversized':
+            yield b'x'*20000
+
+    async def provider(request):
+        methods.append(request.method)
+        return httpx.Response(200, headers={'content-type': 'text/event-stream'}, stream=EventStream(parts))
+
+    async def persist(identity):
+        receipts.append(identity)
+
+    transport = XaiResponsesTransport(api_key='synthetic', timeout_seconds=10, maximum_response_bytes=10000,
+        _transport=httpx.MockTransport(provider))
+    try:
+        with pytest.raises(PaidDirectorError):
+            await transport.submit({'stream': True}, on_identity=persist)
+        assert receipts == ['early-123'] and methods == ['POST']
+    finally:
+        await transport.aclose()
+
+
+@pytest.mark.asyncio
+async def test_stream_without_durable_receipt_callback_is_refused_before_http():
+    def unexpected(request):
+        raise AssertionError('Must reject before POST')
+
+    transport = XaiResponsesTransport(api_key='synthetic', timeout_seconds=10, maximum_response_bytes=10000,
+        _transport=httpx.MockTransport(unexpected))
+    try:
+        with pytest.raises(PaidDirectorError, match='durable receipt'):
+            await transport.submit({'stream': True})
+    finally:
+        await transport.aclose()
+
+
+@pytest.mark.asyncio
+async def test_stream_heartbeats_cannot_extend_total_deadline():
+    receipts = []
+
+    async def parts():
+        yield sse('response.created', {'id': 'early-123'})
+        while True:
+            await asyncio.sleep(0.05)
+            yield b': heartbeat\n\n'
+
+    async def persist(identity):
+        receipts.append(identity)
+
+    transport = XaiResponsesTransport(api_key='synthetic', timeout_seconds=1, maximum_response_bytes=10000,
+        _transport=httpx.MockTransport(lambda request: httpx.Response(200,
+            headers={'content-type': 'text/event-stream'}, stream=EventStream(parts))))
+    try:
+        with pytest.raises(PaidDirectorError) as captured:
+            await transport.submit({'stream': True}, on_identity=persist)
+        assert captured.value.transport_failure_type == 'TimeoutError' and receipts == ['early-123']
     finally:
         await transport.aclose()

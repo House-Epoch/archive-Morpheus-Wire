@@ -33,18 +33,23 @@ rejection with unchanged hold and no second POST. Corrected synthetic fixtures
 use 768 pixels; original immutable inputs were preserved.
 
 The synchronous response body can arrive after the caller's timeout, leaving no
-durable provider ID. The next change must retain a response ID as soon as the
+durable provider ID. New requests now retain a response ID as soon as the
 stream exposes it, before waiting for full output. xAI documents Responses
 streaming and recommends longer timeouts for reasoning models, but that alone
 does not prove early ID delivery or retrieval after disconnect. Those behaviors
-still need implementation and a separately bounded successful canary.
+pass intercepted-HTTP and hosted recovery tests, but still need a separately
+bounded successful real-provider canary. No further paid POST was made for the
+streaming implementation.
 [Streaming](https://docs.x.ai/developers/tools/streaming-and-sync),
 [stored responses and reasoning timeouts](https://docs.x.ai/developers/model-capabilities/text/generate-text).
 
 Read-only API-key validation returned HTTP 200, unrestricted endpoint/model ACLs,
 and false values for team/key blocked and key disabled. The production env block
 and original checkout use the same inference key. No xAI management key or team
-ID is configured in those inspected settings. Thus this report cannot reconcile
+ID is configured in those inspected settings. The original `.env`, `.env.local`
+and Railway production web/worker variables were rechecked after the owner's
+env-location reply: only the inference key is present. That key returned 401
+from the management-key validation endpoint. Thus this report cannot reconcile
 unknown usage through the management billing API. No credentials are included.
 
 The model route was rechecked against the authenticated `grok-4.6` metadata.

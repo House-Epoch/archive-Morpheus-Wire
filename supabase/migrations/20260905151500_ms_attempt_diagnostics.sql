@@ -12,7 +12,7 @@ begin
   if not found or budget.owner_user_id is distinct from p_owner_user_id then raise exception 'production_run_forbidden'; end if;
   select * into attempt from public.morpheuswire_production_attempts where id=p_attempt_id and run_id=p_run_id for update;
   if not found or attempt.request_digest is distinct from p_request_digest then raise exception 'production_attempt_identity_conflict'; end if;
-  if attempt.status not in ('submitting','submitted','complete') then raise exception 'production_diagnostic_without_submission'; end if;
+  if attempt.status not in ('submitting','reconcile_required','submitted','complete') then raise exception 'production_diagnostic_without_submission'; end if;
   if attempt.diagnostic_manifests @> jsonb_build_array(p_diagnostic_manifest) then return to_jsonb(attempt); end if;
   perform 1 from public.morpheuswire_project_assets where id=(p_diagnostic_manifest->>'artifact_id')::uuid
     and project_id=budget.project_id and asset_kind='ms_artifact' and content_type='application/json'

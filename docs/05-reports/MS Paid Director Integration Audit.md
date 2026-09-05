@@ -50,4 +50,9 @@ completed acceptance boundary remains described in [[MS Frame Acceptance]].
 The first real canary is now documented in [[MS Live Director Canary]]. It
 exposed an image minimum and the synchronous response-ID timing gap; it did not
 pass. Further canary POSTs are stopped while those unresolved attempts retain
-their reservations. Streaming receipt persistence is the next transport task.
+their reservations. Streaming receipt persistence is implemented and passes
+eleven hosted recovery assertions with intercepted HTTP. The test crashes after
+the early ID is committed, then recovers through one GET and a fresh process
+using the persisted terminal response. It also retains a late rejection after
+concurrent reconciliation. This does not prove the real provider exposes its ID
+early or permits retrieval after an actual disconnect; those checks remain open.

@@ -1,13 +1,15 @@
 {
-  "at": "2026-09-05T15:40:01.993890+00:00",
-  "namespace": "ms_frame_probe_5f21777ae6e248a8bb49aefaf08047ec",
+  "at": "2026-09-05T16:17:26.400999+00:00",
+  "namespace": "ms_frame_probe_608669eeac444834805304c841af2bd0",
   "checks": {
+    "early_stream_identity_is_durable_before_terminal_body": true,
     "receipt_recovery_retrieves_same_response_without_second_post": true,
     "fresh_process_settles_cloud_response_without_provider_or_scratch": true,
     "settled_replay_keeps_one_charge_and_one_attempt": true,
     "fresh_process_commits_exact_usage_once_with_budget_settlement": true,
     "unknown_submission_keeps_hold_without_repurchase": true,
     "http_rejection_is_cloud_evidence_without_hold_release_or_retry": true,
+    "late_diagnostic_survives_concurrent_reconciliation_and_replay": true,
     "empty_paid_response_is_persisted_and_charged_without_hidden_retry": true,
     "missing_actual_cost_remains_held_with_cloud_response": true,
     "owned_isolated_schema_removed": true
@@ -17,41 +19,41 @@
     "No real model call, charge, wallet debit or media-quality approval",
     "No production migration, worker/Studio wiring or main merge"
   ],
-  "project_id": "ms-test-2beb14abf2ae416e",
+  "project_id": "ms-test-cc6dd166657f4520",
   "migration_sha256": {
     "20260905120000_ms_production_budget.sql": "b8f4e49f2dd97d911f8ee9cc0620721255e94882c8ed4864e42fdb13cd86be19",
     "20260905140000_ms_frame_acceptance.sql": "3f4c32b11a9c890f55ee1a244d1e0ad27fd0f7a99e8a58415e6ea3f8e157f793",
     "20260905150000_ms_attempt_manifests.sql": "ca668d6c130d108785b5263e2dcdce49a42a268ed1b70733cc52116725b56fe5",
     "20260905151000_ms_director_usage.sql": "0f2cae79efa20134b4104c66d0c94e34aa99d0c7b099c44088130977ae69686f",
-    "20260905151500_ms_attempt_diagnostics.sql": "c410a129df24c6988ce962b376a54d455fee3dd19dba8d21e3ca127141351f33"
+    "20260905151500_ms_attempt_diagnostics.sql": "90f40c2aa2608ee1fef43760af2e21250ab3b780ff20c6a1e844a8ae7a9755c0"
   },
-  "usage_job_id": "aea66035-978a-410d-9fe0-04dfbf30ac47",
-  "primary_run_id": "987a0f7a-c87f-4102-87e5-32a96c6dd829",
-  "primary_attempt_id": "a5f3574f-0092-4b39-8708-462b382049d3",
+  "usage_job_id": "3ccf9fe9-589e-46aa-a6e3-6a09438eed68",
+  "primary_run_id": "3abf9e56-300b-42f0-83dc-5e561da03472",
+  "primary_attempt_id": "11ad7543-04c7-4aae-b05f-aa78e6883604",
   "recovery": {
     "status": "direction_ready",
     "attempt_status": "complete",
     "actual_micro_usd": 124,
     "output_reference": {
-      "artifact_id": "c5dafc31-e7a0-576b-9859-c3e32ef277ac",
-      "sha256": "cfbd0ef3252b8c41bf40587caf3a35ed6c58da648c76af268b91a2d8f6f8f791",
+      "artifact_id": "645b5745-db7b-552c-8a60-8d892a5a4d9e",
+      "sha256": "005ef485e88c749c87b18667a526c2602e9795d8b3ae035d6dbb07fd5bedbfc7",
       "media_type": "application/json",
-      "durable_uri": "supabase://project-assets/ms-test-2beb14abf2ae416e/ms/ms-paid-director-20260905/observation/c5dafc31-e7a0-576b-9859-c3e32ef277ac/cfbd0ef3252b8c41bf40587caf3a35ed6c58da648c76af268b91a2d8f6f8f791"
+      "durable_uri": "supabase://project-assets/ms-test-cc6dd166657f4520/ms/ms-paid-director-20260905/observation/645b5745-db7b-552c-8a60-8d892a5a4d9e/005ef485e88c749c87b18667a526c2602e9795d8b3ae035d6dbb07fd5bedbfc7"
     },
     "response_reference": {
-      "sha256": "1631a50c4040b35b8835f1428d3d1ff481e04a876e9c962f166b6df18916cd2e",
+      "sha256": "11268c998cf347a1061efcd56653e1fe2289af2c5424d9832ae1d5cb0ab43347",
       "media_type": "application/json",
-      "artifact_id": "a96945d8-dcf6-5332-84da-49bd7ceca285",
-      "durable_uri": "supabase://project-assets/ms-test-2beb14abf2ae416e/ms/ms-paid-director-20260905/observation/a96945d8-dcf6-5332-84da-49bd7ceca285/1631a50c4040b35b8835f1428d3d1ff481e04a876e9c962f166b6df18916cd2e"
+      "artifact_id": "f006b214-388b-515e-afa6-9bc058a388fd",
+      "durable_uri": "supabase://project-assets/ms-test-cc6dd166657f4520/ms/ms-paid-director-20260905/observation/f006b214-388b-515e-afa6-9bc058a388fd/11268c998cf347a1061efcd56653e1fe2289af2c5424d9832ae1d5cb0ab43347"
     },
-    "process_id": 43696
+    "process_id": 16256
   },
   "synthetic_provider_methods": [
     "POST",
     "GET"
   ],
-  "unknown_run_id": "8c324557-ed07-45c8-b4e9-895541de8e2b",
-  "missing_cost_run_id": "0ed7f695-9395-48fc-bd55-106c7fa6c415",
+  "unknown_run_id": "e2382160-294f-4414-ba99-a435b49f5c69",
+  "missing_cost_run_id": "de2f1d93-cd50-450b-906e-840e8942ae0f",
   "ok": true,
   "storage_cleanup": "Isolated synthetic project and immutable artifacts retained for audit"
 }
