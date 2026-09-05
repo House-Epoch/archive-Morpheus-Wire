@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0.0",
+  "agent_role": "video_director",
+  "context_id": "context_clip_0001",
+  "status": "needs_replan",
+  "result": null,
+  "missing_ids": [],
+  "errors": [
+    {
+      "code": "TIMING_CONFLICT",
+      "object_id": "clip_0001",
+      "pointer": "/base_design/target_duration_ms",
+      "message": "The authored delivery requires 6000 ms but the only allowed operation ends at 5000 ms. The performance owner must author a supported split or revised timing.",
+      "owner": "video_performance_agent",
+      "severity": "blocking"
+    }
+  ],
+  "decision_summary": "The authored delivery requires 6000 ms but the only allowed operation ends at 5000 ms. The performance owner must author a supported split or revised timing."
+}

@@ -1,0 +1,80 @@
+"""Exact ms.directors/1.0.0 assembly; no hidden instruction suffixes."""
+from __future__ import annotations
+import hashlib
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = ROOT / "docs/02-redesign/ms-handoff"
+RELEASE = "ms.directors/1.0.0"
+AGENTS = {"image_director": "frame_director_agent", "video_director": "video_director_agent"}
+COMMON_SECTIONS = {"CALL", "PROJECT", "STORY_SLICE", "CATALOG", "LOOK", "CONTINUITY", "MEDIA", "BOARDS", "EXECUTION", "USER_NOTES"}
+
+
+class DirectorInputError(ValueError):
+    pass
+
+
+def release_path(relative: str) -> Path:
+    if relative == "contracts/handoff-v1.schema.json":
+        return ROOT / "vendors/story_atom/storyatom/contracts/handoff-v1.schema.json"
+    if relative.startswith("agent_prompts/"):
+        return ROOT / relative
+    return SPEC / relative
+
+
+def verify_release() -> dict:
+    release = json.loads((SPEC / "contracts/director-prompt-release.json").read_text(encoding="utf-8"))
+    if release["prompt_release"] != RELEASE:
+        raise DirectorInputError("Unexpected director prompt release")
+    for entry in release["files"]:
+        content = release_path(entry["path"]).read_bytes().replace(b"\r\n", b"\n")
+        if hashlib.sha256(content).hexdigest() != entry["sha256"]:
+            raise DirectorInputError("Director release drift: " + entry["path"])
+    return release
+
+
+@dataclass(frozen=True)
+class AssembledDirector:
+    instruction: str
+    task_json: str
+    prompt_release: str
+    instruction_sha256: str
+    task_sha256: str
+
+
+def assemble(role: str, task: dict) -> AssembledDirector:
+    verify_release()
+    if role not in AGENTS:
+        raise DirectorInputError("Unknown director role")
+    target = "TARGET_FRAME" if role == "image_director" else "TARGET_CLIP"
+    if set(task) != COMMON_SECTIONS | {target}:
+        raise DirectorInputError("Task must supply the exact director input sections")
+    call = task["CALL"]
+    if call.get("prompt_release") != RELEASE or call.get("agent_role") != role:
+        raise DirectorInputError("CALL release/role mismatch")
+    if call.get("execution_mode") not in ("production", "evaluation"):
+        raise DirectorInputError("Explicit execution mode required")
+    if not call.get("decision_id") or not isinstance(call.get("reference_binding_ids"), list):
+        raise DirectorInputError("Scheduler decision and binding IDs required")
+    if not isinstance(call.get("context_manifest"), dict):
+        raise DirectorInputError("Pinned context manifest required")
+    bindings = call["reference_binding_ids"]
+    if len(bindings) != len(set(bindings)):
+        raise DirectorInputError("Duplicate scheduler binding IDs")
+    # Option contents retain the ProviderCapability schema. The bundle shape
+    # is a runtime view, not a second authored story contract.
+    options = task["EXECUTION"].get("operation_options", [])
+    operations = [option["capability"]["operation"] for option in options]
+    if len(operations) != len(set(operations)):
+        raise DirectorInputError("Ambiguous routes: at most one capability per operation")
+    agent = AGENTS[role]
+    paths = [release_path("prompts/SHARED-CONTRACT.md"), *(
+        ROOT / f"agent_prompts/agents/{agent}/{leaf}.md" for leaf in ("1_role", "3_thinking", "2_emit"))]
+    instruction = "\n\n".join(path.read_text(encoding="utf-8") for path in paths)
+    # Task data is a separate transport message, never interpolated into the
+    # trusted instruction. Actual attachments are added by the media caller.
+    task_json = json.dumps(task, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return AssembledDirector(instruction, task_json, RELEASE,
+        hashlib.sha256(instruction.encode()).hexdigest(), hashlib.sha256(task_json.encode()).hexdigest())

@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from core.storage_policy import require_cloud_project_storage, supabase_configured
+from core.storage_policy import require_cloud_project_storage
 from media.paths import entity_image_candidates
 from pipeline.media.operator_lock import lock_path_for, write_operator_lock
 from web.workspace_assets import entity_upload_path
@@ -308,7 +308,9 @@ async def sync_project_asset_if_needed(
     *,
     deps: AssetPersistenceDependencies,
 ) -> dict[str, Any] | None:
-    cloud_required = require_cloud_project_storage() and supabase_configured()
+    # Missing credentials must not turn a required cloud write into a local
+    # success. The persistence check below reports the configuration failure.
+    cloud_required = require_cloud_project_storage()
     candidate = Path(rel_path)
     target = candidate.resolve() if candidate.is_absolute() else (project_dir / candidate).resolve()
     try:

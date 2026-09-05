@@ -17,6 +17,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Require private Story Atom read credential
+        env:
+          STORY_ATOM_READ_TOKEN: ${{ secrets.STORY_ATOM_READ_TOKEN }}
+        run: |
+          if [ -z "$STORY_ATOM_READ_TOKEN" ]; then
+            echo 'Configure STORY_ATOM_READ_TOKEN with read-only contents access to houseepoch/story-atom.'
+            exit 1
+          fi
+          echo "STORY_ATOM_TEST_REF=$(cat vendors/STORY_ATOM_REF | tr -d '\r\n')" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          repository: houseepoch/story-atom
+          ref: ${{ env.STORY_ATOM_TEST_REF }}
+          token: ${{ secrets.STORY_ATOM_READ_TOKEN }}
+          path: vendors/story_atom
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -27,6 +43,11 @@ jobs:
         run: pip install -r requirements.txt
       - name: Install test / audit tools
         run: pip install -r requirements-dev.txt
+      - name: Verify published vendor pin and exact director release
+        run: |
+          python scripts/bump_story_atom.py --check
+          python docs/02-redesign/ms-handoff/checks/build_director_prompts.py --check
+          python docs/02-redesign/ms-handoff/checks/validate_director_prompts.py
       - name: Run tests
         # These must match the shipped image (see Dockerfile), or CI green says
         # nothing about the deploy. Spatial was pinned ON here while the

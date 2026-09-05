@@ -8,3 +8,6 @@ tests/fixtures/storyatom_package_smoke/orchid_reference_contract_20260818/smoke_
 tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/smoke_assets/*.txt text eol=lf
 # The vendor pin is read by /bin/sh in the image build; keep it LF everywhere.
 vendors/STORY_ATOM_REF text eol=lf
+agent_prompts/agents/frame_director_agent/*.md text eol=lf
+agent_prompts/agents/video_director_agent/*.md text eol=lf
+docs/02-redesign/ms-handoff/** text eol=lf
