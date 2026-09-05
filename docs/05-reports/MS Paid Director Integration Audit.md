@@ -1,0 +1,44 @@
+# MS Paid Director Integration Audit
+
+The next integration must preserve one durable attempt per paid director or
+observer invocation. The existing `pipeline/llm/xai_client.py` is unsuitable as
+an unmodified dispatch boundary: `XAIClient._chat_create` performs an additional
+provider call on an empty response, and its SDK client does not explicitly
+disable SDK retries. The sync wrapper has additional guarded retry behavior.
+These calls are not individually bound to the MS reservation/receipt service.
+
+The new path needs an immutable request manifest linked to the durable attempt
+before submission. Its request digest must cover the exact prepared input,
+provider/model, transport parameters, output ceiling and output schema. The
+director input digest alone is insufficient. Recovery must find that manifest
+through Supabase, without a caller retaining an earlier worker's arguments.
+
+Once submission has started, an uncertain outcome retains its hold and requires
+recovery of the same request or explicit reconciliation. An empty, truncated or
+structurally rejected paid response must be stored and metered before a bounded
+new attempt is considered. It cannot trigger a hidden retry, disappear from cost
+accounting, or become a successful direction. Wallet billing remains separate
+from the run's micro-USD safety reservation.
+
+## Provider facts checked on 2026-09-05
+
+xAI documents deferred chat completion retrieval as available once within 24
+hours. That limits recovery if a worker receives the result and dies before
+persisting it. A persisted request ID alone does not prove repeated retrieval
+is possible. [Deferred Chat Completions](https://docs.x.ai/developers/advanced-api-usage/deferred-chat-completions)
+
+Its Responses endpoint documents stored responses and retrieval for 30 days,
+but describes the background field as compatibility-only. Do not infer a
+background-job guarantee merely from the presence of that field. Test the
+selected endpoint's actual receipt/retrieval behavior in the funded canary.
+[xAI REST chat/response reference](https://docs.x.ai/developers/rest-api-reference/inference/chat)
+
+xAI documents `usage.cost_in_usd_ticks` as the actual request charge, including
+token/tool costs and discounts, at 10 billion ticks per dollar. Retain the exact
+integer ticks in provenance; convert conservatively to micro-USD without a float.
+Missing actual-cost evidence must remain unresolved rather than become zero or
+an invented final charge. [Cost Tracking](https://docs.x.ai/developers/cost-tracking)
+
+This audit did not call a model, choose a new production provider, implement a
+dispatch adapter or establish provider recovery guarantees. The completed frame
+acceptance boundary remains described in [[MS Frame Acceptance]].

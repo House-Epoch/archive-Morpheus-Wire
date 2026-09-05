@@ -86,10 +86,14 @@ running worker integration. Reproduce with the explicit private
 `MS_POSTGRES_TEST_DSN` and `scripts/ms_budget_postgres_probe.py --output <path>`;
 its optional client dependency is in `tests/postgres/requirements.txt`.
 
+[[MS Frame Acceptance]] adds the initial coverage slot index, accepted-take
+history and board revision CAS, with cloud byte recovery and an independent
+connection race. Adaptive coverage/branch revision remains separate work.
+
 Still required: apply and validate against the isolated dev Supabase; atomic
 worker/outbox scheduling and every paid provider/agent call site;
-branch/coverage/slot compare-and-swap and accepted-take
-history; worker-integrated contention; actual provider request reconciliation; whole-run
+adaptive branch/coverage revision; worker-integrated contention;
+actual provider request reconciliation; whole-run
 cost and recovery evidence. No MS release gate is complete from these helpers
 and tests alone. Keep adaptive scheduling disabled until those conditions hold.
 
