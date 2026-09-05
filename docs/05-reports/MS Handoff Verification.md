@@ -2,6 +2,10 @@
 
 ## Takeover retest (2026-09-05)
 
+Subsequent user-requested native browser attempt: see [[MS Browser Proof Attempt]].
+The configured development domain is live, but serves old main revisions;
+localhost is offline. Landing/sign-in navigation passed, not draft-feature proof.
+
 The earlier results below are historical. The current implementation and scope
 are in [[MS Handoff Takeover Audit]]. No end-to-end release is claimed.
 
