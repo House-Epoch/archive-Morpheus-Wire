@@ -20,6 +20,11 @@ const basePlan = { budget_revision: 'budget-v1', tariff_revision: 'tariff-v1',
   contract_repair_call_cap: 2, semantic_replan_cap: 1, upper_frames: 6 };
 
 async function rpc(name, args) {
+  if (name==='settle_production_attempt' && args.length===7) {
+    const a = (await db.query('select provider_request_id from morpheuswire_production_attempts where id=$1',[args[2]])).rows[0];
+    args = [...args, {request_id:a?.provider_request_id,status:args[5]==='delivered'?'succeeded':'failed',
+      response_digest:digest,actual_micro_usd:args[3],actual_generated_ms:args[4]}];
+  }
   return (await db.query(`select public.morpheuswire_${name}(${args.map((_,i)=>'$'+(i+1)).join(',')}) as result`, args)).rows[0].result;
 }
 async function run(overrides={}) {
@@ -90,6 +95,7 @@ test('unknown submission outcome retains hold and refuses replacement dispatch',
   assert.equal((await begin(id,a.id)).may_submit,false);
   const recovered = await rpc('recover_production_attempt',[id,owner,a.id]);
   assert.equal(recovered.action,'operator_reconciliation');
+  await assert.rejects(reserve(id),/target_attempt_unresolved/);
   assert.equal(Number((await budget(id)).held_micro_usd),20);
   await rpc('cancel_production_attempt',[id,owner,a.id]);
   assert.equal(Number((await budget(id)).held_micro_usd),20);
@@ -138,10 +144,13 @@ test('stale fence, foreign owner and changed attempt identity are refused', asyn
 test('submitted clip duration and per-target attempt caps include every retry', async () => {
   const id = await run();
   await reserve(id,{category:'video',ms:6000});
-  await assert.rejects(reserve(id,{category:'video',ms:5000}),/attempt_or_duration_limit/);
-  await reserve(id,{category:'video',ms:4000});
+  await assert.rejects(reserve(id,{category:'video',target:'clip-2',ms:5000}),/attempt_or_duration_limit/);
+  await reserve(id,{category:'video',target:'clip-2',ms:4000});
   const imageRun = await run();
-  await reserve(imageRun); await reserve(imageRun);
+  for (let i=0;i<2;i++) {
+    const a = await reserve(imageRun); await begin(imageRun,a.id); await receipt(imageRun,a.id);
+    await rpc('settle_production_attempt',[imageRun,owner,a.id,1,0,'provider_failed',null]);
+  }
   await assert.rejects(reserve(imageRun),/target_attempt_limit/);
 });
 
@@ -166,11 +175,26 @@ test('browser roles cannot call reservation RPCs or read production money tables
 test('contract repair and semantic replanning have independent per-decision caps', async () => {
   const id = await run();
   const common = {category:'agent',repair:true,cost:1};
-  await reserve(id,{...common,purpose:'normal'});
-  await reserve(id,{...common,purpose:'contract_repair'});
-  await reserve(id,{...common,purpose:'contract_repair'});
+  const initial = await reserve(id,{...common,purpose:'normal'});
+  await begin(id,initial.id); await receipt(id,initial.id);
+  await rpc('settle_production_attempt',[id,owner,initial.id,1,0,'provider_failed',null]);
+  for (let i=0;i<2;i++) {
+    const a = await reserve(id,{...common,purpose:'contract_repair'});
+    await begin(id,a.id); await receipt(id,a.id);
+    await rpc('settle_production_attempt',[id,owner,a.id,1,0,'provider_failed',null]);
+  }
   await assert.rejects(reserve(id,{...common,purpose:'contract_repair'}),/target_attempt_limit/);
-  await reserve(id,{...common,purpose:'semantic_replan'});
+  const a = await reserve(id,{...common,purpose:'semantic_replan'});
+  await begin(id,a.id); await receipt(id,a.id);
+  await rpc('settle_production_attempt',[id,owner,a.id,1,0,'provider_failed',null]);
   await assert.rejects(reserve(id,{...common,purpose:'semantic_replan'}),/target_attempt_limit/);
   assert.equal((await budget(id)).counters.agent_call_cap,4);
+});
+
+test('successful paid output cannot be discarded by settling as failed or canceled', async () => {
+  const id=await run(); const a=await reserve(id); await begin(id,a.id); const r=await receipt(id,a.id);
+  const final={request_id:r.providerId,status:'succeeded',response_digest:digest,actual_micro_usd:10,actual_generated_ms:0};
+  await assert.rejects(rpc('settle_production_attempt',[id,owner,a.id,10,0,'provider_failed',null,final]),/outcome_conflict/);
+  await assert.rejects(rpc('settle_production_attempt',[id,owner,a.id,10,0,'canceled',null,final]),/artifact_required/);
+  assert.equal(Number((await budget(id)).held_micro_usd),20);
 });

@@ -38,6 +38,7 @@ create table if not exists public.morpheuswire_production_attempts (
   fence_version bigint,
   provider_request_id text,
   receipt jsonb,
+  terminal_receipt jsonb,
   actual_micro_usd bigint check (actual_micro_usd >= 0),
   actual_generated_ms bigint check (actual_generated_ms >= 0),
   artifact_id uuid references public.morpheuswire_project_assets(id) on delete restrict,
@@ -161,6 +162,11 @@ begin
   end if;
   if budget.state <> 'authorized' or budget.revision_stamp is distinct from p_revision_stamp then
     raise exception 'production_revision_or_state_conflict';
+  end if;
+  if exists (select 1 from public.morpheuswire_production_attempts
+    where run_id=p_run_id and target_id=p_target_id and category=p_category
+      and status in ('reserved','submitting','submitted','reconcile_required')) then
+    raise exception 'production_target_attempt_unresolved';
   end if;
   cap := (budget.plan->>'authorized_micro_usd')::bigint;
   if p_maximum_micro_usd::numeric + budget.committed_micro_usd + budget.held_micro_usd > cap then
@@ -325,7 +331,7 @@ $$;
 
 create or replace function public.morpheuswire_settle_production_attempt(
   p_run_id uuid,p_owner_user_id uuid,p_attempt_id uuid,p_actual_micro_usd bigint,
-  p_actual_generated_ms bigint,p_outcome text,p_artifact_id uuid
+  p_actual_generated_ms bigint,p_outcome text,p_artifact_id uuid,p_terminal_receipt jsonb
 ) returns jsonb language plpgsql security invoker set search_path = public, pg_temp as $$
 declare
   budget public.morpheuswire_production_budgets%rowtype;
@@ -346,10 +352,29 @@ begin
        or attempt.outcome is distinct from p_outcome or attempt.artifact_id is distinct from p_artifact_id then
       raise exception 'production_settlement_identity_conflict';
     end if;
+    if attempt.terminal_receipt is distinct from p_terminal_receipt then
+      raise exception 'production_settlement_identity_conflict';
+    end if;
     return to_jsonb(attempt);
   end if;
   if attempt.status<>'submitted' or attempt.provider_request_id is null or attempt.receipt is null then
     raise exception 'production_unreconciled_receipt';
+  end if;
+  if jsonb_typeof(p_terminal_receipt) is distinct from 'object'
+     or p_terminal_receipt - array['request_id','status','response_digest','actual_micro_usd','actual_generated_ms'] <> '{}'::jsonb
+     or p_terminal_receipt->>'request_id' is distinct from attempt.provider_request_id
+     or coalesce(p_terminal_receipt->>'response_digest','') !~ '^[a-f0-9]{64}$'
+     or coalesce(p_terminal_receipt->>'status','') not in ('succeeded','failed','canceled')
+     or p_terminal_receipt->>'actual_micro_usd' is distinct from p_actual_micro_usd::text
+     or p_terminal_receipt->>'actual_generated_ms' is distinct from p_actual_generated_ms::text then
+    raise exception 'production_terminal_receipt_required';
+  end if;
+  if (p_outcome='delivered' and p_terminal_receipt->>'status'<>'succeeded')
+     or (p_outcome='provider_failed' and p_terminal_receipt->>'status'<>'failed') then
+    raise exception 'production_terminal_outcome_conflict';
+  end if;
+  if p_terminal_receipt->>'status'='succeeded' and p_artifact_id is null then
+    raise exception 'production_artifact_required';
   end if;
   if p_outcome='delivered' and p_artifact_id is null then raise exception 'production_artifact_required'; end if;
   if p_artifact_id is not null and not exists (
@@ -367,7 +392,8 @@ begin
       to_jsonb((counters->>'generated_video_ms_cap')::bigint-attempt.generated_ms+p_actual_generated_ms)),
     state=case when discrepancy then 'billing_discrepancy' else state end,updated_at=now() where id=p_run_id;
   update public.morpheuswire_production_attempts set status='complete',actual_micro_usd=p_actual_micro_usd,
-    actual_generated_ms=p_actual_generated_ms,outcome=p_outcome,artifact_id=p_artifact_id,updated_at=now()
+    actual_generated_ms=p_actual_generated_ms,outcome=p_outcome,artifact_id=p_artifact_id,
+    terminal_receipt=p_terminal_receipt,updated_at=now()
     where id=p_attempt_id returning * into attempt;
   insert into public.morpheuswire_outbox_events(run_id,stage_key,event_type,payload)
     values(p_run_id,attempt.target_id,'ms_production_attempt_settled',jsonb_build_object(
@@ -383,12 +409,12 @@ revoke all on function public.morpheuswire_create_production_budget(uuid,text,uu
   public.morpheuswire_record_production_receipt(uuid,uuid,uuid,text,text,jsonb),
   public.morpheuswire_recover_production_attempt(uuid,uuid,uuid),
   public.morpheuswire_cancel_production_attempt(uuid,uuid,uuid),
-  public.morpheuswire_settle_production_attempt(uuid,uuid,uuid,bigint,bigint,text,uuid) from public,anon,authenticated;
+  public.morpheuswire_settle_production_attempt(uuid,uuid,uuid,bigint,bigint,text,uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.morpheuswire_create_production_budget(uuid,text,uuid,jsonb,jsonb),
   public.morpheuswire_reserve_production_attempt(uuid,uuid,uuid,text,text,boolean,text,jsonb,jsonb,bigint,bigint,text),
   public.morpheuswire_begin_production_submission(uuid,uuid,uuid,uuid,uuid,bigint,text),
   public.morpheuswire_record_production_receipt(uuid,uuid,uuid,text,text,jsonb),
   public.morpheuswire_recover_production_attempt(uuid,uuid,uuid),
   public.morpheuswire_cancel_production_attempt(uuid,uuid,uuid),
-  public.morpheuswire_settle_production_attempt(uuid,uuid,uuid,bigint,bigint,text,uuid) to service_role;
+  public.morpheuswire_settle_production_attempt(uuid,uuid,uuid,bigint,bigint,text,uuid,jsonb) to service_role;
 commit;

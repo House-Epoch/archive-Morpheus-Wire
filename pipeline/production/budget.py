@@ -94,7 +94,8 @@ class ProductionBudget:
 
     async def settle_attempt(self, *, run_id: str, user_id: str, attempt_id: str,
                              actual_micro_usd: int, actual_generated_ms: int,
-                             outcome: str, artifact_id: str | None = None) -> dict:
+                             outcome: str, terminal_receipt: dict,
+                             artifact_id: str | None = None) -> dict:
         _integer(actual_micro_usd, 'actual charge')
         _integer(actual_generated_ms, 'actual generated duration')
         if artifact_id is not None:
@@ -108,6 +109,7 @@ class ProductionBudget:
             **self._ids(run_id, user_id, attempt_id), 'p_actual_micro_usd': actual_micro_usd,
             'p_actual_generated_ms': actual_generated_ms, 'p_outcome': outcome,
             'p_artifact_id': str(UUID(artifact_id)) if artifact_id is not None else None,
+            'p_terminal_receipt': terminal_receipt,
         })
 
     async def snapshot(self, *, project_id: str, user_id: str, run_id: str) -> dict:

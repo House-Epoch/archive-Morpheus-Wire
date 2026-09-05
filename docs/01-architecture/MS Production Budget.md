@@ -29,11 +29,16 @@ charges, and this service creates no wallet credit holds.
 - An unknown submission outcome becomes `reconcile_required` and retains its
   reservation. Recovery with a request ID refers to that same request. It
   never purchases a replacement merely because a worker lease expired.
+  A new attempt for the same unresolved target is also refused, even with a
+  different attempt ID or agent repair classification.
 - Cancellation before submission releases the reservation and capacity once.
   After submission it records cancellation intent and retains unresolved funds.
 - Settlement releases the confirmed unused bound, retains actual spend and
   consumed attempts/duration, and preserves artifacts. A provider exceeding its
   documented bound records the actual bill and stops new reservations.
+  A separate terminal receipt binds the final request status and charge. A
+  successful provider result cannot be relabeled failed or canceled to skip
+  preserving its artifact.
 - Delivered artifact settlement uses the immutable artifact service to read
   and verify Storage bytes first. The SQL row must belong to the same project.
 - Snapshot reads do not enqueue work or perform recovery.
@@ -45,7 +50,7 @@ bound, and overflowing totals fail before a reservation RPC.
 
 ## Validation and remaining work
 
-Ten Python tariff tests and ten ephemeral PostgreSQL SQL contract tests pass.
+Ten Python tariff tests and eleven ephemeral PostgreSQL SQL contract tests pass.
 The SQL tests execute the migration/functions against minimal prerequisite
 tables, including service/browser roles, receipt loss, cancellation, duplicate
 calls and billing discrepancy cases. They do **not** prove the complete existing
