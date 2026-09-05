@@ -32,6 +32,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[Worker and Job Lifecycle]] — claim, heartbeat, state machine, terminal classes.
 - [[Story Atom Runner]] — subprocess contract, pins, exit codes, package leaves.
 - [[Media Layer]] — handlers, providers, spend authorization, artifact writeback.
+- [[MS Director Media Input]] — exact cloud image/observation input and the remaining per-frame loop.
 - [[Data Model]] — Supabase tables, RPCs, RLS, buckets.
 - [[Storage and CDN]] — signed URLs, transforms, caching, static assets.
 - [[Studio Frontend]] — SPA, data flow, polling and sockets, UI states.

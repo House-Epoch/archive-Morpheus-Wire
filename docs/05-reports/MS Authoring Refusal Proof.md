@@ -18,6 +18,9 @@ the new vendor, and Morpheus's independent SQLite reader supports both versions.
   the additional checkpoint compatibility test: 1,613 passed, 198 failed,
   5 skipped, 3,660 subtests passed. All 107 failing identities match `7924479`.
 - Morpheus: 129 targeted package, checkpoint, artifact and director tests passed.
+  The required vendor package/pin smoke run passed 91 tests and retained the
+  same three known Orchid/frozen-graph fixture failures; no fixture hashes were
+  changed to hide them. The 28 dedicated vendor pin checks passed.
 - Real Supabase DB/Storage: all 11 checkpoint probe assertions passed for
   `ms-test-11c5bc3445594e35`. The actual pinned agent intake received synthetic
   valid JSON containing one valid prop and one nameless prop, claiming complete.
@@ -44,7 +47,9 @@ Selected reuse shots can supply an earlier still to the image generator; this
 is not proof that a director LLM inspected preceding rendered images for every
 new prompt. Exact director prompt assembly exists in the draft, but the adaptive
 render → cloud persistence → director visual input → next-frame loop remains
-unimplemented. Relevant prior frames and required identity, wardrobe, place,
+unimplemented. The later [[MS Director Media Input]] increment adds and proves
+the cloud multimodal input boundary; it does not yet dispatch the loop.
+Relevant prior frames and required identity, wardrobe, place,
 prop and crowd references must be bound explicitly, with missing prerequisites
 blocking affected generation. See [[MS Production Budget]] for the other runtime
 prerequisite and [[MS Handoff Takeover Audit]] for the broader open work.

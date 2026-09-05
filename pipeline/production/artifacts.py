@@ -101,7 +101,10 @@ class CloudArtifacts:
         artifact, _ = await self.read(project_id=project_id, user_id=user_id, artifact_id=identity)
         return artifact
 
-    async def read(self, *, project_id: str, user_id: str, artifact_id: str) -> tuple[Artifact, bytes]:
+    async def read(self, *, project_id: str, user_id: str, artifact_id: str,
+                   maximum_bytes: int | None = None) -> tuple[Artifact, bytes]:
+        if maximum_bytes is not None and (type(maximum_bytes) is not int or maximum_bytes < 1):
+            raise ArtifactError('Artifact read limit must be a positive integer')
         await self.authorize(project_id, user_id)
         try:
             UUID(artifact_id)
@@ -112,6 +115,9 @@ class CloudArtifacts:
         if not rows:
             raise FileNotFoundError("Artifact unavailable in this project")
         row = rows[0]
+        if maximum_bytes is not None and (type(row.get('byte_size')) is not int
+                                          or not 0 < row['byte_size'] <= maximum_bytes):
+            raise ArtifactError('Artifact exceeds the explicit read limit')
         metadata = row.get("metadata") or {}
         role = metadata.get("role")
         if metadata.get("namespace") != self.namespace or role not in _ROLES:
