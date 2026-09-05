@@ -98,6 +98,17 @@ def test_missing_cloud_config_fails_clearly():
         CloudArtifacts(None, namespace="test-run")
 
 
+def test_probe_never_calls_an_outage_successful_expiry():
+    from scripts.ms_storage_probe import probe_passed
+    report = {key: True for key in ("sha256_verified", "fresh_client_recovery",
+        "missing_source_reported", "other_user_service_denied", "anonymous_rls_denied", "renewed_bytes_match")}
+    report.update(initial_access_status=200, renewed_access_status=200, expired_access_status=400)
+    assert probe_passed(report)
+    for field in ("initial_access_status", "renewed_access_status", "expired_access_status"):
+        assert not probe_passed({**report, field: 503})
+    assert not probe_passed({**report, "expired_access_status": 200})
+
+
 @pytest.mark.asyncio
 async def test_existing_upload_route_cannot_succeed_with_missing_cloud_config(tmp_path, monkeypatch):
     from web.sidecar_upload_helpers import AssetPersistenceDependencies, sync_project_asset_if_needed

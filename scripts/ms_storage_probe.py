@@ -91,6 +91,15 @@ async def probe(project_id: str | None = None) -> dict:
         return report
 
 
+def probe_passed(result: dict) -> bool:
+    flags = ("sha256_verified", "fresh_client_recovery", "missing_source_reported",
+             "other_user_service_denied", "anonymous_rls_denied", "renewed_bytes_match")
+    return (all(result.get(key) is True for key in flags)
+            and result.get("initial_access_status") == 200
+            and result.get("renewed_access_status") == 200
+            and result.get("expired_access_status") in (400, 401, 403))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--project", help="Reopen exact isolated project from earlier probe")
@@ -98,8 +107,7 @@ if __name__ == "__main__":
     try:
         result = asyncio.run(probe(args.project))
         print(json.dumps(result, indent=2))
-        passed = all(result[k] for k in ("sha256_verified", "fresh_client_recovery", "missing_source_reported", "other_user_service_denied", "anonymous_rls_denied", "renewed_bytes_match")) and result["expired_access_status"] != 200
-        raise SystemExit(0 if passed else 1)
+        raise SystemExit(0 if probe_passed(result) else 1)
     except Exception as exc:
         # SDK errors can include transport credentials. Name the class only.
         print(json.dumps({"ok": False, "error_type": type(exc).__name__, "scope": "real storage probe; incomplete"}))

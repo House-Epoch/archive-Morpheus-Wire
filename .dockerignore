@@ -58,3 +58,14 @@ venv/
 
 # Windows drive-letter path accident (scripts writing to a literal "C:/" dir)
 C:/
+
+# Runtime-pinned MS director release, not optional documentation. Keep these
+# after the broad docs/ and *.md exclusions so deployed assembly matches dev.
+!docs/
+docs/*
+!docs/02-redesign/
+docs/02-redesign/*
+!docs/02-redesign/ms-handoff/
+!docs/02-redesign/ms-handoff/**
+!agent_prompts/agents/frame_director_agent/*.md
+!agent_prompts/agents/video_director_agent/*.md

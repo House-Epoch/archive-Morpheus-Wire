@@ -43,20 +43,22 @@ project, namespace and object key, never a bucket-wide or user-wide operation.
 | Exact prompt generation drift check | Passed, no drift | Local deterministic |
 | Supplied structural evaluation | 26 passed: 14 valid, 12 expected rejects | Synthetic contracts |
 | P01–P28 director model evaluations | 0 run | No generation budget authorized |
-| New artifact and director tests | 13 passed | Mock Storage plus real pinned SDK subprocess |
-| Artifact/director plus existing persistence and upload runtime tests | 38 passed, 2 skipped | Regression suite |
+| New artifact and director tests | 14 passed | Mock Storage plus real pinned SDK subprocess |
+| Artifact/director plus existing persistence and upload runtime tests | 39 passed, 2 skipped | Regression suite |
 | Cloud probe | Passed | Real Supabase DB and Storage, 59 synthetic bytes |
 | Frontend production build | Passed TypeScript + Vite | Build only |
 | Frontend tests | 73 files, 474 tests passed | Existing unit/component fixtures |
 | Frontend lint | 0 errors, 1 existing hook-dependency warning in TimelineBar | Static |
 | npm install audit | 7 reported vulnerabilities: 1 low, 2 moderate, 4 high | Unresolved dependency findings |
 | Morpheus baseline backend suite | 3,232 passed, 8 failed, 18 skipped, 1 deselected | Existing non-live suite |
+| Morpheus full backend retest | 3,257 passed, 7 failed, 8 skipped, 1 deselected; 402.03 seconds | No new failing test identities; vendor-pin failure fixed |
 | Story Atom baseline suite | 1,638 tests; 191 failures, 6 errors, 5 skipped | Existing unittest suite |
 | Story Atom after foundations | 1,649 tests; same 191 failures, 6 errors, 5 skipped | Failure signatures compared: no new failures |
 | Story Atom focused regression suite | 31 passed, 16 subtests passed | Deterministic fixtures/store regression |
 | Native browser | Unavailable, list `[]` | No UI verification |
 | Docker production runtime | Linux engine unavailable | Not run |
 | Authorized preview | No configured development Railway target | Not run |
+| GitHub CI run 33954592930 | Jobs not started: account payments/spending-limit restriction | External CI blocker |
 
 Morpheus baseline failing tests (not silently rebaselined):
 
@@ -72,6 +74,11 @@ Morpheus baseline failing tests (not silently rebaselined):
 Package-focused retest after vendor update: 76 passed, 3 existing package-smoke
 failures. The committed vendor pin check is run after the commit because the
 supported script deliberately compares the gitlink in HEAD.
+It passed with all three identities equal to `7732d54458d1489fe516c5184e3bbf306810f3ba`.
+The full retest enabled ten previously skipped vendor interpreter/scope checks;
+all passed. A final focused run after adding the probe-outage regression passed
+39 tests with 2 skips; the full suite was not rerun for that final isolated test
+and reporting/build-context changes.
 
 ## Cloud evidence and its limits
 
@@ -80,6 +87,8 @@ byte count, missing-source reporting, a fresh persistence-client read after
 temporary-directory cleanup, wrong-user service denial and anonymous database
 RLS denial. Signed access returned 200, then 400 after expiration, then a newly
 issued URL returned 200 with matching bytes. No signed URLs were persisted.
+The same probe was rerun in a separate Python process with `--project` and
+reopened the exact same artifact successfully, without creating another project.
 
 This does not prove full application restart, a second clean app instance,
 second-authenticated-user RLS denial, actual image observation, provider callback
@@ -125,6 +134,13 @@ The inventory, compatibility index, upload-route cutover, provider URL/callback
 audit and all package/export/background-job call-site changes remain unfinished.
 The source reads above establish specific gaps, not a claim of exhaustive audit.
 
+Deployment audit found `.dockerignore` excluded Markdown and all docs, including
+the new runtime prompt release. Explicit exceptions now retain the exact leaves
+and MS release subtree, and a Docker build step verifies all release hashes after
+the supported vendor restore. Python 3.12, existing Supabase credentials and
+ephemeral `/tmp/morpheuswire` remain the deployment architecture. The image build
+itself has NOT run because the Docker engine is unavailable.
+
 ## Release gates still open
 
 Complete cloud authoring lifecycle; catalog/tagged PDF and clean boards;
@@ -136,3 +152,6 @@ These are implementation work as well as verification gaps. Neither draft PR is
 ready to merge. Baselines, tested dependency and merge order are in the adjacent
 implementation checklist; exact delivered PR head SHAs are recorded in PRs and
 the central verification summary after committing.
+
+Draft PRs: [Story Atom #101](https://github.com/houseepoch/story-atom/pull/101)
+and [Morpheus #675](https://github.com/houseepoch/morpheuse-wire/pull/675).
