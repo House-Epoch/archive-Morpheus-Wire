@@ -27,3 +27,13 @@ def test_readable_clean_logs_pass(monkeypatch):
     monkeypatch.setattr(probe.subprocess, "run", lambda *a, **kw: SimpleNamespace(
         returncode=0, stdout='{"event":"gateway_request"}\n'))
     assert probe.check_stalls(100, "web")["ok"] is True
+
+
+@pytest.mark.parametrize("output,expected", [("3 skipped", False), ("2 passed, 1 skipped", False),
+                                            ("3 passed", True), ("3 passed, 1 failed", False)])
+def test_smoke_must_execute_all_three_required_checks(monkeypatch, output, expected):
+    monkeypatch.setenv("TEST_ACCOUNT_USER", "test@example.com")
+    monkeypatch.setenv("TEST_USER_PASSWORD", "test-password")
+    monkeypatch.setattr(probe.subprocess, "run", lambda *a, **kw: SimpleNamespace(
+        returncode=0, stdout=output, stderr=""))
+    assert probe.check_smoke("https://dev.example.com")["ok"] is expected

@@ -156,7 +156,7 @@ def check_smoke(base: str) -> dict:
     passed = re.search(r"(\d+) passed", output)
     failed = re.search(r"(\d+) failed", output)
     return {
-        "ok": result.returncode == 0,
+        "ok": result.returncode == 0 and passed is not None and int(passed.group(1)) == 3 and failed is None,
         "seconds": round(time.perf_counter() - start, 1),
         "passed": int(passed.group(1)) if passed else 0,
         "failed": int(failed.group(1)) if failed else 0,
