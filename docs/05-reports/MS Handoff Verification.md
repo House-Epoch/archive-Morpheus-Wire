@@ -1,5 +1,21 @@
 # MS handoff verification — incomplete release
 
+## Localhost cloud proof follow-up
+
+[[MS Localhost Cloud Proof]] supersedes the earlier localhost availability
+blocker: real browser sign-in, project creation, source upload, cloud byte
+verification and recovery in a replacement local app instance now pass.
+Story Atom is only the pinned Morpheus vendor. Generation was blocked with
+zero jobs. The browser found source-prefill and false local-progress defects;
+both were corrected and exercised live. Frontend build and all 476 tests pass.
+
+The full backend run at `466f068dede63606dc578705b3331faa8b81148e` had
+3,273 passes, eight failures, eight skips and one deselection (405.34 seconds).
+Seven are the documented baseline identities; one new event-registry failure
+was fixed by registering `gateway_global_maintenance_disabled`. The subsequent
+targeted registry/startup/dispatch/status retest passed 24 tests. Do not call
+that first full run green or omit its new finding.
+
 ## Takeover retest (2026-09-05)
 
 Subsequent user-requested native browser attempt: see [[MS Browser Proof Attempt]].
