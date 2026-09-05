@@ -67,7 +67,10 @@ hops. These now have producer integration, not only standalone SDK helpers.
   records remain unresolved, and a resource overflow raises explicitly.
   Explicit hop bounds remain a diagnostic API and report unloaded references.
 
-Validation: 20 focused tests and 16 subtests passed. The full pytest run reports
+Validation: 21 focused tests and 16 subtests passed, including a follow-up
+regression proving upstream waves can be reauthored without erasing a later
+unfinished subject. The full pytest run at the first takeover code revision
+(`e495395`) reports
 1,605 passed, 198 failed, 5 skipped and 3,656 passing subtests. A fresh run on
 the untouched published baseline has the same 107 unique failing test identities
 (pytest counts failed subtests separately): no new failing identities. This is

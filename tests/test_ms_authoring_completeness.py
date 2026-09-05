@@ -31,6 +31,14 @@ class TestIncompleteAuthorship(RunnerTestCase):
         self.assertTrue(package['packages'])
         self.assertTrue(all(not p['provider_ready'] for p in package['packages']))
 
+    def test_earlier_wave_can_be_reauthored_without_erasing_later_failure(self):
+        call = self.store.begin_authoring_call(run='r1', agent='frame_agent', wave='6', scope=None, target='scene_1')
+        self.store.finish_authoring_call(call, parsed=True, has_more=True)
+        runner = self.runner(lambda n, user: answer())
+        self.run_async(runner.run(['1']))
+        self.assertGreater(self.client.attempts, 0)
+        self.assertEqual(self.store.unfinished_authoring_calls()[0]['agent'], 'frame_agent')
+
 
 def test_checkpoint_carries_failure_and_exact_subject_completion(tmp_path):
     original = tmp_path / 'authoring.db'

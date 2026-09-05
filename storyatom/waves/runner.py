@@ -34,7 +34,11 @@ class WaveRunner(_BaseWaveRunner):
         # Resuming at a later wave cannot bypass a checkpoint's known gap.
         # The owning wave can be explicitly rerun; successful exact subjects
         # supersede their earlier call results without deleting that history.
-        blocked = [call for call in unfinished if call['wave'] != wave]
+        order = {name: index for index, name in enumerate(WAVE_ORDER)}
+        blocked = [call for call in unfinished if call['wave'] != wave and (
+            call['wave'] not in order or wave not in order
+            or order[call['wave']] < order[wave]
+        )]
         if blocked:
             owners = ', '.join(sorted({call['agent'] for call in blocked}))
             raise AuthoringWaveFailed(
