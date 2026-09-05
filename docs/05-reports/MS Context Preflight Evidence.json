@@ -1,0 +1,52 @@
+{
+  "ok": true,
+  "story_atom_revision": "ff7eb98206c8b4e3dbe826b30cac376db2019794",
+  "project_id": "ms-test-0efc7c4fbe4048f3",
+  "namespace": "ms-context-preflight-20260905",
+  "checks": {
+    "scratch_discarded": true,
+    "checkpoint_sha256": true,
+    "initially_blocked": true,
+    "restored_checkpoint_blocks_production": true,
+    "restored_graph_blocks_production": true,
+    "restored_package_blocks_production": true,
+    "runtime_graph_recovery_blocks_production": true,
+    "identical_revision_and_payload": true,
+    "execution_evidence_retained_verbatim": true,
+    "recovery_keeps_refusal_reasons": true,
+    "missing_required_context_stops_before_provider_and_later_wave": true
+  },
+  "artifacts": [
+    {
+      "artifact_id": "f65e9672-3e8d-5907-b840-e2e12762c4b4",
+      "sha256": "224baf74b016f81dedad74f2a914e29edff4ff7afd99929f97c4641ce7a10ca2",
+      "media_type": "application/vnd.sqlite3",
+      "durable_uri": "supabase://project-assets/ms-test-0efc7c4fbe4048f3/ms/ms-context-preflight-20260905/checkpoint/f65e9672-3e8d-5907-b840-e2e12762c4b4/224baf74b016f81dedad74f2a914e29edff4ff7afd99929f97c4641ce7a10ca2"
+    },
+    {
+      "artifact_id": "c8473d0d-1e24-5d7f-b5fe-a5548100ad83",
+      "sha256": "23d79572445713eaecbab92337fa43e2f4593a8a64bb34a803db8f6542b52391",
+      "media_type": "application/json",
+      "durable_uri": "supabase://project-assets/ms-test-0efc7c4fbe4048f3/ms/ms-context-preflight-20260905/graph/c8473d0d-1e24-5d7f-b5fe-a5548100ad83/23d79572445713eaecbab92337fa43e2f4593a8a64bb34a803db8f6542b52391"
+    },
+    {
+      "artifact_id": "54298336-b8e0-5f7d-a9da-ecc0f045a5bd",
+      "sha256": "94ba5f868f2d9baa4488ee5ddb0c5dda27372d9953352d9a72e3a7001d3dcbb4",
+      "media_type": "application/json",
+      "durable_uri": "supabase://project-assets/ms-test-0efc7c4fbe4048f3/ms/ms-context-preflight-20260905/package/54298336-b8e0-5f7d-a9da-ecc0f045a5bd/94ba5f868f2d9baa4488ee5ddb0c5dda27372d9953352d9a72e3a7001d3dcbb4"
+    },
+    {
+      "artifact_id": "ce7f7e68-41d2-5cbc-aea3-799bdd9daf41",
+      "sha256": "22a0fe1e8bea05d7c33ff7d78b6a11d11227f65080696e71b719546fb838ad08",
+      "media_type": "application/json",
+      "durable_uri": "supabase://project-assets/ms-test-0efc7c4fbe4048f3/ms/ms-context-preflight-20260905/observation/ce7f7e68-41d2-5cbc-aea3-799bdd9daf41/22a0fe1e8bea05d7c33ff7d78b6a11d11227f65080696e71b719546fb838ad08"
+    }
+  ],
+  "scope": "Real Supabase DB/Storage, synthetic authoring, pinned vendor and actual package planner",
+  "limitations": [
+    "No generation",
+    "No application restart or browser workflow",
+    "No full source-span coverage proof"
+  ],
+  "cleanup": "Exact isolated project and four artifacts retained; no unrelated records changed"
+}

@@ -53,3 +53,28 @@ Relevant prior frames and required identity, wardrobe, place,
 prop and crowd references must be bound explicitly, with missing prerequisites
 blocking affected generation. See [[MS Production Budget]] for the other runtime
 prerequisite and [[MS Handoff Takeover Audit]] for the broader open work.
+# Required-context preflight follow-up
+
+At Story Atom `ff7eb98206c8b4e3dbe826b30cac376db2019794`, the actual frame-author
+runner refuses a missing required event before any provider invocation and
+persists that exact subject as incomplete. The prior behavior told the model to
+compose from the available subset. Wrong-scope dependencies and object overflow
+also stop before submission; successful reauthoring of the exact subject after
+its owner supplies the missing data can supersede the failure without erasing
+history. The guard follows the role's declared load-bearing namespace list and
+does not certify the complete canonical handoff producer.
+
+All eleven hosted assertions passed in isolated project
+`ms-test-0efc7c4fbe4048f3`. The probe uploaded checkpoint, graph, package and
+preflight evidence, discarded original scratch, then restored through a fresh
+Supabase client and new pinned vendor processes. Morpheus's actual package
+planner and graph-recovery path retained the blocker and identical package
+revision. No model call was made. Evidence:
+[MS Context Preflight Evidence.json](MS%20Context%20Preflight%20Evidence.json).
+
+Story Atom's focused suite passed 32 tests and 20 subtests. Its full suite passed
+1,618 tests and 3,660 subtests with 198 failures and 5 skips; the same 107 failing
+identities remain as the prior published head. This is not a green full suite,
+browser generation proof or release approval.
+
+Reproduce: `python scripts/ms_authoring_checkpoint_probe.py --context-preflight`.

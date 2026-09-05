@@ -114,6 +114,15 @@ The media leaves that handlers read are `image_<picture>`, `sound_<picture>`,
 
 ## Pin discipline
 
+The handoff feature's published vendor pin `ff7eb982` adds a durable preflight
+failure when a required authoring context ID is missing or out of scope, the
+working set exceeds its bound, or the required target disappears. The runner
+stops before the provider call and records exact missing IDs in its checkpoint.
+Graph recovery and manual packaging preserve the same `authoring_incomplete`
+blocker. No scene, cast, dialogue or other missing story content is invented.
+This pin remains on the draft integration branch pending the full release gate.
+See [[MS Authoring Refusal Proof]] for the hosted checkpoint evidence.
+
 - `vendors/STORY_ATOM_REF` is the single source of truth. The submodule gitlink
   must equal it (`tests/test_story_atom_vendor_pin.py`).
 - The image restores the pin at build time (`scripts/restore_story_atom.sh`),

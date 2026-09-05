@@ -10,15 +10,19 @@ import asyncio
 import hashlib
 import json
 import os
-from pathlib import Path
 import sys
 import tempfile
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core.vendor_pins import STORY_ATOM_PINNED_REF, story_atom_installed_ref, vendors_root
+from core.vendor_pins import (
+    STORY_ATOM_PINNED_REF,
+    story_atom_installed_ref,
+    vendors_root,
+)
 from persistence import get_persistence_client
 from persistence.runtime import SupabasePersistence
 from pipeline.production.artifacts import CloudArtifacts
@@ -46,6 +50,39 @@ if r['mode'] == 'graph':
     print(json.dumps({'handoff': compile_generation_handoff(store)}))
 else:
     with Store(root / 'store.db', r['project']) as store:
+        if r['mode'] == 'create_preflight':
+            from storyatom.intake.grid import Grid
+            from storyatom.intake.normalize import reflow
+            from storyatom.policy import resolve_policy
+            from storyatom.waves.runner import WaveRunner, AuthoringWaveFailed
+            class NoProvider:
+                attempts = 0
+                async def chat_json(self, *args, **kwargs):
+                    self.attempts += 1
+                    raise AssertionError('A missing required event must stop before provider dispatch')
+            client = NoProvider()
+            policy = resolve_policy('balanced', 'full-feature', project=r['project'], run='synthetic')
+            store.write_node(cid='prop_key', type='prop', wave='2', authored_by='prop_agent',
+                run='synthetic', fields={'description': 'A fictional brass key.'})
+            store.write_node(cid='scene_0001', type='scene', wave='4', authored_by='scene_agent',
+                run='synthetic', scope=policy.scope.name, fields={'events': ['chr_0001'], 'required': ['evt_missing']})
+            store.write_node(cid='chr_0001', type='chr', wave='3', authored_by='chrono_agent',
+                run='synthetic', scope=policy.scope.name, fields={})
+            runner = WaveRunner(store=store, grid=Grid(rows=reflow('A fictional key.', 'probe.txt'), files=['probe.txt']),
+                policy=policy, client_pool=SimpleNamespace(for_model=lambda model: client),
+                prompts=SimpleNamespace(role_prompt=lambda *args: 'Synthetic role',
+                    output_mandate=lambda *args: 'Synthetic output'), sandbox=root, gate_waves=(), max_concurrency=1)
+            try:
+                asyncio.run(runner.run(['6', '7']))
+                raise AssertionError('Missing context was not blocked')
+            except AuthoringWaveFailed:
+                pass
+            assert client.attempts == 0 and [wave.wave for wave in runner.report.waves] == ['6']
+            finding = store.unfinished_authoring_calls()[0]
+            assert 'evt_missing' in finding['blocking_problems'][0]
+            evidence = {'phase': 'context_preflight', 'provider_attempts': client.attempts,
+                'blocking_problems': finding['blocking_problems'], 'target': finding['target'],
+                'later_wave_started': False}
         if r['mode'] == 'create':
             class SyntheticClient:
                 async def chat_json(self, system, user, **kwargs):
@@ -104,7 +141,7 @@ def blocked(handoff: dict, scratch: Path) -> bool:
     return False
 
 
-async def probe() -> dict:
+async def probe(*, context_preflight: bool = False) -> dict:
     client = get_persistence_client()
     if client is None:
         raise RuntimeError('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY required')
@@ -122,7 +159,7 @@ async def probe() -> dict:
                 raise RuntimeError('Test account sign-in failed')
             user = response.json()['user']['id']
         project = 'ms-test-' + uuid4().hex[:16]
-        namespace = 'ms-authoring-checkpoint-20260905'
+        namespace = 'ms-context-preflight-20260905' if context_preflight else 'ms-authoring-checkpoint-20260905'
         await client.upsert_rows('user_projects', {'id': project, 'owner_user_id': user,
             'owner_email': email, 'name': 'MS synthetic authoring checkpoint probe',
             'concept': {'test_namespace': namespace}}, on_conflict='id')
@@ -132,7 +169,7 @@ async def probe() -> dict:
         cloud = CloudArtifacts(client, namespace=namespace)
         with tempfile.TemporaryDirectory(prefix='ms-authoring-origin-') as directory:
             scratch = Path(directory)
-            original = await vendor('create', scratch, project)
+            original = await vendor('create_preflight' if context_preflight else 'create', scratch, project)
             checkpoint = await cloud.put(project_id=project, user_id=user,
                 content=(scratch / 'store.db').read_bytes(), media_type='application/vnd.sqlite3', role='checkpoint')
             graph = await cloud.put(project_id=project, user_id=user,
@@ -170,12 +207,18 @@ async def probe() -> dict:
                 'restored_package_blocks_production': blocked(from_package, scratch),
                 'runtime_graph_recovery_blocks_production': blocked(from_recovery, scratch),
                 'identical_revision_and_payload': original['handoff'] == from_database == from_graph == from_package == from_recovery,
-                'valid_json_false_completion_still_blocked': original['authoring_evidence']['parsed']
-                    and not original['authoring_evidence']['has_more'] and bool(original['authoring_evidence']['blocking_problems']),
-                'rejected_output_retained_verbatim': json.loads(receipt_bytes) == original['authoring_evidence'],
+                'execution_evidence_retained_verbatim': json.loads(receipt_bytes) == original['authoring_evidence'],
                 'recovery_keeps_refusal_reasons': recovered_graph['unfinished_authoring_calls'][0]['blocking_problems']
                     == original['authoring_evidence']['blocking_problems'],
             }
+            if context_preflight:
+                checks['missing_required_context_stops_before_provider_and_later_wave'] = (
+                    original['authoring_evidence']['provider_attempts'] == 0
+                    and original['authoring_evidence']['later_wave_started'] is False
+                    and 'evt_missing' in original['authoring_evidence']['blocking_problems'][0])
+            else:
+                checks['valid_json_false_completion_still_blocked'] = original['authoring_evidence']['parsed'] \
+                    and not original['authoring_evidence']['has_more'] and bool(original['authoring_evidence']['blocking_problems'])
         return {'ok': all(checks.values()), 'story_atom_revision': STORY_ATOM_PINNED_REF,
                 'project_id': project, 'namespace': namespace, 'checks': checks,
                 'artifacts': [artifact.reference() for artifact in (checkpoint, graph, package, receipt)],
@@ -191,9 +234,9 @@ async def probe() -> dict:
 
 if __name__ == '__main__':
     try:
-        result = asyncio.run(probe())
+        result = asyncio.run(probe(context_preflight='--context-preflight' in sys.argv))
         print(json.dumps(result, indent=2))
         raise SystemExit(0 if result['ok'] else 1)
-    except Exception as exc:  # noqa: bare-except-ok -- structured failure, nonzero exit, no secret exception bodies
+    except Exception as exc:  # noqa: BLE001 -- bare-except-ok: structured failure without private exception bodies
         print(json.dumps({'ok': False, 'error_type': type(exc).__name__}))
         raise SystemExit(1)
