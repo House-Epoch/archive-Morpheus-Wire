@@ -98,3 +98,44 @@ and `20260905-050700_member-admin-link-denied.png`.
 Localhost source/recovery evidence is recorded separately in [[MS Localhost Cloud Proof]]. A historical report's old environment blockers should be read with this
 later report; clearing a runtime blocker does not complete the release.
 
+## Replacement-instance source recovery
+
+Native Browser created `ms_dev_cloud_proof_20260905_1788607744441_5d0kgd5jjxrbnd7n8bfynw2zb5`
+and uploaded a synthetic 243-byte source. The original and normalized Storage
+objects both have SHA-256 `d3515b3ef0e89abd7de2ee0775fff1b483b4f70528632f7a920f99fce0319c14`.
+Generation remained disabled; the project has zero jobs.
+
+Web replacement `3a257ad2-babe-4826-aab3-528445939402` at `5c17385e0715`
+rehydrated the project on a fresh instance. Event `mirror_rehydrate_complete`,
+request `dae9f42607bd45faa48aa8105590fd0b`, records three downloaded scaffold
+files, zero missing or failed files, and 2846 bytes. Native Browser displayed
+the recovered source and enabled Next. This proves cloud source/scaffold
+recovery, not a paid generation job's checkpoint resume.
+
+The first replacement probe failed because its agent-panel test selected the
+new onboarding project. The corrected probe selects the existing workspace
+with `TEST_WORKSPACE_PROJECT_ID` and requires three executed passing checks;
+skips cannot produce a pass. It passed against that replacement: three live
+smoke checks, zero gateway stalls in 342 sampled lines, all gateway p95 values
+under 1500 ms. Eleven probe regression checks passed. The probe fix is published
+on dev as `980ac65cc598f4943f23cad9d6f4d16737d8a36b`.
+
+That commit's web deployment `639bd71d-12b9-459f-a034-f49a17d5bfef` and worker
+deployment `2d6df41f-2a72-4a6a-b352-3f99d0892e90` both reached SUCCESS.
+`/version` confirms the commit and matching vendor pin. Its separate final
+probe at 11:45:47 UTC passed all three live smoke checks in 41.8 seconds,
+with p95 679/570/573/776 ms for ready/version/auth-config/auth-lookup and
+zero gateway stalls in 45 sampled log lines. Native Browser independently
+opened the console and confirmed the test account's `super_admin` role.
+Evidence: `20260905-054700_dev-980ac65c-probe.log` and
+`20260905-054900_dev-admin-980ac65c.png`.
+
+Evidence: `20260905-053200_dev-source-evidence.json`,
+`20260905-053500_dev-cold-source-recovered.png`, and
+`20260905-055600_dev-explicit-workspace-probe.log` in the central directory.
+
+Full backend at feature commit `4c13f3f6`: 3302 passed, eight failed, eight
+skipped, one deselected. Seven failures match the earlier baseline; the eighth
+was a broken documentation link in this report. That link was repaired and its
+targeted regression passed. This does not claim a fresh full-suite pass.
+
