@@ -122,6 +122,14 @@ class ProductionBudget:
             'p_provider_request_id': provider_request_id, 'p_response_manifest': dict(response_manifest),
         })
 
+    async def record_diagnostic(self, *, run_id: str, user_id: str, attempt_id: str,
+                                request_digest: str, diagnostic_manifest: dict) -> dict:
+        await self._manifest(run_id, user_id, diagnostic_manifest, 'observation')
+        return await self.client.rpc('morpheuswire_record_production_diagnostic', {
+            **self._ids(run_id, user_id, attempt_id), 'p_request_digest': request_digest,
+            'p_diagnostic_manifest': dict(diagnostic_manifest),
+        })
+
     async def record_receipt(self, *, run_id: str, user_id: str, attempt_id: str,
                              request_digest: str, provider_request_id: str, receipt: dict) -> dict:
         # Raw provider bodies can contain expiring URLs and are deliberately

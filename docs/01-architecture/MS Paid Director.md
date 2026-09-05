@@ -23,6 +23,9 @@ Evaluation-mode inputs cannot authorize paid calls.
 
 The transport has no automatic POST retries, redirect following, empty-output
 repairs or provider fallback. It has explicit timeout and response-size bounds.
+The xAI input preflight requires PNG/JPEG, at most 20 MiB per attachment, and at
+least 512 decoded pixels. The minimum was established by the real provider's
+`invalid_image` rejection; generic cloud storage can still hold smaller images.
 An uncertain submission without a receipt retains its run-budget hold and
 requires reconciliation. Recovery cannot silently purchase a replacement.
 
@@ -48,6 +51,12 @@ input, cached input, visible output and reasoning to avoid double counting.
 Missing counts remain absent in raw usage. Missing actual cost retains the
 response and unresolved hold; it does not become a zero-dollar settlement.
 
+`20260905151500_ms_attempt_diagnostics.sql` appends exact cloud diagnostic
+references without changing money or submission state. Non-200, malformed and
+oversized response bodies are retained with status, digest and truncation flag.
+Echoed API keys are redacted before storage, and body content never appears in
+exception messages. Identical diagnostic replay adds no second reference.
+
 This service does not debit wallet credits. It supplies the existing stage
 billing path with an awaited, durable `responses` usage row. Worker integration
 must ensure that stage settlement includes that row, handles recovery after a
@@ -56,21 +65,25 @@ hold, direct debit bypass or second billing scheme is introduced here.
 
 ## Evidence and limits
 
-- 59 focused Python tests passed; changed Python files passed Ruff.
+- 61 focused Python tests passed; changed Python files passed Ruff.
 - 25 SQL cases passed against the actual budget, board, request and usage
   migrations, including attribution fencing, failed-settlement rollback,
   immutable replay and exact decimal cost.
-- Eight hosted cloud assertions passed. After crashes following receipt and
+- Nine hosted cloud assertions passed. After crashes following receipt and
   response persistence, a fresh Python process restored the input, output and
   usage solely from Supabase/Storage. Replay left one usage row and one charge.
   See [MS Paid Director Evidence.json](../05-reports/MS%20Paid%20Director%20Evidence.json).
-- All four migrations compiled against the current public Supabase schema in
+- All five migrations compiled against the current public Supabase schema in
   one transaction, which was rolled back. They are not applied to the app.
 
-The cloud probe intercepted only xAI HTTP with explicit synthetic replies. It
-does not prove the real provider, wallet debit, cinematic quality, worker/Studio
-wiring or deployment. [[MS Paid Director Integration Audit]] tracks the remaining
-provider check. Canonical context production, observer dispatch, adaptive image
+The recovery probe intercepted xAI HTTP with explicit synthetic replies. A
+separate real-provider canary remains unsuccessful: one non-200 outcome lacked
+diagnostics, a second was the recorded `invalid_image` rejection, and the
+corrected input timed out after 180 seconds without a response ID. Three
+reservations remain unresolved; no actual provider charge is claimed. See
+[[MS Live Director Canary]] for exact identities and the next transport fix.
+Neither probe proves wallet debit, cinematic quality, worker/Studio wiring or
+deployment. Canonical context production, observer dispatch, adaptive image
 rendering and the sequential scheduler remain release requirements. A direction
 becoming ready alone does not accept a frame; [[MS Frame Acceptance]] controls
 that transition and invalidates dependent takes when a predecessor changes.

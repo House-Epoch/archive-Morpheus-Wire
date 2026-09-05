@@ -13,7 +13,6 @@ import re
 import sys
 import traceback
 from datetime import datetime, timezone
-from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
@@ -32,14 +31,13 @@ from pipeline.directing.paid import (
     PaidImageDirector,
     XaiResponsesTransport,
 )
-from pipeline.directing.prompts import COMMON_SECTIONS, RELEASE, ROOT
+from pipeline.directing.prompts import COMMON_SECTIONS, RELEASE
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.board import canonical, digest
 from pipeline.production.tariffs import Meter, TariffSnapshot
+from scripts.ms_director_probe_schema import create_schema
 from scripts.ms_frame_acceptance_probe import LIMITS, ProbeClient, connect, fixture
 
-MIGRATIONS = ['20260905120000_ms_production_budget.sql', '20260905140000_ms_frame_acceptance.sql',
-              '20260905150000_ms_attempt_manifests.sql', '20260905151000_ms_director_usage.sql']
 NAMESPACE = 'ms-paid-director-20260905'
 
 
@@ -50,7 +48,11 @@ class InjectedCrash(RuntimeError):
 class Client(ProbeClient):
     async def select_rows(self, table, *, filters, columns=None):
         if table not in {'morpheuswire_production_budgets', 'morpheuswire_production_attempts'}:
-            return await super().select_rows(table, filters=filters, columns=columns)
+            rows = await super().select_rows(table, filters=filters, columns=columns)
+            if table == 'morpheuswire_project_assets':
+                for row in rows:
+                    await asyncio.to_thread(self._mirror_asset, row)
+            return rows
         terms = {key: value[3:] for key, value in filters.items() if key != 'limit' and value.startswith('eq.')}
         if len(terms) != len(filters)-(1 if 'limit' in filters else 0):
             raise ValueError('Only exact probe row filters are supported')
@@ -63,13 +65,15 @@ class Client(ProbeClient):
     async def _request(self, method, path, **kwargs):
         result = await self.storage._request(method, path, **kwargs)
         if method == 'POST' and path == '/rest/v1/morpheuswire_project_assets':
-            row = kwargs['json']
-            keys = ['id', 'project_id', 'asset_kind', 'checksum_sha256', 'byte_size', 'storage_bucket', 'storage_object_path', 'content_type', 'metadata']
-            with connect() as conn:
-                conn.execute(sql.SQL('insert into {}.morpheuswire_project_assets ({}) values ({}) on conflict do nothing').format(
-                    sql.Identifier(self.namespace), sql.SQL(',').join(map(sql.Identifier, keys)), sql.SQL(',').join(sql.Placeholder() for _ in keys)),
-                    [Jsonb(row[k]) if k == 'metadata' else row[k] for k in keys])
+            await asyncio.to_thread(self._mirror_asset, kwargs['json'])
         return result
+
+    def _mirror_asset(self, row):
+        keys = ['id', 'project_id', 'asset_kind', 'checksum_sha256', 'byte_size', 'storage_bucket', 'storage_object_path', 'content_type', 'metadata']
+        with connect() as conn:
+            conn.execute(sql.SQL('insert into {}.morpheuswire_project_assets ({}) values ({}) on conflict do nothing').format(
+                sql.Identifier(self.namespace), sql.SQL(',').join(map(sql.Identifier, keys)), sql.SQL(',').join(sql.Placeholder() for _ in keys)),
+                [Jsonb(row[k]) if k == 'metadata' else row[k] for k in keys])
 
 
 def no_http(request):
@@ -88,7 +92,7 @@ async def recover(request):
         service = PaidImageDirector(Client(storage, request['namespace']), transport=http, limits=LIMITS, namespace=NAMESPACE)
         result = await service.execute(**request['execute'])
         return {'status': result['status'], 'attempt_status': result['attempt']['status'],
-                'actual_micro_usd': result['attempt']['actual_micro_usd'], 'output_reference': result['output_reference'],
+                'actual_micro_usd': result['attempt']['actual_micro_usd'], 'output_reference': result.get('output_reference'),
                 'response_reference': result['attempt']['response_manifest'], 'process_id': os.getpid()}
     finally:
         await http.aclose()
@@ -119,37 +123,8 @@ async def probe():
             'name': 'MS synthetic paid-director recovery', 'concept': {'test_namespace': NAMESPACE}}, on_conflict='id')
         await storage.upsert_rows('morpheuswire_projects', {'id': project, 'slug': project, 'owner_user_id': user,
             'name': 'MS synthetic paid-director recovery', 'storage_prefix': project, 'metadata': {'test_namespace': NAMESPACE}}, on_conflict='id')
-        with connect() as conn:
-            conn.execute(sql.SQL('create schema {}').format(sql.Identifier(namespace)))
-            created = True
-            conn.execute(sql.SQL('revoke all on schema {} from public,anon,authenticated').format(sql.Identifier(namespace)))
-            conn.execute(sql.SQL('grant usage on schema {} to service_role').format(sql.Identifier(namespace)))
-            conn.execute(sql.SQL('set search_path to {}').format(sql.Identifier(namespace)))
-            conn.execute('''create table users(id uuid primary key); create table user_projects(id text primary key,owner_user_id uuid);
-                create table morpheuswire_pipeline_jobs(id uuid primary key);
-                create table morpheuswire_usage_jobs (like public.morpheuswire_usage_jobs including defaults including generated including constraints);
-                alter table morpheuswire_usage_jobs add primary key(id);
-                create table morpheuswire_token_usage (like public.morpheuswire_token_usage including defaults including generated including constraints);
-                alter table morpheuswire_token_usage add primary key(id);
-                create table morpheuswire_project_assets(id uuid primary key,project_id text,asset_kind text,checksum_sha256 text,
-                  byte_size bigint,storage_bucket text,storage_object_path text,content_type text,metadata jsonb);
-                create table morpheuswire_outbox_events(id uuid default gen_random_uuid(),run_id uuid,stage_key text,event_type text,payload jsonb,created_at timestamptz default now());
-                create table morpheuswire_project_execution_fences(project_id text primary key,status text,lease_token uuid,fence_version bigint,owner_job_id uuid,expires_at timestamptz);''')
-            conn.execute('insert into users values (%s)', (user,))
-            conn.execute('insert into user_projects values (%s,%s)', (project, user))
-            conn.execute('insert into morpheuswire_pipeline_jobs values (%s)', (job,))
-            conn.execute("insert into morpheuswire_usage_jobs(id,project_id,user_id,pipeline_job_id,job_type,status) values (%s,%s,%s,%s,'frame_generation','running')",
-                (usage_job, project, user, job))
-            conn.execute("insert into morpheuswire_project_execution_fences values (%s,'held',%s,1,%s,now()+interval '1 hour')", (project, fence, job))
-            conn.execute(sql.SQL('grant select,insert,update on all tables in schema {} to service_role').format(sql.Identifier(namespace)))
-            report['migration_sha256'] = {}
-            for filename in MIGRATIONS:
-                source = (ROOT / 'supabase/migrations' / filename).read_text()
-                report['migration_sha256'][filename] = sha256(source.encode()).hexdigest()
-                body = source.replace('\nbegin;', '\n', 1).rstrip().removesuffix('commit;')
-                assert not re.search(r'^\s*(begin|commit|rollback)\s*;', body, re.MULTILINE | re.IGNORECASE)
-                conn.execute(body.replace('public.', namespace+'.').replace('auth.users', namespace+'.users').replace(
-                    'search_path = public, pg_temp', f'search_path = {namespace}, pg_temp'))
+        report['migration_sha256'] = create_schema(namespace, project, user, job, fence, usage_job)
+        created = True
         client = Client(storage, namespace)
         cloud = CloudArtifacts(client, namespace=NAMESPACE)
 
@@ -158,7 +133,7 @@ async def probe():
                 media_type='application/json', role=role)).reference()
 
         image = BytesIO()
-        Image.new('RGB', (16, 12), 'red').save(image, format='PNG')
+        Image.new('RGB', (32, 24), 'red').save(image, format='PNG')
         prior = await cloud.put(project_id=project, user_id=user, content=image.getvalue(), media_type='image/png', role='frame')
         observation = fixture('observation')
         observation.update(artifact_id=prior.artifact_id, recommendation='review', uncertainties=['Synthetic fixture; no model observed it'])
@@ -291,6 +266,21 @@ async def probe():
         assert result['status'] == 'operator_reconciliation' and unknown_calls == ['POST']
         assert result['attempt']['maximum_micro_usd'] == 102000 and result['attempt']['actual_micro_usd'] is None
         report['checks']['unknown_submission_keeps_hold_without_repurchase'] = True
+        rejected_calls = []
+
+        def rejected_response(request):
+            rejected_calls.append(request.method)
+            return httpx.Response(400, json={'error': 'Synthetic unsupported parameter'})
+
+        rejected, rejected_args = await make_run(rejected_response)
+        result = await rejected.execute(**rejected_args)
+        assert result['status'] == 'operator_reconciliation' and result['http_status'] == 400
+        diagnostic = result['diagnostic_reference']
+        replay = await rejected.execute(**rejected_args)
+        assert replay['attempt']['diagnostic_manifests'] == [diagnostic] and rejected_calls == ['POST']
+        _, raw = await cloud.read(project_id=project, user_id=user, artifact_id=diagnostic['artifact_id'])
+        assert json.loads(raw)['status_code'] == 400
+        report['checks']['http_rejection_is_cloud_evidence_without_hold_release_or_retry'] = True
         empty_body = {'id': 'synthetic-'+uuid4().hex, 'status': 'completed', 'model': 'synthetic-model',
             'usage': {'cost_in_usd_ticks': 10001}, 'output': []}
         empty, empty_args = await make_run(lambda request: httpx.Response(200, json=empty_body))
@@ -323,7 +313,7 @@ async def probe():
         for http in clients:
             await http.aclose()
         await storage.aclose()
-    report['ok'] = len(report['checks']) == 8 and 'error_type' not in report and 'cleanup_error_type' not in report
+    report['ok'] = len(report['checks']) == 9 and 'error_type' not in report and 'cleanup_error_type' not in report
     report['storage_cleanup'] = 'Isolated synthetic project and immutable artifacts retained for audit'
     return report
 

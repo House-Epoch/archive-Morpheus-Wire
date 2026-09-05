@@ -76,7 +76,7 @@ before(async()=>{
   await db.query('insert into morpheuswire_pipeline_jobs values ($1)',[job]);
   await db.query("insert into morpheuswire_project_execution_fences values ('test-project','held',$1,1,$2,now()+interval '1 hour')",[fence,job]);
   for (const file of ['20260905120000_ms_production_budget.sql','20260905140000_ms_frame_acceptance.sql',
-    '20260905150000_ms_attempt_manifests.sql','20260905151000_ms_director_usage.sql'])
+    '20260905150000_ms_attempt_manifests.sql','20260905151000_ms_director_usage.sql','20260905151500_ms_attempt_diagnostics.sql'])
     await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));
   await db.exec('set role service_role');
 });
@@ -100,6 +100,14 @@ test('director attribution is immutable, owned and linked to the active pipeline
   await assert.rejects(rpc('begin_director_request',begin.map((v,i)=>i===3?randomUUID():v)),/active_usage_job_required/);
   assert.equal((await rpc('begin_director_request',begin)).may_submit,true);
   assert.equal((await rpc('begin_director_request',begin)).may_submit,false);
+  const diagnostic=await asset('observation');
+  const diagnosticArgs=[id,owner,attempt,sha,diagnostic];
+  await rpc('record_production_diagnostic',diagnosticArgs); await rpc('record_production_diagnostic',diagnosticArgs);
+  const state=await rpc('recover_production_attempt',[id,owner,attempt]);
+  assert.equal(state.action,'operator_reconciliation');
+  assert.deepEqual(state.attempt.diagnostic_manifests,[diagnostic]);
+  assert.equal(state.attempt.maximum_micro_usd,5); assert.equal(state.attempt.actual_micro_usd,null);
+  await assert.rejects(rpc('record_production_diagnostic',diagnosticArgs.map((v,i)=>i===1?other:v)),/run_forbidden/);
 });
 
 test('director usage and budget settle atomically once with exact ticks and no double-counted reasoning',async()=>{

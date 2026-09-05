@@ -1,21 +1,25 @@
 """Real SDK/decoder/input builder with synthetic cloud bytes; no LLM calls."""
 import base64
+import hashlib
+import json
 from copy import deepcopy
 from dataclasses import replace
-import hashlib
 from io import BytesIO
-import json
 from unittest.mock import AsyncMock
 
-from PIL import Image
 import pytest
+from PIL import Image
 
-from pipeline.directing.media import DirectorMediaLimits, ImageSelection, prepare_image_director, restore_image_director
-from pipeline.directing.prompts import DirectorInputError, ROOT, assemble
+from pipeline.directing.media import (
+    DirectorMediaLimits,
+    ImageSelection,
+    prepare_image_director,
+    restore_image_director,
+)
+from pipeline.directing.prompts import ROOT, DirectorInputError, assemble
 from pipeline.production.artifacts import ArtifactError, CloudArtifacts
 from tests.test_ms_cloud_artifacts import StorageDouble
 from tests.test_ms_director_release import task
-
 
 LIMITS = DirectorMediaLimits(8, 1_000_000, 4_000_000, 1_000_000)
 
@@ -24,16 +28,16 @@ def fixture(name):
     return json.loads((ROOT / f'vendors/story_atom/tests/fixtures/ms_handoff/valid-{name}.json').read_text())
 
 
-def pixels(color='red'):
+def pixels(color='red', size=(16, 12)):
     out = BytesIO()
-    Image.new('RGB', (16, 12), color).save(out, format='PNG')
+    Image.new('RGB', size, color).save(out, format='PNG')
     return out.getvalue()
 
 
-async def setup_inputs(*, color='red', role='frame', observation_changes=None):
+async def setup_inputs(*, color='red', role='frame', observation_changes=None, size=(16, 12)):
     db = StorageDouble()
     cloud = CloudArtifacts(db, namespace='test-director')
-    raw = pixels(color)
+    raw = pixels(color, size)
     prior = await cloud.put(project_id='test-project', user_id=db.user, content=raw, media_type='image/png', role=role)
     observation = fixture('observation')
     observation['artifact_id'] = prior.artifact_id
@@ -55,9 +59,9 @@ async def setup_inputs(*, color='red', role='frame', observation_changes=None):
 
 
 def args(db, cloud, prior, receipt, value):
-    return dict(cloud=cloud, project_id='test-project', user_id=db.user, task=value,
-        selections=[ImageSelection(prior.reference(), ('frame_0001',), ('previous_frame',))],
-        observation_references=[receipt.reference()], required_visual_artifact_ids=[], limits=LIMITS)
+    return {'cloud': cloud, 'project_id': 'test-project', 'user_id': db.user, 'task': value,
+        'selections': [ImageSelection(prior.reference(), ('frame_0001',), ('previous_frame',))],
+        'observation_references': [receipt.reference()], 'required_visual_artifact_ids': [], 'limits': LIMITS}
 
 
 @pytest.mark.asyncio

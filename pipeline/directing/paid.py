@@ -6,6 +6,8 @@ approve a take. Unknown provider outcomes retain the existing attempt and hold.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -33,6 +35,17 @@ class PaidDirectorError(RuntimeError):
     """Redacted execution error; never contains an API key, prompt or body."""
 
 
+class ProviderHTTPFailure(PaidDirectorError):
+    """Bounded diagnostic bytes are persisted privately, never in exception text."""
+    def __init__(self, status_code: int, body: bytes, *, truncated: bool, api_key: str):
+        super().__init__('Provider HTTP response requires reconciliation (status '+str(status_code)+')'
+                         + ('; byte limit exceeded' if truncated else ''))
+        self.status_code = status_code
+        self.evidence = {'format': 'morpheus.provider_http_failure/v1', 'status_code': status_code,
+            'body_sha256': hashlib.sha256(body).hexdigest(), 'body_truncated': truncated,
+            'body_base64': base64.b64encode(body.replace(api_key.encode(), b'[REDACTED_API_KEY]')).decode()}
+
+
 def _reject_nonfinite(value: str) -> None:
     raise ValueError('Non-finite values are not JSON')
 
@@ -46,6 +59,7 @@ class XaiResponsesTransport:
         if not api_key or timeout_seconds > 3600:
             raise PaidDirectorError('Explicit provider credentials and bounded timeout required')
         self.maximum_response_bytes = maximum_response_bytes
+        self._api_key = api_key
         self.client = httpx.AsyncClient(base_url='https://api.x.ai/v1/',
             headers={'Authorization': 'Bearer '+api_key}, timeout=httpx.Timeout(timeout_seconds, connect=10),
             transport=_transport or httpx.AsyncHTTPTransport(retries=0), follow_redirects=False)
@@ -53,18 +67,24 @@ class XaiResponsesTransport:
     async def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
         try:
             async with self.client.stream(method, path, json=payload) as response:
-                if response.status_code != 200:
-                    raise PaidDirectorError('Provider response unavailable; reconcile the same attempt')
                 content = bytearray()
                 async for chunk in response.aiter_bytes():
                     if len(content)+len(chunk) > self.maximum_response_bytes:
-                        raise PaidDirectorError('Provider response exceeds its explicit byte limit')
+                        content.extend(chunk[:self.maximum_response_bytes-len(content)])
+                        raise ProviderHTTPFailure(response.status_code, bytes(content), truncated=True, api_key=self._api_key)
                     content.extend(chunk)
-                value = json.loads(content, parse_constant=_reject_nonfinite)
-        except (httpx.HTTPError, ValueError):
-            raise PaidDirectorError('Provider outcome unknown; no replacement request was submitted') from None
+                if response.status_code != 200:
+                    raise ProviderHTTPFailure(response.status_code, bytes(content), truncated=False, api_key=self._api_key)
+                try:
+                    value = json.loads(content, parse_constant=_reject_nonfinite)
+                except ValueError:
+                    raise ProviderHTTPFailure(response.status_code, bytes(content), truncated=False, api_key=self._api_key) from None
+        except (httpx.HTTPError, ValueError) as exc:
+            failure = PaidDirectorError('Provider outcome unknown; no replacement request was submitted')
+            failure.transport_failure_type = type(exc).__name__
+            raise failure from None
         if not isinstance(value, dict) or not _ID.fullmatch(value.get('id', '') if isinstance(value.get('id'), str) else ''):
-            raise PaidDirectorError('Provider response has no recoverable identity')
+            raise ProviderHTTPFailure(response.status_code, bytes(content), truncated=False, api_key=self._api_key)
         return value
 
     async def submit(self, payload: dict) -> dict:
@@ -116,6 +136,11 @@ def request_for(prepared: PreparedImageDirector, input_reference: dict, route: D
     task = json.loads(prepared.assembled.task_json)
     if task['CALL']['execution_mode'] != 'production':
         raise DirectorInputError('Evaluation-only inputs cannot authorize a paid director call')
+    for image in prepared.attachments:
+        if image.artifact.media_type not in {'image/png', 'image/jpeg'} or len(image.content) > 20*1024*1024:
+            raise DirectorInputError('xAI image understanding requires PNG/JPEG inputs no larger than 20 MiB')
+        if image.width*image.height < 512:
+            raise DirectorInputError('xAI image understanding requires at least 512 pixels per attachment')
     messages = prepared.messages()
     content = []
     for part in messages[1]['content']:
@@ -139,6 +164,16 @@ class PaidImageDirector:
                  namespace: str = 'production'):
         self.budget = ProductionBudget(persistence, namespace=namespace)
         self.cloud, self.transport, self.limits = self.budget.artifacts, transport, limits
+
+    async def _provider_failure(self, project_id: str, user_id: str, ids: dict, attempt: dict,
+                                failure: ProviderHTTPFailure) -> dict:
+        diagnostic = await self.cloud.put(project_id=project_id, user_id=user_id, role='observation',
+            media_type='application/json', content=canonical({**failure.evidence,
+                'request_digest': attempt['request_digest'], 'provider_request_id': attempt.get('provider_request_id')}))
+        updated = await self.budget.record_diagnostic(**ids, request_digest=attempt['request_digest'],
+            diagnostic_manifest=diagnostic.reference())
+        return {'status': 'operator_reconciliation', 'attempt': updated, 'http_status': failure.status_code,
+                'diagnostic_reference': diagnostic.reference()}
 
     async def reserve(self, *, project_id: str, user_id: str, run_id: str, attempt_id: str,
                       input_reference: dict, route: DirectorModelRoute, usage_job_id: str, repair: bool = False,
@@ -211,14 +246,20 @@ class PaidImageDirector:
         if attempt.get('response_manifest'):
             response = await self._read(project_id, user_id, attempt['response_manifest'], 'observation')
         elif attempt.get('provider_request_id'):
-            response = await self.transport.retrieve(attempt['provider_request_id'])
+            try:
+                response = await self.transport.retrieve(attempt['provider_request_id'])
+            except ProviderHTTPFailure as failure:
+                return await self._provider_failure(project_id, user_id, ids, attempt, failure)
         else:
             prepared, request = await self._restore(project_id, user_id, attempt)
             begun = await self.budget.begin_submission(**ids, job_id=job_id, fence_token=fence_token,
                 fence_version=fence_version, request_digest=request_digest, require_input=True, require_usage=True)
             if not begun['may_submit']:
                 return {'status': 'submission_already_started', 'attempt': begun['attempt']}
-            response = await self.transport.submit(request.payload)
+            try:
+                response = await self.transport.submit(request.payload)
+            except ProviderHTTPFailure as failure:
+                return await self._provider_failure(project_id, user_id, ids, begun['attempt'], failure)
             receipt = {'provider': 'xai', 'model': attempt['tariff_snapshot']['model'], 'operation': 'responses', 'request_id': response['id'],
                 'response_digest': digest({'request_id': response['id'], 'request_digest': request_digest})}
             attempt = await self.budget.record_receipt(**ids, request_digest=request_digest,

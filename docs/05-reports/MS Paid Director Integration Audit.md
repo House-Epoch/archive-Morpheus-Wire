@@ -46,3 +46,8 @@ real-provider check must preserve its raw response and exact billed ticks, then
 retrieve the same response again without another POST. Its report must
 distinguish transport/contract evidence from end-to-end frame quality. The
 completed acceptance boundary remains described in [[MS Frame Acceptance]].
+
+The first real canary is now documented in [[MS Live Director Canary]]. It
+exposed an image minimum and the synchronous response-ID timing gap; it did not
+pass. Further canary POSTs are stopped while those unresolved attempts retain
+their reservations. Streaming receipt persistence is the next transport task.
