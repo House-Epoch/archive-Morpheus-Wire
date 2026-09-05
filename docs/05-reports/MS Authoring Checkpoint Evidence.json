@@ -1,0 +1,42 @@
+{
+  "ok": true,
+  "story_atom_revision": "e4953956880176319524df583d786bfa3e1f66f1",
+  "project_id": "ms-test-59b716eefa354861",
+  "namespace": "ms-authoring-checkpoint-20260905",
+  "checks": {
+    "scratch_discarded": true,
+    "checkpoint_sha256": true,
+    "initially_blocked": true,
+    "restored_checkpoint_blocks_production": true,
+    "restored_graph_blocks_production": true,
+    "restored_package_blocks_production": true,
+    "identical_revision_and_payload": true
+  },
+  "artifacts": [
+    {
+      "artifact_id": "8715ea63-ee5e-5297-92c9-d7a7a0051007",
+      "sha256": "d80cd2e3aa59ba8fed11ce46d48c60250c3f3d56097d1a9a0ea9efc328b0fc33",
+      "media_type": "application/vnd.sqlite3",
+      "durable_uri": "supabase://project-assets/ms-test-59b716eefa354861/ms/ms-authoring-checkpoint-20260905/checkpoint/8715ea63-ee5e-5297-92c9-d7a7a0051007/d80cd2e3aa59ba8fed11ce46d48c60250c3f3d56097d1a9a0ea9efc328b0fc33"
+    },
+    {
+      "artifact_id": "506b2fa6-67f0-5ca3-b7dc-10de0883d12d",
+      "sha256": "f4fb266cd84a766df02695b71f7c841be869c1ddc89231a3daa72c387fa4c6e3",
+      "media_type": "application/json",
+      "durable_uri": "supabase://project-assets/ms-test-59b716eefa354861/ms/ms-authoring-checkpoint-20260905/graph/506b2fa6-67f0-5ca3-b7dc-10de0883d12d/f4fb266cd84a766df02695b71f7c841be869c1ddc89231a3daa72c387fa4c6e3"
+    },
+    {
+      "artifact_id": "f3bbf726-df3b-5ab8-9890-9746a8b15544",
+      "sha256": "b94ac50df717de09a13b594cd9fc47883ad04767a5417d7fc3c08925ba0ff11c",
+      "media_type": "application/json",
+      "durable_uri": "supabase://project-assets/ms-test-59b716eefa354861/ms/ms-authoring-checkpoint-20260905/package/f3bbf726-df3b-5ab8-9890-9746a8b15544/b94ac50df717de09a13b594cd9fc47883ad04767a5417d7fc3c08925ba0ff11c"
+    }
+  ],
+  "scope": "Real Supabase DB/Storage, synthetic authoring, pinned vendor and actual package planner",
+  "limitations": [
+    "No generation",
+    "No application restart or browser workflow",
+    "No full source-span coverage proof"
+  ],
+  "cleanup": "Exact isolated project and three artifacts retained; no unrelated records changed"
+}

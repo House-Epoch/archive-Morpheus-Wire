@@ -65,6 +65,9 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 
 ## Reports
 
+- [[MS Handoff Takeover Audit]] - independent cross-repository audit, tested
+  authoring/context fixes, cloud checkpoint evidence and remaining release gates.
+
 - [[2026-09-03 Live Census]] — jobs, projects, failure classes on the day of the redesign.
 - [[2026-09-03 Cleanup Report]] — what this session changed, verified how.
 - [[2026-09-03 Live Canary]] — first production run after the cutover: seven stages at attempt 1, ledger reconciled.
