@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from access.tiers import (
     DEFAULT_SELF_SERVE_ROLE,
     build_locked_viewer,
@@ -8,6 +10,11 @@ from access.tiers import (
     parse_datetime,
     resolve_viewer_capabilities,
 )
+
+
+@pytest.mark.parametrize("role", ["locked", "trial", "beta_user", "member", "basic", "premium", "promoter"])
+def test_non_admin_cannot_expose_console_even_with_custom_permissions(role):
+    assert resolve_viewer_capabilities(role, ["manage_members", "advertising_trials"])["canSeeAdminPanel"] is False
 
 
 def test_resolve_viewer_capabilities_preserves_gateway_payload_keys() -> None:

@@ -17,7 +17,7 @@ export function UsersWalletsHub({
   canSeeAdminOnly,
   canReviewTrials,
 }: {
-  teamId: string;
+  teamId: string | null;
   accessToken: string;
   isSuperAdmin: boolean;
   canSeeAdminOnly: boolean;
@@ -50,7 +50,8 @@ export function UsersWalletsHub({
       {active === 'members' ? <MembersHub accessToken={accessToken} isSuperAdmin={isSuperAdmin} /> : null}
       {active === 'wallets' ? <AllowancesTab accessToken={accessToken} /> : null}
       {active === 'staff' ? (
-        <StaffTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />
+        teamId ? <StaffTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />
+          : <div className="admin-console-card">No team is available for staff management.</div>
       ) : null}
       {active === 'trials' ? (
         <TrialsHub accessToken={accessToken} canReviewTrials={canReviewTrials} />

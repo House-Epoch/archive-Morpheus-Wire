@@ -20,7 +20,9 @@ from web.admin_console.state import (
 # trial/locked) get news + updates + build visibility only; they MUST
 # NOT see costs, jobs, requests, infra spend, or any other internal-ops
 # data. The role gate enforces that hard line at the auth boundary.
-_CONSOLE_ACCESS_ROLES = {"super_admin", "admin", "promoter"}
+# The owner restricts the console to admins. Promoter permissions do not
+# authorize console navigation or direct calls to its endpoints.
+_CONSOLE_ACCESS_ROLES = {"super_admin", "admin"}
 
 
 def _require_bearer(request: Request) -> str:
@@ -133,7 +135,7 @@ async def _require_console_viewer(request: Request) -> dict[str, Any]:
 
 
 async def _require_trial_invite_viewer(request: Request) -> dict[str, Any]:
-    """Promoters can create trial invites; admin+ can also create them."""
+    """Trial invites through the console require an administrator."""
     viewer = await _fetch_viewer(request)
     if viewer.get("role") not in _CONSOLE_ACCESS_ROLES:
         raise HTTPException(status_code=403, detail="console_access_required")
