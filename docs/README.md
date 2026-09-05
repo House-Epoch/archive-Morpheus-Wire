@@ -33,6 +33,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[Story Atom Runner]] — subprocess contract, pins, exit codes, package leaves.
 - [[Media Layer]] — handlers, providers, spend authorization, artifact writeback.
 - [[MS Director Media Input]] — exact cloud image/observation input and the remaining per-frame loop.
+- [[MS Paid Director]] — one-request dispatch, cloud recovery and atomic usage accounting.
 - [[MS Frame Acceptance]] — ordered coverage slots, cloud evidence, accepted takes and board revision transactions.
 - [[Data Model]] — Supabase tables, RPCs, RLS, buckets.
 - [[Storage and CDN]] — signed URLs, transforms, caching, static assets.

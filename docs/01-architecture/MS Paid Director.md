@@ -1,0 +1,76 @@
+# MS Paid Director
+
+`pipeline/directing/paid.py` connects the exact cloud input in [[MS Director
+Media Input]] to one xAI Responses request. Each logical frame will use this
+boundary, including the opening frame and reuse decisions. The live scheduler
+does not yet invoke it; this is a tested service boundary, not a deployed loop.
+
+## Reservation and dispatch
+
+An operator supplies an explicit model capability and immutable tariff. The
+adapter reserves the entire documented input context window plus its output
+ceiling, including reasoning. This is conservative until a reliable input-token
+counter is integrated. Image input tokens share that window. Tools and context
+truncation are disabled; no prices or paid limits come from model output.
+
+The exact instruction, task and attached pixels become a Responses request.
+Its digest includes model, endpoint parameters and output ceiling. The cloud
+request manifest contains references and hashes, not embedded image data URLs.
+One Supabase transaction reserves the attempt and binds both that manifest and
+an owned usage job. A second transaction checks the current revision, execution
+fence and running usage job before returning the one-time submission permit.
+Evaluation-mode inputs cannot authorize paid calls.
+
+The transport has no automatic POST retries, redirect following, empty-output
+repairs or provider fallback. It has explicit timeout and response-size bounds.
+An uncertain submission without a receipt retains its run-budget hold and
+requires reconciliation. Recovery cannot silently purchase a replacement.
+
+## Recovery and accounting
+
+The durable attempt provides every input needed to resume. A known response ID
+is retrieved with GET. Once the exact terminal response is in Supabase Storage,
+recovery needs no provider request. Response evidence is saved before parsing,
+contract validation or settlement. Empty, truncated and rejected paid output
+remains delivered evidence and is not promoted to a usable direction.
+
+`20260905150000_ms_attempt_manifests.sql` adds immutable input/response pointers.
+`20260905151000_ms_director_usage.sql` binds billing attribution before dispatch
+and atomically commits the run-budget settlement with one token-usage row. Its
+ID is the attempt ID. Replay compares immutable attribution, provider identity,
+exact cost ticks, response hash and usage metadata before returning the prior
+result. Invalid settlement rolls back the usage insert as well.
+
+Raw `usage.cost_in_usd_ticks` stays in the response and usage ledger. The ledger
+uses exact decimal dollars; the separate run budget rounds upward to integer
+micro-USD. Responses' inclusive input/output counts are split into uncached
+input, cached input, visible output and reasoning to avoid double counting.
+Missing counts remain absent in raw usage. Missing actual cost retains the
+response and unresolved hold; it does not become a zero-dollar settlement.
+
+This service does not debit wallet credits. It supplies the existing stage
+billing path with an awaited, durable `responses` usage row. Worker integration
+must ensure that stage settlement includes that row, handles recovery after a
+stage ends, and applies current spend authorization before dispatch. No wallet
+hold, direct debit bypass or second billing scheme is introduced here.
+
+## Evidence and limits
+
+- 59 focused Python tests passed; changed Python files passed Ruff.
+- 25 SQL cases passed against the actual budget, board, request and usage
+  migrations, including attribution fencing, failed-settlement rollback,
+  immutable replay and exact decimal cost.
+- Eight hosted cloud assertions passed. After crashes following receipt and
+  response persistence, a fresh Python process restored the input, output and
+  usage solely from Supabase/Storage. Replay left one usage row and one charge.
+  See [MS Paid Director Evidence.json](../05-reports/MS%20Paid%20Director%20Evidence.json).
+- All four migrations compiled against the current public Supabase schema in
+  one transaction, which was rolled back. They are not applied to the app.
+
+The cloud probe intercepted only xAI HTTP with explicit synthetic replies. It
+does not prove the real provider, wallet debit, cinematic quality, worker/Studio
+wiring or deployment. [[MS Paid Director Integration Audit]] tracks the remaining
+provider check. Canonical context production, observer dispatch, adaptive image
+rendering and the sequential scheduler remain release requirements. A direction
+becoming ready alone does not accept a frame; [[MS Frame Acceptance]] controls
+that transition and invalidates dependent takes when a predecessor changes.

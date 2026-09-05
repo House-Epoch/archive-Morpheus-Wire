@@ -11,11 +11,13 @@ import hashlib
 import json
 from uuid import UUID
 
+from pipeline.directing.decision import validate_image_direction
 from pipeline.directing.media import (
     DirectorMediaLimits,
     _dimensions,
     restore_image_director,
 )
+from pipeline.directing.prompts import DirectorInputError
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.budget import ProductionBudget
 from pipeline.production.tariffs import _integer
@@ -139,23 +141,10 @@ class ProductionBoard:
                     or prior['observation'] not in task['CONTINUITY']['observation_artifacts']):
                 raise FrameAcceptanceError('Direction omitted the accepted predecessor image or exact observation')
         direction = await self._json(project_id, user_id, direction_reference, 'observation')
-        await contract_call({'operation': 'direction', 'envelope': direction, 'context': {
-            'intent': intent, 'context': context, 'decision_id': task['CALL']['decision_id'],
-            'binding_ids': task['CALL']['reference_binding_ids'], 'pinned_references': task['TARGET_FRAME'].get('pinned_references'),
-        }})
-        if direction['agent_role'] != 'image_director' or direction['status'] != 'ready':
-            raise FrameAcceptanceError('Only a ready image director decision can produce an accepted take')
-        result = direction['result']
-        attached = {item.artifact.artifact_id: item for item in prepared.attachments}
-        if not set(result['observed_artifact_ids']).issubset(attached):
-            raise FrameAcceptanceError('Direction claims to observe an image absent from its actual input')
-        for binding in result['references']:
-            item = attached.get(binding['artifact_id'])
-            if (item is None or binding['role'] not in item.allowed_reference_roles
-                    or binding['variant_id'] is not None and binding['variant_id'] not in item.source_ids):
-                raise FrameAcceptanceError('Direction selected an image or role absent from its actual input')
-        if result['base_artifact_id'] is not None and result['base_artifact_id'] not in attached:
-            raise FrameAcceptanceError('Edit or reuse requires its exact attached base image')
+        try:
+            result = await validate_image_direction(prepared, direction)
+        except DirectorInputError as exc:
+            raise FrameAcceptanceError(str(exc)) from exc
         if result['operation'] == 'reuse':
             if image_attempt_id is not None or result['base_artifact_id'] != artifact_reference['artifact_id']:
                 raise FrameAcceptanceError('Reuse must preserve the exact approved image without an image request')

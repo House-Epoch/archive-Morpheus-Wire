@@ -31,9 +31,9 @@ the supplied director instruction leaves byte-for-byte in their required order.
   instructions, hashes or mappings. No data URL is persisted in this manifest.
 
 `input_digest` identifies the director input, **not** a complete billed provider
-request. The future dispatch adapter must also bind model, route, parameters and
-token limits into the budget service's `request_digest` and perform its fence/
-revision check. Restoring a historical input does not make its board current.
+request. [[MS Paid Director]] binds model, route, parameters and token limits
+into the budget service's `request_digest` and performs its fence/revision check.
+Restoring a historical input does not make its board current.
 
 The runtime view uses `TARGET_FRAME.intent` for the canonical FrameIntent.
 `CONTINUITY.observations` and `observation_artifacts` are populated from verified
@@ -59,7 +59,7 @@ or image provider was called; this is not cinematic-quality evidence.
 The live image executor does not yet call this boundary for every frame. Durable
 take acceptance and board advancement now have a tested cloud boundary in
 [[MS Frame Acceptance]]. Observer execution, canonical context producers and
-the paid director/image adapter remain open. No complete adaptive
+the image adapter and live worker integration remain open. No complete adaptive
 pipeline or browser generation proof is claimed. Acceptance must commit before
 the next frame's director is scheduled; an unavailable observer waits explicitly.
 See [[MS Production Budget]] and [[MS Authoring Refusal Proof]].

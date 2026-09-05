@@ -1,14 +1,14 @@
 # MS Paid Director Integration Audit
 
-The next integration must preserve one durable attempt per paid director or
-observer invocation. The existing `pipeline/llm/xai_client.py` is unsuitable as
+The new [[MS Paid Director]] boundary preserves one durable attempt per paid
+director invocation. The existing `pipeline/llm/xai_client.py` is unsuitable as
 an unmodified dispatch boundary: `XAIClient._chat_create` performs an additional
 provider call on an empty response, and its SDK client does not explicitly
 disable SDK retries. The sync wrapper has additional guarded retry behavior.
 These calls are not individually bound to the MS reservation/receipt service.
 
-The new path needs an immutable request manifest linked to the durable attempt
-before submission. Its request digest must cover the exact prepared input,
+The new path links an immutable request manifest to the durable attempt
+before submission. Its request digest covers the exact prepared input,
 provider/model, transport parameters, output ceiling and output schema. The
 director input digest alone is insufficient. Recovery must find that manifest
 through Supabase, without a caller retaining an earlier worker's arguments.
@@ -39,6 +39,10 @@ integer ticks in provenance; convert conservatively to micro-USD without a float
 Missing actual-cost evidence must remain unresolved rather than become zero or
 an invented final charge. [Cost Tracking](https://docs.x.ai/developers/cost-tracking)
 
-This audit did not call a model, choose a new production provider, implement a
-dispatch adapter or establish provider recovery guarantees. The completed frame
-acceptance boundary remains described in [[MS Frame Acceptance]].
+The dispatch adapter and atomic usage accounting now pass intercepted-HTTP,
+SQL and hosted cloud recovery tests. They have not yet established the real
+provider's recovery behavior or completed worker/wallet integration. A bounded
+real-provider check must preserve its raw response and exact billed ticks, then
+retrieve the same response again without another POST. Its report must
+distinguish transport/contract evidence from end-to-end frame quality. The
+completed acceptance boundary remains described in [[MS Frame Acceptance]].

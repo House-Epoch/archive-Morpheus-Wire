@@ -6,7 +6,7 @@ by the same attempt ID, never by creating a replacement request.
 """
 from __future__ import annotations
 
-from typing import Mapping
+from collections.abc import Mapping
 from uuid import UUID
 
 from pipeline.production.artifacts import CloudArtifacts
@@ -15,8 +15,8 @@ from pipeline.storyatom.contracts import contract_call
 
 
 class ProductionBudget:
-    def __init__(self, persistence):
-        self.artifacts = CloudArtifacts(persistence, namespace='production')
+    def __init__(self, persistence, *, namespace: str = 'production'):
+        self.artifacts = CloudArtifacts(persistence, namespace=namespace)
         self.client = persistence
 
     @staticmethod
@@ -61,7 +61,8 @@ class ProductionBudget:
                               request_digest: str, tariff: TariffSnapshot,
                               maximum_quantities: Mapping[str, int],
                               revision_stamp: dict, generated_ms: int = 0,
-                              purpose: str = 'normal') -> dict:
+                              purpose: str = 'normal', input_manifest: dict | None = None,
+                              usage_job_id: str | None = None) -> dict:
         snapshot = tariff.reservation_snapshot(maximum_quantities)
         await contract_call({'operation': 'validate', 'type': 'RevisionStamp', 'value': revision_stamp})
         _integer(generated_ms, 'generated duration', positive=category == 'video')
@@ -73,22 +74,52 @@ class ProductionBudget:
         # duration against the run limit. Other route dimensions remain exact.
         if 'generated_ms' in maximum_quantities and maximum_quantities['generated_ms'] != generated_ms:
             raise ValueError('Tariff and run duration bounds must agree')
-        return await self.client.rpc('morpheuswire_reserve_production_attempt', {
+        payload = {
             **self._ids(run_id, user_id, attempt_id), 'p_target_id': target_id,
             'p_category': category, 'p_repair': repair, 'p_request_digest': request_digest,
             'p_tariff_snapshot': snapshot, 'p_revision_stamp': revision_stamp,
             'p_maximum_micro_usd': snapshot['maximum_micro_usd'], 'p_generated_ms': generated_ms,
             'p_purpose': purpose,
-        })
+        }
+        if input_manifest is not None:
+            await self._manifest(run_id, user_id, input_manifest, 'manifest')
+            payload['p_input_manifest'] = dict(input_manifest)
+        rpc = 'morpheuswire_reserve_production_request' if input_manifest is not None else 'morpheuswire_reserve_production_attempt'
+        if usage_job_id is not None:
+            if input_manifest is None:
+                raise ValueError('Director usage attribution requires durable input')
+            payload['p_usage_job_id'] = str(UUID(usage_job_id))
+            rpc = 'morpheuswire_reserve_director_request'
+        return await self.client.rpc(rpc, payload)
 
     async def begin_submission(self, *, run_id: str, user_id: str, attempt_id: str,
                                job_id: str, fence_token: str, fence_version: int,
-                               request_digest: str) -> dict:
+                               request_digest: str, require_input: bool = False, require_usage: bool = False) -> dict:
         _integer(fence_version, 'fence version', positive=True)
-        return await self.client.rpc('morpheuswire_begin_production_submission', {
+        rpc = ('morpheuswire_begin_director_request' if require_usage else
+               'morpheuswire_begin_production_request' if require_input else 'morpheuswire_begin_production_submission')
+        return await self.client.rpc(rpc, {
             **self._ids(run_id, user_id, attempt_id), 'p_job_id': str(UUID(job_id)),
             'p_fence_token': str(UUID(fence_token)), 'p_fence_version': fence_version,
             'p_request_digest': request_digest,
+        })
+
+    async def _manifest(self, run_id: str, user_id: str, reference: dict, role: str) -> None:
+        rows = await self.client.select_rows('morpheuswire_production_budgets', filters={
+            'id': 'eq.'+str(UUID(run_id)), 'owner_user_id': 'eq.'+str(UUID(user_id)), 'limit': '1'})
+        if not rows:
+            raise PermissionError('Production run unavailable')
+        artifact, _ = await self.artifacts.read(project_id=rows[0]['project_id'], user_id=user_id,
+            artifact_id=reference.get('artifact_id'))
+        if artifact.reference() != reference or artifact.role != role or artifact.media_type != 'application/json':
+            raise ValueError('Production manifest differs from its exact cloud identity')
+
+    async def record_response(self, *, run_id: str, user_id: str, attempt_id: str,
+                              request_digest: str, provider_request_id: str, response_manifest: dict) -> dict:
+        await self._manifest(run_id, user_id, response_manifest, 'observation')
+        return await self.client.rpc('morpheuswire_record_production_response', {
+            **self._ids(run_id, user_id, attempt_id), 'p_request_digest': request_digest,
+            'p_provider_request_id': provider_request_id, 'p_response_manifest': dict(response_manifest),
         })
 
     async def record_receipt(self, *, run_id: str, user_id: str, attempt_id: str,
@@ -113,7 +144,7 @@ class ProductionBudget:
     async def settle_attempt(self, *, run_id: str, user_id: str, attempt_id: str,
                              actual_micro_usd: int, actual_generated_ms: int,
                              outcome: str, terminal_receipt: dict,
-                             artifact_id: str | None = None) -> dict:
+                             artifact_id: str | None = None, provider_usage: dict | None = None) -> dict:
         _integer(actual_micro_usd, 'actual charge')
         _integer(actual_generated_ms, 'actual generated duration')
         if artifact_id is not None:
@@ -123,12 +154,16 @@ class ProductionBudget:
                 raise PermissionError('Production run unavailable')
             await self.artifacts.read(project_id=rows[0]['project_id'], user_id=user_id,
                                       artifact_id=str(UUID(artifact_id)))
-        return await self.client.rpc('morpheuswire_settle_production_attempt', {
+        payload = {
             **self._ids(run_id, user_id, attempt_id), 'p_actual_micro_usd': actual_micro_usd,
             'p_actual_generated_ms': actual_generated_ms, 'p_outcome': outcome,
             'p_artifact_id': str(UUID(artifact_id)) if artifact_id is not None else None,
             'p_terminal_receipt': terminal_receipt,
-        })
+        }
+        if provider_usage is not None:
+            payload['p_provider_usage'] = provider_usage
+        return await self.client.rpc('morpheuswire_settle_director_request' if provider_usage is not None
+                                     else 'morpheuswire_settle_production_attempt', payload)
 
     async def snapshot(self, *, project_id: str, user_id: str, run_id: str) -> dict:
         """Read-only snapshot; never reserves, repairs, or dispatches work."""
