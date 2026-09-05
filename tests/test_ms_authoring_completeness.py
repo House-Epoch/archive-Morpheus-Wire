@@ -1,5 +1,7 @@
 """Real authoring/store/package wiring; provider responses are synthetic."""
+import json
 import sqlite3
+from unittest.mock import patch
 
 from storyatom.package.compiler import compile_packages
 from storyatom.package.handoff import current_authoring_revision
@@ -7,10 +9,83 @@ from storyatom.package.projected_store import ProjectedStore
 from storyatom.package.rehydrate import rehydrate_graph
 from storyatom.store.db import Store
 from storyatom.waves.runner import AuthoringWaveFailed
+from storyatom.waves.spec import AGENTS
 from test_wave_runner import RunnerTestCase, answer
 
 
 class TestIncompleteAuthorship(RunnerTestCase):
+    def test_rejected_node_stops_downstream_even_with_valid_json_and_false_flag(self):
+        raw = answer([{'cid': 'chr_0001', 'line': 'Kept.'}, {'line': 'No usable identity.'}])
+        runner = self.runner(lambda n, user: raw)
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(['3', '4']))
+        self.assertEqual([wave.wave for wave in runner.report.waves], ['3'])
+        call = runner.report.waves[0].agents[0].calls[0]
+        self.assertTrue(call.parsed)
+        self.assertFalse(call.has_more)
+        self.assertTrue(call.blocking_problems)
+        self.assertIsNotNone(self.store.node('chr_0001', scope='full-feature'))
+        self.assertEqual(self.store.unfinished_authoring_calls()[0]['blocking_problems'], call.blocking_problems)
+        self.assertEqual(next(self.tmp.rglob('*.output.json')).read_text(encoding='utf-8'), raw)
+        projected = ProjectedStore(rehydrate_graph(self.store))
+        self.assertEqual(projected.unfinished_authoring_calls()[0]['blocking_problems'], call.blocking_problems)
+        self.seed_cast('ren')
+        package = compile_packages(ProjectedStore(rehydrate_graph(self.store)), families={'cast'})
+        self.assertTrue(package['packages'])
+        self.assertTrue(all(not item['provider_ready'] for item in package['packages']))
+        persisted = json.loads((self.tmp / 'run_report.json').read_text(encoding='utf-8'))
+        self.assertEqual(persisted['waves'][0]['agents'][0]['by_call'][0]['blocking_problems'], call.blocking_problems)
+
+    def test_missing_or_invalid_completion_is_never_inferred_complete(self):
+        for envelope in ({'nodes': []}, {'nodes': [], 'has_more': 'false'},
+                         {'nodes': [], 'has_more': 0}, {'nodes': [], 'has_more': None}):
+            with self.subTest(envelope=envelope):
+                runner = self.runner(lambda n, user: json.dumps(envelope))
+                with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+                    self.run_async(runner.run(['3', '4']))
+                self.assertEqual([wave.wave for wave in runner.report.waves], ['3'])
+                self.assertEqual(self.client.attempts, sum(len(agent.calls) for agent in runner.report.waves[0].agents))
+                self.assertEqual(self.store.unfinished_authoring_calls()[0]['status'], 'incomplete')
+
+    def test_duplicate_node_does_not_silently_supersede_first_authored_row(self):
+        runner = self.runner(lambda n, user: answer([
+            {'cid': 'chr_0001', 'line': 'First line.'},
+            {'cid': 'chr_0001', 'line': 'A different line.'},
+        ]))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(['3']))
+        self.assertEqual(self.store.node('chr_0001', scope='full-feature').fields['line'], 'First line.')
+        self.assertIn('duplicate node', self.store.unfinished_authoring_calls()[0]['blocking_problems'][0])
+
+    def test_rejected_edge_remains_a_blocker_when_its_node_was_written(self):
+        runner = self.runner(lambda n, user: answer([
+            {'cid': 'chr_0001', 'edges': [{'type': 'speaks', 'to': None}]},
+        ]))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(['3', '4']))
+        self.assertIn('missing from/to/type', self.store.unfinished_authoring_calls()[0]['blocking_problems'][0])
+
+    def test_rejected_patch_is_durable_even_when_other_patches_succeed(self):
+        self.store.write_node(cid='xtr_clerk', type='extra', wave='2.2', authored_by='body_roster_agent',
+                              run='run1', fields={'label': 'Clerk'})
+        runner = self.runner(lambda n, user: answer(patches=[
+            {'cid': 'xtr_clerk', 'field': 'applies', 'value': ['chr_0001']},
+            {'cid': 'xtr_missing', 'field': 'applies', 'value': ['chr_0001']},
+        ]))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(['3.5', '4']))
+        self.assertEqual(self.store.node('xtr_clerk').fields['applies_by_scope'], {'full-feature': ['chr_0001']})
+        self.assertIn('has no declared node', self.store.unfinished_authoring_calls()[0]['blocking_problems'][0])
+
+    def test_advisory_diagnostics_do_not_become_execution_failures(self):
+        runner = self.runner(lambda n, user: answer([{'cid': 'cast_Ren Smith'}]))
+        with patch('storyatom.agents.runner.speech_emit_problems', return_value=['A quality observation.']):
+            report = self.run_async(runner.run_agent(AGENTS['cast_agent']))
+        self.assertTrue(report.problems)
+        self.assertIn('A quality observation.', report.problems)
+        self.assertEqual(report.calls[0].blocking_problems, [])
+        self.assertEqual(self.store.unfinished_authoring_calls(), [])
+
     def test_resume_cannot_skip_the_unfinished_owner(self):
         call = self.store.begin_authoring_call(run='r1', agent='dialogue_agent', wave='2.5', scope=None, target=None)
         self.store.finish_authoring_call(call, parsed=True, has_more=True)
@@ -44,7 +119,7 @@ def test_checkpoint_carries_failure_and_exact_subject_completion(tmp_path):
     original = tmp_path / 'authoring.db'
     with Store(original, 'project') as store:
         a = store.begin_authoring_call(run='r1', agent='dialogue_agent', wave='2.5', scope=None, target='slice_1')
-        store.finish_authoring_call(a, parsed=True, has_more=True)
+        store.finish_authoring_call(a, parsed=True, has_more=False, blocking_problems=['dialogue_agent: node refused'])
         # Back up through SQLite, including committed WAL pages. This is a
         # checkpoint fixture, not a claim of full cloud application recovery.
         with sqlite3.connect(tmp_path / 'checkpoint.db') as snapshot:
@@ -52,6 +127,7 @@ def test_checkpoint_carries_failure_and_exact_subject_completion(tmp_path):
     original.unlink()
     with Store(tmp_path / 'checkpoint.db', 'project') as restored:
         assert restored.unfinished_authoring_calls(scope='comic')[0]['status'] == 'incomplete'
+        assert restored.unfinished_authoring_calls()[0]['blocking_problems'] == ['dialogue_agent: node refused']
         other = restored.begin_authoring_call(run='r2', agent='dialogue_agent', wave='2.5', scope=None, target='slice_2')
         restored.finish_authoring_call(other, parsed=True, has_more=False)
         assert len(restored.unfinished_authoring_calls()) == 1
@@ -72,6 +148,21 @@ def test_scope_and_interrupted_attempts_are_not_silently_cleared(tmp_path):
         assert store.unfinished_authoring_calls(scope='comic')[0]['status'] == 'unparsed'
     with Store(tmp_path / 'store.db', 'other-project') as other:
         assert other.unfinished_authoring_calls() == []
+
+
+def test_older_completion_checkpoint_gains_diagnostics_without_clearing_failure(tmp_path):
+    with sqlite3.connect(tmp_path / 'store.db') as con:
+        con.execute('''CREATE TABLE authoring_calls (
+            sequence INTEGER PRIMARY KEY, project TEXT, run TEXT, agent TEXT,
+            wave TEXT, scope TEXT, target TEXT, status TEXT)''')
+        con.execute("INSERT INTO authoring_calls VALUES (1, 'project', 'r1', 'dialogue_agent', '2.5', '', '', 'incomplete')")
+    with Store(tmp_path / 'store.db', 'project') as store:
+        finding = store.unfinished_authoring_calls()[0]
+        assert finding['status'] == 'incomplete'
+        assert finding['blocking_problems'] == []
+        call = store.begin_authoring_call(run='r2', agent='dialogue_agent', wave='2.5', scope=None, target=None)
+        store.finish_authoring_call(call, parsed=True, has_more=False, blocking_problems=['refused node'])
+        assert store.unfinished_authoring_calls()[0]['blocking_problems'] == ['refused node']
 
 
 def test_unfinished_result_invalidates_package_revision_without_changing_story(tmp_path):

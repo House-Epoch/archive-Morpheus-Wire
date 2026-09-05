@@ -241,6 +241,7 @@ class CallRecord:
     problems: list[str] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    blocking_problems: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -538,7 +539,8 @@ class WaveRunner:
 
     @staticmethod
     def _fail_on_incomplete_authorship(report: WaveReport) -> None:
-        failed = [call for agent in report.agents for call in agent.calls if call.has_more]
+        failed = [call for agent in report.agents for call in agent.calls
+                  if call.has_more or call.blocking_problems]
         if failed:
             labels = ', '.join(f'{call.agent}:{call.target or "main"}' for call in failed)
             raise AuthoringWaveFailed(
@@ -808,6 +810,7 @@ class WaveRunner:
                     )
                     self.store.finish_authoring_call(
                         authoring_call, parsed=result.parsed, has_more=result.has_more,
+                        blocking_problems=result.blocking_problems,
                     )
                 finally:
                     self._in_flight = max(0, self._in_flight - 1)
@@ -825,6 +828,7 @@ class WaveRunner:
             cid_writes=list(result.cid_writes), patch_writes=list(result.patch_writes),
             problems=list(result.problems), usage=dict(result.usage),
             notes=list(getattr(result, "notes", []) or []),
+            blocking_problems=list(result.blocking_problems),
         )
         ctx.report.calls.append(record)
         ctx.report.problems.extend(result.problems)
@@ -837,6 +841,7 @@ class WaveRunner:
             writes=len(record.cid_writes) + len(record.patch_writes),
             has_more=result.has_more, parsed=result.parsed,
             problems=len(result.problems),
+            blocking_problems=len(result.blocking_problems),
             in_flight=self._in_flight,
             peak_in_flight=self._peak_in_flight,
             max_concurrency=self.max_concurrency,
@@ -2511,6 +2516,7 @@ class WaveRunner:
                     "parsed": record.parsed,
                     "writes": record.cid_writes + record.patch_writes,
                     "problems": record.problems,
+                    "blocking_problems": record.blocking_problems,
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -2632,6 +2638,7 @@ def run_report_document(
                             "problems_file": f"{_call_slug(call)}"
                             f"{P.CALL_PROBLEMS_SUFFIX}",
                             "problems": list(call.problems),
+                            "blocking_problems": list(call.blocking_problems),
                         }
                         for call in agent.calls
                         if call.problems
@@ -2682,6 +2689,7 @@ def _call_problems(slug: str, record: CallRecord) -> dict[str, Any]:
         "writes": record.cid_writes + record.patch_writes,
         "problems": list(record.problems),
         "notes": list(record.notes),
+        "blocking_problems": list(record.blocking_problems),
     }
 
 

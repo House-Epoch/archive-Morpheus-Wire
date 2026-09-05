@@ -66,7 +66,7 @@ class _FakeClient:
     ) -> LlmResult:
         self.calls.append((system, user))
         agent = _agent_named_in(user)
-        cid = f"{_prefix_for(agent)}{len(self.calls):04d}" if agent else "unknown_0001"
+        cid = f"{_prefix_for(agent) if agent else 'unknown_'}{len(self.calls):04d}"
         body = json.dumps(
             {
                 "nodes": [{"cid": cid, "name": cid, "body": f"written by {agent}"}],
@@ -519,17 +519,18 @@ class RunTest(_SandboxCase):
 
 @dataclass
 class _NamelessClient:
-    """Answers with a node object that carries no `cid`.
+    """Answers with a stored naming diagnostic, or a refused nameless node.
 
-    `agents.runner` reports that and writes nothing, which gives this suite one
-    real problem per call in the agent's own words rather than a string a test
-    invented. `fail_for` turns one agent into a 400 — not retryable, so it comes
+    Each gives one real problem per call. Refused writes now stop a wave, so
+    later-wave failure tests use the advisory variant. `fail_for` turns one
+    agent into a 400 — not retryable, so it comes
     out of the wave as a raise, which is the shape the live `PrefixMismatch` had.
     """
 
     tier: str
     calls: list[tuple[str, str]]
     fail_for: str = ""
+    reject_writes: bool = False
 
     async def chat_json(
         self,
@@ -545,7 +546,8 @@ class _NamelessClient:
             raise LlmError("that request was malformed", status_code=400, provider="fake")
         return LlmResult(
             content=json.dumps(
-                {"nodes": [{"note": "declared without an id"}], "has_more": False}
+                {"nodes": [{'note': 'declared without an id'}] if self.reject_writes
+                 else [{'cid': f'aes_Bad{len(self.calls)}'}], "has_more": False}
             ),
             model=f"fake-{self.tier}",
             finish_reason="stop",
@@ -557,14 +559,15 @@ class _NamelessClient:
 
 
 class _NamelessPool(_FakePool):
-    def __init__(self, config: Config, fail_for: str = "") -> None:
+    def __init__(self, config: Config, fail_for: str = "", reject_writes: bool = False) -> None:
         super().__init__(config)
         self.fail_for = fail_for
+        self.reject_writes = reject_writes
 
     def for_model(self, model: str) -> Any:
         if model not in self.clients:
             self.clients[model] = _NamelessClient(
-                tier=model, calls=self.calls, fail_for=self.fail_for
+                tier=model, calls=self.calls, fail_for=self.fail_for, reject_writes=self.reject_writes
             )
         return self.clients[model]
 
@@ -649,7 +652,7 @@ class RunDiagnosticsTest(_SandboxCase):
         wave_one = next(w for w in document["waves"] if w["wave"] == "1")
         recorded = [p for agent in wave_one["agents"] for p in agent["problems"]]
         self.assertEqual(len(recorded), 5)
-        self.assertTrue(all("no usable cid" in problem for problem in recorded))
+        self.assertTrue(all("lowercase ASCII" in problem for problem in recorded))
 
         # The siblings of the call that raised kept theirs too. `_parallel` stops
         # the run on the first exception, and everything the other wave-2 agents
@@ -693,7 +696,7 @@ class RunDiagnosticsTest(_SandboxCase):
         self.assertEqual(stored["agent"], "aesthetic_agent")
         self.assertEqual(stored["output"], "main.output.json")
         self.assertEqual(len(stored["problems"]), 1)
-        self.assertIn("no usable cid", stored["problems"][0])
+        self.assertIn("lowercase ASCII", stored["problems"][0])
         # And it is the same sentence the run report carries for that call.
         agent = next(
             a
@@ -731,8 +734,21 @@ class RunDiagnosticsTest(_SandboxCase):
             f"{count} problems were recorded before the run stopped", printed
         )
         self.assertIn(P.RUN_REPORT, printed)
-        self.assertIn("no usable cid", printed)
+        self.assertIn("lowercase ASCII", printed)
         self.assertIn("aesthetic_agent", printed)
+
+    def test_refused_writes_exit_two_preserve_usage_and_never_report_success(self) -> None:
+        from unittest.mock import patch
+        with patch('storyatom.llm.client.ClientPool',
+                   side_effect=lambda config, **kwargs: _NamelessPool(config, reject_writes=True)):
+            code = cli.cmd_run(self.cfg, _Args(project_id=self.project.project_id, waves=['1', '2'],
+                gate=['none'], freedom=None, scope=None, verbose=False))
+        self.assertEqual(code, 2)
+        self.assertEqual(self.project.read_json(P.STATUS)['status'], 'failed')
+        self.assertEqual([wave['wave'] for wave in self._detail()['waves']], ['1'])
+        self.assertEqual(self.project.read_json(P.USAGE)['totals']['calls'], 5)
+        self.assertTrue(all(call['blocking_problems'] for agent in self._detail()['waves'][0]['agents']
+                            for call in agent['by_call']))
 
 
 # --------------------------------------------------------------------------- #

@@ -21,6 +21,8 @@ class ProjectedStore:
             not isinstance(call, dict)
             or any(not isinstance(call.get(key), str) for key in ('agent', 'wave', 'scope', 'target', 'status'))
             or call['status'] not in ('started', 'incomplete', 'unparsed')
+            or not isinstance(call.get('blocking_problems', []), list)
+            or any(not isinstance(problem, str) for problem in call.get('blocking_problems', []))
             for call in self._unfinished
         ):
             raise ValueError('Malformed unfinished authoring call projection')

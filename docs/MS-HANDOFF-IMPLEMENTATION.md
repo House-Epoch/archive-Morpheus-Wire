@@ -86,4 +86,32 @@ Legacy graphs lacking completion findings are not retrospectively certified.
 The Morpheus baseline's actual gitlink is `8d933f78a118e957351e9d37472587ab99ab1b7a`,
 although its pin file names `32b33f65e5167cab3c58b4fc9c4b25bb9379a417`.
 The dependent draft must repair this mismatch and name the tested published
-Story Atom commit. Neither repository is to be merged or deployed to production.
+Story Atom commit. These foundations do not certify the full production release.
+
+## Refused authorship is incomplete (2026-09-05)
+
+Valid JSON and `has_more: false` previously allowed non-video calls to be marked
+complete even when intake refused nodes, patches or edges. The runner now records
+these execution failures separately as `blocking_problems`, stops downstream
+waves, and retains their reasons in the checkpoint and graph projection. Missing
+or non-boolean completion flags are incomplete, never inferred false. Duplicate
+node identities in one response retain the first write and refuse the ambiguous
+later write; the exact complete response remains in its output receipt.
+
+Naming, wardrobe and speech quality diagnostics for content that was stored
+remain advisory. Existing video advisory notes also remain advisory. This change
+does not downgrade a paid artifact or buy an automatic authoring retry.
+
+Older completion checkpoints gain an empty diagnostics column without clearing
+unfinished calls. The CLI reports authoring failure with exit 2, retains usage
+and output receipts, and does not start later waves. Package and recovery gates
+keep their existing `authoring_incomplete` behavior.
+
+Verification: 44 focused tests and 20 subtests passed, including checkpoint
+compatibility. The full run before that additional compatibility test passed
+1,613 tests and 3,660 subtests, with 198 failures and 5 skips. All 107 failing
+identities match the previous `7924479` run; no new failing identities remain.
+Legacy success-path test fixtures now use stored advisory diagnostics instead
+of expecting refused writes to advance; dedicated rejection tests assert the
+new failure behavior. The suite is still not green. Complete source/utterance
+accounting and the rendered-image director loop remain separate open work.

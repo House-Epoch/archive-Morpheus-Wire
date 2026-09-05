@@ -275,6 +275,9 @@ class Store:
                 CREATE INDEX IF NOT EXISTS authoring_calls_identity
                 ON authoring_calls(project, scope, agent, target, sequence)
             """)
+            columns = {row['name'] for row in self._conn.execute('PRAGMA table_info(authoring_calls)')}
+            if 'blocking_problems' not in columns:
+                self._conn.execute("ALTER TABLE authoring_calls ADD COLUMN blocking_problems TEXT NOT NULL DEFAULT '[]'")
 
     def begin_authoring_call(self, *, run: str, agent: str, wave: str,
                              scope: str | None, target: str | None) -> int:
@@ -285,13 +288,15 @@ class Store:
             """, (self.project, run, agent, wave, scope or '', target or ''))
             return int(cursor.lastrowid)
 
-    def finish_authoring_call(self, sequence: int, *, parsed: bool, has_more: bool) -> None:
-        status = 'unparsed' if not parsed else 'incomplete' if has_more else 'complete'
+    def finish_authoring_call(self, sequence: int, *, parsed: bool, has_more: bool,
+                              blocking_problems: list[str] | None = None) -> None:
+        blockers = list(blocking_problems or [])
+        status = 'unparsed' if not parsed else 'incomplete' if has_more or blockers else 'complete'
         with self._lock, self._conn:
             cursor = self._conn.execute("""
-                UPDATE authoring_calls SET status = ?
+                UPDATE authoring_calls SET status = ?, blocking_problems = ?
                 WHERE sequence = ? AND project = ? AND status = 'started'
-            """, (status, sequence, self.project))
+            """, (status, json.dumps(blockers, ensure_ascii=False), sequence, self.project))
             if cursor.rowcount != 1:
                 raise ValueError('Authoring call is absent or already finished')
 
@@ -314,7 +319,7 @@ class Store:
                   ) AND c.status <> 'complete'
                 ORDER BY c.sequence
             """, (self.project, scope, scope)).fetchall()
-            return [dict(row) for row in rows]
+            return [dict(row, blocking_problems=json.loads(row['blocking_problems'])) for row in rows]
 
     @classmethod
     def open(cls, sandbox: Path, project: str) -> "Store":

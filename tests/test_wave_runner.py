@@ -1227,7 +1227,11 @@ class TestChunkHandoff(RunnerTestCase):
     def test_wave_seven_runs_three_parallel_lenses(self) -> None:
         """P10: three patch lenses, all parallel — no chained state_tracker."""
         self.seed()
-        runner = self.runner(self.patcher("position", "frame-left"))
+        def responder(n, user):
+            name = next(name for name in ('atmosphere_agent', 'blocking_agent', 'sfx_agent')
+                        if f'role for {name}' in user)
+            return self.patcher(AGENTS[name].patch_fields[0], 'as written')(n, user)
+        runner = self.runner(responder)
 
         report = self.run_async(runner.run_wave("7"))
 
@@ -1605,7 +1609,8 @@ class TestGates(RunnerTestCase):
 
     def test_the_gate_shows_unclaimed_source_and_dangling_references(self) -> None:
         node = {"cid": "chr_0001", "extent": "(r0001-r0001)", "who": "cast_nobody"}
-        runner = self.runner(lambda n, user: answer([node]), gate_waves=("3",))
+        runner = self.runner(lambda n, user: answer([node] if 'role for chrono_agent' in user else []),
+                             gate_waves=("3",))
 
         report = self.run_async(runner.run(["3"]))
         gate = report.waves[0].gate
@@ -1721,7 +1726,7 @@ class TestArtifactsAndEvents(RunnerTestCase):
         seen: list[dict] = []
         self.seed_cast("ren", "sett")
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"state_{n}"}]), on_event=seen.append
+            lambda n, user: answer([{"cid": f"state_{n}"}], patches=[]), on_event=seen.append
         )
         self.run_async(runner.run(["3.5"]))
 
@@ -1800,6 +1805,12 @@ class TestDiagnosticsSurvive(RunnerTestCase):
     #: write. One problem per call, and the sentence is the agent's own.
     NAMELESS = {"note": "declared without an id"}
 
+    @staticmethod
+    def advisory_answer(n):
+        # Stored unchanged with one naming diagnostic. Unlike NAMELESS this
+        # does not refuse a write, so later-wave report tests can advance.
+        return answer([{'cid': f'aes_Bad{n}'}])
+
     def test_a_run_that_raises_leaves_the_earlier_waves_problems_on_disk(self) -> None:
         """Wave 1's diagnostics survive wave 2 dying on top of them.
 
@@ -1811,7 +1822,7 @@ class TestDiagnosticsSurvive(RunnerTestCase):
             if "cast_agent" in user:
                 return LlmError("that request was malformed", status_code=400,
                                 provider="fake")
-            return answer([self.NAMELESS])
+            return self.advisory_answer(n)
 
         runner = self.runner(responder)
 
@@ -1827,7 +1838,7 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         ]
         # Five lenses at wave 1, each told the same thing about the same fault.
         self.assertEqual(len(recorded), 5)
-        self.assertTrue(all("no usable cid" in problem for problem in recorded))
+        self.assertTrue(all("lowercase ASCII" in problem for problem in recorded))
         self.assertEqual(
             sorted(agent["agent"] for agent in wave_one["agents"]),
             ["aesthetic_agent", "cultures_agent", "species_agent",
@@ -1853,7 +1864,7 @@ class TestDiagnosticsSurvive(RunnerTestCase):
             document = json.loads(path.read_text(encoding="utf-8"))
             seen.append((event["wave"], event["problems"], document["problem_count"]))
 
-        runner = self.runner(lambda n, user: answer([self.NAMELESS]), on_event=watch)
+        runner = self.runner(lambda n, user: self.advisory_answer(n), on_event=watch)
         self.run_async(runner.run(["1", "2"]))
 
         # At each wave boundary the file already holds every problem the run has
@@ -1898,7 +1909,9 @@ class TestDiagnosticsSurvive(RunnerTestCase):
     def test_the_count_agrees_with_the_detail_it_points_at(self) -> None:
         """`problem_count` is what `status.json` records, totalled from the lists."""
         runner = self.runner(lambda n, user: answer([self.NAMELESS]))
-        report = self.run_async(runner.run(["1"]))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(["1"]))
+        report = runner.report
 
         document = json.loads(
             (self.tmp / "run_report.json").read_text(encoding="utf-8")
@@ -1970,7 +1983,7 @@ class TestDiagnosticsSurvive(RunnerTestCase):
             if "cast_agent" in user:
                 return LlmError("that request was malformed", status_code=400,
                                 provider="fake")
-            return answer([self.NAMELESS])
+            return self.advisory_answer(n)
 
         runner = self.runner(responder)
         with self.assertRaises(LlmError):

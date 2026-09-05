@@ -130,6 +130,9 @@ class AgentResult:
     # Advisory findings: recorded beside the call, never a reason to refuse a
     # write or to mark the call unreadable.
     notes: list[str] = field(default_factory=list)
+    # Refused writes or an invalid completion envelope. These are execution
+    # failures, distinct from advisory checks on content that was stored.
+    blocking_problems: list[str] = field(default_factory=list)
 
 
 def _planner_ordered_pictures(
@@ -807,7 +810,8 @@ async def call_agent(
             False, problems, truncated=truncated,
         )
 
-    roster = _read_roster(spec, raw, problems=problems)
+    blocking_problems: list[str] = []
+    roster = _read_roster(spec, raw, problems=blocking_problems)
     cid_writes: list[str] = []
     patch_writes: list[str] = []
     edge_writes = 0
@@ -819,7 +823,7 @@ async def call_agent(
                 store=store,
                 run=run,
                 scope=scope,
-                problems=problems,
+                problems=blocking_problems,
                 subject=subject,
                 notes=notes,
             )
@@ -832,7 +836,8 @@ async def call_agent(
             run=run,
             scope=scope,
             freedom=freedom,
-            problems=problems,
+            problems=blocking_problems,
+            advisories=problems,
             nodes_optional=roster is not None,
             ledger=ledger,
             call=call or spec.name,
@@ -844,7 +849,7 @@ async def call_agent(
         store=store,
         run=run,
         owner=None,
-        problems=problems,
+        problems=blocking_problems,
     )
     if spec.emits != PATCHES:
         # Read the three speech emits back against their own contracts. Reports
@@ -852,12 +857,14 @@ async def call_agent(
         problems.extend(
             speech_emit_problems(spec.name, raw, store=store, scope=scope, call=call)
         )
+    has_more = _has_more(spec, raw, blocking_problems, truncated=truncated)
+    problems = blocking_problems + problems
     return AgentResult(
         cid_writes,
         raw,
         usage,
         payload.prefix_hash,
-        _has_more(spec, raw, problems, truncated=truncated),
+        has_more,
         result.content,
         not problems if spec.name in VIDEO_AGENT_NAMES else True,
         problems,
@@ -866,6 +873,7 @@ async def call_agent(
         list(roster or []),
         truncated,
         notes,
+        blocking_problems,
     )
 
 
@@ -878,6 +886,7 @@ def _write_nodes(
     scope: str | None,
     freedom: str | None,
     problems: list[str],
+    advisories: list[str],
     nodes_optional: bool = False,
     ledger: MintLedger | None = None,
     call: str = "",
@@ -894,6 +903,7 @@ def _write_nodes(
         return [], 0
 
     written: list[str] = []
+    seen: set[str] = set()
     edges = 0
     wrap_problems = _required_wrap_problems(spec, nodes)
     for index, item in enumerate(nodes):
@@ -904,6 +914,10 @@ def _write_nodes(
         if not isinstance(cid, str) or not cid.strip():
             problems.append(f"{spec.name}: nodes[{index}] has no usable cid")
             continue
+        if cid in seen:
+            problems.append(f"{spec.name}: duplicate node {cid} in one response; later write refused")
+            continue
+        seen.add(cid)
         edge_problem = _required_node_edge_problem(spec, item)
         if edge_problem:
             problems.append(f"{spec.name}: {cid} — {edge_problem}; node refused")
@@ -934,9 +948,9 @@ def _write_nodes(
         )
         written.append(cid)
         for problem in canon.validate(cid):
-            problems.append(f"{spec.name}: {cid} — {problem}")
+            advisories.append(f"{spec.name}: {cid} — {problem}")
         for problem in _wardrobe_state_problems(cid, item):
-            problems.append(f"{spec.name}: {cid} — {problem}")
+            advisories.append(f"{spec.name}: {cid} — {problem}")
         edges += _write_edges(
             spec,
             item.get(EDGES_KEY),
@@ -1373,12 +1387,13 @@ def _has_more(
     if truncated:
         return True
     if HAS_MORE_KEY not in raw:
-        return False
+        problems.append(f"{spec.name}: response has no `{HAS_MORE_KEY}` completion flag")
+        return True
     value = raw[HAS_MORE_KEY]
     if isinstance(value, bool):
         return value
     problems.append(f"{spec.name}: has_more is not boolean")
-    return False
+    return True
 
 
 def _tags(

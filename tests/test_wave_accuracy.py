@@ -262,7 +262,7 @@ class ScriptedClient:
                 break
         spec = AGENTS.get(agent)
         prefix = spec.namespaces[0] if spec and spec.namespaces else "unk_"
-        cid = f"{prefix}eval"
+        cid = f"{prefix}eval_{len(self.calls)}"
         self.calls.append(agent)
         return LlmResult(
             content=json.dumps({
