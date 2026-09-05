@@ -95,6 +95,6 @@ Relevant files: `20260905-045200_dev-post-deploy-probe.log`,
 `20260905-045600_dev-credit-grant.png`, `20260905-050300_member-menu.png`,
 and `20260905-050700_member-admin-link-denied.png`.
 
-Localhost source/recovery evidence is recorded separately in [[MS Localhost Cloud
-Proof]]. A historical report's old environment blockers should be read with this
+Localhost source/recovery evidence is recorded separately in [[MS Localhost Cloud Proof]]. A historical report's old environment blockers should be read with this
 later report; clearing a runtime blocker does not complete the release.
+
