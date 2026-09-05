@@ -66,6 +66,16 @@ class AgentSpec:
     reasoning_effort: str | None = None
 
     @property
+    def patch_targets(self) -> tuple[str, ...]:
+        if self.emits != PATCHES:
+            return ()
+        if self.name == "presence_agent":
+            return ("xtr_", "crd_")
+        if self.name in VIDEO_AGENT_NAMES:
+            return ("video_",)
+        return PATCH_TARGETS
+
+    @property
     def runs_chained(self) -> bool:
         return self.chunk_handoff in CHAINED_HANDOFFS
 

@@ -1,0 +1,103 @@
+{
+  "schema_version": "1.0.0",
+  "snapshot_id": "look_scene_01_v1",
+  "look_revision": "look_v1",
+  "scene_id": "scene_01",
+  "values": {
+    "medium": "Restrained 2D animation",
+    "shape_material_grammar": [
+      "Crisp character silhouettes and simplified matte materials."
+    ],
+    "camera_grammar": [
+      "Eye-level observant staging."
+    ],
+    "lighting_grammar": [
+      "Soft environment shadows with readable faces."
+    ],
+    "palette_roles": [
+      {
+        "role_id": "palette_accent",
+        "name": "Clue accent",
+        "color_intent": "Small warm amber accent",
+        "swatch_hex": "#B88635",
+        "usage": "Key and motivated warm highlights only."
+      }
+    ],
+    "grade_intent": [
+      "Muted slate and paper-warm neutrals."
+    ],
+    "animation_grammar": [
+      "Stable held-pose proportions; no texture crawl."
+    ],
+    "forbidden_treatments": [
+      "Unmotivated neon rim lighting."
+    ],
+    "output_color_space": "sRGB for still fixtures; delivery video transform must be specified separately."
+  },
+  "field_origins": [
+    {
+      "pointer": "/values/medium",
+      "source_id": "visual_bible_v1",
+      "source_revision": "look_v1",
+      "operation": "base",
+      "locked": false
+    },
+    {
+      "pointer": "/values/shape_material_grammar",
+      "source_id": "visual_bible_v1",
+      "source_revision": "look_v1",
+      "operation": "base",
+      "locked": false
+    },
+    {
+      "pointer": "/values/camera_grammar",
+      "source_id": "visual_bible_v1",
+      "source_revision": "look_v1",
+      "operation": "base",
+      "locked": false
+    },
+    {
+      "pointer": "/values/lighting_grammar",
+      "source_id": "visual_bible_v1",
+      "source_revision": "look_v1",
+      "operation": "base",
+      "locked": false
+    },
+    {
+      "pointer": "/values/palette_roles",
+      "source_id": "visual_bible_v1",
+      "source_revision": "look_v1",
+      "operation": "base",
+      "locked": false
+    },
+    {
+      "pointer": "/values/grade_intent",
+      "source_id": "visual_bible_v1",
+      "source_revision": "look_v1",
+      "operation": "base",
+      "locked": false
+    },
+    {
+      "pointer": "/values/animation_grammar",
+      "source_id": "visual_bible_v1",
+      "source_revision": "look_v1",
+      "operation": "base",
+      "locked": false
+    },
+    {
+      "pointer": "/values/forbidden_treatments",
+      "source_id": "visual_bible_v1",
+      "source_revision": "look_v1",
+      "operation": "base",
+      "locked": false
+    },
+    {
+      "pointer": "/values/output_color_space",
+      "source_id": "visual_bible_v1",
+      "source_revision": "look_v1",
+      "operation": "base",
+      "locked": false
+    }
+  ],
+  "source_bible_id": "visual_bible_v1"
+}

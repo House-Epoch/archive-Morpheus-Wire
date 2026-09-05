@@ -1,0 +1,71 @@
+{
+  "schema_version": "1.0.0",
+  "decision_id": "direction_frame_0002_v1",
+  "frame_id": "frame_0002",
+  "revision": {
+    "story_revision": "story_v1",
+    "coverage_revision": "coverage_v1",
+    "look_revision": "look_v1",
+    "catalog_revision": "catalog_v1",
+    "board_revision": "board_v1",
+    "capability_revision": "cap_fixture_v1",
+    "budget_revision": "budget_v1",
+    "branch_id": "branch_main"
+  },
+  "intent_sha256": "99959aeb0114003d084e5ddb03255571fb2a55b10a4b302464b64b43cc0abf28",
+  "context_manifest_id": "context_frame_0002_v1",
+  "operation": "generate",
+  "shot": {
+    "shot_size": "close",
+    "angle": "Eye-level three-quarter view",
+    "lens_intent": "Natural perspective with shallow separation",
+    "camera_height": "At seated eye height",
+    "camera_axis": "Preserve Mara screen-left of the table",
+    "composition": "Mara in the left third; key visible in the lower right foreground",
+    "focus": "Mara eyes and recognizable key silhouette",
+    "action": "Mara notices the key, which remains on the table",
+    "performance": "Small eye movement and restrained recognition",
+    "motion_phase": "Recognition before reaching"
+  },
+  "visible_variant_ids": [
+    "variant_mara_coat",
+    "variant_key_brass"
+  ],
+  "references": [
+    {
+      "binding_id": "ref_identity",
+      "artifact_id": "asset_mara_identity",
+      "variant_id": "variant_mara_coat",
+      "role": "identity",
+      "reason": "Preserve approved face and coat."
+    },
+    {
+      "binding_id": "ref_previous",
+      "artifact_id": "asset_frame_0001",
+      "variant_id": null,
+      "role": "previous_frame",
+      "reason": "Preserve table geography and light."
+    }
+  ],
+  "base_artifact_id": null,
+  "observed_artifact_ids": [
+    "asset_frame_0001"
+  ],
+  "look_snapshot_id": "look_scene_01_v1",
+  "preserve": [
+    {
+      "subject_id": "prop_key",
+      "property": "location",
+      "instruction": "Key stays on the table."
+    }
+  ],
+  "change": [
+    {
+      "subject_id": "frame_0002",
+      "property": "composition",
+      "instruction": "Bring recognition and key into one readable composition."
+    }
+  ],
+  "decision_summary": "The previous wide established geography; this closer view makes recognition legible without advancing the action.",
+  "invented_prompt_suffix": "Just fix whatever is missing."
+}

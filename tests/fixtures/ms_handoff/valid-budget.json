@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0.0",
+  "budget_revision": "budget_v1",
+  "frame_mode": "banded",
+  "requested_frames": 24,
+  "lower_frames": 22,
+  "upper_frames": 24,
+  "reserve_slots": 2,
+  "scene_allocations": [
+    {
+      "scene_id": "scene_01",
+      "minimum": 3,
+      "target": 4,
+      "maximum": 6
+    },
+    {
+      "scene_id": "scene_02",
+      "minimum": 4,
+      "target": 6,
+      "maximum": 8
+    },
+    {
+      "scene_id": "scene_03",
+      "minimum": 5,
+      "target": 7,
+      "maximum": 9
+    },
+    {
+      "scene_id": "scene_04",
+      "minimum": 3,
+      "target": 5,
+      "maximum": 7
+    }
+  ],
+  "authorized_micro_usd": 100000000,
+  "repair_hold_micro_usd": 15000000,
+  "image_attempt_cap": 60,
+  "video_attempt_cap": 12,
+  "agent_call_cap": 150,
+  "generated_video_ms_cap": 120000,
+  "delivered_video_ms_cap": 60000,
+  "per_image_attempt_cap": 2,
+  "per_clip_attempt_cap": 2,
+  "contract_repair_call_cap": 2,
+  "semantic_replan_cap": 1,
+  "tariff_revision": "fictional_tariff_v1"
+}

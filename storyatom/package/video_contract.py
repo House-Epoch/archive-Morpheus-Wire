@@ -1363,14 +1363,13 @@ def video_agent_emit_problems(
             row["dialogue_id"]: row["text"]
             for row in effective_dialogue_rows(view, subject, frames)
         }
-        # Arithmetic repair first (recorded on the rows and as notes); only a
-        # span the repair cannot fix reaches the hard band below.
-        acting_pace_repair(value, texts)
+        # Timing is authored performance. Numerical span/clip constraints may
+        # reject it, but validation must never accelerate speech or move its
+        # duration into a reaction. Pace remains advisory in video_agent_notes.
         return [
             f"{agent_name}: {problem}"
             for problem in (
                 _acting_plan_problems(value, clip_plan, view, subject, frames)
-                + acting_pace_problems(value, texts)
             )
         ]
     if field == "video_motion_plan_v2":

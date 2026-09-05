@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0.0",
+  "context_manifest_id": "context_frame_0002_v1",
+  "revision": {
+    "story_revision": "story_v1",
+    "coverage_revision": "coverage_v1",
+    "look_revision": "look_v1",
+    "catalog_revision": "catalog_v1",
+    "board_revision": "board_v1",
+    "capability_revision": "cap_fixture_image_v1",
+    "budget_revision": "budget_v1",
+    "branch_id": "branch_main"
+  },
+  "target_id": "frame_0002",
+  "required_ids": [
+    "frame_0002",
+    "chr_0002",
+    "variant_mara_coat",
+    "variant_key_brass",
+    "look_scene_01_v1",
+    "asset_frame_0001",
+    "observation_frame_0001"
+  ],
+  "loaded_ids": [
+    "frame_0002",
+    "chr_0002",
+    "variant_mara_coat",
+    "variant_key_brass",
+    "look_scene_01_v1",
+    "asset_frame_0001",
+    "observation_frame_0001"
+  ],
+  "unresolved_required_ids": [],
+  "optional_omissions": [],
+  "source_spans": [],
+  "prior_accepted_artifact_ids": [
+    "asset_frame_0001"
+  ],
+  "observation_ids": [
+    "observation_frame_0001"
+  ],
+  "board_id": "board_scene_01_v1",
+  "look_snapshot_id": "look_scene_01_v1",
+  "capability_id": "cap_fixture_image_v1",
+  "budget_snapshot_id": "budget_v1",
+  "complete": true
+}

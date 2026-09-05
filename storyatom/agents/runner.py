@@ -1068,11 +1068,7 @@ def _write_edges(
 
 
 def _patch_targets(spec: AgentSpec) -> tuple[str, ...]:
-    if spec.name == "presence_agent":
-        return "xtr_", "crd_"
-    if spec.name in VIDEO_AGENT_NAMES:
-        return ("video_",)
-    return PATCH_TARGETS
+    return spec.patch_targets
 
 
 def _presence_patch(
