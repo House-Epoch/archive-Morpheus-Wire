@@ -212,7 +212,7 @@ async def test_run_repair_allowance_has_safe_actionable_durable_diagnostic(monke
 
     async def fail(*args, **kwargs):
         response = httpx.Response(400, request=httpx.Request('POST', 'https://test.invalid/rpc/reserve'),
-            json={'code': 'P0001', 'message': message, 'details': secret})
+                                  json={'code': 'P0001', 'message': message, 'details': secret})
         try:
             response.raise_for_status()
         except httpx.HTTPStatusError as cause:
@@ -222,7 +222,7 @@ async def test_run_repair_allowance_has_safe_actionable_durable_diagnostic(monke
     result = await runtime_module.run_claimed(db, project_dir=tmp_path / 'test-project')
     assert result['status'] == 'needs_input'
     _, raw = await ProductionRuns(db).cloud.read(project_id='test-project', user_id=db.user,
-        artifact_id=result['diagnostic_reference']['artifact_id'])
+                                               artifact_id=result['diagnostic_reference']['artifact_id'])
     assert secret.encode() not in raw
     diagnostic = json.loads(raw)
     assert diagnostic['error_type'] == 'SupabaseRequestError'

@@ -35,11 +35,19 @@ class ReplicateAVTransport:
         """Read-only version/schema check immediately before a new submission."""
         spec = request['profile']
         path = 'https://api.replicate.com/v1/models/'+spec['model']
-        response = await self.client.get(path, headers={'Authorization': 'Bearer '+self.key})
-        if response.status_code != 200 or len(response.content) > 4_000_000:
-            raise AVAuditError('Current model metadata unavailable; audit remains unsubmitted')
+        raw = bytearray()
         try:
-            version = response.json()['latest_version']
+            async with self.client.stream('GET', path, headers={'Authorization': 'Bearer '+self.key}) as response:
+                if response.status_code != 200:
+                    raise AVAuditError('Current model metadata unavailable; audit remains unsubmitted')
+                async for chunk in response.aiter_bytes():
+                    if len(raw)+len(chunk) > 4_000_000:
+                        raise AVAuditError('Current model metadata unavailable; audit remains unsubmitted')
+                    raw.extend(chunk)
+        except httpx.HTTPError as exc:
+            raise AVAuditError('Current model metadata unavailable; audit remains unsubmitted') from exc
+        try:
+            version = json.loads(raw)['latest_version']
             if (version['id'] != spec['model_version']
                     or version['openapi_schema'] != EVIDENCE['models'][spec['model']]['schema']):
                 raise AVAuditError('Current provider schema/version differs from the approved evidence')

@@ -16,16 +16,16 @@ def test_filtered_runtime_evidence_is_packaged_and_importable(tmp_path):
     if not go:
         pytest.skip('Packaging verification requires test-only Go/Moby matcher; Dockerfile still enforces real image import')
     result = subprocess.run([go, 'run', '.', str(ROOT), str(tmp_path)], cwd=ROOT/'tests/docker_context',
-        capture_output=True, text=True, timeout=120, check=True)
+                            capture_output=True, text=True, timeout=120, check=True)
     assert set(result.stdout.splitlines()) == {'pipeline/directing/av_profiles.py',
-        'docs/01-architecture/ms-full-av-primary-evidence.json'}
+                                          'docs/01-architecture/ms-full-av-primary-evidence.json'}
     evidence = tmp_path/'docs/01-architecture/ms-full-av-primary-evidence.json'
     assert evidence.read_bytes() == (ROOT/'docs/01-architecture/ms-full-av-primary-evidence.json').read_bytes()
     probe = "import runpy,json,sys; m=runpy.run_path(sys.argv[1]); print(json.dumps([m['profile'](m['AV'])['evidence_sha256'],m['profile'](m['AUDIO'])['evidence_sha256']]))"
     imported = subprocess.run([sys.executable, '-c', probe, str(tmp_path/'pipeline/directing/av_profiles.py')],
-        cwd=ROOT, capture_output=True, text=True, timeout=30, check=True)
+                              cwd=ROOT, capture_output=True, text=True, timeout=30, check=True)
     checksum = hashlib.sha256(json.dumps(json.loads(evidence.read_text()), sort_keys=True,
-        ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+                                         ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
     assert json.loads(imported.stdout) == [checksum, checksum]
     dockerfile = (ROOT/'Dockerfile').read_text()
     assert 'from pipeline.directing.av_profiles import AV, AUDIO, profile; profile(AV); profile(AUDIO)' in dockerfile

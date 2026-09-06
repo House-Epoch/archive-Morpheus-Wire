@@ -26,7 +26,7 @@ async def prepared_context(count):
     options['limits'] = limits.images
     for index in range(1, count):
         image = await cloud.put(project_id='test-project', user_id=db.user,
-            content=pixels((index, index + 20, index + 40)), media_type='image/png', role='identity')
+                                content=pixels((index, index + 20, index + 40)), media_type='image/png', role='identity')
         options['selections'].append(ImageSelection(image.reference(), (f'entity_{index}',), ('identity',)))
     prepared = await prepare_image_director(**options)
     return db, cloud, previous, prepared, limits
@@ -46,12 +46,12 @@ async def test_capacity_matches_actual_observer_with_prior_frame_already_in_exac
             preflight_still_observer_capacity(prepared, limits=limits)
     assert prepared.record() == original
     record = await cloud.put(project_id='test-project', user_id=db.user,
-        content=canonical(original), media_type='application/json', role='manifest')
+                             content=canonical(original), media_type='application/json', role='manifest')
     generated = await cloud.put(project_id='test-project', user_id=db.user,
-        content=pixels('green'), media_type='image/png', role='frame')
+                                content=pixels('green'), media_type='image/png', role='frame')
     observe = {'cloud': cloud, 'project_id': 'test-project', 'user_id': db.user,
-        'director_input_reference': record.reference(), 'artifact_reference': generated.reference(),
-        'observation_id': 'observation_target', 'limits': limits}
+               'director_input_reference': record.reference(), 'artifact_reference': generated.reference(),
+               'observation_id': 'observation_target', 'limits': limits}
     if count == 13:
         observed = await prepare_observer(**observe)
         assert len(observed.attachments) == 14
@@ -77,7 +77,7 @@ def lane_runtime(prepared, limits, stage='frames'):
     runtime, _, _, _ = setup_runtime()
     target_key = 'frame_id' if stage == 'frames' else 'clip_id'
     state = {'lane': {'intent_reference': {}}, 'revision_stamp': {'board_revision': 'board-1'},
-        'slots': [{target_key: 'target-1', 'accepted_take_id': None}]}
+             'slots': [{target_key: 'target-1', 'accepted_take_id': None}]}
     runtime.context.update(refs={'coverage' if stage == 'frames' else 'clip_lane': {}}, usage_job_id=str(uuid4()))
     runtime.board = runtime.clips = SimpleNamespace(snapshot=AsyncMock(return_value=state))
     runtime._review = AsyncMock(return_value=None)
@@ -106,8 +106,10 @@ async def test_frame_preflight_runs_after_exact_preparation_and_before_any_paid_
         with pytest.raises(DirectorInputError, match='sufficient observer capacity before generation'):
             await runtime.execute_lane('frames')
         runtime.put.assert_not_awaited()
-        runtime.attempt_id.assert_not_awaited()
-        runtime._attempt_exists.assert_not_awaited()
+        runtime.attempt_id.assert_awaited_once_with(
+            'target-1', 'director', {'board_revision': 'board-1'})
+        runtime._attempt_exists.assert_awaited_once_with(
+            runtime.attempt_id.return_value)
         runtime.directors['frames'].reserve.assert_not_awaited()
         runtime.directors['frames'].execute.assert_not_awaited()
     else:

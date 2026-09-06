@@ -29,8 +29,10 @@ automatic_acceptance (false). Use numeric times on the complete source timeline.
 def _interval(row, duration_ms, *, seconds=False):
     start, end = (row.get(key) for key in (('start', 'end') if seconds else ('start_ms', 'end_ms')))
     scale = 1000 if seconds else 1
+    # JSON integers have arbitrary precision. Bound by the source first so a
+    # huge integer never reaches math.isfinite's conversion to float.
     if any(isinstance(value, bool) or not isinstance(value, (int, float))
-           or not math.isfinite(value) for value in (start, end)):
+           or not 0 <= value <= duration_ms/scale or not math.isfinite(value) for value in (start, end)):
         raise ValueError('Observation timestamp is absent or nonfinite')
     if not 0 <= start*scale <= end*scale <= duration_ms:
         raise ValueError('Observation timestamp exceeds the actual complete source')

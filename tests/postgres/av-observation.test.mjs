@@ -182,8 +182,10 @@ test('usage and live fence are checked before the one submission permit',async()
 });
 
 test('approval expiry after reservation refuses first POST without losing its hold',async()=>{
-  const value=await setup({approvalChanges:{expires_at:new Date(Date.now()+1500).toISOString()}}),args=await parameters(value);
-  await reserve(args);await new Promise(resolve=>setTimeout(resolve,1600));
+  const value=await setup({approvalChanges:{expires_at:new Date(Date.now()+5000).toISOString()}}),args=await parameters(value);
+  assert.equal((await reserve(args)).status,'reserved');
+  const remaining=new Date(value.approval.value.expires_at).getTime()-Date.now();
+  await new Promise(resolve=>setTimeout(resolve,Math.max(remaining,0)+100));
   await reserve(args); // exact replay must not renew the expiry or reserve twice
   await assert.rejects(begin(args),/av_approval_expired/);
   assert.equal(Number((await balance(value.run)).held_micro_usd),5800000);

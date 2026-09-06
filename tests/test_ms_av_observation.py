@@ -90,7 +90,7 @@ def clip(tmp_path_factory):
     return path.read_bytes()
 
 
-async def setup(clip, identity=AV, provider=None):
+async def _observation(clip, identity=AV, provider=None):
     db = CloudDouble()
     db.rpcs, db.settlements = [], []
     run_id, attempt_id, usage_id = (str(uuid4()) for _ in range(3))
@@ -188,7 +188,7 @@ async def test_malformed_or_oversize_paid_reply_has_durable_redacted_diagnostic(
         methods.append(request.method)
         return httpx.Response(201, content=body)
 
-    db, service, _, args = await setup(clip, provider=provider)
+    db, service, _, args = await _observation(clip, provider=provider)
     try:
         result = await service.execute(**args)
         assert result['status'] == 'operator_reconciliation' and not db.settlements
@@ -208,7 +208,7 @@ async def test_malformed_or_oversize_paid_reply_has_durable_redacted_diagnostic(
 
 @pytest.mark.asyncio
 async def test_complete_context_over_request_restore_cap_stops_before_reservation(clip):
-    db, service, request, args = await setup(clip)
+    db, service, request, args = await _observation(clip)
     common = {key: args[key] for key in ('project_id', 'user_id')}
     try:
         context = await service.cloud.put(**common, content=canonical({'complete_source': 'x'*2_100_000}),
@@ -235,7 +235,7 @@ async def test_model_preflight_uses_get_and_rejects_changed_schema_without_submi
         return httpx.Response(200, json={'latest_version': {'id': profile(AV)['model_version'],
             'openapi_schema': EVIDENCE['models']['google/gemini-3.1-pro']['schema']}})
 
-    _, service, request, _ = await setup(clip)
+    _, service, request, _ = await _observation(clip)
     transport = ReplicateAVTransport(api_key='synthetic', _transport=httpx.MockTransport(provider))
     try:
         await transport.verify_profile(request)
@@ -251,7 +251,7 @@ async def test_model_preflight_uses_get_and_rejects_changed_schema_without_submi
 
 @pytest.mark.asyncio
 async def test_reservation_replay_keeps_same_signed_urls_and_usage_identity(clip):
-    db, service, request, args = await setup(clip)
+    db, service, request, args = await _observation(clip)
     try:
         assert 'tariff_revision' not in request['revision_stamp']
         assert request['tariff_snapshot']['revision'] == db.budget['plan']['tariff_revision']
@@ -279,7 +279,7 @@ async def test_terminal_archive_failure_recovers_same_id_without_another_post(cl
         methods.append(request.method)
         return httpx.Response(201 if request.method == 'POST' else 200, json=terminal(AUDIO))
 
-    db, service, _, args = await setup(clip, AUDIO, provider)
+    db, service, _, args = await _observation(clip, AUDIO, provider)
     record = service.budget.record_response
     service.budget.record_response = AsyncMock(side_effect=RuntimeError('offline database outage'))
     try:
@@ -318,7 +318,7 @@ async def test_one_post_durable_identity_before_parse_raw_before_settlement_and_
         assert json.loads(request.content)['input']['max_output_tokens'] == 4096
         return httpx.Response(201, content=raw)
 
-    db, service, _request, args = await setup(clip, provider=provider)
+    db, service, _request, args = await _observation(clip, provider=provider)
     try:
         result = await service.execute(**args)
         assert result['status'] == 'report_with_warnings' and result['automatic_acceptance'] is False
@@ -343,7 +343,7 @@ async def test_uncertain_post_never_repeated_and_no_usage_fabricated(clip):
         methods.append(request.method)
         raise httpx.ReadTimeout('intercepted', request=request)
 
-    db, service, _, args = await setup(clip, provider=provider)
+    db, service, _, args = await _observation(clip, provider=provider)
     try:
         assert (await service.execute(**args))['status'] == 'operator_reconciliation'
         fresh = PaidAVObservation(db, transport=service.transport)
@@ -364,7 +364,7 @@ async def test_known_id_get_recovers_after_approval_and_source_removed(clip):
         assert request.url.path == '/v1/predictions/audit123'
         return httpx.Response(200, json=terminal(AUDIO))
 
-    db, service, request, args = await setup(clip, AUDIO, provider)
+    db, service, request, args = await _observation(clip, AUDIO, provider)
     try:
         assert (await service.execute(**args))['status'] == 'awaiting_same_response'
         # Discard every mutable input and approval. Immutable paid request and
@@ -382,7 +382,7 @@ async def test_known_id_get_recovers_after_approval_and_source_removed(clip):
 
 @pytest.mark.asyncio
 async def test_wrong_model_identity_preserved_and_missing_metrics_keep_hold(clip):
-    db, service, _, args = await setup(clip, provider=lambda req: httpx.Response(201, json=terminal(model='unexpected')))
+    db, service, _, args = await _observation(clip, provider=lambda req: httpx.Response(201, json=terminal(model='unexpected')))
     try:
         result = await service.execute(**args)
         assert result['status'] == 'awaiting_actual_cost'
@@ -402,7 +402,7 @@ async def test_wrong_get_identity_retains_original_id_and_exact_diagnostic(clip)
         value = terminal(AUDIO, status='processing', metrics={}) if request.method == 'POST' else terminal(AUDIO, id='another123')
         return httpx.Response(201 if request.method == 'POST' else 200, json=value)
 
-    db, service, _, args = await setup(clip, AUDIO, provider)
+    db, service, _, args = await _observation(clip, AUDIO, provider)
     try:
         await service.execute(**args)
         result = await PaidAVObservation(db, transport=service.transport).execute(**args)
@@ -417,7 +417,7 @@ async def test_wrong_get_identity_retains_original_id_and_exact_diagnostic(clip)
 
 @pytest.mark.asyncio
 async def test_expired_url_or_changed_reference_fails_before_begin_and_direct_transport(clip):
-    db, service, request, _ = await setup(clip)
+    db, service, request, _ = await _observation(clip)
     try:
         changed = deepcopy(request)
         changed['media_urls'][0]['reference']['sha256'] = '0'*64
@@ -445,7 +445,7 @@ async def test_expired_url_or_changed_reference_fails_before_begin_and_direct_tr
 
 @pytest.mark.asyncio
 async def test_advisory_timestamps_and_actual_words_are_never_accepted_automatically(clip):
-    _, service, request, _ = await setup(clip)
+    _, service, request, _ = await _observation(clip)
     try:
         value = {'source_sha256': request['source_reference']['sha256'], 'visual_findings': [],
             'dialogue': [{'start_ms': 1, 'end_ms': 5000, 'heard_text': 'uncertain', 'speaker_label': 'speaker0',

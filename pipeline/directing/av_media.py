@@ -31,8 +31,11 @@ def inspect_full_media(raw: bytes) -> tuple[dict, bytes]:
         path.write_bytes(raw)
 
         def run(args):
-            result = subprocess.run(args, capture_output=True, stdin=subprocess.DEVNULL,
-                timeout=60, check=False)
+            try:
+                result = subprocess.run(args, capture_output=True, stdin=subprocess.DEVNULL,
+                                        timeout=60, check=False)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise AVAuditError('Full audiovisual decoder unavailable or timed out') from exc
             if result.returncode:
                 raise AVAuditError('Full audiovisual derivation failed; original cloud media retained')
             return result.stdout
@@ -47,11 +50,22 @@ def inspect_full_media(raw: bytes) -> tuple[dict, bytes]:
             raise AVAuditError('One motion and one mono/stereo audio stream required')
         frames = json.loads(run(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file,pipe',
             '-select_streams', str(motion[0]['index']), '-show_frames', '-show_entries',
-            'frame=best_effort_timestamp_time,pkt_duration_time', '-of', 'json', str(path)]))['frames']
-        points = [float(row['best_effort_timestamp_time']) for row in frames]
+            'frame=best_effort_timestamp_time,pkt_duration_time,duration_time', '-of', 'json', str(path)]))['frames']
+        try:
+            points = [float(row['best_effort_timestamp_time']) for row in frames]
+            durations = [float(row.get('duration_time', row.get('pkt_duration_time'))) for row in frames]
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise AVAuditError('Exact finite source frame timestamps and durations required') from exc
         if (not 1 <= len(points) <= 362 or points[0] != 0 or any(not 0 <= point <= 16 for point in points)
+                or any(not math.isfinite(value) or abs(value-1/24) > 0.00001 for value in durations)
                 or any(abs(b-a-1/24) > 0.00001 for a, b in pairwise(points))):
             raise AVAuditError('Measured source frame timestamps do not support the exact 24fps audit')
+        # Container duration can include a longer audio track. Contiguous
+        # frame timestamps alone do not prove video covers that whole source.
+        # Permit only the millisecond rounding of the measured container end.
+        motion_end_ms = 1000*(points[-1]+durations[-1])
+        if abs(motion_end_ms-measured['duration_ms']) > 1:
+            raise AVAuditError('Motion frames do not cover the complete source duration')
         try:
             audio_origin = float(audio[0]['start_time'])
             if not math.isfinite(audio_origin) or not 0 <= audio_origin < measured['duration_ms']/1000:
@@ -70,21 +84,22 @@ def inspect_full_media(raw: bytes) -> tuple[dict, bytes]:
             raise AVAuditError('Complete derived PCM exceeds its finite audio contract')
         proof = {'format': 'ms.full_av_evidence/v1', 'source_sha256': hashlib.sha256(raw).hexdigest(),
             'measured_media': measured, 'motion_stream': motion[0], 'audio_stream': audio[0],
-            'motion_frames': frames, 'motion_frame_count': len(frames), 'requested_video_fps': 24,
+            'motion_frames': frames, 'motion_frame_count': len(frames), 'motion_end_ms': motion_end_ms,
+            'requested_video_fps': 24,
             'all_packets_decoded': True, 'audio_pcm': pcm,
-            'audio_transform': 'Decode complete sole audio stream to signed16bit PCM; no trim, resample, remix or gain change.',
+            'audio_transform': 'Decode complete sole audio stream to signed 16-bit PCM; no trim, resample, remix or gain change.',
             'pcm_timeline_origin_seconds': audio[0].get('start_time'),
             'semantic_audio_inspected': False, 'provider_frame_coverage_verified': False,
             'automatic_acceptance': False,
             'limitations': ['Complete decoded source is input evidence, not an assertion of provider attention.',
-                'PCM quantizes decoded samples to16bit; original compressed audio remains in the exact MP4.']}
+                'PCM quantizes decoded samples to 16-bit; original compressed audio remains in the exact MP4.']}
     return proof, wav
 
 
 async def prepare_av_inputs(*, cloud, project_id: str, user_id: str, source_reference: dict,
                             context_reference: dict, image_references: list[dict]) -> dict:
     if len(image_references) > 10 or len({row['artifact_id'] for row in image_references}) != len(image_references):
-        raise AVAuditError('All exact references must fit the10image audit bound without packing or dropping')
+        raise AVAuditError('All exact references must fit the 10 image audit bound without packing or dropping')
     source, raw = await cloud.read(project_id=project_id, user_id=user_id,
         artifact_id=source_reference['artifact_id'], maximum_bytes=100_000_000)
     if source.reference() != source_reference or source.role != 'clip' or source.media_type != 'video/mp4':
