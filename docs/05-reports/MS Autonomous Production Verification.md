@@ -300,3 +300,79 @@ rather than a new error. Thirty-seven route/state tests and 35 focused modal tes
 pass. The full Studio suite passes all 591 tests after a historical-review test
 was made to wait for its inspection control to become enabled; production build
 passes. No financial or acceptance RPC changes are part of these display fixes.
+
+## Accepted frames and cold-worker video continuation
+
+Paper Boat run `9f861504-2886-4f47-a10f-b5b1cb771e47` accepted all four
+frames by 22:00:41 UTC, each with an explicit machine actor and null human
+reviewer. Nonblocking differences and uncertainties were retained. Native
+Studio showed the growing storyboard, accepted image previews, observations,
+spending and stop controls at desktop and mobile widths. Browser error logs
+were empty during these checks. Production continued with project tabs closed.
+
+Frame two's input artifact `0d877150-41d2-5cda-80b5-d3e4b24cf6c0` binds
+first-image artifact `efad567a-a28f-5135-80d7-f788974348b1` and updated scene
+board `89dc7136-2b3f-54da-b0c4-caa43454ddb6`, including its accepted observation.
+The evidence is in the central log's `20260906-frame-continuity-proof.json`.
+
+The live frame-to-video sweep exposed an inherited SQL filter omitting clips.
+PR 717's additive migration `20260907055000_ms_clip_continuation_sweep.sql`
+changes only that stage filter in the inspected live function. All 445
+PostgreSQL tests passed. Security advisors returned the same 73 findings before
+and after. At 22:07:05 a new worker claimed video job
+`ce80fea9-aed9-541a-a7e0-16345d8ec7c2` automatically and hydrated cloud state;
+no browser request dispatched it and the four image identities stayed unchanged.
+
+Paid clip plan `58beb3ca-6112-55e5-b2a3-32a20c1325e0` partitions the accepted
+frames into four three-second clips. Paid performance attempt
+`07b0a886-1ec8-5829-a279-279150657ce0` was recovered without another purchase.
+Live preflight exposed three independent context defects: prior-frame references
+were rejected, a single-frame board assumed two columns, and plan-owned locks
+lacked their accepted plan authority. PRs 718, 719 and 720 correct those defects.
+Upstream PRs 106 and 107 preserve strict source binding. Exact saved response
+hashes and historical request manifests were not changed.
+
+PR 720 deployed `73a4639b3770`, with matching upstream pin
+`c01c0c0166b54488e7b8a1bcb28d24ef78da75fb`. Validation: 135 consumer tests,
+34 upstream tests and 7 subtests passed; Python 3.12 compilation and committed
+pin agreement passed. All four saved clip intents pass pure context replay.
+This is replay evidence, not generated-video proof. At 22:53:49 authorized
+recovery correlation `04b9405a7dd54aa4ad46e5d8a38b0667` resumed the existing
+job after native browser inspection and closing the tab. Committed production
+cost before directing was $3.907208, with zero held. Video acceptance and final
+assembly remain to be proven.
+
+The 73a4639b worker passed plan context but stopped before purchasing direction
+with `renderer_unavailable`, diagnostic `59739c9c-24bb-53f5-a10a-40ca611c7c4c`:
+4,210 immutable prompt characters exceeded the eligible 4,096-character limit.
+The follow-up adds a separately paid, bounded clip-performance replan before
+any clip direction/media purchase. It preserves plan bindings, dialogue, clocks,
+locks, accepted frames, budget and original cloud artifacts. An additive fenced
+transaction journals both context/lane versions and binds the settled owner
+response, receipt, new context and every new intent hash. Replaying the same
+attempt is idempotent. Once any clip has direction/media work or an accepted
+take, this amendment refuses to run. The existing bounded media repair path
+continues to handle generated candidates.
+
+Automated validation before applying migration 20260907056000: 48 focused Python
+tests; 72 focused PostgreSQL tests; 456 full PostgreSQL tests before the final
+additional request-guard assertion (which is included in the 72 focused tests).
+The new owner input restores from exact cloud records in the storage double;
+that test is not a live cold-storage proof. No additional live purchase was
+made while implementing or testing this recovery.
+
+Migration 20260907056000 was applied at 23:17 UTC. The connector-assigned history
+version was aligned to the exact committed migration filename without changing
+its SQL. Security advisors reported one new informational no-policy finding
+for the service-only audit table (74 total versus 73 before). Additive migration
+20260907057000 supplies explicit service-only SELECT/INSERT policies; browser
+roles retain no access and the journal remains append-only. Fifty
+focused Python tests now pass, including worker-owned re-entry and pending paid
+response recovery; 72 focused PostgreSQL tests pass, including an independently
+existing clip request that forbids the amendment. All generation remains idle.
+
+After 20260907057000, the advisor count returned to 73 with no added or removed
+finding identities relative to the pre-replan baseline.
+
+The broader media suite completed: 1,033 tests passed in 383.42 seconds. The two
+additional worker-routing assertions also pass in the 50-test focused follow-up.

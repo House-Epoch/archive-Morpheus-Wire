@@ -169,6 +169,21 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
             'The full approved look is already included by the renderer. Report incompatible limits explicitly; '
             'never omit facts, truncate source text, alter dialogue timing or invent permissions to fit.'
         )
+    if 'clip_capacity_repair' in runtime:
+        if runtime.get('phase') != 'clip_performance' or runtime.get('review_policy') != 'automatic_clear':
+            raise DirectorInputError('Clip capacity repair requires the autonomous performance owner')
+        prior = await _read_json(cloud, project_id, user_id, runtime['clip_capacity_repair']['previous_reference'],
+            'intent', limits.max_total_bytes)
+        if prior != runtime['clip_capacity_repair']['previous_lane']:
+            raise DirectorInputError('Clip capacity repair differs from its original cloud lane')
+        instruction += ('\n\nRepair clip_capacity_repair.previous_lane into a complete concise equivalent lane. '
+            'The saved diagnostic is a compiler capacity failure, not a request for human approval. '
+            'Preserve all prior required story facts, prohibitions, identity, action and creative meaning. '
+            'Preserve exact clip IDs, plan assignments, frame IDs, timing, dialogue, locks and editing authority. '
+            'Shorten equivalent prose in required facts, constraints and performance; do not repeat the '
+            'already supplied global look. Each immutable renderer floor must leave at least 700 characters '
+            'for visual bindings and director choices. Return blocked if complete meaning cannot fit. '
+            'Never remove a requirement or change the accepted plan to satisfy a length check.')
     if 'coverage_observer_constraints' in runtime:
         from pipeline.directing.coverage_capacity import coverage_constraints
         if runtime.get('phase') != 'coverage':
@@ -233,6 +248,9 @@ async def accept_story_owner(*, cloud, project_id: str, user_id: str,
     response = await contract_call({'operation': operation,
         'prepared': request, 'raw_response': raw_response})
     receipt = response['result']
+    if receipt['status'] == 'accepted' and request['task']['runtime_context'].get('clip_capacity_repair'):
+        from pipeline.directing.clip_capacity_repair import validate_repair
+        validate_repair(request['task'], receipt['result'])
     artifact = await cloud.put(project_id=project_id, user_id=user_id, role='observation',
         media_type='application/json', content=canonical(receipt))
     result_reference = None
@@ -270,6 +288,9 @@ class PaidStoryOwner(PaidImageDirector):
         response = await contract_call({'operation': operation, 'prepared': request, 'raw_response': _json(envelope)})
         if response['result']['status'] != 'accepted':
             raise DirectorInputError('Story Atom owner result needs input; paid response remains retained')
+        if request['task']['runtime_context'].get('clip_capacity_repair'):
+            from pipeline.directing.clip_capacity_repair import validate_repair
+            validate_repair(request['task'], response['result']['result'])
 
 
 async def _attach(runtime, refs):
@@ -344,12 +365,12 @@ async def _bootstrap_source(runtime):
     await _attach(runtime, imported)
 
 
-async def prepare_claimed_production(runtime):
+async def prepare_claimed_production(runtime, *, clip_capacity_repair=None):
     """Actual claimed worker preparation entry, called by directing.runtime."""
     from pipeline.directing.executor_config import director_route
     await _bootstrap_source(runtime)
     refs, revision = runtime.context['refs'], runtime.context['revision_stamp']
-    if refs.get('visual_bible') and refs.get('coverage') and refs.get('clip_lane'):
+    if refs.get('visual_bible') and refs.get('coverage') and refs.get('clip_lane') and not clip_capacity_repair:
         return runtime.result('complete', stage='prepare', completed=1, total=1)
     if not refs.get('visual_bible'):
         from pipeline.directing.visual_preparation import (
@@ -364,6 +385,11 @@ async def prepare_claimed_production(runtime):
     phase = ('visuals' if not refs.get('visual_bible') else 'coverage' if not refs.get('coverage')
         else 'clip_planning' if not refs.get('clip_plan') else 'clip_performance')
     target = 'authoring_' + phase
+    if clip_capacity_repair:
+        if phase != 'clip_performance':
+            raise DirectorInputError('Capacity repair cannot bypass production preparation')
+        target += '_repair_' + clip_capacity_repair['previous_reference']['artifact_id']
+        runtime.clip_capacity_repair = clip_capacity_repair
     owner = PaidStoryOwner(runtime.client, transport=runtime.directors['frames'].transport, limits=runtime.limits.images)
     attempt_id = await runtime.attempt_id(target, 'owner', revision)
     if await runtime._attempt_exists(attempt_id):
@@ -422,6 +448,8 @@ async def prepare_claimed_production(runtime):
         owner_runtime['owner_preparation_instruction'] = authorization['reason']
     if runtime.context.get('review_policy') == 'automatic_clear':
         owner_runtime['review_policy'] = 'automatic_clear'
+    if clip_capacity_repair:
+        owner_runtime['clip_capacity_repair'] = clip_capacity_repair
     if phase == 'coverage':
         from pipeline.directing.coverage_capacity import coverage_constraints
         owner_runtime['coverage_observer_constraints'] = coverage_constraints(
@@ -465,8 +493,9 @@ async def prepare_claimed_production(runtime):
     input_ref = await runtime.put(prepared.record())
     await owner.reserve(**runtime.identity, attempt_id=attempt_id, input_reference=input_ref,
         route=director_route(runtime.config), usage_job_id=runtime.context['usage_job_id'],
-        **runtime.reasoning_reservation_options(attempt_id,
-            purpose=(runtime.repair.get('purpose', 'semantic_replan') if getattr(runtime, 'repair', None) else 'normal')))
+        **({'repair': True, 'purpose': 'semantic_replan'} if clip_capacity_repair else
+            runtime.reasoning_reservation_options(attempt_id,
+                purpose=(runtime.repair.get('purpose', 'semantic_replan') if getattr(runtime, 'repair', None) else 'normal'))))
     paid = await owner.execute(**runtime.identity, **runtime.fence, attempt_id=attempt_id)
     return await _finish_owner(runtime, owner, paid, phase, target)
 
@@ -499,6 +528,9 @@ async def _finish_owner(runtime, owner, paid, phase, target):
     repair_only = phase == 'visuals' and bool(receipt.get('draft_reference'))
     if receipt['status'] != 'accepted' and not repair_only:
         return runtime.result('needs_input', stage='prepare', diagnostic_reference=receipt['receipt_reference'])
+    if getattr(runtime, 'clip_capacity_repair', None):
+        from pipeline.directing.clip_capacity_repair import commit_repair
+        return await commit_repair(runtime, prepared, attempt, receipt)
     if phase == 'visuals':
         task = json.loads(prepared.assembled.task_json)['OWNER_REQUEST']['task']
         bible_id = task['runtime_context']['bible_id']
