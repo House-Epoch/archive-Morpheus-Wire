@@ -553,10 +553,16 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
         return await _execute_claimed(persistence, context=context, project_dir=project_dir)
     except Exception as exc:  # noqa: BLE001 - bare-except-ok: persists a redacted cloud diagnostic and needs_input
         # Detailed model contract diagnostics remain private cloud artifacts;
-        # provider/HTTP exceptions expose only their redacted type here.
+        # HTTP bodies can contain credentials or signed URLs. Keep their type
+        # and safe location separately from the operator-facing explanation.
+        from persistence.client import SupabaseRequestError
         from pipeline.directing.video_routes import VideoProfileError
         from pipeline.storyatom.contracts import HandoffContractError
-        message = str(exc)[:8000] if isinstance(exc, (DirectorInputError, HandoffContractError, VideoProfileError)) else type(exc).__name__
+        if isinstance(exc, SupabaseRequestError):
+            message = ('Morpheus could not complete a cloud-state operation. '
+                'A Morpheus operator must resolve the cloud-state error before this plan resumes.')
+        else:
+            message = str(exc)[:8000] if isinstance(exc, (DirectorInputError, HandoffContractError, VideoProfileError)) else type(exc).__name__
         artifact = await ProductionRuns(persistence).cloud.put(project_id=identity['project_id'], user_id=identity['user_id'],
             content=canonical({'format': 'ms.director_runtime_diagnostic/v1', 'run_id': identity['run_id'],
                 'stage': binding['operation'], 'revision_stamp': context['revision_stamp'] if context else None,

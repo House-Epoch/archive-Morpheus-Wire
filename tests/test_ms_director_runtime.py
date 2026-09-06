@@ -181,7 +181,8 @@ async def test_http_failure_preserves_safe_location_without_response_or_locals(m
         artifact_id=result['diagnostic_reference']['artifact_id'])
     assert b'DO_NOT_LOG_THIS_CREDENTIAL_VALUE' not in raw and b'Authorization' not in raw
     diagnostic = json.loads(raw)
-    assert diagnostic['message'] == 'SupabaseRequestError'
+    assert diagnostic['error_type'] == 'SupabaseRequestError'
+    assert 'Morpheus operator must resolve the cloud-state error' in diagnostic['message']
     details = diagnostic['failure_details']
     assert details['http_status'] == (400 if status == 400 else None)
     assert any(site['function'] == 'fail' for site in details['call_sites'])
