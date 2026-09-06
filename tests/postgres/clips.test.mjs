@@ -32,7 +32,7 @@ async function run(policy='automatic_clear_after_scene_opening') {
   return {id,args};
 }
 async function snapshot(id) {return rpc('production_board_snapshot',[id,owner]);}
-async function paid(id,target,category,artifact,stamp) {
+async function paid(id,target,category,artifact,stamp,contractWarnings=[]) {
   const attempt=randomUUID(), request=randomUUID();
   const tariff={revision:'tariff-v1',provider:'synthetic',model:'test',operation:'test',maximum_micro_usd:1,
     meters:[{name:'request',maximum_quantity:1,micro_usd_per_unit:1,units_per_price:1}]};
@@ -41,6 +41,11 @@ async function paid(id,target,category,artifact,stamp) {
   await rpc('record_production_receipt',[id,owner,attempt,sha,request,{request_id:request,provider:'synthetic',response_digest:sha}]);
   await rpc('settle_production_attempt',[id,owner,attempt,1,0,'delivered',artifact.artifact_id,
     {request_id:request,status:'succeeded',response_digest:sha,actual_micro_usd:1,actual_generated_ms:0}]);
+  if(category==='image' && contractWarnings!==null) {
+    const diagnostic=await asset('observation');
+    await rpc('record_production_diagnostic',[id,owner,attempt,sha,diagnostic]);
+    await rpc('record_media_contract',[id,owner,attempt,sha,artifact,diagnostic,contractWarnings]);
+  }
   return attempt;
 }
 async function candidate(id,frame,options={}) {
@@ -51,7 +56,7 @@ async function candidate(id,frame,options={}) {
     artifact:options.reuse||await asset('frame'),review:{mode:options.mode||'human',reason:'Synthetic SQL review',reviewer_user_id:owner}};
   record.director_attempt_id=await paid(id,frame+':director','agent',record.direction,stamp);
   record.observer_attempt_id=await paid(id,frame+':observer','agent',record.observation,stamp);
-  record.image_attempt_id=options.reuse?null:await paid(id,frame,'image',record.artifact,stamp);
+  record.image_attempt_id=options.reuse?null:await paid(id,frame,'image',record.artifact,stamp,options.contractWarnings===undefined?[]:options.contractWarnings);
   return [id,owner,randomUUID(),frame,stamp,'board-'+randomUUID(),index?state.slots[index-1].accepted_take_id:null,
     record,job,fence,1];
 }
@@ -76,7 +81,7 @@ before(async()=>{
   await db.query('insert into morpheuswire_pipeline_jobs values ($1)',[job]);
   await db.query("insert into morpheuswire_project_execution_fences values ('test-project','held',$1,1,$2,now()+interval '1 hour')",[fence,job]);
   for (const file of ['20260905120000_ms_production_budget.sql','20260905140000_ms_frame_acceptance.sql',
-    '20260905150000_ms_attempt_manifests.sql','20260905151000_ms_director_usage.sql','20260905151500_ms_attempt_diagnostics.sql','20260905160000_ms_clip_acceptance.sql'])
+    '20260905150000_ms_attempt_manifests.sql','20260905151000_ms_director_usage.sql','20260905151500_ms_attempt_diagnostics.sql','20260905160000_ms_clip_acceptance.sql','20260905190000_ms_media_contract_acceptance.sql'])
     await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));
   await db.exec('set role service_role');
 });
@@ -91,7 +96,7 @@ async function clipRun() {
   return id;
 }
 
-async function clipAttempt(id,target,category,artifact,stamp,input) {
+async function clipAttempt(id,target,category,artifact,stamp,input,contractWarnings=[]) {
   const attempt=randomUUID(), request=randomUUID(), generated=category==='video'?3000:0;
   const tariff={revision:'tariff-v1',provider:'synthetic',model:'test',operation:'test',maximum_micro_usd:1,
     meters:[{name:'request',maximum_quantity:1,micro_usd_per_unit:1,units_per_price:1}]};
@@ -100,10 +105,15 @@ async function clipAttempt(id,target,category,artifact,stamp,input) {
   await rpc('record_production_receipt',[id,owner,attempt,sha,request,{request_id:request,provider:'synthetic',response_digest:sha}]);
   await rpc('settle_production_attempt',[id,owner,attempt,1,generated,'delivered',artifact.artifact_id,
     {request_id:request,status:'succeeded',response_digest:sha,actual_micro_usd:1,actual_generated_ms:generated}]);
+  if(category==='video' && contractWarnings!==null) {
+    const diagnostic=await asset('observation');
+    await rpc('record_production_diagnostic',[id,owner,attempt,sha,diagnostic]);
+    await rpc('record_media_contract',[id,owner,attempt,sha,artifact,diagnostic,contractWarnings]);
+  }
   return attempt;
 }
 
-async function clipAcceptance(id,index=0) {
+async function clipAcceptance(id,index=0,contractWarnings=[]) {
   const state=await rpc('production_clip_snapshot',[id,owner]), frame=(await snapshot(id)).slots[index];
   const stamp=state.revision_stamp, clip='clip-'+(index+1);
   const record={format:'morpheus.clip_acceptance/v1',intent_sha256:sha,operation:'image_to_video',request_digest:sha,
@@ -115,7 +125,7 @@ async function clipAcceptance(id,index=0) {
   for(const key of ['direction','observation']) record[key]=await asset('observation');
   record.artifact=await asset('clip');
   record.director_attempt_id=await clipAttempt(id,clip+':director','agent',record.direction,stamp,record.director_request);
-  record.video_attempt_id=await clipAttempt(id,clip,'video',record.artifact,stamp,record.request);
+  record.video_attempt_id=await clipAttempt(id,clip,'video',record.artifact,stamp,record.request,contractWarnings);
   record.observer_attempt_id=await clipAttempt(id,clip+':observer','agent',record.observation,stamp,record.observer_request);
   return [id,owner,randomUUID(),clip,stamp,'board-'+randomUUID(),index?state.slots[index-1].accepted_take_id:null,record,job,fence,1];
 }
@@ -131,6 +141,16 @@ test('clip acceptance advances exact order, replays, and counts only accepted de
   assert.equal(state.next_clip_id,null);
   assert.equal((await db.query('select counters from morpheuswire_production_budgets where id=$1',[id])).rows[0].counters.delivered_video_ms_cap,6000);
   await assert.rejects(rpc('commit_clip_acceptance',[...first.slice(0,7),{...first[7],request_digest:'b'.repeat(64)},...first.slice(8)]),/identity_conflict/);
+});
+
+test('direct clip RPC rejects missing or warning evidence atomically despite explicit human approval',async()=>{
+  for(const warnings of [null,[{code:'provider_output_contract_mismatch'}]]) {
+    const id=await clipRun(), args=await clipAcceptance(id,0,warnings);
+    args[7].review.reason='Accept all warnings'; args[7].contract_warnings=[];
+    await assert.rejects(rpc('commit_clip_acceptance',args),warnings===null?/contract_proof_required/:/warning_unresolved/);
+    assert.equal((await rpc('production_clip_snapshot',[id,owner])).next_clip_id,'clip-1');
+    assert.equal((await db.query('select counters from morpheuswire_production_budgets where id=$1',[id])).rows[0].counters.delivered_video_ms_cap||0,0);
+  }
 });
 
 test('unaccepted predecessor, stale lease, mismatched manifest and automatic review cannot advance',async()=>{

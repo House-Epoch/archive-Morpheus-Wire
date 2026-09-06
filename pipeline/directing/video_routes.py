@@ -199,7 +199,7 @@ def compile_video_request(*, request_profile_id: str, prompt: str,
         target_duration_ms: int, expected_artifact_ids: Sequence[str],
         branch_revision: Mapping[str, Any], visual_input_mode: str,
         source_duration_ms: int | None = None, delivered_start_ms: int = 0,
-        delivered_end_ms: int | None = None) -> dict:
+        delivered_end_ms: int | None = None, include_output_timing_policy: bool = True) -> dict:
     """Compile exact already-hydrated inputs. Does not authorize or submit.
 
     URLs must identify bytes whose cloud artifact/hash the preparation service
@@ -284,6 +284,11 @@ def compile_video_request(*, request_profile_id: str, prompt: str,
             'generated_duration_ms': target_duration_ms, 'returned_duration_ms': target_duration_ms,
             'delivered_start_ms': delivered_start_ms, 'delivered_end_ms': end_ms},
         **({'schema_sha256': _SEEDANCE_SCHEMA_SHA256} if profile.provider == 'replicate' else {})}
+    if include_output_timing_policy and profile.request_profile_id in {'xai_i2v_480p_native_v2', 'xai_r2v_480p_native_v2'}:
+        request['output_timing_policy'] = {'policy_id': 'xai_24fps_full_output_v1',
+            'minimum_returned_duration_ms': target_duration_ms,
+            'maximum_returned_duration_ms': target_duration_ms+42,
+            'delivery': 'entire_measured_output', 'evidence': 'ms_real_wallet_canary_20260905'}
     request = json.loads(_canonical(request))
     request['request_digest'] = hashlib.sha256(_canonical(request).encode('utf-8')).hexdigest()
     return request
@@ -299,9 +304,23 @@ def validate_compiled_video_request(request: Mapping[str, Any]) -> dict:
             expected_artifact_ids=[ref['artifact_id'] for ref in request['references']],
             branch_revision=request['branch_revision'], visual_input_mode=request['visual_input_mode'],
             source_duration_ms=timing['source_duration_ms'], delivered_start_ms=timing['delivered_start_ms'],
-            delivered_end_ms=timing['delivered_end_ms'])
+            delivered_end_ms=timing['delivered_end_ms'], include_output_timing_policy='output_timing_policy' in request)
     except (KeyError, TypeError) as exc:
         raise VideoProfileError('Malformed compiled renderer request') from exc
     if _canonical(compiled) != _canonical(request):
         raise VideoProfileError('Compiled renderer request or digest was modified')
     return compiled
+
+
+def measured_video_timing(request: Mapping[str, Any], duration_ms: int) -> dict:
+    """Bind delivery to the entire measured clip within its declared bounds."""
+    timing = dict(request['timing'])
+    policy = request.get('output_timing_policy')
+    low = policy['minimum_returned_duration_ms'] if policy else timing['returned_duration_ms']
+    high = policy['maximum_returned_duration_ms'] if policy else timing['returned_duration_ms']
+    if type(duration_ms) is not int or not low <= duration_ms <= high:
+        raise VideoProfileError('Measured video duration exceeds the explicit output timing policy')
+    if policy:
+        timing.update(returned_duration_ms=duration_ms, generated_duration_ms=duration_ms,
+            delivered_end_ms=duration_ms)
+    return timing

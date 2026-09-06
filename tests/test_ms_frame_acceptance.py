@@ -20,6 +20,7 @@ from tests.test_ms_director_media import LIMITS, args, fixture, pixels, setup_in
 async def setup_acceptance():
     db, cloud, _, prior, prior_observation, task = await setup_inputs()
     run_id, prior_take = str(uuid4()), str(uuid4())
+    prior_image_attempt = str(uuid4())
     task['CALL']['reference_binding_ids'] = ['ref_previous']
     prepared = await prepare_image_director(**args(db, cloud, prior, prior_observation, task))
 
@@ -56,11 +57,15 @@ async def setup_acceptance():
         'slots': [{'frame_id': first['frame_id'], 'accepted_take_id': prior_take},
                   {'frame_id': intent['frame_id'], 'accepted_take_id': None}]}
     select = db.select_rows
+    db.media_contract_proofs = {}
 
     async def select_rows(table, *, filters, columns=None):
+        if table == 'morpheuswire_media_contract_checks':
+            row = db.media_contract_proofs.get(filters['output_reference->>artifact_id'][3:])
+            return [row] if row and ('attempt_id' not in filters or filters['attempt_id'][3:] == row['attempt_id']) else []
         if table == 'morpheuswire_production_frame_acceptances':
             return [{'id': prior_take, 'frame_id': 'frame_0001', 'record': {
-                'artifact': prior.reference(), 'observation': prior_observation.reference()}}]
+                'artifact': prior.reference(), 'observation': prior_observation.reference(), 'image_attempt_id': prior_image_attempt}}]
         return await select(table, filters=filters, columns=columns)
 
     db.select_rows = select_rows
@@ -79,6 +84,11 @@ async def setup_acceptance():
         'observation_reference': observation_reference, 'director_attempt_id': str(uuid4()),
         'image_attempt_id': str(uuid4()), 'observer_attempt_id': str(uuid4()), 'review_mode': 'human', 'review_reason': 'Synthetic explicit review',
         'job_id': str(uuid4()), 'fence_token': str(uuid4()), 'fence_version': 1}
+    for output, attempt in ((image.reference(), options['image_attempt_id']), (prior.reference(), prior_image_attempt)):
+        diagnostic = await put({'format': 'ms.media_contract_diagnostic/v1', 'request_digest': 'a'*64,
+            'output_reference': output, 'contract_warnings': []})
+        db.media_contract_proofs[output['artifact_id']] = {'attempt_id': attempt, 'run_id': run_id,
+            'request_digest': 'a'*64, 'output_reference': output, 'diagnostic_reference': diagnostic, 'contract_warnings': []}
     return db, board, options, put, direction, observation, state, task, prior, prior_observation
 
 
@@ -187,3 +197,34 @@ async def test_dependent_frame_cannot_omit_its_predecessor_and_replay_keeps_orig
     options['predecessor_take_id'] = None
     with pytest.raises(FrameAcceptanceError, match='exact accepted predecessor'):
         await board.commit(**options)
+
+
+@pytest.mark.asyncio
+async def test_exact_paid_format_warning_blocks_human_and_automatic_acceptance_without_losing_pixels():
+    db, board, options, put, *_ = await setup_acceptance()
+    proof = db.media_contract_proofs[options['artifact_reference']['artifact_id']]
+    warnings = [{'code': 'provider_output_format_mismatch', 'requested_media_type': 'image/png', 'actual_media_type': 'image/jpeg'}]
+    proof.update(contract_warnings=warnings, diagnostic_reference=await put({
+        'format': 'ms.media_contract_diagnostic/v1', 'request_digest': proof['request_digest'],
+        'output_reference': proof['output_reference'], 'contract_warnings': warnings}))
+    for mode in ('human', 'automatic'):
+        with pytest.raises(FrameAcceptanceError, match='contract warnings'):
+            await board.commit(**{**options, 'review_mode': mode, 'review_reason': 'Accept despite any problem'})
+    assert all(call.args[0] != 'morpheuswire_commit_frame_acceptance' for call in db.rpc.await_args_list)
+    assert options['artifact_reference']['artifact_id'] in db.rows
+
+
+@pytest.mark.asyncio
+async def test_missing_or_borrowed_contract_proof_cannot_advance_but_human_visual_advisory_can():
+    db, board, options, put, _, observation, *_ = await setup_acceptance()
+    proof = db.media_contract_proofs.pop(options['artifact_reference']['artifact_id'])
+    with pytest.raises(FrameAcceptanceError, match='contract proof'):
+        await board.commit(**options)
+    db.media_contract_proofs[options['artifact_reference']['artifact_id']] = proof
+    proof['attempt_id'] = str(uuid4())
+    with pytest.raises(FrameAcceptanceError, match='contract proof'):
+        await board.commit(**options)
+    proof['attempt_id'] = options['image_attempt_id']
+    observation['uncertainties'] = ['Human confirms the deliberately obscured prop.']
+    options['observation_reference'] = await put(observation)
+    assert (await board.commit(**options))['p_record']['review']['mode'] == 'human'

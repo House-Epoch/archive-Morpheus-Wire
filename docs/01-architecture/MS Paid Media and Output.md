@@ -9,19 +9,27 @@ and [[MS Paid Director]]. Supabase owns requests, provider identities, wallet
 bindings, accepted slots and derived exports. Scratch files are disposable.
 The older media paths remain compatible for projects without an active run.
 
-The image profile is `replicate_nano_banana_2_lite_16x9_png_v2`. An authenticated
+The image profile is `replicate_nano_banana_2_lite_16x9_jpeg_v3`. An authenticated
 read of [the official model API](https://api.replicate.com/v1/models/google/nano-banana-2-lite)
 on 2026-09-05 returned schema version
 `8bd4298c0f1887a53a351a0b01d46c92ac8aceff14a16c743f958b291d5e5b40`.
-The canonical OpenAPI bytes are retained in [[MS Nano Banana Lite Schema.json]]
+The canonical OpenAPI bytes are retained in [MS Nano Banana Lite Schema.json](../05-reports/MS%20Nano%20Banana%20Lite%20Schema.json)
 with SHA-256 `832b0107a2e08bd45027d1d437d58ae34d0983ab0ff138ac3837b3180264f3cd`.
 The exact request has only `prompt`, ordered `image_input`, `aspect_ratio=16:9`
-and `output_format=png`. There is no resolution field: the former `1K` setting
+and `output_format=jpg`. There is no resolution field: the former `1K` setting
 was unsupported by this model's schema and was removed. Dimensions are measured
 from the returned image. The runtime advertises `provider_default` resolution
 and refuses executor evidence with a different schema hash. The named model
 endpoint remains mutable; its observed schema version is evidence, not a
 provider guarantee that a later named-model call uses an immutable release.
+
+The first real wallet canary requested PNG but returned decodable JPEG. Its
+$0.034 charge was settled once, and its format failure remains durable history;
+that PNG profile did not pass its canary. Existing immutable PNG v2 requests
+remain valid for GET recovery and settlement, but new reservations and POSTs
+must use JPEG v3. The separate JPEG generation and image-edit canaries both
+returned the requested format and settled $0.034 each against the real wallet.
+Those transport fixtures are not story or visual-quality acceptance.
 
 `PaidImageExecution` and `PaidVideoExecution` share
 `pipeline/production/media_execution.py`. `reserve` stores the complete compiled
@@ -41,11 +49,33 @@ request digest. Recovery never releases and reserves that wallet again.
 The transport persists the provider identity before returning control. Later
 invocations GET that same identity; a submission without a durable identity
 requires reconciliation. The raw terminal response is saved before download,
-and paid bytes are saved before decoding or settlement. Missing invoices,
+and paid bytes are saved as neutral `application/octet-stream` before decoding
+or settlement. A separate immutable artifact records the actual decoded MIME
+type. A different valid format still settles its measured cost, while a durable
+contract diagnostic prevents an unqualified delivered result or canary pass.
+Replaying a completed attempt retains the same warning. Missing invoices,
 unmeasured billable units and unverified additional fees retain the reservation
 and bought evidence. No failure is assumed free and no reservation ceiling is
 substituted for an actual charge. Known invoice ticks or independently observed
 units at an authorized fee-inclusive tariff provide the charge basis.
+
+The real xAI opening and reference canaries returned a 24fps motion stream
+with an embedded cover thumbnail. Decoding excludes only `attached_pic`
+streams and still rejects multiple motion tracks. Their API requests and
+provider duration fields were 4000ms; decoded duration was 4042ms. Their exact
+provider invoice ticks settled $0.33 and $0.34. The original run retains its
+duration discrepancy. Future xAI compiled requests declare
+`xai_24fps_full_output_v1`, reserving up to 42ms above the unchanged API target
+and delivering the entire measured output. This is a finite observed allowance,
+not a guarantee of all future provider frame rates. Longer or shorter output
+retains its cost and a contract warning; it is not trimmed or accepted silently.
+Immutable older compiled requests retain their original exact timing contract.
+
+The separate complete-context Grok 4.6 canary returned an SDK-valid image
+direction and settled its $0.069698 provider invoice against the real wallet.
+The three Seedance canaries returned a sensitive-input/output rejection and no
+video. Their receipts and $1.2336 aggregate cost holds remain for billing
+reconciliation, and those profiles have no successful transport attestation.
 
 The wallet settlement and the production-budget/usage settlement are separately
 idempotent. The latter inserts one usage row keyed by attempt ID and links the
@@ -122,3 +152,14 @@ migrations. Deploy them before enabling the runtime/output projection. A known
 active run must keep the projection enabled to avoid exposing legacy media as
 its output. Unknown Seedance schema/versions and unsupported xAI edit/extension
 contracts remain explicitly ineligible; documentation is not account evidence.
+
+`20260905190000_ms_media_contract_acceptance.sql` is also required before new
+frame or clip acceptance. The paid executor verifies the immutable decoded
+media diagnostic and records its exact attempt, request, output and warnings
+before settlement. Acceptance transactions require this proof and reject any
+contract warning, including a requested PNG delivered as JPEG. An owner's
+general review reason does not waive the provider contract. Reuse inherits the
+original paid artifact's proof. Completed requests created before this check
+may register their existing diagnostic through recovery; this performs no new
+provider submission or debit. Missing proof fails closed. Visual uncertainties
+still follow the separate explicit owner review policy.

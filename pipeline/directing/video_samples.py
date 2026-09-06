@@ -50,14 +50,18 @@ def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits
             return result.stdout
 
         probe = json.loads(run(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file,pipe',
-            '-show_entries', 'format=duration,format_name:stream=index,codec_type,width,height',
+            '-show_entries', 'format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=attached_pic',
             '-of', 'json', str(source)]))
         try:
             duration_ms = round(float(probe['format']['duration'])*1000)
         except (KeyError, ValueError, OverflowError) as exc:
             raise DirectorInputError('Source video has no finite measured duration') from exc
         streams = probe.get('streams', [])
-        videos = [stream for stream in streams if stream.get('codec_type') == 'video']
+        # MP4 may carry a cover thumbnail as an attached picture stream. It is
+        # not a second motion track; retain the exact source bytes and select
+        # the sole non-attached video by its absolute stream index.
+        videos = [stream for stream in streams if stream.get('codec_type') == 'video'
+            and stream.get('disposition', {}).get('attached_pic') != 1]
         if ('mp4' not in probe['format'].get('format_name', '').split(',') or len(videos) != 1
                 or not 0 < duration_ms <= limits.max_duration_ms
                 or videos[0].get('width', 0)*videos[0].get('height', 0) > limits.images.max_pixels):
@@ -68,7 +72,7 @@ def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits
         for timestamp in timestamps:
             png = run(['ffmpeg', '-v', 'error', '-nostdin', '-protocol_whitelist', 'file,pipe',
                 '-i', str(source), '-ss', f'{timestamp/1000:.3f}', '-frames:v', '1',
-                '-map', '0:v:0', '-f', 'image2pipe', '-c:v', 'png', 'pipe:1'])
+                '-map', '0:'+str(videos[0]['index']), '-f', 'image2pipe', '-c:v', 'png', 'pipe:1'])
             if not png or len(png) > limits.images.max_image_bytes:
                 raise DirectorInputError('Decoded sample exceeds its image bound or is absent')
             _dimensions(png, 'image/png', limits.images.max_pixels)

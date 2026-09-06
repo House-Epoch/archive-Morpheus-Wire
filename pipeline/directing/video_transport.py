@@ -93,12 +93,15 @@ class ReplicateVideoTransport(XaiVideoTransport):
                 value = json.loads(raw)
         except (httpx.HTTPError, ValueError):
             raise PaidDirectorError('Video prediction outcome uncertain; recover the same prediction without another POST') from None
-        if (not isinstance(value, dict) or not isinstance(value.get('id'), str) or not _ID.fullmatch(value['id'])
-                or value.get('model') != 'bytedance/seedance-2.5'):
-            raise PaidDirectorError('Video prediction identity or model differs from the exact Seedance profile')
+        if not isinstance(value, dict) or not isinstance(value.get('id'), str) or not _ID.fullmatch(value['id']):
+            raise PaidDirectorError('Video prediction has no valid recoverable identity')
         # Preserve provider version, metrics, logs and output exactly when
         # supplied. predict_time is not the billed output-video duration.
         return value
+
+    def _model(self, value):
+        if value.get('model') != 'bytedance/seedance-2.5':
+            raise ProviderHTTPFailure(200, json.dumps(value).encode(), truncated=False, api_key=self.key)
 
     async def submit(self, compiled, *, on_identity):
         request = validate_compiled_video_request(compiled)
@@ -106,6 +109,7 @@ class ReplicateVideoTransport(XaiVideoTransport):
             raise PaidDirectorError('Selected video profile does not belong to Replicate')
         value = await self._request('POST', request['endpoint'], request['payload'])
         await on_identity(value['id'])
+        self._model(value)
         return value
 
     async def recover(self, identity):
@@ -114,6 +118,7 @@ class ReplicateVideoTransport(XaiVideoTransport):
         value = await self._request('GET', '/predictions/' + identity)
         if value['id'] != identity:
             raise PaidDirectorError('Recovered video prediction identity changed')
+        self._model(value)
         return value
 
     async def fetch(self, url):

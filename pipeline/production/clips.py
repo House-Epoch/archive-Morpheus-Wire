@@ -16,6 +16,10 @@ from pipeline.directing.video_routes import validate_compiled_video_request
 from pipeline.directing.video_samples import VideoEvidenceLimits, _decode
 from pipeline.production.board import ProductionBoard, canonical, digest
 from pipeline.production.budget import ProductionBudget
+from pipeline.production.media_contract import (
+    MediaContractError,
+    require_clean_media_contract,
+)
 from pipeline.storyatom.contracts import contract_call
 
 
@@ -95,6 +99,11 @@ class ClipAcceptance(ProductionBoard):
                 'reviewer_user_id': str(UUID(user_id)) if review_mode == 'human' else None}}
 
         async def commit_record(record):
+            try:
+                await require_clean_media_contract(self.client, self.cloud, project_id=project_id, user_id=user_id,
+                    run_id=run_id, attempt_id=video_attempt_id, output_reference=artifact_reference)
+            except MediaContractError as exc:
+                raise ClipAcceptanceError(str(exc)) from exc
             return await self.client.rpc('morpheuswire_commit_clip_acceptance', {
                 **ProductionBudget._ids(run_id, user_id), 'p_acceptance_id': str(UUID(acceptance_id)),
                 'p_clip_id': clip_id, 'p_expected_revision_stamp': expected_revision_stamp,
@@ -138,7 +147,7 @@ class ClipAcceptance(ProductionBoard):
         timing = request['timing']
         if (timing['target_duration_ms'] != direction['target_duration_ms']
                 or delivered_start_ms != timing['delivered_start_ms']
-                or delivered_end_ms != timing['delivered_end_ms']):
+                or not request.get('output_timing_policy') and delivered_end_ms != timing['delivered_end_ms']):
             raise ClipAcceptanceError('Delivery differs from the compiled timeline mapping')
         position = next(i for i, row in enumerate(state['slots']) if row['clip_id'] == clip_id)
         predecessor = None if position == 0 else state['slots'][position - 1].get('acceptance')
@@ -170,7 +179,15 @@ class ClipAcceptance(ProductionBoard):
         if artifact.reference() != artifact_reference or artifact.role != 'clip' or artifact.media_type != 'video/mp4':
             raise ClipAcceptanceError('Accepted video is not the exact cloud clip')
         measured, _ = await asyncio.to_thread(_decode, raw, (), self.video_limits)
-        if measured['duration_ms'] != timing['returned_duration_ms'] or delivered_end_ms > measured['duration_ms']:
+        from pipeline.directing.video_routes import (
+            VideoProfileError,
+            measured_video_timing,
+        )
+        try:
+            timing = measured_video_timing(request, measured['duration_ms'])
+        except VideoProfileError as exc:
+            raise ClipAcceptanceError(str(exc)) from exc
+        if delivered_end_ms != timing['delivered_end_ms']:
             raise ClipAcceptanceError('Measured delivered video differs from the explicit request timeline')
         evidence = await self._json(project_id, user_id, observation_evidence_reference, 'manifest')
         if (evidence.get('format') != 'morpheus.video_samples/v1'

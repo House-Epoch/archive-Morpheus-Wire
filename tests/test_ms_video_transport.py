@@ -96,6 +96,26 @@ async def test_video_suite_keeps_missing_credentials_and_unknown_providers_fail_
 
 
 @pytest.mark.asyncio
+async def test_seedance_valid_id_precedes_model_validation_and_all_recovery_is_get():
+    events = []
+    async def handle(request):
+        events.append(request.method)
+        return httpx.Response(201, json={'id': 'paid-wrong-model', 'model': 'unexpected/model', 'status': 'starting'})
+    async def save(identity):
+        events.append(identity)
+    transport = ReplicateVideoTransport(api_key='test-secret', _transport=httpx.MockTransport(handle))
+    try:
+        with pytest.raises(ProviderHTTPFailure):
+            await transport.submit(compiled(request_profile_id='seedance_i2v_v2'), on_identity=save)
+        assert events == ['POST', 'paid-wrong-model']
+        with pytest.raises(ProviderHTTPFailure):
+            await transport.recover('paid-wrong-model')
+        assert events == ['POST', 'paid-wrong-model', 'GET']
+    finally:
+        await transport.aclose()
+
+
+@pytest.mark.asyncio
 async def test_provider_error_has_no_automatic_retry_or_fallback():
     calls = []
     async def intercepted(req):

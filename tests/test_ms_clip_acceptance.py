@@ -6,7 +6,10 @@ from uuid import uuid4
 import pytest
 
 from pipeline.directing.video_media import prepare_video_director
-from pipeline.directing.video_routes import compile_video_request, video_operation_options
+from pipeline.directing.video_routes import (
+    compile_video_request,
+    video_operation_options,
+)
 from pipeline.production.clips import ClipAcceptance, ClipAcceptanceError
 from tests.test_ms_director_media import fixture, pixels
 from tests.test_ms_video_media import LIMITS, setup
@@ -66,8 +69,12 @@ async def setup_acceptance(monkeypatch):
     attempts = {director_attempt: {'input_manifest': director_request.reference()},
         observer_attempt: {'input_manifest': observer_request.reference()}}
     history = {}
+    db.media_contract_proofs = {}
     original_select = db.select_rows
     async def select_rows(table, *, filters, columns=None):
+        if table == 'morpheuswire_media_contract_checks':
+            row = db.media_contract_proofs.get(filters['attempt_id'][3:])
+            return [row] if row else []
         if table == 'morpheuswire_production_clip_acceptances':
             row = history.get(filters['id'][3:]); return [row] if row else []
         if table == 'morpheuswire_production_attempts':
@@ -88,6 +95,11 @@ async def setup_acceptance(monkeypatch):
         director_attempt_id=director_attempt, video_attempt_id=str(uuid4()), observer_attempt_id=observer_attempt,
         delivered_start_ms=0, delivered_end_ms=5000, review_mode='human', review_reason='Synthetic explicit user review',
         job_id=str(uuid4()), fence_token=str(uuid4()), fence_version=1)
+    diagnostic = await put({'format': 'ms.media_contract_diagnostic/v1', 'request_digest': request['request_digest'],
+        'output_reference': video.reference(), 'contract_warnings': []}, 'observation')
+    db.media_contract_proofs[options['video_attempt_id']] = {'attempt_id': options['video_attempt_id'],
+        'run_id': frames['run_id'], 'request_digest': request['request_digest'], 'output_reference': video.reference(),
+        'diagnostic_reference': diagnostic.reference(), 'contract_warnings': []}
     return db, service, options, put, observation, evidence, attempts, history, frames, state
 
 
@@ -141,3 +153,39 @@ async def test_acceptance_replay_uses_immutable_history_after_board_advanced(mon
     assert await service.commit(**options) == first
     with pytest.raises(ClipAcceptanceError, match='different evidence'):
         await service.commit(**{**options, 'review_reason': 'changed review'})
+
+
+@pytest.mark.asyncio
+async def test_human_video_approval_cannot_bypass_exact_media_contract_warning(monkeypatch):
+    db, service, options, put, *_ = await setup_acceptance(monkeypatch)
+    proof = db.media_contract_proofs[options['video_attempt_id']]
+    warnings = [{'code': 'provider_output_contract_mismatch'}]
+    diagnostic = await put({'format': 'ms.media_contract_diagnostic/v1', 'request_digest': proof['request_digest'],
+        'output_reference': proof['output_reference'], 'contract_warnings': warnings}, 'observation')
+    proof.update(diagnostic_reference=diagnostic.reference(), contract_warnings=warnings)
+    with pytest.raises(ClipAcceptanceError, match='contract warnings'):
+        await service.commit(**options)
+    assert all(call.args[0] != 'morpheuswire_commit_clip_acceptance' for call in db.rpc.await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_native_video_frame_rounding_delivers_full_measured_output_within_exact_allowance(monkeypatch):
+    _, service, options, put, _, evidence, attempts, *_ = await setup_acceptance(monkeypatch)
+    request = await service._json(options['project_id'], options['user_id'], options['request_reference'], 'manifest')
+    assert request['timing']['target_duration_ms'] == 5000
+    assert request['payload']['duration'] == 5
+    evidence['measured_media']['duration_ms'] = 5042
+    source = await put(evidence, 'manifest')
+    observer_input = await put({'observation_evidence_reference': source.reference()}, 'manifest')
+    attempts[options['observer_attempt_id']]['input_manifest'] = observer_input.reference()
+    options.update(observation_evidence_reference=source.reference(), delivered_end_ms=5042)
+    accepted = (await service.commit(**options))['p_record']
+    assert accepted['delivery'] == {'start_ms': 0, 'end_ms': 5042}
+    assert accepted['timing']['target_duration_ms'] == 5000
+    assert accepted['timing']['generated_duration_ms'] == 5042
+    assert accepted['timing']['returned_duration_ms'] == 5042
+    with pytest.raises(ClipAcceptanceError, match='explicit request timeline'):
+        await service.commit(**{**options, 'delivered_end_ms': 5000})
+    evidence['measured_media']['duration_ms'] = 5043
+    with pytest.raises(ClipAcceptanceError, match='output timing policy'):
+        await service.commit(**{**options, 'delivered_end_ms': 5043})

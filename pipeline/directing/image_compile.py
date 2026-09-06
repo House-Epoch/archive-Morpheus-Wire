@@ -11,7 +11,8 @@ from pipeline.directing.media import PreparedImageDirector
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.production.board import canonical, digest
 
-PROFILE_ID = 'replicate_nano_banana_2_lite_16x9_png_v2'
+PROFILE_ID = 'replicate_nano_banana_2_lite_16x9_jpeg_v3'
+_RECOVERY_PNG_PROFILE = 'replicate_nano_banana_2_lite_16x9_png_v2'
 MODEL = 'google/nano-banana-2-lite'
 SCHEMA_SHA256 = '832b0107a2e08bd45027d1d437d58ae34d0983ab0ff138ac3837b3180264f3cd'
 SCHEMA_MODEL_VERSION = '8bd4298c0f1887a53a351a0b01d46c92ac8aceff14a16c743f958b291d5e5b40'
@@ -21,6 +22,13 @@ MAX_PROMPT_CHARACTERS = 30_000
 
 def compile_image_request(*, prompt: str, references: list[dict], operation: str,
                           base_artifact_id: str | None, revision: dict) -> dict:
+    return _compile_image_request(prompt=prompt, references=references, operation=operation,
+        base_artifact_id=base_artifact_id, revision=revision, request_profile_id=PROFILE_ID)
+
+
+def _compile_image_request(*, prompt, references, operation, base_artifact_id, revision, request_profile_id):
+    if request_profile_id not in {PROFILE_ID, _RECOVERY_PNG_PROFILE}:
+        raise DirectorInputError('Image profile is not installed for exact request recovery')
     if operation not in {'generate', 'edit'}:
         raise DirectorInputError('Only generate/edit submit an image request; reuse preserves its existing artifact')
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > MAX_PROMPT_CHARACTERS:
@@ -46,8 +54,8 @@ def compile_image_request(*, prompt: str, references: list[dict], operation: str
         if hashlib.sha256(raw).hexdigest() != item.get('sha256'):
             raise DirectorInputError('Image reference pixels differ from their authorized hash')
     payload = {'input': {'prompt': prompt, 'image_input': [item['uri'] for item in references],
-        'aspect_ratio': '16:9', 'output_format': 'png'}}
-    value = {'format': 'ms.compiled-image/1.0.0', 'request_profile_id': PROFILE_ID,
+        'aspect_ratio': '16:9', 'output_format': 'jpg' if request_profile_id == PROFILE_ID else 'png'}}
+    value = {'format': 'ms.compiled-image/1.0.0', 'request_profile_id': request_profile_id,
         'provider': 'replicate', 'model': MODEL, 'endpoint': '/v1/models/' + MODEL + '/predictions',
         'schema_sha256': SCHEMA_SHA256, 'schema_model_version': SCHEMA_MODEL_VERSION,
         'operation': operation, 'base_artifact_id': base_artifact_id, 'revision': deepcopy(revision),
@@ -55,10 +63,13 @@ def compile_image_request(*, prompt: str, references: list[dict], operation: str
     return {**value, 'request_digest': digest(value)}
 
 
-def validate_compiled_image_request(value: dict) -> dict:
+def validate_compiled_image_request(value: dict, *, for_submission: bool = False) -> dict:
+    if for_submission and value.get('request_profile_id') != PROFILE_ID:
+        raise DirectorInputError('Previous image profile is recovery-only after its paid format mismatch')
     try:
-        expected = compile_image_request(prompt=value['payload']['input']['prompt'], references=value['references'],
-            operation=value['operation'], base_artifact_id=value['base_artifact_id'], revision=value['revision'])
+        expected = _compile_image_request(prompt=value['payload']['input']['prompt'], references=value['references'],
+            operation=value['operation'], base_artifact_id=value['base_artifact_id'], revision=value['revision'],
+            request_profile_id=value['request_profile_id'])
     except (KeyError, TypeError):
         raise DirectorInputError('Malformed compiled image request') from None
     if canonical(expected) != canonical(value):

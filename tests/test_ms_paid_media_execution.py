@@ -1,8 +1,10 @@
 """Intercepted provider/cloud lifecycle; not live DB recovery or media quality."""
 from copy import deepcopy
+from io import BytesIO
 from uuid import uuid4
 
 import pytest
+from PIL import Image
 
 from pipeline.directing.image_compile import MODEL, compile_image_request
 from pipeline.directing.paid import PaidDirectorError
@@ -25,7 +27,7 @@ async def setup(monkeypatch, tmp_path, category='image', provider='xai'):
         request_profile_id='seedance_i2v_v2' if provider == 'replicate' else 'xai_i2v_480p_native_v2', prompt='The curtain stirs.',
         references=[{'artifact_id': 'frame_1', 'role': 'opening_anchor', 'sha256': 'a'*64,
             'media_type': 'image/png', 'uri': 'https://storage.example/frame.png'}],
-        selected_frame_ids=['frame_1'], target_duration_ms=5000, expected_artifact_ids=['frame_1'],
+        selected_frame_ids=['frame_1'], target_duration_ms=4000, expected_artifact_ids=['frame_1'],
         branch_revision=revision, visual_input_mode='single_frame'))
     tariff = TariffSnapshot('test-tariff', 'replicate' if category == 'image' else provider,
         MODEL if category == 'image' else 'bytedance/seedance-2.5' if provider == 'replicate' else 'grok-imagine-video-1.5', 'image' if category == 'image' else 'image_to_video',
@@ -55,7 +57,12 @@ async def setup(monkeypatch, tmp_path, category='image', provider='xai'):
             db.events.append('fetch')
             if self.fail_fetch:
                 raise PaidDirectorError('temporary download failure')
-            return pixels('blue') if category == 'image' else b'synthetic paid video bytes'
+            if category == 'image':
+                out = BytesIO()
+                with Image.open(BytesIO(pixels('blue'))) as image:
+                    image.convert('RGB').save(out, format='JPEG')
+                return out.getvalue()
+            return b'synthetic paid video bytes'
     transport = Transport()
     service = PaidMediaExecution(db, transport=transport, category=category, namespace='test-paid-media')
     request_artifact = await service.cloud.put(project_id='test-project', user_id=db.user, content=canonical(compiled),
@@ -74,11 +81,17 @@ async def setup(monkeypatch, tmp_path, category='image', provider='xai'):
     db.get_media_execution_authorization = get_authorization
     original_select = db.select_rows
     async def select_rows(table, *, filters, columns=None):
+        if table == 'morpheuswire_production_budgets':
+            return [{'id': run_id, 'project_id': 'test-project', 'owner_user_id': db.user}]
         if table == 'morpheuswire_media_item_charges':
             return [deepcopy(row) for row in db.wallets.values()]
         return await original_select(table, filters=filters, columns=columns)
     db.select_rows = select_rows
     async def rpc(name, value):
+        if name == 'morpheuswire_record_media_contract':
+            assert value['p_request_digest'] == db.attempt['request_digest']
+            assert value['p_diagnostic_reference'] in db.attempt['diagnostic_manifests']
+            return {'recorded': True}
         if name == 'morpheuswire_bind_production_media_wallet':
             db.events.append('wallet_bound')
             db.attempt['media_wallet'] = {'item_charge_id': value['p_item_charge_id'],
@@ -91,7 +104,8 @@ async def setup(monkeypatch, tmp_path, category='image', provider='xai'):
             assert next(iter(db.wallets.values()))['status'] == 'settled'
             db.events.append('budget_settled')
             db.attempt.update(status='complete', outcome='delivered', artifact_id=value['p_artifact_id'],
-                actual_micro_usd=value['p_actual_micro_usd'], actual_generated_ms=value['p_actual_generated_ms'])
+                actual_micro_usd=value['p_actual_micro_usd'], actual_generated_ms=value['p_actual_generated_ms'],
+                terminal_receipt=value['p_terminal_receipt'])
         else: raise AssertionError(name)
         return deepcopy(db.attempt)
     db.rpc = rpc
@@ -108,6 +122,11 @@ async def setup(monkeypatch, tmp_path, category='image', provider='xai'):
         async def record_response(self, **kwargs):
             db.events.append('response_saved')
             db.attempt['response_manifest'] = kwargs['response_manifest']
+            return deepcopy(db.attempt)
+        async def record_diagnostic(self, **kwargs):
+            refs = db.attempt.setdefault('diagnostic_manifests', [])
+            if kwargs['diagnostic_manifest'] not in refs:
+                refs.append(kwargs['diagnostic_manifest'])
             return deepcopy(db.attempt)
     service.budget = Budget()
     async def reserve_wallet(**kwargs):
@@ -135,6 +154,50 @@ async def setup(monkeypatch, tmp_path, category='image', provider='xai'):
         'project_dir': tmp_path/'test-project', 'stage': facts['stage'], 'job_id': job_id,
         'fence_token': fence_token, 'fence_version': 1}
     return db, service, options, transport, compiled, tariff
+
+
+@pytest.mark.asyncio
+async def test_actual_jpeg_settles_original_png_request_but_warning_survives_paid_replay(monkeypatch, tmp_path):
+    from pipeline.directing.image_compile import _compile_image_request
+    db, service, options, _, current, price = await setup(monkeypatch, tmp_path)
+    old = _compile_image_request(prompt=current['payload']['input']['prompt'], references=[], operation='generate',
+        base_artifact_id=None, revision=current['revision'], request_profile_id='replicate_nano_banana_2_lite_16x9_png_v2')
+    source = await service.cloud.put(project_id=options['project_id'], user_id=db.user, content=canonical(old),
+        media_type='application/json', role='manifest')
+    db.attempt.update(input_manifest=source.reference(), request_digest=old['request_digest'])
+    # This receipt and wallet predate retirement; no new POST is allowed now.
+    await service._wallet(project_id=options['project_id'], user_id=db.user, run_id=options['run_id'],
+        attempt=db.attempt, project_dir=options['project_dir'], stage='frames', facts=service.request_facts(old))
+    db.attempt.update(status='submitted', provider_request_id='provider-one')
+    result = await service.execute(**options)
+    assert result['status'] == 'delivered_with_warnings' and result['attempt']['status'] == 'complete'
+    assert result['output_reference']['media_type'] == 'image/jpeg'
+    assert result['contract_warnings'] == [{'code': 'provider_output_format_mismatch',
+        'requested_media_type': 'image/png', 'actual_media_type': 'image/jpeg'}]
+    diagnostic = await service._read(options['project_id'], db.user,
+        result['attempt']['diagnostic_manifests'][0], 'observation')
+    raw = diagnostic['raw_artifact_reference']
+    assert raw['media_type'] == 'application/octet-stream'
+    assert raw['sha256'] == result['output_reference']['sha256']
+    assert db.settlements[0]['actual_cost_usd'] == price.maximum_charge({'output_images': 1})/1_000_000
+    again = await service.execute(**options)
+    assert again['status'] == 'delivered_with_warnings' and again['contract_warnings'] == result['contract_warnings']
+    assert len(db.settlements) == 1 and db.events.count('POST') == 0
+
+
+@pytest.mark.asyncio
+async def test_retired_reserved_png_cannot_take_wallet_or_submission_marker(monkeypatch, tmp_path):
+    from pipeline.directing.image_compile import _compile_image_request
+    from pipeline.directing.prompts import DirectorInputError
+    db, service, options, _, current, _ = await setup(monkeypatch, tmp_path)
+    old = _compile_image_request(prompt=current['payload']['input']['prompt'], references=[], operation='generate',
+        base_artifact_id=None, revision=current['revision'], request_profile_id='replicate_nano_banana_2_lite_16x9_png_v2')
+    ref = await service.cloud.put(project_id=options['project_id'], user_id=db.user, content=canonical(old),
+        media_type='application/json', role='manifest')
+    db.attempt.update(input_manifest=ref.reference(), request_digest=old['request_digest'])
+    with pytest.raises(DirectorInputError, match='recovery-only'):
+        await service.execute(**options)
+    assert db.attempt['status'] == 'reserved' and db.events == [] and not db.wallets
 
 
 @pytest.mark.asyncio

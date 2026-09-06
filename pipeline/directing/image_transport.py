@@ -55,16 +55,19 @@ class ReplicateImageTransport:
             raise PaidDirectorError('Image outcome unknown; recover the same prediction without another POST') from None
         if not isinstance(value, dict) or not isinstance(value.get('id'), str) or not _ID.fullmatch(value['id']):
             raise PaidDirectorError('Image response has no valid recoverable prediction identity')
-        if value.get('model') != MODEL:
-            raise PaidDirectorError('Prediction model differs from the selected image profile')
         return value
 
+    def _model(self, value):
+        if value.get('model') != MODEL:
+            raise ProviderHTTPFailure(200, json.dumps(value).encode(), truncated=False, api_key=self.api_key)
+
     async def submit(self, request: dict, *, on_identity: Callable[[str], Awaitable[None]]) -> dict:
-        request = validate_compiled_image_request(request)
+        request = validate_compiled_image_request(request, for_submission=True)
         # Deliberately omit Prefer: wait. Persist the asynchronous ID before
         # later polling, parsing, download, observation or acceptance.
         response = await self._prediction('POST', 'models/' + MODEL + '/predictions', request['payload'])
         await on_identity(response['id'])
+        self._model(response)
         return response
 
     async def recover(self, request_id: str) -> dict:
@@ -73,6 +76,7 @@ class ReplicateImageTransport:
         response = await self._prediction('GET', 'predictions/' + request_id)
         if response['id'] != request_id:
             raise PaidDirectorError('Recovered prediction identity changed')
+        self._model(response)
         return response
 
     async def fetch(self, url: str) -> bytes:

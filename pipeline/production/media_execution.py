@@ -9,8 +9,11 @@ from __future__ import annotations
 import asyncio
 import json
 from decimal import Decimal, InvalidOperation
+from io import BytesIO
 from pathlib import Path
 from uuid import UUID
+
+from PIL import Image, UnidentifiedImageError
 
 from pipeline.directing.media import DirectorMediaLimits, _dimensions
 from pipeline.directing.paid import PaidDirectorError, ProviderHTTPFailure
@@ -19,6 +22,7 @@ from pipeline.media.billing import MediaItemLease, reserve_media_item
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.board import canonical, digest
 from pipeline.production.budget import ProductionBudget
+from pipeline.production.media_contract import record_media_contract
 from pipeline.production.tariffs import Meter, TariffSnapshot, _integer
 
 
@@ -41,10 +45,10 @@ class PaidMediaExecution:
         self.limits = limits or VideoEvidenceLimits(DirectorMediaLimits(14, 20_000_000, 100_000_000, 40_000_000))
         self.limits.validate()
 
-    def validate_request(self, value: dict) -> dict:
+    def validate_request(self, value: dict, *, for_submission=False) -> dict:
         if self.category == 'image':
             from pipeline.directing.image_compile import validate_compiled_image_request
-            return validate_compiled_image_request(value)
+            return validate_compiled_image_request(value, for_submission=for_submission)
         from pipeline.directing.video_routes import validate_compiled_video_request
         return validate_compiled_video_request(value)
 
@@ -53,7 +57,8 @@ class PaidMediaExecution:
             return {'provider': request['provider'], 'model': request['model'], 'operation': 'image',
                 'revision': request['revision'], 'generated_ms': 0, 'quantities': {'output_images': 1}, 'stage': 'frames'}
         profile = request['profile']
-        generated_ms = request['timing']['generated_duration_ms']
+        requested_ms = request['timing']['generated_duration_ms']
+        generated_ms = request.get('output_timing_policy', {}).get('maximum_returned_duration_ms', requested_ms)
         return {'provider': profile['provider'], 'model': profile['model'], 'operation': profile['operation'],
             'revision': request['branch_revision'], 'generated_ms': generated_ms,
             'quantities': {'generated_ms': generated_ms, 'input_images': len(request['references'])}, 'stage': 'clips'}
@@ -61,7 +66,7 @@ class PaidMediaExecution:
     async def reserve(self, *, project_id: str, user_id: str, run_id: str, attempt_id: str,
             target_id: str, compiled: dict, tariff: TariffSnapshot, maximum_quantities: dict | None = None,
             repair: bool = False) -> dict:
-        request = self.validate_request(compiled)
+        request = self.validate_request(compiled, for_submission=True)
         facts = self.request_facts(request)
         if (tariff.provider, tariff.model, tariff.operation) != (facts['provider'], facts['model'], facts['operation']):
             raise PaidDirectorError('Renderer tariff differs from the exact selected profile')
@@ -99,6 +104,14 @@ class PaidMediaExecution:
                 or (tariff.provider, tariff.model, tariff.operation) != (facts['provider'], facts['model'], facts['operation'])):
             raise PaidDirectorError('Durable media input differs from its exact paid reservation')
         return request, facts, tariff
+
+    async def _http_diagnostic(self, project_id, user_id, ids, attempt, failure):
+        if isinstance(failure, ProviderHTTPFailure):
+            diagnostic = await self.cloud.put(project_id=project_id, user_id=user_id,
+                content=canonical(failure.evidence), media_type='application/json', role='observation')
+            return await self.budget.record_diagnostic(**ids, request_digest=attempt['request_digest'],
+                diagnostic_manifest=diagnostic.reference())
+        return attempt
 
     async def _wallet(self, *, project_id, user_id, run_id, attempt, project_dir, stage, facts):
         """Restore the same lease without calling the legacy release/retry path."""
@@ -169,8 +182,17 @@ class PaidMediaExecution:
 
     async def inspect_output(self, raw):
         if self.category == 'image':
-            await asyncio.to_thread(_dimensions, raw, 'image/png', self.limits.images.max_pixels)
-            return {'media_type': 'image/png', 'role': 'frame', 'generated_ms': 0}
+            def inspect():
+                try:
+                    with Image.open(BytesIO(raw)) as image:
+                        media_type = {'PNG': 'image/png', 'JPEG': 'image/jpeg', 'WEBP': 'image/webp'}.get(image.format)
+                except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+                    raise PaidDirectorError('Provider image bytes are unreadable') from None
+                if media_type is None:
+                    raise PaidDirectorError('Provider image format is outside the installed decoder')
+                width, height = _dimensions(raw, media_type, self.limits.images.max_pixels)
+                return {'media_type': media_type, 'role': 'frame', 'generated_ms': 0, 'width': width, 'height': height}
+            return await asyncio.to_thread(inspect)
         measured, _ = await asyncio.to_thread(_decode, raw, (), self.limits)
         return {'media_type': 'video/mp4', 'role': 'clip', 'generated_ms': measured['duration_ms'], 'measured_media': measured}
 
@@ -205,8 +227,23 @@ class PaidMediaExecution:
             if attempt.get('artifact_id'):
                 artifact, _ = await self.cloud.read(project_id=project_id, user_id=user_id,
                     artifact_id=attempt['artifact_id'], maximum_bytes=self.limits.max_video_bytes)
-                return {'status': 'delivered' if attempt['outcome'] == 'delivered' else 'provider_failed',
-                    'attempt': attempt, 'output_reference': artifact.reference()}
+                warnings = []
+                matched_diagnostic = False
+                for reference in attempt.get('diagnostic_manifests', []):
+                    diagnostic = await self._read(project_id, user_id, reference, 'observation')
+                    if (diagnostic.get('format') == 'ms.media_contract_diagnostic/v1'
+                            and diagnostic.get('output_reference') == artifact.reference()):
+                        matched_diagnostic = True
+                        warnings.extend(diagnostic['contract_warnings'])
+                        await record_media_contract(self.client, run_id=run_id, user_id=user_id, attempt_id=attempt_id,
+                            request_digest=attempt['request_digest'], output_reference=artifact.reference(),
+                            diagnostic_reference=reference, contract_warnings=diagnostic['contract_warnings'],
+                            namespace=self.cloud.namespace)
+                if not matched_diagnostic:
+                    return {'status': 'needs_input', 'attempt': attempt, 'output_reference': artifact.reference(),
+                        'reason': 'exact_media_contract_diagnostic_required', 'contract_warnings': []}
+                return {'status': 'delivered_with_warnings' if warnings else 'delivered' if attempt['outcome'] == 'delivered' else 'provider_failed',
+                    'attempt': attempt, 'output_reference': artifact.reference(), 'contract_warnings': warnings}
             return {'status': 'provider_failed', 'attempt': attempt}
         if recovered['action'] in {'cancel_stale_reservation', 'operator_reconciliation', 'no_submission'}:
             return {'status': recovered['action'], 'attempt': attempt}
@@ -219,9 +256,13 @@ class PaidMediaExecution:
             try:
                 response = await transport.recover(attempt['provider_request_id'])
             except (PaidDirectorError, ProviderHTTPFailure) as exc:
+                attempt = await self._http_diagnostic(project_id, user_id, ids, attempt, exc)
                 return {'status': 'awaiting_same_response', 'attempt': attempt, 'reason': type(exc).__name__}
         else:
             request, facts, _ = await self._restore(project_id, user_id, attempt)
+            # A request reserved before a profile retirement may be recovered,
+            # but it cannot acquire a wallet or a submitting marker now.
+            self.validate_request(request, for_submission=True)
             lease, attempt = await self._wallet(project_id=project_id, user_id=user_id, run_id=run_id,
                 attempt=attempt, project_dir=project_dir, stage=stage, facts=facts)
             begun = await self.client.rpc('morpheuswire_begin_media_request', {
@@ -241,6 +282,7 @@ class PaidMediaExecution:
                 with lease.usage_context():
                     response = await transport.submit(request, on_identity=received_identity)
             except (PaidDirectorError, ProviderHTTPFailure) as exc:
+                attempt = await self._http_diagnostic(project_id, user_id, ids, attempt, exc)
                 return {'status': 'awaiting_same_response' if attempt.get('provider_request_id') else 'operator_reconciliation',
                     'attempt': attempt, 'reason': type(exc).__name__}
         if response.get('id') != attempt.get('provider_request_id'):
@@ -266,7 +308,7 @@ class PaidMediaExecution:
         # Persist paid bytes before decode. Invalid bytes remain an observable
         # purchased artifact, never permission to create another provider call.
         artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=raw,
-            media_type='image/png' if self.category == 'image' else 'video/mp4',
+            media_type='application/octet-stream',
             role='frame' if self.category == 'image' else 'clip', source_request_id=response['id'])
         common = {'attempt': attempt, 'output_reference': artifact.reference(), 'response_reference': raw_response.reference()}
         try:
@@ -276,6 +318,38 @@ class PaidMediaExecution:
             return {'status': 'delivered_with_warnings', **common, 'reason': type(exc).__name__}
         if response.get('model') != facts['model']:
             return {'status': 'delivered_with_warnings', **common, 'reason': 'provider_model_changed'}
+        # The raw immutable blob precedes decoding. A separate typed artifact
+        # preserves the same bytes without claiming the requested format won.
+        source = artifact
+        artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=raw,
+            media_type=observed['media_type'], role=observed['role'], source_request_id=response['id'])
+        warnings = []
+        if self.category == 'image':
+            requested_type = {'png': 'image/png', 'jpg': 'image/jpeg'}[request['payload']['input']['output_format']]
+            if requested_type != observed['media_type']:
+                warnings.append({'code': 'provider_output_format_mismatch',
+                    'requested_media_type': requested_type, 'actual_media_type': observed['media_type']})
+        elif request.get('output_timing_policy'):
+            from pipeline.directing.video_routes import (
+                VideoProfileError,
+                measured_video_timing,
+            )
+            try:
+                measured_video_timing(request, observed['generated_ms'])
+            except VideoProfileError:
+                warnings.append({'code': 'provider_output_duration_outside_policy',
+                    'actual_duration_ms': observed['generated_ms'], 'policy': request['output_timing_policy']})
+        common.update(output_reference=artifact.reference(), raw_artifact_reference=source.reference(), contract_warnings=warnings)
+        diagnostic = await self.cloud.put(project_id=project_id, user_id=user_id, media_type='application/json',
+            role='observation', content=canonical({'format': 'ms.media_contract_diagnostic/v1',
+                'request_digest': attempt['request_digest'], 'raw_artifact_reference': source.reference(),
+                'output_reference': artifact.reference(), 'contract_warnings': warnings, 'observed': observed}))
+        attempt = await self.budget.record_diagnostic(**ids, request_digest=attempt['request_digest'],
+            diagnostic_manifest=diagnostic.reference())
+        common['attempt'] = attempt
+        await record_media_contract(self.client, run_id=run_id, user_id=user_id, attempt_id=attempt_id,
+            request_digest=attempt['request_digest'], output_reference=artifact.reference(),
+            diagnostic_reference=diagnostic.reference(), contract_warnings=warnings, namespace=self.cloud.namespace)
         cost, cost_basis = self._observed_cost(response=response, facts=facts, tariff=tariff, observed=observed)
         if cost is None:
             return {'status': 'awaiting_actual_cost', **common, 'reason': cost_basis}
@@ -297,7 +371,8 @@ class PaidMediaExecution:
                 'response_digest': raw_response.sha256, 'actual_micro_usd': cost,
                 'actual_generated_ms': observed['generated_ms']}, 'p_cost_basis': cost_basis,
             'p_provider_cost_ticks': (response.get('usage') or {}).get('cost_in_usd_ticks') if cost_basis == 'provider_invoice' else None})
-        return {'status': 'delivered', 'attempt': attempt, 'output_reference': artifact.reference(),
+        return {'status': 'delivered_with_warnings' if warnings else 'delivered',
+            'attempt': attempt, 'output_reference': artifact.reference(), 'contract_warnings': warnings,
             'response_reference': raw_response.reference(), 'wallet_settlement': wallet_result,
             'cost_basis': cost_basis, 'measured_media': observed.get('measured_media')}
 

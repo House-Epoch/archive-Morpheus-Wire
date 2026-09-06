@@ -20,6 +20,10 @@ from pipeline.directing.media import (
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.budget import ProductionBudget
+from pipeline.production.media_contract import (
+    MediaContractError,
+    require_clean_media_contract,
+)
 from pipeline.production.tariffs import _integer
 from pipeline.storyatom.contracts import contract_call
 
@@ -167,6 +171,11 @@ class ProductionBoard:
         if review_mode == 'automatic' and (observation['recommendation'] != 'accept'
                 or observation['uncertainties'] or observation['differences']):
             raise FrameAcceptanceError('Uncertainty or differences require explicit human review; the paid take is retained')
+        try:
+            await require_clean_media_contract(self.client, self.cloud, project_id=project_id, user_id=user_id,
+                run_id=run_id, attempt_id=image_attempt_id, output_reference=artifact_reference)
+        except MediaContractError as exc:
+            raise FrameAcceptanceError(str(exc)) from exc
         record = {'format': 'morpheus.frame_acceptance/v1', 'intent_sha256': digest(intent),
             'operation': result['operation'], 'input': input_reference, 'direction': direction_reference,
             'artifact': artifact_reference, 'observation': observation_reference,

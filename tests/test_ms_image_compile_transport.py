@@ -14,7 +14,7 @@ from pipeline.directing.image_compile import (
     validate_compiled_image_request,
 )
 from pipeline.directing.image_transport import ReplicateImageTransport
-from pipeline.directing.paid import PaidDirectorError
+from pipeline.directing.paid import PaidDirectorError, ProviderHTTPFailure
 from pipeline.directing.prompts import DirectorInputError
 
 
@@ -63,6 +63,27 @@ def test_image_payload_matches_authenticated_schema_without_a_fictitious_resolut
 
 
 @pytest.mark.asyncio
+async def test_retired_png_profile_restores_for_get_but_never_submits():
+    from pipeline.directing.image_compile import _compile_image_request
+    request = _compile_image_request(prompt='Already paid request.', references=[], operation='generate',
+        base_artifact_id=None, revision={}, request_profile_id='replicate_nano_banana_2_lite_16x9_png_v2')
+    assert validate_compiled_image_request(request) == request
+    seen = []
+    async def handle(req):
+        seen.append(req.method)
+        return httpx.Response(200, json={'id': 'already-paid', 'model': 'google/nano-banana-2-lite', 'status': 'processing'})
+    transport = ReplicateImageTransport(api_key='test-secret', _transport=httpx.MockTransport(handle))
+    try:
+        with pytest.raises(DirectorInputError, match='recovery-only'):
+            await transport.submit(request, on_identity=AsyncMock())
+        assert seen == []
+        await transport.recover('already-paid')
+        assert seen == ['GET']
+    finally:
+        await transport.aclose()
+
+
+@pytest.mark.asyncio
 async def test_single_async_post_persists_identity_before_get_and_cloud_output_download():
     requests, saved = [], []
 
@@ -91,6 +112,27 @@ async def test_single_async_post_persists_identity_before_get_and_cloud_output_d
         with pytest.raises(PaidDirectorError, match='documented Replicate'):
             await transport.fetch('https://replicate.delivery.attacker.invalid/image.png')
         assert len(requests) == before
+    finally:
+        await transport.aclose()
+
+
+@pytest.mark.asyncio
+async def test_valid_prediction_id_is_saved_before_wrong_model_is_rejected():
+    seen = []
+    async def handle(request):
+        seen.append(request.method)
+        return httpx.Response(201, json={'id': 'paid-wrong-model', 'model': 'unexpected/model', 'status': 'starting'})
+    async def save(identity):
+        seen.append(identity)
+    transport = ReplicateImageTransport(api_key='test-secret', _transport=httpx.MockTransport(handle))
+    try:
+        with pytest.raises(ProviderHTTPFailure) as caught:
+            await transport.submit(compiled(), on_identity=save)
+        assert seen == ['POST', 'paid-wrong-model']
+        assert caught.value.evidence['body_sha256']
+        with pytest.raises(ProviderHTTPFailure):
+            await transport.recover('paid-wrong-model')
+        assert seen == ['POST', 'paid-wrong-model', 'GET']
     finally:
         await transport.aclose()
 
