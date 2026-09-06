@@ -1,4 +1,4 @@
-"""Source-owned draft visual development; approval belongs to the human API."""
+"""Source-owned visual drafts; a separate authorized reviewer records acceptance."""
 import hashlib
 import json
 from copy import deepcopy
@@ -80,8 +80,10 @@ def prepare_visual_development(*, projected_graph, source_text, source_grid, run
         'authored_sources': [_source(node) for node in nodes], 'context_manifest': context,
         'authored_edges': [edge for edge in projected_graph.get('edges', []) if edge.get('from_cid') in required],
         'catalog_source_ids': [node.cid for node in nodes if node.cid.startswith(PREFIXES)]}
+    prompt = (PROMPT.with_name('ms_visual_authoring_automatic.md')
+              if runtime.get('review_policy') == 'automatic_clear' else PROMPT)
     prepared = {'format': FORMAT, 'request_id': runtime['request_id'], 'owner': 'visual_development',
-        'phase': 'visuals', 'instruction': PROMPT.read_text(encoding='utf-8'),
+        'phase': 'visuals', 'instruction': prompt.read_text(encoding='utf-8'),
         'response_schema': _output_schema(), 'task': task}
     return {**prepared, 'request_sha256': digest(prepared)}
 
