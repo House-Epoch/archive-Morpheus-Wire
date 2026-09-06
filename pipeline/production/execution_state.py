@@ -29,6 +29,9 @@ async def execution_state(client, *, run, budget, jobs, reviews, diagnostic):
     elif not automatic and any(r['decision'] == 'pending' and r.get('current') for r in reviews):
         state.update(status='pending_review', message='Historical production awaits review', requires_user_action=True)
     elif job.get('status') in {'queued', 'running'}:
+        if result.get('status') == 'awaiting_provider':
+            state.update(status='recovering', message='Recovering the original provider request; no duplicate is submitted')
+            return state
         if stage in lanes:
             counts = lanes[stage]
             state.update(status='generating', message=f"Generating {stage[:-1]} {min(counts['accepted']+1, counts['total'])} of {counts['total']}")

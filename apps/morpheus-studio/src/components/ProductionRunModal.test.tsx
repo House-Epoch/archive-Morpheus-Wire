@@ -277,6 +277,23 @@ describe('production approval behavior', () => {
     expect(screen.getByText(/You can inspect results or intervene/)).toBeVisible();
   });
 
+  it.each(['blocked', 'recovering'] as const)('shows honest %s progress and preserves cancellation', async (status) => {
+    const automatic: ProductionRun = { ...run, context: { ...run.context, review_policy: 'automatic_clear' } };
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run: automatic });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run: automatic, budget: {}, reviews: [],
+      execution: { automatic: true, stage: 'frames', status, message: status === 'blocked' ? 'Blocked: cloud operation failed' : 'Recovering original request',
+        requires_user_action: status === 'blocked', lanes: {} } });
+    show();
+    await screen.findByText(status === 'blocked' ? 'Blocked: cloud operation failed' : 'Recovering original request');
+    if (status === 'blocked') {
+      expect(screen.queryByText(/production continues on the worker/)).toBeNull();
+      expect(screen.getByText(/your saved results and reservations are retained/)).toBeVisible();
+    } else {
+      expect(screen.getByRole('button', { name: 'Stop production' })).toBeEnabled();
+    }
+    expect(screen.queryByRole('button', { name: /Approve take/ })).toBeNull();
+  });
+
   it('requires actual preview and explicit review, then submits the exact take only once', async () => {
     vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
     vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [candidate] });

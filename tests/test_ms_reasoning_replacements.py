@@ -105,3 +105,41 @@ async def test_service_rejects_foreign_stale_settled_or_unverifiable_inputs_befo
     with pytest.raises((PermissionError, ProductionRunError, ArtifactError)):
         await service.authorize(**options)
     assert not db.calls and not db.mappings
+
+@pytest.mark.asyncio
+async def test_operator_missing_response_mapping_retains_original_debt_and_cloud_failure():
+    import base64
+    db, service, options = await setup()
+    body = canonical({'code': 'not-found', 'error': f'Response with id={RESPONSE} not found'})
+    missing = {'format': 'morpheus.provider_http_failure/v1', 'status_code': 404,
+        'body_truncated': False, 'body_base64': base64.b64encode(body).decode(),
+        'body_sha256': hashlib.sha256(body).hexdigest(), 'request_digest': DIGEST,
+        'provider_request_id': RESPONSE}
+    ref = await service.cloud.put(project_id=options['project_id'], user_id=db.user,
+        role='observation', media_type='application/json', content=canonical(missing))
+    db.attempt['diagnostic_manifests'] = [ref.reference()]
+    original = deepcopy(db.attempt), deepcopy(db.budget)
+    original_rpc = db.rpc
+    async def rpc(name, args):
+        assert name == 'morpheuswire_authorize_unavailable_reasoning_replacement'
+        assert json.loads(args['p_proof_canonical'])['format'] == 'ms.unavailable_reasoning_replacement_authorization/v1'
+        return await original_rpc('morpheuswire_authorize_reasoning_replacement', args)
+    db.rpc = rpc
+    result = await service.authorize(**options, unavailable_response=True)
+    assert result['diagnostic_reference'] == ref.reference()
+    assert (db.attempt, db.budget) == original
+    assert await service.authorize(**options, unavailable_response=True) == result
+
+
+def test_missing_response_requires_exact_paid_identity_and_complete_404_body():
+    import base64
+    from pipeline.production.replacements import _missing_response
+    body = canonical({'code': 'not-found', 'error': f'Response with id={RESPONSE} not found'})
+    value = {'format': 'morpheus.provider_http_failure/v1', 'status_code': 404,
+        'body_truncated': False, 'body_base64': base64.b64encode(body).decode(),
+        'body_sha256': hashlib.sha256(body).hexdigest(), 'request_digest': DIGEST,
+        'provider_request_id': RESPONSE}
+    assert _missing_response(value, request_digest=DIGEST, provider_request_id=RESPONSE)
+    for key, wrong in [('status_code', 500), ('body_truncated', True), ('body_sha256', 'a'*64),
+                       ('provider_request_id', 'other'), ('request_digest', 'b'*64), ('body_base64', 'invalid')]:
+        assert not _missing_response({**value, key: wrong}, request_digest=DIGEST, provider_request_id=RESPONSE)

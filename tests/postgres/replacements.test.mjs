@@ -84,7 +84,8 @@ before(async()=>{
   for(const file of ['20260905120000_ms_production_budget.sql','20260905140000_ms_frame_acceptance.sql',
     '20260905150000_ms_attempt_manifests.sql','20260905151000_ms_director_usage.sql','20260905151500_ms_attempt_diagnostics.sql',
     '20260905170000_ms_production_runs.sql','20260905184000_ms_owner_stop.sql','20260905200000_ms_reasoning_request_families.sql',
-    '20260906220000_ms_reasoning_replacements.sql','20260906221000_ms_reasoning_replacement_reservation.sql']){
+    '20260906220000_ms_reasoning_replacements.sql','20260906221000_ms_reasoning_replacement_reservation.sql',
+    '20260907052000_ms_unavailable_reasoning_recovery.sql']){
     await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));
     if(file.startsWith('20260905150000'))await db.exec('alter table morpheuswire_production_attempts add column media_wallet jsonb');
   }
@@ -344,4 +345,38 @@ test('normal Stop before the first failure fixes the UUID namespace for every la
   await assert.rejects(call('reserve_director_request',wrong),/target_attempt_unresolved/);
   const correct=[...args];correct[2]=resumeId(root,replacement.id);
   assert.equal((await call('reserve_director_request',correct)).id,correct[2]);
+});
+
+async function unavailableFixture() {
+  const f=await setup('director');
+  const body=canonical({code:'not-found',error:'Response with id='+f.proof.original_provider_request_id+' not found'});
+  f.diagnostic={...f.diagnostic,status_code:404,body_base64:Buffer.from(body).toString('base64'),body_sha256:sha(body)};
+  const ref=await asset(f.diagnostic,'observation');
+  await db.query("update morpheuswire_production_attempts set diagnostic_manifests=$2,created_at=now()-interval '11 minutes' where id=$1",[f.attempt,[ref]]);
+  await db.query("update morpheuswire_production_runs set context=jsonb_set(context,'{review_policy}','\"automatic_clear\"') where run_id=$1",[f.run]);
+  f.proof={...f.proof,format:'ms.unavailable_reasoning_replacement_authorization/v1',diagnostic_reference:ref};
+  f.args=[project,owner,f.run,1,f.attempt,canonical(f.proof),await asset(f.proof),canonical(f.diagnostic)];
+  return f;
+}
+const unavailableRpc=args=>call('authorize_unavailable_reasoning_replacement',args);
+test('explicit missing-response recovery preserves unresolved paid work and is idempotent',async()=>{
+  const f=await unavailableFixture(),before=await originalFacts(f);
+  const budgetBefore=(await db.query('select to_jsonb(b) value from morpheuswire_production_budgets b where id=$1',[f.run])).rows;
+  await db.query("update morpheuswire_pipeline_jobs set status='queued',payload=$2 where id=$1",[f.job,{ms_director:{run_id:f.run},ms_director_result:{status:'awaiting_provider'}}]);
+  const result=await unavailableRpc(f.args);
+  assert.deepEqual(await unavailableRpc(f.args),result);
+  assert.deepEqual(await originalFacts(f),before);
+  assert.deepEqual((await db.query('select to_jsonb(b) value from morpheuswire_production_budgets b where id=$1',[f.run])).rows,budgetBefore);
+  assert.notEqual(result.replacement_attempt_id,f.attempt);
+});
+for(const [name,change,expected] of [
+  ['young response',f=>db.query('update morpheuswire_production_attempts set created_at=now() where id=$1',[f.attempt]),/attempt_conflict/],
+  ['active renderer',f=>db.query("update morpheuswire_pipeline_jobs set status='running' where id=$1",[f.job]),/active_work/],
+  ['unrelated queue',f=>db.query("update morpheuswire_pipeline_jobs set status='queued' where id=$1",[f.job]),/active_work/],
+  ['paused budget',f=>db.query("update morpheuswire_production_budgets set state='paused' where id=$1",[f.run]),/revision_conflict/],
+])test('missing-response replacement refuses '+name,async()=>{
+  const f=await unavailableFixture();await change(f);await assert.rejects(unavailableRpc(f.args),expected);
+});
+test('generic 404 cannot enter the historical storage-limit authorization',async()=>{
+  const f=await unavailableFixture();await assert.rejects(rpc(f.args),/proof_invalid/);
 });

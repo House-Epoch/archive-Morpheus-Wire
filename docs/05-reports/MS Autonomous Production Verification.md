@@ -14,7 +14,7 @@ Implementation: [[MS Autonomous Sequential Production]]. Release branch:
   acceptance, retained differences, exact provider/usage/frame/delivery binding,
   stale human decisions, bounded repairs, frame-to-video continuation,
   production AV reservation replay and fenced submission.
-- Initial expanded Python media suite: 1,001 passed, nine failures. Four
+- Final expanded Python media suite: 1,012 passed. Initial execution had nine failures. Four
   failures reproduced on main (gateway projection fixtures omitted
   `media_status`; historical recovery fixtures expected new input preparation).
   Those fixtures were corrected. The other failures were updated test doubles
@@ -57,16 +57,14 @@ Morpheus Supabase project on 2026-09-06. Its migration-history version was
 aligned to the repository version `20260907050000` after the connector assigned
 an execution timestamp. Anonymous execution is denied and worker execution is
 granted for the new AV reservation RPC. Security advisors report no findings
-for the new functions. Brass Key remains version 6 with its prior policy.
+for the new functions. Brass Key subsequently transitioned to version 7 as recorded above.
 
 GitHub Actions did not start because GitHub reported account billing/spending
 restrictions. The owner explicitly instructed that Actions be ignored. Local
 and hosted checks remain required; no Actions pass is claimed. The full
 frontend suite now passes all 580 tests and the production build passes.
 
-Pending deployment and live verification. No generation or policy transition
-has been performed as of this pre-release report. The Brass Key run is
-`b1c71e04-fd7f-4c5b-95e7-7bec27800e82`; its pre-transition version is 6,
+The Brass Key run is `b1c71e04-fd7f-4c5b-95e7-7bec27800e82`; its pre-transition version was 6,
 policy `human_every_frame`, committed cost 3,115,536 microUSD and held cost
 2,598,304 microUSD. The authorized maximum is 40,000,000 microUSD including
 10,000,000 microUSD repair allowance. Its existing image count is one.
@@ -75,4 +73,54 @@ The release must record migration application, identical web/worker revisions,
 post-deploy probe, native Studio verification, the exact policy amendment,
 first-frame reuse, updated second-frame storyboard context, machine clip
 evaluation, browser-closed continuation and final export. Do not interpret
-this pre-release section as a live-generation claim.
+this report as a completed live-generation claim.
+
+## Live recovery findings and follow-up
+
+The stored first image `52129001-1d43-597c-9f6e-635aa3b1c191` and its existing
+observation were machine evaluated without a new renderer request. Verdict
+`ee91dcef-470b-50fd-a2db-621afd3f8a81` requested repair on specific blocking
+geography and look constraints. Its reviewer remains a machine, not the owner.
+
+Deploying PR 710 interrupted the subsequent streamed repair director request
+`6fc63b00-228f-904c-9877-2cca48432c2d`. A replacement worker recovered its
+original identity repeatedly while the Studio tab was closed; the provider
+returned exact `not-found` responses. No duplicate POST or refund was inferred.
+The unknown liability remains reserved. This proves durable recovery routing,
+not successful completion of that provider request.
+
+Additive migration `20260907052000_ms_unavailable_reasoning_recovery.sql`
+permits an explicit operator-authorized replacement only with retained,
+checksum-bound, nontruncated evidence for that exact unavailable response,
+minimum age, current version, no conflicting execution, and existing budget.
+Authorization `2e980a8a-fc26-59cc-9615-ba3a7325c7ce` maps the lost director to
+`6749df64-0e76-5c93-8d48-55a6b7999124`; both historical unknown holds remain.
+The historical storage-limit RPC and immutable request manifests are unchanged.
+
+The next live recovery stopped before purchase on
+`production_observer_commitment_conflict`. Migration
+`20260907053000_ms_observer_replacement_commitment.sql` transfers only unused
+future observation capacity across that exact authorized director mapping.
+It preserves the canceled allocation audit, refuses any existing media or
+observer attempt, and atomically rolls back if current caps cannot fund it.
+Both migrations were applied from their exact repository SQL; connector history
+versions were aligned with the repository migration versions. Security advisors
+report no findings naming either new function.
+
+Follow-up automated evidence: all 442 PostgreSQL tests pass, including exact
+replacement identity, retained liability, age and fence refusals, unspent
+capacity transfer, paid-media refusal and rollback. Nineteen focused Python
+recovery/progress tests pass. Studio checks retain Stop while recovering,
+remove the misleading continuation message while blocked, and render observed
+differences as readable text. These are automated checks, not live completion.
+
+Native live Studio was exercised at 1440×900, 1024×768 and 390×844. The mobile
+dialog has no horizontal overflow; preview, observations and spending are
+visible without human media approval controls. Screenshots are retained under
+the central project logs in `20260906-autonomous`. Current live production is
+blocked pending resumption after the observer-capacity fix. No accepted second
+frame, clip acceptance or final export has yet been demonstrated.
+
+The deployment probe recorded gateway p95 below 1500ms and zero event-loop
+stalls, but its dedicated test-account login smoke is blocked by first-login
+legal consent. No agreement was fabricated. A full probe pass remains required.
