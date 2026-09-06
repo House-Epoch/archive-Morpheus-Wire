@@ -72,6 +72,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const [stateReady, setStateReady] = useState(false);
   const [error, setError] = useState('');
   const [refreshError, setRefreshError] = useState('');
+  const [mediaErrors, setMediaErrors] = useState<Record<string, string>>({});
   const runId = useRef(crypto.randomUUID());
   const requestInFlight = useRef(false);
   const snapshot = useRef<Awaited<ReturnType<typeof API.productionRuns.get>> | null>(null);
@@ -176,6 +177,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
 
   useEffect(() => {
     setLoadedMedia(''); setLoadedReferences({}); setInspected(false); inspectedIdentity.current = '';
+    setMediaErrors({});
   }, [reviewIdentity]);
 
   function mediaReadyFor(identity: string): boolean {
@@ -187,7 +189,11 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   }
 
   function markMediaReady(key: string, access: string) {
+    const current = latestReview.current;
+    const url = key === 'media' ? current?.preview_url : current?.reference_previews?.find(item => item.artifact_id === key)?.url;
+    if (!url || access !== `${productionReviewIdentity(current)}:${url}`) return;
     readyMedia.current[key] = access;
+    setMediaErrors(old => { const next = { ...old }; delete next[key]; return next; });
     if (key === 'media') setLoadedMedia(access);
     else setLoadedReferences(old => ({ ...old, [key]: access }));
   }
@@ -197,7 +203,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
     if (referenceId) setLoadedReferences(old => ({ ...old, [referenceId]: '' }));
     else setLoadedMedia('');
     setInspected(false); inspectedIdentity.current = '';
-    setError(`${message} Refreshing access to the same saved media.`);
+    setMediaErrors(old => ({ ...old, [referenceId || 'media']: `${message} Refreshing access to the same saved media.` }));
     if (!requestInFlight.current && Date.now() - lastMediaRetryAt.current >= 30_000) {
       lastMediaRetryAt.current = Date.now();
       void reload(true, true);
@@ -290,6 +296,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
         {loading ? <p>Loading current production state…</p> : null}
         {error ? <div role="alert" className="edit-media-modal-error">{error}</div> : null}
         {refreshError ? <div role="alert" className="edit-media-modal-error">{refreshError}</div> : null}
+        {Object.entries(mediaErrors).map(([key, message]) => <div key={key} role="alert" className="edit-media-modal-error">{message}</div>)}
         {endingPlan && run ? <>
           <p>End this plan before changing the story, reference images or visual style. Prior outputs, reviews and charges remain in its history. A new plan requires a new budget approval.</p>
           <p>Active jobs must stop and existing provider requests and wallet charges must be reconciled first.</p>

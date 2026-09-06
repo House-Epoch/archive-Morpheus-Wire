@@ -79,6 +79,7 @@ it('clears inspection on a later media error and blocks both decisions until ren
   expect(approve()).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Reject take' })).toBeDisabled();
   fireEvent.load(image());
+  expect(screen.queryByText(/Preview could not load/)).toBeNull();
   expect(approve()).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox'));
   expect(approve()).toBeEnabled();
@@ -119,6 +120,8 @@ it('requires a failed visual-bible reference to load again before either optiona
   expect(screen.getByRole('button', { name: 'Request visual changes' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Approve visual bible' })).toBeDisabled();
   expect(API.productionRuns.review).not.toHaveBeenCalled();
+  fireEvent.load(screen.getByRole('img'));
+  expect(screen.queryByText(/A visual reference could not load/)).toBeNull();
 });
 
 it('rechecks synchronous media readiness after the final owned read, preventing an error-during-save race', async () => {
