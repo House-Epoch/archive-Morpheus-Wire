@@ -91,7 +91,8 @@ async def durable_progress(persistence, *, project_id: str, user_id: str, run_id
     return {'done': sum(bool(slot.get('accepted_take_id')) for slot in slots), 'expected': len(slots)}
 
 
-async def verify_director_result(persistence, *, project_id: str, user_id: str, binding: dict, value: dict) -> dict:
+async def verify_director_result(persistence, *, project_id: str, user_id: str, binding: dict, value: dict,
+                                 outcome: dict | None = None) -> dict:
     runs = ProductionRuns(persistence)
     row = await runs.get(project_id=project_id, user_id=user_id, run_id=binding['run_id'])
     budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id, run_id=binding['run_id'])
@@ -122,9 +123,19 @@ async def verify_director_result(persistence, *, project_id: str, user_id: str, 
                         and item['revision_stamp'] == budget['revision_stamp']]
         if not value.get('diagnostic_reference') and not row['context']['prerequisites'] and not rejected:
             raise ProductionRunError('Input wait must identify durable missing prerequisites or a diagnostic')
+    diagnostic = None
     if value.get('diagnostic_reference'):
-        artifact, _ = await runs.cloud.read(project_id=project_id, user_id=user_id,
+        artifact, raw = await runs.cloud.read(
+            project_id=project_id, user_id=user_id,
             artifact_id=value['diagnostic_reference']['artifact_id'])
         if artifact.reference() != value['diagnostic_reference']:
             raise ProductionRunError('Director diagnostic differs from its cloud reference')
+        if len(raw) <= 4_000_000:
+            try:
+                diagnostic = json.loads(raw)
+            except (ValueError, TypeError, RecursionError):
+                pass
+    if outcome is not None:
+        from core.production_outcomes import worker_outcome
+        outcome.update(worker_outcome(binding, value, diagnostic=diagnostic, verified=True))
     return counts

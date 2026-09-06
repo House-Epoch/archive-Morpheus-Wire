@@ -656,6 +656,7 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
         # Detailed model contract diagnostics remain private cloud artifacts;
         # HTTP bodies can contain credentials or signed URLs. Keep their type
         # and safe location separately from the operator-facing explanation.
+        from core.production_outcomes import exception_fields
         from persistence.client import SupabaseRequestError
         from pipeline.directing.video_routes import VideoProfileError
         from pipeline.storyatom.contracts import HandoffContractError
@@ -668,6 +669,7 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
                 'stage': binding['operation'], 'revision_stamp': context['revision_stamp'] if context else None,
                 'paid_recovery': recovery,
                 'error_type': type(exc).__name__, 'message': message,
+                **exception_fields(exc),
                 'failure_details': _safe_failure_details(exc)}), media_type='application/json', role='manifest')
         return {'format': 'ms.director_runtime_result/v1', 'status': 'needs_input', 'run_id': identity['run_id'],
             'stage': binding['operation'], 'completed': 0, 'total': 0, 'diagnostic_reference': artifact.reference()}
