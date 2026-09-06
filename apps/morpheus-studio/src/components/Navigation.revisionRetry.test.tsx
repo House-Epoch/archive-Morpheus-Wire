@@ -10,7 +10,7 @@ vi.mock('./MorpheusLogo', () => ({
 vi.mock('./HelpMenu', () => ({ HelpMenu: () => null }));
 vi.mock('./CreditsBadge', () => ({ CreditsBadge: () => null }));
 vi.mock('./ProjectSpendTracker', () => ({ ProjectSpendTracker: () => null }));
-vi.mock('./GateCostEstimate', () => ({ GateCostEstimate: () => null }));
+vi.mock('./GateCostEstimate', () => ({ GateCostEstimate: ({ visible }: { visible: boolean }) => visible ? <span data-testid="gate-cost-estimate" /> : null }));
 vi.mock('./GateNotifyBell', () => ({ GateNotifyBell: () => null }));
 vi.mock('./ProductionRunModal', () => ({ ProductionRunModal: ({ projectId, stage }: { projectId: string; stage: string }) =>
   <div role="dialog" aria-label="Production recovery" data-stage={stage}>{projectId}</div> }));
@@ -389,6 +389,7 @@ describe('Navigation production recovery', () => {
     const button = await screen.findByRole('button', { name: 'View autonomous production progress' });
     expect(button.textContent).toContain('progress');
     expect(button.textContent).not.toContain('review');
+    expect(screen.queryByTestId('gate-cost-estimate')).toBeNull();
     fireEvent.click(button);
     expect(screen.getByRole('dialog', { name: 'Production recovery' })).toBeTruthy();
     expect(API.workers.retry).not.toHaveBeenCalled();
