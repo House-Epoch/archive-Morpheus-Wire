@@ -251,25 +251,8 @@ class DirectorRuntime:
         return None
 
     async def _catalog_inputs(self, catalog: dict, intent: dict) -> list[ImageSelection]:
-        wanted = set(intent['eligible_variant_ids'])
-        required = set(intent['required_variant_ids'])
-        merged = {}
-        for entry in catalog['entries']:
-            for variant in entry['variants']:
-                if variant['variant_id'] not in wanted:
-                    continue
-                usable = [asset for asset in variant['assets'] if asset['approval'] == 'approved'
-                    and asset['look_revision'] == catalog['look_revision'] and asset['role'] in {'identity', 'state', 'place', 'look'}]
-                if variant['variant_id'] in required and (variant['availability'] != 'ready' or not usable):
-                    raise DirectorInputError('Required variant lacks current approved cloud reference: ' + variant['variant_id'])
-                for asset in usable:
-                    ref = asset['artifact']
-                    row = merged.setdefault(ref['artifact_id'], {'reference': ref, 'ids': [], 'roles': []})
-                    if row['reference'] != ref:
-                        raise DirectorInputError('Catalog maps one artifact identity to different bytes')
-                    row['ids'] = list(dict.fromkeys([*row['ids'], entry['entity_id'], variant['variant_id'], *variant['component_ids']]))
-                    row['roles'] = list(dict.fromkeys([*row['roles'], asset['role']]))
-        return [ImageSelection(row['reference'], tuple(row['ids']), tuple(row['roles'])) for row in merged.values()]
+        from pipeline.directing.coverage_capacity import catalog_selections
+        return catalog_selections(catalog, intent)
 
     def _image_options(self) -> list[dict]:
         common = {'schema_version': '1.0.0', 'capability_revision': self.config['capability_revision'],
@@ -383,6 +366,11 @@ class DirectorRuntime:
         refs = self.context['refs']
         state = await service.snapshot(**self.identity)
         if not state.get('lane'):
+            if stage == 'frames':
+                from pipeline.directing.coverage_capacity import (
+                    check_runtime_coverage_capacity,
+                )
+                await check_runtime_coverage_capacity(self)
             args = {'coverage_reference': refs['coverage']} if stage == 'frames' else {'intent_reference': refs['clip_lane']}
             await service.register(**self.identity, **self.fence, revision_stamp=state['revision_stamp'],
                 review_policy=self.context['review_policy'], **args)

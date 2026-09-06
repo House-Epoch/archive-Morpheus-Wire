@@ -344,8 +344,9 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                         filters={'run_id': 'eq.' + str(run_id)}, columns='accepted_take_id')
                     if not clips or any(not slot.get('accepted_take_id') for slot in clips):
                         next_stage = 'clips'
+            capacity = await runs.coverage_capacity(project_id=project_id, user_id=actor, row=row)
             return {'run': row, 'budget': budget, 'reviews': reviews, 'diagnostic': diagnostic,
-                    'latest_job': latest_job, 'next_stage': next_stage}
+                    'latest_job': latest_job, 'next_stage': next_stage, 'coverage_capacity': capacity}
         except HTTPException:
             raise
         except Exception as exc:

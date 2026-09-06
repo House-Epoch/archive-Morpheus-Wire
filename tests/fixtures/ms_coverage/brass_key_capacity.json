@@ -1,0 +1,1414 @@
+{
+  "captured_at": "2026-09-06T08:28:28.184084+00:00",
+  "coverage_reference": {
+    "sha256": "31a1de21be76f8bc95ce324fad45ae992e88e5cde62f23373bb1d73cee4975ff",
+    "media_type": "application/json",
+    "artifact_id": "886fc8ad-82fc-5b30-a06c-73ba97991466",
+    "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/intent/886fc8ad-82fc-5b30-a06c-73ba97991466/31a1de21be76f8bc95ce324fad45ae992e88e5cde62f23373bb1d73cee4975ff"
+  },
+  "catalog_reference": {
+    "sha256": "435ebbddb7bc33e09dc2ea8149b87174e24113032bd418f6dca4b4771d89b4b8",
+    "media_type": "application/json",
+    "artifact_id": "9703d7ad-86b2-5d82-a68b-ee31c318a4a5",
+    "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/catalog/9703d7ad-86b2-5d82-a68b-ee31c318a4a5/435ebbddb7bc33e09dc2ea8149b87174e24113032bd418f6dca4b4771d89b4b8"
+  },
+  "context": {
+    "mode": "ms.director",
+    "refs": {
+      "graph": {
+        "sha256": "4af1055f409c9c55c0549c19860c4c66429949058e1a34bbb9b7eb049afc9cc5",
+        "media_type": "application/json",
+        "artifact_id": "6cd1bc70-8dfe-5a36-8dce-38c402dfb4dd",
+        "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/graph/6cd1bc70-8dfe-5a36-8dce-38c402dfb4dd/4af1055f409c9c55c0549c19860c4c66429949058e1a34bbb9b7eb049afc9cc5"
+      },
+      "looks": {
+        "scene_0001": {
+          "sha256": "db4ec4daf85c1b7c27dcc89d9a9b9e35e3601249d5a63e613390ebc671e983c9",
+          "media_type": "application/json",
+          "artifact_id": "16fa2f32-0470-5afa-9bd7-30d82131d9f9",
+          "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/look/16fa2f32-0470-5afa-9bd7-30d82131d9f9/db4ec4daf85c1b7c27dcc89d9a9b9e35e3601249d5a63e613390ebc671e983c9"
+        }
+      },
+      "source": {
+        "sha256": "8695324b5effe1ba36207b061b16c2426e3b30024c53fb47b3b5de16270996dd",
+        "media_type": "application/json",
+        "artifact_id": "5a771637-d632-583f-bab0-0b0ead4abdec",
+        "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/source/5a771637-d632-583f-bab0-0b0ead4abdec/8695324b5effe1ba36207b061b16c2426e3b30024c53fb47b3b5de16270996dd"
+      },
+      "catalog": {
+        "sha256": "435ebbddb7bc33e09dc2ea8149b87174e24113032bd418f6dca4b4771d89b4b8",
+        "media_type": "application/json",
+        "artifact_id": "9703d7ad-86b2-5d82-a68b-ee31c318a4a5",
+        "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/catalog/9703d7ad-86b2-5d82-a68b-ee31c318a4a5/435ebbddb7bc33e09dc2ea8149b87174e24113032bd418f6dca4b4771d89b4b8"
+      },
+      "coverage": {
+        "sha256": "31a1de21be76f8bc95ce324fad45ae992e88e5cde62f23373bb1d73cee4975ff",
+        "media_type": "application/json",
+        "artifact_id": "886fc8ad-82fc-5b30-a06c-73ba97991466",
+        "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/intent/886fc8ad-82fc-5b30-a06c-73ba97991466/31a1de21be76f8bc95ce324fad45ae992e88e5cde62f23373bb1d73cee4975ff"
+      },
+      "visual_bible": {
+        "sha256": "6dc18973983f9c400123d0b329bb014c7abdf152190c8dfa1140598b71714982",
+        "media_type": "application/json",
+        "artifact_id": "797ace73-41f4-573c-9fa0-7878487d3a88",
+        "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/look/797ace73-41f4-573c-9fa0-7878487d3a88/6dc18973983f9c400123d0b329bb014c7abdf152190c8dfa1140598b71714982"
+      },
+      "catalog_draft": {
+        "sha256": "d911a67df82ed9cf03777299b95ea462736a56d606d248ff62bce0d5e4bbef2b",
+        "media_type": "application/json",
+        "artifact_id": "26da938f-b6e2-5e69-b07d-4dd84ee78254",
+        "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/catalog/26da938f-b6e2-5e69-b07d-4dd84ee78254/d911a67df82ed9cf03777299b95ea462736a56d606d248ff62bce0d5e4bbef2b"
+      },
+      "catalog_sources": {
+        "sha256": "978cf0156adef96a1192ab9e022b1414b7c45736e5f3e0780782658f5697f3c1",
+        "media_type": "application/json",
+        "artifact_id": "e7999425-fc11-5738-9e4d-fa54effb6951",
+        "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/manifest/e7999425-fc11-5738-9e4d-fa54effb6951/978cf0156adef96a1192ab9e022b1414b7c45736e5f3e0780782658f5697f3c1"
+      },
+      "executor_config": {
+        "sha256": "1467054f3c99f4d7b05c1e0d0b636fc17f6dfd0c088c2f6339817ed75f73e5cf",
+        "media_type": "application/json",
+        "artifact_id": "9eda9801-9400-5166-86c7-9a591d484c3b",
+        "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/manifest/9eda9801-9400-5166-86c7-9a591d484c3b/1467054f3c99f4d7b05c1e0d0b636fc17f6dfd0c088c2f6339817ed75f73e5cf"
+      },
+      "authoring_authorization": {
+        "sha256": "25ba9cfe124c252e93fe5ff44fff0900534802d45d84eeed3ebff68a01a096fa",
+        "media_type": "application/json",
+        "artifact_id": "25911d7e-32b9-59f3-9677-ecf61d22fd10",
+        "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/manifest/25911d7e-32b9-59f3-9677-ecf61d22fd10/25ba9cfe124c252e93fe5ff44fff0900534802d45d84eeed3ebff68a01a096fa"
+      }
+    },
+    "format": "ms.director_runtime/v1",
+    "run_id": "b1c71e04-fd7f-4c5b-95e7-7bec27800e82",
+    "project_id": "the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar",
+    "prerequisites": [],
+    "review_policy": "human_every_frame",
+    "revision_stamp": {
+      "branch_id": "production-b1c71e04-fd7f-4c5b-95e7-7bec27800e82",
+      "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+      "board_revision": "board-4239dade-1516-5b02-a836-dd4e651e6978",
+      "story_revision": "sha256:856c94f8ede029c6af9b03ece44bab258ea227ed165d3787341e8859718a558e",
+      "budget_revision": "budget-b1c71e04-fd7f-4c5b-95e7-7bec27800e82",
+      "catalog_revision": "catalog-58ab09bc-71e8-5689-9b37-b8d8558c74d3",
+      "coverage_revision": "coverage-6ef10781-56b2-522c-a855-c985e4498478",
+      "capability_revision": "ms-executor-20260905-jpeg-xai-quality-v2-capabilities"
+    },
+    "authoring_revision": "sha256:856c94f8ede029c6af9b03ece44bab258ea227ed165d3787341e8859718a558e"
+  },
+  "coverage": {
+    "budget_revision": "budget-b1c71e04-fd7f-4c5b-95e7-7bec27800e82",
+    "change_summary": "Six contiguous scene_0001 frames pack all 11 chronology moments: opening wide holds Mara, Ivo, clerk, and dockworkers; key placement; Mara's line with Ivo's look-down; Ivo's eye-contact assurance with key still on the counter; right-hand pickup; Mara's left-door exit with Ivo remaining and background continuing.",
+    "coverage_revision": "coverage-6ef10781-56b2-522c-a855-c985e4498478",
+    "frame_intents": [
+      {
+        "allowed_changes": [
+          "shot_size",
+          "angle",
+          "lens_intent",
+          "camera_height",
+          "camera_axis",
+          "composition",
+          "focus",
+          "performance",
+          "motion_phase",
+          "reference_selection",
+          "camera_motion"
+        ],
+        "base_shot": {
+          "action": "Mara and Ivo hold their opening positions under the lamp while the clerk stacks cups and dockworkers cross outside.",
+          "angle": "level",
+          "camera_axis": "Facing the counter from the open floor, covering left door through right window.",
+          "camera_height": "standing eye level",
+          "composition": "Mara stands at the left end of the wooden counter, weight balanced, facing Ivo. Ivo stands behind the right end, weight balanced, facing Mara. The clerk in a cream apron stacks cups in the space directly behind Ivo. Six distant dockworkers cross the quay beyond the right window. One brass lamp casts directed warm light across the empty counter. No key is visible yet.",
+          "focus": "The two figures facing each other across the counter, with clerk and quay kept readable.",
+          "lens_intent": "Modest wide lens holding the full counter span, left door, right window, both principals, the clerk, and distant quay figures.",
+          "motion_phase": "opening hold before the key appears",
+          "performance": "Mara resolute, shoulders level, gaze across the counter. Ivo reliable, shoulders level, gaze across the counter. Clerk task-focused in repeated stacking. Dockworkers silent distant crossing.",
+          "shot_size": "wide"
+        },
+        "beat_ids": [
+          "beat_scene_0001_0001"
+        ],
+        "chr_ids": [
+          "chr_0001",
+          "chr_0002"
+        ],
+        "constraints": [
+          "Do not invent people, props, locations, or signage.",
+          "Do not paint titles or subtitles.",
+          "Keep Mara left, Ivo right behind the counter, door on the left wall, window on the right wall.",
+          "Background clerk and dockworkers remain non-speakers."
+        ],
+        "dialogue_ids": [],
+        "eligible_variant_ids": [
+          "cast_mara",
+          "age_mara_adult",
+          "state_mara_harbor_exchange",
+          "cast_ivo",
+          "age_ivo_adult",
+          "state_ivo_dusk_counter_exchange",
+          "cast_clerk",
+          "age_clerk_adult",
+          "state_clerk_working_at_counter",
+          "crd_dockworkers",
+          "loc_harbor_counter"
+        ],
+        "evt_ids": [
+          "evt_beat_scene_0001_0001_0001"
+        ],
+        "frame_id": "frame_scene_0001_0001",
+        "locks": [],
+        "look_snapshot_id": "look_1ea6528b-f380-5555-b173-3dd3b8897620",
+        "narrative_purpose": "Establish dusk geography and all living presence before the exchange: Mara at the left end of the wooden counter, Ivo behind the right end under the single brass lamp, the clerk stacking cups behind Ivo, and six dockworkers crossing the quay beyond the window.",
+        "offscreen_entity_ids": [],
+        "ordinal": 1,
+        "required_actions": [
+          "Mara, adult woman in a blue coat, stands at the left end of the wooden counter.",
+          "Ivo, adult man in a red scarf, stands behind the right end of the counter.",
+          "cast_clerk in cream apron over shirt stacks cups behind Ivo using state_clerk_working_at_counter; do not use xtr_clerk_harbour.",
+          "crd_dockworkers as six distant silent figures cross the quay beyond the window.",
+          "Single brass lamp provides the only warm interior light.",
+          "No brass key is visible yet."
+        ],
+        "required_variant_ids": [
+          "state_mara_harbor_exchange",
+          "state_ivo_dusk_counter_exchange",
+          "state_clerk_working_at_counter",
+          "crd_dockworkers",
+          "loc_harbor_counter"
+        ],
+        "scene_id": "scene_0001",
+        "schema_version": "1.0.0",
+        "story_time": {
+          "checkpoint_chr_id": "chr_0001",
+          "lane_id": "lane_1",
+          "phase": "during"
+        }
+      },
+      {
+        "allowed_changes": [
+          "shot_size",
+          "angle",
+          "lens_intent",
+          "camera_height",
+          "camera_axis",
+          "composition",
+          "focus",
+          "performance",
+          "motion_phase",
+          "reference_selection",
+          "camera_motion"
+        ],
+        "base_shot": {
+          "action": "Mara places the key flat on the wooden counter between them.",
+          "angle": "level",
+          "camera_axis": "Centered on the counter between the two positions.",
+          "camera_height": "counter height",
+          "composition": "Mara's right hand is extended over the wooden counter, fingers open and releasing the small brass key with one round unlettered blue tag onto the surface between them. Ivo is readable at the right, leaning slightly forward toward the key. Warm lamp light hits the key and wood.",
+          "focus": "The brass key with round blue tag just released onto the counter.",
+          "lens_intent": "Close lens on the counter span and Mara's right hand as the key is released.",
+          "motion_phase": "release of the key onto the counter",
+          "performance": "Measured extension, palm down, release without force or hesitation. Ivo attentive to the key.",
+          "shot_size": "close"
+        },
+        "beat_ids": [
+          "beat_scene_0001_0002"
+        ],
+        "chr_ids": [
+          "chr_0003"
+        ],
+        "constraints": [
+          "The key originates with Mara and is now on the counter only.",
+          "Do not show the key already in Ivo's hand.",
+          "Do not add lettering to the blue tag."
+        ],
+        "dialogue_ids": [],
+        "eligible_variant_ids": [
+          "cast_mara",
+          "age_mara_adult",
+          "state_mara_harbor_exchange",
+          "cast_ivo",
+          "age_ivo_adult",
+          "state_ivo_dusk_counter_exchange",
+          "prop_brass_key",
+          "mode_brass_key_on_counter",
+          "loc_harbor_counter"
+        ],
+        "evt_ids": [
+          "evt_beat_scene_0001_0002_0001"
+        ],
+        "frame_id": "frame_scene_0001_0002",
+        "locks": [],
+        "look_snapshot_id": "look_1ea6528b-f380-5555-b173-3dd3b8897620",
+        "narrative_purpose": "Mara places the small brass key with its round blue tag on the wooden counter between herself and Ivo, establishing the entrusted object in mode_brass_key_on_counter.",
+        "offscreen_entity_ids": [
+          "cast_clerk",
+          "crd_dockworkers"
+        ],
+        "ordinal": 2,
+        "required_actions": [
+          "Mara places one small brass key with one round blue tag on the counter between Mara and Ivo.",
+          "The key rests on the wood in mode_brass_key_on_counter.",
+          "No duplicate key.",
+          "Ivo has not touched the key."
+        ],
+        "required_variant_ids": [
+          "state_mara_harbor_exchange",
+          "state_ivo_dusk_counter_exchange",
+          "mode_brass_key_on_counter",
+          "loc_harbor_counter"
+        ],
+        "scene_id": "scene_0001",
+        "schema_version": "1.0.0",
+        "story_time": {
+          "checkpoint_chr_id": "chr_0003",
+          "lane_id": "lane_1",
+          "phase": "during"
+        }
+      },
+      {
+        "allowed_changes": [
+          "shot_size",
+          "angle",
+          "lens_intent",
+          "camera_height",
+          "camera_axis",
+          "composition",
+          "focus",
+          "performance",
+          "motion_phase",
+          "reference_selection",
+          "camera_motion"
+        ],
+        "base_shot": {
+          "action": "Mara says Keep this until morning. Ivo looks down at the key on the counter.",
+          "angle": "over-shoulder",
+          "camera_axis": "From behind Ivo's right-side position, looking across the key to Mara at left.",
+          "camera_height": "standing eye level",
+          "composition": "Over Ivo's shoulder, Mara stands at the left end with her right hand lowered after placing the key, mouth open mid-word, gaze toward Ivo. The brass key with blue tag rests on the counter between them. Ivo's head is lowered, gaze on the key.",
+          "focus": "Mara speaking across the key while Ivo looks down at it.",
+          "lens_intent": "Medium over Ivo's shoulder so Mara's speaking face, the key on the counter, and Ivo's downward glance are all readable.",
+          "motion_phase": "Mara's utterance with Ivo's downward glance",
+          "performance": "Mara measured and direct, upright, no shift in stance. Ivo a brief deliberate downward head tilt, torso still upright.",
+          "shot_size": "medium"
+        },
+        "beat_ids": [
+          "beat_scene_0001_0003"
+        ],
+        "chr_ids": [
+          "chr_0004",
+          "chr_0005"
+        ],
+        "constraints": [
+          "Preserve Mara's exact English line with no added speech.",
+          "Key stays on the counter; no premature pickup.",
+          "Ivo's gaze is on the key, not yet meeting Mara's eyes."
+        ],
+        "dialogue_ids": [
+          "spk_dlg_0001_0001"
+        ],
+        "eligible_variant_ids": [
+          "cast_mara",
+          "age_mara_adult",
+          "state_mara_harbor_exchange",
+          "cast_ivo",
+          "age_ivo_adult",
+          "state_ivo_dusk_counter_exchange",
+          "prop_brass_key",
+          "mode_brass_key_on_counter",
+          "loc_harbor_counter"
+        ],
+        "evt_ids": [
+          "evt_beat_scene_0001_0003_0001"
+        ],
+        "frame_id": "frame_scene_0001_0003",
+        "locks": [],
+        "look_snapshot_id": "look_1ea6528b-f380-5555-b173-3dd3b8897620",
+        "narrative_purpose": "Mara states the exact terms of the trust while the key remains on the counter, and Ivo looks down at that key.",
+        "offscreen_entity_ids": [
+          "cast_clerk",
+          "crd_dockworkers"
+        ],
+        "ordinal": 3,
+        "required_actions": [
+          "Mara delivers the exact line Keep this until morning.",
+          "The key remains on the counter in mode_brass_key_on_counter through this speech.",
+          "Ivo looks down at the key.",
+          "Ivo does not pick up the key."
+        ],
+        "required_variant_ids": [
+          "state_mara_harbor_exchange",
+          "state_ivo_dusk_counter_exchange",
+          "mode_brass_key_on_counter",
+          "loc_harbor_counter"
+        ],
+        "scene_id": "scene_0001",
+        "schema_version": "1.0.0",
+        "story_time": {
+          "checkpoint_chr_id": "chr_0004",
+          "lane_id": "lane_1",
+          "phase": "during"
+        }
+      },
+      {
+        "allowed_changes": [
+          "shot_size",
+          "angle",
+          "lens_intent",
+          "camera_height",
+          "camera_axis",
+          "composition",
+          "focus",
+          "performance",
+          "motion_phase",
+          "reference_selection",
+          "camera_motion"
+        ],
+        "base_shot": {
+          "action": "Ivo meets Mara's eyes and says I will be here. The key remains on the counter.",
+          "angle": "over-shoulder",
+          "camera_axis": "From behind Mara's left-side position, looking across the key to Ivo at right.",
+          "camera_height": "standing eye level",
+          "composition": "Over Mara's shoulder, Ivo stands behind the right end, head raised, gaze meeting Mara, mouth open mid-word. The brass key with blue tag still rests on the counter. Ivo's right hand may begin to extend toward the key but has not closed around it.",
+          "focus": "Ivo speaking the assurance while holding eye contact across the key.",
+          "lens_intent": "Medium over Mara's shoulder so Ivo's speaking face, eye contact, and the key still on the counter are readable.",
+          "motion_phase": "assurance with eye contact before pickup",
+          "performance": "Ivo concise and assuring, level head, steady gaze. Hand motion begins only after eye contact; grasp has not occurred. Mara waiting, gaze on Ivo.",
+          "shot_size": "medium"
+        },
+        "beat_ids": [
+          "beat_scene_0001_0004"
+        ],
+        "chr_ids": [
+          "chr_0006",
+          "chr_0007"
+        ],
+        "constraints": [
+          "Preserve Ivo's exact English line with no added speech.",
+          "Key stays on the counter through the dialogue; pickup is the next frame.",
+          "No hand swap and no second key."
+        ],
+        "dialogue_ids": [
+          "spk_dlg_0002_0001"
+        ],
+        "eligible_variant_ids": [
+          "cast_ivo",
+          "age_ivo_adult",
+          "state_ivo_dusk_counter_exchange",
+          "cast_mara",
+          "age_mara_adult",
+          "state_mara_harbor_exchange",
+          "prop_brass_key",
+          "mode_brass_key_on_counter",
+          "loc_harbor_counter"
+        ],
+        "evt_ids": [
+          "evt_beat_scene_0001_0004_0001"
+        ],
+        "frame_id": "frame_scene_0001_0004",
+        "locks": [],
+        "look_snapshot_id": "look_1ea6528b-f380-5555-b173-3dd3b8897620",
+        "narrative_purpose": "Ivo raises his attention from the key, meets Mara's eyes, and gives the exact assurance while the key is still on the counter.",
+        "offscreen_entity_ids": [
+          "cast_clerk",
+          "crd_dockworkers"
+        ],
+        "ordinal": 4,
+        "required_actions": [
+          "Ivo meets Mara's eyes across the counter.",
+          "Ivo delivers the exact line I will be here.",
+          "The key remains on the counter in mode_brass_key_on_counter through this speech.",
+          "Ivo's right hand must not close around or lift the key in this frame."
+        ],
+        "required_variant_ids": [
+          "state_ivo_dusk_counter_exchange",
+          "state_mara_harbor_exchange",
+          "mode_brass_key_on_counter",
+          "loc_harbor_counter"
+        ],
+        "scene_id": "scene_0001",
+        "schema_version": "1.0.0",
+        "story_time": {
+          "checkpoint_chr_id": "chr_0007",
+          "lane_id": "lane_1",
+          "phase": "during"
+        }
+      },
+      {
+        "allowed_changes": [
+          "shot_size",
+          "angle",
+          "lens_intent",
+          "camera_height",
+          "camera_axis",
+          "composition",
+          "focus",
+          "performance",
+          "motion_phase",
+          "reference_selection",
+          "camera_motion"
+        ],
+        "base_shot": {
+          "action": "Ivo closes his right hand around the key and lifts it from the counter.",
+          "angle": "level",
+          "camera_axis": "Centered on the right end of the counter and Ivo's right hand.",
+          "camera_height": "counter height",
+          "composition": "Ivo's right hand fills the lower right, fingers closed around the one brass key, lifting it just off the wooden counter. The round blue tag hangs clear. Ivo's chest and red scarf are readable at the right edge. No second key remains on the counter.",
+          "focus": "The brass key with blue tag lifted in Ivo's right hand.",
+          "lens_intent": "Close lens on Ivo's right hand lifting the key off the wood.",
+          "motion_phase": "right-hand pickup into held mode",
+          "performance": "Controlled grasp with thumb and fingers meeting at the tag edge; lift smooth and without pause.",
+          "shot_size": "close"
+        },
+        "beat_ids": [
+          "beat_scene_0001_0005"
+        ],
+        "chr_ids": [
+          "chr_0008"
+        ],
+        "constraints": [
+          "This is the first frame in which the key leaves the counter.",
+          "Do not show Mara already gone; her exit is the next frame.",
+          "Do not introduce a second key."
+        ],
+        "dialogue_ids": [],
+        "eligible_variant_ids": [
+          "cast_ivo",
+          "age_ivo_adult",
+          "state_ivo_dusk_counter_holding_key",
+          "prop_brass_key",
+          "mode_brass_key_held",
+          "loc_harbor_counter"
+        ],
+        "evt_ids": [
+          "evt_beat_scene_0001_0005_0001"
+        ],
+        "frame_id": "frame_scene_0001_0005",
+        "locks": [],
+        "look_snapshot_id": "look_1ea6528b-f380-5555-b173-3dd3b8897620",
+        "narrative_purpose": "After the assurance, Ivo takes the same brass key into his right hand, changing it to mode_brass_key_held.",
+        "offscreen_entity_ids": [
+          "cast_mara",
+          "cast_clerk",
+          "crd_dockworkers"
+        ],
+        "ordinal": 5,
+        "required_actions": [
+          "Ivo takes the same brass key in his right hand only.",
+          "The key is now in mode_brass_key_held, blue tag visible.",
+          "No left-hand pickup, no hand swap, no duplicate key."
+        ],
+        "required_variant_ids": [
+          "state_ivo_dusk_counter_holding_key",
+          "mode_brass_key_held",
+          "loc_harbor_counter"
+        ],
+        "scene_id": "scene_0001",
+        "schema_version": "1.0.0",
+        "story_time": {
+          "checkpoint_chr_id": "chr_0008",
+          "lane_id": "lane_1",
+          "phase": "during"
+        }
+      },
+      {
+        "allowed_changes": [
+          "shot_size",
+          "angle",
+          "lens_intent",
+          "camera_height",
+          "camera_axis",
+          "composition",
+          "focus",
+          "performance",
+          "motion_phase",
+          "reference_selection",
+          "camera_motion"
+        ],
+        "base_shot": {
+          "action": "Mara exits through the left door. Ivo stays, holding the key. Clerk and dockworkers continue their background tasks.",
+          "angle": "level",
+          "camera_axis": "Facing the counter from the open floor so the left door at 000 and the right end at 180 are both in frame.",
+          "camera_height": "standing eye level",
+          "composition": "Mara is turned away at the left, walking through the door on the left wall. Her former counter position is emptying. Ivo remains behind the right end, weight balanced, the same brass key with blue tag held in his right hand at his side. cast_clerk continues stacking cups behind Ivo. Six dockworkers continue along the quay beyond the window. Warm lamp light still falls on the counter.",
+          "focus": "The separation: Mara exiting left, Ivo remaining with the key in his right hand.",
+          "lens_intent": "Wide enough to hold the left door exit, Ivo at the right end with the key, the clerk behind him, and dockworkers beyond the right window.",
+          "motion_phase": "Mara's left-door exit with Ivo remaining in held mode",
+          "performance": "Mara resolute turn and stride without looking back. Ivo still, gaze following her exit. Clerk unchanged stacking rhythm. Dockworkers silent distant continuation.",
+          "shot_size": "wide"
+        },
+        "beat_ids": [
+          "beat_scene_0001_0006"
+        ],
+        "chr_ids": [
+          "chr_0009",
+          "chr_0010",
+          "chr_0011"
+        ],
+        "constraints": [
+          "The exit door is the left door only.",
+          "The held key is the same object, right hand only.",
+          "Background work continues without becoming a new event or new speakers.",
+          "No new characters, locations, props, dialogue, or titles."
+        ],
+        "dialogue_ids": [],
+        "eligible_variant_ids": [
+          "cast_mara",
+          "age_mara_adult",
+          "state_mara_harbor_exchange",
+          "cast_ivo",
+          "age_ivo_adult",
+          "state_ivo_dusk_counter_holding_key",
+          "cast_clerk",
+          "age_clerk_adult",
+          "state_clerk_working_at_counter",
+          "crd_dockworkers",
+          "prop_brass_key",
+          "mode_brass_key_held",
+          "loc_harbor_counter"
+        ],
+        "evt_ids": [
+          "evt_beat_scene_0001_0006_0001"
+        ],
+        "frame_id": "frame_scene_0001_0006",
+        "locks": [],
+        "look_snapshot_id": "look_1ea6528b-f380-5555-b173-3dd3b8897620",
+        "narrative_purpose": "Mara turns and exits through the door on the left while Ivo remains behind the right end holding the same key in his right hand, the clerk continues stacking cups, and the six dockworkers continue along the quay.",
+        "offscreen_entity_ids": [],
+        "ordinal": 6,
+        "required_actions": [
+          "Mara turns and exits through the door on the left wall.",
+          "Ivo remains behind the right end holding the same brass key with blue tag in his right hand.",
+          "cast_clerk continues stacking cups behind Ivo in state_clerk_working_at_counter; do not use xtr_clerk_harbour.",
+          "crd_dockworkers continue along the quay beyond the window as six distant silent figures.",
+          "End facts: Mara is leaving; Ivo is still present with the key."
+        ],
+        "required_variant_ids": [
+          "state_mara_harbor_exchange",
+          "state_ivo_dusk_counter_holding_key",
+          "state_clerk_working_at_counter",
+          "crd_dockworkers",
+          "mode_brass_key_held",
+          "loc_harbor_counter"
+        ],
+        "scene_id": "scene_0001",
+        "schema_version": "1.0.0",
+        "story_time": {
+          "checkpoint_chr_id": "chr_0011",
+          "lane_id": "lane_1",
+          "phase": "during"
+        }
+      }
+    ],
+    "moment_accounts": [
+      {
+        "author_id": "chrono_agent",
+        "chr_id": "chr_0001",
+        "clip_ids": [],
+        "frame_ids": [
+          "frame_scene_0001_0001"
+        ],
+        "reason": "Wide opening still carries Mara at left and Ivo at right under the lamp before the key appears.",
+        "treatment": "shown"
+      },
+      {
+        "author_id": "chrono_agent",
+        "chr_id": "chr_0002",
+        "clip_ids": [],
+        "frame_ids": [
+          "frame_scene_0001_0001"
+        ],
+        "reason": "The same establishing still manifests cast_clerk stacking behind Ivo and crd_dockworkers crossing beyond the window.",
+        "treatment": "shown"
+      },
+      {
+        "author_id": "chrono_agent",
+        "chr_id": "chr_0003",
+        "clip_ids": [],
+        "frame_ids": [
+          "frame_scene_0001_0002"
+        ],
+        "reason": "Close still of Mara releasing the brass key with blue tag onto the counter.",
+        "treatment": "shown"
+      },
+      {
+        "author_id": "chrono_agent",
+        "chr_id": "chr_0004",
+        "clip_ids": [],
+        "frame_ids": [
+          "frame_scene_0001_0003"
+        ],
+        "reason": "Medium still of Mara delivering Keep this until morning. with the key still on the counter.",
+        "treatment": "shown"
+      },
+      {
+        "author_id": "chrono_agent",
+        "chr_id": "chr_0005",
+        "clip_ids": [],
+        "frame_ids": [
+          "frame_scene_0001_0003"
+        ],
+        "reason": "The same speech still carries Ivo looking down at the key she is entrusting.",
+        "treatment": "shown"
+      },
+      {
+        "author_id": "chrono_agent",
+        "chr_id": "chr_0006",
+        "clip_ids": [],
+        "frame_ids": [
+          "frame_scene_0001_0004"
+        ],
+        "reason": "Ivo's assurance still is taken after he has raised his gaze and met Mara's eyes.",
+        "treatment": "shown"
+      },
+      {
+        "author_id": "chrono_agent",
+        "chr_id": "chr_0007",
+        "clip_ids": [],
+        "frame_ids": [
+          "frame_scene_0001_0004"
+        ],
+        "reason": "Medium still of Ivo delivering I will be here. with eye contact and the key still on the counter.",
+        "treatment": "shown"
+      },
+      {
+        "author_id": "chrono_agent",
+        "chr_id": "chr_0008",
+        "clip_ids": [],
+        "frame_ids": [
+          "frame_scene_0001_0005"
+        ],
+        "reason": "Close still of Ivo's right hand lifting the same key into mode_brass_key_held.",
+        "treatment": "shown"
+      },
+      {
+        "author_id": "chrono_agent",
+        "chr_id": "chr_0009",
+        "clip_ids": [],
+        "frame_ids": [
+          "frame_scene_0001_0006"
+        ],
+        "reason": "Ending wide still keeps the clerk stacking and the six dockworkers continuing on the quay.",
+        "treatment": "shown"
+      },
+      {
+        "author_id": "chrono_agent",
+        "chr_id": "chr_0010",
+        "clip_ids": [],
+        "frame_ids": [
+          "frame_scene_0001_0006"
+        ],
+        "reason": "Ending wide still shows Mara turning and exiting through the left door.",
+        "treatment": "shown"
+      },
+      {
+        "author_id": "chrono_agent",
+        "chr_id": "chr_0011",
+        "clip_ids": [],
+        "frame_ids": [
+          "frame_scene_0001_0006"
+        ],
+        "reason": "Ending wide still shows Ivo remaining at the right end holding the same key in his right hand.",
+        "treatment": "shown"
+      }
+    ],
+    "parent_revision": null,
+    "scene_allocations": [
+      {
+        "maximum": 6,
+        "minimum": 6,
+        "scene_id": "scene_0001",
+        "target": 6
+      }
+    ],
+    "schema_version": "1.0.0",
+    "unmet_required_chr_ids": []
+  },
+  "catalog": {
+    "catalog_revision": "catalog-58ab09bc-71e8-5689-9b37-b8d8558c74d3",
+    "entries": [
+      {
+        "context_ids": [],
+        "description": "{\"body\":\"\",\"fields\":{\"advancements\":\"Oil lamp; hand-worked wood and metal; no engines or electric light.\",\"cid\":\"aes_main\",\"evidence\":[\"r0005-r0022\"],\"kind\":\"implied\",\"period_characteristics\":\"Wood joined and worn smooth by use; iron and brass hand-finished; heavy wool and cotton garments mended at stress points; oil-lamp illumination.\",\"principles\":[\"light falls from one fixed point and everything else accepts the resulting shadow\",\"every object shows the material it is made from and the work that shaped it\"],\"qualities\":[{\"name\":\"single warm light source\",\"shows_as\":\"one brass lamp casting directed light across the counter while surrounding space remains dim\"},{\"name\":\"functional materials left visible\",\"shows_as\":\"wood grain, wool weave, brass surface, glass tag all retain their unaltered character\"},{\"name\":\"continuous background activity\",\"shows_as\":\"dockworkers and clerk perform repeated tasks without pause or emphasis\"}],\"register\":\"Dusk harbor counter under one brass lamp, wooden surfaces, practical wool garments, brass key with blue tag, continuous background movement.\",\"restraint\":\"Refuses added locations; refuses new props; refuses decorative lighting; refuses any alteration to stated wardrobe or dialogue.\",\"tags\":{\"authored_by\":\"aesthetic_agent\",\"kind\":\"interpret\",\"scope\":\"full-feature\",\"wave\":\"1\"}}}",
+        "display_name": "aes_main",
+        "entity_id": "aes_main",
+        "kind": "style",
+        "source_ids": [
+          "aes_main"
+        ],
+        "variants": [
+          {
+            "assets": [],
+            "availability": "text_only",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "aes_main"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "aes_main"
+          }
+        ]
+      },
+      {
+        "context_ids": [
+          "spc_human"
+        ],
+        "description": "{\"body\":\"\",\"fields\":{\"ages\":[\"age_clerk_adult\"],\"aliases\":[{\"expression\":\"a clerk in a cream apron\",\"first_seen\":\"r0007\"}],\"avoids\":\"interruption\",\"branch\":\"person\",\"cid\":\"cast_clerk\",\"color\":{\"eyes\":\"gray\",\"hair\":\"light brown\",\"skin\":\"pale\"},\"contradiction\":\"none shown\",\"delivery\":\"silent\",\"description\":\"Adult human male of ordinary proportions.\",\"disposition\":\"attentive to work\",\"edges\":[{\"to\":\"spc_human\",\"type\":\"belongs_to\"}],\"first_seen\":\"r0007\",\"gender\":\"male\",\"genotype\":\"spc_human\",\"humour\":\"none shown\",\"moral_line\":\"none shown\",\"name\":\"the clerk\",\"pitch\":\"medium\",\"primary_age_id\":\"age_clerk_adult\",\"station\":\"cup stacker\",\"tags\":{\"authored_by\":\"cast_agent\",\"kind\":\"declare\",\"wave\":\"2\"},\"tells\":\"continues repeated motion without pause\",\"timbre\":\"neutral\",\"tone\":\"task-focused\",\"under_pressure\":\"unchanged\",\"wants\":\"complete stacking\"}}",
+        "display_name": "the clerk",
+        "entity_id": "cast_clerk",
+        "kind": "cast",
+        "source_ids": [
+          "cast_clerk",
+          "age_clerk_adult",
+          "state_clerk_working_at_counter"
+        ],
+        "variants": [
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "f85183bf-a998-58ea-ac87-eb31f4a23d06",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/identity/f85183bf-a998-58ea-ac87-eb31f4a23d06/0b6113cc7ac72f4ffb75df84b175dbd038abbae3fe6004dfbfabe6ab757346d6",
+                  "media_type": "image/png",
+                  "sha256": "0b6113cc7ac72f4ffb75df84b175dbd038abbae3fe6004dfbfabe6ab757346d6"
+                },
+                "duration_ms": null,
+                "height": 1376,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "identity",
+                "width": 768
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "cast_clerk"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "cast_clerk"
+          },
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "ef6709e4-8899-5818-a09c-e64750920338",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/identity/ef6709e4-8899-5818-a09c-e64750920338/cfcb84dc5351a9bea1ca2a61776e19b3b38168e901b63fb8f960896c908bd89c",
+                  "media_type": "image/png",
+                  "sha256": "cfcb84dc5351a9bea1ca2a61776e19b3b38168e901b63fb8f960896c908bd89c"
+                },
+                "duration_ms": null,
+                "height": 1376,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "identity",
+                "width": 768
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "cast_clerk",
+              "age_clerk_adult"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "age_clerk_adult"
+          },
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "923bd635-e970-550b-935e-f05fe38ac145",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/state/923bd635-e970-550b-935e-f05fe38ac145/d9736aa789581f187402d7f378a75c866244d294e2c3c28f8427281c3a5468dd",
+                  "media_type": "image/png",
+                  "sha256": "d9736aa789581f187402d7f378a75c866244d294e2c3c28f8427281c3a5468dd"
+                },
+                "duration_ms": null,
+                "height": 1376,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "state",
+                "width": 768
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "cast_clerk",
+              "age_clerk_adult",
+              "state_clerk_working_at_counter"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "state_clerk_working_at_counter"
+          }
+        ]
+      },
+      {
+        "context_ids": [
+          "spc_human"
+        ],
+        "description": "{\"body\":\"\",\"fields\":{\"ages\":[\"age_ivo_adult\"],\"aliases\":[{\"expression\":\"Ivo\",\"first_seen\":\"r0006\"},{\"expression\":\"an adult man in a red scarf\",\"first_seen\":\"r0006\"}],\"avoids\":\"unnecessary movement\",\"branch\":\"person\",\"cid\":\"cast_ivo\",\"color\":{\"eyes\":\"hazel\",\"hair\":\"brown\",\"skin\":\"fair with ruddy tone\"},\"contradiction\":\"none shown\",\"delivery\":\"concise\",\"description\":\"Adult human male of ordinary proportions.\",\"disposition\":\"reliable\",\"edges\":[{\"to\":\"spc_human\",\"type\":\"belongs_to\"}],\"first_seen\":\"r0006\",\"gender\":\"male\",\"genotype\":\"spc_human\",\"humour\":\"none shown\",\"moral_line\":\"keeps word given\",\"name\":\"Ivo\",\"pitch\":\"low\",\"primary_age_id\":\"age_ivo_adult\",\"station\":\"counter attendant\",\"tags\":{\"authored_by\":\"cast_agent\",\"kind\":\"declare\",\"wave\":\"2\"},\"tells\":\"meets eyes after examining object\",\"timbre\":\"even\",\"tone\":\"assuring\",\"under_pressure\":\"calm\",\"wants\":\"to fulfill the request\"}}",
+        "display_name": "Ivo",
+        "entity_id": "cast_ivo",
+        "kind": "cast",
+        "source_ids": [
+          "cast_ivo",
+          "age_ivo_adult",
+          "state_ivo_dusk_counter_exchange",
+          "state_ivo_dusk_counter_holding_key"
+        ],
+        "variants": [
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "6d5dcbe6-1ce6-514e-b674-6cfb60f126f7",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/identity/6d5dcbe6-1ce6-514e-b674-6cfb60f126f7/2931995e861caae1c13d8d1a2ce0ccb33b44bb557b5c3cac5851f8ea68f67f9e",
+                  "media_type": "image/png",
+                  "sha256": "2931995e861caae1c13d8d1a2ce0ccb33b44bb557b5c3cac5851f8ea68f67f9e"
+                },
+                "duration_ms": null,
+                "height": 1376,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "identity",
+                "width": 768
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "cast_ivo"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "cast_ivo"
+          },
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "8d2966e1-1d50-5a65-9cfb-c9169e3ec8f2",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/identity/8d2966e1-1d50-5a65-9cfb-c9169e3ec8f2/7bb61412f7b3bf255d289d9f20e4a6ee80c646afb9e49257d34ac5617e7a8965",
+                  "media_type": "image/png",
+                  "sha256": "7bb61412f7b3bf255d289d9f20e4a6ee80c646afb9e49257d34ac5617e7a8965"
+                },
+                "duration_ms": null,
+                "height": 1376,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "identity",
+                "width": 768
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "cast_ivo",
+              "age_ivo_adult"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "age_ivo_adult"
+          },
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "5d44191f-a99c-5852-ae80-99fb8f86884a",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/state/5d44191f-a99c-5852-ae80-99fb8f86884a/407cf3525d4b8c48493a809620619b4e5c6726d3c8f267e66e6a15d586452534",
+                  "media_type": "image/png",
+                  "sha256": "407cf3525d4b8c48493a809620619b4e5c6726d3c8f267e66e6a15d586452534"
+                },
+                "duration_ms": null,
+                "height": 1376,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "state",
+                "width": 768
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "cast_ivo",
+              "age_ivo_adult",
+              "state_ivo_dusk_counter_exchange"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "state_ivo_dusk_counter_exchange"
+          },
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "126b2a85-afb0-5c2c-bc90-e9c76b16d34b",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/state/126b2a85-afb0-5c2c-bc90-e9c76b16d34b/9faec84b87c26956d87c7bf02174d5d65d266049cda28d6e78e1f89ae22b5cd3",
+                  "media_type": "image/png",
+                  "sha256": "9faec84b87c26956d87c7bf02174d5d65d266049cda28d6e78e1f89ae22b5cd3"
+                },
+                "duration_ms": null,
+                "height": 1376,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "state",
+                "width": 768
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "cast_ivo",
+              "age_ivo_adult",
+              "state_ivo_dusk_counter_holding_key"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "state_ivo_dusk_counter_holding_key"
+          }
+        ]
+      },
+      {
+        "context_ids": [
+          "spc_human"
+        ],
+        "description": "{\"body\":\"\",\"fields\":{\"ages\":[\"age_mara_adult\"],\"aliases\":[{\"expression\":\"Mara\",\"first_seen\":\"r0005\"},{\"expression\":\"an adult woman in a blue coat\",\"first_seen\":\"r0005\"}],\"avoids\":\"prolonged presence\",\"branch\":\"person\",\"cid\":\"cast_mara\",\"color\":{\"eyes\":\"medium brown\",\"hair\":\"dark brown\",\"skin\":\"warm olive\"},\"contradiction\":\"none shown\",\"delivery\":\"measured\",\"description\":\"Adult human female of ordinary proportions.\",\"disposition\":\"resolute\",\"edges\":[{\"to\":\"spc_human\",\"type\":\"belongs_to\"}],\"first_seen\":\"r0005\",\"gender\":\"female\",\"genotype\":\"spc_human\",\"humour\":\"none shown\",\"moral_line\":\"honors commitments made\",\"name\":\"Mara\",\"pitch\":\"medium\",\"primary_age_id\":\"age_mara_adult\",\"station\":\"harbor visitor\",\"tags\":{\"authored_by\":\"cast_agent\",\"kind\":\"declare\",\"wave\":\"2\"},\"tells\":\"places object and states terms plainly\",\"timbre\":\"clear\",\"tone\":\"direct\",\"under_pressure\":\"steady\",\"wants\":\"the key held until morning\"}}",
+        "display_name": "Mara",
+        "entity_id": "cast_mara",
+        "kind": "cast",
+        "source_ids": [
+          "cast_mara",
+          "age_mara_adult",
+          "state_mara_harbor_exchange"
+        ],
+        "variants": [
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "92043e58-f1ef-5936-8618-59971114d510",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/identity/92043e58-f1ef-5936-8618-59971114d510/6d836d1243e72ebf067d08e29197b351f13c2f94f2f83033e7bb45f30e90747c",
+                  "media_type": "image/png",
+                  "sha256": "6d836d1243e72ebf067d08e29197b351f13c2f94f2f83033e7bb45f30e90747c"
+                },
+                "duration_ms": null,
+                "height": 1376,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "identity",
+                "width": 768
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "cast_mara"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "cast_mara"
+          },
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "416e61f4-eaed-5513-a0f5-e3c6b0ef3f9c",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/identity/416e61f4-eaed-5513-a0f5-e3c6b0ef3f9c/40576a69ac8b40321d114cf85c80ca5b38d6b762f286cc8bc35b9c45f1cb37b0",
+                  "media_type": "image/png",
+                  "sha256": "40576a69ac8b40321d114cf85c80ca5b38d6b762f286cc8bc35b9c45f1cb37b0"
+                },
+                "duration_ms": null,
+                "height": 1376,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "identity",
+                "width": 768
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "cast_mara",
+              "age_mara_adult"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "age_mara_adult"
+          },
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "4d1f197f-1dce-584f-b287-da7a17ed3115",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/state/4d1f197f-1dce-584f-b287-da7a17ed3115/8cf2bc0bfac4b34d346ebf0c8fb7d15cc4cab109cd40b505b461c7f0f63d730a",
+                  "media_type": "image/png",
+                  "sha256": "8cf2bc0bfac4b34d346ebf0c8fb7d15cc4cab109cd40b505b461c7f0f63d730a"
+                },
+                "duration_ms": null,
+                "height": 1376,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "state",
+                "width": 768
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "cast_mara",
+              "age_mara_adult",
+              "state_mara_harbor_exchange"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "state_mara_harbor_exchange"
+          }
+        ]
+      },
+      {
+        "context_ids": [
+          "chr_0002",
+          "chr_0009",
+          "spc_human"
+        ],
+        "description": "{\"body\":\"\",\"fields\":{\"age_mix\":\"adult\",\"appearance\":\"Distant working figures in functional harbor clothing crossing the quay at dusk; salt-dulled garments and boots visible only at distance under low light.\",\"applies_by_scope\":{\"feature-length\":[\"chr_0002\",\"chr_0009\"]},\"branch\":\"person\",\"cid\":\"crd_dockworkers\",\"first_seen\":\"r0007\",\"genotype\":\"spc_human\",\"how_many\":\"six\",\"label\":\"dockworkers\",\"sex_mix\":\"unspecified\",\"tags\":{\"authored_by\":\"body_roster_agent\",\"kind\":\"declare\",\"wave\":\"2.2\"}}}",
+        "display_name": "dockworkers",
+        "entity_id": "crd_dockworkers",
+        "kind": "crowd",
+        "source_ids": [
+          "crd_dockworkers"
+        ],
+        "variants": [
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "dcbf2023-73fb-575f-ade1-f3c1b41dca75",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/identity/dcbf2023-73fb-575f-ade1-f3c1b41dca75/73552bce5f4d2732a15e874a7c50350ab7cf98cfc174932e96688a9af4e68430",
+                  "media_type": "image/png",
+                  "sha256": "73552bce5f4d2732a15e874a7c50350ab7cf98cfc174932e96688a9af4e68430"
+                },
+                "duration_ms": null,
+                "height": 1376,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "identity",
+                "width": 768
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "crd_dockworkers"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "crd_dockworkers"
+          }
+        ]
+      },
+      {
+        "context_ids": [],
+        "description": "{\"body\":\"\",\"fields\":{\"cid\":\"cul_harbour_idiom\",\"definition\":\"Harbor people whose work follows the light and the quay traffic at dusk. Trust is shown by leaving a marked key overnight at the counter. Households and crews overlap; a clerk stacks cups while dockworkers pass. Meals and rest keyed to the tide and the lamp. The brass key with blue tag marks an obligation that ends at morning.\",\"evidence\":[\"r0005-r0010\",\"r0012-r0017\",\"r0019-r0021\"],\"kind\":\"implied\",\"markers\":[\"key placed on counter between two people\",\"right hand takes the key\",\"dockworkers remain in background without speaking\"],\"name\":\"the harbour idiom\",\"registers\":{\"everyday\":{\"bottoms\":\"trousers under coat\",\"footware\":\"boots for quay walking\",\"headware\":\"bare-headed\",\"top\":\"blue coat\"},\"formal\":{\"bottoms\":\"trousers\",\"footware\":\"boots\",\"headware\":\"bare-headed\",\"top\":\"red scarf at neck over coat\"},\"mourning\":{\"bottoms\":\"trousers\",\"footware\":\"boots\",\"headware\":\"bare-headed\",\"top\":\"coat reversed\"},\"working\":{\"bottoms\":\"trousers\",\"footware\":\"boots for standing at counter\",\"headware\":\"bare-headed\",\"top\":\"cream apron over shirt\"}},\"tags\":{\"authored_by\":\"cultures_agent\",\"kind\":\"interpret\",\"wave\":\"1\"}}}",
+        "display_name": "the harbour idiom",
+        "entity_id": "cul_harbour_idiom",
+        "kind": "culture",
+        "source_ids": [
+          "cul_harbour_idiom"
+        ],
+        "variants": [
+          {
+            "assets": [],
+            "availability": "text_only",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "cul_harbour_idiom"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "cul_harbour_idiom"
+          }
+        ]
+      },
+      {
+        "context_ids": [],
+        "description": "{\"body\":\"\",\"fields\":{\"aliases\":[{\"expression\":\"wooden harbor counter\",\"first_seen\":\"r0005\"},{\"expression\":\"harbor counter\",\"first_seen\":\"r0005\"}],\"cid\":\"loc_harbor_counter\",\"description\":\"Interior space at dusk containing a wooden counter running left to right, with a door on the left wall and a window showing the quay beyond; single brass lamp providing directed warm light across the counter surface; functional wood construction with visible grain.\",\"entered\":true,\"entrance\":\"the door on the left at 000\",\"first_seen\":\"r0005\",\"has_exterior\":false,\"has_interior\":true,\"name\":\"the harbor counter\",\"radial\":{\"000\":\"Door on the left wall, exit used by Mara; open floor space immediately inside.\",\"060\":\"Left end of the wooden counter where Mara stands; brass lamp positioned above the counter surface casting warm directed light.\",\"120\":\"Center span of the wooden counter between the two figures; round blue tag visible on the brass key resting on the surface.\",\"180\":\"Right end of the wooden counter where Ivo stands; clerk stacking cups in the space directly behind.\",\"240\":\"Window wall showing the quay beyond with distant dockworkers crossing; dim exterior light at dusk.\",\"300\":\"Blank wall returning toward the entrance door; open circulation space along the near side of the counter.\"},\"scale\":\"room\",\"sub_locations\":[],\"tags\":{\"authored_by\":\"location_agent\",\"kind\":\"declare\",\"wave\":\"2\"}}}",
+        "display_name": "the harbor counter",
+        "entity_id": "loc_harbor_counter",
+        "kind": "location",
+        "source_ids": [
+          "loc_harbor_counter"
+        ],
+        "variants": [
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "cf9ba40c-cec6-5a90-943f-d5b6eb98bc04",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/place/cf9ba40c-cec6-5a90-943f-d5b6eb98bc04/a8c1aa61c976629346e77dc4277b515ac0b1eb9ea1a577d7495510497e7ade52",
+                  "media_type": "image/png",
+                  "sha256": "a8c1aa61c976629346e77dc4277b515ac0b1eb9ea1a577d7495510497e7ade52"
+                },
+                "duration_ms": null,
+                "height": 768,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "place",
+                "width": 1376
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "loc_harbor_counter"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "loc_harbor_counter"
+          }
+        ]
+      },
+      {
+        "context_ids": [],
+        "description": "{\"body\":\"\",\"fields\":{\"aliases\":[{\"expression\":\"small brass key with a round blue tag\",\"first_seen\":\"r0012\"}],\"cid\":\"prop_brass_key\",\"description\":\"small brass key with round blue tag\",\"first_seen\":\"r0012\",\"function\":\"object left in trust to be kept until morning\",\"modes\":[\"mode_brass_key_on_counter\",\"mode_brass_key_held\"],\"name\":\"brass key with round blue tag\",\"operation\":\"placed on counter between two people; taken in right hand; held continuously\",\"seen\":true,\"tags\":{\"authored_by\":\"prop_agent\",\"kind\":\"declare\",\"wave\":\"2\"}}}",
+        "display_name": "brass key with round blue tag",
+        "entity_id": "prop_brass_key",
+        "kind": "prop",
+        "source_ids": [
+          "prop_brass_key",
+          "mode_brass_key_on_counter",
+          "mode_brass_key_held"
+        ],
+        "variants": [
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "96489ab1-3bfd-5e4f-a019-10932b3a73bc",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/identity/96489ab1-3bfd-5e4f-a019-10932b3a73bc/2d90cc1b69942525d2d285f77e8ebc224f9962cde9f096951c2fde0aac0446ea",
+                  "media_type": "image/png",
+                  "sha256": "2d90cc1b69942525d2d285f77e8ebc224f9962cde9f096951c2fde0aac0446ea"
+                },
+                "duration_ms": null,
+                "height": 1024,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "identity",
+                "width": 1024
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "prop_brass_key"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "prop_brass_key"
+          },
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "9fdbd2c5-7fba-53b6-b791-8a07ecadca0a",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/state/9fdbd2c5-7fba-53b6-b791-8a07ecadca0a/37153c8659c06ca3f553b852bd43bfae36a343ecc5730f411b6b26e9de5b7fb3",
+                  "media_type": "image/png",
+                  "sha256": "37153c8659c06ca3f553b852bd43bfae36a343ecc5730f411b6b26e9de5b7fb3"
+                },
+                "duration_ms": null,
+                "height": 1024,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "state",
+                "width": 1024
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "prop_brass_key",
+              "mode_brass_key_on_counter"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "mode_brass_key_on_counter"
+          },
+          {
+            "assets": [
+              {
+                "approval": "approved",
+                "artifact": {
+                  "artifact_id": "9fdbd2c5-7fba-53b6-b791-8a07ecadca0a",
+                  "durable_uri": "supabase://project-assets/the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar/ms/production/state/9fdbd2c5-7fba-53b6-b791-8a07ecadca0a/37153c8659c06ca3f553b852bd43bfae36a343ecc5730f411b6b26e9de5b7fb3",
+                  "media_type": "image/png",
+                  "sha256": "37153c8659c06ca3f553b852bd43bfae36a343ecc5730f411b6b26e9de5b7fb3"
+                },
+                "duration_ms": null,
+                "height": 1024,
+                "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+                "role": "state",
+                "width": 1024
+              }
+            ],
+            "availability": "ready",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "prop_brass_key",
+              "mode_brass_key_held"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "mode_brass_key_held"
+          }
+        ]
+      },
+      {
+        "context_ids": [],
+        "description": "{\"body\":\"\",\"fields\":{\"aliases\":[{\"expression\":\"adult woman\",\"first_seen\":\"r0005\"},{\"expression\":\"adult man\",\"first_seen\":\"r0006\"},{\"expression\":\"clerk\",\"first_seen\":\"r0007\"}],\"capabilities\":\"Ordinary human body.\",\"cid\":\"spc_human\",\"evidence\":[\"r0005-r0007\"],\"female\":\"\",\"general\":\"Adult human body plan, upright bipedal posture, two arms with hands, two legs with plantigrade feet, skin covering, head with forward-facing eyes, external nose, mouth, ears; ordinary human scale and proportions.\",\"kind\":\"stated\",\"life_stages\":[],\"lifespan\":\"\",\"limits\":\"Ordinary human body.\",\"male\":\"\",\"name\":\"human\",\"reproduction_and_kinship\":\"Not established beyond ordinary human kinship.\",\"sensory\":\"Ordinary human senses.\",\"tags\":{\"authored_by\":\"species_agent\",\"kind\":\"declare\",\"wave\":\"1\"}}}",
+        "display_name": "human",
+        "entity_id": "spc_human",
+        "kind": "species",
+        "source_ids": [
+          "spc_human"
+        ],
+        "variants": [
+          {
+            "assets": [],
+            "availability": "text_only",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "spc_human"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "spc_human"
+          }
+        ]
+      },
+      {
+        "context_ids": [],
+        "description": "{\"body\":\"\",\"fields\":{\"changes\":\"Mara has placed the key between them and exited through the door on the left; Ivo remains behind the counter holding the same brass key with its blue tag.\",\"cid\":\"syn_main\",\"costs\":\"The separation after the exchange, with Mara gone and Ivo alone in possession of the key under the continuing presence of the clerk and dockworkers.\",\"ends_on\":\"Ivo stays behind the counter holding the brass key with its blue tag while the clerk continues stacking cups and the dockworkers continue along the quay.\",\"follows\":\"Mara and Ivo at the wooden harbor counter, with the clerk stacking cups and the dockworkers crossing the quay as background.\",\"not_this\":\"Not a confrontation or revelation between the two adults. Not an arrival, departure, or new event beyond the key exchange and exit described.\",\"premise\":\"An adult woman in a blue coat places a small brass key with a round blue tag on a wooden harbor counter at dusk and asks an adult man in a red scarf to keep it until morning. The man accepts the responsibility while a clerk stacks cups behind him and dockworkers cross the quay beyond the window. Warm light from one brass lamp falls across the counter where the exchange occurs.\",\"tags\":{\"authored_by\":\"synopsis_agent\",\"kind\":\"interpret\",\"wave\":\"1\"},\"turns_on\":\"The commitment to hold the brass key with its blue tag until morning and the assurance of remaining present at the counter.\"}}",
+        "display_name": "syn_main",
+        "entity_id": "syn_main",
+        "kind": "context",
+        "source_ids": [
+          "syn_main"
+        ],
+        "variants": [
+          {
+            "assets": [],
+            "availability": "text_only",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "syn_main"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "syn_main"
+          }
+        ]
+      },
+      {
+        "context_ids": [],
+        "description": "{\"body\":\"\",\"fields\":{\"cid\":\"vis_main\",\"contrast\":\"Soft and low outdoors at dusk; narrow and hard under single brass lamp on counter.\",\"depth\":\"Counter plane separates foreground figures from distant quay and dockworkers; background remains legible behind subjects.\",\"evidence\":[\"r0009-r0010\",\"r0012-r0013\",\"r0015-r0017\",\"r0019-r0021\"],\"kind\":\"stated\",\"light_behaviour\":\"Single low brass lamp source from one side; warm spill across counter only. Shadows remain soft and minimal outside lamp radius.\",\"palette\":{\"accent\":{\"value\":\"brass with blue tag and red scarf\",\"where\":\"key, lamp, scarf, coat\"},\"flesh\":{\"value\":\"natural skin tones under warm lamp light\",\"where\":\"Mara, Ivo, clerk\"},\"ground\":{\"value\":\"weathered wood and dusk harbor tones\",\"where\":\"wooden counter, quay, harbor setting\"},\"signal\":{\"value\":\"brass warm highlight on key\",\"where\":\"key under lamp\"},\"void\":{\"value\":\"deep shadow brown-black\",\"where\":\"doorways, distant water, interior corners\"}},\"palette_logic\":\"Source establishes one brass lamp as sole warm source against dusk harbor and wood; blue coat/tag, red scarf, cream apron supply the only named color accents. Scheme never mixes warm accent with ground in same frame third except on the key itself.\",\"signature_image\":\"Brass key with round blue tag resting on wooden counter under single warm lamp, blue-coated hand near left edge, red-scarfed hand at right.\",\"tags\":{\"authored_by\":\"visuals_agent\",\"kind\":\"interpret\",\"wave\":\"1\"},\"texture\":\"Matte wood grain on counter, salt-dulled metal on key, fabric weave on coats and scarf; edges stay crisp where dry surfaces meet.\"}}",
+        "display_name": "vis_main",
+        "entity_id": "vis_main",
+        "kind": "style",
+        "source_ids": [
+          "vis_main"
+        ],
+        "variants": [
+          {
+            "assets": [],
+            "availability": "text_only",
+            "checkpoint_ids": [],
+            "component_ids": [
+              "vis_main"
+            ],
+            "identity_locks": [],
+            "lane_ids": [],
+            "scene_ids": [],
+            "variant_id": "vis_main"
+          }
+        ]
+      }
+    ],
+    "look_revision": "look-d5aef500-5a94-50c4-ada5-697e97983cdd",
+    "project_id": "the_brass_key__full_browser_proof_20260905_1788645570706_38p2xxajb4ye3cjwkbwetygvar",
+    "schema_version": "1.0.0",
+    "story_revision": "sha256:856c94f8ede029c6af9b03ece44bab258ea227ed165d3787341e8859718a558e"
+  },
+  "source_context": {
+    "complete_chronology_ids": [
+      "chr_0001",
+      "chr_0002",
+      "chr_0003",
+      "chr_0004",
+      "chr_0005",
+      "chr_0006",
+      "chr_0007",
+      "chr_0008",
+      "chr_0009",
+      "chr_0010",
+      "chr_0011"
+    ],
+    "required_dialogue_ids": [
+      "spk_dlg_0001_0001",
+      "spk_dlg_0002_0001"
+    ],
+    "source_text": "THE BRASS KEY\nA short cinematic sequence. Preserve all dialogue verbatim and keep visible identities, wardrobe, geography, and the key continuous.\n\nAt dusk, Mara, an adult woman in a blue coat, stands at the left end of a wooden harbor counter. Ivo, an adult man in a red scarf, stands behind its right end. A clerk in a cream apron stacks cups behind Ivo. Six distant dockworkers cross the quay beyond the window; they remain background people, not additional speakers. Warm light from one brass lamp falls across the counter.\n\nMara places a small brass key with a round blue tag on the counter between them. She says, \"Keep this until morning.\"\n\nIvo looks down at the key, then meets Mara's eyes. He says, \"I will be here.\" He takes the key in his right hand. The clerk continues stacking cups, and the dockworkers continue along the quay.\n\nMara turns and exits through the door on the left. Ivo stays behind the counter, holding the same brass key with its blue tag. End on the key in his hand. No new characters, locations, props, dialogue, or story events. No titles or subtitles painted into the images.\n"
+  },
+  "budget_plan": {
+    "agent_call_cap": 100,
+    "authorized_micro_usd": 40000000,
+    "budget_revision": "budget-b1c71e04-fd7f-4c5b-95e7-7bec27800e82",
+    "contract_repair_call_cap": 3,
+    "delivered_video_ms_cap": 60000,
+    "frame_mode": "exact",
+    "generated_video_ms_cap": 240000,
+    "image_attempt_cap": 18,
+    "lower_frames": 6,
+    "per_clip_attempt_cap": 3,
+    "per_image_attempt_cap": 3,
+    "repair_hold_micro_usd": 10000000,
+    "requested_frames": 6,
+    "reserve_slots": 0,
+    "scene_allocations": [
+      {
+        "maximum": 6,
+        "minimum": 6,
+        "scene_id": "scene_0001",
+        "target": 6
+      }
+    ],
+    "schema_version": "1.0.0",
+    "semantic_replan_cap": 2,
+    "tariff_revision": "ms-executor-20260905-jpeg-xai-quality-v2-tariff",
+    "upper_frames": 6,
+    "video_attempt_cap": 18
+  }
+}

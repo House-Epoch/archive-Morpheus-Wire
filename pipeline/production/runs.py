@@ -115,11 +115,11 @@ class ProductionRuns:
         return value
 
     async def validate_refs(self, *, project_id: str, user_id: str, revision_stamp: dict, refs: dict,
-                            current_revision_stamp: dict | None = None) -> list[str]:
+                            current_revision_stamp: dict | None = None, budget_plan: dict | None = None) -> list[str]:
         if set(refs) - {'coverage', 'catalog', 'catalog_draft', 'catalog_sources', 'looks', 'source', 'graph', 'visual_bible', 'clip_plan', 'clip_lane', 'executor_config', 'authoring_authorization'}:
             raise ProductionRunError('Unknown runtime artifact role')
         missing = []
-        coverage = None
+        coverage = catalog = config = None
         for key, role, type_name, pins in (
             ('coverage', 'intent', 'CoveragePlan', ('coverage_revision', 'budget_revision')),
             ('catalog', 'catalog', 'EntityCatalog', ('catalog_revision', 'story_revision', 'look_revision')),
@@ -133,6 +133,8 @@ class ProductionRuns:
                 raise ProductionRunError(key + ' revision does not match the authorized run')
             if key == 'catalog' and value['project_id'] != project_id:
                 raise ProductionRunError('Catalog belongs to another project')
+            if key == 'catalog':
+                catalog = value
             if key == 'coverage':
                 coverage = value
                 if value['unmet_required_chr_ids']:
@@ -196,6 +198,16 @@ class ProductionRuns:
             )
             policy = await self._json(project_id, user_id, refs['authoring_authorization'], 'manifest')
             await validate_authoring_authorization(policy, project_id=project_id, user_id=user_id, revision_stamp=revision_stamp)
+        if coverage is not None and catalog is not None and config is not None and budget_plan is not None:
+            from pipeline.directing.coverage_capacity import (
+                coverage_capacity,
+                coverage_constraints,
+            )
+            constraints = coverage_constraints(
+                config=config, executor_reference=refs['executor_config'],
+                catalog=catalog, catalog_reference=refs['catalog'], plan=budget_plan)
+            evidence = coverage_capacity(coverage, catalog, constraints)
+            missing.extend('coverage.observer_capacity:' + issue['frame_id'] for issue in evidence['issues'])
         return missing
 
     async def create(self, *, project_id: str, user_id: str, run_id: str, authoring_revision: str,
@@ -211,7 +223,9 @@ class ProductionRuns:
         if revision_stamp['budget_revision'] != plan['budget_revision']:
             raise ProductionRunError('Budget revision does not match authorization')
         refs = json.loads(canonical(refs or {}))
-        missing = await self.validate_refs(project_id=project_id, user_id=user_id, revision_stamp=revision_stamp, refs=refs)
+        missing = await self.validate_refs(
+            project_id=project_id, user_id=user_id,
+            revision_stamp=revision_stamp, refs=refs, budget_plan=plan)
         context = {'format': 'ms.director_runtime/v1', 'mode': 'ms.director', 'run_id': run_id,
             'project_id': project_id, 'authoring_revision': authoring_revision, 'revision_stamp': revision_stamp,
             'review_policy': review_policy, 'refs': refs, 'prerequisites': missing}
@@ -240,9 +254,15 @@ class ProductionRuns:
                 raise ProductionRunError('Prepared artifact is immutable; authorize a new revision')
             else:
                 context['refs'][key] = value
-        current_stamp = (await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id))['revision_stamp']
-        context['prerequisites'] = await self.validate_refs(project_id=project_id, user_id=user_id,
-            revision_stamp=context['revision_stamp'], refs=context['refs'], current_revision_stamp=current_stamp)
+        snapshot = await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
+        current_stamp = snapshot['revision_stamp']
+        context['prerequisites'] = await self.validate_refs(
+            project_id=project_id, user_id=user_id,
+            revision_stamp=context['revision_stamp'], refs=context['refs'], current_revision_stamp=current_stamp,
+            # Clip owner checkpoints occur after frame acceptance. Their
+            # purchased work must not be reclassified by a prospective still
+            # plan bound. First frame dispatch independently enforces it.
+            budget_plan=None if refs and set(refs) <= {'clip_plan', 'clip_lane'} else snapshot['plan'])
         artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(context),
             media_type='application/json', role='manifest', source_request_id=run_id)
         return await self.client.rpc('morpheuswire_attach_production_context', {
@@ -273,6 +293,17 @@ class ProductionRuns:
             raise ProductionRunError('Authored revision changed; prepare and authorize the current revision')
         if job_key != 'production_prepare' and row['status'] != 'ready':
             raise ProductionRunError('Production prerequisites: ' + ', '.join(context['prerequisites']))
+        if job_key == 'frame_generation':
+            # A previously published ready row predates this guard. Check the
+            # whole plan before registering its first media lane. Existing
+            # lanes recover their purchased work using exact stored inputs.
+            lanes = await self.client.select_rows(
+                'morpheuswire_production_frame_lanes',
+                filters={'run_id': 'eq.' + row['run_id']}, columns='run_id')
+            if not lanes:
+                evidence = await self.coverage_capacity(project_id=project_id, user_id=user_id, row=row)
+                if evidence and evidence['blocked']:
+                    raise ProductionRunError('; '.join(issue['message'] for issue in evidence['issues']))
         if job_key == 'video_generation':
             slots = await self.client.select_rows('morpheuswire_production_frame_slots',
                 filters={'run_id': 'eq.' + row['run_id']}, columns='accepted_take_id')
@@ -283,6 +314,16 @@ class ProductionRuns:
             # before it can dispatch any renderer.
         return {'mode': 'ms.director', 'run_id': row['run_id'], 'context_reference': row['context_reference'],
                 'context_version': row['version'], 'operation': JOBS[job_key]}
+
+    async def coverage_capacity(self, *, project_id: str, user_id: str, row: dict) -> dict | None:
+        from pipeline.directing.coverage_capacity import frozen_coverage_capacity
+        snapshot = await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=row['run_id'])
+
+        async def read(reference, role):
+            type_name = {'catalog': 'EntityCatalog', 'intent': 'CoveragePlan'}.get(role)
+            return await self._json(project_id, user_id, reference, role, type_name)
+
+        return await frozen_coverage_capacity(read, {**row['context'], 'plan': snapshot['plan']})
 
     async def publish_review(self, *, project_id: str, user_id: str, run_id: str, review_id: str,
                              stage: str, target_id: str, revision_stamp: dict, candidate_reference: dict,

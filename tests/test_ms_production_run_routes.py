@@ -40,6 +40,7 @@ def harness(monkeypatch):
     persistence = SimpleNamespace(create_media_execution_authorization=AsyncMock())
     service = SimpleNamespace(client=persistence, cloud=SimpleNamespace(authorize=AsyncMock()),
         current=AsyncMock(return_value=row), get=AsyncMock(return_value=row),
+        coverage_capacity=AsyncMock(return_value=None),
         dispatch=AsyncMock(return_value={'mode': 'ms.director', 'run_id': run_id}),
         create=AsyncMock(return_value=row), attach=AsyncMock(return_value=row), close=AsyncMock(return_value={**row, 'status': 'closed'}), review=AsyncMock(return_value={'decision': 'approved'}))
     monkeypatch.setattr(routes, 'ProductionRuns', lambda _: service)

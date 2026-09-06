@@ -158,6 +158,28 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
             'The full approved look is already included by the renderer. Report incompatible limits explicitly; '
             'never omit facts, truncate source text, alter dialogue timing or invent permissions to fit.'
         )
+    if 'coverage_observer_constraints' in runtime:
+        from pipeline.directing.coverage_capacity import coverage_constraints
+        if runtime.get('phase') != 'coverage':
+            raise DirectorInputError('Coverage observer constraints belong only to coverage preparation')
+        constraints = runtime['coverage_observer_constraints']
+        reference = constraints['executor_reference']
+        config = await _read_json(cloud, project_id, user_id, reference, 'manifest', limits.max_total_bytes)
+        catalog = await _read_json(cloud, project_id, user_id, constraints['catalog_reference'], 'catalog', limits.max_total_bytes)
+        expected_constraints = coverage_constraints(
+            config=config, executor_reference=reference, catalog=catalog,
+            catalog_reference=constraints['catalog_reference'], plan=runtime['budget_plan'])
+        if catalog != runtime['catalog'] or constraints != expected_constraints:
+            raise DirectorInputError('Coverage observer constraints differ from exact frozen input evidence')
+        instruction += (
+            '\n\nUse coverage_observer_constraints for every frame before returning coverage. '
+            'Expand eligible canonical variants to their complete approved image artifact union; shared artifact IDs '
+            'count once. Reserve the declared prior accepted, newly generated and authorized rejected-take image slots. '
+            'Unknown future image pixels must be counted as distinct. Explicitly choose optional eligible variants '
+            'within that complete bound while retaining every required variant and all canonical facts, moments, '
+            'dialogue, look and permissions. Never remove a required reference, omit source coverage or assume '
+            'a later observer can silently drop context. Report impossible required-only bounds explicitly.'
+        )
     task = {'CALL': {'agent_role': 'story_owner', 'execution_mode': 'production',
         'context_manifest': prepared['task']['context_manifest'], 'prompt_release': RELEASE},
         'PROJECT': {'project_id': project_id}, 'OWNER_REQUEST': prepared,
@@ -381,6 +403,11 @@ async def prepare_claimed_production(runtime):
         'source_reference': refs['source'], 'graph_reference': refs['graph']}
     if authorization:
         owner_runtime['owner_preparation_instruction'] = authorization['reason']
+    if phase == 'coverage':
+        from pipeline.directing.coverage_capacity import coverage_constraints
+        owner_runtime['coverage_observer_constraints'] = coverage_constraints(
+            config=runtime.config, executor_reference=refs['executor_config'], catalog=catalog,
+            catalog_reference=refs['catalog'], plan=runtime.context['plan'])
     if phase == 'visuals':
         from pipeline.directing.visual_preparation import visual_owner_references
         owner_runtime['bible_id'] = 'bible_' + runtime.id(target, 'bible', revision)
@@ -469,6 +496,15 @@ async def _finish_owner(runtime, owner, paid, phase, target):
                               target_id=bible_id, receipt_reference=receipt['receipt_reference'], draft_reference=draft_reference)
     output_key = 'coverage' if phase == 'coverage' else 'clip_plan' if phase == 'clip_planning' else 'clip_lane'
     await _attach(runtime, {output_key: receipt['result_reference']})
+    if phase == 'coverage':
+        from pipeline.directing.coverage_capacity import frozen_coverage_capacity
+        evidence = await frozen_coverage_capacity(runtime.read, runtime.context)
+        if evidence and evidence['blocked']:
+            diagnostic = await runtime.put(evidence)
+            return runtime.result(
+                'needs_input', stage='prepare', prepared_phase=phase,
+                diagnostic_reference=diagnostic, receipt_reference=receipt['receipt_reference'],
+                result_reference=receipt['result_reference'])
     if phase == 'clip_planning':
         # A durable clip plan is the checkpoint between distinct metered owners.
         return await prepare_claimed_production(runtime)
