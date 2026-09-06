@@ -9,7 +9,8 @@ from tests.test_gateway_bridge_project_routes import _deps
 from web.routes import gateway_bridge_projects as routes
 
 
-def test_active_plan_replaces_legacy_video_status_with_one_owned_batch_and_no_graph(tmp_path, monkeypatch):
+@pytest.mark.parametrize('run_status', ['pending_preparation', 'ready'])
+def test_active_plan_replaces_legacy_video_status_with_one_owned_batch_and_no_graph(tmp_path, monkeypatch, run_status):
     monkeypatch.setenv('MORPHEUSWIRE_MS_DIRECTOR_ENABLED', 'true')
     calls = {}
     rows = [{'id': 'project_'+str(i), 'name': 'Project '+str(i), 'status': 'generating_video', 'progress': 85}
@@ -29,7 +30,7 @@ def test_active_plan_replaces_legacy_video_status_with_one_owned_batch_and_no_gr
             assert params['owner_user_id'] == 'eq.owner_1' and params['status'] == 'neq.closed'
             assert params['project_id'] == 'in.(project_0,project_1,project_2)'
             return [{'project_id': row['id'], 'owner_user_id': 'owner_1', 'run_id': 'run_'+row['id'],
-                     'status': 'pending_preparation', 'context': {}} for row in rows]
+                     'status': run_status, 'context': {}} for row in rows]
         assert table == 'morpheuswire_pipeline_jobs'
         return [{'project_id': row['id'], 'job_key': 'video_generation', 'status': 'error', 'progress': 100,
                  'payload': {'ms_director': {'run_id': 'old_run'}}} for row in rows] + [{
@@ -87,6 +88,21 @@ def test_current_plan_progress_requires_matching_durable_runtime_result(stage, c
     job['payload']['ms_director_result']['run_id'] = 'old_run'
     routes._apply_directory_production_run(summary, run, job)
     assert summary['progress'] == 0
+
+
+@pytest.mark.parametrize('job_status', ['queued', 'running', 'paused', 'error', 'complete'])
+def test_ready_run_keeps_current_prepare_job_in_planning_without_inventing_media_completion(job_status):
+    summary = {'status': 'generating_video', 'progress': 85, 'currentGate': 'video'}
+    run = {'run_id': 'current', 'status': 'ready'}
+    job = {'job_key': 'production_prepare', 'status': job_status, 'payload': {
+        'ms_director': {'run_id': 'current', 'operation': 'prepare'},
+        'ms_director_result': {'run_id': 'current', 'stage': 'prepare', 'completed': 1, 'total': 1}}}
+    routes._apply_directory_production_run(summary, run, job)
+    assert summary == {'status': 'generating_assets', 'progress': 0, 'currentGate': None}
+    # A different run's preparation must not supersede the ready current run.
+    job['payload']['ms_director']['run_id'] = 'old_run'
+    routes._apply_directory_production_run(summary, run, job)
+    assert summary == {'status': 'generating_frames', 'progress': 0, 'currentGate': None}
 
 
 def test_unavailable_active_run_authority_does_not_display_old_success(tmp_path, monkeypatch):

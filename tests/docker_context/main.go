@@ -19,10 +19,13 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	patterns, err := ignorefile.ReadAll(file)
-	file.Close()
-	if err != nil {
-		panic(err)
+	patterns, readErr := ignorefile.ReadAll(file)
+	closeErr := file.Close()
+	if readErr != nil {
+		panic(readErr)
+	}
+	if closeErr != nil {
+		panic(closeErr)
 	}
 	matcher, err := patternmatcher.New(patterns)
 	if err != nil {

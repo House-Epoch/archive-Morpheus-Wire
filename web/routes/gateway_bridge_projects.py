@@ -1119,12 +1119,14 @@ def _apply_directory_production_run(summary, run, latest_job):
     """Display current-plan stage progress, never a prior film's85% checkpoint."""
     stage, completed, total = 'prepare', 0, 0
     if run['status'] == 'ready':
+        # Ready means bootstrap prerequisites exist, not that the current
+        # preparation/look-review job has finished authoring the media lanes.
         stage = 'frames'
         payload = latest_job.get('payload', {}) if latest_job else {}
         binding, result = payload.get('ms_director') or {}, payload.get('ms_director_result') or {}
-        if binding.get('run_id') == run['run_id'] and binding.get('operation') in {'frames', 'clips'}:
+        if binding.get('run_id') == run['run_id'] and binding.get('operation') in {'prepare', 'frames', 'clips'}:
             stage = binding['operation']
-            if (result.get('run_id') == run['run_id'] and result.get('stage') == stage
+            if (stage != 'prepare' and result.get('run_id') == run['run_id'] and result.get('stage') == stage
                     and type(result.get('completed')) is int and type(result.get('total')) is int
                     and 0 <= result['completed'] <= result['total']):
                 completed, total = result['completed'], result['total']
