@@ -86,23 +86,35 @@ async def test_model_metadata_bound_stops_stream_before_reading_the_rest():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('identity', [AV, AUDIO])
-async def test_oversized_json_timestamp_settles_with_warning_and_replays_without_post(clip, identity):  # noqa: F811
+@pytest.mark.parametrize('case', ['huge_integer', 'overflowing_exponent', 'nested_overflow'])
+async def test_oversized_json_timestamp_settles_with_warning_and_replays_without_post(clip, identity, case):  # noqa: F811
     methods = []
-    output = {'segments': [{'start': 0, 'end': 10**400, 'text': 'untrusted transcript'}]}
+    end = 10**400 if case == 'huge_integer' else float('inf') if case == 'overflowing_exponent' else 1
+    output = {'segments': [{'start': 0, 'end': end, 'text': 'untrusted transcript'}]}
+    if case == 'nested_overflow':
+        output['provider_metadata'] = {'untrusted': [float('inf')]}
 
     def provider(request):
         methods.append(request.method)
-        return httpx.Response(201, json=terminal(identity, output=output))
+        raw = json.dumps(terminal(identity, output=output)).replace('Infinity', '1e309').encode()
+        return httpx.Response(201, content=raw)
 
     db, service, request, args = await _observation(clip, identity, provider)
     if identity == AV:
-        output = [json.dumps({'source_sha256': request['source_reference']['sha256'],
-                             'visual_findings': [{'start_ms': 0, 'end_ms': 10**400, 'observation': 'untrusted'}],
-                             'dialogue': [], 'speaker_matches': [], 'uncertainties': ['advisory'],
-                             'automatic_acceptance': False})]
+        findings = {'source_sha256': request['source_reference']['sha256'],
+                    'visual_findings': [{'start_ms': 0, 'end_ms': end, 'observation': 'untrusted'}],
+                    'dialogue': [], 'speaker_matches': [], 'uncertainties': ['advisory'],
+                    'automatic_acceptance': False}
+        if case == 'nested_overflow':
+            findings['provider_metadata'] = {'untrusted': [float('inf')]}
+        output = [json.dumps(findings)]
     try:
         result = await service.execute(**args)
         assert result['status'] == 'report_with_warnings' and len(db.settlements) == 1
+        if case != 'huge_integer':
+            _, raw = await service.cloud.read(project_id=args['project_id'], user_id=args['user_id'],
+                                              artifact_id=result['output_reference']['artifact_id'])
+            assert json.loads(raw)['findings'] is None
         assert await PaidAVObservation(db, transport=service.transport).execute(**args) == result
         assert methods == ['POST'] and result['automatic_acceptance'] is False
     finally:

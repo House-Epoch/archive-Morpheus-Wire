@@ -76,6 +76,14 @@ def report_for(request: dict, response: dict, response_reference: dict) -> dict:
                 _interval(row, duration, seconds=True)
     except (ValueError, TypeError, KeyError) as exc:
         warnings.append(str(exc))
+    try:
+        # A legal JSON exponent such as 1e309 can decode to infinity, even
+        # without a NaN/Infinity literal. Inspect the whole retained tree,
+        # including optional fields, before serializing a cloud report.
+        json.dumps(parsed, allow_nan=False)
+    except (ValueError, TypeError):
+        parsed = None
+        warnings.append('Provider findings contain nonfinite or non-JSON values; inspect the exact retained raw receipt.')
     return {'format': 'ms.operator_av_report/v1', 'request_digest': request['request_digest'],
         'request_profile_id': request['request_profile_id'], 'source_reference': request['source_reference'],
         'input_reference': request['input_reference'], 'provider_response_reference': response_reference,
