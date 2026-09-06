@@ -349,8 +349,11 @@ async def test_clip_review_uses_full_cloud_measured_delivery_and_rejects_excess(
     monkeypatch.setattr(runtime_module, 'prepare_observer', prepare)
     if reservation_code:
         if reservation_code in {'55P03','40001'}:
-            assert (await runtime.execute_lane('clips'))['status']=='awaiting_provider'
-            assert stored[-1]['provider_reason']=='database_transaction_retry'
+            result = await runtime.execute_lane('clips')
+            assert result['status']=='awaiting_reservation'
+            assert stored[-1]['reason']=='database_transaction_retry'
+            from tests.test_ms_reservation_retry import verify_emitted_reservation_retry
+            await verify_emitted_reservation_retry(monkeypatch, runtime, result, stored, state)
             assert 'private database details' not in str(stored)
         else:
             with pytest.raises(SupabaseRequestError):await runtime.execute_lane('clips')

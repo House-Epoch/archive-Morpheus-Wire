@@ -3003,14 +3003,14 @@ def _parse_director_outcome(lines, *, binding, exit_code):
         raise
 
 
-async def _verify_director_outcome(persistence, *, project_id, user_id, binding, value):
+async def _verify_director_outcome(persistence, *, project_id, user_id, binding, value, job=None):
     from core.production_outcomes import worker_outcome
     from workers.director_result import verify_director_result
     outcome = {}
     try:
         counts = await verify_director_result(
             persistence, project_id=project_id, user_id=user_id,
-            binding=binding, value=value, outcome=outcome)
+            binding=binding, value=value, outcome=outcome, job=job)
     except Exception:  # bare-except-ok: log fixed verification failure, preserve the exception
         log_event(
             LOGGER, logging.ERROR, "worker_director_outcome",
@@ -10282,11 +10282,13 @@ async def _run_claimed_job_body(
                 raise
             counts = await _verify_director_outcome(
                 persistence, project_id=project_id, user_id=owner_user_id,
-                binding=ms_binding, value=ms_result)
+                binding=ms_binding, value=ms_result, job=job)
             ms_status = ms_result["status"]
+            ms_waiting = ms_status in {"awaiting_provider", "awaiting_reservation"}
             ms_message = {"complete": "Every required production output is accepted.",
                 "pending_review": "Waiting for your review of the generated take.",
                 "awaiting_provider": "Waiting for the existing provider request; recovery will not submit it again.",
+                "awaiting_reservation": "Waiting to retry the production reservation after a temporary database conflict.",
                 "needs_input": "Production needs the prerequisites shown in its review."}[ms_status]
             if ms_status == "complete" and ms_binding["operation"] == "prepare":
                 ms_message = "Production inputs are ready. Review the rendering approval to continue."
@@ -10305,22 +10307,22 @@ async def _run_claimed_job_body(
             final_payload = {**payload, "ms_director_result": ms_result, "artifactProgress": counts,
                 "ms_director_terminal_claim": terminal_claim(job),
                 "completedCount": counts["done"], "expectedCount": counts["expected"],
-                "failureClass": None if ms_status == "complete" else "human_input" if ms_status != "awaiting_provider" else "provider_wait",
+                "failureClass": None if ms_status == "complete" else "human_input" if not ms_waiting else "reservation_wait" if ms_status == "awaiting_reservation" else "provider_wait",
                 "failureCause": None if ms_status == "complete" else "ms_director_" + ms_status,
-                "retryable": ms_status == "awaiting_provider", "requiresUserInput": ms_status in {"pending_review", "needs_input"}}
+                "retryable": ms_waiting, "requiresUserInput": ms_status in {"pending_review", "needs_input"}}
             await _transition_claimed_job(persistence, job, project_id=project_id, job_key=job_key,
-                status="complete" if ms_status == "complete" else "queued" if ms_status == "awaiting_provider" else "error",
+                status="complete" if ms_status == "complete" else "queued" if ms_waiting else "error",
                 progress=100 if ms_status == "complete" else min(99, int(100 * counts["done"] / max(1, counts["expected"]))),
                 message=ms_message, active_phase=target_phase, target_phase=target_phase, payload=final_payload,
                 result=ms_result, cancel_requested=False,
-                next_eligible_at=(datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat() if ms_status == "awaiting_provider" else None)
+                next_eligible_at=(datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat() if ms_waiting else None)
             # Closing usage before the durable queue transition strands a
             # reclaimed job when that transition fails. Keep attribution live
             # through settlement and the terminal CAS; provider waits remain
             # live across every claim of this same pipeline job.
             await finish_director_usage(persistence, binding=ms_binding, user_id=owner_user_id, job=job,
                 usage_ids=usage_ids, status="succeeded",
-                keep_usage_id=str(usage_handle.id) if usage_handle and ms_status == "awaiting_provider" else None)
+                keep_usage_id=str(usage_handle.id) if usage_handle and ms_waiting else None)
             await _append_worker_lifecycle_event(persistence, project_id=project_id, job_key=job_key,
                 target_phase=target_phase, event="ms_director_" + ms_status, stage=ms_binding["operation"],
                 message=ms_message, job=job, details={"run_id": ms_binding["run_id"], **counts,

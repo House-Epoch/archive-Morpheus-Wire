@@ -482,8 +482,13 @@ class DirectorRuntime:
                     except SupabaseRequestError as exc:
                         if exc.database_code not in {'55P03', '40001'}:
                             raise
-                        return await self._pending({'status':'awaiting_wallet_settlement',
-                            'reason':'database_transaction_retry','attempt':{'id':media_id}},stage,target,completed,total)
+                        reference = await self.put({'format': 'ms.media_reservation_retry/v1',
+                            'run_id': self.context['run_id'], 'stage': stage, 'target_id': target,
+                            'attempt_id': media_id, 'revision_stamp': revision, **self.fence,
+                            'request_reference': request_ref, 'request_digest': compiled['request_digest'],
+                            'reason': 'database_transaction_retry', 'database_code': exc.database_code})
+                        return self.result('awaiting_reservation', stage=stage, target_id=target,
+                            completed=completed, total=total, diagnostic_reference=reference)
                 rendered = await renderer.execute(**self.identity, **self.fence, attempt_id=media_id,
                     project_dir=self.project_dir, stage=stage)
                 if rendered['status'] != 'delivered':
