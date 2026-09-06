@@ -58,7 +58,12 @@ immutable Supabase Storage manifests, never developer-machine authority.
    review_reference=...)`. This writes cloud configuration/context/proposal
    artifacts only. It does not select a service revision, queue work, reserve
    money or change the run. Review the returned exact proposal and references.
-5. Apply migration `20260907030000` before deploying callers. Then call
+5. Apply migrations `20260907030000` and `20260907031000` before deploying
+   callers or applying a resource proposal. Verify that the history table grants
+   `service_role` only `SELECT, INSERT`: hosted default privileges otherwise
+   retain `UPDATE`, `DELETE` and `TRUNCATE` despite the original narrow grant.
+   The additive `031000` correction explicitly revokes inherited privileges.
+   Then call
    `.apply(project_id=..., user_id=..., proposal_reference=...)` using the exact
    stored proposal. A fresh operator can rehydrate that reference without local
    files. The RPC verifies cloud metadata and canonical body hashes, registry
@@ -83,6 +88,14 @@ The focused Python checks cover protocol boundaries and proposal persistence
 followed by a fresh operator (using test doubles). The PostgreSQL-engine suite
 executes the actual additive SQL, including owner/CAS, exact replay, active
 work/lane rejection, full budget/attempt preservation and history permissions.
+The history tests reproduce hosted `GRANT ALL` defaults, then verify the
+correction permits insertion/read and rejects update, deletion and truncation.
+The production correction passed 62 composed PostgreSQL checks and a hosted
+DDL rollback with all 12 business-state digests unchanged
+(`20260906-executor-history-acl-hosted-rollback.json` in central logs). Its
+subsequent single-file CLI apply verified the migration ledger, comprehensive
+ACLs, unchanged business facts and an up-to-date migration dry run
+(`20260906-executor-history-acl-production-apply.json`).
 Hosted rollback admission/lock proof and actual cloud request restoration are
 separate operational evidence. None of these checks replaces paid frame/clip
 quality review or the required cloud rehydration proof after a worker restart.
