@@ -46,10 +46,10 @@ export function MobileReferenceUpload({ projectId, entities, onClose }: {
         <button type="button" className="edit-media-modal-close" disabled={busy} onClick={onClose}>Close</button></div>
       <div className="edit-media-modal-body">
         <p>Choose the identity or location this image should guide. This updates its base reference; existing state overrides stay separate.</p>
-        <label>Reference role<select style={{ maxWidth: '100%' }} value={target} disabled={busy} onChange={event => setTarget(event.target.value)}>
+        <label>Reference role<select className="edit-media-modal-prompt" style={{ minHeight: 0, maxWidth: '100%' }} value={target} disabled={busy} onChange={event => setTarget(event.target.value)}>
           {entities.map(entity => <option key={entity.id} value={entity.id}>{entity.name} — {entity.type === 'location' ? 'location' : 'identity'} reference</option>)}
         </select></label>
-        <label>Reference image<input style={{ maxWidth: '100%' }} type="file" accept="image/*" disabled={busy}
+        <label>Reference image<input className="edit-media-modal-prompt" style={{ minHeight: 0, maxWidth: '100%' }} type="file" accept="image/*" disabled={busy}
           onChange={event => setFile(event.target.files?.[0] || null)} /></label>
         {error ? <p role="alert">{error}</p> : null}
       </div>

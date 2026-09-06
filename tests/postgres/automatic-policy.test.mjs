@@ -36,6 +36,7 @@ before(async()=>{
       payload jsonb default '{}',result jsonb default '{}',progress integer default 0,target_phase integer,active_phase integer,
       cancel_requested boolean default false,message text,claimed_by text,worker_name text,started_at timestamptz,
       completed_at timestamptz,updated_at timestamptz default now(),attempt_count integer default 0,next_eligible_at timestamptz,
+      expected_authoring_revision text,retry_scope_revision text,
       project_fence_token uuid,project_fence_version bigint,unique(project_id,job_key));
     create table morpheuswire_usage_jobs(id uuid primary key,project_id text,user_id uuid,team_id uuid,pipeline_job_id uuid,
       status text,run_id text,created_at timestamptz default now(),completed_at timestamptz);
@@ -63,7 +64,8 @@ before(async()=>{
     '20260906230000_ms_av_observation_usage.sql',
     '20260907045000_ms_automatic_production_policy.sql',
     '20260907050000_ms_autonomous_sequential_media.sql',
-    '20260907051000_ms_automatic_continuation_job_schema.sql']) {
+    '20260907051000_ms_automatic_continuation_job_schema.sql',
+    '20260907054000_ms_automatic_job_revision_binding.sql']) {
     try {await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));}
     catch(error) {throw new Error(file+': '+error.message,{cause:error});}
   }
@@ -485,6 +487,18 @@ test('a cold worker batch advances durable pending work after scratch/process lo
   const first=await rpc('advance_pending_automatic_continuations',[build,20]);
   assert.equal(first.results.find(r=>r.intent_id===f.intent.id)?.status,'queued');
   assert.equal((await rpc('advance_pending_automatic_continuations',[build,20])).results.some(r=>r.intent_id===f.intent.id),false);
+});
+for (const reused of [false,true]) test(`automatic queue binds the worker's required revision (reused=${reused})`,async()=>{
+  const f=await preparedIntent();await finish(f);
+  if(reused)await db.query(`insert into morpheuswire_pipeline_jobs(id,project_id,owner_user_id,job_key,status,
+    expected_authoring_revision,retry_scope_revision) values($1,$2,$3,'frame_generation','error','old-story','old-story')`,
+    [randomUUID(),f.project,owner]);
+  const result=await rpc('advance_automatic_continuation',[f.intent.id,build]);
+  const job=(await db.query('select * from morpheuswire_pipeline_jobs where id=$1',[result.dispatch.job_id])).rows[0];
+  assert.equal(job.expected_authoring_revision,job.payload.authoring_revision);
+  assert.equal(job.retry_scope_revision,job.payload.authoring_revision);
+  assert.ok(job.expected_authoring_revision);
+  assert.equal(job.status,'queued');
 });
 test('Stop and a late old fence cannot authorize a continuation',async()=>{
   const f=await preparedIntent();await finish(f);

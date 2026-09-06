@@ -165,3 +165,20 @@ form, using the existing cloud upload API and upload-in-progress spending lock.
 Thirteen focused mobile tests pass, including duplicate-submit suppression,
 failed-upload honesty and project binding. Full native verification follows its
 deployment; no mobile upload transport success is claimed by these synthetic tests.
+
+Fresh native budget authorization created run `9f861504-2886-4f47-a10f-b5b1cb771e47`
+with automatic_clear, a $18.50 production ceiling, four explicitly authorized
+frames (2/1/1), twelve image/video attempts, and bounded repair allowances. Prior
+project provider cost was $0.735744, keeping the combined ceiling below $20.
+The initial queue stopped before purchase because expected_authoring_revision
+was absent on the job row despite the matching payload revision. Additive
+migration 20260907054000 binds expected and retry revisions on insert and reuse,
+using the inspected live function and preserving accounting/fence guards.
+All 59 automatic-policy PostgreSQL tests pass, including both queue paths.
+
+Native mobile testing on revision 35cd3f13a523 opened the later-upload form and
+confirmed Cancel causes no write and Save is disabled without a file. The
+screenshot exposed an unstyled select with poor contrast; the follow-up reuses
+the established modal input class. This is form/navigation proof, not successful
+file-upload transport. All 588 Studio tests and the production build pass before
+that class-only correction; its 14 focused tests and TypeScript also pass.
