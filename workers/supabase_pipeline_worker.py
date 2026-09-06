@@ -7568,6 +7568,11 @@ async def run_claimed_job(job: dict) -> None:
         await _run_director_stop_cleanup(persistence, job, project_id=project_id)
         return
 
+    if job_key == "operator_av_audit":
+        from workers.av_audit import run_claimed_av_audit
+        await run_claimed_av_audit(persistence, job, worker_name=WORKER_NAME, worker_origin=WORKER_ORIGIN)
+        return
+
     # Pillar 1.3 — adopt the web-issued correlation_id (injected into
     # payload.correlation_id by server.py at dispatch time) so every log
     # line, every pipeline_events row, and the downstream pipeline/orchestrator.py
@@ -12401,11 +12406,18 @@ async def main() -> None:
                 # versa). The follow-up deploy-origin alias migration lets
                 # deploy-hermetic-v2 reclaim historical deploy/untagged rows
                 # without opening the local-dev lane.
+                from workers.av_audit import av_worker_capabilities
+                if av_worker_capabilities(WORKER_ORIGIN):
+                    await _with_transient_supabase_retry(
+                        lambda: persistence.rpc('morpheuswire_reconcile_stopped_av_audits', {}),
+                        operation_name='reconcile_stopped_av_audits',
+                    )
                 job = await _with_transient_supabase_retry(
                     lambda: persistence.claim_pipeline_job(
                         WORKER_NAME,
                         worker_origin=WORKER_ORIGIN,
                         worker_revision=WORKER_BUILD_REVISION,
+                        capabilities=av_worker_capabilities(WORKER_ORIGIN),
                     ),
                     operation_name="claim_pipeline_job",
                 )

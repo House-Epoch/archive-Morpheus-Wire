@@ -312,13 +312,21 @@ class PipelineJobs(GraphSnapshots):
         *,
         worker_origin: str | None = None,
         worker_revision: str | None = None,
+        capabilities: list[str] | None = None,
     ) -> dict[str, Any] | None:
         args: dict[str, Any] = {"target_worker": worker_name}
         if worker_origin is not None:
             args["p_worker_origin"] = worker_origin
         if worker_revision is not None:
             args["p_worker_revision"] = str(worker_revision or "").strip()[:12]
-        data = await self.rpc(MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC, args)
+        rpc_name = MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC
+        if capabilities is not None:
+            if capabilities != ["operator_av_audit/v1"]:
+                raise ValueError("Unknown queue worker capabilities")
+            args.update(p_worker_origin=worker_origin, p_worker_revision=worker_revision,
+                        p_capabilities=capabilities)
+            rpc_name = "claim_morpheuswire_pipeline_job_with_capabilities"
+        data = await self.rpc(rpc_name, args)
         if isinstance(data, list):
             return data[0] if data else None
         return data or None
