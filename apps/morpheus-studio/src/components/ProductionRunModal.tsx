@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import API, { type ProductionBootstrap, type ProductionRun, type ProductionReview, type ProductionDiagnostic } from '../services/api';
 import { useOverlayLock } from '../hooks/useOverlayLock';
+import { productionReviewIdentity, productionStateIdentity, PRODUCTION_STATE_POLL_MS, PRODUCTION_PREVIEW_REFRESH_MS } from '../lib/productionReviewState';
 
 interface Props {
   projectId: string;
@@ -56,7 +57,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const [caps, setCaps] = useState<Record<string, string>>({});
   const [allocations, setAllocations] = useState<Record<string, { minimum: string; target: string; maximum: string }>>({});
   const [policy, setPolicy] = useState<ProductionRun['context']['review_policy']>('human_every_frame');
-  const [reason, setReason] = useState('');
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [replacementReason, setReplacementReason] = useState('');
   const [replacementApproved, setReplacementApproved] = useState(false);
   const [framingApproved, setFramingApproved] = useState(false);
@@ -64,15 +65,32 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const [authoringReason, setAuthoringReason] = useState('');
   const [scope, setScope] = useState('');
   const [inspected, setInspected] = useState(false);
-  const [mediaLoaded, setMediaLoaded] = useState(false);
-  const [loadedReferences, setLoadedReferences] = useState<Set<string>>(new Set());
+  const [loadedMedia, setLoadedMedia] = useState('');
+  const [loadedReferences, setLoadedReferences] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [stateReady, setStateReady] = useState(false);
   const [error, setError] = useState('');
+  const [refreshError, setRefreshError] = useState('');
+  const [mediaErrors, setMediaErrors] = useState<Record<string, string>>({});
   const runId = useRef(crypto.randomUUID());
   const requestInFlight = useRef(false);
+  const snapshot = useRef<Awaited<ReturnType<typeof API.productionRuns.get>> | null>(null);
+  const loadInFlight = useRef<Promise<void> | null>(null);
+  const loadGeneration = useRef(0);
+  const accessRefreshedAt = useRef(0);
+  const lastMediaRetryAt = useRef(0);
+  const inspectedIdentity = useRef('');
+  const latestReview = useRef<ProductionReview | undefined>(undefined);
+  const readyMedia = useRef<Record<string, string>>({});
+  const video = useRef<HTMLVideoElement | null>(null);
+  const playback = useRef<{ identity: string; time: number; playing: boolean } | null>(null);
   const review = reviews.find(item => item.decision === 'pending' && item.current !== false);
+  const reviewIdentity = productionReviewIdentity(review);
+  const reason = reviewNotes[reviewIdentity] || '';
+  const setReason = (value: string) => setReviewNotes(old => ({ ...old, [reviewIdentity]: value }));
+  const mediaKey = `${reviewIdentity}:${review?.preview_url || ''}`;
+  const mediaLoaded = Boolean(review?.preview_url) && loadedMedia === mediaKey;
   const rejected = reviews.some(item => item.stage === stage && item.decision === 'rejected' && item.current !== false);
   const resolution = diagnostic?.resolution;
   const recovery = resolution?.action === 'resume_saved_work' && ['frames', 'clips'].includes(resolution.stage)
@@ -80,44 +98,118 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
     || resolution?.action === 'resume_authorized_replacement' && ['prepare', 'frames', 'clips'].includes(resolution.stage)
     ? resolution : null;
 
-  async function reload() {
-    setStateReady(false);
-    const result = await API.productionRuns.current(projectId);
-    if (!result.enabled) throw new Error('Director mode is not enabled for this deployment.');
-    setRun(result.run);
-    if (result.run) {
-      const full = await API.productionRuns.get(projectId, result.run.run_id);
-      setRun(full.run);
-      setReviews(full.reviews);
-      setBudget(full.budget);
-      setDiagnostic(full.diagnostic || null);
-    } else {
-      setReviews([]); setDiagnostic(null); setBudget(null);
-      const draft = await API.productionRuns.bootstrap(projectId);
-      // Older or blocked sidecar responses may omit scope fields. Keep
-      // that response blocked without putting a partial shape into render state.
-      const complete = Array.isArray(draft.scopes) && Array.isArray(draft.scenes) && Array.isArray(draft.prerequisites);
-      const safeDraft = { ...draft, scopes: Array.isArray(draft.scopes) ? draft.scopes : [],
-        scenes: Array.isArray(draft.scenes) ? draft.scenes : [],
-        prerequisites: [...(Array.isArray(draft.prerequisites) ? draft.prerequisites : []),
-          ...(complete ? [] : ['production_setup_response_incomplete'])] };
-      setBootstrap(safeDraft);
-      setScope(safeDraft.scopes.length === 1 ? safeDraft.scopes[0] : '');
-      setAllocations(Object.fromEntries(safeDraft.scenes.map(scene => [scene.scene_id, { minimum: '1', target: '1', maximum: '1' }])));
-    }
-    setStateReady(true);
-  }
-
-  useEffect(() => {
-    let active = true;
-    void reload().catch(err => { if (active) setError(err instanceof Error ? err.message : String(err)); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-    // The dialog is remounted for a different project.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const reload = useCallback(async (background = false, renewAccess = false) => {
+    if (loadInFlight.current) return loadInFlight.current;
+    const generation = loadGeneration.current;
+    const pending = (async () => {
+      try {
+        const result = await API.productionRuns.current(projectId);
+        if (!result.enabled) throw new Error('Director mode is not enabled for this deployment.');
+        if (generation !== loadGeneration.current) return;
+        if (result.run) {
+          const previous = snapshot.current;
+          const summary = background && previous?.run.run_id === result.run.run_id
+            ? await API.productionRuns.get(projectId, result.run.run_id, true) : null;
+          if (generation !== loadGeneration.current) return;
+          const changed = !summary || !previous || productionStateIdentity(summary) !== productionStateIdentity(previous);
+          const expiredSoon = Date.now() - accessRefreshedAt.current >= PRODUCTION_PREVIEW_REFRESH_MS;
+          if (changed || renewAccess || expiredSoon) {
+            const full = await API.productionRuns.get(projectId, result.run.run_id);
+            if (generation !== loadGeneration.current) return;
+            const next = full.reviews.find(item => item.decision === 'pending' && item.current !== false);
+            if (video.current && productionReviewIdentity(next) === productionReviewIdentity(previous?.reviews
+              .find(item => item.decision === 'pending' && item.current !== false))) {
+              playback.current = { identity: productionReviewIdentity(next), time: video.current.currentTime,
+                playing: !video.current.paused };
+            }
+            latestReview.current = next;
+            snapshot.current = full;
+            accessRefreshedAt.current = Date.now();
+            setRun(full.run); setReviews(full.reviews); setBudget(full.budget); setDiagnostic(full.diagnostic || null);
+          }
+        } else if (!background || snapshot.current) {
+          snapshot.current = null; latestReview.current = undefined;
+          setRun(null); setReviews([]); setDiagnostic(null); setBudget(null);
+          const draft = await API.productionRuns.bootstrap(projectId);
+          if (generation !== loadGeneration.current) return;
+          const complete = Array.isArray(draft.scopes) && Array.isArray(draft.scenes) && Array.isArray(draft.prerequisites);
+          const safeDraft = { ...draft, scopes: Array.isArray(draft.scopes) ? draft.scopes : [],
+            scenes: Array.isArray(draft.scenes) ? draft.scenes : [],
+            prerequisites: [...(Array.isArray(draft.prerequisites) ? draft.prerequisites : []),
+              ...(complete ? [] : ['production_setup_response_incomplete'])] };
+          setBootstrap(safeDraft);
+          setScope(safeDraft.scopes.length === 1 ? safeDraft.scopes[0] : '');
+          setAllocations(Object.fromEntries(safeDraft.scenes.map(scene => [scene.scene_id, { minimum: '1', target: '1', maximum: '1' }])));
+        }
+        if (generation === loadGeneration.current) { setStateReady(true); setRefreshError(''); }
+      } catch (err) {
+        if (generation === loadGeneration.current) {
+          setStateReady(false);
+          setRefreshError(err instanceof Error ? err.message : String(err));
+        }
+        if (!background) throw err;
+      }
+    })();
+    loadInFlight.current = pending;
+    try { await pending; }
+    finally { if (loadInFlight.current === pending) loadInFlight.current = null; }
   }, [projectId]);
 
-  useEffect(() => { setMediaLoaded(false); setLoadedReferences(new Set()); setInspected(false); setReason(''); }, [review?.id]);
+  useEffect(() => {
+    const generation = ++loadGeneration.current;
+    void reload().catch(() => {}).finally(() => {
+      if (generation === loadGeneration.current) setLoading(false);
+    });
+    const refresh = (renewAccess = false) => {
+      if (!requestInFlight.current && document.visibilityState !== 'hidden') void reload(true, renewAccess);
+    };
+    const focus = () => refresh(true);
+    const timer = window.setInterval(() => refresh(), PRODUCTION_STATE_POLL_MS);
+    window.addEventListener('focus', focus);
+    document.addEventListener('visibilitychange', focus);
+    return () => {
+      loadGeneration.current = generation + 1; loadInFlight.current = null;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', focus);
+      document.removeEventListener('visibilitychange', focus);
+    };
+  }, [reload]);
+
+  useEffect(() => {
+    setLoadedMedia(''); setLoadedReferences({}); setInspected(false); inspectedIdentity.current = '';
+    setMediaErrors({});
+  }, [reviewIdentity]);
+
+  function mediaReadyFor(identity: string): boolean {
+    const current = latestReview.current;
+    if (!current || productionReviewIdentity(current) !== identity) return false;
+    return current.stage === 'look' ? Boolean(current.visual_bible) && (current.reference_previews || [])
+      .every(item => readyMedia.current[item.artifact_id] === `${identity}:${item.url}`)
+      : Boolean(current.preview_url) && readyMedia.current.media === `${identity}:${current.preview_url}`;
+  }
+
+  function markMediaReady(key: string, access: string) {
+    const current = latestReview.current;
+    const url = key === 'media' ? current?.preview_url : current?.reference_previews?.find(item => item.artifact_id === key)?.url;
+    if (!url || access !== `${productionReviewIdentity(current)}:${url}`) return;
+    readyMedia.current[key] = access;
+    setMediaErrors(old => { const next = { ...old }; delete next[key]; return next; });
+    if (key === 'media') setLoadedMedia(access);
+    else setLoadedReferences(old => ({ ...old, [key]: access }));
+  }
+
+  function mediaFailed(message: string, referenceId?: string) {
+    delete readyMedia.current[referenceId || 'media'];
+    if (referenceId) setLoadedReferences(old => ({ ...old, [referenceId]: '' }));
+    else setLoadedMedia('');
+    setInspected(false); inspectedIdentity.current = '';
+    setMediaErrors(old => ({ ...old, [referenceId || 'media']: `${message} Refreshing access to the same saved media.` }));
+    if (!requestInFlight.current && Date.now() - lastMediaRetryAt.current >= 30_000) {
+      lastMediaRetryAt.current = Date.now();
+      void reload(true, true);
+    }
+  }
+
   useEffect(() => {
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busy) onClose(); };
     window.addEventListener('keydown', escape);
@@ -155,7 +247,22 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   }
 
   async function decide(decision: 'approved' | 'rejected') {
-    if (!review || !run) return;
+    if (!review || !run || !inspected || !readyForDecision || inspectedIdentity.current !== reviewIdentity || !mediaReadyFor(reviewIdentity)) return;
+    // A focus/poll response may be in flight, but a decision always performs
+    // its own fresh owned read and retains the exact displayed candidate.
+    await loadInFlight.current;
+    const current = await API.productionRuns.current(projectId);
+    if (!current.run || current.run.run_id !== run.run_id) {
+      await reload(); throw new Error('The production plan changed. Review its current state before deciding.');
+    }
+    const fresh = await API.productionRuns.get(projectId, run.run_id, true);
+    const pending = fresh.reviews.find(item => item.id === review.id && item.decision === 'pending' && item.current !== false);
+    if (!pending || productionReviewIdentity(pending) !== reviewIdentity || fresh.run.version !== run.version
+      || fresh.run.status === 'closed') {
+      setInspected(false); inspectedIdentity.current = '';
+      await reload(); throw new Error('This review changed. Your draft notes are retained for the original review; inspect the current result before deciding.');
+    }
+    if (inspectedIdentity.current !== reviewIdentity || !mediaReadyFor(reviewIdentity)) throw new Error('The preview is no longer ready. Inspect the current media before deciding.');
     await API.productionRuns.review(projectId, review, decision, reason);
     setInspected(false); setReason('');
     // An accepted review is durable before a new claim is requested. A failed
@@ -171,7 +278,8 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
 
   const blockers = bootstrap?.prerequisites || [];
   const lookReviewed = review?.stage === 'look' && Boolean(review.visual_bible)
-    && (review.reference_previews || []).every(item => loadedReferences.has(item.artifact_id));
+    && (review.reference_previews || []).every(item => loadedReferences[item.artifact_id] === `${reviewIdentity}:${item.url}`);
+  const readyForDecision = review?.stage === 'look' ? lookReviewed : mediaLoaded;
   const unresolvedLook = (review?.visual_bible?.unresolved_decisions.length || 0) > 0;
   const invalidLook = review?.stage === 'look' && review.look_preflight?.valid === false;
   const rendererBlocked = review?.stage === 'look' && review.renderer_capacity?.blocked === true;
@@ -187,6 +295,8 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
       <div className="edit-media-modal-body" style={{ overflowY: 'auto' }}>
         {loading ? <p>Loading current production state…</p> : null}
         {error ? <div role="alert" className="edit-media-modal-error">{error}</div> : null}
+        {refreshError ? <div role="alert" className="edit-media-modal-error">{refreshError}</div> : null}
+        {Object.entries(mediaErrors).map(([key, message]) => <div key={key} role="alert" className="edit-media-modal-error">{message}</div>)}
         {endingPlan && run ? <>
           <p>End this plan before changing the story, reference images or visual style. Prior outputs, reviews and charges remain in its history. A new plan requires a new budget approval.</p>
           <p>Active jobs must stop and existing provider requests and wallet charges must be reconciled first.</p>
@@ -198,9 +308,9 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
               <p style={{ whiteSpace: 'pre-wrap' }}>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</p></div>)}
             <div><strong>Scene overrides</strong><pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(review.visual_bible.overrides, null, 2)}</pre></div>
             <div><strong>Locked choices</strong><pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(review.visual_bible.locks, null, 2)}</pre></div>
-            {review.reference_previews?.filter(item => review.visual_bible?.reference_artifact_ids.includes(item.artifact_id)).map(item => <img key={item.artifact_id} className="edit-media-modal-thumbnail" src={item.url}
-              alt={`Visual reference ${item.artifact_id}`} onLoad={() => setLoadedReferences(old => new Set([...old, item.artifact_id]))}
-              onError={() => setError('A visual reference could not load. Close and reopen to refresh access.')} />)}
+            {review.reference_previews?.filter(item => review.visual_bible?.reference_artifact_ids.includes(item.artifact_id)).map(item => <img key={`${item.artifact_id}:${item.url}`} className="edit-media-modal-thumbnail" src={item.url}
+              alt={`Visual reference ${item.artifact_id}`} onLoad={() => markMediaReady(item.artifact_id, `${reviewIdentity}:${item.url}`)}
+              onError={() => mediaFailed('A visual reference could not load.', item.artifact_id)} />)}
             {unresolvedLook ? <div role="alert"><strong>Visual decisions still required</strong><ul>{review.visual_bible.unresolved_decisions.map(item => <li key={item}>{item}</li>)}</ul></div> : null}
             {invalidLook ? <div role="alert"><strong>Visual preparation needs repair</strong>
               <ul>{review.look_preflight!.issues.map((item, index) => <li key={index}>{item.message}</li>)}</ul>
@@ -222,9 +332,9 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
                   {variant.assets.map(asset => {
                     const preview = review.reference_previews?.find(item => item.artifact_id === asset.artifact.artifact_id);
                     return <div key={asset.artifact.artifact_id}><p>{asset.role} reference — {asset.approval}</p>
-                      {preview ? <img className="edit-media-modal-thumbnail" src={preview.url} alt={`${entry.display_name} ${variant.variant_id} ${asset.role} reference`}
-                        onLoad={() => setLoadedReferences(old => new Set([...old, preview.artifact_id]))}
-                        onError={() => { setLoadedReferences(old => new Set([...old].filter(id => id !== preview.artifact_id))); setInspected(false); setError('An entity reference could not load. Close and reopen to refresh access.'); }} /> : <p>Reference preview unavailable.</p>}
+                      {preview ? <img key={preview.url} className="edit-media-modal-thumbnail" src={preview.url} alt={`${entry.display_name} ${variant.variant_id} ${asset.role} reference`}
+                        onLoad={() => markMediaReady(preview.artifact_id, `${reviewIdentity}:${preview.url}`)}
+                        onError={() => mediaFailed('An entity reference could not load.', preview.artifact_id)} /> : <p>Reference preview unavailable.</p>}
                     </div>;
                   })}
                 </div>)}
@@ -232,10 +342,18 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
             </> : null}
           </> : null}
           {review.preview_url ? review.stage === 'frames'
-            ? <img className="edit-media-modal-thumbnail" src={review.preview_url} alt={`Generated take ${review.target_id}`}
-                onLoad={() => setMediaLoaded(true)} onError={() => { setMediaLoaded(false); setError('Preview could not load. Close and reopen to refresh access.'); }} />
-            : <video className="edit-media-modal-thumbnail" src={review.preview_url} controls preload="metadata"
-                onLoadedData={() => setMediaLoaded(true)} onError={() => { setMediaLoaded(false); setError('Video could not load. Close and reopen to refresh access.'); }} /> : null}
+            ? <img key={mediaKey} className="edit-media-modal-thumbnail" src={review.preview_url} alt={`Generated take ${review.target_id}`}
+                onLoad={() => markMediaReady('media', mediaKey)} onError={() => mediaFailed('Preview could not load.')} />
+            : <video key={mediaKey} ref={video} className="edit-media-modal-thumbnail" src={review.preview_url} controls preload="metadata"
+                onLoadedMetadata={event => {
+                  const saved = playback.current;
+                  if (saved?.identity === reviewIdentity && Number.isFinite(event.currentTarget.duration)) {
+                    event.currentTarget.currentTime = Math.min(saved.time, event.currentTarget.duration);
+                    if (saved.playing) void event.currentTarget.play().catch(() => {});
+                    playback.current = null;
+                  }
+                }}
+                onLoadedData={() => markMediaReady('media', mediaKey)} onError={() => mediaFailed('Video could not load.')} /> : null}
           {review.stage === 'clips' && review.renderer && review.video_direction ? <>
             <div><strong>Selected renderer</strong><p>{review.renderer.model} ({review.renderer.provider === 'xai' ? 'xAI' : review.renderer.provider === 'replicate' ? 'Replicate' : review.renderer.provider})</p>
               <p>Profile: {review.renderer.request_profile_id}</p></div>
@@ -248,7 +366,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           <p>{review.observation?.summary}</p>
           {!!review.observation?.differences?.length && <div><strong>Observed differences</strong><ul>{review.observation.differences.map((item, i) => <li key={i}>{evidenceText(item)}</li>)}</ul></div>}
           {!!review.observation?.uncertainties?.length && <div><strong>Uncertain or unobserved</strong><ul>{review.observation.uncertainties.map((item, i) => <li key={i}>{evidenceText(item)}</li>)}</ul></div>}
-          <label><input type="checkbox" checked={inspected} disabled={(!mediaLoaded && !lookReviewed) || busy} onChange={event => setInspected(event.target.checked)} />
+          <label><input type="checkbox" checked={inspected} disabled={!readyForDecision || busy || !stateReady} onChange={event => { setInspected(event.target.checked); inspectedIdentity.current = event.target.checked ? reviewIdentity : ''; }} />
             {review.stage === 'look' ? 'I reviewed every visual choice, lock and shown reference image. Missing references remain unapproved.' : review.stage === 'clips' ? 'I watched the full clip, checked its audio and reviewed these uncertainties.' : 'I inspected this exact image and reviewed these uncertainties.'}</label>
           <label>Review reason<textarea className="edit-media-modal-prompt" value={reason} maxLength={8000} disabled={busy} onChange={event => setReason(event.target.value)} /></label>
         </> : !loading && run ? <>
@@ -302,8 +420,8 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           onClick={() => void act(async () => { await API.productionRuns.close(projectId, run, endReason.trim());
             runId.current = crypto.randomUUID(); setCaps({}); setFramingApproved(false); setClipTimingApproved(false); setAuthoringReason('');
             setEndingPlan(false); setEndReason(''); await reload(); })}>End plan and prepare a new budget</button> : review ? <>
-          <button type="button" className="edit-media-modal-cancel" disabled={busy || !inspected || !reason.trim()} onClick={() => void act(() => decide('rejected'))}>{review.stage === 'look' ? 'Request visual changes' : 'Reject take'}</button>
-          <button type="button" className="edit-media-modal-apply" disabled={busy || !inspected || !reason.trim() || unresolvedLook || invalidLook || rendererBlocked} onClick={() => void act(() => decide('approved'))}>{review.stage === 'look' ? 'Approve visual bible' : 'Approve take and continue'}</button>
+          <button type="button" className="edit-media-modal-cancel" disabled={busy || !inspected || !readyForDecision || !reason.trim()} onClick={() => void act(() => decide('rejected'))}>{review.stage === 'look' ? 'Request visual changes' : 'Reject take'}</button>
+          <button type="button" className="edit-media-modal-apply" disabled={busy || !inspected || !readyForDecision || !reason.trim() || unresolvedLook || invalidLook || rendererBlocked} onClick={() => void act(() => decide('approved'))}>{review.stage === 'look' ? 'Approve visual bible' : 'Approve take and continue'}</button>
         </> : run && diagnostic?.replacement ? <button type="button" className="edit-media-modal-apply"
           disabled={busy || loading || !replacementApproved || !replacementReason.trim()}
           onClick={() => void act(async () => {

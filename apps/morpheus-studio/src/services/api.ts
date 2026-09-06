@@ -2058,11 +2058,11 @@ export const ProductionRunsAPI = {
   }): Promise<ProductionRun> => fetchApi(`/api/projects/${projectId}/production-runs`, {
     method: 'POST', body: JSON.stringify(value),
   }),
-  get: (projectId: string, runId: string): Promise<{
+  get: (projectId: string, runId: string, summaryOnly = false): Promise<{
     run: ProductionRun; budget: Record<string, unknown>; reviews: ProductionReview[]; diagnostic?: ProductionDiagnostic | null;
     latest_job?: { id: string; job_key: string; status: string; run_id: string } | null;
     next_stage?: 'frames' | 'clips' | null;
-  }> => fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}`),
+  }> => fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}${summaryOnly ? "?summary_only=true" : ""}`),
   attach: (projectId: string, runId: string, expectedVersion: number, refs: Record<string, unknown>): Promise<ProductionRun> =>
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}/artifacts`, {
       method: 'POST', body: JSON.stringify({ expected_version: expectedVersion, refs }),

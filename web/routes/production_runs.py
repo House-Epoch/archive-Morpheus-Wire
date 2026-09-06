@@ -261,7 +261,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             raise problem(exc) from exc
 
     @router.get('/api/projects/{project_id}/production-runs/{run_id}')
-    async def read(project_id: str, run_id: UUID) -> dict:
+    async def read(project_id: str, run_id: UUID, summary_only: bool = False) -> dict:
         try:
             runs, actor = service(project_id)
             row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
@@ -269,7 +269,9 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             reviews = await runs.reviews(project_id=project_id, user_id=actor, run_id=str(run_id))
             for item in reviews:
                 item['current'] = item['revision_stamp'] == budget['revision_stamp']
-            for item in reviews:
+            # Poll metadata without downloading review media or running image preflights.
+            # The full read still authenticates and enriches the exact displayed candidate.
+            for item in ([] if summary_only else reviews):
                 if item['decision'] != 'pending' or not item['current']:
                     continue
                 candidate = await runs._json(project_id, actor, item['candidate_reference'], 'manifest')
@@ -351,7 +353,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                         filters={'run_id': 'eq.' + str(run_id)}, columns='accepted_take_id')
                     if not clips or any(not slot.get('accepted_take_id') for slot in clips):
                         next_stage = 'clips'
-            capacity = await runs.coverage_capacity(project_id=project_id, user_id=actor, row=row)
+            capacity = None if summary_only else await runs.coverage_capacity(project_id=project_id, user_id=actor, row=row)
             return {'run': row, 'budget': budget, 'reviews': reviews, 'diagnostic': diagnostic,
                     'latest_job': latest_job, 'next_stage': next_stage, 'coverage_capacity': capacity}
         except HTTPException:

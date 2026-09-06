@@ -126,6 +126,32 @@ def test_look_get_returns_exact_semantic_preflight_and_never_starts_work(harness
     spawn.assert_not_awaited()
 
 
+def test_summary_get_preserves_owned_review_state_without_reading_preview_bytes(harness):
+    client, service, spawn, run_id, deps = harness
+    stamp = service.get.return_value['context']['revision_stamp']
+    review = {'id': str(uuid4()), 'stage': 'look', 'target_id': 'bible-1', 'decision': 'pending',
+        'revision_stamp': stamp, 'candidate_reference': {'artifact_id': 'candidate'}}
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': stamp, 'plan': {}}))
+    service.reviews = AsyncMock(return_value=[review])
+    service._json = AsyncMock(side_effect=AssertionError('Summary must not download candidate bytes'))
+    service.look_review = AsyncMock(side_effect=AssertionError('Summary must not enrich previews'))
+    service.client.select_rows = AsyncMock(return_value=[])
+
+    response = client.get(f'/api/projects/test-project/production-runs/{run_id}?summary_only=true')
+
+    assert response.status_code == 200
+    assert response.json()['reviews'] == [{**review, 'current': True}]
+    assert response.json()['run']['run_id'] == run_id
+    service.get.assert_awaited_once_with(project_id='test-project', user_id=deps.current_actor_id(), run_id=run_id)
+    service._json.assert_not_awaited()
+    service.look_review.assert_not_awaited()
+    service.coverage_capacity.assert_not_awaited()
+    spawn.assert_not_awaited()
+    service.client.create_media_execution_authorization.assert_not_awaited()
+    service.get.side_effect = routes.ProductionRunError('Run is not owned by this actor')
+    assert client.get(f'/api/projects/test-project/production-runs/{run_id}?summary_only=true').status_code == 409
+
+
 @pytest.mark.parametrize('status', [None, 'complete', 'queued', 'running', 'error', 'cancelled'])
 def test_get_reports_latest_owned_run_job_without_granting_work(harness, status):
     client, service, spawn, run_id, deps = harness
