@@ -618,6 +618,9 @@ export interface Prop extends Entity {
   significance?: string;
 }
 
+export type ProductionMediaStatus = 'planned' | 'generated' | 'awaiting_review'
+  | 'repair_requested' | 'approval_recorded' | 'accepted';
+
 export interface StoryboardFrame {
   id: string;
   sceneId: string;
@@ -637,6 +640,8 @@ export interface StoryboardFrame {
   sourceImageUrl?: string;
   thumbnailUrl?: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
+  /** Generated previews remain separate from accepted continuity and exports. */
+  productionMediaStatus?: ProductionMediaStatus;
   /**
    * The authored Story Atom frame/panel node, whole: shot, view, focus,
    * staging, bearing, light, weather, sound, palette, motion phase, the
@@ -686,6 +691,7 @@ export interface TimelineFrame {
   storyAtom?: Record<string, unknown>;
   prompt: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
+  productionMediaStatus?: ProductionMediaStatus;
   // Live per-frame QC state from /api/projects/:id/events?event=frame_qc_status
   qcStatus?: 'running' | 'pass' | 'corrected' | 'flagged' | 'skipped';
   duration: number; // 2-10 seconds

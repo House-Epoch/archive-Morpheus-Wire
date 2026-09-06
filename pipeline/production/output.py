@@ -1,4 +1,4 @@
-"""Active director output from exact current accepted cloud takes only.
+"""Current accepted output and separately identified generated cloud previews.
 
 Local files exist only inside a caller-owned temporary export directory. The
 derived output and provenance manifest are persisted before a download returns.
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -41,6 +42,73 @@ class ProductionOutput:
         await self.cloud.authorize(**identity)
         return await self.client.rpc('morpheuswire_production_output_snapshot', {
             'p_project_id': identity['project_id'], 'p_owner_user_id': str(UUID(identity['user_id']))})
+
+    async def _candidate_previews(self, identity, output):
+        """Expose purchased work without granting continuity/export authority.
+
+        Only the exact current board revision can supply an unaccepted preview.
+        Read immutable index entries, never provider URLs or large media payloads
+        on the workspace request path. Reuse candidates have no renderer attempt
+        and are resolved from their exact cloud review manifest instead.
+        """
+        rows = {(stage, row['id']): row for stage in ('frames', 'clips')
+            for row in output[stage] if not row['accepted']}
+        if not rows:
+            return
+        attempts, reviews = await asyncio.gather(
+            self.client.select_rows('morpheuswire_production_attempts', filters={
+                'run_id': 'eq.' + output['run_id'], 'category': 'in.(image,video)',
+                'status': 'eq.complete', 'artifact_id': 'not.is.null',
+                'order': 'created_at.desc,id.desc', 'limit': '1000'},
+                columns='id,run_id,target_id,category,status,outcome,revision_stamp,artifact_id,created_at'),
+            self.client.select_rows('morpheuswire_production_reviews', filters={
+                'run_id': 'eq.' + output['run_id'], 'stage': 'in.(frames,clips)',
+                'order': 'created_at.desc,id.desc', 'limit': '1000'}))
+        latest_attempts, latest_reviews = {}, {}
+        for attempt in attempts:
+            stage = {'image': 'frames', 'video': 'clips'}.get(attempt.get('category'))
+            key = (stage, attempt.get('target_id'))
+            if (key in rows and key not in latest_attempts
+                    and attempt.get('run_id') == output['run_id']
+                    and attempt.get('status') == 'complete' and attempt.get('outcome') == 'delivered'
+                    and attempt.get('revision_stamp') == output['revision_stamp'] and attempt.get('artifact_id')):
+                latest_attempts[key] = attempt
+        for review in reviews:
+            key = (review.get('stage'), review.get('target_id'))
+            if (key in rows and key not in latest_reviews and review.get('run_id') == output['run_id']
+                    and review.get('revision_stamp') == output['revision_stamp']
+                    and review.get('decision') in {'pending', 'approved', 'rejected'}):
+                latest_reviews[key] = review
+        for key, row in rows.items():
+            stage, target = key
+            attempt, review = latest_attempts.get(key), latest_reviews.get(key)
+            reference = None
+            if review:
+                candidate = await self._json(identity, review['candidate_reference'], 'manifest')
+                if (candidate.get('format') != 'ms.director_review/v1' or candidate.get('stage') != stage
+                        or candidate.get('target_id') != target
+                        or candidate.get('revision_stamp') != output['revision_stamp']):
+                    raise ProductionOutputError('Generated preview candidate identity changed')
+                reference = candidate['artifact_reference']
+                # A later generated repair supersedes the old review's preview.
+                if attempt and reference['artifact_id'] != attempt['artifact_id']:
+                    if datetime.fromisoformat(attempt['created_at']) > datetime.fromisoformat(review['created_at']):
+                        reference, review = None, None
+                    else:
+                        attempt = None
+            artifact_id = attempt['artifact_id'] if attempt else reference['artifact_id'] if reference else None
+            if not artifact_id:
+                continue
+            artifact = await self.cloud.describe(**identity, artifact_id=artifact_id,
+                maximum_bytes=20_000_000 if stage == 'frames' else 200_000_000)
+            if (artifact.role != ('frame' if stage == 'frames' else 'clip')
+                    or reference is not None and artifact.reference() != reference):
+                raise ProductionOutputError('Generated preview differs from its immutable cloud artifact')
+            row.update(preview_artifact=artifact.reference(), preview_attempt_id=attempt['id'] if attempt else None,
+                review_id=review['id'] if review else None,
+                media_status={'pending': 'awaiting_review', 'rejected': 'repair_requested',
+                    'approved': 'approval_recorded'}[review['decision']] if review else 'generated',
+                preview_url=await self.client.create_signed_url(artifact.bucket, artifact.object_key, expires_in=300))
 
     async def current(self, *, project_id: str, user_id: str, authoring_revision: str | None = None,
                       previews: bool = True) -> dict | None:
@@ -100,7 +168,8 @@ class ProductionOutput:
                         ready = ready and all(frame in current_frames for frame in intent['required_frame_ids'])
                 row = {'id': target, 'scene_id': intent['scene_id'], 'sequence': index, 'intent': intent,
                     'accepted': ready, 'acceptance_id': accepted['id'] if ready else None,
-                    'artifact': None, 'prompt': '', 'preview_url': None}
+                    'artifact': None, 'prompt': '', 'preview_url': None,
+                    'media_status': 'accepted' if ready else 'planned'}
                 if ready:
                     record = accepted['record']
                     artifact = await self.cloud.describe(**identity, artifact_id=record['artifact']['artifact_id'],
@@ -141,6 +210,8 @@ class ProductionOutput:
                 output[stage].append(row)
             output[stage + '_complete'] = bool(intents) and all(row['accepted'] for row in output[stage])
             output[stage + '_missing'] = [row['id'] for row in output[stage] if not row['accepted']]
+        if previews and not stale:
+            await self._candidate_previews(identity, output)
         return output
 
     async def require_current(self, *, project_id, user_id, projection):
@@ -245,7 +316,8 @@ def apply_production_projection(snapshot: dict, projection: dict | None) -> dict
     frames = [{'id': row['id'], 'sceneId': row['scene_id'], 'sequence': row['sequence'],
         'description': row['intent'].get('narrative_purpose', ''), 'shotType': '', 'prompt': row['prompt'],
         'imageUrl': row['preview_url'], 'thumbnailUrl': row['preview_url'],
-        'status': 'approved' if row['accepted'] else 'pending', 'storyAtom': row['intent']} for row in projection['frames']]
+        'status': 'approved' if row['accepted'] else 'complete' if row['preview_url'] else 'pending',
+        'productionMediaStatus': row['media_status'], 'storyAtom': row['intent']} for row in projection['frames']]
     by_id = {row['id']: row for row in frames}
     clips = []
     for row in projection['clips']:
@@ -255,8 +327,9 @@ def apply_production_projection(snapshot: dict, projection: dict | None) -> dict
             row['intent'].get('base_design', {}).get('target_duration_ms', 0)) / 1000
         clips.append({'id': row['id'], 'storyboardId': opening, 'sceneId': row['scene_id'], 'sequence': row['sequence'],
             'imageUrl': image, 'thumbnailUrl': image, 'videoUrl': row['preview_url'], 'prompt': row['prompt'],
-            'status': 'approved' if row['accepted'] else 'pending', 'duration': duration,
-            'storyAtom': row['intent'], 'videoGenerationStatus': 'complete' if row['accepted'] else 'pending'})
+            'status': 'approved' if row['accepted'] else 'complete' if row['preview_url'] else 'pending', 'duration': duration,
+            'productionMediaStatus': row['media_status'], 'storyAtom': row['intent'],
+            'videoGenerationStatus': 'complete' if row['preview_url'] else 'pending'})
     return {**snapshot, 'storyboardFrames': frames, 'timelineFrames': clips, 'productionOutput': projection,
         'beatFrameSets': [], 'timelineBeatSlots': [], 'dialogueBlocks': [],
         'reports': {**snapshot.get('reports', {}), 'finalExport':

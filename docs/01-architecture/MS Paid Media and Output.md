@@ -284,3 +284,27 @@ through observation and accepted next-context construction is a separate test
 surface; these checks do not claim new live frames or owner acceptance.
 
 Transient reservation SQLSTATE `55P03`/`40001` now produces a distinct `awaiting_reservation` worker outcome. The cloud diagnostic binds the attempted identity, saved request, run, revision and original current fence. The worker verifies that the attempt is absent or still unsubmitted and unpaid, then requeues the same job after 60 seconds. Submitted, paid, changed or stale claims cannot use this path; no provider request is implied by a reservation wait.
+
+## Generated previews and accepted output
+
+The active workspace also displays completed, delivered image/video attempts
+for the exact current run and board revision before acceptance. A reused image
+is resolved from its immutable review candidate instead. These previews carry
+separate artifact/attempt/review identity and an explicit generated, awaiting
+review, repair-requested or approval-recorded status. A newer repair replaces
+the old preview; stale revisions and other runs cannot fill current slots.
+Desktop and mobile display the original cloud preview with its status. The
+workspace's existing refresh cadence renews five-minute signed preview URLs.
+
+Preview visibility grants no acceptance: accepted artifact pointers, ordered
+continuity, complete-lane export checks and export fingerprints remain separate.
+Studio disables production image exports until the full frame lane is accepted.
+Candidate reads fetch bounded immutable metadata/manifests, not image/video
+payloads or graph state on the workspace request path. Exports never consult
+candidate previews.
+
+The focused cloud/export suite passes 34 checks, and Studio's TypeScript/Vite
+build passes. A read-only production projection recovered the existing first
+JPEG identity and checksum into the grid payload with zero acceptances and no
+provider calls or state writes (`20260906-172225_generated-preview-readonly.json`).
+Deployment and native browser proof are separate from this read-only evidence.
