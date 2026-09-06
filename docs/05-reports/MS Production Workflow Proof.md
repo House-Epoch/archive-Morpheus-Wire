@@ -68,8 +68,9 @@ geometry policy. The separate audits are
 `e7d92f6c-01f1-5f0c-b97c-90e61651d8f5`. These are transport fixtures,
 not accepted Brass Key clips.
 
-Registry `ms-executor-20260905-jpeg-xai-quality-v2` has been staged in
-Supabase and selected for the next deployment on both production services.
+Registry `ms-executor-20260905-jpeg-xai-quality-v2` is active in
+Supabase and selected on both production services; the #679 checks below
+confirm the actual deployed selection.
 Its exact evidence and seven-day expiry are recorded in [[MS Executor Renewal]].
 The combined follow-up passes 332 director tests under the upgraded deployed
 dependency versions, with unchanged Python sources throughout the run. An
@@ -201,11 +202,14 @@ reservation rule still rejected the explicitly mapped original attempt.
 The original attempt and $2.598304 hold remained unchanged; no replacement
 provider call or additional committed cost occurred.
 
-The next additive reservation repair is under hosted validation. It must allow
-only the exact authorized lineage, preserve unresolved ancestors and every
-spending/attempt/fence guard, and support a proven pre-submission Stop without
-creating arbitrary replacement identities. This is separate from #677's
-already deployed owner/observer route correction.
+Additive migration `20260906221000` permits only the exact authorized lineage,
+preserves unresolved ancestors and the spending/attempt/fence guards, and
+supports a proven pre-submission Stop without creating arbitrary identities.
+Nineteen actual-migration tests, nine isolated hosted lifecycle checks and an
+exact real-request rollback passed. The reviewed migration was applied at
+05:42:50 UTC. Its SHA-256 is
+`4ac4b523d24d4f26765f6416baff6329ea4118f3df97c8eb909128c2b7dd8346`.
+This is separate from #677's owner/observer request-family correction.
 
 The same native inspection found that the header Retry action queued a generic
 retry rather than opening production recovery. Commit `c159fae3` routes an idle
@@ -213,8 +217,10 @@ current MS plan needing input to its production dialog; 13 navigation tests
 pass. Commit `ee9cf322` gives cloud-operation failures a safe operator action
 while preserving redacted diagnostic type/location; 25 runtime/recovery tests
 pass. Commit `84a0f6a8` uses the complete available image in prop, base-location
-and frame lightboxes; Studio build and targeted lint pass. These changes still
-require deployment and native verification.
+and frame lightboxes; Studio build and targeted lint pass. These changes
+landed in #679. The native recovery control was verified after its deployment
+as recorded below; this note does not infer native verification for every
+lightbox from that control check.
 
 Actual full character previews confirm that Ivo's exchange coat is charcoal
 while his holding pose is navy, and the holding pose does not clearly retain
@@ -222,6 +228,74 @@ the prop plate's round blue tag. The prop plate adds lettering absent from the
 source. These are unresolved visual choices for the authored visual review,
 not accepted final-story output. Screenshots are retained under the central
 `20260905_director-continuation/production-*` records.
+
+## Deployed replacement, accounting and pending visual review
+
+#679 landed as `f0b8d98a4fc9e845bef1d2d41ff18f126275707a` at 05:44:22 UTC.
+Both production services deployed that exact commit with the quality-v2
+executor. The 05:49:36 UTC full no-skip probe passed all three authenticated
+smokes in 45.9 seconds; all twenty gateway samples returned 200, route p95
+was at most 802 ms, and 420 production web log lines contained zero gateway
+stalls. Gateway/vendor pin and fresh worker heartbeat matched. The test
+account completed sign-out before native browser control returned to the
+operator. Evidence: `20260906-054936_deploy-verify-summary.md` and the matching
+`*_final-deployment-readiness.json`, `*_post-deploy-probe.*` central logs.
+
+In a new native production tab, the header Retry control opened Production
+settings without enqueueing a job. The existing $40/$10 caps, original hold
+and immutable prior diagnostic were shown. The owner clicked APPROVE
+PREPARATION once using the existing replacement mapping. The corresponding
+stage POST returned 200 at 05:53:11 UTC, request
+`6D1wBdPfS4CBORG_6WHkDg`. The same job was claimed under fence 50 by the
+matching production worker, correlation `fe15acdf74424d74904dcebd2f2425b3`.
+
+Replacement `6c0c6bcc-9e5e-5fdf-9114-fa1625b465cb` reserved and submitted
+with `repair=true`, `purpose=contract_repair`, and new usage job
+`9417f5d1-ef2c-4109-8314-841020e9d4a4`. Its immutable request preserves the
+original full input digest, source reference, target, revisions and model
+parameters while supplying all fourteen original images through recorded
+cloud URLs. It retains `store=true`, `stream=true` and disabled truncation.
+The provider response was `71137eb8-ef7e-97b9-81b7-62db585cdb2b`.
+
+The replacement completed at 05:57:39 UTC and settled **$0.358468**: 146,646
+input tokens, 5,584 output tokens, 512 cached input tokens and 5,236 reasoning
+tokens, with the actual provider invoice retained. The public wallet recorded
+exactly one 11-credit settlement, transaction
+`b58ee3df-0500-4121-932a-af7a0cff97fd`, and marked the replacement usage
+succeeded. The original submitted attempt, provider ID and usage job remain
+unchanged with **$2.598304 held** and no original settlement transaction.
+The replacement's success does not waive that independently recoverable
+liability. Evidence: `20260906-live-replacement-input-audit.json`,
+`20260906-055337_native-replacement-resume-verify-summary.md`,
+`20260906-055857_native-production-run-observation.json` and
+`20260906-060033_native-production-run-observation.json`.
+
+The worker published a real pending look review,
+`3709d7bd-4082-5104-9d4a-9743fc3ed3b4`, then released the fence and paused.
+Its draft bible is `61890065-4756-54e5-8271-f01d7a03b762`, SHA-256
+`8566a829e37abd8ca7c896731dd30b969487247dca53c68db2aed01cb41c5324`.
+Independent read-only preflight with the next pinned SDK
+`51043b819dbd67cc40c7a8c0dea5d19b6fdf7907` finds six blocking issues: each
+of three scene overrides changes a locked field and uses a scalar string
+for an append requiring an array. The fields are lighting, animation and
+forbidden treatments. The draft also retains six unresolved visual decisions.
+It has not been approved. Exact source and draft evidence is in
+`20260906-live-look-review-preflight.json` and
+`20260906-live-look-source-facts.md`; the latter records all eleven chronology
+moments, both exact dialogue lines and the canonical cast/state identities.
+
+The next application release is still pending. Its semantic look safeguards,
+new SDK pin and directory progress correction must not be treated as deployed
+by this record. Ordered migrations `20260906230000` (finite operator AV audit)
+and `20260906233000` (run-wide reasoning purpose caps) were separately applied
+at 06:10:47 UTC after hosted rollback and exact-file CLI checks. Installed
+function composition, service-only permissions and unchanged owned
+run/budget/attempt/review/usage/wallet facts were verified; the AV authorization
+table remained empty. This is schema proof, not an AV provider invocation or
+acceptance. Central evidence is
+`20260906-av-purpose-hosted-migration-preflight.json`,
+`20260906-av-purpose-production-migrations.json` and
+`20260906-av-purpose-production-postcheck.json`.
 
 The continuing run must record its reviewed visual bible and plates,
 complete canonical coverage, ordered frame
