@@ -148,13 +148,8 @@ def _fixed(task, direction, variant_ids):
         'dialogue_verbatim': dialogue, 'approved_look': look['values'], 'render_locks': _locks(task, variant_ids, dialogue)}
 
 
-def preflight_video_renderer(prepared: PreparedVideoDirector) -> dict:
-    """Reject only provably impossible immutable floors before director spend.
-
-    Free reference selection and editable prose are excluded from this lower
-    bound. Final compilation still checks the complete selected prompt.
-    """
-    task = json.loads(prepared.assembled.task_json)
+def video_renderer_capacity(task: dict) -> dict:
+    """Measure immutable content while leaving the director its real allowance."""
     intent = task['TARGET_CLIP']['intent']
     design = {**intent['base_design'], 'look_snapshot_id': intent['look_snapshot_id']}
     creative = {key: value for key, value in design.items() if key in
@@ -173,12 +168,20 @@ def preflight_video_renderer(prepared: PreparedVideoDirector) -> dict:
             'immutable_floor_characters': count, 'maximum_characters': profile.prompt_max_characters,
             'remaining_characters_upper_bound': max(0, profile.prompt_max_characters-count),
             'fits_immutable_floor': count <= profile.prompt_max_characters})
+    return {'format': 'ms.renderer_prompt_preflight/v1', 'profiles': options}
+
+
+def preflight_video_renderer(prepared: PreparedVideoDirector) -> dict:
+    """Reject impossible immutable floors; final compilation checks all content."""
+    result = video_renderer_capacity(json.loads(prepared.assembled.task_json))
+    options = result['profiles']
     if options and not any(row['fits_immutable_floor'] for row in options):
+        count = options[0]['immutable_floor_characters']
         raise VideoProfileError('Immutable renderer constraints require at least ' + str(count)
             + ' Unicode characters; eligible profile limits are ' + ', '.join(
                 row['request_profile_id'] + '=' + str(row['maximum_characters']) for row in options)
             + '. Source-owner replan or another eligible profile required; no content was dropped.')
-    return {'format': 'ms.renderer_prompt_preflight/v1', 'profiles': options}
+    return result
 
 
 async def compile_video_direction(prepared: PreparedVideoDirector, decision: dict) -> dict:

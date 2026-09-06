@@ -460,7 +460,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
             await current_revision(project_id, req.authoring_revision)
             if row['version'] != req.expected_version:
-                raise ProductionRunError('Production context changed; refresh before approving')
+                raise ProductionRunError('Production context changed; refresh before continuing')
             job_key, phase = {'prepare': ('production_prepare', 4), 'frames': ('frame_generation', 5),
                               'clips': ('video_generation', 6)}[req.stage]
             await runs.dispatch(project_id=project_id, user_id=actor, run_id=str(run_id),
@@ -485,8 +485,14 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                     idempotency_key=f'ms:{run_id}:{req.stage}:{stage_authorization_id}',
                     metadata={'mode': 'ms.director', 'production_run_id': str(run_id),
                               'budget_revision': row['context']['revision_stamp']['budget_revision']})
-            return await deps.spawn_pipeline_phase_job(job_key, phase, expected_authoring_revision=req.authoring_revision,
+            queued = await deps.spawn_pipeline_phase_job(job_key, phase, expected_authoring_revision=req.authoring_revision,
                 production_run_id=str(run_id), display_name='Production preparation' if req.stage == 'prepare' else None)
+            if row['context'].get('review_policy') == 'automatic_clear':
+                # A legacy phase snapshot can still say references/script are
+                # ready for review. This request resumes an authorized worker.
+                queued = {**queued, 'message': 'Autonomous production queued' if queued.get('status') == 'queued'
+                    else 'Autonomous production is managed by the worker'}
+            return queued
         except HTTPException:
             raise
         except Exception as exc:
