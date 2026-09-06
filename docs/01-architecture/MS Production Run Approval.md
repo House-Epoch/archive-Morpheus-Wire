@@ -18,6 +18,8 @@ The preparation instruction is the exact reason in that validated consent artifa
 
 The displayed USD budget measures provider costs. Studio explains that the account's credit pricing determines the wallet charge, and shows the stored limits, committed costs and reservations before stage approval.
 
+Response-repair and creative-replan call caps apply across the entire run, including distinct owner, director and observer request identities. Reservation counts every noncanceled agent attempt of that purpose under the budget lock. An exact immutable replay returns its existing attempt before the cap check; a proven unsubmitted cancellation returns capacity through the existing cancellation rules. Exhaustion parks the run with a safe allowance explanation before submitting another request. Per-target, spending, replacement-lineage and worker-fence checks remain independent requirements.
+
 `POST /production-runs/{run_id}/stages` requires an explicit owner action, current authored revision and context version. Preparation, frames and clips use the durable queue. Frames/clips also receive the existing non-deferred media execution authorization at that exact revision. Clip approval requires all required cloud frames accepted and includes the metered clip planning/performance work needed to create its lane. It cannot render before the runtime has persisted that lane. Standard wallet solvency is checked using the remaining authorized run cap rather than legacy media leaves. Per-item billing and wallet reconciliation must be active.
 
 ## Durable inputs and human reviews

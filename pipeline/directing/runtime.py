@@ -533,6 +533,24 @@ def _safe_failure_details(exc: Exception) -> dict:
         'http_status': status if type(status) is int and 100 <= status <= 599 else None}
 
 
+def _cloud_failure_message(exc: Exception) -> str:
+    """Expose only an exact known SQL condition, never the HTTP response body."""
+    import httpx
+
+    cause = exc.__cause__
+    if isinstance(cause, httpx.HTTPStatusError) and cause.response.status_code == 400:
+        try:
+            details = cause.response.json()
+        except ValueError:
+            details = None
+        if (isinstance(details, dict) and details.get('code') == 'P0001'
+                and details.get('message') == 'production_run_purpose_limit'):
+            return ('This production plan has used its approved response-repair or creative-replan call allowance. '
+                'No new request was submitted. Review the existing results and approve a revised plan before requesting another repair.')
+    return ('Morpheus could not complete a cloud-state operation. '
+        'A Morpheus operator must resolve the cloud-state error before this plan resumes.')
+
+
 async def run_claimed(persistence, *, project_dir: Path) -> dict:
     recovery, binding, identity = await _recover_before_authoring(persistence, project_dir=project_dir)
     context = None
@@ -559,8 +577,7 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
         from pipeline.directing.video_routes import VideoProfileError
         from pipeline.storyatom.contracts import HandoffContractError
         if isinstance(exc, SupabaseRequestError):
-            message = ('Morpheus could not complete a cloud-state operation. '
-                'A Morpheus operator must resolve the cloud-state error before this plan resumes.')
+            message = _cloud_failure_message(exc)
         else:
             message = str(exc)[:8000] if isinstance(exc, (DirectorInputError, HandoffContractError, VideoProfileError)) else type(exc).__name__
         artifact = await ProductionRuns(persistence).cloud.put(project_id=identity['project_id'], user_id=identity['user_id'],

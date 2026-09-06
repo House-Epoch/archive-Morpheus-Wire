@@ -191,6 +191,50 @@ async def test_http_failure_preserves_safe_location_without_response_or_locals(m
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('exact_condition', [True, False])
+async def test_run_repair_allowance_has_safe_actionable_durable_diagnostic(monkeypatch, tmp_path, exact_condition):
+    import json
+
+    import httpx
+
+    from persistence.client import SupabaseRequestError
+    from pipeline.production.runs import ProductionRuns
+    from tests.test_ms_cloud_artifacts import StorageDouble
+
+    db = StorageDouble()
+    identity = {'project_id': 'test-project', 'user_id': db.user, 'run_id': str(uuid4())}
+    context = {**identity, 'revision_stamp': {'board_revision': 'board-1'}}
+    monkeypatch.setattr(runtime_module, '_recover_before_authoring', AsyncMock(return_value=(
+        {'format': 'ms.paid_recovery/v1', 'results': []}, {'operation': 'prepare'}, identity)))
+    monkeypatch.setattr(runtime_module, 'load_claimed_run', AsyncMock(return_value=context))
+    secret = 'DO_NOT_LOG_THIS_CREDENTIAL_VALUE'
+    message = 'production_run_purpose_limit' if exact_condition else 'production_run_purpose_limit_unrelated'
+
+    async def fail(*args, **kwargs):
+        response = httpx.Response(400, request=httpx.Request('POST', 'https://test.invalid/rpc/reserve'),
+            json={'code': 'P0001', 'message': message, 'details': secret})
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as cause:
+            raise SupabaseRequestError(secret, status_code=400) from cause
+
+    monkeypatch.setattr(runtime_module, '_execute_claimed', fail)
+    result = await runtime_module.run_claimed(db, project_dir=tmp_path / 'test-project')
+    assert result['status'] == 'needs_input'
+    _, raw = await ProductionRuns(db).cloud.read(project_id='test-project', user_id=db.user,
+        artifact_id=result['diagnostic_reference']['artifact_id'])
+    assert secret.encode() not in raw
+    diagnostic = json.loads(raw)
+    assert diagnostic['error_type'] == 'SupabaseRequestError'
+    assert diagnostic['failure_details']['http_status'] == 400
+    if exact_condition:
+        assert 'approved response-repair or creative-replan call allowance' in diagnostic['message']
+        assert 'No new request was submitted' in diagnostic['message']
+    else:
+        assert 'operator must resolve the cloud-state error' in diagnostic['message']
+
+
+@pytest.mark.asyncio
 async def test_explicit_stop_before_submission_has_one_durable_replacement_identity():
     runtime, _, _, state = setup_runtime()
     base = runtime.id('frame-1', 'director', state['revision_stamp'])
