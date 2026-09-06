@@ -216,7 +216,8 @@ async def test_clip_plan_checkpoint_retains_live_board_and_original_consent():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('changed', [None, 'story_revision', 'snapshot'])
-async def test_clip_owner_consent_binds_original_pins_and_current_accepted_board(monkeypatch, changed):
+@pytest.mark.parametrize('automatic', [False, True])
+async def test_clip_owner_consent_binds_original_pins_and_current_accepted_board(monkeypatch, changed, automatic):
     authorized = fixture('context')['revision']
     current = {**authorized, 'board_revision': 'accepted_board_2'}
     if changed == 'story_revision':
@@ -244,6 +245,8 @@ async def test_clip_owner_consent_binds_original_pins_and_current_accepted_board
         board=SimpleNamespace(snapshot=AsyncMock(return_value=snapshot)), cloud=object(),
         config={**config_fixture(), 'videos': [], 'capability_revision': current['capability_revision'], 'tariff_revision': 'tariff'})
     probe = AsyncMock(side_effect=DirectorInputError('Reached metered owner boundary'))
+    if automatic:
+        runtime.context['review_policy'] = 'automatic_clear'
     monkeypatch.setattr(owner, 'prepare_story_owner', probe)
     message = ('changed source' if changed == 'story_revision' else 'current accepted frame board' if changed == 'snapshot'
                else 'Reached metered owner boundary')
@@ -256,3 +259,4 @@ async def test_clip_owner_consent_binds_original_pins_and_current_accepted_board
         assert passed['revision_stamp'] == current
         assert passed['accepted_frames'][0]['acceptance_id'] == 'take_1'
         assert passed['owner_preparation_instruction'] == policy['reason']
+        assert passed.get('review_policy') == ('automatic_clear' if automatic else None)

@@ -7,7 +7,7 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 # Story Atom Runner
 
 The MS production integration pins upstream main merge
-`2643a9cfa06359d1fcaa1efe496cbb4031ede4cb` (through Story Atom #104). It adds exact
+`78bf6ccbb24b7162b1777013b6423ac2c63ef300` (through Story Atom #105). It adds exact
 source/grid wrappers, canonical catalog projection, draft visual development,
 whole-source coverage and separate clip planning/performance contracts. The
 v2 video director wrapper preserves the shared inner handoff schema. These
@@ -174,3 +174,6 @@ is read directly through `pipeline/storyatom/graph_handle.py`; nothing
 translates it into a second model. [[Deletion Ledger]] lists every file.
 
 Related: [[Worker and Job Lifecycle]] · [[Media Layer]] · [[Vendor Pin Bump]]
+
+
+Automatic visual development uses a separate prompt when the trusted runtime supplies automatic_clear. Compatible choices are resolved within the current owner instruction; remaining nonblocking uncertainty is retained in the decision summary. The model still emits a draft, and backend validation and machine evidence own promotion. Historical owner instructions remain byte-compatible for saved request recovery.
