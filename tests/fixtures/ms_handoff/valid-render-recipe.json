@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0.0",
+  "recipe_id": "recipe_frame_0002_v1",
+  "revision": {
+    "story_revision": "story_v1",
+    "coverage_revision": "coverage_v1",
+    "look_revision": "look_v1",
+    "catalog_revision": "catalog_v1",
+    "board_revision": "board_v1",
+    "capability_revision": "cap_fixture_image_v1",
+    "budget_revision": "budget_v1",
+    "branch_id": "branch_main"
+  },
+  "intent_sha256": "99959aeb0114003d084e5ddb03255571fb2a55b10a4b302464b64b43cc0abf28",
+  "direction_sha256": "46bed3042583591e4fa51a5b9b6f834754cbe35e181d23c74a3640e9c245e0e6",
+  "provider_id": "fixture_provider",
+  "model_id": "fixture_image_model",
+  "operation": "generate",
+  "capability_sha256": "a2e0f34fbfc2b792a2db40fa63edd06bdeae0007def2c9b16403a38299312187",
+  "ordered_inputs": [
+    {
+      "binding_id": "ref_identity",
+      "artifact_id": "asset_mara_identity",
+      "variant_id": "variant_mara_coat",
+      "role": "identity",
+      "reason": "Preserve approved face and coat."
+    },
+    {
+      "binding_id": "ref_previous",
+      "artifact_id": "asset_frame_0001",
+      "variant_id": null,
+      "role": "previous_frame",
+      "reason": "Preserve table geography and light."
+    }
+  ],
+  "prompt": "Fictional serialization example: Mara recognizes the brass key on the table. Preserve her approved coat and face, the key position and established table geography. Close eye-level view; readable key in foreground. Restrained 2D grammar, slate neutrals with a small amber clue accent. Do not show reaching or concealment.",
+  "parameters": [
+    {
+      "name": "aspect_ratio",
+      "value": "16:9"
+    }
+  ],
+  "output_constraints": [
+    "No tags or contact-sheet borders."
+  ],
+  "estimated_max_micro_usd": 1000000,
+  "tariff_revision": "fictional_tariff_v1",
+  "field_coverage": [
+    {
+      "source_object_id": "frame_0002",
+      "pointer": "/required_actions",
+      "destination": "prompt",
+      "target": "Sentence 1",
+      "reason": "Preserve the action checkpoint."
+    },
+    {
+      "source_object_id": "look_scene_01_v1",
+      "pointer": "/values/palette_roles",
+      "destination": "prompt",
+      "target": "Palette sentence",
+      "reason": "Carry the clue accent through."
+    }
+  ],
+  "request_sha256": "e373f2e5b45d60c0e482daa6b747732171f62f3272b356413f800f9906e21d32"
+}

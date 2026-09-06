@@ -277,6 +277,26 @@ def test_nonfinite_acting_timestamp_fails_closed_without_crashing(tmp_path) -> N
         store.close()
 
 
+def test_slow_authored_delivery_is_not_retimed_during_validation(tmp_path) -> None:
+    from copy import deepcopy
+    store = Store(tmp_path / "store.sqlite", "slow-delivery")
+    try:
+        frame_id = _seed_scene(store)
+        _opener, acting = _seed_two_dialogue_acting(store, frame_id)
+        speech = store.node("spk_dlg_0001_0001")
+        assert speech is not None
+        store.patch_field(speech.cid, "text", "I need time to think", author="test", run="r")
+        acting["dialogue_ownership"][0]["start_s"] = 0.0
+        acting["dialogue_ownership"][0]["end_s"] = 5.0
+        acting["dialogue_ownership"][0]["delivery"] = "Slow, hesitant, with meaningful pauses."
+        original = deepcopy(acting)
+        problems = video_agent_emit_problems(store, "video_performance_agent", "scene_0001", acting, field="video_acting_plan_v2")
+        assert acting == original
+        assert not any("w/s" in p for p in problems)
+    finally:
+        store.close()
+
+
 class _PlannerClient:
     def __init__(self, opener: str, frame_id: str) -> None:
         self.opener = opener

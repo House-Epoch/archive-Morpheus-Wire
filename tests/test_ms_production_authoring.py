@@ -1,0 +1,247 @@
+import hashlib
+import json
+import unittest
+from copy import deepcopy
+
+from storyatom.contracts import ContractError
+from storyatom.contracts.production_authoring import (
+    accept_production_authoring,
+    prepare_production_authoring,
+    production_source,
+    production_target_context,
+)
+from storyatom.intake.grid import Grid
+from storyatom.intake.normalize import reflow
+from tests.test_ms_intent_authoring import fixture
+
+
+def inputs():
+    intent = fixture('valid-frame-intent')
+    text = 'The clerk watches the crowd. Mara notices the key.\nWait here.'
+    graph = {'nodes': [{'cid': cid, 'scope': 'full-feature', 'fields': {}} for cid in
+        ['scene_01', 'lane_main', 'evt_0002', 'beat_0001', 'cast_mara', 'cast_guard', 'prop_key']
+        + ['chr_' + str(index).zfill(4) for index in range(1, 12)]
+        + ['frame_old_' + str(index) for index in range(6)]]}
+    graph['nodes'].append({'cid': 'dlg_0001', 'scope': 'full-feature', 'authored_by': 'dialogue_extract_agent',
+        'fields': {'mode': 'quoted', 'line': 'Wait here.', 'speaker': 'cast_guard', 'extent': [2, 2]}})
+    catalog = fixture('valid-catalog')
+    for entry in catalog['entries']:
+        for variant in entry['variants']:
+            for asset in variant['assets']:
+                asset['artifact']['durable_uri'] = 'supabase://bucket/project_fixture/' + asset['artifact']['artifact_id']
+    budget = fixture('valid-budget')
+    budget.update(frame_mode='exact', requested_frames=6, lower_frames=6, upper_frames=6, reserve_slots=0,
+        scene_allocations=[{'scene_id': 'scene_01', 'minimum': 6, 'target': 6, 'maximum': 6}])
+    ref = lambda role: {'artifact_id': 'asset_' + role, 'sha256': 'a'*64, 'media_type': 'application/json',
+        'durable_uri': 'supabase://bucket/project_fixture/' + role}
+    runtime = {'format': 'storyatom.director_runtime/v1', 'phase': 'coverage', 'project_id': 'project_fixture',
+        'scope': 'full-feature', 'revision_stamp': fixture('valid-context')['revision'], 'catalog': catalog,
+        'budget_plan': budget, 'look_snapshots': {'scene_01': fixture('valid-look-snapshot')},
+        'source_reference': ref('source'), 'graph_reference': ref('graph'),
+        'source_sha256': hashlib.sha256(text.encode()).hexdigest(),
+        'source_grid': Grid(rows=reflow(text, 'source.txt'), files=['source.txt']).to_dict(),
+        'request_id': 'owner_coverage_1', 'context_manifest_id': 'context_owner_1', 'board_id': 'board_allocated_1',
+        'capability_id': 'cap_fixture_image_v1', 'budget_snapshot_id': 'budget_v1',
+        'assignment': {'coverage_revision': 'coverage_v1', 'parent_revision': None,
+            'scene_allocations': budget['scene_allocations'], 'frame_policy': {
+                'allowed_changes': intent['allowed_changes'], 'locks': intent['locks']}}}
+    return {'projected_graph': graph, 'source_text': text, 'runtime_context': runtime}
+
+
+class ProductionAuthoringTests(unittest.TestCase):
+    def setUp(self):
+        self.args = inputs()
+
+    def prepared(self):
+        return prepare_production_authoring(**self.args)
+
+    def response(self):
+        prepared = self.prepared()
+        frames = []
+        for index in range(6):
+            frame = fixture('valid-frame-intent')
+            chr_ids = ['chr_' + str(value).zfill(4) for value in range(index*2+1, min(index*2+3, 12))]
+            frame.update(frame_id='frame_new_' + str(index), ordinal=index+1, chr_ids=chr_ids)
+            frame['story_time']['checkpoint_chr_id'] = chr_ids[0]
+            frames.append(frame)
+        result = {'schema_version': '1.0.0', 'coverage_revision': 'coverage_v1', 'parent_revision': None,
+            'budget_revision': 'budget_v1', 'scene_allocations': self.args['runtime_context']['budget_plan']['scene_allocations'],
+            'frame_intents': frames, 'moment_accounts': [{'chr_id': cid, 'treatment': 'shown',
+                'frame_ids': [frame['frame_id'] for frame in frames if cid in frame['chr_ids']], 'clip_ids': [],
+                'author_id': 'coverage_planner', 'reason': 'Preserve full source.'}
+                for cid in prepared['task']['complete_chronology_ids']],
+            'unmet_required_chr_ids': [], 'change_summary': 'Cover all eleven moments in six authored slots.'}
+        return {'request_id': prepared['request_id'], 'status': 'ready', 'result': result,
+            'missing_ids': [], 'errors': [], 'decision_summary': 'Complete authored many-to-many coverage.'}
+
+    def accept(self, response):
+        return accept_production_authoring(prepared=self.prepared(), raw_response=json.dumps(response))
+
+    def test_whole_chronology_independent_of_legacy_selected_frames(self):
+        prepared = self.prepared()
+        self.assertEqual(len(prepared['task']['complete_chronology_ids']), 11)
+        self.assertEqual(self.accept(self.response())['status'], 'accepted')
+
+    def test_omitted_moment_is_rejected_with_raw_response(self):
+        response = self.response()
+        response['result']['moment_accounts'].pop()
+        result = self.accept(response)
+        self.assertEqual(result['diagnostic']['code'], 'COVERAGE_INCOMPLETE')
+        self.assertEqual(json.loads(result['raw_response']), response)
+
+    def test_implicit_coverage_is_not_default_permission(self):
+        for treatment in ['approved_omission', 'audio', 'implied']:
+            response = self.response()
+            response['result']['moment_accounts'][0]['treatment'] = treatment
+            self.assertEqual(self.accept(response)['diagnostic']['code'], 'OMISSION_UNAUTHORIZED')
+
+    def test_bad_source_extent_and_verbatim_line_block_before_owner(self):
+        node = self.args['projected_graph']['nodes'][-1]
+        node['fields']['extent'] = [100, 102]
+        with self.assertRaisesRegex(ContractError, 'SOURCE_EXTENT_BOUNDS'):
+            self.prepared()
+        node['fields']['extent'] = [1, 1]
+        with self.assertRaisesRegex(ContractError, 'SOURCE_DIALOGUE_MISMATCH'):
+            self.prepared()
+
+    def test_authored_extent_string_lists_preserved_and_bad_dialogue_bounds_rejected(self):
+        node = next(row for row in self.args['projected_graph']['nodes'] if row['cid'] == 'chr_0001')
+        node['fields']['extent'] = ['r0001-r0002']
+        prepared = self.prepared()
+        source = next(row for row in prepared['task']['authored_sources'] if row['object_id'] == 'chr_0001')
+        self.assertEqual(source['fields']['extent'], ['r0001-r0002'])
+        self.args['projected_graph']['nodes'][-1]['fields']['extent'] = [413, 413]
+        with self.assertRaisesRegex(ContractError, 'SOURCE_EXTENT_BOUNDS at /nodes/dlg_0001/extent'):
+            self.prepared()
+        node['fields']['extent'].append('malformed')
+        with self.assertRaisesRegex(ContractError, 'SOURCE_EXTENT_INVALID'):
+            self.prepared()
+
+    def test_original_text_hash_not_wrapper_hash(self):
+        self.assertNotEqual(self.args['runtime_context']['source_sha256'], self.args['runtime_context']['source_reference']['sha256'])
+        self.prepared()
+        self.args['source_text'] += ' changed'
+        with self.assertRaisesRegex(ContractError, 'SOURCE_HASH'):
+            self.prepared()
+
+    def test_unknown_source_and_stale_graph_fail_closed(self):
+        self.args['projected_graph']['nodes'][0]['fields']['chr_ids'] = ['chr_missing']
+        with self.assertRaisesRegex(ContractError, 'SOURCE_CLOSURE_MISSING'):
+            self.prepared()
+        self.setUp()
+        self.args['projected_graph']['nodes'][0]['stale'] = True
+        with self.assertRaisesRegex(ContractError, 'STALE_SOURCE'):
+            self.prepared()
+
+    def test_extra_scene_allocation_and_unknown_variant_rejected(self):
+        response = self.response()
+        response['result']['frame_intents'][0]['scene_id'] = 'scene_unknown'
+        self.assertEqual(self.accept(response)['diagnostic']['code'], 'FRAME_ALLOCATION')
+        response = self.response()
+        response['result']['frame_intents'][0]['eligible_variant_ids'].append('variant_unknown')
+        self.assertEqual(self.accept(response)['diagnostic']['code'], 'UNKNOWN_SOURCE_ID')
+
+    def test_new_target_context_does_not_need_old_package_target(self):
+        intent = self.response()['result']['frame_intents'][0]
+        intent['dialogue_ids'] = ['dlg_0001']
+        result = production_target_context(**self.args, source_grid=self.args['runtime_context']['source_grid'], intent=intent)
+        self.assertEqual(result['context_manifest']['target_id'], 'frame_new_0')
+        self.assertEqual(len(result['story_slice']['complete_chronology_ids']), 11)
+        self.assertEqual(result['story_slice']['utterances'][0]['text'], 'Wait here.')
+        self.assertEqual(result['story_slice']['utterances'][0]['speaker_id'], 'cast_guard')
+
+    def test_prepared_schema_or_response_tampering_is_auditable(self):
+        prepared = self.prepared()
+        prepared['response_schema'] = {}
+        result = accept_production_authoring(prepared=prepared, raw_response='{}')
+        self.assertEqual(result['diagnostic']['code'], 'STALE_OWNER_REQUEST')
+        for raw in ['not json', '{"status":"ready","status":"blocked"}', '{"x":NaN}']:
+            result = accept_production_authoring(prepared=self.prepared(), raw_response=raw)
+            self.assertEqual(result['status'], 'rejected')
+            self.assertEqual(result['raw_response'], raw)
+
+    def test_source_wrapper_binds_actual_intake_grid(self):
+        source = production_source(source_files=[{'name': 'source.txt', 'text': self.args['source_text'],
+            'source_sha256': self.args['runtime_context']['source_sha256']}], source_grid=self.args['runtime_context']['source_grid'])
+        self.assertEqual(source['text'], self.args['source_text'])
+        bad = deepcopy(self.args['runtime_context']['source_grid'])
+        bad['rows'][0]['text'] = 'another source'.ljust(72)
+        with self.assertRaisesRegex(ContractError, 'SOURCE_GRID_MISMATCH'):
+            production_source(source_files=[{'name': 'source.txt', 'text': self.args['source_text'],
+                'source_sha256': self.args['runtime_context']['source_sha256']}], source_grid=bad)
+
+    def test_scene_scope_alias_requires_unique_authored_medium(self):
+        intent = self.response()['result']['frame_intents'][0]
+        self.args['runtime_context']['scope'] = 'scene_01'
+        result = production_target_context(**self.args, source_grid=self.args['runtime_context']['source_grid'], intent=intent)
+        self.assertEqual(result['story_slice']['scope'], 'full-feature')
+        self.args['projected_graph']['nodes'].append({'cid': 'scene_01', 'scope': 'trailer', 'fields': {}})
+        with self.assertRaisesRegex(ContractError, 'AMBIGUOUS_SCOPE'):
+            production_target_context(**self.args, source_grid=self.args['runtime_context']['source_grid'], intent=intent)
+
+    def clips(self):
+        frames = self.response()['result']['frame_intents']
+        frames[0]['dialogue_ids'] = ['spk_dlg_0001_0001']
+        self.args['projected_graph']['nodes'].append({'cid': 'spk_dlg_0001_0001', 'fields': {
+            'parent': 'dlg_0001', 'text': 'Wait here.', 'speaker': 'cast_guard'}})
+        accepted = [{'frame_id': frame['frame_id'], 'intent': frame, 'acceptance_id': 'accepted_'+str(index),
+            'record': {'artifact': {'artifact_id': 'take_'+str(index), 'sha256': 'b'*64,
+                'media_type': 'image/png', 'durable_uri': 'supabase://bucket/project_fixture/take_'+str(index)}}}
+            for index, frame in enumerate(frames)]
+        plans = {'video_clip_plan_v2': {'container_id': 'scene_01', 'clip_count': 6, 'clips': [
+            {'clip_id': 'clip_'+str(index), 'sequence': index+1, 'frames': [{'frame_id': frame['frame_id'], 'role': 'opening_anchor', 'order': 1}],
+             'primary_duration_s': 5, 'extension_budget_s': 0,
+             'speech': [{'dialogue_id': 'spk_dlg_0001_0001', 'segment': 'primary'}] if index == 0 else [],
+             'tail_state': {'intent': 'The key remains visible.'}} for index, frame in enumerate(frames)]},
+            'video_acting_plan_v2': {'container_id': 'scene_01', 'findings': [], 'dialogue_ownership': [
+                {'clip_id': 'clip_0', 'dialogue_id': 'spk_dlg_0001_0001', 'speaker_id': 'cast_guard',
+                 'segment': 'primary', 'start_s': 1.2, 'end_s': 2.1, 'delivery': 'quietly'}]},
+            'video_motion_plan_v2': {'container_id': 'scene_01', 'clips': [
+                {'clip_id': 'clip_'+str(index), 'primary': {'direction': 'Hold the authored reaction.'}, 'extension': None}
+                for index in range(6)]}}
+        self.args['projected_graph']['nodes'].append({'cid': 'video_frame_new_0', 'scope': 'full-feature', 'fields': plans})
+        runtime = self.args['runtime_context']
+        runtime['phase'] = 'clips'
+        runtime['assignment'].update(accepted_frames=accepted, clip_policy={'allowed_changes': ['operation', 'references', 'camera_motion'], 'locks': []})
+        return plans
+
+    def test_clip_producer_preserves_actual_authored_clock_and_is_restorable(self):
+        self.clips()
+        prepared = self.prepared()
+        pinned = prepared['task']['runtime_context']['assignment']['clip_assignments']
+        self.assertEqual(pinned[0]['base_design']['dialogue_timing'], [
+            {'utterance_id': 'spk_dlg_0001_0001', 'start_ms': 1200, 'end_ms': 2100, 'delivery': 'quietly'}])
+        restored = prepare_production_authoring(projected_graph=self.args['projected_graph'], source_text=self.args['source_text'],
+            runtime_context=prepared['task']['runtime_context'])
+        self.assertEqual(restored, prepared)
+        clips = []
+        for index, row in enumerate(pinned):
+            clip = fixture('valid-clip-intent')
+            clip.update({key: value for key, value in row.items() if key != 'base_design'})
+            clip['base_design'].update(row['base_design'])
+            clip['base_design']['references'][0]['artifact_id'] = 'take_'+str(index)
+            clips.append(clip)
+        response = {'request_id': prepared['request_id'], 'status': 'ready',
+            'result': {'format': 'morpheus.clip_lane/v1', 'clip_intents': clips}, 'missing_ids': [], 'errors': [],
+            'decision_summary': 'Preserve complete source-owned clocks and accepted frames.'}
+        self.assertEqual(self.accept(response)['status'], 'accepted')
+        response['result']['clip_intents'][0]['base_design']['dialogue_timing'][0]['end_ms'] = 2200
+        self.assertEqual(self.accept(response)['diagnostic']['code'], 'ASSIGNMENT_CHANGED')
+
+    def test_clip_clock_partition_and_speaker_missing_block_before_paid_call(self):
+        plans = self.clips()
+        plans['video_acting_plan_v2']['dialogue_ownership'][0]['end_s'] = 8
+        with self.assertRaisesRegex(ContractError, 'TIMING_CONFLICT'):
+            self.prepared()
+        plans['video_acting_plan_v2']['dialogue_ownership'][0]['end_s'] = 2.1
+        plans['video_clip_plan_v2']['clips'][-1]['frames'][0]['frame_id'] = 'frame_old_5'
+        with self.assertRaisesRegex(ContractError, 'CLIP_PARTITION'):
+            self.prepared()
+
+    def test_omitted_delivered_dialogue_cannot_disappear_from_coverage(self):
+        response = self.response()
+        self.args['projected_graph']['nodes'].append({'cid': 'spk_dlg_0001_0001', 'fields': {
+            'parent': 'dlg_0001', 'text': 'Wait here.', 'speaker': 'cast_guard'}})
+        self.assertEqual(self.accept(response)['diagnostic']['code'], 'DIALOGUE_COVERAGE_INCOMPLETE')
+        response['result']['frame_intents'][0]['dialogue_ids'] = ['spk_dlg_0001_0001']
+        self.assertEqual(self.accept(response)['status'], 'accepted')

@@ -219,10 +219,9 @@ _TABLE: tuple[Namespace, ...] = (
     Namespace("spc_", NAMED, None, "species_agent", "1", None),
     Namespace("cast_", NAMED, None, "cast_agent", "2", None),
     Namespace("age_", OWNED, "cast_", "cast_agent", "2", None),
-    # Extras and crowds after chrono — mapped onto chr_ by presence_agent, not
-    # invented at wave 2 while the room is still empty of story events.
-    Namespace("xtr_", NAMED, None, "presence_agent", "3.5", None),
-    Namespace("crd_", NAMED, None, "presence_agent", "3.5", None),
+    # Identity precedes dialogue; presence later patches applicability only.
+    Namespace("xtr_", NAMED, None, "body_roster_agent", "2.2", None),
+    Namespace("crd_", NAMED, None, "body_roster_agent", "2.2", None),
     Namespace("loc_", NAMED, None, "location_agent", "2", None),
     Namespace("subloc_", OWNED, "loc_", "location_agent", "2", None),
     Namespace("prop_", NAMED, None, "prop_agent", "2", None),

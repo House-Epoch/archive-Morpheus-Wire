@@ -1,0 +1,102 @@
+{
+  "schema_version": "1.0.0",
+  "note": "All projects, media handles, prices and capabilities are fictional contract examples. Asset hashes are placeholders; intent/direction hashes use canonical JSON. No media files are provided; no canary passed. Budget and coverage examples are separate slices. Recipe field coverage is illustrative, not a complete compiler output.",
+  "cases": [
+    {
+      "file": "invalid-budget-overallocation.json",
+      "valid": false
+    },
+    {
+      "file": "invalid-dialogue-timing.json",
+      "valid": false
+    },
+    {
+      "file": "invalid-incomplete-context.json",
+      "valid": false
+    },
+    {
+      "file": "invalid-ready-missing-context.json",
+      "valid": false
+    },
+    {
+      "file": "invalid-unknown-field.json",
+      "valid": false
+    },
+    {
+      "file": "invalid-unknown-variant.json",
+      "valid": false
+    },
+    {
+      "file": "invalid-unsupported-video-route.json",
+      "valid": false
+    },
+    {
+      "file": "valid-agent-envelope.json",
+      "valid": true
+    },
+    {
+      "file": "valid-blocked-envelope.json",
+      "valid": true
+    },
+    {
+      "file": "valid-budget.json",
+      "valid": true
+    },
+    {
+      "file": "valid-capability.json",
+      "valid": true
+    },
+    {
+      "file": "valid-catalog.json",
+      "valid": true
+    },
+    {
+      "file": "valid-context.json",
+      "valid": true
+    },
+    {
+      "file": "valid-coverage-plan.json",
+      "valid": true
+    },
+    {
+      "file": "valid-frame-direction.json",
+      "valid": true
+    },
+    {
+      "file": "valid-frame-intent.json",
+      "valid": true
+    },
+    {
+      "file": "valid-handoff-manifest.json",
+      "valid": true
+    },
+    {
+      "file": "valid-image-capability.json",
+      "valid": true
+    },
+    {
+      "file": "valid-look-snapshot.json",
+      "valid": true
+    },
+    {
+      "file": "valid-observation.json",
+      "valid": true
+    },
+    {
+      "file": "valid-render-recipe.json",
+      "valid": true
+    },
+    {
+      "file": "valid-video-direction.json",
+      "valid": true
+    },
+    {
+      "file": "valid-visual-bible.json",
+      "valid": true
+    },
+    {
+      "file": "valid-clip-intent.json",
+      "valid": true
+    }
+  ]
+}

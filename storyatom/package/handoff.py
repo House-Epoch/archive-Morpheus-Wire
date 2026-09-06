@@ -276,6 +276,9 @@ def compile_generation_handoff(
     """Compile the single canonical handoff Morpheus is allowed to execute."""
     payload = compile_packages(store, scope=scope)
     payload = _video_v2_manifest(store, payload, scope)
+    if any(gap.get('kind') == 'authoring_incomplete' for gap in payload['gaps']):
+        for package in payload['packages']:
+            package['provider_ready'] = False
     return _stamp_authoring_revision(payload, scope=scope)
 
 

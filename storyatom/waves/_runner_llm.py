@@ -126,6 +126,7 @@ from storyatom.config import DEFAULT_GATE_WAVES
 from storyatom.context import assembly, working_set
 from storyatom.context.assembly import Payload, Segment
 from storyatom.context.working_set import ids_in as _ids_in
+from storyatom.contracts import ContractError
 from storyatom.intake.span import find_spans, format_row
 from storyatom.llm.client import DEFAULT_RETRY
 from storyatom.sandbox import paths as P
@@ -241,6 +242,7 @@ class CallRecord:
     problems: list[str] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    blocking_problems: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -501,6 +503,7 @@ class WaveRunner:
                     [self.run_agent(spec, primer=primer) for spec in specs]
                 )
             self._fail_on_unparsed_authorship(report)
+            self._fail_on_incomplete_authorship(report)
             self._open_gate_if_due(report)
         finally:
             self._write_run_report()
@@ -534,6 +537,18 @@ class WaveRunner:
             f"authoring call(s): {labels}; exact outputs are preserved under "
             f"agents/wave_{report.wave}, and downstream waves were not started"
         )
+
+    @staticmethod
+    def _fail_on_incomplete_authorship(report: WaveReport) -> None:
+        failed = [call for agent in report.agents for call in agent.calls
+                  if call.has_more or call.blocking_problems]
+        if failed:
+            labels = ', '.join(f'{call.agent}:{call.target or "main"}' for call in failed)
+            raise AuthoringWaveFailed(
+                f'authoring_incomplete: wave {report.wave}: {labels}; Story Atom must '
+                'complete these exact subjects before downstream authorship or production. '
+                'Authored output is preserved; no automatic extra call was purchased.'
+            )
 
     async def run_agent(self, spec: AgentSpec, *, primer: _Primer | None = None) -> AgentReport:
         """One agent: its priming call, then the rest of its fan-out.
@@ -775,7 +790,26 @@ class WaveRunner:
                     max_concurrency=self.max_concurrency,
                 )
                 try:
-                    payload = self._payload(ctx.spec, target, ask)
+                    try:
+                        payload = self._payload(ctx.spec, target, ask)
+                    except ContractError as exc:
+                        if exc.code not in {'INCOMPLETE_CONTEXT', 'CONTEXT_OVERFLOW'}:
+                            raise
+                        problem = 'context_preflight: provider_submitted=false; '+str(exc)
+                        self.store.record_authoring_preflight_failure(
+                            run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
+                            scope=ctx.scope, target=target, problem=problem,
+                        )
+                        ctx.report.problems.append(problem)
+                        self._emit('call.blocked', wave=ctx.spec.wave, agent=ctx.spec.name,
+                            target=target, code=exc.code, provider_submitted=False)
+                        raise AuthoringWaveFailed(
+                            f'authoring_incomplete: {ctx.spec.name}:{target or "main"}: {problem}'
+                        ) from exc
+                    authoring_call = self.store.begin_authoring_call(
+                        run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
+                        scope=ctx.scope, target=target,
+                    )
                     result = await call_agent(
                         spec=ctx.spec,
                         payload=payload,
@@ -789,6 +823,10 @@ class WaveRunner:
                         call=_call_label(ctx.spec, target),
                         subject=target,
                         client_pool=self.client_pool,
+                    )
+                    self.store.finish_authoring_call(
+                        authoring_call, parsed=result.parsed, has_more=result.has_more,
+                        blocking_problems=result.blocking_problems,
                     )
                 finally:
                     self._in_flight = max(0, self._in_flight - 1)
@@ -806,6 +844,7 @@ class WaveRunner:
             cid_writes=list(result.cid_writes), patch_writes=list(result.patch_writes),
             problems=list(result.problems), usage=dict(result.usage),
             notes=list(getattr(result, "notes", []) or []),
+            blocking_problems=list(result.blocking_problems),
         )
         ctx.report.calls.append(record)
         ctx.report.problems.extend(result.problems)
@@ -818,6 +857,7 @@ class WaveRunner:
             writes=len(record.cid_writes) + len(record.patch_writes),
             has_more=result.has_more, parsed=result.parsed,
             problems=len(result.problems),
+            blocking_problems=len(result.blocking_problems),
             in_flight=self._in_flight,
             peak_in_flight=self._peak_in_flight,
             max_concurrency=self.max_concurrency,
@@ -1165,10 +1205,8 @@ class WaveRunner:
             debt = self._wrap_debt.get((spec.name, target))
             if debt:
                 return self._wrap_debt_slice(target, debt)
-            # Reported by being visible in the prompt rather than by raising: the
-            # id came out of a registry a moment ago, so its absence now is worth
-            # the agent seeing.
-            return f"{target}\n  (no node is declared at this id)"
+            raise ContractError('INCOMPLETE_CONTEXT', '/target_id',
+                f'required subject {target} is not declared in the requested scope')
         lines = self._node_lines(node)
         roots = [node]
         handoff: list[str] = []
@@ -1579,7 +1617,10 @@ class WaveRunner:
             # disagree with it exactly where the composition made a decision.
             applicable_hop=spec.composes_pictures,
         )
-        if not found.nodes and not found.unresolved:
+        if found.unresolved:
+            raise ContractError('INCOMPLETE_CONTEXT', '/unresolved_required_ids',
+                'required IDs are not loaded in the requested scope: '+', '.join(found.unresolved))
+        if not found.nodes:
             return []
         lines = [
             "",
@@ -1592,23 +1633,6 @@ class WaveRunner:
         lines.append("")
         for node in found.nodes:
             lines.extend(self._node_lines(node))
-            lines.append("")
-        if found.unresolved:
-            # Reported, never repaired, and never renamed. An id in a
-            # load-bearing namespace with no node behind it is the same protocol
-            # fact `query.dangling` reports at a gate — and this call is the one
-            # party that cannot find it out any other way. The live run wrote 291
-            # `evt_` objects nested inside `beat_` nodes and no `evt_` node at
-            # all, so every event wave 6 was told to draw resolved to nothing.
-            lines.append(
-                f"## NAMED AND NOT DECLARED — {len(found.unresolved)}"
-            )
-            lines.append(
-                "  These ids are named above and no node declares them. Nothing "
-                "was renamed or invented to close the gap. Compose against what "
-                "is here and report what is missing."
-            )
-            lines.extend(f"  {cid}" for cid in found.unresolved)
             lines.append("")
         return lines
 
@@ -2492,6 +2516,7 @@ class WaveRunner:
                     "parsed": record.parsed,
                     "writes": record.cid_writes + record.patch_writes,
                     "problems": record.problems,
+                    "blocking_problems": record.blocking_problems,
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -2613,6 +2638,7 @@ def run_report_document(
                             "problems_file": f"{_call_slug(call)}"
                             f"{P.CALL_PROBLEMS_SUFFIX}",
                             "problems": list(call.problems),
+                            "blocking_problems": list(call.blocking_problems),
                         }
                         for call in agent.calls
                         if call.problems
@@ -2663,6 +2689,7 @@ def _call_problems(slug: str, record: CallRecord) -> dict[str, Any]:
         "writes": record.cid_writes + record.patch_writes,
         "problems": list(record.problems),
         "notes": list(record.notes),
+        "blocking_problems": list(record.blocking_problems),
     }
 
 

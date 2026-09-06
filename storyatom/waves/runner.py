@@ -30,6 +30,20 @@ class WaveRunner(_BaseWaveRunner):
     """Generic wave runner plus deterministic post-wave hooks and Wave 8 packaging."""
 
     async def run_wave(self, wave: str):
+        unfinished = self.store.unfinished_authoring_calls(scope=self.policy.scope.name)
+        # Resuming at a later wave cannot bypass a checkpoint's known gap.
+        # The owning wave can be explicitly rerun; successful exact subjects
+        # supersede their earlier call results without deleting that history.
+        order = {name: index for index, name in enumerate(WAVE_ORDER)}
+        blocked = [call for call in unfinished if call['wave'] != wave and (
+            call['wave'] not in order or wave not in order
+            or order[call['wave']] < order[wave]
+        )]
+        if blocked:
+            owners = ', '.join(sorted({call['agent'] for call in blocked}))
+            raise AuthoringWaveFailed(
+                f'authoring_incomplete: Story Atom must complete {owners} before wave {wave}'
+            )
         if wave == "8":
             return await self._run_wave_eight()
 

@@ -11,7 +11,7 @@ Agent: `frame_agent`.
 - Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
-`frame_` only -- `frame_<container_cid>_<nnnn>` (scene/page/cut). Never bare `frame_0913`. Never mint `evt_`, `panel_`, `mov_`, `spk_`, `loc_`, or identity ids. Film: exactly one `frame_` per supplied `evt_`. Comic/trailer: exactly one frame per supplied panel/shot.
+`frame_` only -- `frame_<container_cid>_<nnnn>` (scene/page/cut). Never bare `frame_0913`. Never mint `evt_`, `panel_`, `mov_`, `spk_`, `loc_`, or identity ids. With an explicit authored coverage plan, copy its assigned frame IDs and emit exactly one frame per slot; preserve its many-to-many chronology/event mapping. Several frames may cover one event and one frame may cover several chronology records. With only legacy visual units and no slot plan, film retains one frame per supplied `evt_`; comic/trailer retains one frame per supplied panel/shot. Never allocate extra coverage yourself.
 
 ## Structure
 
@@ -21,6 +21,8 @@ Agent: `frame_agent`.
 | `container_id` | yes | assigned `scene_` / `page_` / `cut_` |
 | `delivery_order` | yes | viewer order inside this chunk, from 1 |
 | `evt_id` | yes | film: `evt_`; comic: `panel_`; trailer: shot identity from cut |
+| `chr_ids[]` | yes | complete ordered canonical chronology mapping from the assigned slot or supplied event; copy all IDs, never choose a single representative or fabricate a mapping |
+| `evt_ids[]` | when assigned | complete ordered event mapping from an explicit coverage slot; keep its separately supplied primary `evt_id` for existing joins |
 | `location` | yes | `loc_` / `subloc_` already bound to the supplied visual event |
 | `view` | yes | exactly one orbital/radial slice the camera faces |
 | `shot` | yes | `wide` / `full` / `medium` / `close` / `detail` |
@@ -59,6 +61,7 @@ Neutral base only -- no light/weather/mood/sound/blocking.
       "container_id": "scene_0012",
       "delivery_order": 1,
       "evt_id": "evt_beat_scene_0012_0003_0001",
+      "chr_ids": ["chr_0031"],
       "location": "subloc_harbour_countinghouse",
       "view": "rad_180",
       "shot": "detail",

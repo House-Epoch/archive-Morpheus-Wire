@@ -535,9 +535,7 @@ recorded for fan-out planning and never stored as graph truth.
 
 
 def _patch_target_prefixes(spec: AgentSpec) -> tuple[str, ...]:
-    if spec.name in _LAYERED_VIDEO_PATCHERS:
-        return ("video_",)
-    return PATCH_TARGETS
+    return spec.patch_targets
 
 
 def _patch_target_labels(spec: AgentSpec) -> str:
@@ -604,6 +602,8 @@ def _patch_mandate(spec: AgentSpec) -> str:
 
     fields = ", ".join(f"`{name}`" for name in spec.patch_fields) or "your own field"
     targets = _patch_target_labels(spec)
+    example_target = "xtr_existing_body" if spec.name == "presence_agent" else "frame_scene_0012_0003"
+    example_field = spec.patch_fields[0]
     return f"""# OUTPUT — your emit contract
 
 This segment is the **contract for this call**. It is special to you. The
@@ -621,7 +621,7 @@ You patch fields on nodes that already exist. You mint nothing.
 ```json
 {{
   "{PATCHES_KEY}": [
-    {{"{CID_KEY}": "frame_scene_0012_0003", "field": "position", "value": …}}
+    {{"{CID_KEY}": "{example_target}", "field": "{example_field}", "value": …}}
   ],
   "{HAS_MORE_KEY}": false
 }}

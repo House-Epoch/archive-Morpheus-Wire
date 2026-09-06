@@ -578,6 +578,8 @@ class TestPresenceReachesTheCall(RunnerTestCase):
         is the composition's answer rather than the graph's.
         """
         self.seed()
+        self.store.write_node(cid='lane_1', type='lane', wave='3', authored_by='chrono_agent',
+            run='run1', scope=self.policy.scope.name, fields={})
         self.store.write_node(
             cid="frame_scene_0001_0001", type="frame", wave="6",
             authored_by="frame_agent", run="run1", scope=self.policy.scope.name,

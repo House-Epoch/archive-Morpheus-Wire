@@ -295,4 +295,11 @@ def rehydrate_graph(store: Store) -> dict:
         "nodes": nodes,
         "edges": edges,
         "unresolved": sorted(unresolved),
+        # Preserve known authoring blockers in graph-only cloud handoffs too.
+        # These are execution findings, never story nodes or coverage claims.
+        "unfinished_authoring_calls": [
+            {**{key: call[key] for key in ('agent', 'wave', 'scope', 'target', 'status')},
+             **({'blocking_problems': call['blocking_problems']} if call.get('blocking_problems') else {})}
+            for call in store.unfinished_authoring_calls(scope=getattr(store, 'scope', None))
+        ],
     }
