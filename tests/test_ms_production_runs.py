@@ -208,6 +208,9 @@ async def visual_review_setup():
     async def put(value, role):
         return (await runs.cloud.put(project_id='test-project', user_id=db.user,
             content=canonical(value), role=role, media_type='application/json')).reference()
+    from tests.test_ms_executor_config import config_fixture
+    row['context']['refs']['executor_config'] = await put(config_fixture(), 'manifest')
+    db.run['context']['refs']['executor_config'] = row['context']['refs']['executor_config']
     bible = fixture('visual-bible'); bible['approval'] = 'draft'
     catalog = fixture('catalog'); catalog['project_id'] = 'test-project'
     catalog['entries'] = catalog['entries'][:1]
@@ -231,7 +234,8 @@ async def visual_review_setup():
 @pytest.mark.asyncio
 async def test_visual_review_rechecks_exact_plate_bytes_before_recording_owner_approval():
     db, runs, row, review, *_ = await visual_review_setup()
-    visual = await runs.look_review(project_id='test-project', user_id=db.user, row=review)
+    visual = await runs.look_review(project_id='test-project', user_id=db.user, row=review,
+        context={**row['context'], 'plan': db.plan})
     assert visual['catalog']['entries'][0]['variants'][0]['assets'][0]['approval'] == 'pending'
     assert len(visual['artifacts']) == 1
     db.rpc.reset_mock()
@@ -258,4 +262,5 @@ async def test_visual_review_blocks_unresolved_bible_and_wrong_catalog_revision(
     candidate['catalog_reference'] = await put(catalog, 'catalog')
     review['candidate_reference'] = await put(candidate, 'manifest')
     with pytest.raises(ProductionRunError, match='authorized revision'):
-        await runs.look_review(project_id='test-project', user_id=db.user, row=review)
+        await runs.look_review(project_id='test-project', user_id=db.user, row=review,
+            context={**row['context'], 'plan': db.plan})

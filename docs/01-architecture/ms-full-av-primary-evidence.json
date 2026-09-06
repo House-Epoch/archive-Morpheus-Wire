@@ -1,0 +1,588 @@
+{
+  "format": "ms.full_av_primary_evidence/v1",
+  "recorded_at": "2026-09-06T04:58:26.521811+00:00",
+  "generation_requests": 0,
+  "models": {
+    "google/gemini-3.1-pro": {
+      "model_version": "377ef8ade8e8ba8d4f7f40dff65de9d74e6638c2144d975539e854b6476a575e",
+      "schema": {
+        "info": {
+          "title": "Cog",
+          "version": "0.1.0"
+        },
+        "paths": {},
+        "openapi": "3.0.2",
+        "components": {
+          "schemas": {
+            "Input": {
+              "type": "object",
+              "title": "Input",
+              "required": [
+                "prompt"
+              ],
+              "properties": {
+                "audio": {
+                  "type": "string",
+                  "title": "Audio",
+                  "format": "uri",
+                  "default": null,
+                  "x-order": 4,
+                  "nullable": true,
+                  "description": "Input audio to send with the prompt (max 1 audio file, up to 8.4 hours)"
+                },
+                "top_p": {
+                  "type": "number",
+                  "title": "Top P",
+                  "default": 0.95,
+                  "maximum": 1,
+                  "minimum": 0,
+                  "x-order": 8,
+                  "description": "Nucleus sampling parameter - the model considers the results of the tokens with top_p probability mass"
+                },
+                "images": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "title": "Images",
+                  "default": [],
+                  "x-order": 1,
+                  "description": "Input images to send with the prompt (max 10 images, each up to 7MB)"
+                },
+                "prompt": {
+                  "type": "string",
+                  "title": "Prompt",
+                  "x-order": 0,
+                  "description": "The text prompt to send to the model"
+                },
+                "videos": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "title": "Videos",
+                  "default": [],
+                  "x-order": 2,
+                  "description": "Input videos to send with the prompt (max 10 videos, each up to 45 minutes)"
+                },
+                "video_fps": {
+                  "type": "number",
+                  "title": "Video Fps",
+                  "default": null,
+                  "maximum": 60,
+                  "minimum": 0.1,
+                  "x-order": 3,
+                  "nullable": true,
+                  "description": "Frame rate (frames per second) at which to sample input videos. Higher values give the model more frames to reason over (useful for fast-moving footage) but consume more tokens. Omit to use the default sampling rate (1 fps)."
+                },
+                "temperature": {
+                  "type": "number",
+                  "title": "Temperature",
+                  "default": 1,
+                  "maximum": 2,
+                  "minimum": 0,
+                  "x-order": 7,
+                  "description": "Sampling temperature between 0 and 2"
+                },
+                "thinking_level": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/thinking_level"
+                    }
+                  ],
+                  "default": "high",
+                  "x-order": 6,
+                  "description": "Thinking level for reasoning. Controls the maximum depth of the model's internal reasoning process."
+                },
+                "max_output_tokens": {
+                  "type": "integer",
+                  "title": "Max Output Tokens",
+                  "default": 65535,
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "x-order": 9,
+                  "description": "Maximum number of tokens to generate"
+                },
+                "system_instruction": {
+                  "type": "string",
+                  "title": "System Instruction",
+                  "default": null,
+                  "x-order": 5,
+                  "nullable": true,
+                  "description": "System instruction to guide the model's behavior"
+                }
+              }
+            },
+            "Output": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "title": "Output",
+              "x-cog-array-type": "iterator",
+              "x-cog-array-display": "concatenate"
+            },
+            "Status": {
+              "enum": [
+                "starting",
+                "processing",
+                "succeeded",
+                "canceled",
+                "failed"
+              ],
+              "type": "string",
+              "title": "Status",
+              "description": "An enumeration."
+            },
+            "thinking_level": {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "type": "string",
+              "title": "thinking_level",
+              "description": "An enumeration."
+            },
+            "ValidationError": {
+              "type": "object",
+              "title": "ValidationError",
+              "required": [
+                "loc",
+                "msg",
+                "type"
+              ],
+              "properties": {
+                "loc": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ]
+                  },
+                  "title": "Location"
+                },
+                "msg": {
+                  "type": "string",
+                  "title": "Message"
+                },
+                "type": {
+                  "type": "string",
+                  "title": "Error Type"
+                }
+              }
+            },
+            "PredictionRequest": {
+              "type": "object",
+              "title": "PredictionRequest",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "title": "Id"
+                },
+                "input": {
+                  "$ref": "#/components/schemas/Input"
+                }
+              }
+            },
+            "PredictionResponse": {
+              "type": "object",
+              "title": "PredictionResponse",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "title": "Id"
+                },
+                "logs": {
+                  "type": "string",
+                  "title": "Logs"
+                },
+                "error": {
+                  "type": "string",
+                  "title": "Error"
+                },
+                "input": {
+                  "$ref": "#/components/schemas/Input"
+                },
+                "output": {
+                  "$ref": "#/components/schemas/Output"
+                },
+                "status": {
+                  "type": "string",
+                  "title": "Status"
+                },
+                "metrics": {
+                  "type": "object",
+                  "title": "Metrics"
+                },
+                "version": {
+                  "type": "string",
+                  "title": "Version"
+                },
+                "created_at": {
+                  "type": "string",
+                  "title": "Created At",
+                  "format": "date-time"
+                },
+                "started_at": {
+                  "type": "string",
+                  "title": "Started At",
+                  "format": "date-time"
+                },
+                "completed_at": {
+                  "type": "string",
+                  "title": "Completed At",
+                  "format": "date-time"
+                }
+              }
+            },
+            "HTTPValidationError": {
+              "type": "object",
+              "title": "HTTPValidationError",
+              "properties": {
+                "detail": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ValidationError"
+                  },
+                  "title": "Detail"
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema_sha256": "3f3a26adf6379186604a77020805dfb486a0e09d7062882fbc6c5bd8fe56b04a",
+      "billing_config": {
+        "current_description": null,
+        "current_tiers": [
+          {
+            "criteria": [
+              {
+                "description": "\u2264 200,000",
+                "subtype": "open-closed",
+                "title": "input token",
+                "type": "range",
+                "value": [
+                  null,
+                  200000
+                ]
+              }
+            ],
+            "description": null,
+            "prices": [
+              {
+                "description": "or 500,000 tokens for $1",
+                "metric": "token_input_count",
+                "metric_display": "input token",
+                "price": "$2",
+                "title": "per million input tokens",
+                "type": "per-unit"
+              },
+              {
+                "description": "or around 83,333 tokens for $1",
+                "metric": "token_output_count",
+                "metric_display": "output token",
+                "price": "$0.012",
+                "title": "per thousand output tokens",
+                "type": "per-unit"
+              }
+            ],
+            "title": null
+          },
+          {
+            "criteria": [
+              {
+                "description": "> 200,000",
+                "subtype": "open",
+                "title": "input token",
+                "type": "range",
+                "value": [
+                  200000,
+                  null
+                ]
+              }
+            ],
+            "description": null,
+            "prices": [
+              {
+                "description": "or 250,000 tokens for $1",
+                "metric": "token_input_count",
+                "metric_display": "input token",
+                "price": "$4",
+                "title": "per million input tokens",
+                "type": "per-unit"
+              },
+              {
+                "description": "or around 55,555 tokens for $1",
+                "metric": "token_output_count",
+                "metric_display": "output token",
+                "price": "$0.018",
+                "title": "per thousand output tokens",
+                "type": "per-unit"
+              }
+            ],
+            "title": null
+          }
+        ]
+      }
+    },
+    "thomasmol/whisper-diarization": {
+      "model_version": "744c4f2bffae674f82e79ed46f9cc54796d4903b3e20e68353e05a93eb10a55c",
+      "schema": {
+        "info": {
+          "title": "Cog",
+          "version": "0.1.0"
+        },
+        "paths": {},
+        "openapi": "3.0.2",
+        "components": {
+          "schemas": {
+            "Input": {
+              "type": "object",
+              "title": "Input",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "title": "File",
+                  "format": "uri",
+                  "default": null,
+                  "x-order": 2,
+                  "nullable": true,
+                  "description": "Or an audio file"
+                },
+                "prompt": {
+                  "type": "string",
+                  "title": "Prompt",
+                  "default": null,
+                  "x-order": 6,
+                  "nullable": true,
+                  "description": "Vocabulary: provide names, acronyms and loanwords in a list. Use punctuation for best accuracy."
+                },
+                "file_url": {
+                  "type": "string",
+                  "title": "File Url",
+                  "default": null,
+                  "x-order": 1,
+                  "nullable": true,
+                  "description": "Or provide: A direct audio file URL"
+                },
+                "language": {
+                  "type": "string",
+                  "title": "Language",
+                  "default": null,
+                  "x-order": 5,
+                  "nullable": true,
+                  "description": "Language of the spoken words as a language code like 'en'. Leave empty to auto detect language."
+                },
+                "translate": {
+                  "type": "boolean",
+                  "title": "Translate",
+                  "default": false,
+                  "x-order": 4,
+                  "description": "Translate the speech into English."
+                },
+                "file_string": {
+                  "type": "string",
+                  "title": "File String",
+                  "default": null,
+                  "x-order": 0,
+                  "nullable": true,
+                  "description": "Either provide: Base64 encoded audio file,"
+                },
+                "num_speakers": {
+                  "type": "integer",
+                  "title": "Num Speakers",
+                  "default": null,
+                  "maximum": 50,
+                  "minimum": 1,
+                  "x-order": 3,
+                  "nullable": true,
+                  "description": "Number of speakers, leave empty to autodetect."
+                }
+              }
+            },
+            "Output": {
+              "type": "object",
+              "title": "Output",
+              "required": [
+                "segments"
+              ],
+              "properties": {
+                "language": {
+                  "type": "string",
+                  "title": "Language",
+                  "nullable": true
+                },
+                "segments": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  },
+                  "title": "Segments"
+                },
+                "num_speakers": {
+                  "type": "integer",
+                  "title": "Num Speakers",
+                  "nullable": true
+                }
+              }
+            },
+            "Status": {
+              "enum": [
+                "starting",
+                "processing",
+                "succeeded",
+                "canceled",
+                "failed"
+              ],
+              "type": "string",
+              "title": "Status",
+              "description": "An enumeration."
+            },
+            "ValidationError": {
+              "type": "object",
+              "title": "ValidationError",
+              "required": [
+                "loc",
+                "msg",
+                "type"
+              ],
+              "properties": {
+                "loc": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ]
+                  },
+                  "title": "Location"
+                },
+                "msg": {
+                  "type": "string",
+                  "title": "Message"
+                },
+                "type": {
+                  "type": "string",
+                  "title": "Error Type"
+                }
+              }
+            },
+            "PredictionRequest": {
+              "type": "object",
+              "title": "PredictionRequest",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "title": "Id"
+                },
+                "input": {
+                  "$ref": "#/components/schemas/Input"
+                }
+              }
+            },
+            "PredictionResponse": {
+              "type": "object",
+              "title": "PredictionResponse",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "title": "Id"
+                },
+                "logs": {
+                  "type": "string",
+                  "title": "Logs"
+                },
+                "error": {
+                  "type": "string",
+                  "title": "Error"
+                },
+                "input": {
+                  "$ref": "#/components/schemas/Input"
+                },
+                "output": {
+                  "$ref": "#/components/schemas/Output"
+                },
+                "status": {
+                  "type": "string",
+                  "title": "Status"
+                },
+                "metrics": {
+                  "type": "object",
+                  "title": "Metrics"
+                },
+                "version": {
+                  "type": "string",
+                  "title": "Version"
+                },
+                "created_at": {
+                  "type": "string",
+                  "title": "Created At",
+                  "format": "date-time"
+                },
+                "started_at": {
+                  "type": "string",
+                  "title": "Started At",
+                  "format": "date-time"
+                },
+                "completed_at": {
+                  "type": "string",
+                  "title": "Completed At",
+                  "format": "date-time"
+                }
+              }
+            },
+            "HTTPValidationError": {
+              "type": "object",
+              "title": "HTTPValidationError",
+              "properties": {
+                "detail": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ValidationError"
+                  },
+                  "title": "Detail"
+                }
+              }
+            }
+          }
+        }
+      },
+      "schema_sha256": "bae334e02db44d92c555f2816a2443c569bc7564c64a52c8325903dd45612b40",
+      "billing_config": null
+    }
+  },
+  "sources": [
+    "https://replicate.com/google/gemini-3.1-pro/api/schema",
+    "https://replicate.com/thomasmol/whisper-diarization/api/schema",
+    "https://replicate.com/pricing",
+    "https://replicate.com/docs/topics/predictions/lifecycle",
+    "https://replicate.com/docs/reference/http",
+    "https://replicate.com/docs/topics/billing"
+  ],
+  "hardware": {
+    "model": "thomasmol/whisper-diarization",
+    "hardware": "gpu-l40s",
+    "micro_usd_per_second": 975,
+    "public_processing_only": true,
+    "deadline_from_creation_seconds": 120
+  },
+  "gemini_limits": {
+    "maximum_input_tokens": 1048576,
+    "maximum_billed_output_tokens": 65536,
+    "requested_output_tokens": 4096,
+    "source": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview"
+  }
+}

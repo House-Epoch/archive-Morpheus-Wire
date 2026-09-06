@@ -21,7 +21,12 @@ from pipeline.directing.executor_config import (
 )
 from pipeline.directing.image_compile import MODEL, PROFILE_ID, compile_image_direction
 from pipeline.directing.media import ImageSelection, prepare_image_director
-from pipeline.directing.observer import PaidObserver, prepare_observer
+from pipeline.directing.observer import (
+    PaidObserver,
+    preflight_still_observer_capacity,
+    preflight_video_observer_capacity,
+    prepare_observer,
+)
 from pipeline.directing.paid import (
     PaidDirectorError,
     PaidImageDirector,
@@ -38,7 +43,10 @@ from pipeline.directing.video_routes import (
     measured_video_timing,
     video_operation_options,
 )
-from pipeline.directing.video_samples import derive_video_samples
+from pipeline.directing.video_samples import (
+    derive_video_samples,
+    video_observer_sample_timestamps,
+)
 from pipeline.production.board import ProductionBoard, canonical, digest
 from pipeline.production.clips import ClipAcceptance
 from pipeline.production.runs import ProductionRuns, load_claimed_run
@@ -102,6 +110,21 @@ class DirectorRuntime:
         rows = await self.client.select_rows('morpheuswire_production_attempts', filters={
             'id': 'eq.' + attempt_id, 'run_id': 'eq.' + self.context['run_id'], 'limit': '1'})
         return bool(rows)
+
+    async def _attempt_is_reserved(self, attempt_id: str) -> bool:
+        """A reservation is still capable of its first POST; existence is not spend."""
+        rows = await self.client.select_rows('morpheuswire_production_attempts', filters={
+            'id': 'eq.' + attempt_id, 'run_id': 'eq.' + self.context['run_id'], 'limit': '1'},
+            columns='id,run_id,status,provider_request_id')
+        statuses = {'reserved', 'submitting', 'submitted', 'reconcile_required', 'complete', 'canceled'}
+        if (len(rows) != 1 or rows[0].get('id') != attempt_id
+                or rows[0].get('run_id') != self.context['run_id']
+                or rows[0].get('status') not in statuses):
+            raise DirectorInputError('Existing attempt lacks its exact durable submission state')
+        row = rows[0]
+        if row['status'] == 'reserved' and row.get('provider_request_id') is not None:
+            raise DirectorInputError('Reserved attempt contradicts its durable provider identity')
+        return row['status'] == 'reserved'
 
     async def attempt_id(self, target: str, purpose: str, revision: dict) -> str:
         """Resume the authorized request lineage from durable records.
@@ -367,15 +390,27 @@ class DirectorRuntime:
             if selected_ids is not None and target not in selected_ids:
                 raise DirectorInputError('The next required authored target is outside this authorized retry scope: ' + target)
             revision = state['revision_stamp']
+            director_id = await self.attempt_id(target, 'director', revision)
+            director_exists = await self._attempt_exists(director_id)
+            director_needs_capacity = not director_exists or await self._attempt_is_reserved(director_id)
+            if stage == 'frames' and director_needs_capacity:
+                from pipeline.directing.visual_capacity import (
+                    check_runtime_look_capacity,
+                )
+                await check_runtime_look_capacity(self)
             prepared = await self._prepare_target(stage, intents[target], state, index)
-            if stage == 'clips':
+            if stage == 'frames':
+                if director_needs_capacity:
+                    preflight_still_observer_capacity(prepared, limits=self.limits)
+            else:
                 # Locked facts cannot be shortened by another paid director
                 # call. Refuse impossible renderer floors before reserving it.
                 preflight_video_renderer(prepared)
+                if director_needs_capacity:
+                    preflight_video_observer_capacity(prepared, limits=self.limits)
             input_ref = await self.put(prepared.record())
             director = self.directors[stage]
-            director_id = await self.attempt_id(target, 'director', revision)
-            if not await self._attempt_exists(director_id):
+            if not director_exists:
                 await director.reserve(**self.identity, attempt_id=director_id, input_reference=input_ref,
                     route=director_route(self.config), usage_job_id=self.context['usage_job_id'],
                     **self.reasoning_reservation_options(director_id))
@@ -406,7 +441,21 @@ class DirectorRuntime:
                     'input_images': len(compiled['references'])}
                 renderer = self.renderers[stage]
                 media_id = await self.attempt_id(target, 'render', revision)
-                if not await self._attempt_exists(media_id):
+                media_exists = await self._attempt_exists(media_id)
+                media_needs_capacity = not media_exists or await self._attempt_is_reserved(media_id)
+                if media_needs_capacity and director_exists:
+                    # Recover purchased direction first. A new render must
+                    # still leave capacity for its unknown output; existing
+                    # paid output instead uses actual observer deduplication.
+                    if stage == 'frames':
+                        from pipeline.directing.visual_capacity import (
+                            check_runtime_look_capacity,
+                        )
+                        await check_runtime_look_capacity(self)
+                        preflight_still_observer_capacity(prepared, limits=self.limits)
+                    else:
+                        preflight_video_observer_capacity(prepared, limits=self.limits)
+                if not media_exists:
                     await renderer.reserve(**self.identity, attempt_id=media_id, target_id=target, compiled=compiled,
                         tariff=tariff(settings['tariff']), maximum_quantities=maximum, repair=bool(self.repair))
                 rendered = await renderer.execute(**self.identity, **self.fence, attempt_id=media_id,
@@ -418,8 +467,7 @@ class DirectorRuntime:
             if stage == 'clips':
                 # Explicit sample timestamps and honest limitations. Complete
                 # video/audio review is a separate owner action below.
-                duration = direction['target_duration_ms']
-                timestamps = sorted({0, duration//2, max(0, duration-200)})
+                timestamps = video_observer_sample_timestamps(direction['target_duration_ms'])
                 sampled = await derive_video_samples(cloud=self.cloud, project_id=self.identity['project_id'],
                     user_id=self.identity['user_id'], reference=artifact_ref, clip_id=target,
                     timestamps_ms=timestamps, limits=self.limits)
@@ -533,6 +581,24 @@ def _safe_failure_details(exc: Exception) -> dict:
         'http_status': status if type(status) is int and 100 <= status <= 599 else None}
 
 
+def _cloud_failure_message(exc: Exception) -> str:
+    """Expose only an exact known SQL condition, never the HTTP response body."""
+    import httpx
+
+    cause = exc.__cause__
+    if isinstance(cause, httpx.HTTPStatusError) and cause.response.status_code == 400:
+        try:
+            details = cause.response.json()
+        except ValueError:
+            details = None
+        if (isinstance(details, dict) and details.get('code') == 'P0001'
+                and details.get('message') == 'production_run_purpose_limit'):
+            return ('This production plan has used its approved response-repair or creative-replan call allowance. '
+                'No new request was submitted. Review the existing results and approve a revised plan before requesting another repair.')
+    return ('Morpheus could not complete a cloud-state operation. '
+        'A Morpheus operator must resolve the cloud-state error before this plan resumes.')
+
+
 async def run_claimed(persistence, *, project_dir: Path) -> dict:
     recovery, binding, identity = await _recover_before_authoring(persistence, project_dir=project_dir)
     context = None
@@ -559,8 +625,7 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
         from pipeline.directing.video_routes import VideoProfileError
         from pipeline.storyatom.contracts import HandoffContractError
         if isinstance(exc, SupabaseRequestError):
-            message = ('Morpheus could not complete a cloud-state operation. '
-                'A Morpheus operator must resolve the cloud-state error before this plan resumes.')
+            message = _cloud_failure_message(exc)
         else:
             message = str(exc)[:8000] if isinstance(exc, (DirectorInputError, HandoffContractError, VideoProfileError)) else type(exc).__name__
         artifact = await ProductionRuns(persistence).cloud.put(project_id=identity['project_id'], user_id=identity['user_id'],

@@ -135,8 +135,18 @@ working set exceeds its bound, or the required target disappears. The runner
 stops before the provider call and records exact missing IDs in its checkpoint.
 Graph recovery and manual packaging preserve the same `authoring_incomplete`
 blocker. No scene, cast, dialogue or other missing story content is invented.
-This pin remains on the draft integration branch pending the full release gate.
+These checks landed in Story Atom #101 and were deployed through Morpheus #675.
 See [[MS Authoring Refusal Proof]] for the hosted checkpoint evidence.
+
+Story Atom #103 landed on main as `51043b819dbd67cc40c7a8c0dea5d19b6fdf7907`.
+This follow-up pin adds pure `preflight_look` validation before visual approval:
+locked fields cannot be overridden, append operations require declared arrays,
+and resolved values must satisfy the canonical visual schema. Rejected receipts
+retain the exact raw response and a separate repair candidate; they never
+approve the draft or alter its source. Prompt and schema bytes are unchanged.
+The consumer must expose an explicit bounded repair decision for that candidate.
+The pin is prepared for the next Morpheus release; the currently deployed #679
+still uses `922733908295abfddccc1337b96aeb3da765567d`.
 
 - `vendors/STORY_ATOM_REF` is the single source of truth. The submodule gitlink
   must equal it (`tests/test_story_atom_vendor_pin.py`).

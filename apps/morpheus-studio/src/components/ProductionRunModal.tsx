@@ -165,6 +165,8 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const lookReviewed = review?.stage === 'look' && Boolean(review.visual_bible)
     && (review.reference_previews || []).every(item => loadedReferences.has(item.artifact_id));
   const unresolvedLook = (review?.visual_bible?.unresolved_decisions.length || 0) > 0;
+  const invalidLook = review?.stage === 'look' && review.look_preflight?.valid === false;
+  const rendererBlocked = review?.stage === 'look' && review.renderer_capacity?.blocked === true;
   const catalogVariants = review?.catalog?.entries.flatMap(entry => entry.variants) || [];
   const missingVariants = catalogVariants.filter(variant => !variant.assets.some(asset => asset.approval !== 'rejected')).length;
   const approvedPlan = budget?.plan && typeof budget.plan === 'object' ? budget.plan as Record<string, number> : null;
@@ -192,6 +194,12 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
               alt={`Visual reference ${item.artifact_id}`} onLoad={() => setLoadedReferences(old => new Set([...old, item.artifact_id]))}
               onError={() => setError('A visual reference could not load. Close and reopen to refresh access.')} />)}
             {unresolvedLook ? <div role="alert"><strong>Visual decisions still required</strong><ul>{review.visual_bible.unresolved_decisions.map(item => <li key={item}>{item}</li>)}</ul></div> : null}
+            {invalidLook ? <div role="alert"><strong>Visual preparation needs repair</strong>
+              <ul>{review.look_preflight!.issues.map((item, index) => <li key={index}>{item.message}</li>)}</ul>
+              <p>Request visual changes with your review reason. Another preparation call requires your approval.</p></div> : null}
+            {rendererBlocked ? <div role="alert"><strong>Renderer capacity needs attention</strong>
+              <ul>{review.renderer_capacity!.issues.map((item, index) => <li key={index}>{item.message}</li>)}</ul>
+              <p>This separate check covers the look alone. The complete clip prompt must also fit. Request visual changes with your review reason.</p></div> : null}
             {review.catalog ? <>
               <strong>Entity references</strong>
               <p>{review.catalog.entries.length} entities, {catalogVariants.length} variants, {missingVariants} variants without a usable reference. Approval covers only the exact reference images shown here.</p>
@@ -287,7 +295,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
             runId.current = crypto.randomUUID(); setCaps({}); setFramingApproved(false); setClipTimingApproved(false); setAuthoringReason('');
             setEndingPlan(false); setEndReason(''); await reload(); })}>End plan and prepare a new budget</button> : review ? <>
           <button type="button" className="edit-media-modal-cancel" disabled={busy || !inspected || !reason.trim()} onClick={() => void act(() => decide('rejected'))}>{review.stage === 'look' ? 'Request visual changes' : 'Reject take'}</button>
-          <button type="button" className="edit-media-modal-apply" disabled={busy || !inspected || !reason.trim() || unresolvedLook} onClick={() => void act(() => decide('approved'))}>{review.stage === 'look' ? 'Approve visual bible' : 'Approve take and continue'}</button>
+          <button type="button" className="edit-media-modal-apply" disabled={busy || !inspected || !reason.trim() || unresolvedLook || invalidLook || rendererBlocked} onClick={() => void act(() => decide('approved'))}>{review.stage === 'look' ? 'Approve visual bible' : 'Approve take and continue'}</button>
         </> : run && diagnostic?.replacement ? <button type="button" className="edit-media-modal-apply"
           disabled={busy || loading || !replacementApproved || !replacementReason.trim()}
           onClick={() => void act(async () => {

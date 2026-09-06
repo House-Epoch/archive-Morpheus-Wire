@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-
 KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "staff_outbox_publisher_scheduler_failed",
     "staff_outbox_publisher_shutdown_exception",
@@ -82,6 +81,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "bridge_cover_uploaded",
     "bridge_list_projects_cloud_lookup_failed",
     "bridge_list_projects_pipeline_jobs_lookup_failed",
+    "bridge_list_projects_production_runs_lookup_failed",
     "bridge_project_update_failed",
     "bridge_project_updated",
     "bridge_return_cloud_lookup_failed",
@@ -473,6 +473,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "project_list_served_from_stale_cache",
     "workspace_checkpoint_overlay_failed",
     "workspace_execution_state_attach_failed",
+    "workspace_production_output_failed",
     "workspace_workers_attach_failed",
     "workspace_workers_attach_invalid_response",
     "workspace_workers_refresh_after_recovery_failed",

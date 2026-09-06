@@ -19,6 +19,20 @@ from pipeline.directing.media import DirectorMediaLimits, _dimensions
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.production.artifacts import CloudArtifacts
 
+# (duration numerator, duration denominator, offset in milliseconds), in
+# opening/midpoint/near-end order. Capacity and actual sampling share this plan.
+# Future sample pixels are unknown, so reserve one slot per point even when
+# identical decoded images might later share a content-addressed artifact.
+VIDEO_OBSERVER_SAMPLE_PLAN = ((0, 1, 0), (1, 2, 0), (1, 1, -200))
+
+
+def video_observer_sample_timestamps(target_duration_ms: int) -> tuple[int, ...]:
+    """Keep the existing requested-timeline samples, including short-clip deduplication."""
+    if type(target_duration_ms) is not int or target_duration_ms < 1:
+        raise DirectorInputError('Video observation requires a positive integer target duration')
+    return tuple(sorted({max(0, target_duration_ms * numerator // denominator + offset)
+                         for numerator, denominator, offset in VIDEO_OBSERVER_SAMPLE_PLAN}))
+
 
 @dataclass(frozen=True)
 class VideoEvidenceLimits:

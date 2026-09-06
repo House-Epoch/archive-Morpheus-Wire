@@ -2005,6 +2005,11 @@ export interface ProductionReview {
   video_direction?: ProductionVideoDecision;
   renderer?: { provider: string; model: string; request_profile_id: string; route_id: string; operation: string };
   observation?: { summary: string; facts: string[]; differences: unknown[]; uncertainties: unknown[]; recommendation: string };
+  look_preflight?: { valid: boolean; bible_sha256: string;
+    issues: { code: string; pointer: string; message: string }[] };
+  renderer_capacity?: { applicable: boolean; available: boolean | null; blocked: boolean;
+    bible_sha256: string; complete_prompt_check_required: boolean;
+    issues: { code: string; pointer: string; message: string }[] };
   visual_bible?: { bible_id: string; values: Record<string, unknown>; overrides: unknown[]; locks: unknown[];
     unresolved_decisions: string[]; reference_artifact_ids: string[]; source_ids: string[] };
   reference_previews?: { artifact_id: string; url: string }[];

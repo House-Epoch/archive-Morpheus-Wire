@@ -12,6 +12,12 @@ from uuid import UUID
 from persistence.assets.core import _storage_safe_object_path, guess_asset_kind
 from pipeline.directing.media import _dimensions
 from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.visual_capacity import (
+    frozen_renderer_constraints,
+    require_renderer_capacity,
+    visual_renderer_capacity,
+)
+from pipeline.directing.visual_preflight import preflight_visual_bible
 from pipeline.storyatom.contracts import contract_call
 
 
@@ -167,18 +173,12 @@ async def consume_visual_review(runtime):
     if not reviews:
         return None
     row = reviews[-1]
-    if row['decision'] == 'rejected' and runtime.context['plan'].get('repair_hold_micro_usd', 0) > 0:
-        candidate = await runtime.read(row['candidate_reference'], 'manifest')
-        if (candidate.get('stage') != 'look' or candidate.get('revision_stamp') != revision
-                or candidate.get('target_id') != row['target_id'] or row.get('reviewer_user_id') != runtime.identity['user_id']):
-            raise DirectorInputError('Visual repair requires the exact authenticated owner rejection')
-        runtime.repair = {**row, 'candidate': candidate}
-        return None
-    if row['decision'] != 'approved':
+    repairing = row['decision'] == 'rejected' and runtime.context['plan'].get('repair_hold_micro_usd', 0) > 0
+    if row['decision'] != 'approved' and not repairing:
         return runtime.result('pending_review' if row['decision'] == 'pending' else 'needs_input',
             stage='prepare', review_id=row['id'], target_id=row['target_id'])
     if row.get('reviewer_user_id') != runtime.identity['user_id'] or not row.get('reason', '').strip():
-        raise DirectorInputError('Visual approval requires the actual authenticated owner and reason')
+        raise DirectorInputError('Visual review requires the actual authenticated owner and reason')
     candidate = await runtime.read(row['candidate_reference'], 'manifest')
     if (candidate.get('format') != 'ms.director_review/v1' or candidate.get('stage') != 'look'
             or candidate.get('target_id') != row['target_id'] or candidate.get('revision_stamp') != revision
@@ -187,8 +187,21 @@ async def consume_visual_review(runtime):
         raise DirectorInputError('Visual review differs from this exact frozen draft and source catalog')
     bible = await runtime.read(candidate['visual_bible_reference'], 'look')
     await contract_call({'operation': 'validate', 'type': 'VisualBible', 'value': bible})
-    if (bible['approval'] != 'draft' or bible['unresolved_decisions']
+    if (bible['approval'] != 'draft'
             or bible['bible_id'] != row['target_id'] or bible['look_revision'] != revision['look_revision']):
+        raise DirectorInputError('Visual draft must match the reviewed bible identity')
+    checked = await preflight_visual_bible(bible)
+    capacity = visual_renderer_capacity(bible, await frozen_renderer_constraints(runtime.read, runtime.context))
+    if repairing:
+        runtime.repair = {
+            **row, 'candidate': candidate, 'look_preflight': checked, 'renderer_capacity': capacity,
+            'purpose': 'semantic_replan' if checked['valid'] and not capacity['blocked'] else 'contract_repair',
+        }
+        return None
+    if not checked['valid']:
+        raise DirectorInputError('Request visual changes to repair conflicting look rules before approval')
+    require_renderer_capacity(capacity)
+    if bible['unresolved_decisions']:
         raise DirectorInputError('Visual draft must be resolved and match the reviewed bible identity')
     catalog = await runtime.read(refs['catalog_draft'], 'catalog')
     supplied = await visual_owner_references(runtime)

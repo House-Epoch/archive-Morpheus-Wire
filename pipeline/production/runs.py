@@ -10,6 +10,11 @@ import json
 import os
 from uuid import UUID, uuid5
 
+from pipeline.directing.visual_capacity import (
+    frozen_renderer_constraints,
+    visual_renderer_capacity,
+)
+from pipeline.directing.visual_preflight import preflight_visual_bible
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.budget import ProductionBudget
 from pipeline.storyatom.contracts import contract_call
@@ -298,7 +303,7 @@ class ProductionRuns:
         return await self.client.select_rows('morpheuswire_production_reviews', filters={
             'run_id': 'eq.' + str(UUID(run_id)), 'order': 'created_at.asc'})
 
-    async def look_review(self, *, project_id: str, user_id: str, row: dict) -> dict:
+    async def look_review(self, *, project_id: str, user_id: str, row: dict, context: dict) -> dict:
         """Re-read every exact visual artifact for display and again for approval."""
         candidate = await self._json(project_id, user_id, row['candidate_reference'], 'manifest')
         if (candidate.get('format') != 'ms.director_review/v1' or candidate.get('stage') != 'look'
@@ -353,11 +358,16 @@ class ProductionRuns:
                 raise ProductionRunError('Catalog component names differ from their exact canonical source')
         elif candidate.get('component_names'):
             raise ProductionRunError('Catalog component names require their exact canonical source artifact')
-        return {'visual_bible': bible, 'catalog': catalog, 'artifacts': artifacts, 'component_names': component_names}
+        async def read(reference, role):
+            return await self._json(project_id, user_id, reference, role)
+        constraints = await frozen_renderer_constraints(read, context)
+        return {'visual_bible': bible, 'catalog': catalog, 'artifacts': artifacts, 'component_names': component_names,
+                'look_preflight': await preflight_visual_bible(bible),
+                'renderer_capacity': visual_renderer_capacity(bible, constraints)}
 
     async def review(self, *, project_id: str, user_id: str, run_id: str, review_id: str,
                      revision_stamp: dict, decision: str, reason: str) -> dict:
-        await self.get(project_id=project_id, user_id=user_id, run_id=run_id)
+        run = await self.get(project_id=project_id, user_id=user_id, run_id=run_id)
         if decision not in {'approved', 'rejected'} or not reason.strip():
             raise ProductionRunError('Explicit owner decision and reason are required')
         rows = [row for row in await self.reviews(project_id=project_id, user_id=user_id, run_id=run_id)
@@ -365,7 +375,13 @@ class ProductionRuns:
         if not rows:
             raise FileNotFoundError('Review unavailable')
         if rows[0]['stage'] == 'look' and decision == 'approved':
-            visual = await self.look_review(project_id=project_id, user_id=user_id, row=rows[0])
+            budget = await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
+            visual = await self.look_review(project_id=project_id, user_id=user_id, row=rows[0],
+                context={**run['context'], 'plan': budget['plan']})
+            if not visual['look_preflight']['valid']:
+                raise ProductionRunError('Request visual changes to repair conflicting look rules before approval')
+            if visual['renderer_capacity']['blocked']:
+                raise ProductionRunError(' '.join(item['message'] for item in visual['renderer_capacity']['issues']))
             if visual['visual_bible']['unresolved_decisions'] or rows[0]['revision_stamp'] != revision_stamp:
                 raise ProductionRunError('Resolve every visual decision at the current look revision before approval')
         return await self.client.rpc('morpheuswire_decide_production_review', {

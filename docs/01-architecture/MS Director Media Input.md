@@ -52,6 +52,25 @@ request. [[MS Paid Director]] binds model, route, parameters and token limits
 into the budget service's `request_digest` and performs its fence/revision check.
 Restoring a historical input does not make its board current.
 
+Before reserving a still director call, the worker checks that its exact prepared
+image context leaves one image slot for the generated frame in the observer's
+authorized limit. Previous accepted frames already count in that context. With
+a fourteen-image observer limit, thirteen distinct director images fit; fourteen
+stop with an actionable capacity error before paid dispatch. References and the
+immutable executor configuration are never trimmed or changed to pass this check.
+This count guard does not establish a current story's actual frame selection or
+replace the observer's byte, provenance and decoding checks.
+
+Clips use the same count guard before director or renderer reservation, with
+capacity for the complete runtime sample plan: opening, midpoint, and 200ms
+before the requested end. Sampling and preflight share that plan in
+`video_samples.py`. Eleven distinct director images plus three sample slots fit
+a fourteen-image observer; twelve do not. Previous clip samples already present
+in the prepared context count once, and future pixels cannot be assumed identical
+to make the request fit. An executor whose sample limit is smaller than the plan
+also stops before spending. Sample timestamps, historical evidence, required
+references and `audio_inspected:false` are unchanged.
+
 The runtime view uses `TARGET_FRAME.intent` for the canonical FrameIntent.
 `CONTINUITY.observations` and `observation_artifacts` are populated from verified
 cloud observation records. `MEDIA.artifacts` is populated from the bytes actually

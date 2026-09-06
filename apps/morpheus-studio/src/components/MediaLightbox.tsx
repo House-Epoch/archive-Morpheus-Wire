@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useOverlayLock } from '../hooks/useOverlayLock';
 
@@ -35,13 +36,14 @@ export function MediaLightbox({ items, startIndex, isOpen, onClose }: MediaLight
   useOverlayLock('media-lightbox', isOpen && items.length > 0);
 
   if (!isOpen || items.length === 0) return null;
-  return (
+  return createPortal(
     <MediaLightboxContent
       key={`${startIndex}:${items.map((item) => item.id).join('|')}`}
       items={items}
       startIndex={startIndex}
       onClose={onClose}
-    />
+    />,
+    document.body,
   );
 }
 

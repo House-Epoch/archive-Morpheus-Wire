@@ -1004,6 +1004,7 @@ async def _latest_pipeline_jobs_for_projects(
     project_ids: list[str],
     *,
     deps: GatewayBridgeProjectDependencies,
+    production_runs: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Return the newest durable queue row for each listed project.
 
@@ -1056,6 +1057,17 @@ async def _latest_pipeline_jobs_for_projects(
             continue
         by_project.setdefault(project_id, []).append(row)
     for project_id, items in by_project.items():
+        if production_runs and project_id in production_runs:
+            run_id = production_runs[project_id]['run_id']
+            items = [item for item in items if isinstance(item.get('payload'), dict)
+                and (item['payload'].get('ms_director') or {}).get('run_id') == run_id]
+            if not items:
+                continue
+            # An earlier preparation failure does not outrank a later frame
+            # completion in this exact plan. The legacy frontier rule below
+            # applies only to projects without an active production run.
+            latest[project_id] = items[0]
+            continue
         newest = items[0]
         newest_status = str(newest.get("status") or "").strip().lower()
         if newest_status in {"queued", "running", "idle"}:
@@ -1077,6 +1089,54 @@ async def _latest_pipeline_jobs_for_projects(
         )
         latest[project_id] = preferred_error or newest
     return latest
+
+
+async def _current_directory_production_runs(project_ids, owner_user_id, *, deps):
+    """One compact owner-filtered lookup; never open a graph or load media."""
+    from pipeline.production.runs import production_director_enabled
+
+    if not production_director_enabled() or not project_ids:
+        return {}
+    safe = [identity for identity in dict.fromkeys(project_ids)
+        if identity and all(char.isalnum() or char in {'_', '-'} for char in identity)]
+    if not safe:
+        return {}
+    try:
+        rows = await asyncio.wait_for(deps.supabase_rest_select('morpheuswire_production_runs', params={
+            'project_id': 'in.('+','.join(safe)+')', 'owner_user_id': 'eq.'+owner_user_id,
+            'status': 'neq.closed', 'select': 'run_id,project_id,owner_user_id,status',
+            'limit': str(len(safe))}), timeout=_LIST_PIPELINE_JOB_LOOKUP_TIMEOUT_SECONDS)
+    except Exception as exc:  # bare-except-ok: translate failed cloud authority to explicit HTTP503
+        deps.gateway_log(logging.WARNING, 'bridge_list_projects_production_runs_lookup_failed',
+            error_type=type(exc).__name__, project_count=len(safe))
+        raise HTTPException(status_code=503, detail='Current production plan summaries are temporarily unavailable') from exc
+    return {row['project_id']: row for row in rows or [] if isinstance(row, dict)
+        and row.get('project_id') in safe and row.get('owner_user_id') == owner_user_id
+        and row.get('status') in {'pending_preparation', 'ready'}}
+
+
+def _apply_directory_production_run(summary, run, latest_job):
+    """Display current-plan stage progress, never a prior film's85% checkpoint."""
+    stage, completed, total = 'prepare', 0, 0
+    if run['status'] == 'ready':
+        # Ready means bootstrap prerequisites exist, not that the current
+        # preparation/look-review job has finished authoring the media lanes.
+        stage = 'frames'
+        payload = latest_job.get('payload', {}) if latest_job else {}
+        binding, result = payload.get('ms_director') or {}, payload.get('ms_director_result') or {}
+        if binding.get('run_id') == run['run_id'] and binding.get('operation') in {'prepare', 'frames', 'clips'}:
+            stage = binding['operation']
+            if (stage != 'prepare' and result.get('run_id') == run['run_id'] and result.get('stage') == stage
+                    and type(result.get('completed')) is int and type(result.get('total')) is int
+                    and 0 <= result['completed'] <= result['total']):
+                completed, total = result['completed'], result['total']
+    done = bool(total) and completed == total
+    status = ('generating_assets' if stage == 'prepare' else
+        'timeline_review' if stage == 'frames' and done else
+        'video_review' if stage == 'clips' and done else
+        'generating_frames' if stage == 'frames' else 'generating_video')
+    summary.update(status=status, progress=completed*100//total if total else 0,
+        currentGate='timeline' if stage == 'frames' and done else 'video' if done else None)
 
 
 def _summary_checkpoint_patch(
@@ -1564,15 +1624,17 @@ async def bridge_list_projects(
 
     total = len(all_rows)
     page_rows = all_rows[offset : offset + limit]
+    production_runs = await _current_directory_production_runs(
+        [str(row.get('id') or '') for row in page_rows], owner_user_id, deps=deps)
     latest_pipeline_jobs = await _latest_pipeline_jobs_for_projects(
         [str(row.get("id") or "") for row in page_rows],
-        deps=deps,
+        deps=deps, production_runs=production_runs,
     )
 
     hydrate_targets = [
         (str(row.get("id") or ""), deps.user_project_dir(owner_user_id, str(row.get("id") or "")))
         for row in page_rows
-        if row.get("id")
+        if row.get("id") and row['id'] not in production_runs
     ]
     if hydrate and hydrate_targets:
         # Bounded wait -- this call was blocking on asyncio.gather() for as
@@ -1631,7 +1693,8 @@ async def bridge_list_projects(
     # missing replica falls back to the durable row, which the worker keeps
     # current on its own.
     with time_span("summaries"):
-        disk_summaries = await _disk_summaries_off_loop(owner_user_id, page_rows, deps=deps)
+        disk_summaries = await _disk_summaries_off_loop(owner_user_id,
+            [row for row in page_rows if row.get('id') not in production_runs], deps=deps)
     summaries: list[dict[str, Any]] = []
     for row in page_rows:
         project_id = str(row.get("id") or "")
@@ -1702,7 +1765,13 @@ async def bridge_list_projects(
                 "updatedAt": latest_job.get("updated_at"),
                 "execution": execution,
             }
+        if project_id in production_runs:
+            _apply_directory_production_run(summary, production_runs[project_id], latest_job)
         summaries.append(summary)
+        if project_id in production_runs:
+            # A response projection must not overwrite the older production's
+            # checkpoint, approval metadata or files. Supabase run rows own it.
+            continue
         if project_dir.exists() and project_dir.is_dir():
             # Never persist a checkpoint derived from a tree we know is stale.
             # A hydrate that timed out leaves the scaffold behind the worker's

@@ -19,6 +19,12 @@ from pipeline.directing.media import (
 )
 from pipeline.directing.paid import PaidImageDirector
 from pipeline.directing.prompts import AssembledDirector, DirectorInputError
+from pipeline.directing.visual_capacity import (
+    frozen_renderer_constraints,
+    renderer_constraints,
+    visual_renderer_capacity,
+)
+from pipeline.directing.visual_preflight import preflight_visual_bible
 from pipeline.production.board import canonical
 from pipeline.storyatom.contracts import contract_call
 
@@ -101,6 +107,39 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
         instruction += ('\n\nApply runtime_context.owner_preparation_instruction as the owner\'s creative brief within '
             'the approved frame and clip policies. Preserve canonical story facts, identities, chronology and dialogue. '
             'This brief cannot expand permissions, spending limits or acceptance authority; report conflicts explicitly.')
+    if 'visual_repair_diagnostics' in runtime:
+        if not visual or not isinstance(runtime.get('rejected_visual_draft'), dict):
+            raise DirectorInputError('Visual repair requires the exact rejected draft')
+        checked = await preflight_visual_bible(runtime['rejected_visual_draft'])
+        if checked['valid'] or checked != runtime['visual_repair_diagnostics']:
+            raise DirectorInputError('Visual repair diagnostics changed before owner preparation')
+        instruction += ('\n\nRepair the exact rejected_visual_draft using visual_repair_diagnostics and owner_review_reason. '
+                        'Preserve canonical story facts and locked visual constraints; do not clear locks or approve the draft. '
+                        'Remove conflicting overrides or author compatible base values before locking them. '
+                        'Return a complete replacement draft and report unresolved owner choices explicitly.')
+    if 'renderer_prompt_constraints' in runtime:
+        if not visual:
+            raise DirectorInputError('Visual renderer constraints belong only to visual preparation')
+        constraints = runtime['renderer_prompt_constraints']
+        reference = constraints['executor_reference']
+        config = await _read_json(cloud, project_id, user_id, reference, 'manifest', limits.max_total_bytes) if reference else None
+        if constraints != renderer_constraints(config, reference, runtime['budget_plan']):
+            raise DirectorInputError('Visual renderer constraints differ from exact frozen executor evidence')
+        instruction += ('\n\nUse runtime_context.renderer_prompt_constraints to author concise, non-repetitive executable '
+                        'visual values within the eligible renderers\' total prompt limits. The full clip also carries exact facts, '
+                        'dialogue, locks and visual-input guidance, so a look-only fit is insufficient. Preserve every executable '
+                        'visual constraint and all source/reference context. Put explanatory rationale outside values only when '
+                        'the executable visual meaning remains complete in values. Do not truncate requirements, switch '
+                        'unapproved profiles, or claim approval; report incompatible constraints explicitly.')
+        if 'visual_renderer_repair_diagnostics' in runtime:
+            checked_capacity = visual_renderer_capacity(runtime['rejected_visual_draft'], constraints)
+            if not checked_capacity['blocked'] or checked_capacity != runtime['visual_renderer_repair_diagnostics']:
+                raise DirectorInputError('Visual renderer repair evidence changed before owner preparation')
+            instruction += ('\n\nRepair the exact rejected_visual_draft using visual_renderer_repair_diagnostics and '
+                            'owner_review_reason. These are renderer-capacity issues separate from source-owner semantic validation. '
+                            'Return the complete replacement draft, preserving required visual meaning and unresolved choices.')
+    elif 'visual_renderer_repair_diagnostics' in runtime:
+        raise DirectorInputError('Visual renderer repair requires its exact frozen renderer constraints')
     task = {'CALL': {'agent_role': 'story_owner', 'execution_mode': 'production',
         'context_manifest': prepared['task']['context_manifest'], 'prompt_release': RELEASE},
         'PROJECT': {'project_id': project_id}, 'OWNER_REQUEST': prepared,
@@ -144,8 +183,18 @@ async def accept_story_owner(*, cloud, project_id: str, user_id: str,
         result = await cloud.put(project_id=project_id, user_id=user_id, role='look' if visual else 'intent',
             media_type='application/json', content=canonical(receipt['result']))
         result_reference = result.reference()
-    return {'status': receipt['status'], 'receipt_reference': artifact.reference(),
+    outcome = {'status': receipt['status'], 'receipt_reference': artifact.reference(),
         'result_reference': result_reference}
+    if (visual and receipt['status'] == 'rejected'
+            and receipt.get('diagnostic', {}).get('code') == 'INVALID_LOOK_SEMANTICS'
+            and isinstance(receipt.get('draft_result'), dict)):
+        checked = await preflight_visual_bible(receipt['draft_result'])
+        if checked['valid'] or checked != receipt['diagnostic'].get('preflight'):
+            raise DirectorInputError('Rejected visual draft differs from its source-owner diagnostics')
+        draft = await cloud.put(project_id=project_id, user_id=user_id, role='look',
+            media_type='application/json', content=canonical(receipt['draft_result']))
+        outcome.update(draft_reference=draft.reference(), look_preflight=checked)
+    return outcome
 
 
 class PaidStoryOwner(PaidImageDirector):
@@ -319,9 +368,14 @@ async def prepare_claimed_production(runtime):
         owner_runtime['bible_id'] = 'bible_' + runtime.id(target, 'bible', revision)
         owner_runtime['catalog_draft_reference'] = refs['catalog_draft']
         owner_runtime['reference_images'] = await visual_owner_references(runtime)
+        owner_runtime['renderer_prompt_constraints'] = await frozen_renderer_constraints(runtime.read, runtime.context)
         if getattr(runtime, 'repair', None):
             owner_runtime['rejected_visual_draft'] = await runtime.read(runtime.repair['candidate']['visual_bible_reference'], 'look')
             owner_runtime['owner_review_reason'] = runtime.repair['reason']
+            if not runtime.repair['look_preflight']['valid']:
+                owner_runtime['visual_repair_diagnostics'] = runtime.repair['look_preflight']
+            if runtime.repair.get('renderer_capacity', {}).get('blocked'):
+                owner_runtime['visual_renderer_repair_diagnostics'] = runtime.repair['renderer_capacity']
     if phase in {'clip_planning', 'clip_performance'}:
         from pipeline.directing.video_routes import video_operation_options
         owner_runtime.update(coverage_plan=coverage, accepted_frames=assignment['accepted_frames'],
@@ -341,47 +395,61 @@ async def prepare_claimed_production(runtime):
     await owner.reserve(**runtime.identity, attempt_id=attempt_id, input_reference=input_ref,
         route=director_route(runtime.config), usage_job_id=runtime.context['usage_job_id'],
         **runtime.reasoning_reservation_options(attempt_id,
-            purpose='semantic_replan' if getattr(runtime, 'repair', None) else 'normal'))
+            purpose=(runtime.repair.get('purpose', 'semantic_replan') if getattr(runtime, 'repair', None) else 'normal')))
     paid = await owner.execute(**runtime.identity, **runtime.fence, attempt_id=attempt_id)
     return await _finish_owner(runtime, owner, paid, phase, target)
 
 
 async def _finish_owner(runtime, owner, paid, phase, target):
-    if paid['status'] != 'authoring_ready':
+    rejected_visual = (phase == 'visuals' and paid['status'] == 'needs_input'
+                       and paid.get('attempt', {}).get('status') == 'complete')
+    if paid['status'] != 'authoring_ready' and not rejected_visual:
         return await runtime._pending(paid, 'prepare', target, 0, 1)
     # Recover the exact provider text, including malformed/duplicate fields, from
     # the purchased response artifact; never substitute reserialized JSON.
     attempt = paid['attempt']
     request_record = await runtime.read(attempt['input_manifest'], 'manifest')
     prepared = await restore_story_owner(cloud=runtime.cloud, project_id=runtime.identity['project_id'],
-        user_id=runtime.identity['user_id'], input_reference=request_record['input_reference'], limits=runtime.limits.images)
+                                         user_id=runtime.identity['user_id'], input_reference=request_record['input_reference'], limits=runtime.limits.images)
     response = await runtime.read(attempt['response_manifest'], 'observation')
-    texts = [part.get('text') for item in response.get('output', []) if item.get('type') == 'message'
-        and item.get('role') == 'assistant' for part in item.get('content', []) if part.get('type') == 'output_text']
+    if rejected_visual and (response.get('status') != 'completed'
+                            or response.get('model') != attempt['tariff_snapshot']['model']):
+        return await runtime._pending(paid, 'prepare', target, 0, 1)
+    output = response.get('output')
+    texts = []
+    if isinstance(output, list):
+        texts = [part.get('text') for item in output if isinstance(item, dict)
+                 and item.get('type') == 'message' and item.get('role') == 'assistant' and isinstance(item.get('content'), list)
+                 for part in item['content'] if isinstance(part, dict) and part.get('type') == 'output_text']
     if len(texts) != 1 or not isinstance(texts[0], str):
-        raise DirectorInputError('Owner response does not contain one exact JSON result')
+        return await runtime._pending(paid, 'prepare', target, 0, 1)
     receipt = await accept_story_owner(cloud=runtime.cloud, project_id=runtime.identity['project_id'],
-        user_id=runtime.identity['user_id'], prepared=prepared, raw_response=texts[0])
-    if receipt['status'] != 'accepted':
+                                       user_id=runtime.identity['user_id'], prepared=prepared, raw_response=texts[0])
+    repair_only = phase == 'visuals' and bool(receipt.get('draft_reference'))
+    if receipt['status'] != 'accepted' and not repair_only:
         return runtime.result('needs_input', stage='prepare', diagnostic_reference=receipt['receipt_reference'])
     if phase == 'visuals':
         task = json.loads(prepared.assembled.task_json)['OWNER_REQUEST']['task']
         bible_id = task['runtime_context']['bible_id']
         revision = task['runtime_context']['revision_stamp']
-        candidate = await runtime.put({'format': 'ms.director_review/v1', 'stage': 'look',
-            'target_id': bible_id, 'revision_stamp': revision, 'visual_bible_reference': receipt['result_reference'],
-            'receipt_reference': receipt['receipt_reference'], 'catalog_reference': runtime.context['refs']['catalog_draft'],
-            'catalog_sources_reference': runtime.context['refs']['catalog_sources'],
-            'component_names': (await runtime.read(runtime.context['refs']['catalog_sources'], 'manifest'))['component_names']})
+        draft_reference = receipt['draft_reference'] if repair_only else receipt['result_reference']
+        candidate_value = {'format': 'ms.director_review/v1', 'stage': 'look',
+                           'target_id': bible_id, 'revision_stamp': revision, 'visual_bible_reference': draft_reference,
+                           'receipt_reference': receipt['receipt_reference'], 'catalog_reference': runtime.context['refs']['catalog_draft'],
+                           'catalog_sources_reference': runtime.context['refs']['catalog_sources'],
+                           'component_names': (await runtime.read(runtime.context['refs']['catalog_sources'], 'manifest'))['component_names']}
+        if repair_only:
+            candidate_value.update(repair_only=True, look_preflight=receipt['look_preflight'])
+        candidate = await runtime.put(candidate_value)
         review_id = runtime.id(bible_id, 'review', revision)
         await runtime.runs.publish_review(**runtime.identity, **runtime.fence, stage='look', target_id=bible_id,
-            review_id=review_id, revision_stamp=revision, candidate_reference=candidate)
+                                          review_id=review_id, revision_stamp=revision, candidate_reference=candidate)
         return runtime.result('pending_review', stage='prepare', prepared_phase='visuals', review_id=review_id,
-            target_id=bible_id, receipt_reference=receipt['receipt_reference'], draft_reference=receipt['result_reference'])
+                              target_id=bible_id, receipt_reference=receipt['receipt_reference'], draft_reference=draft_reference)
     output_key = 'coverage' if phase == 'coverage' else 'clip_plan' if phase == 'clip_planning' else 'clip_lane'
     await _attach(runtime, {output_key: receipt['result_reference']})
     if phase == 'clip_planning':
         # A durable clip plan is the checkpoint between distinct metered owners.
         return await prepare_claimed_production(runtime)
     return runtime.result('complete', stage='prepare', completed=1, total=1,
-        prepared_phase=phase, receipt_reference=receipt['receipt_reference'], result_reference=receipt['result_reference'])
+                          prepared_phase=phase, receipt_reference=receipt['receipt_reference'], result_reference=receipt['result_reference'])
