@@ -226,7 +226,7 @@ export function ProgressButton({
     !disabled &&
     !isBusy &&
     !uploadLocked &&
-    ((state.mode === 'approve' && canApprove) ||
+    (progressView || (state.mode === 'approve' && canApprove) ||
       (state.mode === 'export' && exportReady) ||
       state.mode === 'retry' ||
       // Frame/video: click toggles pause (while playing) or resume (while paused).
