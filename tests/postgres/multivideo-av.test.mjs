@@ -53,7 +53,7 @@ async function definitions() {
     and proname in ('morpheuswire_reserve_director_request','morpheuswire_begin_director_request',
     'morpheuswire_settle_director_request') order by proname`)).rows;
 }
-async function sourceSelection({multi=true,images=0,rejected=false}={}) {
+async function sourceSelection({multi=true,images=0,rejected=false,predecessorTakeId=null}={}) {
   const sourceRun=randomUUID(),run=randomUUID(),project='audit_'+run.replaceAll('-','');
   await rpc('morpheuswire_create_production_budget',[sourceRun,'source',owner,plan,revision]);
   const source=await asset('source','clip',{checksum:'b'.repeat(64),mime:'video/mp4'}),media=randomUUID();
@@ -70,8 +70,13 @@ async function sourceSelection({multi=true,images=0,rejected=false}={}) {
     recorded_at:new Date(Date.now()-1000).toISOString(),expires_at:new Date(Date.now()+3600000).toISOString(),
     maximum_micro_usd:6000000,operator_authorized:true,automatic_acceptance:false};
   for(let i=0;i<images;i++) selected.image_references.push(await asset('source','identity',{mime:'image/jpeg'}));
+  const candidate=await document('source',{format:'ms.director_review/v1',stage:'clips',target_id:selected.clip_id,
+    artifact_reference:source,acceptance:{artifact_reference:source,predecessor_take_id:predecessorTakeId,
+      input_reference:selected.director_input_reference,direction_reference:selected.direction_reference,
+      request_reference:selected.compiled_request_reference}});
+  selected.candidate_reference=candidate.reference;
   if(multi) Object.assign(selected,{request_profile_ids:[MULTI,AUDIO],rejected_review_id:rejected?randomUUID():null});
-  return {run,project,sourceRun,source,media,selection:await document('source',selected)};
+  return {run,project,sourceRun,source,media,candidate,selection:await document('source',selected)};
 }
 async function dispatch(value,{multi=true,actor=owner,canonical=value.selection.canonical}={}) {
   return rpc(multi?'morpheuswire_dispatch_multivideo_av_audit':'morpheuswire_dispatch_av_audit',
@@ -94,8 +99,9 @@ function tariff(identity=MULTI) {
        {name:'output_tokens',micro_usd_per_unit:18,units_per_price:1,maximum_quantity:65536}]};
 }
 
-async function prepare({videos=3,images=10,originalImages=images+(videos-1)*3}={}) {
-  const value=await sourceSelection({images:originalImages,rejected:videos===3});
+async function prepare({videos=3,images=10,originalImages=images+(videos-1)*3,rejectedSourceMismatch=false}={}) {
+  const predecessorTakeId=videos>1?randomUUID():null;
+  const value=await sourceSelection({images:originalImages,rejected:videos===3,predecessorTakeId});
   await dispatch(value);value.job=await claim();value.ids=await fixedIds(value.run);
   value.usage=(await db.query("select extensions.uuid_generate_v5($1,'ms.operator_av:usage') id",[value.run])).rows[0].id;
   await rpc('morpheuswire_create_production_budget',[value.run,value.project,owner,plan,revision]);
@@ -103,9 +109,17 @@ async function prepare({videos=3,images=10,originalImages=images+(videos-1)*3}={
   const originals=[{reference:value.source,role:'clip',byte_size:10}];
   for(let i=1;i<videos;i++) originals.push({reference:await asset('source','clip',{mime:'video/mp4',checksum:String(i).repeat(64)}),role:'clip',byte_size:10});
   originals.push(...value.selection.value.image_references.map(reference=>({reference,role:'identity',byte_size:10})));
+  originals.push({reference:value.candidate.reference,role:'manifest',byte_size:Buffer.byteLength(value.candidate.canonical)});
+  const rejectedCandidate=videos===3?await document('source',{format:'ms.director_review/v1',stage:'clips',
+    target_id:value.selection.value.clip_id,revision_stamp:revision,
+    artifact_reference:rejectedSourceMismatch?await asset('source','clip',{mime:'video/mp4'}):originals[2].reference,
+    acceptance:{artifact_reference:originals[2].reference}}):null;
+  if(rejectedCandidate) originals.push({reference:rejectedCandidate.reference,role:'manifest',
+    byte_size:Buffer.byteLength(rejectedCandidate.canonical)});
   const copies=[];
   for(const item of originals) copies.push({source_reference:item.reference,
-    copied_reference:await asset(value.project,item.role,{mime:item.reference.media_type,checksum:item.reference.sha256}),role:item.role,byte_size:10});
+    copied_reference:await asset(value.project,item.role,{mime:item.reference.media_type,checksum:item.reference.sha256,
+      bytes:item.byte_size}),role:item.role,byte_size:item.byte_size});
   const roles=['current','accepted_predecessor','rejected_target'];
   const selected=value.selection.value;
   const diagnostic=await asset('source','observation'),response=await asset('source','observation');
@@ -117,14 +131,14 @@ async function prepare({videos=3,images=10,originalImages=images+(videos-1)*3}={
     [value.media,value.sourceRun,value.source,[],diagnostic])).rows[0].value;
   const authentication={attempt:sourceAttempt,wallet,media_contract:mediaContract};
   const predecessor=videos>1?(await db.query('insert into morpheuswire_production_clip_acceptances values($1,$2,$3,$4) returning to_jsonb(morpheuswire_production_clip_acceptances) value',
-    [randomUUID(),value.sourceRun,'clip_2',{clip_reference:originals[1].reference}])).rows[0].value:null;
+    [predecessorTakeId,value.sourceRun,'clip_2',{format:'morpheus.clip_acceptance/v1',artifact:originals[1].reference}])).rows[0].value:null;
   let rejectedReview=null;
   if(videos===3) {
     await db.query("insert into morpheuswire_production_runs(run_id,project_id,owner_user_id,context,context_reference,status) values($1,'source',$2,'{}',$3,'ready')",
       [value.sourceRun,owner,selected.director_input_reference]);
     rejectedReview=(await db.query(`insert into morpheuswire_production_reviews(id,run_id,stage,target_id,revision_stamp,candidate_reference,job_id,decision,reviewer_user_id,reason)
       values($1,$2,'clips',$3,$4,$5,$6,'rejected',$7,'Exact prior target rejection') returning to_jsonb(morpheuswire_production_reviews) value`,
-      [selected.rejected_review_id,value.sourceRun,selected.clip_id,revision,selected.candidate_reference,value.job.id,owner])).rows[0].value;
+      [selected.rejected_review_id,value.sourceRun,selected.clip_id,revision,rejectedCandidate.reference,value.job.id,owner])).rows[0].value;
   }
   const authorityCopies=[];
   for(const reference of [diagnostic,response]) authorityCopies.push({source_reference:reference,
@@ -138,17 +152,18 @@ async function prepare({videos=3,images=10,originalImages=images+(videos-1)*3}={
     projection:{format:'ms.multivideo_av_projection/v1',requested_video_fps:24,
       selection:{project_id:'source',user_id:owner,run_id:value.sourceRun,clip_id:selected.clip_id,
         ...Object.fromEntries(['source_reference','candidate_reference','director_input_reference','direction_reference','compiled_request_reference'].map(key=>[key,selected[key]]))},
-      source_rows:{predecessor,rejected_review:rejectedReview},archive_index:originals,
+      source_rows:{predecessor,rejected_review:rejectedReview,current_candidate_original_json:value.candidate.canonical,
+        rejected_candidate_original_json:rejectedCandidate?.canonical??null},archive_index:originals,
       videos:originals.slice(0,videos).map((item,index)=>({video_index:index+1,role:roles[index],reference:item.reference,
         full_media_evidence:{source_sha256:item.reference.sha256,all_packets_decoded:true,requested_video_fps:24,measured_media:{duration_ms:4000}}})),
       images:originals.slice(videos,videos+images).map(row=>row.reference),
       independent_audio_scope:{video_index:1,source_reference:value.source}}};
   const attachments=selected.image_references.map((reference,index)=>({...reference,
     allowed_reference_roles:index<images?['identity']:[],annotated:false,
-    source_ids:index<images?['cast_subject']:['clip_'+Math.floor((index-images)/3+2)]}));
+    source_ids:index<images?['cast_subject']:[index<images+3?'clip_2':selected.clip_id]}));
   archive.projection.semantic_context={director_input:{attachments}};
   archive.projection.videos.forEach((video,index)=>{
-    video.clip_id='clip_'+(index+1);
+    video.clip_id=index===1?'clip_2':selected.clip_id;
     video.sample_proof={source_sha256:video.reference.sha256,full_media_evidence:video.full_media_evidence,samples:[]};
   });
   archive.projection.attachment_partition=attachments.map((attachment,index)=>{
@@ -385,10 +400,64 @@ test('registered exact copied archive can reserve after original indices become 
   assert.equal(Number((await balance(value.run)).held_micro_usd),5800000);
 });
 
+for(const change of ['predecessor_artifact','predecessor_clip_id','rejected_artifact','rejected_document_hash'])
+test(`actual authority row cannot authorize an unrelated projected video: ${change}`,async()=>{
+  const value=await prepare({rejectedSourceMismatch:change==='rejected_artifact'});
+  const body=structuredClone(value.archive.value);
+  if(change.startsWith('predecessor')) {
+    const prior=body.projection.source_rows.predecessor;
+    if(change==='predecessor_artifact') prior.record.artifact=await asset('source','clip',{mime:'video/mp4'});
+    else prior.clip_id='different-accepted-clip';
+    await db.query('update morpheuswire_production_clip_acceptances set clip_id=$2,record=$3 where id=$1',
+      [prior.id,prior.clip_id,prior.record]);
+  }
+  if(change==='rejected_document_hash') {
+    const candidate=JSON.parse(body.projection.source_rows.rejected_candidate_original_json);
+    candidate.artifact_reference=value.source;
+    body.projection.source_rows.rejected_candidate_original_json=JSON.stringify(candidate);
+  }
+  value.archive=await document(value.project,body);
+  await refuses(()=>archiveCheck(value),/multivideo_(predecessor|rejected)_video/);
+  assert.equal((await db.query('select count(*)::int n from morpheuswire_multivideo_av_controls where run_id=$1',[value.run])).rows[0].n,0);
+  assert.equal(Number((await balance(value.run)).held_micro_usd),0);
+});
+
 test('missing original index before first attach cannot register even a complete matching declaration',async()=>{
   const value=await prepare();await db.query('delete from morpheuswire_project_assets where id=$1',[value.selection.value.image_references[0].artifact_id]);
   await refuses(()=>attach(value),/av_owned_immutable_reference_required/);
   assert.equal((await db.query('select count(*)::int n from morpheuswire_multivideo_av_controls where run_id=$1',[value.run])).rows[0].n,0);
+});
+
+test('authentic paired predecessor row and video cannot replace the candidate predecessor',async()=>{
+  const value=await prepare({videos:2});const body=structuredClone(value.archive.value);
+  const projection=body.projection,video=projection.videos[1];
+  const replacement=await asset('source','clip',{mime:'video/mp4',checksum:'d'.repeat(64)});
+  const copied=await asset(value.project,'clip',{mime:'video/mp4',checksum:replacement.sha256});
+  const prior=(await db.query('insert into morpheuswire_production_clip_acceptances values($1,$2,$3,$4) returning to_jsonb(morpheuswire_production_clip_acceptances) value',
+    [randomUUID(),value.sourceRun,'unrelated-accepted-clip',{format:'morpheus.clip_acceptance/v1',artifact:replacement}])).rows[0].value;
+  projection.source_rows.predecessor=prior;
+  projection.archive_index[1].reference=replacement;
+  Object.assign(body.copies[1],{source_reference:replacement,copied_reference:copied});body.video_references[1]=copied;
+  video.reference=replacement;video.clip_id=prior.clip_id;
+  video.full_media_evidence.source_sha256=replacement.sha256;video.sample_proof.source_sha256=replacement.sha256;
+  for(const row of projection.attachment_partition.filter(item=>item.representation==='verified_full_video_source')) {
+    row.original_attachment.source_ids=[prior.clip_id];
+    for(const binding of row.bindings) binding.video_reference=replacement;
+  }
+  value.archive=await document(value.project,body);
+  await refuses(()=>archiveCheck(value),/multivideo_current_candidate_lineage_required/);
+  assert.equal((await db.query('select count(*)::int n from morpheuswire_multivideo_av_controls where run_id=$1',[value.run])).rows[0].n,0);
+  assert.equal(Number((await balance(value.run)).held_micro_usd),0);
+});
+
+test('changing the current candidate predecessor requires its exact original hash',async()=>{
+  const value=await prepare();const body=structuredClone(value.archive.value);
+  const candidate=JSON.parse(body.projection.source_rows.current_candidate_original_json);
+  candidate.acceptance.predecessor_take_id=randomUUID();
+  body.projection.source_rows.current_candidate_original_json=JSON.stringify(candidate);
+  value.archive=await document(value.project,body);
+  await refuses(()=>archiveCheck(value),/multivideo_current_candidate_hash_required/);
+  assert.equal(Number((await balance(value.run)).held_micro_usd),0);
 });
 
 for(const change of ['owner','body','old_profile','fees','rate','target','usage','approval','archive','third_slot'])

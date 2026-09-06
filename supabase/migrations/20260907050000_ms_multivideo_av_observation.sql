@@ -540,7 +540,7 @@ create function public.morpheuswire_require_multivideo_archive(
 ) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
 declare audit public.morpheuswire_av_audit_dispatches%rowtype; body jsonb; projection jsonb;
   item jsonb; original jsonb; video jsonb; copied jsonb; roles jsonb; part jsonb; binding jsonb; ref jsonb; n integer; still_index integer:=0; duration bigint; total bigint:=0;
-  registered boolean; actual jsonb;
+  registered boolean; actual jsonb; candidate jsonb;
 begin
   select * into audit from public.morpheuswire_av_audit_dispatches where run_id=p_run_id and owner_user_id=p_owner_user_id;
   if not found or audit.selection->>'format'<>'ms.operator_multivideo_av_selection/v1'
@@ -599,6 +599,24 @@ begin
   if (roles @> '["rejected_target"]'::jsonb) is distinct from (audit.selection->>'rejected_review_id' is not null)
     or (audit.selection->>'rejected_review_id' is not null and projection#>>'{source_rows,rejected_review,id}' is distinct from audit.selection->>'rejected_review_id')
     then raise exception 'multivideo_rejected_lineage_conflict'; end if;
+  if jsonb_typeof(projection#>'{source_rows,current_candidate_original_json}') is distinct from 'string'
+    or octet_length(projection#>>'{source_rows,current_candidate_original_json}') not between 1 and 4000000
+    or encode(sha256(convert_to(projection#>>'{source_rows,current_candidate_original_json}','UTF8')),'hex')
+      is distinct from audit.selection#>>'{candidate_reference,sha256}'
+    then raise exception 'multivideo_current_candidate_hash_required'; end if;
+  candidate:=(projection#>>'{source_rows,current_candidate_original_json}')::jsonb;
+  if jsonb_typeof(candidate) is distinct from 'object' or candidate->>'format' is distinct from 'ms.director_review/v1'
+    or candidate->>'stage' is distinct from 'clips' or candidate->>'target_id' is distinct from audit.selection->>'clip_id'
+    or candidate->'artifact_reference' is distinct from audit.selection->'source_reference'
+    or candidate#>'{acceptance,artifact_reference}' is distinct from audit.selection->'source_reference'
+    or candidate#>'{acceptance,input_reference}' is distinct from audit.selection->'director_input_reference'
+    or candidate#>'{acceptance,direction_reference}' is distinct from audit.selection->'direction_reference'
+    or candidate#>'{acceptance,request_reference}' is distinct from audit.selection->'compiled_request_reference'
+    or (roles @> '["accepted_predecessor"]'::jsonb) is distinct from (candidate#>>'{acceptance,predecessor_take_id}' is not null)
+    or projection#>>'{source_rows,predecessor,id}' is distinct from candidate#>>'{acceptance,predecessor_take_id}'
+    or not exists(select 1 from jsonb_array_elements(body->'copies') c
+      where c->'source_reference'=audit.selection->'candidate_reference' and c->>'role'='manifest')
+    then raise exception 'multivideo_current_candidate_lineage_required'; end if;
   if (select count(distinct v#>>'{source_reference,artifact_id}') from jsonb_array_elements(body->'copies') v)<>jsonb_array_length(body->'copies')
     then raise exception 'multivideo_duplicate_original'; end if;
   for n in 0..jsonb_array_length(body->'copies')-1 loop
@@ -652,6 +670,33 @@ begin
   if still_index<>jsonb_array_length(projection->'images') then raise exception 'multivideo_extra_still'; end if;
   for n in 0..jsonb_array_length(projection->'videos')-1 loop
     video:=projection->'videos'->n;
+    -- A valid owned row beside a video is not a link to that video. Bind the
+    -- exact source identity before trusting its full-media/sample proof. These
+    -- archived checks also run on cold replay; the first-attach block below
+    -- authenticates the original rows before the immutable control is saved.
+    if video->>'role'='accepted_predecessor' then
+      if projection#>>'{source_rows,predecessor,run_id}' is distinct from audit.selection->>'source_run_id'
+        or video->>'clip_id' is distinct from projection#>>'{source_rows,predecessor,clip_id}'
+        or projection#>>'{source_rows,predecessor,record,format}' is distinct from 'morpheus.clip_acceptance/v1'
+        or video->'reference' is distinct from projection#>'{source_rows,predecessor,record,artifact}'
+        then raise exception 'multivideo_predecessor_video_identity_required'; end if;
+    elsif video->>'role'='rejected_target' then
+      if jsonb_typeof(projection#>'{source_rows,rejected_candidate_original_json}') is distinct from 'string'
+        or octet_length(projection#>>'{source_rows,rejected_candidate_original_json}') not between 1 and 4000000
+        or encode(sha256(convert_to(projection#>>'{source_rows,rejected_candidate_original_json}','UTF8')),'hex')
+          is distinct from projection#>>'{source_rows,rejected_review,candidate_reference,sha256}'
+        then raise exception 'multivideo_rejected_video_candidate_hash_required'; end if;
+      actual:=(projection#>>'{source_rows,rejected_candidate_original_json}')::jsonb;
+      if jsonb_typeof(actual) is distinct from 'object' or actual->>'format' is distinct from 'ms.director_review/v1'
+        or actual->>'stage' is distinct from 'clips' or actual->>'target_id' is distinct from audit.selection->>'clip_id'
+        or actual->'revision_stamp' is distinct from projection#>'{source_rows,rejected_review,revision_stamp}'
+        or video->>'clip_id' is distinct from audit.selection->>'clip_id'
+        or video->'reference' is distinct from actual->'artifact_reference'
+        or video->'reference' is distinct from actual#>'{acceptance,artifact_reference}'
+        or not exists(select 1 from jsonb_array_elements(body->'copies') c
+          where c->'source_reference'=projection#>'{source_rows,rejected_review,candidate_reference}' and c->>'role'='manifest')
+        then raise exception 'multivideo_rejected_video_identity_required'; end if;
+    end if;
     if video->'video_index' is distinct from to_jsonb(n+1)
       or video#>>'{full_media_evidence,source_sha256}' is distinct from video#>>'{reference,sha256}'
       or video#>'{full_media_evidence,all_packets_decoded}' is distinct from 'true'::jsonb

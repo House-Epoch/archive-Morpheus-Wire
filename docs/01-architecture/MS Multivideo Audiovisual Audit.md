@@ -79,7 +79,16 @@ archive, checked byte-for-byte and indexed by original provenance. A fresh
 worker restores only those copies. `ms.multivideo_av_cloud_archive/v1` includes
 the original current paid attempt, wallet and clean-contract rows, diagnostic
 and raw terminal receipt. First control attachment checks the actual source
-rows and original/copy indices. Once that exact archive hash is attached,
+rows and original/copy indices. Each predecessor video must match its actual
+accepted record's exact artifact and clip ID, and that record must be the
+predecessor named in the current candidate's hash-verified original JSON.
+The same candidate must bind the selected current video, target and exact
+director input, direction and compiled request. A rejected video must match the
+original candidate JSON whose SHA is pinned by the actual owner-review row,
+including its target, revision and both artifact pointers. The original JSON
+bytes are retained in the projection and in the complete copied archive; a
+valid authority row placed beside an unrelated video is insufficient.
+Once that exact archive hash is attached,
 reservation checks the registered copies without depending on current source
 project availability. A new submission reproduces full pixels, actual PTS and
 complete PCM; known paid GET/terminal recovery does not re-run mutable source

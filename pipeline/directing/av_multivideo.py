@@ -84,6 +84,8 @@ def project_archive(*, selected: dict, entries: list[dict], run: dict,
         and run.get('owner_user_id') == selected['user_id'], 'Original run owner and source identity differ')
     archive = OriginalArchive(entries)
     candidate = archive.document(selected['candidate_reference'])
+    current_candidate_original_json = archive.read(selected['candidate_reference'], role='manifest',
+        mime='application/json').decode('utf-8')
     acceptance = candidate.get('acceptance', {})
     require(candidate.get('format') == 'ms.director_review/v1' and candidate.get('stage') == 'clips'
         and candidate.get('target_id') == selected['clip_id']
@@ -151,6 +153,7 @@ def project_archive(*, selected: dict, entries: list[dict], run: dict,
     else:
         require(predecessor is None and acceptance.get('predecessor_take_id') is None, 'Unrequested predecessor source refused')
     rejected = continuity.get('rejected_take')
+    rejected_candidate_original_json = None
     if rejected is not None:
         review = rejected_review
         require(review is not None and review.get('run_id') == selected['run_id']
@@ -159,6 +162,8 @@ def project_archive(*, selected: dict, entries: list[dict], run: dict,
             and review.get('reason') == rejected.get('owner_review_reason') and rejected.get('accepted') is False,
             'Exact owner-rejected target review required')
         old = archive.document(review['candidate_reference'])
+        rejected_candidate_original_json = archive.read(review['candidate_reference'], role='manifest',
+            mime='application/json').decode('utf-8')
         require(old.get('format') == 'ms.director_review/v1' and old.get('stage') == 'clips'
             and old.get('target_id') == selected['clip_id'] and old.get('revision_stamp') == review.get('revision_stamp')
             and old.get('artifact_reference') == rejected.get('artifact'), 'Rejected candidate differs from its exact owner review')
@@ -223,7 +228,9 @@ def project_archive(*, selected: dict, entries: list[dict], run: dict,
                 'protected_renderer_or_independent_input': item['artifact_id'] in protected})
     require(len(stills) <= 10, 'Complete remaining original stills exceed the ten-image provider bound; no images were dropped')
     result = {'format': FORMAT, 'selection': deepcopy(selected), 'source_rows': {
-        'run': deepcopy(run), 'predecessor': deepcopy(predecessor), 'rejected_review': deepcopy(rejected_review)},
+        'run': deepcopy(run), 'predecessor': deepcopy(predecessor), 'rejected_review': deepcopy(rejected_review),
+        'current_candidate_original_json': current_candidate_original_json,
+        'rejected_candidate_original_json': rejected_candidate_original_json},
         'archive_index': archive.index(), 'videos': videos, 'images': stills, 'attachment_partition': partition,
         'semantic_context': {'format': 'ms.multivideo_av_semantic_context/v1',
             'director_input_reference': selected['director_input_reference'], 'director_input': director,

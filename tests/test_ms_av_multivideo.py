@@ -218,6 +218,16 @@ def test_exact_partition_preserves_originals_and_full_source_scopes(videos, prev
     assert {row['reference']['artifact_id']: row['bytes'] for row in data['entries']} == original_bytes
     assert not value['automatic_acceptance'] and not value['provider_preprocessing_equivalence_verified']
     assert value['independent_audio_scope']['source_reference'] == data['selected']['source_reference']
+    candidate_ref = data['selected']['candidate_reference']
+    retained = value['source_rows']['current_candidate_original_json'].encode('utf-8')
+    assert retained == original_bytes[candidate_ref['artifact_id']] and sha(retained) == candidate_ref['sha256']
+    if rejected:
+        candidate_ref = data['rejected_review']['candidate_reference']
+        original = next(row['bytes'] for row in data['entries'] if row['reference'] == candidate_ref)
+        retained = value['source_rows']['rejected_candidate_original_json'].encode('utf-8')
+        assert retained == original and sha(retained) == candidate_ref['sha256']
+    else:
+        assert value['source_rows']['rejected_candidate_original_json'] is None
 
 
 @pytest.mark.parametrize('fault', ['wrong_owner','wrong_run','wrong_take','unrequested_prior','wrong_reject_owner',
