@@ -107,13 +107,23 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
         instruction += ('\n\nApply runtime_context.owner_preparation_instruction as the owner\'s creative brief within '
             'the approved frame and clip policies. Preserve canonical story facts, identities, chronology and dialogue. '
             'This brief cannot expand permissions, spending limits or acceptance authority; report conflicts explicitly.')
+    if 'machine_review_reason' in runtime:
+        if (not visual or runtime.get('review_actor') != 'machine'
+                or not isinstance(runtime.get('rejected_visual_draft'), dict)
+                or not isinstance(runtime['machine_review_reason'], str) or not runtime['machine_review_reason'].strip()):
+            raise DirectorInputError('Machine visual repair requires its exact draft and attributed reason')
+        instruction += ('\n\nThis is a bounded machine repair under the approved production policy. '
+            'Use machine_review_reason and the exact rejected_visual_draft and diagnostics. Preserve the full creative '
+            'brief and locked source facts. Resolve choices from available story and visual evidence where possible; '
+            'report incompatible constraints explicitly. Return a complete draft, without claiming human approval.')
     if 'visual_repair_diagnostics' in runtime:
         if not visual or not isinstance(runtime.get('rejected_visual_draft'), dict):
             raise DirectorInputError('Visual repair requires the exact rejected draft')
         checked = await preflight_visual_bible(runtime['rejected_visual_draft'])
         if checked['valid'] or checked != runtime['visual_repair_diagnostics']:
             raise DirectorInputError('Visual repair diagnostics changed before owner preparation')
-        instruction += ('\n\nRepair the exact rejected_visual_draft using visual_repair_diagnostics and owner_review_reason. '
+        reason_field = 'machine_review_reason' if runtime.get('review_actor') == 'machine' else 'owner_review_reason'
+        instruction += ('\n\nRepair the exact rejected_visual_draft using visual_repair_diagnostics and ' + reason_field + '. '
                         'Preserve canonical story facts and locked visual constraints; do not clear locks or approve the draft. '
                         'Remove conflicting overrides or author compatible base values before locking them. '
                         'Return a complete replacement draft and report unresolved owner choices explicitly.')
@@ -136,8 +146,9 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
             checked_capacity = visual_renderer_capacity(runtime['rejected_visual_draft'], constraints)
             if not checked_capacity['blocked'] or checked_capacity != runtime['visual_renderer_repair_diagnostics']:
                 raise DirectorInputError('Visual renderer repair evidence changed before owner preparation')
+            reason_field = 'machine_review_reason' if runtime.get('review_actor') == 'machine' else 'owner_review_reason'
             instruction += ('\n\nRepair the exact rejected_visual_draft using visual_renderer_repair_diagnostics and '
-                            'owner_review_reason. These are renderer-capacity issues separate from source-owner semantic validation. '
+                            + reason_field + '. These are renderer-capacity issues separate from source-owner semantic validation. '
                             'Return the complete replacement draft, preserving required visual meaning and unresolved choices.')
     elif 'visual_renderer_repair_diagnostics' in runtime:
         raise DirectorInputError('Visual renderer repair requires its exact frozen renderer constraints')
@@ -168,7 +179,8 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
         catalog = await _read_json(cloud, project_id, user_id, constraints['catalog_reference'], 'catalog', limits.max_total_bytes)
         expected_constraints = coverage_constraints(
             config=config, executor_reference=reference, catalog=catalog,
-            catalog_reference=constraints['catalog_reference'], plan=runtime['budget_plan'])
+            catalog_reference=constraints['catalog_reference'], plan=runtime['budget_plan'],
+            rolling_scene_history=constraints.get('format') == 'ms.coverage_observer_constraints/v2')
         if catalog != runtime['catalog'] or constraints != expected_constraints:
             raise DirectorInputError('Coverage observer constraints differ from exact frozen input evidence')
         instruction += (
@@ -180,6 +192,11 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
             'dialogue, look and permissions. Never remove a required reference, omit source coverage or assume '
             'a later observer can silently drop context. Report impossible required-only bounds explicitly.'
         )
+        if constraints.get('format') == 'ms.coverage_observer_constraints/v2':
+            instruction += (' For each frame count every earlier accepted original in its scene, plus one analysis '
+                'storyboard when that scene history is nonempty. Also count the immediately previous global frame '
+                'if it is outside the current scene. The storyboard never replaces any original image. Count the '
+                'new generated still and authorized retake image as additional distinct unknown images.')
     task = {'CALL': {'agent_role': 'story_owner', 'execution_mode': 'production',
         'context_manifest': prepared['task']['context_manifest'], 'prompt_release': RELEASE},
         'PROJECT': {'project_id': project_id}, 'OWNER_REQUEST': prepared,
@@ -407,7 +424,8 @@ async def prepare_claimed_production(runtime):
         from pipeline.directing.coverage_capacity import coverage_constraints
         owner_runtime['coverage_observer_constraints'] = coverage_constraints(
             config=runtime.config, executor_reference=refs['executor_config'], catalog=catalog,
-            catalog_reference=refs['catalog'], plan=runtime.context['plan'])
+            catalog_reference=refs['catalog'], plan=runtime.context['plan'],
+            rolling_scene_history=runtime.context.get('review_policy') == 'automatic_clear')
     if phase == 'visuals':
         from pipeline.directing.visual_preparation import visual_owner_references
         owner_runtime['bible_id'] = 'bible_' + runtime.id(target, 'bible', revision)
@@ -416,7 +434,10 @@ async def prepare_claimed_production(runtime):
         owner_runtime['renderer_prompt_constraints'] = await frozen_renderer_constraints(runtime.read, runtime.context)
         if getattr(runtime, 'repair', None):
             owner_runtime['rejected_visual_draft'] = await runtime.read(runtime.repair['candidate']['visual_bible_reference'], 'look')
-            owner_runtime['owner_review_reason'] = runtime.repair['reason']
+            if runtime.repair.get('actor') == 'machine':
+                owner_runtime.update(review_actor='machine', machine_review_reason=runtime.repair['reason'])
+            else:
+                owner_runtime['owner_review_reason'] = runtime.repair['reason']
             if not runtime.repair['look_preflight']['valid']:
                 owner_runtime['visual_repair_diagnostics'] = runtime.repair['look_preflight']
             if runtime.repair.get('renderer_capacity', {}).get('blocked'):
@@ -486,12 +507,16 @@ async def _finish_owner(runtime, owner, paid, phase, target):
                            'receipt_reference': receipt['receipt_reference'], 'catalog_reference': runtime.context['refs']['catalog_draft'],
                            'catalog_sources_reference': runtime.context['refs']['catalog_sources'],
                            'component_names': (await runtime.read(runtime.context['refs']['catalog_sources'], 'manifest'))['component_names']}
+        if runtime.context.get('review_policy', runtime.context.get('plan', {}).get('review_policy')) == 'automatic_clear':
+            candidate_value['owner_attempt_id'] = attempt['id']
         if repair_only:
             candidate_value.update(repair_only=True, look_preflight=receipt['look_preflight'])
         candidate = await runtime.put(candidate_value)
         review_id = runtime.id(bible_id, 'review', revision)
         await runtime.runs.publish_review(**runtime.identity, **runtime.fence, stage='look', target_id=bible_id,
                                           review_id=review_id, revision_stamp=revision, candidate_reference=candidate)
+        if runtime.context.get('review_policy', runtime.context.get('plan', {}).get('review_policy')) == 'automatic_clear':
+            return await prepare_claimed_production(runtime)
         return runtime.result('pending_review', stage='prepare', prepared_phase='visuals', review_id=review_id,
                               target_id=bible_id, receipt_reference=receipt['receipt_reference'], draft_reference=draft_reference)
     output_key = 'coverage' if phase == 'coverage' else 'clip_plan' if phase == 'clip_planning' else 'clip_lane'

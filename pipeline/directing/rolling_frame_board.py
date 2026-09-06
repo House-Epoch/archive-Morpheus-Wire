@@ -1,0 +1,71 @@
+"""Exact accepted scene history for the next adaptive image-director call."""
+from copy import deepcopy
+
+from pipeline.directing.media import ImageSelection
+from pipeline.directing.prompts import DirectorInputError
+from pipeline.production.visual_board import build_visual_board
+from pipeline.storyatom.contracts import contract_call
+
+
+async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index: int) -> dict:
+    """Keep full originals alongside an analysis-only ordered contact sheet.
+
+    This prepares new work only. Recovery must restore the original paid input
+    manifest instead of retrofitting newer context into a historical request.
+    Callers merge these selections/observations with catalog and predecessor
+    inputs before their complete image-count/byte/cost preflight.
+    """
+    identity, revision = runtime.identity, deepcopy(state['revision_stamp'])
+    slots = state['slots']
+    target, scene = intent['frame_id'], intent['scene_id']
+    if (type(index) is not int or not 0 <= index < len(slots)
+            or slots[index]['frame_id'] != target or slots[index]['scene_id'] != scene
+            or state.get('project_id') != identity['project_id'] or state.get('run_id') != identity['run_id']):
+        raise DirectorInputError('Rolling storyboard requires the exact owned authored target and slot')
+    previous = slots[:index]
+    if any(not slot.get('accepted_take_id') or not slot.get('acceptance')
+            or slot['acceptance']['id'] != slot['accepted_take_id'] for slot in previous):
+        raise DirectorInputError('Rolling storyboard cannot skip an unaccepted predecessor')
+    scene_slots = [slot for slot in previous if slot['scene_id'] == scene]
+    record = {'format': 'ms.rolling_scene_storyboard/v1', 'scene_id': scene, 'target_frame_id': target,
+        'revision_stamp': revision, 'predecessor_acceptance_id': previous[-1]['accepted_take_id'] if previous else None,
+        'panel_order': [slot['frame_id'] for slot in scene_slots], 'accepted_panels': [],
+        'board': None, 'provenance_reference': None,
+        'guidance': 'Analysis only. Use the full original images and their observations for continuity. '
+            'Panel borders and labels are not scene composition or approved renderer references.'}
+    result = {'selections': [], 'observations': [], 'observation_references': [],
+        'prior_accepted_artifact_ids': [], 'scene_storyboard': record, 'context_reference': None}
+    if not scene_slots:
+        return result
+    derived = await build_visual_board(board=runtime.board, **identity, expected_revision=revision,
+        frame_ids=record['panel_order'], catalog_reference=runtime.context['refs']['catalog'],
+        purpose='analysis', annotation_mode='minimal_labels', columns=min(2, len(scene_slots)))
+    record.update(board=derived['board'], provenance_reference=derived['provenance'])
+    for slot, cell in zip(scene_slots, derived['board']['cells'], strict=True):
+        accepted = slot['acceptance']['record']
+        reference = accepted['artifact']
+        if (cell['frame_id'] != slot['frame_id'] or cell['acceptance_id'] != slot['accepted_take_id']
+                or cell['source_artifact_id'] != reference['artifact_id'] or cell['source_sha256'] != reference['sha256']):
+            raise DirectorInputError('Rolling storyboard panel differs from its accepted original')
+        observation_ref = accepted['observation']
+        observation = await runtime.read(observation_ref, 'observation')
+        await contract_call({'operation': 'validate', 'type': 'ArtifactObservation', 'value': observation})
+        if (observation['artifact_id'] != reference['artifact_id'] or observation['intent_id'] != slot['frame_id']
+                or observation['modality'] != 'still'
+                or not any(item['artifact_id'] == reference['artifact_id'] for item in observation['evidence'])):
+            raise DirectorInputError('Rolling storyboard observation does not describe its exact accepted frame')
+        result['selections'].append(ImageSelection(reference, (slot['frame_id'],), ('previous_frame',)))
+        result['observations'].append(observation)
+        result['observation_references'].append(observation_ref)
+        result['prior_accepted_artifact_ids'].append(reference['artifact_id'])
+        record['accepted_panels'].append({**cell, 'artifact_reference': reference,
+            'observation_reference': observation_ref, 'observation_id': observation['observation_id']})
+    result['prior_accepted_artifact_ids'] = list(dict.fromkeys(result['prior_accepted_artifact_ids']))
+    board_reference = {key: derived['board'][key] for key in ('artifact_id', 'sha256', 'media_type', 'durable_uri')}
+    result['selections'].append(ImageSelection(board_reference, tuple(record['panel_order']), ()))
+    # Immutable manifest keeps complete panel/acceptance/tag/observation lineage.
+    result['context_reference'] = await runtime.put(record)
+    current = await runtime.board.snapshot(**identity)
+    if current['revision_stamp'] != revision:
+        raise DirectorInputError('Rolling storyboard changed during preparation; rebuild from current accepted takes')
+    return result

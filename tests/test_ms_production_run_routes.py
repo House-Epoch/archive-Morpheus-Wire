@@ -152,6 +152,24 @@ def test_summary_get_preserves_owned_review_state_without_reading_preview_bytes(
     assert client.get(f'/api/projects/test-project/production-runs/{run_id}?summary_only=true').status_code == 409
 
 
+def test_promoted_look_is_historical_without_fabricating_a_human_decision(harness):
+    client, service, _, run_id, _ = harness
+    stamp = service.get.return_value['context']['revision_stamp']
+    service.get.return_value['context']['refs'] = {'visual_bible': {'artifact_id': 'exact-approved-bible'}}
+    review = {'id': str(uuid4()), 'stage': 'look', 'target_id': 'bible-1', 'decision': 'pending',
+        'reviewer_user_id': None, 'revision_stamp': stamp, 'candidate_reference': {'artifact_id': 'draft'}}
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': stamp, 'plan': {}}))
+    service.reviews = AsyncMock(return_value=[review])
+    service._json = AsyncMock(side_effect=AssertionError('Promoted drafts do not require preview reads'))
+    service.client.select_rows = AsyncMock(return_value=[])
+    response = client.get(f'/api/projects/test-project/production-runs/{run_id}?summary_only=true')
+    assert response.status_code == 200, response.text
+    assert response.json()['reviews'] == [{**review, 'current': False}]
+    assert response.json()['reviews'][0]['decision'] == 'pending'
+    assert response.json()['reviews'][0]['reviewer_user_id'] is None
+    service._json.assert_not_awaited()
+
+
 @pytest.mark.parametrize('status', [None, 'complete', 'queued', 'running', 'error', 'cancelled'])
 def test_get_reports_latest_owned_run_job_without_granting_work(harness, status):
     client, service, spawn, run_id, deps = harness
@@ -251,6 +269,62 @@ def test_paid_stage_cannot_start_without_wallet_reconciliation(harness, monkeypa
         'authoring_revision': 'revision-1', 'expected_version': 2, 'stage': 'prepare', 'authorize': True})
     assert response.status_code == 409 and 'wallet reconciliation' in response.json()['detail']
     spawn.assert_not_awaited()
+
+
+def test_automatic_policy_amendment_is_one_owned_transaction_with_no_separate_stage_post(harness, monkeypatch):
+    client, service, spawn, run_id, deps = harness
+    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
+    monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
+    monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
+    monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
+    monkeypatch.setattr('pipeline.production.automatic_policy.cloud_dispatch_revision', lambda: '1234567abcde')
+    gate = AsyncMock(return_value=SimpleNamespace(allowed=True, audit_only=False))
+    monkeypatch.setattr('core.economy.economy_preflight_gate', gate)
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'plan': {'authorized_micro_usd': 40000000}}))
+    amend = AsyncMock(return_value={'id': 'immutable-amendment'})
+    monkeypatch.setattr('pipeline.production.automatic_policy.AutomaticPolicy', lambda _: SimpleNamespace(amend=amend))
+    identity = str(uuid4())
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/automatic-policy', json={
+        'expected_version': 2, 'amendment_id': identity, 'review_policy': 'automatic_clear',
+        'reason': 'Continue within the current budget; retain nonblocking observations.'})
+    assert response.status_code == 200, response.text
+    assert amend.await_args.kwargs == {'project_id': 'test-project', 'user_id': deps.current_actor_id(),
+        'run_id': run_id, 'expected_version': 2, 'amendment_id': identity,
+        'reason': 'Continue within the current budget; retain nonblocking observations.'}
+    gate.assert_awaited_once()
+    spawn.assert_not_awaited()
+    service.client.create_media_execution_authorization.assert_not_awaited()
+    service.dispatch.assert_not_awaited()
+
+
+def test_default_automatic_budget_checks_billing_and_uses_one_creation_call(harness, monkeypatch):
+    client, service, spawn, run_id, deps = harness
+    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
+    monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
+    monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
+    monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
+    monkeypatch.setattr('pipeline.production.automatic_policy.cloud_dispatch_revision', lambda: '1234567abcde')
+    gate = AsyncMock(return_value=SimpleNamespace(allowed=True, audit_only=False))
+    monkeypatch.setattr('core.economy.economy_preflight_gate', gate)
+    deps.bootstrap.return_value = {'prerequisites': [], 'scenes': [{'scene_id': 'scene-1', 'scope': 'short-film'}],
+        'scopes': ['short-film'], 'tariff_revision': 'tariff-1', 'capability_revision': 'capability-1'}
+    monkeypatch.setattr('pipeline.directing.executor_config.persist_server_config', AsyncMock(return_value={'artifact_id': 'config'}))
+    service.cloud.put = AsyncMock(return_value=SimpleNamespace(reference=lambda: {'artifact_id': 'consent'}))
+    body = {'mode': 'ms.director', 'run_id': run_id, 'authoring_revision': 'revision-1',
+        'revision_stamp': {'story_revision': 'revision-1', 'budget_revision': 'budget-1', 'capability_revision': 'capability-1'},
+        'plan': {'tariff_revision': 'tariff-1', 'scene_allocations': [{'scene_id': 'scene-1'}], 'authorized_micro_usd': 40000000},
+        'authorize_framing': True, 'scope': 'short-film', 'authoring_reason': 'Preserve all story moments.'}
+    assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 200
+    assert service.create.await_args.kwargs['review_policy'] == 'automatic_clear'
+    gate.assert_awaited_once()
+    spawn.assert_not_awaited()  # SQL creation owns the durable first queue.
+    service.create.reset_mock()
+    gate.return_value = SimpleNamespace(allowed=False, audit_only=False)
+    assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 402
+    service.create.assert_not_awaited()
+    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: True)
+    assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 403
+    service.create.assert_not_awaited()
 
 
 def test_owner_can_close_stale_authored_plan_without_scheduling_or_deleting(harness):

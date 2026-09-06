@@ -7,7 +7,7 @@ import json
 import re
 from copy import deepcopy
 from pathlib import PurePosixPath
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from persistence.assets.core import _storage_safe_object_path, guess_asset_kind
 from pipeline.directing.media import _dimensions
@@ -18,6 +18,7 @@ from pipeline.directing.visual_capacity import (
     visual_renderer_capacity,
 )
 from pipeline.directing.visual_preflight import preflight_visual_bible
+from pipeline.production.board import digest
 from pipeline.storyatom.contracts import contract_call
 
 
@@ -164,7 +165,7 @@ async def visual_owner_references(runtime):
 
 
 async def consume_visual_review(runtime):
-    """Only the authenticated human review may approve the immutable draft."""
+    """Promote exact valid evidence under the approved human or machine policy."""
     refs, revision = runtime.context['refs'], runtime.context['revision_stamp']
     if refs.get('visual_bible'):
         return None
@@ -173,11 +174,13 @@ async def consume_visual_review(runtime):
     if not reviews:
         return None
     row = reviews[-1]
+    automatic = (runtime.context.get('review_policy', runtime.context['plan'].get('review_policy')) == 'automatic_clear'
+        and row['decision'] != 'rejected')
     repairing = row['decision'] == 'rejected' and runtime.context['plan'].get('repair_hold_micro_usd', 0) > 0
-    if row['decision'] != 'approved' and not repairing:
+    if not automatic and row['decision'] != 'approved' and not repairing:
         return runtime.result('pending_review' if row['decision'] == 'pending' else 'needs_input',
             stage='prepare', review_id=row['id'], target_id=row['target_id'])
-    if row.get('reviewer_user_id') != runtime.identity['user_id'] or not row.get('reason', '').strip():
+    if not automatic and (row.get('reviewer_user_id') != runtime.identity['user_id'] or not row.get('reason', '').strip()):
         raise DirectorInputError('Visual review requires the actual authenticated owner and reason')
     candidate = await runtime.read(row['candidate_reference'], 'manifest')
     if (candidate.get('format') != 'ms.director_review/v1' or candidate.get('stage') != 'look'
@@ -192,7 +195,22 @@ async def consume_visual_review(runtime):
         raise DirectorInputError('Visual draft must match the reviewed bible identity')
     checked = await preflight_visual_bible(bible)
     capacity = visual_renderer_capacity(bible, await frozen_renderer_constraints(runtime.read, runtime.context))
-    if repairing:
+    proof = None
+    if automatic:
+        from pipeline.directing.machine_visual_review import (
+            record_machine_look,
+            verify_machine_look,
+        )
+        proof = await verify_machine_look(runtime, candidate, bible)
+        if not checked['valid'] or capacity['blocked'] or bible['unresolved_decisions']:
+            verdict = await record_machine_look(runtime, row, candidate, proof, checked, capacity, bible, {})
+            if runtime.context['plan'].get('repair_hold_micro_usd', 0) <= 0:
+                return runtime.result('needs_input', stage='prepare', reason='automatic_look_repair_budget_exhausted',
+                    diagnostic_reference=verdict['verdict_reference'])
+            runtime.repair = {**row, 'id': verdict['id'], 'actor': 'machine', 'reason': verdict['verdict']['reason'],
+                'candidate': candidate, 'look_preflight': checked, 'renderer_capacity': capacity, 'purpose': 'contract_repair'}
+            return None
+    if repairing and not automatic:
         runtime.repair = {
             **row, 'candidate': candidate, 'look_preflight': checked, 'renderer_capacity': capacity,
             'purpose': 'semantic_replan' if checked['valid'] and not capacity['blocked'] else 'contract_repair',
@@ -224,9 +242,17 @@ async def consume_visual_review(runtime):
     looks = {}
     for allocation in runtime.context['plan']['scene_allocations']:
         scene = allocation['scene_id']
+        snapshot_id = (str(uuid5(UUID(runtime.identity['run_id']), 'machine-look-snapshot:' + digest({
+            'candidate_reference': row['candidate_reference'], 'scene_id': scene})))
+            if automatic else runtime.id(scene, 'look_snapshot', revision))
         look = (await contract_call({'operation': 'resolve_look', 'context': {'bible': approved,
-            'scene_id': scene, 'snapshot_id': 'look_' + runtime.id(scene, 'look_snapshot', revision)}}))['result']
+            'scene_id': scene, 'snapshot_id': 'look_' + snapshot_id}}))['result']
         looks[scene] = await runtime.put(look, 'look')
-    await _attach(runtime, {'visual_bible': await runtime.put(approved, 'look'),
-        'looks': looks, 'catalog': await runtime.put(catalog, 'catalog')})
+    promoted = {'visual_bible': await runtime.put(approved, 'look'),
+        'looks': looks, 'catalog': await runtime.put(catalog, 'catalog')}
+    if automatic:
+        await record_machine_look(runtime, row, candidate, proof, checked, capacity, bible, promoted)
+    await _attach(runtime, promoted)
+    if automatic:
+        runtime.repair = None
     return None

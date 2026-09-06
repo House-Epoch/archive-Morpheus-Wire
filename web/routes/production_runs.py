@@ -30,7 +30,7 @@ class RunRequest(StrictRequest):
     authoring_revision: str = Field(min_length=1, max_length=220)
     plan: dict[str, Any]
     revision_stamp: dict[str, Any]
-    review_policy: Literal['human_every_frame', 'automatic_clear_after_scene_opening']
+    review_policy: Literal['human_every_frame', 'automatic_clear_after_scene_opening', 'automatic_clear'] = 'automatic_clear'
     refs: dict[str, Any] = Field(default_factory=dict)
     authorize_framing: Literal[True]
     authorize_clip_timing: bool = False
@@ -51,6 +51,11 @@ class CloseRequest(StrictRequest):
 class ReplacementRequest(CloseRequest):
     attempt_id: UUID
     acknowledge_uncertain_charge: Literal[True]
+
+
+class AutomaticPolicyRequest(CloseRequest):
+    amendment_id: UUID
+    review_policy: Literal['automatic_clear']
 
 
 def storage_replacement_target(detail: dict) -> str | None:
@@ -156,6 +161,25 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
         if not actual or actual != expected:
             raise ProductionRunError('Authored revision changed; refresh the project and review the new plan')
 
+    async def automatic_preflight(project_id: str, actor: str, plan: dict, authoring_revision: str) -> None:
+        from core.economy import economy_preflight_gate
+        from core.economy_settlement import economy_enabled, get_economy_persistence
+        from core.local_execution import local_generation_disabled
+        from pipeline.media.billing import per_item_media_billing_enabled
+        from pipeline.production.automatic_policy import cloud_dispatch_revision
+        if local_generation_disabled():
+            raise HTTPException(403, 'Generation is disabled in this local verification session')
+        if not per_item_media_billing_enabled() or not economy_enabled() or get_economy_persistence() is None:
+            raise ProductionRunError('Automatic production requires active per-item billing and wallet reconciliation')
+        cloud_dispatch_revision()
+        maximum = plan.get('authorized_micro_usd')
+        if type(maximum) is not int or maximum <= 0:
+            raise ProductionRunError('A positive exact production budget is required')
+        gate = await economy_preflight_gate(actor, project_id + ':production_prepare',
+            estimated_base_cost_usd=maximum / 1_000_000, authoring_revision=authoring_revision)
+        if not gate.allowed or gate.audit_only:
+            raise HTTPException(402, 'The wallet cannot fund automatic production under the approved limits')
+
     def problem(exc: Exception) -> HTTPException:
         # RPC conflict labels contain no private payload. Convert only known
         # owner-action blockers into a concrete action; keep other DB errors private.
@@ -175,6 +199,9 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             ('reasoning_replacement_revision_conflict', 'Production context changed; refresh before authorizing a replacement.'),
             ('reasoning_replacement_capacity_unavailable', 'The existing budget or repair attempt limits do not allow another request.'),
             ('reasoning_replacement_identity_conflict', 'A replacement decision already exists; refresh its current state.'),
+            ('automatic_amendment_active_work', 'Finish or stop active project work before changing its production policy.'),
+            ('automatic_amendment_context_changed', 'Production context changed; refresh before continuing automatically.'),
+            ('automatic_start_active_work', 'Existing project work must finish before this production can start.'),
         ):
             if code in database_message:
                 return HTTPException(409, message)
@@ -237,6 +264,8 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                 raise ProductionRunError('Choose an exact currently authored medium scope')
             if {a.get('scene_id') for a in req.plan.get('scene_allocations', [])} != {s['scene_id'] for s in draft['scenes'] if s.get('scope') == req.scope}:
                 raise ProductionRunError('Budget scene allocations must cover exactly the current authored scenes')
+            if req.review_policy == 'automatic_clear':
+                await automatic_preflight(project_id, actor, req.plan, req.authoring_revision)
             from pipeline.directing.executor_config import persist_server_config
             refs = {**req.refs, 'executor_config': await persist_server_config(runs.client, project_id=project_id, user_id=actor)}
             stamp = frozen_revisions(str(req.run_id), req.revision_stamp)
@@ -269,6 +298,10 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             reviews = await runs.reviews(project_id=project_id, user_id=actor, run_id=str(run_id))
             for item in reviews:
                 item['current'] = item['revision_stamp'] == budget['revision_stamp']
+                if item['stage'] == 'look' and row['context'].get('refs', {}).get('visual_bible'):
+                    # The approved context supersedes the draft, without
+                    # changing its historical human decision or reviewer.
+                    item['current'] = False
             # Poll metadata without downloading review media or running image preflights.
             # The full read still authenticates and enriches the exact displayed candidate.
             for item in ([] if summary_only else reviews):
@@ -385,6 +418,22 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             # it. SQL still requires exact run version and no unsettled work.
             return await runs.close(project_id=project_id, user_id=actor, run_id=str(run_id),
                 expected_version=req.expected_version, reason=req.reason)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise problem(exc) from exc
+
+    @router.post('/api/projects/{project_id}/production-runs/{run_id}/automatic-policy')
+    async def automatic_policy(project_id: str, run_id: UUID, req: AutomaticPolicyRequest) -> dict:
+        try:
+            from pipeline.production.automatic_policy import AutomaticPolicy
+            runs, actor = service(project_id)
+            row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
+            await current_revision(project_id, row['context']['authoring_revision'])
+            budget = await runs.budget.snapshot(project_id=project_id, user_id=actor, run_id=str(run_id))
+            await automatic_preflight(project_id, actor, budget['plan'], row['context']['authoring_revision'])
+            return await AutomaticPolicy(runs.client).amend(project_id=project_id, user_id=actor, run_id=str(run_id),
+                amendment_id=str(req.amendment_id), expected_version=req.expected_version, reason=req.reason)
         except HTTPException:
             raise
         except Exception as exc:
