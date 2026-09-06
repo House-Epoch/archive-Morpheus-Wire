@@ -15,6 +15,7 @@ from pipeline.directing.cloud_images import (
     CloudImageURLPolicy,
     issue_cloud_images,
     require_image_url_lifetime,
+    verified_new_request_policy,
 )
 from pipeline.directing.executor_config import director_route
 from pipeline.directing.media import DirectorMediaLimits, prepare_image_director
@@ -61,6 +62,11 @@ def test_cloud_transport_is_explicit_opt_in_without_changing_legacy_config():
     config['director']['image_transport']['mode'] = 'unverified-mode'
     with pytest.raises(DirectorInputError, match='bounded cloud-image'):
         director_route(config)
+
+
+def test_verified_default_is_scoped_to_the_model_actually_proved():
+    assert verified_new_request_policy('grok-4.6') == CloudImageURLPolicy()
+    assert verified_new_request_policy('grok-4.3') is None
 
 
 @pytest.mark.asyncio
@@ -289,3 +295,63 @@ async def test_existing_historical_attempt_restores_data_uris_under_new_worker_c
     original = request_for(prepared, options['input_reference'], route())
     assert restored.payload == original.payload and restored.record == original.record
     db.create_signed_url.assert_not_awaited()
+
+
+def proven_model_route():
+    original = route()
+    return replace(original, model='grok-4.6', tariff=replace(original.tariff, model='grok-4.6'))
+
+
+@pytest.mark.asyncio
+async def test_new_grok46_reservation_uses_verified_default_and_replays_saved_urls():
+    db, _state, _prepared, options, budget, fresh = await lifecycle()
+    options['route'] = proven_model_route()
+    first = await fresh()[0].reserve(**options)
+    _prepared, request = await fresh()[0]._restore(options['project_id'], options['user_id'], first)
+    assert request.record['image_transport']['policy'] == CloudImageURLPolicy().record()
+    assert options['route'].image_transport is None
+    assert await fresh()[0].reserve(**options) == first
+    assert db.create_signed_url.await_count == 1 and budget.reserve_attempt.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_historical_grok46_reservation_stays_data_uri_after_release_default():
+    db, _state, prepared, options, budget, fresh = await lifecycle()
+    options['route'] = proven_model_route()
+    # Persist the exact previously supported data-URI record, simulating an
+    # existing reservation purchased before this transport release.
+    original = request_for(prepared, options['input_reference'], options['route'])
+    cloud = fresh()[0].cloud
+    reference = (await cloud.put(project_id=options['project_id'], user_id=options['user_id'], role='manifest',
+        media_type='application/json', content=canonical(original.record))).reference()
+    attempt = await budget.reserve_attempt(target_id=original.record['target_id'],
+        request_digest=original.record['request_digest'], revision_stamp=original.record['revision_stamp'],
+        input_manifest=reference, usage_job_id=options['usage_job_id'], repair=False, purpose='normal',
+        tariff=options['route'].tariff, maximum_quantities=options['route'].maximum_quantities())
+    assert await fresh()[0].reserve(**options) == attempt
+    _prepared, restored = await fresh()[0]._restore(options['project_id'], options['user_id'], attempt)
+    assert restored.record == original.record and restored.payload == original.payload
+    db.create_signed_url.assert_not_awaited()
+    assert budget.reserve_attempt.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', ['tariff', 'limit', 'usage', 'input', 'explicit_policy'])
+async def test_default_reservation_replay_cannot_change_financial_or_input_attribution(change):
+    db, _state, _prepared, options, budget, fresh = await lifecycle()
+    options['route'] = proven_model_route()
+    await fresh()[0].reserve(**options)
+    if change == 'tariff':
+        options['route'] = replace(options['route'], tariff=replace(options['route'].tariff, revision='changed-price'))
+    elif change == 'limit':
+        options['route'] = replace(options['route'], max_output_tokens=1001)
+    elif change == 'usage':
+        options['usage_job_id'] = str(uuid4())
+    elif change == 'input':
+        options['input_reference'] = {**options['input_reference'], 'sha256': '0'*64}
+    else:
+        options['route'] = replace(options['route'], image_transport=CloudImageURLPolicy(expires_in_seconds=43200))
+    from pipeline.directing.paid import PaidDirectorError
+    with pytest.raises(PaidDirectorError, match='different'):
+        await fresh()[0].reserve(**options)
+    assert db.create_signed_url.await_count == 1 and budget.reserve_attempt.await_count == 1

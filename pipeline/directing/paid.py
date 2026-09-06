@@ -12,7 +12,7 @@ import hashlib
 import json
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from uuid import UUID
 
@@ -23,6 +23,7 @@ from pipeline.directing.cloud_images import (
     issue_cloud_images,
     require_image_url_lifetime,
     validate_cloud_images,
+    verified_new_request_policy,
 )
 from pipeline.directing.decision import validate_image_direction
 from pipeline.directing.media import (
@@ -363,7 +364,9 @@ class PaidImageDirector:
                       purpose: str = 'normal') -> dict:
         if not route.stream:
             raise PaidDirectorError('New director attempts require streaming receipt persistence')
-        if route.image_transport is not None:
+        route.validate()
+        policy = route.image_transport or verified_new_request_policy(route.model)
+        if policy is not None:
             await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
             rows = await self.cloud.client.select_rows('morpheuswire_production_attempts', filters={
                 'id': 'eq.'+str(UUID(attempt_id)), 'run_id': 'eq.'+str(UUID(run_id)), 'limit': '2'})
@@ -373,12 +376,21 @@ class PaidImageDirector:
                 if (rows[0].get('usage_job_id') != str(UUID(usage_job_id))
                         or rows[0].get('repair') is not repair or rows[0].get('purpose') != purpose):
                     raise PaidDirectorError('Existing director reservation has different usage or repair attribution')
+                if route.tariff.reservation_snapshot(route.maximum_quantities()) != rows[0]['tariff_snapshot']:
+                    raise PaidDirectorError('Existing director reservation has different prices or paid limits')
                 previous, original = await self._restore(project_id, user_id, rows[0])
-                repeated = request_for(previous, input_reference, route,
+                recorded = original.record.get('image_transport')
+                original_policy = CloudImageURLPolicy(**recorded['policy']) if recorded is not None else None
+                if route.image_transport is not None and route.image_transport != original_policy:
+                    raise PaidDirectorError('Existing director reservation has a different explicit image transport')
+                # A new release default never changes an already recorded
+                # request. Restore its exact transport before comparing inputs.
+                repeated = request_for(previous, input_reference, replace(route, image_transport=original_policy),
                     image_transport=original.record.get('image_transport'))
                 if repeated.record != original.record:
                     raise PaidDirectorError('Existing director reservation has different inputs or policy')
                 return rows[0]
+            route = replace(route, image_transport=policy)
         prepared = await self.restore_input(project_id=project_id, user_id=user_id, input_reference=input_reference)
         urls = (await issue_cloud_images(cloud=self.cloud, prepared=prepared, project_id=project_id,
             user_id=user_id, policy=route.image_transport)) if route.image_transport is not None else None

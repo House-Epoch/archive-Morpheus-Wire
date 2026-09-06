@@ -15,6 +15,10 @@ from uuid import UUID
 from pipeline.directing.prompts import DirectorInputError
 
 FORMAT = 'morpheus.reasoning_cloud_images/v1'
+# Exact full14-image stored-response and cold replay proof. This release default
+# changes new request transport only; every historical record stays authoritative.
+DEFAULT_MODEL = 'grok-4.6'
+DEFAULT_PROOF_SHA256 = '439bb6626f197fd3eccb39398d28fd76cdf87998ba2ccf6a0822655867039739'
 
 
 @dataclass(frozen=True)
@@ -32,6 +36,11 @@ class CloudImageURLPolicy:
     def record(self) -> dict:
         self.validate()
         return asdict(self)
+
+
+def verified_new_request_policy(model: str) -> CloudImageURLPolicy | None:
+    """The provider/model actually proved with full original images and store=True."""
+    return CloudImageURLPolicy() if model == DEFAULT_MODEL else None
 
 
 def _token(url: str, *, origin: str, bucket: str, object_key: str) -> dict:
