@@ -67,7 +67,8 @@ before(async()=>{
     '20260907051000_ms_automatic_continuation_job_schema.sql',
     '20260907054000_ms_automatic_job_revision_binding.sql',
     '20260907055000_ms_clip_continuation_sweep.sql',
-    '20260907056000_ms_unrendered_clip_replan.sql']) {
+    '20260907056000_ms_unrendered_clip_replan.sql',
+    '20260907057000_ms_clip_replan_audit_policy.sql']) {
     try {await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));}
     catch(error) {throw new Error(file+': '+error.message,{cause:error});}
   }

@@ -363,7 +363,13 @@ made while implementing or testing this recovery.
 
 Migration 20260907056000 was applied at 23:17 UTC. The connector-assigned history
 version was aligned to the exact committed migration filename without changing
-its SQL. Security advisors remain at 73 findings, with no new findings. Fifty
+its SQL. Security advisors reported one new informational no-policy finding
+for the service-only audit table (74 total versus 73 before). Additive migration
+20260907057000 supplies explicit service-only SELECT/INSERT policies; browser
+roles retain no access and the journal remains append-only. Fifty
 focused Python tests now pass, including worker-owned re-entry and pending paid
 response recovery; 72 focused PostgreSQL tests pass, including an independently
 existing clip request that forbids the amendment. All generation remains idle.
+
+After 20260907057000, the advisor count returned to 73 with no added or removed
+finding identities relative to the pre-replan baseline.
