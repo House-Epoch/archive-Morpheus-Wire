@@ -27,6 +27,25 @@ class PreparedObservation(PreparedImageDirector):
         return {**super().record(), 'format': 'morpheus.observer_input/v1'}
 
 
+def preflight_still_observer_capacity(prepared: PreparedImageDirector, *, limits: VideoEvidenceLimits) -> None:
+    """Leave room for a new still alongside the exact prepared director context.
+
+    Prior accepted or rejected frames already belong to these attachments.
+    This uses the observer's identity deduplication and authorized image limit;
+    it neither changes the prepared input nor assumes a future reuse decision.
+    """
+    limits.validate()
+    reference_count = len({image.artifact.artifact_id for image in prepared.attachments})
+    required_count = reference_count + 1
+    if required_count > limits.images.max_images:
+        raise DirectorInputError(
+            f'Complete still observation needs {required_count} image slots '
+            f'({reference_count} exact director images plus 1 generated frame); '
+            f'the authorized observer limit is {limits.images.max_images}. '
+            'Resolve the authored frame reference requirements or authorize an executor revision '
+            'with sufficient observer capacity before generation. No references were dropped.')
+
+
 async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: str,
                            director_input_reference: dict, artifact_reference: dict,
                            observation_id: str, limits: VideoEvidenceLimits,

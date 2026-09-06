@@ -52,6 +52,15 @@ request. [[MS Paid Director]] binds model, route, parameters and token limits
 into the budget service's `request_digest` and performs its fence/revision check.
 Restoring a historical input does not make its board current.
 
+Before reserving a still director call, the worker checks that its exact prepared
+image context leaves one image slot for the generated frame in the observer's
+authorized limit. Previous accepted frames already count in that context. With
+a fourteen-image observer limit, thirteen distinct director images fit; fourteen
+stop with an actionable capacity error before paid dispatch. References and the
+immutable executor configuration are never trimmed or changed to pass this check.
+This count guard does not establish a current story's actual frame selection or
+replace the observer's byte, provenance and decoding checks.
+
 The runtime view uses `TARGET_FRAME.intent` for the canonical FrameIntent.
 `CONTINUITY.observations` and `observation_artifacts` are populated from verified
 cloud observation records. `MEDIA.artifacts` is populated from the bytes actually

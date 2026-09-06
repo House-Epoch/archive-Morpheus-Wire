@@ -21,7 +21,11 @@ from pipeline.directing.executor_config import (
 )
 from pipeline.directing.image_compile import MODEL, PROFILE_ID, compile_image_direction
 from pipeline.directing.media import ImageSelection, prepare_image_director
-from pipeline.directing.observer import PaidObserver, prepare_observer
+from pipeline.directing.observer import (
+    PaidObserver,
+    preflight_still_observer_capacity,
+    prepare_observer,
+)
 from pipeline.directing.paid import (
     PaidDirectorError,
     PaidImageDirector,
@@ -368,7 +372,9 @@ class DirectorRuntime:
                 raise DirectorInputError('The next required authored target is outside this authorized retry scope: ' + target)
             revision = state['revision_stamp']
             prepared = await self._prepare_target(stage, intents[target], state, index)
-            if stage == 'clips':
+            if stage == 'frames':
+                preflight_still_observer_capacity(prepared, limits=self.limits)
+            else:
                 # Locked facts cannot be shortened by another paid director
                 # call. Refuse impossible renderer floors before reserving it.
                 preflight_video_renderer(prepared)
