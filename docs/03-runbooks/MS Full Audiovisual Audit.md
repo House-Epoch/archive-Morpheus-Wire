@@ -252,6 +252,14 @@ cancellation proofs, partial wallet replay, and full semantic-context copying. T
 synthetic PostgreSQL-engine and intercepted transport tests, not live deployment,
 provider quality, hosted contention or actual wallet proof. The worker migration
 is proposed and has not been applied by this change.
+After rebasing onto main `5967d236`, 367 affected Python integration tests and
+the same 35 PostgreSQL-engine tests pass. On 2026-09-06 at 09:13UTC, the exact worker
+migration also passed seven hosted public-schema checks inside a 1.219-second
+transaction that was rolled back. Installed claim logic, cancellation and wallet
+signatures/grants were verified; new tables/functions disappeared and the original
+definitions/grants were restored. No business row or migration ledger was written.
+This is a DDL/ACL compatibility check, not hosted claim execution or contention
+proof. Central evidence: `20260906-av-worker-hosted-rollback.json`.
 Migration230000 and the subsequent run-purpose guard233000 were applied to public
 production in that order at06:10:47UTC on2026-09-06. Hosted rollback and installed
 postchecks confirmed the function/ACL composition and unchanged existing run,
