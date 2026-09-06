@@ -36,6 +36,17 @@ afterEach(() => {
 });
 
 describe('mobile image previews', () => {
+  it('keeps later reference uploads available with an explicit target and no automatic save', () => {
+    render(<MobileDetailView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Props', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Upload references', exact: true }));
+    const dialog = screen.getByRole('dialog', { name: 'Upload references' });
+    expect(within(dialog).getByLabelText('Reference role')).toBeTruthy();
+    expect((within(dialog).getByRole('button', { name: 'Save reference' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('opens the exact available source while leaving the card on its thumbnail', async () => {
     useMorpheusStore.getState().updateEntity('Brass key', {
       imageUrl: 'https://example.test/key-640.jpg', sourceImageUrl: 'https://example.test/key-original-1024.png',
