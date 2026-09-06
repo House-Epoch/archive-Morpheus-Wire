@@ -179,10 +179,15 @@ def static_clip(tmp_path_factory):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("capacity_kind", ["count", "bytes"])
 async def test_historical_identical_samples_restore_and_publish_exact_review_without_new_spend(
-    monkeypatch, static_clip, tmp_path
+    monkeypatch, static_clip, tmp_path, capacity_kind
 ):
     db, cloud, prepared, limits, put = await prepared_context(monkeypatch, 12)
+    if capacity_kind == "bytes":
+        limits = replace(limits, images=replace(limits.images, max_images=32, max_total_bytes=2_000_000))
+        with pytest.raises(DirectorInputError, match="observer byte capacity"):
+            runtime_module.preflight_video_observer_capacity(prepared, limits=limits)
     original = prepared.record()
     source = await put(static_clip, "clip", "video/mp4")
     input_ref = (await put(original, "manifest")).reference()
@@ -313,10 +318,16 @@ async def test_historical_identical_samples_restore_and_publish_exact_review_wit
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stage,count", [("frames", 14), ("clips", 12)])
 @pytest.mark.parametrize("media_state", [None, "reserved", "submitted"])
+@pytest.mark.parametrize("capacity_kind", ["count", "bytes"])
 async def test_existing_direction_is_recovered_but_unpurchased_render_still_requires_capacity(
-    monkeypatch, stage, count, media_state
+    monkeypatch, stage, count, media_state, capacity_kind
 ):
-    _, _, prepared, limits, _ = await prepared_context(monkeypatch, count)
+    _, _, prepared, limits, _ = await prepared_context(monkeypatch, 4 if capacity_kind == "bytes" else count)
+    if capacity_kind == "bytes":
+        source_bytes = sum(len(image.content) for image in prepared.attachments)
+        output_count = 1 if stage == "frames" else 3
+        limits = replace(limits, images=replace(limits.images,
+            max_total_bytes=source_bytes + output_count * limits.images.max_image_bytes - 1))
     runtime = lane_runtime(prepared, limits, stage=stage)
     runtime.attempt_id = AsyncMock(
         side_effect=lambda target, purpose, revision: purpose
@@ -375,7 +386,7 @@ async def test_existing_direction_is_recovered_but_unpurchased_render_still_requ
         runtime.renderers[stage].execute.assert_awaited_once()
     else:
         with pytest.raises(
-            DirectorInputError, match="observer capacity before generation"
+            DirectorInputError, match="observer byte capacity" if capacity_kind == "bytes" else "observer capacity before generation"
         ):
             await runtime.execute_lane(stage)
         runtime.renderers[stage].execute.assert_not_awaited()

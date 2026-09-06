@@ -46,6 +46,28 @@ def _preflight_observer_capacity(prepared: PreparedImageDirector | PreparedVideo
             'or authorize an executor revision '
             'with sufficient observer capacity before generation. No references were dropped.')
 
+    # Count the same first occurrence of each exact artifact as prepare_observer.
+    # An unpurchased output has unknown bytes: leave its full allowed per-image
+    # capacity, rather than guessing compression or dropping original context.
+    seen, reference_bytes = set(), 0
+    for image in prepared.attachments:
+        if image.artifact.artifact_id in seen:
+            continue
+        content = image.content
+        if not isinstance(content, bytes) or not 0 < len(content) <= limits.images.max_image_bytes:
+            raise DirectorInputError('Observer preflight requires exact bounded source image bytes')
+        seen.add(image.artifact.artifact_id)
+        reference_bytes += len(content)
+    generated_headroom = additional_count * limits.images.max_image_bytes
+    required_bytes = reference_bytes + generated_headroom
+    if required_bytes > limits.images.max_total_bytes:
+        raise DirectorInputError(
+            f'Complete {kind} observation needs capacity for {required_bytes} image bytes '
+            f'({reference_bytes} exact director image bytes plus {generated_headroom} bytes '
+            f'for {additional_count} {additional_label}); the authorized total limit is '
+            f'{limits.images.max_total_bytes} bytes. Authorize sufficient observer byte capacity '
+            'before generation. Original references and full output limits were preserved.')
+
 
 def preflight_still_observer_capacity(prepared: PreparedImageDirector, *, limits: VideoEvidenceLimits) -> None:
     """Leave room for a new still; prior accepted/rejected images already count once."""

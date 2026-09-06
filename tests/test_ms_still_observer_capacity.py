@@ -65,7 +65,7 @@ async def test_capacity_matches_actual_observer_with_prior_frame_already_in_exac
 
 
 def test_capacity_uses_authorized_observer_limit_and_same_artifact_identity_deduplication():
-    images = tuple(SimpleNamespace(artifact=SimpleNamespace(artifact_id=f'image-{index}')) for index in range(4))
+    images = tuple(SimpleNamespace(artifact=SimpleNamespace(artifact_id=f'image-{index}'), content=b'pixels') for index in range(4))
     prepared = SimpleNamespace(attachments=(*images, images[0]))
     limits = VideoEvidenceLimits(replace(LIMITS, max_images=5))
     preflight_still_observer_capacity(prepared, limits=limits)

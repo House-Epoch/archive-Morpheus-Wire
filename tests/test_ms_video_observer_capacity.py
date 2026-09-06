@@ -89,8 +89,8 @@ async def test_capacity_matches_actual_cloud_video_observer_and_all_three_decode
 
 
 def test_video_capacity_counts_existing_predecessor_samples_once_and_respects_actual_executor_bounds():
-    prior = tuple(SimpleNamespace(artifact=SimpleNamespace(artifact_id=f'previous-sample-{index}')) for index in range(3))
-    frame = SimpleNamespace(artifact=SimpleNamespace(artifact_id='accepted-opening-frame'))
+    prior = tuple(SimpleNamespace(artifact=SimpleNamespace(artifact_id=f'previous-sample-{index}'), content=b'pixels') for index in range(3))
+    frame = SimpleNamespace(artifact=SimpleNamespace(artifact_id='accepted-opening-frame'), content=b'frame')
     prepared = SimpleNamespace(attachments=(*prior, frame, prior[0]))
     limits = replace(LIMITS, images=replace(LIMITS.images, max_images=7))
     preflight_video_observer_capacity(prepared, limits=limits)
