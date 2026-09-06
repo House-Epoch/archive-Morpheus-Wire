@@ -150,8 +150,10 @@ Required migrations include `20260905160000_ms_clip_acceptance.sql`,
 `20260905183000_ms_paid_recovery_claim.sql`, alongside run and executor-registry
 migrations. Deploy them before enabling the runtime/output projection. A known
 active run must keep the projection enabled to avoid exposing legacy media as
-its output. Unknown Seedance schema/versions and unsupported xAI edit/extension
-contracts remain explicitly ineligible; documentation is not account evidence.
+its output. Seedance profiles without successful transport evidence and
+unsupported xAI edit/extension contracts remain explicitly ineligible;
+documentation is not account evidence. [[MS Executor Renewal]] records the
+actual installed release, cloud canary proofs, expiry and renewal procedure.
 
 `20260905190000_ms_media_contract_acceptance.sql` is also required before new
 frame or clip acceptance. The paid executor verifies the immutable decoded

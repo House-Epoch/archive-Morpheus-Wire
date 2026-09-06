@@ -57,6 +57,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[Deploy]] · [[Environment Variables]] · [[Local Development]]
 - [[Incident Playbook]] · [[Supabase Read-only Queries]] · [[Vendor Pin Bump]]
 - [[Source Extent Repair]] — exact owner-approved coordinate corrections, atomic cloud checkpoint publication and fenced recovery.
+- [[MS Executor Renewal]] — seven-day provider evidence, exact cloud proofs and operator renewal/reapproval.
 
 ## Decisions
 
