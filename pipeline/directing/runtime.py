@@ -34,7 +34,10 @@ from pipeline.directing.video_compile import (
     preflight_video_renderer,
 )
 from pipeline.directing.video_media import prepare_video_director
-from pipeline.directing.video_routes import video_operation_options
+from pipeline.directing.video_routes import (
+    measured_video_timing,
+    video_operation_options,
+)
 from pipeline.directing.video_samples import derive_video_samples
 from pipeline.production.board import ProductionBoard, canonical, digest
 from pipeline.production.clips import ClipAcceptance
@@ -205,7 +208,7 @@ class DirectorRuntime:
         common = {'schema_version': '1.0.0', 'capability_revision': self.config['capability_revision'],
             'provider_id': 'replicate', 'model_id': MODEL, 'max_input_images': 14,
             'supports_temporal_anchors': False, 'first_frame_conditioning': False,
-            'min_output_duration_ms': None, 'max_output_duration_ms': None,
+            'min_output_duration_ms': 0, 'max_output_duration_ms': 0,
             'allowed_resolutions': ['provider_default'], 'allowed_aspect_ratios': ['16:9'], 'audio_behavior': 'none',
             'idempotency': 'unknown', 'reconciliation': 'request_id', 'tariff_revision': self.config['tariff_revision'],
             'canary_status': 'passed', 'evidence_url': 'https://replicate.com/google/nano-banana-2-lite/api/schema',
@@ -370,7 +373,9 @@ class DirectorRuntime:
                 settings = self.config['image'] if stage == 'frames' else next(
                     row for row in self.config['videos'] if row['request_profile_id'] == compiled['request_profile_id'])
                 maximum = {'output_images': 1} if stage == 'frames' else {
-                    'generated_ms': compiled['timing']['target_duration_ms'], 'input_images': len(compiled['references'])}
+                    'generated_ms': compiled.get('output_timing_policy', {}).get(
+                        'maximum_returned_duration_ms', compiled['timing']['target_duration_ms']),
+                    'input_images': len(compiled['references'])}
                 renderer = self.renderers[stage]
                 media_id = await self.attempt_id(target, 'render', revision)
                 if not await self._attempt_exists(media_id):
@@ -391,6 +396,11 @@ class DirectorRuntime:
                     user_id=self.identity['user_id'], reference=artifact_ref, clip_id=target,
                     timestamps_ms=timestamps, limits=self.limits)
                 evidence_ref = sampled['manifest']
+                # Use independently decoded cloud bytes for the complete
+                # delivery range. The compiled policy bounds codec padding;
+                # the requested creative duration remains unchanged.
+                delivery_timing = measured_video_timing(
+                    compiled, sampled['evidence']['measured_media']['duration_ms'])
             observer_id = await self.attempt_id(target, 'observer', revision)
             observation_input = await prepare_observer(cloud=self.cloud, project_id=self.identity['project_id'],
                 user_id=self.identity['user_id'], director_input_reference=input_ref, artifact_reference=artifact_ref,
@@ -414,7 +424,9 @@ class DirectorRuntime:
                 acceptance['image_attempt_id'] = media_id
             else:
                 acceptance.update(video_attempt_id=media_id, request_reference=request_ref,
-                    observation_evidence_reference=evidence_ref, delivered_start_ms=0, delivered_end_ms=direction['target_duration_ms'])
+                    observation_evidence_reference=evidence_ref,
+                    delivered_start_ms=delivery_timing['delivered_start_ms'],
+                    delivered_end_ms=delivery_timing['delivered_end_ms'])
             scene_opening = not any(previous['scene_id'] == slot['scene_id'] for previous in state['slots'][:index])
             automatic = (stage == 'frames' and self.context['review_policy'] == 'automatic_clear_after_scene_opening'
                 and not scene_opening and observation['recommendation'] == 'accept'

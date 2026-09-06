@@ -36,6 +36,19 @@ def setup_runtime(decision='pending'):
 
 
 @pytest.mark.asyncio
+async def test_runtime_still_capabilities_validate_against_installed_story_atom():
+    from pipeline.storyatom.contracts import contract_call
+
+    runtime, _, _, _ = setup_runtime()
+    runtime.config = {'capability_revision': 'capability-test', 'tariff_revision': 'tariff-test',
+        'recorded_at': '2026-09-05T00:00:00Z'}
+    options = runtime._image_options()
+    assert {row['capability']['operation'] for row in options} == {'generate', 'edit', 'reuse'}
+    for option in options:
+        await contract_call({'operation': 'validate', 'type': 'ProviderCapability', 'value': option['capability']})
+
+
+@pytest.mark.asyncio
 async def test_pending_review_never_advances_or_manufactures_human_approval():
     runtime, row, _, state = setup_runtime()
     result = await runtime._review('frames', state)
@@ -205,3 +218,59 @@ async def test_impossible_locked_video_prompt_stops_before_any_paid_reservation(
         await runtime.execute_lane('clips')
     runtime.put.assert_not_awaited()
     runtime.attempt_id.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('measured_ms', [4000, 4042, 4043])
+async def test_clip_review_uses_full_cloud_measured_delivery_and_rejects_excess(monkeypatch, tmp_path, measured_ms):
+    from pipeline.directing.video_routes import VideoProfileError
+    from tests.test_ms_video_routes import compiled
+
+    runtime, _, _, _ = setup_runtime()
+    request = compiled(target_duration_ms=4000)
+    state = {'lane': {'intent_reference': {}}, 'revision_stamp': {'board_revision': 'board-1'},
+        'slots': [{'clip_id': 'clip-1', 'scene_id': 'scene-1', 'accepted_take_id': None}]}
+    runtime.context.update(refs={'clip_lane': {}}, usage_job_id=str(uuid4()), review_policy='human_every_frame')
+    runtime.config = {'videos': [{'request_profile_id': request['request_profile_id'], 'tariff': {}}]}
+    runtime.clips = SimpleNamespace(snapshot=AsyncMock(return_value=state), commit=AsyncMock())
+    runtime.runs.publish_review = AsyncMock()
+    runtime._review = AsyncMock(return_value=None)
+    runtime._prepare_target = AsyncMock(return_value=SimpleNamespace(record=lambda: {'input': 'exact'}))
+    runtime._attempt_exists = AsyncMock(return_value=False)
+    runtime.client = SimpleNamespace(select_rows=AsyncMock(return_value=[]))
+    decision = {'envelope': {'result': {'target_duration_ms': 4000, 'operation': 'image_to_video'}}}
+    runtime.read = AsyncMock(side_effect=[{'clip_intents': [{'clip_id': 'clip-1'}]}, decision, {}])
+    stored = []
+    async def put(value):
+        stored.append(deepcopy(value))
+        return {'artifact_id': str(uuid4())}
+    runtime.put = put
+    runtime.cloud, runtime.limits, runtime.project_dir = object(), object(), tmp_path
+    director = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
+        'status': 'direction_ready', 'output_reference': {'artifact_id': 'direction'}}))
+    renderer = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
+        'status': 'delivered', 'output_reference': {'artifact_id': 'paid-video'}}))
+    runtime.directors, runtime.renderers = {'clips': director}, {'clips': renderer}
+    runtime.observer = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
+        'status': 'observation_ready', 'output_reference': {'artifact_id': 'observation'}}))
+    monkeypatch.setattr(runtime_module, 'preflight_video_renderer', lambda _: None)
+    monkeypatch.setattr(runtime_module, 'compile_video_direction', AsyncMock(return_value=request))
+    monkeypatch.setattr(runtime_module, 'director_route', lambda _: object())
+    monkeypatch.setattr(runtime_module, 'tariff', lambda _: object())
+    monkeypatch.setattr(runtime_module, 'derive_video_samples', AsyncMock(return_value={
+        'manifest': {'artifact_id': 'samples'}, 'evidence': {'measured_media': {'duration_ms': measured_ms}}}))
+    prepare = AsyncMock(return_value=SimpleNamespace(record=lambda: {'observer': 'exact'}))
+    monkeypatch.setattr(runtime_module, 'prepare_observer', prepare)
+    if measured_ms > 4042:
+        with pytest.raises(VideoProfileError, match='output timing policy'):
+            await runtime.execute_lane('clips')
+        prepare.assert_not_awaited()
+        runtime.runs.publish_review.assert_not_awaited()
+    else:
+        assert (await runtime.execute_lane('clips'))['status'] == 'pending_review'
+        candidate = stored[-1]
+        assert candidate['acceptance']['delivered_start_ms'] == 0
+        assert candidate['acceptance']['delivered_end_ms'] == measured_ms
+        assert request['payload']['duration'] == 4
+        assert renderer.reserve.await_args.kwargs['maximum_quantities']['generated_ms'] == 4042
+    runtime.clips.commit.assert_not_awaited()
