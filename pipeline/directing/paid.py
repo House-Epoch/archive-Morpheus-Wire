@@ -18,6 +18,12 @@ from uuid import UUID
 
 import httpx
 
+from pipeline.directing.cloud_images import (
+    CloudImageURLPolicy,
+    issue_cloud_images,
+    require_image_url_lifetime,
+    validate_cloud_images,
+)
 from pipeline.directing.decision import validate_image_direction
 from pipeline.directing.media import (
     DirectorMediaLimits,
@@ -50,6 +56,49 @@ class ProviderHTTPFailure(PaidDirectorError):
 
 def _reject_nonfinite(value: str) -> None:
     raise ValueError('Non-finite values are not JSON')
+
+
+def _provider_storage_limit(evidence: dict, *, request_digest: str, provider_request_id: str | None) -> bool:
+    """Recognize the exact retained xAI storage failure, never partial output.
+
+    Older attempts have no classification field. Re-derive it from their
+    checksummed private SSE evidence and the same durable request identity.
+    Generic 404s, disconnects and provider errors remain uncertain recoveries.
+    """
+    if (not provider_request_id or evidence.get('format') != 'morpheus.provider_http_failure/v1'
+            or evidence.get('status_code') != 200 or evidence.get('body_truncated') is not False
+            or evidence.get('request_digest') != request_digest
+            or evidence.get('provider_request_id') != provider_request_id):
+        return False
+    try:
+        body = base64.b64decode(evidence['body_base64'], validate=True)
+        if hashlib.sha256(body).hexdigest() != evidence.get('body_sha256'):
+            return False
+        events, data = [], []
+        for line in body.splitlines():
+            if line.startswith(b'data:'):
+                data.append(line[5:].removeprefix(b' '))
+            elif not line and data:
+                event = json.loads(b'\n'.join(data), parse_constant=_reject_nonfinite)
+                if not isinstance(event, dict):
+                    return False
+                events.append(event)
+                data = []
+        if data or not events:
+            return False
+    except (KeyError, TypeError, ValueError):
+        return False
+    identities = [event.get('response', {}).get('id') for event in events
+                  if event.get('type') in {'response.created', 'response.in_progress'}
+                  and isinstance(event.get('response'), dict)]
+    if not identities or any(value != provider_request_id for value in identities):
+        return False
+    if any(event.get('type') in {'response.done', 'response.completed', 'response.incomplete', 'response.failed'}
+           for event in events):
+        return False
+    last = events[-1]
+    return (last.get('type') == 'error' and last.get('message')
+            == 'Response is too large to store. You can avoid this error by setting `store` to false in your request.')
 
 
 class XaiResponsesTransport:
@@ -176,12 +225,17 @@ class DirectorModelRoute:
     max_output_tokens: int
     tariff: TariffSnapshot
     stream: bool = True
+    image_transport: CloudImageURLPolicy | None = None
 
     def validate(self) -> None:
         _integer(self.context_window_tokens, 'model context window', positive=True)
         _integer(self.max_output_tokens, 'director output ceiling', positive=True)
         if type(self.stream) is not bool:
             raise PaidDirectorError('Explicit streaming mode required')
+        if self.image_transport is not None:
+            if not isinstance(self.image_transport, CloudImageURLPolicy):
+                raise PaidDirectorError('Versioned cloud image transport policy required')
+            self.image_transport.validate()
         if (not isinstance(self.model, str) or not self.model.strip() or self.max_output_tokens > self.context_window_tokens
                 or self.tariff.provider != 'xai' or self.tariff.model != self.model or self.tariff.operation != 'responses'
                 or {m.name for m in self.tariff.meters} != {'input_tokens', 'output_tokens'}):
@@ -194,11 +248,14 @@ class DirectorModelRoute:
 
 @dataclass(frozen=True)
 class DirectorRequest:
-    record: dict
+    record: dict = field(repr=False)
     payload: dict = field(repr=False)
 
+    def validate_for_submission(self, *, timeout_seconds: int) -> None:
+        require_image_url_lifetime(self.record.get('image_transport'), timeout_seconds=timeout_seconds)
 
-def request_for(prepared, input_reference: dict, route: DirectorModelRoute) -> DirectorRequest:
+
+def request_for(prepared, input_reference: dict, route: DirectorModelRoute, *, image_transport: dict | None = None) -> DirectorRequest:
     route.validate()
     task = json.loads(prepared.assembled.task_json)
     if task['CALL']['execution_mode'] != 'production':
@@ -209,12 +266,23 @@ def request_for(prepared, input_reference: dict, route: DirectorModelRoute) -> D
         if image.width*image.height < 512:
             raise DirectorInputError('xAI image understanding requires at least 512 pixels per attachment')
     messages = prepared.messages()
+    if route.image_transport is not None:
+        if image_transport is None:
+            raise DirectorInputError('Cloud image transport must be issued and persisted for this request')
+        validate_cloud_images(prepared, image_transport, route.image_transport)
+    elif image_transport is not None:
+        raise DirectorInputError('Image URLs cannot be inserted into a historical data-URI request')
     content = []
+    image_index = 0
     for part in messages[1]['content']:
         if part['type'] == 'text':
             content.append({'type': 'input_text', 'text': part['text']})
         else:
-            content.append({'type': 'input_image', 'image_url': part['image_url']['url'], 'detail': part['image_url']['detail']})
+            url = image_transport['images'][image_index]['url'] if image_transport is not None else part['image_url']['url']
+            content.append({'type': 'input_image', 'image_url': url, 'detail': part['image_url']['detail']})
+            image_index += 1
+    if image_transport is not None and image_index != len(prepared.attachments):
+        raise DirectorInputError('Every full image must reach the provider in the original order')
     parameters = {'model': route.model, 'max_output_tokens': route.max_output_tokens, 'store': True,
                   'truncation': 'disabled', 'tools': [], 'text': {'format': {'type': 'json_object'}}}
     if route.stream:
@@ -248,6 +316,8 @@ def request_for(prepared, input_reference: dict, route: DirectorModelRoute) -> D
         'target_id': target+suffix, 'request_digest': digest(payload)}
     if role == 'observer':
         record['observation_evidence_reference'] = task['observation_evidence_reference']
+    if image_transport is not None:
+        record['image_transport'] = image_transport
     return DirectorRequest(record, payload)
 
 
@@ -270,11 +340,20 @@ class PaidImageDirector:
 
     async def _provider_failure(self, project_id: str, user_id: str, ids: dict, attempt: dict,
                                 failure: ProviderHTTPFailure) -> dict:
+        evidence = {**failure.evidence, 'request_digest': attempt['request_digest'],
+                    'provider_request_id': attempt.get('provider_request_id')}
+        storage_limit = _provider_storage_limit(evidence, request_digest=attempt['request_digest'],
+                                               provider_request_id=attempt.get('provider_request_id'))
+        if storage_limit:
+            evidence['failure_class'] = 'provider_storage_limit'
         diagnostic = await self.cloud.put(project_id=project_id, user_id=user_id, role='observation',
-            media_type='application/json', content=canonical({**failure.evidence,
-                'request_digest': attempt['request_digest'], 'provider_request_id': attempt.get('provider_request_id')}))
+            media_type='application/json', content=canonical(evidence))
         updated = await self.budget.record_diagnostic(**ids, request_digest=attempt['request_digest'],
             diagnostic_manifest=diagnostic.reference())
+        if storage_limit:
+            return {'status': 'operator_reconciliation', 'reason': 'provider_storage_limit',
+                    'attempt': updated, 'http_status': failure.status_code,
+                    'diagnostic_reference': diagnostic.reference()}
         return {'status': 'awaiting_same_response' if updated.get('provider_request_id') else 'operator_reconciliation',
                 'attempt': updated, 'http_status': failure.status_code,
                 'diagnostic_reference': diagnostic.reference()}
@@ -284,8 +363,26 @@ class PaidImageDirector:
                       purpose: str = 'normal') -> dict:
         if not route.stream:
             raise PaidDirectorError('New director attempts require streaming receipt persistence')
+        if route.image_transport is not None:
+            await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
+            rows = await self.cloud.client.select_rows('morpheuswire_production_attempts', filters={
+                'id': 'eq.'+str(UUID(attempt_id)), 'run_id': 'eq.'+str(UUID(run_id)), 'limit': '2'})
+            if rows:
+                if len(rows) != 1:
+                    raise PaidDirectorError('Ambiguous existing director reservation')
+                if (rows[0].get('usage_job_id') != str(UUID(usage_job_id))
+                        or rows[0].get('repair') is not repair or rows[0].get('purpose') != purpose):
+                    raise PaidDirectorError('Existing director reservation has different usage or repair attribution')
+                previous, original = await self._restore(project_id, user_id, rows[0])
+                repeated = request_for(previous, input_reference, route,
+                    image_transport=original.record.get('image_transport'))
+                if repeated.record != original.record:
+                    raise PaidDirectorError('Existing director reservation has different inputs or policy')
+                return rows[0]
         prepared = await self.restore_input(project_id=project_id, user_id=user_id, input_reference=input_reference)
-        request = request_for(prepared, input_reference, route)
+        urls = (await issue_cloud_images(cloud=self.cloud, prepared=prepared, project_id=project_id,
+            user_id=user_id, policy=route.image_transport)) if route.image_transport is not None else None
+        request = request_for(prepared, input_reference, route, image_transport=urls)
         manifest = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(request.record),
             media_type='application/json', role='manifest')
         return await self.budget.reserve_attempt(run_id=run_id, user_id=user_id, attempt_id=attempt_id,
@@ -319,17 +416,22 @@ class PaidImageDirector:
                 recorded_at=tariff['recorded_at'], meters=tuple(Meter(row['name'], row['micro_usd_per_unit'], row['units_per_price']) for row in tariff['meters']),
                 fixed_micro_usd=tariff['fixed_micro_usd'], surcharge_basis_points=tariff['surcharge_basis_points'],
                 fees_and_taxes_included=tariff['fees_and_taxes_included'], additional_max_micro_usd=tariff['additional_max_micro_usd']),
-                stream=record['parameters'].get('stream', False))
+                stream=record['parameters'].get('stream', False),
+                image_transport=CloudImageURLPolicy(**record['image_transport']['policy']) if 'image_transport' in record else None)
         if route.tariff.reservation_snapshot(route.maximum_quantities()) != tariff:
             raise PaidDirectorError('Durable request bounds differ from the paid reservation')
         prepared = await self.restore_input(project_id=project_id, user_id=user_id, input_reference=record['input_reference'])
-        request = request_for(prepared, record['input_reference'], route)
+        if route.image_transport is not None:
+            validate_cloud_images(prepared, record['image_transport'], route.image_transport,
+                project_id=project_id, user_id=user_id, origin=self.cloud.client.settings.url)
+        request = request_for(prepared, record['input_reference'], route, image_transport=record.get('image_transport'))
         if request.record != record:
             raise PaidDirectorError('Restored paid request changed; no provider call was submitted')
         return prepared, request
 
     async def execute(self, *, project_id: str, user_id: str, run_id: str, attempt_id: str,
-                      job_id: str, fence_token: str, fence_version: int) -> dict:
+                      job_id: str, fence_token: str, fence_version: int,
+                      retry_storage_limit_lookup: bool = False) -> dict:
         """Resume by durable IDs alone; each invocation makes at most one POST.
 
         A known provider ID is retrieved; an already persisted response is read
@@ -337,6 +439,8 @@ class PaidImageDirector:
         Recover paid output before input revalidation: a missing prior image must
         not prevent saving an already purchased response before provider expiry.
         """
+        if type(retry_storage_limit_lookup) is not bool:
+            raise PaidDirectorError('Explicit storage-limit lookup selection required')
         await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
         ids = {'run_id': str(UUID(run_id)), 'user_id': str(UUID(user_id)), 'attempt_id': str(UUID(attempt_id))}
         recovered = await self.budget.recover_attempt(**ids)
@@ -351,6 +455,13 @@ class PaidImageDirector:
         if attempt.get('response_manifest'):
             response = await self._read(project_id, user_id, attempt['response_manifest'], 'observation')
         elif attempt.get('provider_request_id'):
+            if not retry_storage_limit_lookup:
+                for reference in attempt.get('diagnostic_manifests', []):
+                    evidence = await self._read(project_id, user_id, reference, 'observation')
+                    if _provider_storage_limit(evidence, request_digest=request_digest,
+                                               provider_request_id=attempt['provider_request_id']):
+                        return {'status': 'operator_reconciliation', 'reason': 'provider_storage_limit',
+                                'attempt': attempt, 'http_status': 200, 'diagnostic_reference': reference}
             try:
                 response = await self.transport.retrieve(attempt['provider_request_id'])
             except ProviderHTTPFailure as failure:
@@ -360,6 +471,8 @@ class PaidImageDirector:
                         'transport_failure_type': getattr(failure, 'transport_failure_type', type(failure).__name__)}
         else:
             prepared, request = await self._restore(project_id, user_id, attempt)
+            if request.record.get('image_transport') is not None:
+                request.validate_for_submission(timeout_seconds=self.transport.timeout_seconds)
             begun = await self.budget.begin_submission(**ids, job_id=job_id, fence_token=fence_token,
                 fence_version=fence_version, request_digest=request_digest, require_input=True, require_usage=True)
             if not begun['may_submit']:

@@ -2023,7 +2023,10 @@ export interface ProductionBootstrap {
   capability_revision?: string;
 }
 
-export interface ProductionDiagnostic { job_id: string; message: string; error_type?: string; reference?: Record<string, string> }
+export interface ProductionDiagnostic {
+  job_id: string; message: string; error_type?: string; reference?: Record<string, string>;
+  replacement?: { attempt_id: string; stage: 'prepare' | 'frames' | 'clips' };
+}
 
 /** All mutations require an explicit owner action; reads never start work. */
 export const ProductionRunsAPI = {
@@ -2055,6 +2058,11 @@ export const ProductionRunsAPI = {
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/stages`, {
       method: 'POST', body: JSON.stringify({ stage, authorize: true,
         expected_version: run.version, authoring_revision: run.context.authoring_revision }),
+    }),
+  authorizeReplacement: (projectId: string, run: ProductionRun, attemptId: string, reason: string): Promise<Record<string, unknown>> =>
+    fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/replacements`, {
+      method: 'POST', body: JSON.stringify({ expected_version: run.version, attempt_id: attemptId,
+        reason, acknowledge_uncertain_charge: true }),
     }),
   review: (projectId: string, review: ProductionReview, decision: 'approved' | 'rejected', reason: string): Promise<ProductionReview> =>
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(review.run_id)}/reviews/${encodeURIComponent(review.id)}`, {

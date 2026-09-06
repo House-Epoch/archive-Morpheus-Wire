@@ -106,7 +106,53 @@ the current production projection. Commit `7e5786ba` overlays current cloud
 acceptances after cached authored data and clears legacy media for an empty
 active plan; 72 gateway/output checks pass. Commit `123a6598` adds safe
 failure call locations and HTTP status without response bodies or locals;
-20 runtime checks pass. Their live deployment and resume are the next proof.
+20 runtime checks pass. These changes landed in #677 as
+`4f2f40e3f6f65766e3a36e9861f4ca4d587ae9de`. Both production services deployed
+that revision. The 04:12:17 UTC probe passed all three authenticated checks
+without skips, all twenty gateway samples returned HTTP 200 under the latency
+budget, and 136 web log records contained no gateway event-loop stalls.
+The exact worker heartbeat and Story Atom pin matched the gateway.
+
+Native Studio then showed zero current frames and disabled exports, matching
+the current cloud run's zero slots and acceptances. The original location
+lightbox exposed a separate preview defect: it displayed a 320 × 320 crop of
+the 1376 × 768 reference. The follow-up uses the original full-object preview
+with contain sizing; the real DB-connected local Studio displayed all edges
+at 640 × 357. The grid thumbnail remains cropped. Production verification of
+this preview change follows its deployment.
+
+## Provider storage failure and explicit replacement
+
+The same native preparation resume submitted one source-owner request,
+`3040329c-256a-508f-b71a-87c2d0132e16`, with all fourteen original PNGs
+(9,851,293 bytes), complete task context and `store: true`. It reserved
+$2.598304 and committed no known provider cost. The provider assigned response
+`376034f5-f46c-9eec-8a31-b3f1d9c448e7`, streamed output, then returned its exact
+response-storage-size error without a terminal response or usage. The retained
+HTTP 200 SSE evidence is 1,228,043 bytes. A later GET of that same response
+returned 404. This was a provider storage failure, not the local 300-second
+timeout. Evidence is in the central `20260906-044143_*` diagnostic record.
+
+The follow-up classifies only that exact checksummed stored failure and parks
+automatic recovery for owner action. It never accepts partial deltas, discards
+the receipt, switches off provider storage or releases the unknown charge.
+An explicit same-ID lookup remains available for later operator reconciliation.
+
+Migration `20260906220000` adds an immutable original-to-replacement
+authorization. The authenticated owner must acknowledge the unresolved charge
+and give a reason in Studio. The service binds the current run, source revision,
+idle cloud queue/fence, exact original receipt and diagnostic bytes. A separately
+authorized attempt consumes the existing repair budget and attempt caps; the
+original liability remains independently recoverable. A mapping alone neither
+submits a request nor changes accounting. Automatic run recovery may pass the
+mapped liability while continuing the distinct authorized request.
+
+The new optional reasoning image transport signs the original immutable cloud
+objects, preserves their full ordered manifests and all text context, and
+retains the exact signed request for recovery. It never renews URLs on replay.
+A new POST requires sufficient remaining URL validity. Real fourteen-image
+stored-response proof is required before activating this transport for new
+production requests; passing adapter tests alone does not establish that proof.
 
 The continuing run must record its reviewed visual bible and plates,
 complete canonical coverage, ordered frame

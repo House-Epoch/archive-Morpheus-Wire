@@ -19,6 +19,48 @@ beforeEach(() => { vi.spyOn(API.productionRuns, 'current').mockResolvedValue({ e
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('production approval behavior', () => {
+  it('requires separate liability acknowledgment and authorizes one replacement before queueing', async () => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
+      job_id: 'job-1', message: 'The earlier request remains reserved.', replacement: { attempt_id: 'original-paid-1', stage: 'prepare' },
+    } });
+    const events: string[] = [];
+    const replace = vi.spyOn(API.productionRuns, 'authorizeReplacement').mockImplementation(async () => {
+      events.push('authorize'); return { replacement_attempt_id: 'replacement-1' };
+    });
+    const stage = vi.spyOn(API.productionRuns, 'approveStage').mockImplementation(async () => {
+      events.push('queue'); return { status: 'queued' };
+    });
+    show();
+    const approve = await screen.findByRole('button', { name: 'Authorize replacement and continue' });
+    expect(approve).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Approve rendering' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Replacement request reason'), { target: { value: 'Use the repaired image transport; retain the earlier hold.' } });
+    expect(approve).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /I authorize a separate request/ }));
+    fireEvent.click(approve); fireEvent.click(approve);
+    await waitFor(() => expect(stage).toHaveBeenCalledOnce());
+    expect(replace).toHaveBeenCalledExactlyOnceWith('project-1', run, 'original-paid-1', 'Use the repaired image transport; retain the earlier hold.');
+    expect(events).toEqual(['authorize', 'queue']);
+    expect(stage).toHaveBeenCalledWith('project-1', run, 'prepare');
+  });
+
+  it('does not queue a replacement when authorization fails', async () => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
+      job_id: 'job-1', message: 'The earlier request remains reserved.', replacement: { attempt_id: 'original-paid-1', stage: 'prepare' },
+    } });
+    vi.spyOn(API.productionRuns, 'authorizeReplacement').mockRejectedValue(new Error('The source revision changed.'));
+    const stage = vi.spyOn(API.productionRuns, 'approveStage');
+    show();
+    await screen.findByLabelText('Replacement request reason');
+    fireEvent.change(screen.getByLabelText('Replacement request reason'), { target: { value: 'Retry separately.' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /I authorize a separate request/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize replacement and continue' }));
+    await screen.findByText('The source revision changed.');
+    expect(stage).not.toHaveBeenCalled();
+  });
+
   it('keeps the older unavailable-story bootstrap response blocked without crashing', async () => {
     vi.spyOn(API.productionRuns, 'bootstrap').mockResolvedValue({ authoring_revision: 'revision-1',
       scenes: [], prerequisites: ['authored_story'] } as Awaited<ReturnType<typeof API.productionRuns.bootstrap>>);
