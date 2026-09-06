@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 let db;
+let inheritedWritePrivileges;
 const owner=randomUUID(),other=randomUUID();
 const sha=text=>createHash('sha256').update(text).digest('hex');
 const encode=value=>JSON.stringify(value);
@@ -78,8 +79,18 @@ before(async()=>{
     grant select,insert,update on all tables in schema public,auth to service_role;`);
   await db.query('insert into auth.users values($1),($2)',[owner,other]);
   for(const file of ['20260905120000_ms_production_budget.sql','20260905140000_ms_frame_acceptance.sql',
-    '20260905170000_ms_production_runs.sql','20260905180000_ms_executor_registry.sql','20260907030000_ms_executor_resource_amendment.sql']) {
+    '20260905170000_ms_production_runs.sql','20260905180000_ms_executor_registry.sql','20260907030000_ms_executor_resource_amendment.sql',
+    '20260907031000_ms_executor_resource_history_grants.sql']) {
+    if(file==='20260907030000_ms_executor_resource_amendment.sql') {
+      await db.exec('alter default privileges in schema public grant all on tables to service_role');
+    }
     await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));
+    if(file==='20260907030000_ms_executor_resource_amendment.sql') {
+      inheritedWritePrivileges=(await db.query(`select
+        has_table_privilege('service_role','morpheuswire_executor_resource_amendments','UPDATE') as update,
+        has_table_privilege('service_role','morpheuswire_executor_resource_amendments','DELETE') as delete,
+        has_table_privilege('service_role','morpheuswire_executor_resource_amendments','TRUNCATE') as truncate`)).rows[0];
+    }
     if(file.startsWith('20260905120000')) await db.exec(`alter table morpheuswire_production_attempts
       add column usage_job_id uuid,add column input_manifest jsonb,add column response_manifest jsonb`);
   }
@@ -170,8 +181,23 @@ test('browser roles and service update/delete cannot rewrite amendment history',
   const f=await fixture(),ref=await asset(f.project,f.proposal);await submit(f);
   await assert.rejects(db.query('update morpheuswire_executor_resource_amendments set expected_version=99'),/permission denied/);
   await assert.rejects(db.query('delete from morpheuswire_executor_resource_amendments'),/permission denied/);
+  await assert.rejects(db.query('truncate morpheuswire_executor_resource_amendments'),/permission denied/);
   await db.exec('reset role;set role authenticated');
   await assert.rejects(rpc('amend_executor_resources',[owner,ref,encode(f.proposal)]),/permission denied/);
   await assert.rejects(db.query('select * from morpheuswire_executor_resource_amendments'),/permission denied/);
   await db.exec('reset role;set role service_role');
+});
+
+test('additive grant correction overrides hosted ALL defaults while preserving append and read',async()=>{
+  assert.deepEqual(inheritedWritePrivileges,{update:true,delete:true,truncate:true});
+  const permissions=(await db.query(`select
+    has_table_privilege('service_role','morpheuswire_executor_resource_amendments','SELECT') as select,
+    has_table_privilege('service_role','morpheuswire_executor_resource_amendments','INSERT') as insert,
+    has_table_privilege('service_role','morpheuswire_executor_resource_amendments','UPDATE') as update,
+    has_table_privilege('service_role','morpheuswire_executor_resource_amendments','DELETE') as delete,
+    has_table_privilege('service_role','morpheuswire_executor_resource_amendments','TRUNCATE') as truncate`)).rows[0];
+  assert.deepEqual(permissions,{select:true,insert:true,update:false,delete:false,truncate:false});
+  const f=await fixture(),result=await submit(f);
+  assert.equal(result.run_id,f.run);
+  assert.equal((await db.query('select count(*)::int as count from morpheuswire_executor_resource_amendments where run_id=$1',[f.run])).rows[0].count,1);
 });
