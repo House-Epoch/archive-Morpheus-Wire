@@ -83,9 +83,20 @@ class SupabaseRequestError(RuntimeError):
     without parsing the message string.
     """
 
-    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+    def __init__(self, message: str, *, status_code: int | None = None, database_code: str | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.database_code = (database_code if isinstance(database_code, str) and len(database_code) == 5
+            and database_code.isascii() and database_code.isalnum() else None)
+
+
+def _database_code(response: httpx.Response) -> str | None:
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    value = body.get('code') if isinstance(body, dict) else None
+    return (value if isinstance(value, str) and len(value) == 5 and value.isascii() and value.isalnum() else None)
 
 
 def _preview_text(value: Any, *, limit: int = 800) -> str:
@@ -462,6 +473,7 @@ class SupabaseClient:
                 raise SupabaseRequestError(
                     f"Supabase request failed: {method} {path} -> {response.status_code} {details}",
                     status_code=response.status_code,
+                    database_code=_database_code(response),
                 ) from exc
             return response
 
@@ -482,6 +494,7 @@ class SupabaseClient:
                 f"Supabase request failed after {self._RETRY_MAX_ATTEMPTS} attempts: "
                 f"{method} {path} -> {last_response.status_code} {details}",
                 status_code=last_response.status_code,
+                database_code=_database_code(last_response),
             )
         if last_transport_exc is not None:
             raise RuntimeError(

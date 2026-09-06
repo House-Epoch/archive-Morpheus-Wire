@@ -98,7 +98,7 @@ async def test_rejected_take_uses_distinct_stable_repair_identity_and_cannot_adv
 async def test_video_approval_authors_missing_clip_lane_before_rendering(monkeypatch, tmp_path, prepared_status):
     from tests.test_ms_video_media import LIMITS
     context = {'operation': 'clips', 'project_id': 'project-test', 'user_id': str(uuid4()),
-        'refs': {'executor_config': {}}, 'revision_stamp': {}, 'plan': {}}
+               'usage_job_id': str(uuid4()), 'refs': {'executor_config': {}}, 'revision_stamp': {}, 'plan': {}}
     events = []
     fake_runtime = SimpleNamespace(context=context)
     async def prepare(runtime):
