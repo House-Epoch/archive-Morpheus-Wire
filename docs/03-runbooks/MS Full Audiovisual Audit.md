@@ -136,8 +136,13 @@ with synthetic rows. Its composition includes the separate221000 reasoning
 replacement reservation migration, which must land before running that composed
 suite. Existing xAI director function definitions remain byte-identical across
 230000. These checks are not a hosted concurrency proof or a paid canary.
-The operator service is not connected to automatic production or acceptance,
-and230000 has not been applied to public production as part of this change.
+The operator service is not connected to automatic production or acceptance.
+Migration230000 and the subsequent run-purpose guard233000 were applied to public
+production in that order at06:10:47UTC on2026-09-06. Hosted rollback and installed
+postchecks confirmed the function/ACL composition and unchanged existing run,
+review, attempt, hold and wallet facts. No AV authorization or paid audit was
+created. Evidence is in the central logs under
+`20260906-av-purpose-{hosted-migration-preflight,production-migrations,production-postcheck}.json`.
 
 ## Primary sources
 
