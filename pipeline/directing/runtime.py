@@ -483,7 +483,10 @@ async def _execute_claimed(persistence, *, context: dict, project_dir: Path) -> 
     from pipeline.directing.image_transport import ReplicateImageTransport
     from pipeline.directing.video_transport import VideoTransportSuite
     from pipeline.production.media_execution import PaidMediaExecution
-    reasoning = XaiResponsesTransport(api_key=os.environ.get('XAI_API_KEY', ''), timeout_seconds=300, maximum_response_bytes=8_000_000)
+    # Complete source/reference reasoning can approach the old five-minute
+    # limit. Keep a finite one-hour total deadline inside the worker watchdog;
+    # image URL validity covers this interval plus a five-minute margin.
+    reasoning = XaiResponsesTransport(api_key=os.environ.get('XAI_API_KEY', ''), timeout_seconds=3600, maximum_response_bytes=8_000_000)
     image = ReplicateImageTransport(api_key=os.environ.get('REPLICATE_API_TOKEN', ''))
     video = VideoTransportSuite(xai_api_key=os.environ.get('XAI_API_KEY', ''),
         replicate_api_key=os.environ.get('REPLICATE_API_TOKEN', ''))
