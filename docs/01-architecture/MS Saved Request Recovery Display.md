@@ -33,6 +33,17 @@ still follows the owner's existing approval, review policy and numerical
 budget. This is not a promise that an automatically continuing lane can never
 perform later authorized work.
 
+A completed observer whose exact archived output stopped at validation can
+also offer “Resume saved work.” The preview requires a delivered, settled
+observer at the current budget revision, its exact owned original input,
+provider-response and output indexes, and the matching pending diagnostic.
+Unknown pending requests still block this action; earlier reasoning holds
+remain eligible only through exact recorded replacement mappings. The worker
+revalidates the saved bytes and publishes owner review when valid. It does
+not purchase a replacement observation or treat the observation as acceptance.
+This adds three bounded artifact-index reads, without downloading full media
+or running model/schema work on the gateway.
+
 Unknown, ambiguous or incomplete evidence keeps the action blocked. The
 header opens “Review production issue,” and the modal has no generic rendering
 approval fallback. A failed full-state GET also has no mutation footer.
