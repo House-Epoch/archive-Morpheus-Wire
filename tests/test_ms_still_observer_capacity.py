@@ -129,7 +129,8 @@ async def test_still_guard_does_not_change_video_preflight(monkeypatch):
     runtime = lane_runtime(prepared, object(), stage='clips')
     checked = []
     monkeypatch.setattr(runtime_module, 'preflight_video_renderer', lambda value: checked.append(value))
+    monkeypatch.setattr(runtime_module, 'preflight_video_observer_capacity', lambda value, **_: checked.append(value))
     monkeypatch.setattr(runtime_module, 'director_route', lambda _: object())
     assert (await runtime.execute_lane('clips'))['status'] == 'awaiting_provider'
-    assert checked == [prepared]
+    assert checked == [prepared, prepared]
     runtime.directors['clips'].reserve.assert_awaited_once()

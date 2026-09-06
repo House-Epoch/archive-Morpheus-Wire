@@ -334,6 +334,7 @@ async def test_clip_review_uses_full_cloud_measured_delivery_and_rejects_excess(
     runtime.observer = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
         'status': 'observation_ready', 'output_reference': {'artifact_id': 'observation'}}))
     monkeypatch.setattr(runtime_module, 'preflight_video_renderer', lambda _: None)
+    monkeypatch.setattr(runtime_module, 'preflight_video_observer_capacity', lambda _, **__: None)
     monkeypatch.setattr(runtime_module, 'compile_video_direction', AsyncMock(return_value=request))
     monkeypatch.setattr(runtime_module, 'director_route', lambda _: object())
     monkeypatch.setattr(runtime_module, 'tariff', lambda _: object())

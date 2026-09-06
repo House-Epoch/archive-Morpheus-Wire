@@ -24,6 +24,7 @@ from pipeline.directing.media import ImageSelection, prepare_image_director
 from pipeline.directing.observer import (
     PaidObserver,
     preflight_still_observer_capacity,
+    preflight_video_observer_capacity,
     prepare_observer,
 )
 from pipeline.directing.paid import (
@@ -42,7 +43,10 @@ from pipeline.directing.video_routes import (
     measured_video_timing,
     video_operation_options,
 )
-from pipeline.directing.video_samples import derive_video_samples
+from pipeline.directing.video_samples import (
+    derive_video_samples,
+    video_observer_sample_timestamps,
+)
 from pipeline.production.board import ProductionBoard, canonical, digest
 from pipeline.production.clips import ClipAcceptance
 from pipeline.production.runs import ProductionRuns, load_claimed_run
@@ -387,6 +391,7 @@ class DirectorRuntime:
                 # Locked facts cannot be shortened by another paid director
                 # call. Refuse impossible renderer floors before reserving it.
                 preflight_video_renderer(prepared)
+                preflight_video_observer_capacity(prepared, limits=self.limits)
             input_ref = await self.put(prepared.record())
             director = self.directors[stage]
             if director_id is None:
@@ -435,8 +440,7 @@ class DirectorRuntime:
             if stage == 'clips':
                 # Explicit sample timestamps and honest limitations. Complete
                 # video/audio review is a separate owner action below.
-                duration = direction['target_duration_ms']
-                timestamps = sorted({0, duration//2, max(0, duration-200)})
+                timestamps = video_observer_sample_timestamps(direction['target_duration_ms'])
                 sampled = await derive_video_samples(cloud=self.cloud, project_id=self.identity['project_id'],
                     user_id=self.identity['user_id'], reference=artifact_ref, clip_id=target,
                     timestamps_ms=timestamps, limits=self.limits)

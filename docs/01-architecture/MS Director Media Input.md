@@ -61,6 +61,16 @@ immutable executor configuration are never trimmed or changed to pass this check
 This count guard does not establish a current story's actual frame selection or
 replace the observer's byte, provenance and decoding checks.
 
+Clips use the same count guard before director or renderer reservation, with
+capacity for the complete runtime sample plan: opening, midpoint, and 200ms
+before the requested end. Sampling and preflight share that plan in
+`video_samples.py`. Eleven distinct director images plus three sample slots fit
+a fourteen-image observer; twelve do not. Previous clip samples already present
+in the prepared context count once, and future pixels cannot be assumed identical
+to make the request fit. An executor whose sample limit is smaller than the plan
+also stops before spending. Sample timestamps, historical evidence, required
+references and `audio_inspected:false` are unchanged.
+
 The runtime view uses `TARGET_FRAME.intent` for the canonical FrameIntent.
 `CONTINUITY.observations` and `observation_artifacts` are populated from verified
 cloud observation records. `MEDIA.artifacts` is populated from the bytes actually

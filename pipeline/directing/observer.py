@@ -14,7 +14,11 @@ from pipeline.directing.media import (
 )
 from pipeline.directing.paid import PaidImageDirector
 from pipeline.directing.prompts import ROOT, SPEC, AssembledDirector, DirectorInputError
-from pipeline.directing.video_samples import VideoEvidenceLimits
+from pipeline.directing.video_media import PreparedVideoDirector
+from pipeline.directing.video_samples import (
+    VIDEO_OBSERVER_SAMPLE_PLAN,
+    VideoEvidenceLimits,
+)
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.storyatom.contracts import contract_call
 
@@ -27,23 +31,44 @@ class PreparedObservation(PreparedImageDirector):
         return {**super().record(), 'format': 'morpheus.observer_input/v1'}
 
 
-def preflight_still_observer_capacity(prepared: PreparedImageDirector, *, limits: VideoEvidenceLimits) -> None:
-    """Leave room for a new still alongside the exact prepared director context.
-
-    Prior accepted or rejected frames already belong to these attachments.
-    This uses the observer's identity deduplication and authorized image limit;
-    it neither changes the prepared input nor assumes a future reuse decision.
-    """
+def _preflight_observer_capacity(prepared: PreparedImageDirector | PreparedVideoDirector, *,
+                                 limits: VideoEvidenceLimits, kind: str,
+                                 additional_count: int, additional_label: str) -> None:
     limits.validate()
     reference_count = len({image.artifact.artifact_id for image in prepared.attachments})
-    required_count = reference_count + 1
+    required_count = reference_count + additional_count
     if required_count > limits.images.max_images:
         raise DirectorInputError(
-            f'Complete still observation needs {required_count} image slots '
-            f'({reference_count} exact director images plus 1 generated frame); '
+            f'Complete {kind} observation needs {required_count} image slots '
+            f'({reference_count} exact director images plus {additional_count} {additional_label}); '
             f'the authorized observer limit is {limits.images.max_images}. '
-            'Resolve the authored frame reference requirements or authorize an executor revision '
+            f'Resolve the authored {"frame" if kind == "still" else "clip"} reference requirements '
+            'or authorize an executor revision '
             'with sufficient observer capacity before generation. No references were dropped.')
+
+
+def preflight_still_observer_capacity(prepared: PreparedImageDirector, *, limits: VideoEvidenceLimits) -> None:
+    """Leave room for a new still; prior accepted/rejected images already count once."""
+    _preflight_observer_capacity(prepared, limits=limits, kind='still',
+        additional_count=1, additional_label='generated frame')
+
+
+def preflight_video_observer_capacity(prepared: PreparedVideoDirector, *, limits: VideoEvidenceLimits) -> None:
+    """Leave room for the whole fixed sample plan beside exact director context.
+
+    Previous clip samples already in the director's attachments count once.
+    Future sample pixels cannot be assumed identical to save image slots.
+    """
+    limits.validate()
+    sample_count = len(VIDEO_OBSERVER_SAMPLE_PLAN)
+    if sample_count > limits.max_samples:
+        raise DirectorInputError(
+            f'Clip observation requires capacity for {sample_count} planned temporal samples; '
+            f'the authorized evidence limit is {limits.max_samples}. '
+            'Authorize an executor revision with sufficient sample capacity before generation. '
+            'The sample plan was not reduced.')
+    _preflight_observer_capacity(prepared, limits=limits, kind='clip',
+        additional_count=sample_count, additional_label='planned temporal samples')
 
 
 async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: str,
