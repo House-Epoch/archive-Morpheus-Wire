@@ -6,13 +6,20 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 ---
 # Story Atom Runner
 
-The MS handoff draft pins `642f0ccc48fd6966440df1aebb7f36b4b0339479`.
-It records unfinished/interrupted authorship in checkpoint and graph projections,
+The MS production integration pins upstream main merge
+`d13daa02f260ebea901b4931e94c7d993b538b11` (Story Atom #101). It adds exact
+source/grid wrappers, canonical catalog projection, draft visual development,
+whole-source coverage and separate clip planning/performance contracts. The
+v2 video director wrapper preserves the shared inner handoff schema. These
+mechanical operations run through the pinned subprocess; they do not submit
+provider calls or approve generated media. See [[MS Director Integration Continuation]].
+
+The vendor also records unfinished/interrupted authorship in checkpoint and graph projections,
 returns exit 2 for failed authoring waves, blocks packages from incomplete
 authorship, and resolves runtime required context beyond the old three-hop
 cutoff. Morpheus rejects its `authoring_incomplete` gap before pricing or graph
-recovery. This draft is not deployed or release-ready; see
-[[MS Handoff Takeover Audit]] for evidence and remaining integration work.
+recovery. Deployment and live paid quality are recorded separately from these
+contract checks; see [[MS Handoff Takeover Audit]] for the earlier foundation evidence.
 This pin also treats refused authored writes and invalid completion flags as
 incomplete, with `blocking_problems` retained through cloud checkpoint and graph
 recovery. Successfully stored content's advisory quality findings remain advisory.
