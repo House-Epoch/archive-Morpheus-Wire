@@ -2106,11 +2106,15 @@ async def bridge_project_workspace(
         project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
     with time_span("workspace_ready"):
         await ensure_project_workspace_ready(project_id, project_dir, owner_user_id, deps=deps)
+    from pipeline.production.runs import production_director_enabled
     from web.workspace_snapshot import build_workspace_snapshot
     from web.workspace_workers import (
         overlay_project_worker_revisions,
         workspace_status_unavailable_worker,
     )
+
+    director_enabled = production_director_enabled()
+    authoring_revision = ""
 
     # Durable reads first (Supabase only, no graph), concurrently.
     #
@@ -2188,6 +2192,7 @@ async def bridge_project_workspace(
         5 s per open tab (2026-09-04 Production Audit, L-1). Nested scopes
         join this one, so the decoded graph is shared.
         """
+        nonlocal authoring_revision
         from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
 
         with story_atom_graph_read_scope():
@@ -2206,6 +2211,10 @@ async def bridge_project_workspace(
                     )
             if workers_attached:
                 _overlay_workers_read_model(workers)
+            if director_enabled:
+                from pipeline.storyatom.consumption import resolve_presentation_revision
+
+                authoring_revision, _source, _available = resolve_presentation_revision(project_dir)
             return snap
 
     with time_span("read_model"):
@@ -2257,6 +2266,29 @@ async def bridge_project_workspace(
             "workspace_execution_state_attach_failed",
             project_id=project_id,
         )
+    if director_enabled:
+        # The authored read model can be cached; current accepted media cannot.
+        # Read the active cloud run after that model and every worker overlay so
+        # preparation's empty lane also replaces legacy frames on every GET.
+        from pipeline.production.output import apply_production_projection
+        from web.production_output import project_production_output
+
+        try:
+            persistence = deps.get_projects_persistence(deps.get_http_client())
+            if persistence is None:
+                raise RuntimeError("Production output persistence unavailable")
+            with time_span("production_output"):
+                projection = await project_production_output(
+                    persistence, project_id=project_id, user_id=owner_user_id,
+                    authoring_revision=authoring_revision,
+                )
+            snapshot = apply_production_projection(snapshot, projection)
+        except Exception as exc:
+            deps.gateway_log(
+                logging.WARNING, "workspace_production_output_failed",
+                project_id=project_id, error_type=type(exc).__name__,
+            )
+            raise HTTPException(status_code=503, detail="Current production output is unavailable.") from exc
     return snapshot
 
 

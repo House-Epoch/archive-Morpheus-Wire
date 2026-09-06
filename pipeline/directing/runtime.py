@@ -485,6 +485,22 @@ async def _execute_claimed(persistence, *, context: dict, project_dir: Path) -> 
         await video.aclose()
 
 
+def _safe_failure_details(exc: Exception) -> dict:
+    """Locate operational failures without copying HTTP bodies, locals or source."""
+    repository = Path(__file__).resolve().parents[2]
+    sites, trace = [], exc.__traceback__
+    while trace is not None:
+        code = trace.tb_frame.f_code
+        filename = Path(code.co_filename)
+        if filename.is_absolute() and filename.is_relative_to(repository):
+            sites.append({'path': filename.relative_to(repository).as_posix(),
+                'function': code.co_name, 'line': trace.tb_lineno})
+        trace = trace.tb_next
+    status = getattr(exc, 'status_code', None)
+    return {'call_sites': sites[-8:],
+        'http_status': status if type(status) is int and 100 <= status <= 599 else None}
+
+
 async def run_claimed(persistence, *, project_dir: Path) -> dict:
     recovery, binding, identity = await _recover_before_authoring(persistence, project_dir=project_dir)
     context = None
@@ -512,7 +528,8 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
             content=canonical({'format': 'ms.director_runtime_diagnostic/v1', 'run_id': identity['run_id'],
                 'stage': binding['operation'], 'revision_stamp': context['revision_stamp'] if context else None,
                 'paid_recovery': recovery,
-                'error_type': type(exc).__name__, 'message': message}), media_type='application/json', role='manifest')
+                'error_type': type(exc).__name__, 'message': message,
+                'failure_details': _safe_failure_details(exc)}), media_type='application/json', role='manifest')
         return {'format': 'ms.director_runtime_result/v1', 'status': 'needs_input', 'run_id': identity['run_id'],
             'stage': binding['operation'], 'completed': 0, 'total': 0, 'diagnostic_reference': artifact.reference()}
 

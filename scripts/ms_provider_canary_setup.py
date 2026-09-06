@@ -24,7 +24,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.usage_tracking import get_usage_tracker
 from persistence import get_persistence_client
 from pipeline.directing.image_compile import PROFILE_ID
-from pipeline.media.billing import create_media_execution_authorization
+from pipeline.media.billing import (
+    create_media_execution_authorization,
+    per_item_media_billing_enabled,
+)
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.board import canonical
 from pipeline.production.runs import ProductionRuns
@@ -36,6 +39,8 @@ from pipeline.storyatom.adapter import (
 from scripts.ms_provider_canary import (
     CEILING,
     MEDIA_CASES,
+    NEUTRAL_CASES,
+    NEUTRAL_MOTION,
     OPENING,
     QUALITY_CASES,
     validate_spec,
@@ -43,8 +48,11 @@ from scripts.ms_provider_canary import (
 
 
 async def prepare(args):
+    if not args.reasoning_only and not per_item_media_billing_enabled():
+        raise ValueError('Real per-item billing mode must be enabled before creating a media canary')
     quality = bool(getattr(args, 'quality_video_only', False))
-    ceiling = 3_000_000 if args.reasoning_only or quality else CEILING
+    neutral = bool(getattr(args, 'neutral_seedance_only', False))
+    ceiling = 750_000 if neutral else 3_000_000 if args.reasoning_only or quality else CEILING
     run = str(UUID(args.run_id))
     project = 'ms-canary-' + UUID(run).hex[:16]
     origin, worker, job_key = 'ms-provider-canary-' + run, 'ms-canary-' + run, 'production_prepare'
@@ -83,7 +91,7 @@ async def prepare(args):
             scratch = Path(directory)/project
             source = scratch/'source_files'/'canary.txt'
             source.parent.mkdir(parents=True)
-            source.write_text(OPENING + '\nThe archivist picks up the brass key and looks at it.\n', encoding='utf-8')
+            source.write_text(NEUTRAL_MOTION if neutral else OPENING + '\nThe archivist picks up the brass key and looks at it.\n', encoding='utf-8')
             (scratch/'onboarding_config.json').write_bytes(canonical({'projectId': project,
                 'projectName': 'MS provider canary', 'scope': 'short-film', 'creativeFreedom': 'strict'}))
             engine = SubprocessStoryAtomEngine()
@@ -101,10 +109,10 @@ async def prepare(args):
         plan = {'schema_version': '1.0.0', 'frame_mode': 'exact', 'requested_frames': 2, 'lower_frames': 2,
             'reserve_slots': 0, 'scene_allocations': [{'scene_id': 'scene_canary', 'minimum': 2, 'target': 2, 'maximum': 2}],
             'budget_revision': stamp['budget_revision'], 'tariff_revision': price_revision,
-            'authorized_micro_usd': ceiling, 'repair_hold_micro_usd': 0, 'image_attempt_cap': 0 if args.reasoning_only or quality else 2,
-            'video_attempt_cap': 0 if args.reasoning_only else 2 if quality else 5, 'agent_call_cap': 0 if quality else 1,
-            'generated_video_ms_cap': 0 if args.reasoning_only else 8084 if quality else 20_000,
-            'delivered_video_ms_cap': 0 if args.reasoning_only else 8084 if quality else 20_000, 'per_image_attempt_cap': 1, 'per_clip_attempt_cap': 1,
+            'authorized_micro_usd': ceiling, 'repair_hold_micro_usd': 0, 'image_attempt_cap': 0 if args.reasoning_only or quality or neutral else 2,
+            'video_attempt_cap': 0 if args.reasoning_only else 1 if neutral else 2 if quality else 5, 'agent_call_cap': 0 if quality or neutral else 1,
+            'generated_video_ms_cap': 0 if args.reasoning_only else 4000 if neutral else 8084 if quality else 20_000,
+            'delivered_video_ms_cap': 0 if args.reasoning_only else 4000 if neutral else 8084 if quality else 20_000, 'per_image_attempt_cap': 1, 'per_clip_attempt_cap': 1,
             'contract_repair_call_cap': 0, 'semantic_replan_cap': 0, 'upper_frames': 2}
         await ProductionRuns(client).create(project_id=project, user_id=user, run_id=run, authoring_revision=revision,
             plan=plan, revision_stamp=stamp, review_policy='human_every_frame', refs={})
@@ -144,6 +152,27 @@ async def prepare(args):
                 [('generated_ms', amount, 1000), ('input_images', 10000)], fees_and_taxes_included=True)
                 for name, amount, operation in [('xai_1080p', 250000, 'image_to_video'), ('xai_720p', 140000, 'reference_to_video')]})
         source_refs = []
+        if neutral:
+            from types import SimpleNamespace
+
+            from pipeline.directing.visual_preparation import _legacy_bytes
+
+            rows = await client.select_rows('morpheuswire_project_assets', filters={
+                'id': 'eq.'+args.opening_artifact, 'project_id': 'eq.'+args.opening_project, 'asset_kind': 'eq.prop_asset', 'limit': '2'})
+            if len(rows) != 1 or rows[0]['content_type'] not in {'image/png', 'image/jpeg'}:
+                raise ValueError('One exact existing project-owned product plate required')
+            runtime = SimpleNamespace(client=client, cloud=cloud, identity={'project_id': args.opening_project, 'user_id': user})
+            pixels = await _legacy_bytes(runtime, rows[0], 20_000_000)
+            copied = await cloud.put(project_id=project, user_id=user, content=pixels, media_type=rows[0]['content_type'], role='frame')
+            if copied.sha256 != rows[0]['checksum_sha256']:
+                raise ValueError('Existing product plate pixels changed')
+            source_refs.append(copied.reference())
+            provenance = await cloud.put(project_id=project, user_id=user, content=canonical({
+                'format': 'ms.canary_source_copy/v1', 'source_project_id': args.opening_project,
+                'source_asset': rows[0], 'copied_reference': copied.reference(), 'human_accepted': False,
+                'scope': 'Independent neutral product availability probe; not a retry or evasion of earlier rejected human inputs.'}),
+                media_type='application/json', role='manifest')
+            report['source_copy_proofs'] = [provenance.reference()]
         if quality:
             from pipeline.production.media_contract import require_clean_media_contract
             for source_id in (args.opening_artifact, args.closing_artifact):
@@ -186,16 +215,18 @@ async def prepare(args):
         spec = validate_spec({'format': 'ms.provider_canary/v1', 'project_id': project, 'user_id': user, 'run_id': run,
             'authorized_micro_usd': ceiling, 'new_calls_expires_at': (datetime.now(timezone.utc)+timedelta(hours=6)).isoformat(),
             'evidence_references': [evidence_ref.reference(), price_ref.reference(), *report.get('source_copy_proofs', [])], 'tariffs': tariffs,
-            'cases': ['reasoning'] if args.reasoning_only else list(QUALITY_CASES) if quality else list(MEDIA_CASES),
+            'cases': ['reasoning'] if args.reasoning_only else list(NEUTRAL_CASES) if neutral else list(QUALITY_CASES) if quality else list(MEDIA_CASES),
             'reasoning_input_reference': reasoning_input, 'image_request_profile_id': PROFILE_ID,
-            **({'source_image_references': source_refs} if quality else {})})
+            **({'source_image_references': source_refs} if quality or neutral else {})})
         control = await cloud.put(project_id=project, user_id=user, content=canonical(spec), media_type='application/json', role='manifest')
         report['control_reference'] = control.reference()
-        for stage in (() if args.reasoning_only else ('clips',) if quality else ('frames', 'clips')):
-            await create_media_execution_authorization(project_dir=Path(project), stage=stage, actor_id=user,
+        for stage in (() if args.reasoning_only else ('clips',) if quality or neutral else ('frames', 'clips')):
+            grant = await create_media_execution_authorization(project_dir=Path(project), stage=stage, actor_id=user,
                 estimated_max_usd=ceiling/1_000_000, idempotency_key=run+':'+stage, authoring_revision=revision, persistence=client,
                 metadata={'mode': 'ms.director', 'production_run_id': run, 'budget_revision': stamp['budget_revision'],
                     'operator_canary_control': control.reference()})
+            if not grant or grant['status'] != 'authorized':
+                raise ValueError('Exact real media wallet grant must exist before claiming the canary job')
         queued = await client.update_pipeline_job(project_id=project, job_key=job_key, status='queued', progress=0,
             message='Explicitly authorized provider canary; no story take acceptance', target_phase=0,
             owner_user_id=user, cancel_requested=False, payload={'worker_origin': origin, 'dispatch_revision': 'dev',
@@ -231,6 +262,7 @@ if __name__ == '__main__':
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument('--reasoning-only', action='store_true')
     scope.add_argument('--quality-video-only', action='store_true')
+    scope.add_argument('--neutral-seedance-only', action='store_true')
     parser.add_argument('--opening-project')
     parser.add_argument('--opening-artifact')
     parser.add_argument('--closing-artifact')
