@@ -145,6 +145,7 @@ function formatAccountTier(tier?: string | null): string {
 export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding, onOpenNewsMore, onOpenProfile, onStartTour, onSignOut }: NavigationProps) {
   const [directorEnabled, setDirectorEnabled] = useState(false);
   const [directorReviewStage, setDirectorReviewStage] = useState<'frames' | 'clips' | 'look' | null>(null);
+  const [directorNeedsInputProject, setDirectorNeedsInputProject] = useState<string | null>(null);
   const [directorModalOpen, setDirectorModalOpen] = useState(false);
   const {
     currentView,
@@ -331,6 +332,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     let timer: ReturnType<typeof setTimeout> | undefined;
     setDirectorEnabled(false);
     setDirectorReviewStage(null);
+    setDirectorNeedsInputProject(null);
     setDirectorModalOpen(false);
     if (!directorProjectId) return;
     const projectId = directorProjectId;
@@ -339,13 +341,28 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
         const mode = await API.productionRuns.mode(projectId);
         if (!active) return;
         setDirectorEnabled(mode.enabled);
-        if (!mode.enabled) return;
+        if (!mode.enabled) {
+          setDirectorReviewStage(null);
+          setDirectorNeedsInputProject(null);
+          return;
+        }
         const current = await API.productionRuns.current(projectId);
         if (!active) return;
         setDirectorEnabled(current.enabled);
         if (current.run) {
           const full = await API.productionRuns.get(projectId, current.run.run_id);
-          if (active) setDirectorReviewStage(full.reviews.find(item => item.decision === 'pending' && item.current !== false)?.stage || null);
+          if (active) {
+            setDirectorReviewStage((full.reviews || []).find(item => item.decision === 'pending' && item.current !== false)?.stage || null);
+            // The owned run endpoint exposes a diagnostic only for its latest
+            // needs_input result. Reviewing it must precede a new stage grant.
+            setDirectorNeedsInputProject(full.run.run_id === current.run.run_id
+              && full.run.status !== 'closed' && full.run.context.mode === 'ms.director'
+              && full.run.context.project_id === projectId
+              && full.diagnostic ? projectId : null);
+          }
+        } else if (active) {
+          setDirectorReviewStage(null);
+          setDirectorNeedsInputProject(null);
         }
         if (active && current.enabled) timer = setTimeout(() => void refresh(), 10000);
       } catch {
@@ -643,8 +660,13 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const gateOpen =
     Boolean(continueGate) && finalFramesReady && !showExportAction && !isStagePaused;
 
+  // A retained diagnostic can outlive the next stage's start. It must never
+  // take over the active Pause/Stop control or an explicitly paused transport.
+  const directorNeedsInputAction = directorNeedsInputProject === directorProjectId
+    && Boolean(directorProjectId) && !hasInflightWorker && !isStagePaused;
+
   const handleProgressButtonClick = () => {
-    if (directorReviewStage) { setDirectorModalOpen(true); return; }
+    if (directorReviewStage || directorNeedsInputAction) { setDirectorModalOpen(true); return; }
     // Belt and braces with ProgressButton's own lock: a keyboard activation
     // that lands in the same tick an upload starts must not slip through.
     if (uploadsInFlight.length > 0 && gateOpen) {
@@ -690,9 +712,18 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
         onClose={() => setDirectorModalOpen(false)} onChanged={() => {
           void API.workspace.get(currentProject.id).then(hydrateWorkspace).catch(() => undefined);
           void API.productionRuns.current(currentProject.id).then(async current => {
-            if (!current.run) return;
+            if (!current.run) {
+              setDirectorReviewStage(null);
+              setDirectorNeedsInputProject(null);
+              return;
+            }
             const full = await API.productionRuns.get(currentProject.id, current.run.run_id);
-            setDirectorReviewStage(full.reviews.find(item => item.decision === 'pending' && item.current !== false)?.stage || null);
+            if (useMorpheusStore.getState().currentProject?.id !== currentProject.id) return;
+            setDirectorReviewStage((full.reviews || []).find(item => item.decision === 'pending' && item.current !== false)?.stage || null);
+            setDirectorNeedsInputProject(full.run.run_id === current.run.run_id
+              && full.run.status !== 'closed' && full.run.context.mode === 'ms.director'
+              && full.run.context.project_id === currentProject.id
+              && full.diagnostic ? currentProject.id : null);
           }).catch(() => undefined);
         }} /> : null}
       <div className="nav-side nav-side-left">
@@ -791,13 +822,13 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   canApprove={Boolean(directorReviewStage) || (gateOpen && !hasRevisionRetryAction)}
                   uploadsPending={uploadsInFlight.length}
                   continueGate={directorReviewStage ? (directorReviewStage === 'look' ? 'script' : directorReviewStage === 'frames' ? 'timeline' : 'video') : continueGate}
-                  hasFailed={!directorReviewStage && hasFailed && (!isStagePaused || hasRevisionRetryAction)}
-                  forceRetry={hasRevisionRetryAction}
+                  hasFailed={!directorReviewStage && (directorNeedsInputAction || (hasFailed && (!isStagePaused || hasRevisionRetryAction)))}
+                  forceRetry={hasRevisionRetryAction || directorNeedsInputAction}
                   failureMessage={failureMessage}
                   isBusy={isContinuing || isRetrying || isTransportBusy}
                   isPaused={isStagePaused && !hasRevisionRetryAction}
                   disabled={
-                    directorReviewStage ? isContinuing : hasRevisionRetryAction
+                    directorReviewStage || directorNeedsInputAction ? isContinuing : hasRevisionRetryAction
                       ? isRetrying
                       : isStagePaused
                         ? isTransportBusy
@@ -817,7 +848,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   title={
                     // Names the entity being uploaded, which the button's own
                     // generic lock copy cannot; ProgressButton prefers this.
-                    uploadLockTitle
+                    directorNeedsInputAction
+                      ? 'Review production recovery options before continuing.'
+                      : uploadLockTitle
                       ? uploadLockTitle
                       : hasRevisionRetryAction
                         ? failureMessage || 'Story changes were detected. Refresh the plan and try again.'
