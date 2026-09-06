@@ -297,6 +297,24 @@ acceptance. Central evidence is
 `20260906-av-purpose-production-migrations.json` and
 `20260906-av-purpose-production-postcheck.json`.
 
+The pending bible also has a separate rendering constraint: serializing just
+its `approved_look` values consumes 11,355 characters, while each eligible
+frozen video profile permits 4,096 for the entire renderer prompt. SDK validity
+alone cannot establish renderability. The follow-up release reports both
+results separately, binds the capacity check to the exact bible and frozen
+executor, and requires explicit owner repair before new frame spending. It
+does not shorten source material or silently discard visual constraints.
+
+The follow-up backend suite at `5ed30b20` completed with 3,785 passes, eight
+skips, one deselection and one failing registry test. The missing workspace
+event was independently reproduced on `f0b8d98a`; the new directory event
+needed registration too. Both are registered by `c14a73fb`, and all nine
+registry/workflow-observability rechecks passed. GitHub Actions could not start
+the hosted job because of its account billing/spending limit; this is not a
+green hosted CI result. Subsequent focused review checks cover the changed
+recovery, renderer-capacity and audiovisual boundaries. Live validation of
+these changes remains a required deployment step.
+
 The continuing run must record its reviewed visual bible and plates,
 complete canonical coverage, ordered frame
 acceptances, director renderer/input explanations, full clip/audio review,
