@@ -371,6 +371,15 @@ class DirectorRuntime:
             if selected_ids is not None and target not in selected_ids:
                 raise DirectorInputError('The next required authored target is outside this authorized retry scope: ' + target)
             revision = state['revision_stamp']
+            director_id, director_exists = None, None
+            if stage == 'frames':
+                director_id = await self.attempt_id(target, 'director', revision)
+                director_exists = await self._attempt_exists(director_id)
+                if not director_exists:
+                    from pipeline.directing.visual_capacity import (
+                        check_runtime_look_capacity,
+                    )
+                    await check_runtime_look_capacity(self)
             prepared = await self._prepare_target(stage, intents[target], state, index)
             if stage == 'frames':
                 preflight_still_observer_capacity(prepared, limits=self.limits)
@@ -380,8 +389,10 @@ class DirectorRuntime:
                 preflight_video_renderer(prepared)
             input_ref = await self.put(prepared.record())
             director = self.directors[stage]
-            director_id = await self.attempt_id(target, 'director', revision)
-            if not await self._attempt_exists(director_id):
+            if director_id is None:
+                director_id = await self.attempt_id(target, 'director', revision)
+                director_exists = await self._attempt_exists(director_id)
+            if not director_exists:
                 await director.reserve(**self.identity, attempt_id=director_id, input_reference=input_ref,
                     route=director_route(self.config), usage_job_id=self.context['usage_job_id'],
                     **self.reasoning_reservation_options(director_id))

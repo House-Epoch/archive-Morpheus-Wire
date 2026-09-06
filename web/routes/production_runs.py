@@ -274,9 +274,11 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                     continue
                 candidate = await runs._json(project_id, actor, item['candidate_reference'], 'manifest')
                 if item['stage'] == 'look':
-                    visual = await runs.look_review(project_id=project_id, user_id=actor, row=item)
+                    visual = await runs.look_review(project_id=project_id, user_id=actor, row=item,
+                        context={**row['context'], 'plan': budget['plan']})
                     item['visual_bible'] = visual['visual_bible']
                     item['look_preflight'] = visual['look_preflight']
+                    item['renderer_capacity'] = visual['renderer_capacity']
                     item['catalog'] = visual['catalog']
                     item['component_names'] = visual['component_names']
                     item['reference_previews'] = []

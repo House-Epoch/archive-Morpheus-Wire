@@ -140,14 +140,18 @@ async def test_repair_cannot_use_replaced_catalog_or_foreign_reviewer(monkeypatc
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('invalid,purpose', [(True, 'contract_repair'), (False, 'semantic_replan')])
-async def test_claimed_preparation_forwards_exact_review_and_reserves_correct_bounded_purpose(monkeypatch, invalid, purpose):
+@pytest.mark.parametrize('invalid,purpose,capacity_failure', [
+    (True, 'contract_repair', False), (False, 'semantic_replan', False), (False, 'contract_repair', True)])
+async def test_claimed_preparation_forwards_exact_review_and_reserves_correct_bounded_purpose(monkeypatch, invalid, purpose, capacity_failure):
     runtime, row, _, _ = await setup(monkeypatch, 'rejected')
     refs, revision = runtime.context['refs'], runtime.context['revision_stamp']
     candidate = await runtime.read(row['candidate_reference'], 'manifest')
     bible = await runtime.read(candidate['visual_bible_reference'], 'look')
     if invalid:
         bible = invalid_bible(bible)
+    if capacity_failure:
+        bible['values']['lighting_grammar'] = ['Preserve the exact lamp. ' * 250]
+    if invalid or capacity_failure:
         candidate['visual_bible_reference'] = await runtime.put(bible, 'look')
         row['candidate_reference'] = await runtime.put(candidate)
     refs.update(source=await runtime.put({}, 'source'), graph=await runtime.put({'nodes': []}, 'graph'))
@@ -157,6 +161,8 @@ async def test_claimed_preparation_forwards_exact_review_and_reserves_correct_bo
         'approved_omission_chr_ids': [], 'permitted_treatments_by_chr': {}, 'reason': 'Preserve all source facts.'}
     refs['authoring_authorization'] = await runtime.put(authorization)
     runtime.context.update(plan=fixture('budget'), usage_job_id='usage-job')
+    from tests.test_ms_executor_config import config_fixture
+    refs['executor_config'] = await runtime.put(config_fixture())
     runtime.context['plan']['repair_hold_micro_usd'] = 1_000_000
     runtime.directors, runtime.config = {'frames': SimpleNamespace(transport=object())}, {}
     runtime._attempt_exists = AsyncMock(return_value=False)
@@ -173,6 +179,8 @@ async def test_claimed_preparation_forwards_exact_review_and_reserves_correct_bo
     assert bound['rejected_visual_draft'] == bible and bound['owner_review_reason'] == row['reason']
     assert bound['owner_preparation_instruction'] == authorization['reason']
     assert ('visual_repair_diagnostics' in bound) is invalid
+    assert ('visual_renderer_repair_diagnostics' in bound) is capacity_failure
+    assert bound['renderer_prompt_constraints']['executor_reference'] == refs['executor_config']
     if invalid:
         assert bound['visual_repair_diagnostics'] == runtime.repair['look_preflight']
     assert paid.reserve.await_args.kwargs['purpose'] == purpose
@@ -186,7 +194,8 @@ async def test_api_approval_rechecks_sdk_semantics_even_with_no_unresolved_choic
     bible = invalid_bible(bible)
     candidate['visual_bible_reference'] = await put(bible, 'look')
     review['candidate_reference'] = await put(candidate, 'manifest')
-    checked = await runs.look_review(project_id='test-project', user_id=db.user, row=review)
+    checked = await runs.look_review(project_id='test-project', user_id=db.user, row=review,
+        context={**row['context'], 'plan': db.plan})
     assert checked['visual_bible'] == bible and not checked['look_preflight']['valid']
     db.rpc.reset_mock()
     with pytest.raises(ProductionRunError, match='Request visual changes'):

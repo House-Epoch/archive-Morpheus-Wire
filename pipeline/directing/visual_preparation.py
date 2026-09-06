@@ -12,6 +12,11 @@ from uuid import UUID
 from persistence.assets.core import _storage_safe_object_path, guess_asset_kind
 from pipeline.directing.media import _dimensions
 from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.visual_capacity import (
+    frozen_renderer_constraints,
+    require_renderer_capacity,
+    visual_renderer_capacity,
+)
 from pipeline.directing.visual_preflight import preflight_visual_bible
 from pipeline.storyatom.contracts import contract_call
 
@@ -186,12 +191,14 @@ async def consume_visual_review(runtime):
             or bible['bible_id'] != row['target_id'] or bible['look_revision'] != revision['look_revision']):
         raise DirectorInputError('Visual draft must match the reviewed bible identity')
     checked = await preflight_visual_bible(bible)
+    capacity = visual_renderer_capacity(bible, await frozen_renderer_constraints(runtime.read, runtime.context))
     if repairing:
-        runtime.repair = {**row, 'candidate': candidate, 'look_preflight': checked,
-            'purpose': 'semantic_replan' if checked['valid'] else 'contract_repair'}
+        runtime.repair = {**row, 'candidate': candidate, 'look_preflight': checked, 'renderer_capacity': capacity,
+            'purpose': 'semantic_replan' if checked['valid'] and not capacity['blocked'] else 'contract_repair'}
         return None
     if not checked['valid']:
         raise DirectorInputError('Request visual changes to repair conflicting look rules before approval')
+    require_renderer_capacity(capacity)
     if bible['unresolved_decisions']:
         raise DirectorInputError('Visual draft must be resolved and match the reviewed bible identity')
     catalog = await runtime.read(refs['catalog_draft'], 'catalog')

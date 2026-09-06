@@ -219,6 +219,31 @@ describe('production approval behavior', () => {
     expect(stage).not.toHaveBeenCalled();
   });
 
+  it('keeps SDK-valid look distinct from renderer capacity and escapes exact repair evidence', async () => {
+    const issue = 'Look requires 11355 characters: <img src=x onerror=pay()>; limit 4096.';
+    const visual: ProductionReview = { ...candidate, stage: 'look', preview_url: undefined, observation: undefined,
+      visual_bible: { bible_id: 'bible-1', values: { medium: 'Animation' }, overrides: [], locks: [],
+        unresolved_decisions: [], reference_artifact_ids: [], source_ids: [] },
+      look_preflight: { valid: true, bible_sha256: 'a'.repeat(64), issues: [] },
+      renderer_capacity: { applicable: true, available: true, blocked: true, bible_sha256: 'a'.repeat(64),
+        complete_prompt_check_required: true, issues: [{ code: 'VISUAL_RENDERER_CAPACITY', pointer: '/values', message: issue }] } };
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [visual] });
+    const decide = vi.spyOn(API.productionRuns, 'review').mockResolvedValue({ ...visual, decision: 'rejected' });
+    const stage = vi.spyOn(API.productionRuns, 'approveStage');
+    show();
+    expect(await screen.findByText('Renderer capacity needs attention')).toBeVisible();
+    expect(screen.getByText(issue)).toBeVisible();
+    expect(screen.queryByText('Visual preparation needs repair')).toBeNull();
+    expect(screen.getByRole('dialog').querySelector('script, img')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.change(screen.getByLabelText('Review reason'), { target: { value: 'Use concise equivalent values.' } });
+    expect(screen.getByRole('button', { name: 'Approve visual bible' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Request visual changes' }));
+    await waitFor(() => expect(decide).toHaveBeenCalledExactlyOnceWith('project-1', visual, 'rejected', 'Use concise equivalent values.'));
+    expect(stage).not.toHaveBeenCalled();
+  });
+
   it('requires a reason to end a plan and preserves a concrete unsettled-work error', async () => {
     vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
     vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [] });

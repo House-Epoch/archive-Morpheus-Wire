@@ -104,15 +104,19 @@ def test_look_get_returns_exact_semantic_preflight_and_never_starts_work(harness
         'revision_stamp': stamp, 'candidate_reference': {'artifact_id': 'candidate'}}
     checked = {'valid': False, 'bible_sha256': 'a'*64, 'issues': [
         {'code': 'LOOK_LOCKED', 'pointer': '/values/lighting_grammar', 'message': '<script>private text</script>'}]}
-    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': stamp}))
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': stamp, 'plan': {}}))
     service.reviews = AsyncMock(return_value=[review])
     service._json = AsyncMock(return_value={'stage': 'look'})
+    capacity = {'applicable': True, 'blocked': True, 'bible_sha256': checked['bible_sha256'],
+        'issues': [{'code': 'VISUAL_RENDERER_CAPACITY', 'message': 'Exact look alone exceeds 4096.'}]}
     service.look_review = AsyncMock(return_value={'visual_bible': {'bible_id': 'bible-1'},
-        'look_preflight': checked, 'catalog': None, 'component_names': {}, 'artifacts': {}})
+        'look_preflight': checked, 'renderer_capacity': capacity, 'catalog': None, 'component_names': {}, 'artifacts': {}})
     service.client.select_rows = AsyncMock(return_value=[])
     response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
     assert response.status_code == 200 and response.json()['reviews'][0]['look_preflight'] == checked
-    service.look_review.assert_awaited_once_with(project_id='test-project', user_id=deps.current_actor_id(), row=review)
+    assert response.json()['reviews'][0]['renderer_capacity'] == capacity
+    service.look_review.assert_awaited_once_with(project_id='test-project', user_id=deps.current_actor_id(), row=review,
+        context={**service.get.return_value['context'], 'plan': {}})
     spawn.assert_not_awaited()
     service.review.assert_not_awaited()
     service.look_review.side_effect = routes.ProductionRunError('Exact look bytes changed')

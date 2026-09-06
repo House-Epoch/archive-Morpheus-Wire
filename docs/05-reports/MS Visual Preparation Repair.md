@@ -32,6 +32,39 @@ rules use `contract_repair`; a valid draft rejected for creative changes uses
 checks still govern reservation. Repeated reads do not enqueue work, and a cold
 worker uses the same rejected review identity to recover the same paid attempt.
 
+Renderer capacity is a separate consumer check. The current live draft's full
+`approved_look` serialization measures 11,355 Unicode characters; the four xAI
+profiles in that run's frozen executor each allow 4,096 characters for the
+**complete** renderer prompt. Source-owner semantic validity does not imply that
+the look can be rendered within those limits.
+
+New visual owner requests receive `ms.visual_renderer_constraints/v1`, bound to
+the exact cloud executor reference, configuration digest, BudgetPlan digest and
+recorded eligible profile limits. The owner is asked for concise equivalent
+executable values while retaining complete source and reference context. Rationale
+may live outside `values` only when the executable meaning remains complete
+inside them. No renderer truncation, schema change or profile activation occurs.
+Historical owner inputs lacking this field retain their original instructions.
+
+GET, API approval, claimed-worker promotion and preparation of a new frame
+director request compute separate `ms.visual_renderer_capacity/v1` evidence.
+It binds the exact bible digest and reports the unchanged base look's conservative
+lower bound per assigned scene. A replacement or clear excludes its containing
+field **only from this bound**, since it could shorten the value; actual look
+resolution and rendering still consume the full payload. The SDK independently
+rejects invalid overrides. Passing the bound does not prove that full clip facts,
+dialogue, locks and visual-input instructions will fit; the final compiler still
+checks all of them without truncation.
+
+Still/book-only plans with no numerical video allowance are unaffected. A video
+plan with no eligible frozen renderer reports unavailable, not a fabricated
+capacity failure. Reads retain the exact draft and recorded expiry even when the
+executor expires; execution keeps its existing current-validity checks. SDK-valid
+but impossible looks remain separately identified in Studio, and cannot be
+promoted. An explicit rejection uses bounded `contract_repair` and carries exact
+capacity evidence plus the owner's reason. Existing paid frame attempts and
+accepted frames follow their previous recovery/read paths.
+
 Focused backend validation uses the genuine published SDK with disposable cloud
 storage doubles. It covers exact draft/diagnostic binding, retained raw response,
 paid-result review publication, wrong model refusal, repair purpose, historical
@@ -39,8 +72,14 @@ and repaired request restoration, catalog identity, API approval refusal and
 reference-byte checks. The UI regression covers escaped diagnostic text, disabled
 approval and rejection without automatic enqueue. These checks are mechanical;
 live Studio behavior still requires native Browser verification after deployment.
-The focused final run passed 72 backend tests and 12 UI tests; TypeScript and
-Ruff checks passed. Backend evidence is recorded in
-`20260906-visual-semantic-repair-final.log` under the central project logs.
+The semantic-repair slice passed 72 backend tests and 12 UI tests. The capacity
+follow-up passed 115 affected backend tests and 13 UI tests; TypeScript and Ruff
+checks passed. A further 20 renderer projection, media-input and vault-link
+checks passed. Backend evidence is recorded in
+`20260906-visual-renderer-capacity-final.log` under the central project logs.
+New regressions cover exact frozen/expired evidence, separate SDK validity,
+Unicode counts, conservative replacement handling, unavailable versus still-only
+plans, explicit contract-repair routing, historical restoration, and rejection
+before new frame preparation without blocking already paid or accepted history.
 
 Related: [[MS Paid Director]] · [[MS Production Run Approval]]

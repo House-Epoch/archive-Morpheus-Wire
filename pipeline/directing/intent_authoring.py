@@ -19,6 +19,11 @@ from pipeline.directing.media import (
 )
 from pipeline.directing.paid import PaidImageDirector
 from pipeline.directing.prompts import AssembledDirector, DirectorInputError
+from pipeline.directing.visual_capacity import (
+    frozen_renderer_constraints,
+    renderer_constraints,
+    visual_renderer_capacity,
+)
 from pipeline.directing.visual_preflight import preflight_visual_bible
 from pipeline.production.board import canonical
 from pipeline.storyatom.contracts import contract_call
@@ -112,6 +117,29 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
             'Preserve canonical story facts and locked visual constraints; do not clear locks or approve the draft. '
             'Remove conflicting overrides or author compatible base values before locking them. '
             'Return a complete replacement draft and report unresolved owner choices explicitly.')
+    if 'renderer_prompt_constraints' in runtime:
+        if not visual:
+            raise DirectorInputError('Visual renderer constraints belong only to visual preparation')
+        constraints = runtime['renderer_prompt_constraints']
+        reference = constraints['executor_reference']
+        config = await _read_json(cloud, project_id, user_id, reference, 'manifest', limits.max_total_bytes) if reference else None
+        if constraints != renderer_constraints(config, reference, runtime['budget_plan']):
+            raise DirectorInputError('Visual renderer constraints differ from exact frozen executor evidence')
+        instruction += ('\n\nUse runtime_context.renderer_prompt_constraints to author concise, non-repetitive executable '
+            'visual values within the eligible renderers\' total prompt limits. The full clip also carries exact facts, '
+            'dialogue, locks and visual-input guidance, so a look-only fit is insufficient. Preserve every executable '
+            'visual constraint and all source/reference context. Put explanatory rationale outside values only when '
+            'the executable visual meaning remains complete in values. Do not truncate requirements, switch '
+            'unapproved profiles, or claim approval; report incompatible constraints explicitly.')
+        if 'visual_renderer_repair_diagnostics' in runtime:
+            checked_capacity = visual_renderer_capacity(runtime['rejected_visual_draft'], constraints)
+            if not checked_capacity['blocked'] or checked_capacity != runtime['visual_renderer_repair_diagnostics']:
+                raise DirectorInputError('Visual renderer repair evidence changed before owner preparation')
+            instruction += ('\n\nRepair the exact rejected_visual_draft using visual_renderer_repair_diagnostics and '
+                'owner_review_reason. These are renderer-capacity issues separate from source-owner semantic validation. '
+                'Return the complete replacement draft, preserving required visual meaning and unresolved choices.')
+    elif 'visual_renderer_repair_diagnostics' in runtime:
+        raise DirectorInputError('Visual renderer repair requires its exact frozen renderer constraints')
     task = {'CALL': {'agent_role': 'story_owner', 'execution_mode': 'production',
         'context_manifest': prepared['task']['context_manifest'], 'prompt_release': RELEASE},
         'PROJECT': {'project_id': project_id}, 'OWNER_REQUEST': prepared,
@@ -340,11 +368,14 @@ async def prepare_claimed_production(runtime):
         owner_runtime['bible_id'] = 'bible_' + runtime.id(target, 'bible', revision)
         owner_runtime['catalog_draft_reference'] = refs['catalog_draft']
         owner_runtime['reference_images'] = await visual_owner_references(runtime)
+        owner_runtime['renderer_prompt_constraints'] = await frozen_renderer_constraints(runtime.read, runtime.context)
         if getattr(runtime, 'repair', None):
             owner_runtime['rejected_visual_draft'] = await runtime.read(runtime.repair['candidate']['visual_bible_reference'], 'look')
             owner_runtime['owner_review_reason'] = runtime.repair['reason']
-            if runtime.repair.get('purpose') == 'contract_repair':
+            if not runtime.repair['look_preflight']['valid']:
                 owner_runtime['visual_repair_diagnostics'] = runtime.repair['look_preflight']
+            if runtime.repair.get('renderer_capacity', {}).get('blocked'):
+                owner_runtime['visual_renderer_repair_diagnostics'] = runtime.repair['renderer_capacity']
     if phase in {'clip_planning', 'clip_performance'}:
         from pipeline.directing.video_routes import video_operation_options
         owner_runtime.update(coverage_plan=coverage, accepted_frames=assignment['accepted_frames'],
