@@ -15,6 +15,12 @@ class ClipCapacityError(DirectorInputError):
             row['clip_id'] + '=' + str(row['characters']) + ' characters, maximum ' + str(row['maximum']) for row in floors))
 
 
+def _binding_authority(rows):
+    # Explanations are prose. IDs, roles, pointers, variants and ordering remain
+    # exact, including any future binding fields other than the explanation.
+    return [{key: value for key, value in row.items() if key != 'reason'} for row in rows]
+
+
 def validate_repair(task, lane):
     runtime = task['runtime_context']
     repair = runtime['clip_capacity_repair']
@@ -26,10 +32,13 @@ def validate_repair(task, lane):
     maximum = max(row['maximum_characters'] for row in repair['profiles']) - 700
     floors = []
     for old, new in zip(previous, updated, strict=True):
-        editable = {'required_start_facts', 'required_progression', 'required_end_facts', 'constraints', 'base_design'}
+        editable = {'required_start_facts', 'required_progression', 'required_end_facts', 'constraints', 'base_design', 'locks'}
         if {k: v for k, v in old.items() if k not in editable} != {k: v for k, v in new.items() if k not in editable}:
             raise DirectorInputError('Clip capacity repair changed locked target authority')
-        prose = {'start_condition', 'end_condition', 'performance', 'transition'}
+        if (_binding_authority(old['locks']) != _binding_authority(new['locks'])
+                or _binding_authority(old['base_design']['references']) != _binding_authority(new['base_design']['references'])):
+            raise DirectorInputError('Clip capacity repair changed lock or reference bindings')
+        prose = {'start_condition', 'end_condition', 'performance', 'transition', 'references'}
         if 'camera_motion' in old['allowed_changes']:
             prose.add('camera_motion')
         if ({k: v for k, v in old['base_design'].items() if k not in prose}

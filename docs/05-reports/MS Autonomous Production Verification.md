@@ -401,3 +401,20 @@ renderer, runtime and route checks; Studio summary tests and production build
 passed. Label corrections distinguish initial requested frames, show short
 films in seconds, and remove legacy review-gate text from autonomous recovery
 responses. Native verification of those labels awaits deployment.
+
+PR 722 live verification found all four frames accepted with no active holds.
+The second capacity owner ea1ba2a7-28bb-567f-9f13-858898835f13 settled
+$0.311446; total production cost is $4.526756. Its response shortened only
+explanatory text in locks and reference bindings, while preserving exact
+pointers, source IDs, artifact IDs, variants, roles and order. The follow-up
+permits equivalent explanation prose and keeps all other binding fields exact.
+Replaying the original cloud response passes both SDK validation and measured
+capacity for all four clips, with no provider purchase. 57 focused tests pass,
+including rejection of changed reference identities and lock sources.
+
+Native browser proof confirmed Requested frames: 3 frames, duration in seconds,
+and a progress entry rather than an approval popup. The full deployment probe
+passed login, gateway latency (worst p95 796 ms), and zero stalls in 454 lines,
+but failed workspace checks because the dedicated test account owns only an
+unfinished onboarding project. This is not a passing deployment probe. Video
+rendering and final export remain unproven.

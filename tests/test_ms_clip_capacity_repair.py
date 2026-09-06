@@ -31,6 +31,32 @@ async def test_repair_preserves_plan_and_retains_director_headroom(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_repair_can_shorten_explanations_without_changing_bindings(monkeypatch):
+    task, lane = await fixture(monkeypatch)
+    previous = task['runtime_context']['clip_capacity_repair']['previous_lane']['clip_intents'][0]
+    previous['locks'] = [{'pointer': '/base_design/target_duration_ms', 'source_id': 'plan', 'reason': 'Duration from plan.'}]
+    lane['clip_intents'][0]['locks'] = deepcopy(previous['locks'])
+    task['runtime_context']['clip_capacity_repair']['previous_reference']['sha256'] = digest(
+        task['runtime_context']['clip_capacity_repair']['previous_lane'])
+    lane['clip_intents'][0]['locks'][0]['reason'] = 'Plan duration.'
+    for reference in lane['clip_intents'][0]['base_design']['references']:
+        reference['reason'] = 'Identity.'
+    validate_repair(task, lane)
+    lane['clip_intents'][0]['locks'][0]['source_id'] = 'another-plan'
+    with pytest.raises(DirectorInputError, match='lock or reference bindings'):
+        validate_repair(task, lane)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('field', ['artifact_id', 'variant_id', 'role', 'binding_id'])
+async def test_repair_reference_identity_remains_exact(monkeypatch, field):
+    task, lane = await fixture(monkeypatch)
+    lane['clip_intents'][0]['base_design']['references'][0][field] = 'changed'
+    with pytest.raises(DirectorInputError, match='lock or reference bindings'):
+        validate_repair(task, lane)
+
+
+@pytest.mark.asyncio
 async def test_repair_may_shorten_camera_prose_only_with_existing_authority(monkeypatch):
     task, lane = await fixture(monkeypatch)
     previous = task['runtime_context']['clip_capacity_repair']['previous_lane']
