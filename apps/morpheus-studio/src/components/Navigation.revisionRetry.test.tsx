@@ -12,9 +12,11 @@ vi.mock('./CreditsBadge', () => ({ CreditsBadge: () => null }));
 vi.mock('./ProjectSpendTracker', () => ({ ProjectSpendTracker: () => null }));
 vi.mock('./GateCostEstimate', () => ({ GateCostEstimate: () => null }));
 vi.mock('./GateNotifyBell', () => ({ GateNotifyBell: () => null }));
+vi.mock('./ProductionRunModal', () => ({ ProductionRunModal: ({ projectId }: { projectId: string }) =>
+  <div role="dialog" aria-label="Production recovery">{projectId}</div> }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
-import API from '../services/api';
+import API, { type ProductionRun } from '../services/api';
 import { bridgeService } from '../services';
 import { useMorpheusStore } from '../store';
 import type { Project, WorkerStatus, WorkspaceSnapshot } from '../types';
@@ -106,6 +108,93 @@ beforeEach(() => {
   vi.spyOn(API.workers, 'getStatus').mockResolvedValue([queuedWorker, revisionWorker]);
   vi.spyOn(API.workspace, 'get').mockResolvedValue(refreshedWorkspace());
   vi.spyOn(API.workflow, 'approve').mockResolvedValue(refreshedWorkspace());
+  vi.spyOn(API.productionRuns, 'mode').mockResolvedValue({ enabled: false });
+  vi.spyOn(API.productionRuns, 'current').mockResolvedValue({ enabled: false, run: null });
+  vi.spyOn(API.productionRuns, 'get');
+});
+
+const directorRun: ProductionRun = {
+  run_id: 'run_1', version: 3, status: 'pending_preparation', context_reference: {},
+  context: { format: 'ms.director_runtime/v1', mode: 'ms.director', project_id: 'project_1',
+    authoring_revision: 'story_1', revision_stamp: {}, review_policy: 'human_every_frame',
+    refs: {}, prerequisites: ['visual approval'] },
+};
+const directorWorker: WorkerStatus = {
+  id: 'production_prepare', name: 'Preparation', status: 'error', progress: 0,
+  message: 'This step needs your input.',
+  execution: { state: 'failed', action: 'retry', retryable: true, jobKey: 'production_prepare' },
+};
+
+function enableDirectorDiagnostic(run = directorRun) {
+  vi.mocked(API.productionRuns.mode).mockResolvedValue({ enabled: true });
+  vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run: directorRun });
+  vi.mocked(API.productionRuns.get).mockResolvedValue({ run, budget: {}, reviews: [],
+    diagnostic: { job_id: 'job_1', message: 'The original provider cost remains reserved.',
+      reference: { artifact_id: 'diagnostic_1' }, replacement: { attempt_id: 'attempt_1', stage: 'prepare' } } });
+  useMorpheusStore.setState({ workers: [directorWorker], executionState: directorWorker.execution ?? null });
+}
+
+describe('Navigation production recovery', () => {
+  it('opens the exact current needs-input run instead of retrying or approving a paid stage', async () => {
+    enableDirectorDiagnostic();
+    render(<Navigation />);
+    const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
+    await waitFor(() => expect(button.title).toBe('Review production recovery options before continuing.'));
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(screen.getByRole('dialog', { name: 'Production recovery' }).textContent).toBe('project_1');
+    expect(API.workers.retry).not.toHaveBeenCalled();
+    expect(API.workflow.approve).not.toHaveBeenCalled();
+    expect(API.workers.cancelAll).not.toHaveBeenCalled();
+  });
+
+  it.each(['running', 'queued'] as const)('keeps Pause for an active %s worker despite a retained diagnostic', async (status) => {
+    enableDirectorDiagnostic();
+    const active: WorkerStatus = { ...directorWorker, status, execution: undefined };
+    useMorpheusStore.setState({ workers: [active], executionState: null });
+    vi.mocked(API.workers.cancelAll).mockResolvedValue({ cancelled: ['job_1'] });
+    render(<Navigation />);
+    await waitFor(() => expect(API.productionRuns.get).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('workflow-continue-button'));
+    await waitFor(() => expect(API.workers.cancelAll).toHaveBeenCalledWith('project_1'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(API.workers.retry).not.toHaveBeenCalled();
+  });
+
+  it('keeps explicit paused transport resume despite a retained diagnostic', async () => {
+    enableDirectorDiagnostic();
+    const paused: WorkerStatus = { ...directorWorker, status: 'paused', execution: {
+      state: 'paused', action: 'resume', retryable: true, jobKey: 'production_prepare',
+    } };
+    useMorpheusStore.setState({ workers: [paused], executionState: paused.execution ?? null });
+    render(<Navigation />);
+    await waitFor(() => expect(API.productionRuns.get).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('workflow-continue-button'));
+    await waitFor(() => expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'production_prepare'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([
+    { ...directorRun, status: 'closed' as const },
+    { ...directorRun, run_id: 'older_run' },
+    { ...directorRun, context: { ...directorRun.context, project_id: 'other_project' } },
+  ])('ignores a closed or mismatched response instead of opening its recovery', async (run) => {
+    enableDirectorDiagnostic(run);
+    render(<Navigation />);
+    await waitFor(() => expect(API.productionRuns.get).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('workflow-continue-button'));
+    await waitFor(() => expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'production_prepare'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('preserves ordinary retries when production mode is disabled', async () => {
+    useMorpheusStore.setState({ workers: [directorWorker], executionState: directorWorker.execution ?? null });
+    render(<Navigation />);
+    fireEvent.click(screen.getByTestId('workflow-continue-button'));
+    await waitFor(() => expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'production_prepare'));
+    expect(API.productionRuns.get).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });
 
 afterEach(() => {
