@@ -81,7 +81,7 @@ before(async()=>{
   await db.query('insert into morpheuswire_pipeline_jobs values ($1)',[job]);
   await db.query("insert into morpheuswire_project_execution_fences values ('test-project','held',$1,1,$2,now()+interval '1 hour')",[fence,job]);
   for (const file of ['20260905120000_ms_production_budget.sql','20260905140000_ms_frame_acceptance.sql',
-    '20260905150000_ms_attempt_manifests.sql','20260905151000_ms_director_usage.sql','20260905151500_ms_attempt_diagnostics.sql','20260905160000_ms_clip_acceptance.sql','20260905190000_ms_media_contract_acceptance.sql'])
+    '20260905150000_ms_attempt_manifests.sql','20260905151000_ms_director_usage.sql','20260905151500_ms_attempt_diagnostics.sql','20260905160000_ms_clip_acceptance.sql','20260905190000_ms_media_contract_acceptance.sql','20260905200000_ms_reasoning_request_families.sql'])
     await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));
   await db.exec('set role service_role');
 });
@@ -119,12 +119,16 @@ test('director attribution is immutable, owned and linked to the active pipeline
   await assert.rejects(rpc('record_production_diagnostic',diagnosticArgs.map((v,i)=>i===1?other:v)),/run_forbidden/);
 });
 
-test('director usage and budget settle atomically once with exact ticks and no double-counted reasoning',async()=>{
+// Exact target from the first real preparation request, retained as cloud
+// manifest dc7ccee0-67cf-5c6c-9723-b4f388ba69ca. Other SQL rows are synthetic.
+const capturedOwnerTarget='owner_c794f840-0b40-5356-b20e-59836e5ff3ae:owner';
+for(const target of ['frame-1:director',capturedOwnerTarget,'frame-1:observer'])
+test(`${target} usage and budget settle atomically once with exact ticks`,async()=>{
   const {id}=await run(), attempt=randomUUID(), usage=randomUUID(), input=await asset('manifest'), response=await asset('observation');
   const tariff={revision:'tariff-v1',provider:'xai',model:'synthetic',operation:'responses',maximum_micro_usd:5,
     meters:[{name:'request',maximum_quantity:1,micro_usd_per_unit:5,units_per_price:1}]};
   await db.query('insert into morpheuswire_usage_jobs values ($1,$2,$3,null,$4,$5)',[usage,'test-project',owner,job,'running']);
-  await rpc('reserve_director_request',[id,owner,attempt,'frame-1:director','agent',false,sha,tariff,revision,5,0,'normal',input,usage]);
+  await rpc('reserve_director_request',[id,owner,attempt,target,'agent',false,sha,tariff,revision,5,0,'normal',input,usage]);
   await rpc('begin_director_request',[id,owner,attempt,job,fence,1,sha]);
   const request=randomUUID();
   await rpc('record_production_receipt',[id,owner,attempt,sha,request,{provider:'xai',request_id:request,response_digest:sha}]);
@@ -143,6 +147,7 @@ test('director usage and budget settle atomically once with exact ticks and no d
   assert.equal(rows[0].provider_cost_ticks,12345); assert.equal(Number(rows[0].provider_reported_cost_usd),0.0000012345);
   assert.deepEqual([rows[0].input_tokens,rows[0].output_tokens,rows[0].cached_input_tokens,rows[0].reasoning_tokens],[75,30,25,10]);
   assert.equal(rows[0].request_kind,'responses'); assert.equal(rows[0].usage_job_id,usage);
+  assert.equal(rows[0].metadata.target_id,target);
   assert.equal((await db.query('select committed_micro_usd from morpheuswire_production_budgets where id=$1',[id])).rows[0].committed_micro_usd,2);
   await assert.rejects(rpc('settle_director_request',args.map((v,i)=>i===8?{...counts,cost_in_usd_ticks:12346}:v)),/usage_identity_conflict/);
 });
@@ -165,6 +170,27 @@ test('direct frame RPC cannot bypass absent or warning contract proof with a hum
       await assert.rejects(rpc('record_media_contract',[id,other,proof.attempt_id,sha,proof.output_reference,proof.diagnostic_reference,warnings]),/run_forbidden/);
     }
   }
+});
+
+test('reasoning family support preserves suffix, ownership, provider, tariff and budget guards',async()=>{
+  const {id}=await run(), usage=randomUUID(), input=await asset('manifest');
+  await db.query('insert into morpheuswire_usage_jobs values ($1,$2,$3,null,$4,$5)',[usage,'test-project',owner,job,'running']);
+  const tariff={revision:'tariff-v1',provider:'xai',model:'synthetic',operation:'responses',maximum_micro_usd:5,
+    meters:[{name:'request',maximum_quantity:1,micro_usd_per_unit:5,units_per_price:1}]};
+  const args=[id,owner,randomUUID(),capturedOwnerTarget,'agent',false,sha,tariff,revision,5,0,'normal',input,usage];
+  for(const target of ['owner:unsupported','frame:observer_extra','owner',':owner',''])
+    await assert.rejects(rpc('reserve_director_request',args.map((v,i)=>i===3?target:v)),/director_route_required/);
+  await assert.rejects(rpc('reserve_director_request',args.map((v,i)=>i===1?other:v)),/run_forbidden/);
+  await assert.rejects(rpc('reserve_director_request',args.map((v,i)=>i===13?randomUUID():v)),/usage_job_forbidden/);
+  for(const change of [{provider:'other'},{operation:'images'}])
+    await assert.rejects(rpc('reserve_director_request',args.map((v,i)=>i===7?{...tariff,...change}:v)),/director_route_required/);
+  await assert.rejects(rpc('reserve_director_request',args.map((v,i)=>i===4?'image':v)),/director_route_required/);
+  await assert.rejects(rpc('reserve_director_request',args.map((v,i)=>i===7?{...tariff,revision:'foreign-tariff'}:v)),/tariff/);
+  await assert.rejects(rpc('reserve_director_request',args.map((v,i)=>i===8?{...revision,story_revision:'changed'}:v)),/revision/);
+  const exhausted=await run();
+  await db.query('update morpheuswire_production_budgets set held_micro_usd=1000 where id=$1',[exhausted.id]);
+  await assert.rejects(rpc('reserve_director_request',args.map((v,i)=>i===0?exhausted.id:v)),/spending_limit/);
+  assert.equal((await db.query('select count(*) from morpheuswire_production_attempts where run_id=$1',[id])).rows[0].count,0);
 });
 
 test('initial slots retain exact authored order; replay and snapshot never add slots or outbox facts',async()=>{
