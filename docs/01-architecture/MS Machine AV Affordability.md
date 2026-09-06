@@ -104,12 +104,12 @@ This funding obligation covers the current take's mandatory pair, not every
 future clip or discretionary repair. Capacity failures must stop new spending
 with the existing fixed affordability explanation.
 
-`tests/postgres/machine-av-affordability.test.mjs` passed **73 actual PostgreSQL
+`tests/postgres/machine-av-affordability.test.mjs` passed **75 actual PostgreSQL
 checks** on PGlite, composing the installed budget/Stop/usage/043 functions,
 frozen 045 policy and 050 multi-video migrations with 051. It covers atomic
 rollback, exact replay, owner/fence/partition caps, sample/source misbinding,
 current/prior/rejected associations, independent settlement, repeated Stop
-generations and unchanged legacy function bodies/security modes/ACLs. Synthetic
+generations, missing-proof NULL guards and unchanged legacy function bodies/security modes/ACLs. Synthetic
 prior media goes through real reservation and settlement RPCs before the clean
 acceptance trigger permits its fixture row. Rejected authority rows and media
 bytes remain explicit fixtures. This is a single engine, not hosted concurrent

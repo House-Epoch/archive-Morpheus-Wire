@@ -444,10 +444,10 @@ begin
   result:=public.morpheuswire_stop_before_machine_av(p_run_id,p_owner_user_id,p_job_id,p_fence_token,p_fence_version);
   for slot in select s.* from public.morpheuswire_machine_av_slots s join public.morpheuswire_machine_av_groups g on g.id=s.group_id
     where g.run_id=p_run_id and s.state='held' and not exists(select 1 from public.morpheuswire_production_attempts a
-      where a.id=g.media_attempt_id and not (a.status='canceled' and a.provider_request_id is null and a.receipt is null
+      where a.id=g.media_attempt_id and (a.status='canceled' and a.provider_request_id is null and a.receipt is null
         and a.response_manifest is null and a.terminal_receipt is null
         and a.stopped_before_submission->>'format'='ms.owner_stop_before_submission/v1'
-        and a.stopped_before_submission->>'reason'='owner_stop'))
+        and a.stopped_before_submission->>'reason'='owner_stop') is not true)
       and not exists(select 1 from public.morpheuswire_production_attempts a where a.id=g.director_attempt_id
         and a.status not in ('canceled','complete'))
       and not exists(select 1 from public.morpheuswire_machine_av_slots other join public.morpheuswire_production_attempts a on a.id=other.attempt_id
@@ -599,7 +599,7 @@ begin
           or original->'source_ids' is distinct from jsonb_build_array(video->>'clip_id')
           or binding#>'{sample,sample_reference}' is distinct from ref
           or binding#>'{sample,decoded_pixels_equal}' is distinct from 'true'::jsonb
-          or not (video#>'{sample_proof,samples}' @> jsonb_build_array(binding->'sample'))
+          or (video#>'{sample_proof,samples}' @> jsonb_build_array(binding->'sample')) is not true
           or video#>>'{sample_proof,source_sha256}' is distinct from video#>>'{reference,sha256}'
           or video#>'{sample_proof,full_media_evidence}' is distinct from video->'full_media_evidence'
           then raise exception 'machine_av_exact_sample_provenance_required'; end if;

@@ -486,6 +486,7 @@ for(const [name,mutate,pattern] of [
   ['rejected authority',f=>f.archiveBody.projection.source_rows.rejected_authority.row.id=randomUUID(),/actual_rejected_authority_required/],
   ['sample video binding',f=>f.archiveBody.projection.attachment_partition[1].bindings[0].video_index=3,/exact_sample_provenance_required/],
   ['sample pixels',f=>f.archiveBody.projection.attachment_partition[1].bindings[0].sample.decoded_pixels_equal=false,/exact_sample_provenance_required/],
+  ['absent sample proof',f=>delete f.archiveBody.projection.videos[1].sample_proof.samples,/exact_sample_provenance_required/],
   ['paid director bytes',f=>f.archiveBody.projection.source_rows.paid_director_request_original_json+=' ',/exact_paid_director_input_required/],
 ]) test('complete three-source archive refuses changed '+name,async()=>{
   const f=await paidSource(await automatic(),{predecessor:true,rejected:'machine_verdict'});await mutate(f);
@@ -582,4 +583,14 @@ test('completed director facts survive release of untouched observations after a
   await rpc('ensure_machine_av_commitment',f.groupArgs);await rpc('reserve_media_request',media(f));
   const after=await allFacts(f);assert.equal(after.budget.committed_micro_usd,1);assert.equal(after.budget.held_micro_usd,6015000);
   assert.equal(after.groups.length,2);assert.deepEqual(await rowJSON('morpheuswire_production_attempts','id',f.director),original);
+});
+
+test('a canceled media row without an exact owner-Stop marker cannot release the paired earmarks',async()=>{
+  const f=await automatic();await rpc('ensure_machine_av_commitment',f.groupArgs);await rpc('reserve_media_request',media(f));
+  await rpc('cancel_production_attempt',[f.run,owner,f.media]);
+  const mediaRow=await rowJSON('morpheuswire_production_attempts','id',f.media);
+  assert.equal(mediaRow.status,'canceled');assert.equal(mediaRow.stopped_before_submission,null);
+  const before=await allFacts(f);await stop(f);const after=await allFacts(f);
+  assert.equal(after.budget.held_micro_usd,6000000);assert.deepEqual(after.slots,before.slots);
+  assert.deepEqual(after.budget.counters,before.budget.counters);
 });
