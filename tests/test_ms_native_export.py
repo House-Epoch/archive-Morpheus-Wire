@@ -42,19 +42,15 @@ def clip(path, *, width=1920, height=1088, tone=440, stripes=True, seconds=1, au
 
 
 def contract(path, *, identity='clip'):
-    _, ffprobe = tools()
-    probe = _probe(path, ffprobe)
-    from fractions import Fraction
-    video = next(s for s in probe['streams'] if s['codec_type'] == 'video'
-                 and not s.get('disposition', {}).get('attached_pic'))
-    audio = next(s for s in probe['streams'] if s['codec_type'] == 'audio')
-    duration = round(float(probe['format']['duration']) * 1000)
-    return {'id': identity, 'delivery': {'start_ms': 0, 'end_ms': duration}, 'measured_media': {
-        'duration_ms': duration, 'width': video['width'], 'height': video['height'],
-        'frame_rate': '24/1', 'motion_frame_count': int(video['nb_frames']),
-        'motion_duration_ms': round(int(video['duration_ts']) * Fraction(video['time_base']) * 1000),
-        'audio_duration_ms': round(int(audio['duration_ts']) * Fraction(audio['time_base']) * 1000),
-        'audio_stream_count': 1, 'has_audio_stream': True}}
+    from pipeline.directing.media import DirectorMediaLimits
+    from pipeline.directing.video_samples import VideoEvidenceLimits, _decode
+
+    # This is the exact default decoder call used by ClipAcceptance.commit.
+    measured, _ = _decode(path.read_bytes(), (), VideoEvidenceLimits(
+        DirectorMediaLimits(14, 7_000_000, 70_000_000, 8_300_000)))
+    assert set(measured) == {'duration_ms', 'width', 'height', 'has_audio_stream'}
+    return {'id': identity, 'delivery': {'start_ms': 0, 'end_ms': measured['duration_ms']},
+            'measured_media': measured}
 
 
 def export(directory, paths, **kwargs):
@@ -113,12 +109,45 @@ def test_native_tracks_preserve_all97_frames_and_short_audio(tmp_path):
     path = tmp_path/'fractional.mp4'
     clip(path, width=1280, height=720, seconds=97/24, audio_seconds=2)
     accepted = contract(path)
-    assert accepted['measured_media']['motion_frame_count'] == 97
     assert accepted['measured_media']['duration_ms'] == 4042
     result = export(tmp_path, [path])
+    assert result.export_policy['sources'][0]['source_measurement']['motion_frame_count'] == 97
     final = _probe(tmp_path/result.artifact_id, tools()[1])
     assert next(s for s in final['streams'] if s['codec_type'] == 'video')['nb_frames'] == '97'
     assert abs(result.duration_seconds-97/24) < .05
+
+
+def test_native_picture_hold_carries_complete_accepted_audio_tail(tmp_path):
+    from copy import deepcopy
+    from fractions import Fraction
+
+    ffmpeg, ffprobe = tools()
+    picture, audio, source = tmp_path/'picture.mp4', tmp_path/'audio.wav', tmp_path/'accepted.mp4'
+    command([ffmpeg, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=1280x720:r=24:d=1',
+        '-an', '-c:v', 'libx264', str(picture)])
+    command([ffmpeg, '-v', 'error', '-y', '-f', 'lavfi', '-i',
+        'sine=frequency=880:sample_rate=48000:duration=1.04', '-c:a', 'pcm_s16le', str(audio)])
+    command([ffmpeg, '-v', 'error', '-y', '-i', str(picture), '-i', str(audio),
+        '-c:v', 'copy', '-c:a', 'aac', str(source)])
+    next_clip = tmp_path/'next.mp4'
+    clip(next_clip, width=1280, height=720, tone=440, stripes=False)
+    accepted = contract(source)
+    before = deepcopy(accepted)
+    result = export_ordered_clips(tmp_path, project_id='tail', ordered_clip_paths=[source, next_clip],
+        export_policy=MS_NATIVE_SOURCE_POLICY, source_contracts=[accepted, contract(next_clip)])
+    assert accepted == before and accepted['delivery']['end_ms'] == 1040
+    policy = result.export_policy['sources'][0]
+    assert policy['source_measurement']['motion_frame_count'] == 24
+    assert policy['source_measurement']['audio_duration_ms'] == 1040
+    assert policy['hold_transform']['added_frames'] == 1
+    assert policy['output_frame_count'] == 25
+    final = _probe(tmp_path/result.artifact_id, ffprobe)
+    audio_out = next(s for s in final['streams'] if s['codec_type'] == 'audio')
+    assert int(audio_out['duration_ts'])*Fraction(audio_out['time_base'])*1000 >= 1040
+    assert 2040 <= round(result.duration_seconds*1000) <= 2082
+    pcm = command([ffmpeg, '-v', 'error', '-ss', '1.01', '-i', str(tmp_path/result.artifact_id),
+        '-t', '0.02', '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', 'pipe:1'])
+    assert np.sqrt(np.mean(np.frombuffer(pcm, dtype='<f4')**2)) > .02
 
 
 def test_native_preflight_selects_motion_not_leading_cover_and_checks_acceptance(tmp_path):

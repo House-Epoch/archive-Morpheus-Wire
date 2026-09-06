@@ -204,6 +204,11 @@ def export_ordered_clips(
     manifest_path = export_dir / f"project_{_safe(project_id)}_{_safe(variant)}.json"
     signature, source_records = _signature(ordered_clip_paths)
     if native_plan is not None:
+        for source, record in zip(native_plan['sources'], source_records, strict=True):
+            accepted_artifact = source['accepted_source'].get('artifact')
+            if accepted_artifact and accepted_artifact.get('sha256') != record['sha256']:
+                raise ExportRuntimeError('Native export bytes differ from the exact accepted artifact hash')
+            source['source_sha256'] = record['sha256']
         signature = hashlib.sha256(json.dumps({'inputSignature': signature, 'exportPolicy': native_plan},
             sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     cached = _cached_result(project_dir, final_path, manifest_path, signature)
@@ -224,7 +229,7 @@ def export_ordered_clips(
         frame_count = max(1, int(round(clip_duration * 24.0)))
         native_source = native_plan['sources'][index-1] if native_plan else None
         if native_source:
-            frame_count = native_source['frame_count']
+            frame_count = native_source['output_frame_count']
             clip_duration = frame_count / 24.0
         has_audio = _stream(source_probe, "audio") is not None
         any_real_audio = any_real_audio or has_audio
@@ -249,6 +254,8 @@ def export_ordered_clips(
             audio_map = '0:' + str(native_source['audio_stream_index'])
             video_filter = (f"scale={transform['scaled_width']}:{transform['scaled_height']}:flags=lanczos,"
                 f"pad={native_plan['width']}:{native_plan['height']}:{transform['pad_left']}:{transform['pad_top']},setsar=1")
+            if native_source['hold_transform']['added_frames']:
+                video_filter += f",tpad=stop_mode=clone:stop={native_source['hold_transform']['added_frames']}"
         command.extend(
             [
                 "-map", video_map,
@@ -339,7 +346,7 @@ def export_ordered_clips(
     if native_plan:
         from fractions import Fraction
         if (Fraction(video.get('avg_frame_rate', '0/1')) != 24
-                or int(video.get('nb_frames', 0)) != sum(item['frame_count'] for item in native_plan['sources'])):
+                or int(video.get('nb_frames', 0)) != sum(item['output_frame_count'] for item in native_plan['sources'])):
             raise ExportRuntimeError('Native export changed the accepted motion frame count or rate')
         _run([ffmpeg, '-v', 'error', '-xerror', '-nostdin', '-i', str(final_path),
             '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'], label='decode native final media')
