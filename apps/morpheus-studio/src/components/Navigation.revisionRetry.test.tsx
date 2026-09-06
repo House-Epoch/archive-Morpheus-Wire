@@ -379,6 +379,22 @@ describe('Navigation production recovery', () => {
     expect(API.workflow.approve).not.toHaveBeenCalled();
   });
 
+  it.each(['frames', 'clips'])('opens read-only progress for a blocked automatic %s candidate', async (stage) => {
+    enableDirectorDiagnostic();
+    const run = { ...directorRun, context: { ...directorRun.context, review_policy: 'automatic_clear' as const } };
+    vi.mocked(API.productionRuns.get).mockResolvedValue({ run, budget: {}, reviews: [{
+      id: 'review_1', stage, decision: 'pending', current: true, machine_managed: true,
+    }] } as Awaited<ReturnType<typeof API.productionRuns.get>>);
+    render(<Navigation />);
+    const button = await screen.findByRole('button', { name: 'View autonomous production progress' });
+    expect(button.textContent).toContain('progress');
+    expect(button.textContent).not.toContain('review');
+    fireEvent.click(button);
+    expect(screen.getByRole('dialog', { name: 'Production recovery' })).toBeTruthy();
+    expect(API.workers.retry).not.toHaveBeenCalled();
+    expect(API.workflow.approve).not.toHaveBeenCalled();
+  });
+
   it('opens the exact current needs-input run instead of retrying or approving a paid stage', async () => {
     enableDirectorDiagnostic();
     render(<Navigation />);

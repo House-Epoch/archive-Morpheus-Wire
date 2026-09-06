@@ -35,6 +35,8 @@ export interface ProgressButtonProps {
   continueGate?: WorkflowGate | null;
   /** Opens an existing production review; the modal owns the actual decision. */
   reviewLabel?: string | null;
+  /** Read-only autonomous media progress, including a blocked run. */
+  progressView?: boolean;
   /** Pipeline blocked or a worker is in error — surfaces red RETRY. */
   hasFailed?: boolean;
   /** Authored-revision fence — retry outranks an open review gate. */
@@ -84,6 +86,7 @@ export function ProgressButton({
   uploadsPending = 0,
   continueGate = null,
   reviewLabel = null,
+  progressView = false,
   hasFailed = false,
   forceRetry = false,
   failureMessage = null,
@@ -256,6 +259,8 @@ export function ProgressButton({
       // instead of making the whole run appear to have changed stages.
       : state.mode === 'progress' && execution?.state === 'blocked'
         ? executionLabel || state.label
+        : progressView
+          ? 'progress'
         : reviewLabel && state.mode === 'approve'
           ? 'review'
           : preparation && state.mode === 'progress' && state.transport !== 'paused'

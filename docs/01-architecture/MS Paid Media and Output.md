@@ -1,6 +1,6 @@
 ---
 tags: [type/contract, area/media, project/morpheus-wire]
-updated: 2026-09-05
+updated: 2026-09-06
 ---
 # MS Paid Media and Output
 
@@ -98,9 +98,11 @@ their purchased results without becoming eligible for new work.
 array order. Its transaction requires the exact immediately previous accepted
 clip and observation, current required frame takes, and settled director,
 renderer and observer attempts. The observer request must bind the exact sample
-evidence manifest. Sparse samples explicitly cannot establish complete motion
-or audible dialogue; current video acceptance requires an authenticated owner
-review. An LLM flag cannot stand in for that decision. Replacing a source frame
+evidence manifest. Sparse samples cannot establish complete motion or audible
+dialogue. Automatic production additionally requires the settled full video/audio
+observation, measured delivery interval, exact source frames and explicit machine
+verdict described in [[MS Autonomous Sequential Production]]. Historical policies
+retain their owner-review records. Replacing a source frame
 invalidates dependent clips and their successors while retaining paid history.
 Accepted delivered intervals, rather than returned extension-source duration,
 consume the delivered-duration cap.
@@ -186,7 +188,8 @@ general review reason does not waive the provider contract. Reuse inherits the
 original paid artifact's proof. Completed requests created before this check
 may register their existing diagnostic through recovery; this performs no new
 provider submission or debit. Missing proof fails closed. Visual uncertainties
-still follow the separate explicit owner review policy.
+remain in the observation and machine verdict; compatible nonblocking differences
+inform later prompts under `automatic_clear`. Historical review policies remain readable.
 
 
 ## Original usage attribution and cold output recovery

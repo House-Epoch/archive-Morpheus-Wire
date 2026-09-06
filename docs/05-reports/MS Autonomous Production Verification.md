@@ -121,6 +121,25 @@ the central project logs in `20260906-autonomous`. Current live production is
 blocked pending resumption after the observer-capacity fix. No accepted second
 frame, clip acceptance or final export has yet been demonstrated.
 
+PR 711 deployed revision `a5a7354ffe96` to both services. Operator stage recovery
+returned correlation `f10215dc8c9142ce8a5ca92151ca3968`; the worker hydrated from
+Storage and stopped before another purchase at
+`production_observer_purpose_capacity_required`. Diagnostic
+`d308a12f-105b-5f8d-bfd5-670b422203ab` states the approved repair/replan allowance
+cannot cover mandatory observation. Native Studio displays this exact reason,
+the saved image, readable differences, and unchanged spent/held balances.
+This is live evidence of bounded repair refusal, not successful final output.
+
+The owner additionally authorized a fresh project. Native Studio created
+`the_paper_boat__autonomous_live_proof_20260906_1788725382582_6jx0eyksjtseyfm5na0a9dj1rf`:
+three frames, two requested scenes, no dialogue, a continuous blue paper boat.
+The stated total verification ceiling is $20. The outline was generated and
+reviewed in Studio; outline approval opened `entity_review` without purchasing
+references. Remaining reference spending and production budget gates are pending.
+
 The deployment probe recorded gateway p95 below 1500ms and zero event-loop
 stalls, but its dedicated test-account login smoke is blocked by first-login
 legal consent. No agreement was fabricated. A full probe pass remains required.
+The repeat probe on `a5a7354ffe96` with `--skip-smoke` passes: highest measured
+gateway p95 765ms, zero stalls across 1,594 web log lines. Its skipped browser
+smoke must not be represented as a full deployment proof.

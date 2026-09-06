@@ -3033,14 +3033,20 @@ export function DetailPanel() {
 
       {showReferenceUploadNudge ? (
         <div className="reference-upload-nudge" data-testid="reference-upload-nudge" role="status">
-          {/* One thin line, no controls. The quick-links that used to sit here
-              duplicated the tab strip directly above, which is already pulsing
-              green on exactly the tabs they pointed at. */}
           <Upload size={12} aria-hidden="true" />
           <span>
-            Got your own images? Drop them on any cast, location or prop card — anything you skip,
-            we make for you.
+            Optional references: add your own images to cast, location or prop cards before reviewing generation costs.
           </span>
+          <button type="button" className="detail-tab" onClick={() => {
+            setActiveTab(cast.length ? 'cast' : props.length ? 'props' : 'locations');
+            toast.info('Choose the card the image should guide, then upload or drop its reference.');
+          }}>Upload references</button>
+          <button type="button" className="detail-tab" onClick={() => {
+            // This only moves attention to the existing spending gate. It does
+            // not approve that gate, submit a render, or start a countdown.
+            document.querySelector<HTMLButtonElement>('[data-testid="workflow-continue-button"]')?.focus();
+            toast.info('Review the proposed references and generation cost above. Start generation when ready.');
+          }}>Continue without uploads</button>
         </div>
       ) : null}
 
