@@ -420,6 +420,8 @@ async def prepare_claimed_production(runtime):
         'source_reference': refs['source'], 'graph_reference': refs['graph']}
     if authorization:
         owner_runtime['owner_preparation_instruction'] = authorization['reason']
+    if runtime.context.get('review_policy') == 'automatic_clear':
+        owner_runtime['review_policy'] = 'automatic_clear'
     if phase == 'coverage':
         from pipeline.directing.coverage_capacity import coverage_constraints
         owner_runtime['coverage_observer_constraints'] = coverage_constraints(

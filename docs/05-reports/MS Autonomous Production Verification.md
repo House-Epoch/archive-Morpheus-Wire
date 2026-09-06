@@ -182,3 +182,15 @@ screenshot exposed an unstyled select with poor contrast; the follow-up reuses
 the established modal input class. This is form/navigation proof, not successful
 file-upload transport. All 588 Studio tests and the production build pass before
 that class-only correction; its 14 focused tests and TypeScript also pass.
+
+At 21:17 UTC an operator pause used the existing production-stop RPC under the
+budget row lock, with run version 3, the exact running job, and an empty set of
+reserved/submitting/submitted/reconcile-required attempts as preconditions.
+Cleanup 4e36e218-cc7c-4a9f-a188-f5e1806890a4 completed. All five owner calls were
+settled, committed provider cost was $1.074134, and held amount was zero. No
+stream was terminated mid-request. The old visual prompt had retained human
+review deferrals despite the automatic policy; Story Atom PR 105 adds a separate
+machine-managed prompt selected by the trusted runtime. Nine upstream tests
+pass. Consumer verification has 122 passes before committing the new gitlink;
+the only failure then was the deliberately uncommitted pin vs HEAD comparison.
+PR 716 includes the pin and the native preparation-progress button correction.
