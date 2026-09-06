@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from jsonschema import Draft202012Validator, FormatChecker
 
 VERSION = "1.0.0"
+VIDEO_TOOLS_VERSION = "ms.video-tools/2.0.0"
 
 
 class ContractError(ValueError):
@@ -39,8 +40,22 @@ def schema() -> dict[str, Any]:
     return value
 
 
+@lru_cache(maxsize=1)
+def video_tool_schema() -> dict[str, Any]:
+    """The exact versioned wrapper; all shared inner definitions stay canonical."""
+    value = json.loads(Path(__file__).with_name("video-tool-decision.schema.json").read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(value)
+    for name, definition in value["$defs"].items():
+        if name in schema()["$defs"]:
+            require(definition == schema()["$defs"][name], "SCHEMA_DRIFT", "/$defs/" + name,
+                    "video wrapper must preserve the canonical inner contract")
+    return value
+
+
 @lru_cache(maxsize=64)
 def validator(name: str) -> Draft202012Validator:
+    if name == "VideoToolDecision":
+        return Draft202012Validator(video_tool_schema(), format_checker=FormatChecker())
     source = schema()
     if name not in source["$defs"]:
         raise ContractError("UNKNOWN_CONTRACT", "/", name)
@@ -94,6 +109,8 @@ def require(condition: bool, code: str, pointer: str, message: str) -> None:
 
 
 def _semantics(name: str, value: dict) -> None:
+    if name == "VideoToolDecision":
+        _semantics("AgentEnvelope", value["envelope"])
     if name == "ContextManifest":
         unresolved = set(value["required_ids"]) - set(value["loaded_ids"])
         require(unresolved == set(value["unresolved_required_ids"]), "CONTEXT_ACCOUNTING", "/unresolved_required_ids", "required minus loaded must equal unresolved")

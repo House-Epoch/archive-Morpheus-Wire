@@ -1,12 +1,8 @@
-# ONE EVENT, ONE FRAME
+# REALIZE THE AUTHORED COVERAGE SLOTS
 
-Every supplied visual event represents one required still image.
+When the input supplies an explicit coverage plan, every assigned slot represents one required still image. Copy its frame identity and full ordered `chr_ids`/`evt_ids` mapping. Several slots may share an event, and several chronology records may belong to one frame. Chronology records are story moments, not an automatic frame count.
 
-For film:
-
-> **one `evt_` = exactly one `frame_`**
-
-No exceptions.
+When a legacy call supplies visual events without a slot plan, retain one frame per supplied visual event. Do not infer a new allocation while its coverage owner is absent. A needed coverage change must return to that owner.
 
 Do not create:
 
@@ -16,7 +12,7 @@ Do not create:
 - another angle
 - alternate coverage
 
-unless those exist as separately supplied visual events.
+unless those exist as separately assigned coverage slots or legacy visual units.
 
 If an event seems to contain several useful visual possibilities, choose the single strongest still that most faithfully performs the event.
 

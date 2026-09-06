@@ -2,6 +2,13 @@
 
 Status: in progress; not an end-to-end release.
 
+The current continuation implements source-owned catalog/look/coverage and
+separate clip planning/performance producers, exact video-tool selection, and
+their coordinated Morpheus worker/Studio caller. See
+[the current video and production contract](ms_video_tools_v2.md) for the
+implemented operations and remaining installed/live release gates. The dated
+foundation findings below retain their historical test baselines.
+
 Fetched Story Atom main: `32b33f65e5167cab3c58b4fc9c4b25bb9379a417`.
 Fetched Morpheus main: `52048324a38297bbb9a029e30a7e99e5f23837fc`.
 These match the supplied audited baselines. Existing user work is preserved in

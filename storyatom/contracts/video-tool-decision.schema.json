@@ -1,0 +1,3071 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VideoToolDecision proposed 2.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "ms.video-tools/2.0.0"
+    },
+    "selection": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RouteSelection"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "envelope": {
+      "$ref": "#/$defs/VideoEnvelope"
+    }
+  },
+  "required": [
+    "format",
+    "selection",
+    "envelope"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "envelope": {
+            "properties": {
+              "status": {
+                "const": "ready"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "selection": {
+            "$ref": "#/$defs/RouteSelection"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "selection": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "RevisionStamp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "story_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "coverage_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "look_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "catalog_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "board_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "capability_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "budget_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "branch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        }
+      },
+      "required": [
+        "story_revision",
+        "coverage_revision",
+        "look_revision",
+        "catalog_revision",
+        "board_revision",
+        "capability_revision",
+        "budget_revision",
+        "branch_id"
+      ]
+    },
+    "ArtifactRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "artifact_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "durable_uri": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "sha256",
+        "media_type",
+        "durable_uri"
+      ]
+    },
+    "Issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "object_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "pointer": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "owner": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "severity": {
+          "enum": [
+            "blocking",
+            "warning"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "object_id",
+        "pointer",
+        "message",
+        "owner",
+        "severity"
+      ]
+    },
+    "Lock": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pointer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "pointer",
+        "source_id",
+        "reason"
+      ]
+    },
+    "Checkpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lane_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "checkpoint_chr_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "phase": {
+          "enum": [
+            "before",
+            "during",
+            "after"
+          ]
+        }
+      },
+      "required": [
+        "lane_id",
+        "checkpoint_chr_id",
+        "phase"
+      ]
+    },
+    "FrameIntent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "frame_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "scene_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "chr_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "evt_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "beat_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "story_time": {
+          "$ref": "#/$defs/Checkpoint"
+        },
+        "narrative_purpose": {
+          "type": "string",
+          "minLength": 1
+        },
+        "base_shot": {
+          "$ref": "#/$defs/ShotDesign"
+        },
+        "required_variant_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "eligible_variant_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "offscreen_entity_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "dialogue_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "required_actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "look_snapshot_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "locks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Lock"
+          },
+          "minItems": 0
+        },
+        "allowed_changes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "shot_size",
+              "angle",
+              "lens_intent",
+              "camera_height",
+              "camera_axis",
+              "composition",
+              "focus",
+              "performance",
+              "motion_phase",
+              "reference_selection",
+              "camera_motion"
+            ]
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "schema_version",
+        "frame_id",
+        "scene_id",
+        "ordinal",
+        "chr_ids",
+        "evt_ids",
+        "beat_ids",
+        "story_time",
+        "narrative_purpose",
+        "base_shot",
+        "required_variant_ids",
+        "eligible_variant_ids",
+        "offscreen_entity_ids",
+        "dialogue_ids",
+        "required_actions",
+        "constraints",
+        "look_snapshot_id",
+        "locks",
+        "allowed_changes"
+      ]
+    },
+    "ReferenceBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "binding_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "artifact_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "variant_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "enum": [
+            "identity",
+            "state",
+            "place",
+            "look",
+            "previous_frame",
+            "previous_clip",
+            "opening_anchor",
+            "closing_anchor",
+            "action_beat",
+            "storyboard",
+            "montage_cut"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "binding_id",
+        "artifact_id",
+        "variant_id",
+        "role",
+        "reason"
+      ]
+    },
+    "ShotDesign": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shot_size": {
+          "enum": [
+            "extreme_wide",
+            "wide",
+            "full",
+            "medium",
+            "close",
+            "extreme_close",
+            "detail"
+          ]
+        },
+        "angle": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lens_intent": {
+          "type": "string",
+          "minLength": 1
+        },
+        "camera_height": {
+          "type": "string",
+          "minLength": 1
+        },
+        "camera_axis": {
+          "type": "string",
+          "minLength": 1
+        },
+        "composition": {
+          "type": "string",
+          "minLength": 1
+        },
+        "focus": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "performance": {
+          "type": "string",
+          "minLength": 1
+        },
+        "motion_phase": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "shot_size",
+        "angle",
+        "lens_intent",
+        "camera_height",
+        "camera_axis",
+        "composition",
+        "focus",
+        "action",
+        "performance",
+        "motion_phase"
+      ]
+    },
+    "ContinuityInstruction": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subject_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "property": {
+          "type": "string",
+          "minLength": 1
+        },
+        "instruction": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "subject_id",
+        "property",
+        "instruction"
+      ]
+    },
+    "FrameDirection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "decision_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "frame_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "revision": {
+          "$ref": "#/$defs/RevisionStamp"
+        },
+        "intent_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "context_manifest_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "operation": {
+          "enum": [
+            "generate",
+            "edit",
+            "reuse"
+          ]
+        },
+        "shot": {
+          "$ref": "#/$defs/ShotDesign"
+        },
+        "visible_variant_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReferenceBinding"
+          },
+          "minItems": 0
+        },
+        "base_artifact_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_artifact_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "look_snapshot_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "preserve": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContinuityInstruction"
+          },
+          "minItems": 0
+        },
+        "change": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContinuityInstruction"
+          },
+          "minItems": 0
+        },
+        "decision_summary": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "schema_version",
+        "decision_id",
+        "frame_id",
+        "revision",
+        "intent_sha256",
+        "context_manifest_id",
+        "operation",
+        "shot",
+        "visible_variant_ids",
+        "references",
+        "base_artifact_id",
+        "observed_artifact_ids",
+        "look_snapshot_id",
+        "preserve",
+        "change",
+        "decision_summary"
+      ]
+    },
+    "ObservationEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "evidence_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "artifact_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "timestamp_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "evidence_id",
+        "artifact_id",
+        "timestamp_ms",
+        "description"
+      ]
+    },
+    "ObservationDifference": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subject_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "property": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expected": {
+          "type": "string",
+          "minLength": 1
+        },
+        "observed": {
+          "type": "string",
+          "minLength": 1
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "severity": {
+          "enum": [
+            "blocking",
+            "warning"
+          ]
+        }
+      },
+      "required": [
+        "subject_id",
+        "property",
+        "expected",
+        "observed",
+        "confidence",
+        "evidence_ids",
+        "severity"
+      ]
+    },
+    "ArtifactObservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "observation_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "artifact_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "intent_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "context_manifest_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "modality": {
+          "enum": [
+            "still",
+            "video",
+            "sampled_video"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObservationEvidence"
+          },
+          "minItems": 1
+        },
+        "facts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "differences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObservationDifference"
+          },
+          "minItems": 0
+        },
+        "uncertainties": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "recommendation": {
+          "enum": [
+            "accept",
+            "review",
+            "repair"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "schema_version",
+        "observation_id",
+        "artifact_id",
+        "intent_id",
+        "context_manifest_id",
+        "modality",
+        "evidence",
+        "facts",
+        "differences",
+        "uncertainties",
+        "recommendation",
+        "summary"
+      ]
+    },
+    "DialogueTiming": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "utterance_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "start_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "delivery": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "utterance_id",
+        "start_ms",
+        "end_ms",
+        "delivery"
+      ]
+    },
+    "VideoDirection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "decision_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "clip_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "revision": {
+          "$ref": "#/$defs/RevisionStamp"
+        },
+        "context_manifest_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "chr_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "selected_frame_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "previous_clip_artifact_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previous_observation_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operation": {
+          "enum": [
+            "image_to_video",
+            "reference_to_video",
+            "temporal_anchors",
+            "extend",
+            "edit_video",
+            "storyboard_interpretation",
+            "montage"
+          ]
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReferenceBinding"
+          },
+          "minItems": 1
+        },
+        "target_duration_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "start_condition": {
+          "type": "string",
+          "minLength": 1
+        },
+        "end_condition": {
+          "type": "string",
+          "minLength": 1
+        },
+        "camera_motion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "performance": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dialogue_timing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DialogueTiming"
+          },
+          "minItems": 0
+        },
+        "preserve": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContinuityInstruction"
+          },
+          "minItems": 0
+        },
+        "change": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContinuityInstruction"
+          },
+          "minItems": 0
+        },
+        "look_snapshot_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "transition": {
+          "enum": [
+            "cut",
+            "dissolve",
+            "continue"
+          ]
+        },
+        "decision_summary": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "schema_version",
+        "decision_id",
+        "clip_id",
+        "revision",
+        "context_manifest_id",
+        "chr_ids",
+        "selected_frame_ids",
+        "previous_clip_artifact_id",
+        "previous_observation_id",
+        "operation",
+        "references",
+        "target_duration_ms",
+        "start_condition",
+        "end_condition",
+        "camera_motion",
+        "performance",
+        "dialogue_timing",
+        "preserve",
+        "change",
+        "look_snapshot_id",
+        "transition",
+        "decision_summary"
+      ]
+    },
+    "SceneAllocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scene_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "minimum": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "target": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maximum": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "scene_id",
+        "minimum",
+        "target",
+        "maximum"
+      ]
+    },
+    "BudgetPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "budget_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "frame_mode": {
+          "enum": [
+            "banded",
+            "exact",
+            "auto"
+          ]
+        },
+        "requested_frames": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lower_frames": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "upper_frames": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "reserve_slots": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scene_allocations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SceneAllocation"
+          },
+          "minItems": 1
+        },
+        "authorized_micro_usd": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "repair_hold_micro_usd": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "image_attempt_cap": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "video_attempt_cap": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "agent_call_cap": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "generated_video_ms_cap": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "delivered_video_ms_cap": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "per_image_attempt_cap": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "per_clip_attempt_cap": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "contract_repair_call_cap": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "semantic_replan_cap": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tariff_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "budget_revision",
+        "frame_mode",
+        "requested_frames",
+        "lower_frames",
+        "upper_frames",
+        "reserve_slots",
+        "scene_allocations",
+        "authorized_micro_usd",
+        "repair_hold_micro_usd",
+        "image_attempt_cap",
+        "video_attempt_cap",
+        "agent_call_cap",
+        "generated_video_ms_cap",
+        "delivered_video_ms_cap",
+        "per_image_attempt_cap",
+        "per_clip_attempt_cap",
+        "contract_repair_call_cap",
+        "semantic_replan_cap",
+        "tariff_revision"
+      ]
+    },
+    "CatalogAsset": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "artifact": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "role": {
+          "enum": [
+            "identity",
+            "state",
+            "place",
+            "look",
+            "previous_frame",
+            "previous_clip",
+            "analysis_board",
+            "provider_storyboard"
+          ]
+        },
+        "approval": {
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ]
+        },
+        "look_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "artifact",
+        "role",
+        "approval",
+        "look_revision",
+        "width",
+        "height",
+        "duration_ms"
+      ]
+    },
+    "CatalogVariant": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "variant_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "component_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "scene_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "lane_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "checkpoint_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "identity_locks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "availability": {
+          "enum": [
+            "ready",
+            "reference_pending",
+            "text_only"
+          ]
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogAsset"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "variant_id",
+        "component_ids",
+        "scene_ids",
+        "lane_ids",
+        "checkpoint_ids",
+        "identity_locks",
+        "availability",
+        "assets"
+      ]
+    },
+    "CatalogEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "kind": {
+          "enum": [
+            "cast",
+            "extra",
+            "crowd",
+            "location",
+            "sublocation",
+            "prop",
+            "species",
+            "culture",
+            "style",
+            "context"
+          ]
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "context_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogVariant"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "entity_id",
+        "kind",
+        "display_name",
+        "description",
+        "source_ids",
+        "context_ids",
+        "variants"
+      ]
+    },
+    "EntityCatalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "catalog_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "story_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "look_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogEntry"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "schema_version",
+        "project_id",
+        "catalog_revision",
+        "story_revision",
+        "look_revision",
+        "entries"
+      ]
+    },
+    "ProviderCapability": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "capability_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "provider_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "model_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operation": {
+          "enum": [
+            "generate",
+            "edit",
+            "reuse",
+            "image_to_video",
+            "reference_to_video",
+            "temporal_anchors",
+            "extend",
+            "edit_video",
+            "storyboard_interpretation",
+            "montage"
+          ]
+        },
+        "max_input_images": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "supports_temporal_anchors": {
+          "type": "boolean"
+        },
+        "first_frame_conditioning": {
+          "type": "boolean"
+        },
+        "min_output_duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_output_duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "allowed_resolutions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "allowed_aspect_ratios": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "audio_behavior": {
+          "enum": [
+            "none",
+            "native",
+            "preserve",
+            "replace",
+            "route_specific"
+          ]
+        },
+        "idempotency": {
+          "enum": [
+            "supported",
+            "unsupported",
+            "unknown"
+          ]
+        },
+        "reconciliation": {
+          "enum": [
+            "request_id",
+            "idempotency_key",
+            "manual",
+            "unknown"
+          ]
+        },
+        "tariff_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "canary_status": {
+          "enum": [
+            "unverified",
+            "passed",
+            "failed"
+          ]
+        },
+        "evidence_url": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uri"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "checked_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schema_version",
+        "capability_revision",
+        "provider_id",
+        "model_id",
+        "operation",
+        "max_input_images",
+        "supports_temporal_anchors",
+        "first_frame_conditioning",
+        "min_output_duration_ms",
+        "max_output_duration_ms",
+        "allowed_resolutions",
+        "allowed_aspect_ratios",
+        "audio_behavior",
+        "idempotency",
+        "reconciliation",
+        "tariff_revision",
+        "canary_status",
+        "evidence_url",
+        "checked_at"
+      ]
+    },
+    "MomentAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chr_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "treatment": {
+          "enum": [
+            "shown",
+            "audio",
+            "implied",
+            "approved_omission",
+            "uncovered"
+          ]
+        },
+        "frame_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "clip_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "author_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "chr_id",
+        "treatment",
+        "frame_ids",
+        "clip_ids",
+        "author_id",
+        "reason"
+      ]
+    },
+    "CoveragePlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "coverage_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "parent_revision": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "budget_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "scene_allocations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SceneAllocation"
+          },
+          "minItems": 1
+        },
+        "frame_intents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FrameIntent"
+          },
+          "minItems": 1
+        },
+        "moment_accounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MomentAccount"
+          },
+          "minItems": 1
+        },
+        "unmet_required_chr_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "change_summary": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "schema_version",
+        "coverage_revision",
+        "parent_revision",
+        "budget_revision",
+        "scene_allocations",
+        "frame_intents",
+        "moment_accounts",
+        "unmet_required_chr_ids",
+        "change_summary"
+      ]
+    },
+    "OptionalOmission": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "object_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "object_id",
+        "reason"
+      ]
+    },
+    "SourceSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "start_offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end_offset": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unit": {
+          "enum": [
+            "utf8_bytes",
+            "unicode_codepoints"
+          ]
+        }
+      },
+      "required": [
+        "source_id",
+        "start_offset",
+        "end_offset",
+        "unit"
+      ]
+    },
+    "ContextManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "context_manifest_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "revision": {
+          "$ref": "#/$defs/RevisionStamp"
+        },
+        "target_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "required_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "loaded_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "unresolved_required_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "optional_omissions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OptionalOmission"
+          },
+          "minItems": 0
+        },
+        "source_spans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SourceSpan"
+          },
+          "minItems": 0
+        },
+        "prior_accepted_artifact_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "observation_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "board_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "look_snapshot_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "capability_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "budget_snapshot_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "complete": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_version",
+        "context_manifest_id",
+        "revision",
+        "target_id",
+        "required_ids",
+        "loaded_ids",
+        "unresolved_required_ids",
+        "optional_omissions",
+        "source_spans",
+        "prior_accepted_artifact_ids",
+        "observation_ids",
+        "board_id",
+        "look_snapshot_id",
+        "capability_id",
+        "budget_snapshot_id",
+        "complete"
+      ]
+    },
+    "PaletteRole": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "role_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "color_intent": {
+          "type": "string",
+          "minLength": 1
+        },
+        "swatch_hex": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9A-Fa-f]{6}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "usage": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "role_id",
+        "name",
+        "color_intent",
+        "swatch_hex",
+        "usage"
+      ]
+    },
+    "VisualValues": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "medium": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shape_material_grammar": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "camera_grammar": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "lighting_grammar": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "palette_roles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PaletteRole"
+          },
+          "minItems": 1
+        },
+        "grade_intent": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "animation_grammar": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "forbidden_treatments": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "output_color_space": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "medium",
+        "shape_material_grammar",
+        "camera_grammar",
+        "lighting_grammar",
+        "palette_roles",
+        "grade_intent",
+        "animation_grammar",
+        "forbidden_treatments",
+        "output_color_space"
+      ]
+    },
+    "VisualOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scope_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "pointer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operation": {
+          "enum": [
+            "replace",
+            "append",
+            "clear"
+          ]
+        },
+        "value": {},
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "scope_id",
+        "pointer",
+        "operation",
+        "value",
+        "reason"
+      ]
+    },
+    "VisualBible": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "bible_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "look_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "values": {
+          "$ref": "#/$defs/VisualValues"
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VisualOverride"
+          },
+          "minItems": 0
+        },
+        "locks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Lock"
+          },
+          "minItems": 0
+        },
+        "reference_artifact_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "approval": {
+          "enum": [
+            "draft",
+            "approved"
+          ]
+        },
+        "unresolved_decisions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "schema_version",
+        "bible_id",
+        "look_revision",
+        "values",
+        "overrides",
+        "locks",
+        "reference_artifact_ids",
+        "source_ids",
+        "approval",
+        "unresolved_decisions"
+      ]
+    },
+    "FieldOrigin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pointer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "source_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "operation": {
+          "enum": [
+            "base",
+            "replace",
+            "append",
+            "clear"
+          ]
+        },
+        "locked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "pointer",
+        "source_id",
+        "source_revision",
+        "operation",
+        "locked"
+      ]
+    },
+    "LookSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "snapshot_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "look_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "scene_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "values": {
+          "$ref": "#/$defs/VisualValues"
+        },
+        "field_origins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldOrigin"
+          },
+          "minItems": 1
+        },
+        "source_bible_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "snapshot_id",
+        "look_revision",
+        "scene_id",
+        "values",
+        "field_origins",
+        "source_bible_id"
+      ]
+    },
+    "FieldCoverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source_object_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "pointer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "destination": {
+          "enum": [
+            "prompt",
+            "media",
+            "parameter",
+            "metadata"
+          ]
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "source_object_id",
+        "pointer",
+        "destination",
+        "target",
+        "reason"
+      ]
+    },
+    "ProviderParameter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ]
+    },
+    "RenderRecipe": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "recipe_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "revision": {
+          "$ref": "#/$defs/RevisionStamp"
+        },
+        "intent_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "direction_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "provider_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "model_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "capability_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ordered_inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReferenceBinding"
+          },
+          "minItems": 0
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProviderParameter"
+          },
+          "minItems": 0
+        },
+        "output_constraints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "estimated_max_micro_usd": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tariff_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "field_coverage": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldCoverage"
+          },
+          "minItems": 1
+        },
+        "request_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "recipe_id",
+        "revision",
+        "intent_sha256",
+        "direction_sha256",
+        "provider_id",
+        "model_id",
+        "operation",
+        "capability_sha256",
+        "ordered_inputs",
+        "prompt",
+        "parameters",
+        "output_constraints",
+        "estimated_max_micro_usd",
+        "tariff_revision",
+        "field_coverage",
+        "request_sha256"
+      ]
+    },
+    "HandoffManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "package_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "story_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "coverage_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "look_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "mode": {
+          "enum": [
+            "film",
+            "trailer",
+            "comic"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "graph": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "catalog": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "visual_bible": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "coverage_plan": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "frame_intents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FrameIntent"
+          },
+          "minItems": 0
+        },
+        "required_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "unresolved_required_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "complete": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_version",
+        "package_id",
+        "project_id",
+        "story_revision",
+        "coverage_revision",
+        "look_revision",
+        "mode",
+        "source",
+        "graph",
+        "catalog",
+        "visual_bible",
+        "coverage_plan",
+        "frame_intents",
+        "required_ids",
+        "unresolved_required_ids",
+        "complete"
+      ]
+    },
+    "AgentEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "agent_role": {
+          "enum": [
+            "coverage_planner",
+            "visual_development",
+            "image_director",
+            "observer",
+            "video_director"
+          ]
+        },
+        "context_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "status": {
+          "enum": [
+            "ready",
+            "needs_context",
+            "needs_replan",
+            "blocked"
+          ]
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoveragePlan"
+            },
+            {
+              "$ref": "#/$defs/VisualBible"
+            },
+            {
+              "$ref": "#/$defs/FrameDirection"
+            },
+            {
+              "$ref": "#/$defs/ArtifactObservation"
+            },
+            {
+              "$ref": "#/$defs/VideoDirection"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "missing_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Issue"
+          },
+          "minItems": 0
+        },
+        "decision_summary": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "schema_version",
+        "agent_role",
+        "context_id",
+        "status",
+        "result",
+        "missing_ids",
+        "errors",
+        "decision_summary"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "ready"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "missing_ids": {
+                "maxItems": 0
+              },
+              "errors": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "result": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "agent_role": {
+                "const": "coverage_planner"
+              },
+              "status": {
+                "const": "ready"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/CoveragePlan"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "agent_role": {
+                "const": "visual_development"
+              },
+              "status": {
+                "const": "ready"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/VisualBible"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "agent_role": {
+                "const": "image_director"
+              },
+              "status": {
+                "const": "ready"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/FrameDirection"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "agent_role": {
+                "const": "observer"
+              },
+              "status": {
+                "const": "ready"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/ArtifactObservation"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "agent_role": {
+                "const": "video_director"
+              },
+              "status": {
+                "const": "ready"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/VideoDirection"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ClipDesign": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operation": {
+          "enum": [
+            "image_to_video",
+            "reference_to_video",
+            "temporal_anchors",
+            "extend",
+            "edit_video",
+            "storyboard_interpretation",
+            "montage"
+          ]
+        },
+        "selected_frame_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReferenceBinding"
+          },
+          "minItems": 1
+        },
+        "target_duration_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "start_condition": {
+          "type": "string",
+          "minLength": 1
+        },
+        "end_condition": {
+          "type": "string",
+          "minLength": 1
+        },
+        "camera_motion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "performance": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dialogue_timing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DialogueTiming"
+          },
+          "minItems": 0
+        },
+        "transition": {
+          "enum": [
+            "cut",
+            "dissolve",
+            "continue"
+          ]
+        }
+      },
+      "required": [
+        "operation",
+        "selected_frame_ids",
+        "references",
+        "target_duration_ms",
+        "start_condition",
+        "end_condition",
+        "camera_motion",
+        "performance",
+        "dialogue_timing",
+        "transition"
+      ]
+    },
+    "ClipIntent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "clip_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "scene_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "chr_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "lane_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "narrative_purpose": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required_start_facts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "required_progression": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "required_end_facts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "required_variant_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "eligible_variant_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "offscreen_entity_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "selection_mode": {
+          "enum": [
+            "exact",
+            "subset_allowed"
+          ]
+        },
+        "required_frame_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "opening_frame_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "locks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Lock"
+          },
+          "minItems": 0
+        },
+        "base_design": {
+          "$ref": "#/$defs/ClipDesign"
+        },
+        "allowed_changes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "operation",
+              "selected_frame_ids",
+              "references",
+              "target_duration_ms",
+              "start_condition",
+              "end_condition",
+              "camera_motion",
+              "performance",
+              "transition"
+            ]
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "look_snapshot_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "delivery_plan_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "audio_plan_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "clip_id",
+        "scene_id",
+        "chr_ids",
+        "lane_id",
+        "narrative_purpose",
+        "required_start_facts",
+        "required_progression",
+        "required_end_facts",
+        "required_variant_ids",
+        "eligible_variant_ids",
+        "offscreen_entity_ids",
+        "selection_mode",
+        "required_frame_ids",
+        "opening_frame_id",
+        "constraints",
+        "locks",
+        "base_design",
+        "allowed_changes",
+        "look_snapshot_id",
+        "delivery_plan_id",
+        "audio_plan_id"
+      ]
+    },
+    "VideoEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "agent_role": {
+          "const": "video_director"
+        },
+        "context_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+        },
+        "status": {
+          "enum": [
+            "ready",
+            "needs_context",
+            "needs_replan",
+            "blocked"
+          ]
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VideoDirection"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "missing_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Issue"
+          },
+          "minItems": 0
+        },
+        "decision_summary": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "schema_version",
+        "agent_role",
+        "context_id",
+        "status",
+        "result",
+        "missing_ids",
+        "errors",
+        "decision_summary"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "ready"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "missing_ids": {
+                "maxItems": 0
+              },
+              "errors": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "result": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "needs_context",
+                  "needs_replan",
+                  "blocked"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "errors": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "needs_context"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "missing_ids": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "RouteSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "route_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "request_profile_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "visual_input_mode": {
+          "enum": [
+            "single_frame",
+            "reference_set",
+            "storyboard",
+            "video_source",
+            "editorial"
+          ]
+        },
+        "board_artifact_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "visual_guidance": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "route_id",
+        "request_profile_id",
+        "visual_input_mode",
+        "board_artifact_id",
+        "visual_guidance"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "visual_input_mode": {
+                "const": "storyboard"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "board_artifact_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "board_artifact_id": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,467 @@
+"""Whole-story typed ownership before cloud media production.
+
+Pure prepare/accept commands are driven by Morpheus's metered owner dispatcher.
+They never call a provider or infer story facts from an old selected-frame list.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from copy import deepcopy
+from decimal import Decimal
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+from storyatom.intake.grid import Grid
+from storyatom.intake.span import Span, parse_spans
+from storyatom.package.director_context import _explicit_ids, _source
+from storyatom.package.projected_store import ProjectedStore
+from storyatom.package.scoped import scoped
+
+from . import ContractError, digest, require, schema, validate
+from .direction import pointer
+from .intent_authoring import _strict_object
+
+FORMAT = 'storyatom.production_authoring/v1'
+PROMPT = Path(__file__).resolve().parents[2] / 'agent_prompts/shared_context/ms_production_authoring.md'
+
+
+def production_source(*, source_files: list, source_grid: dict) -> dict:
+    """Bind exact extracted UTF-8 text files to the original intake grid."""
+    from storyatom.intake.normalize import reflow
+    require(bool(source_files), 'SOURCE_REQUIRED', '/source_files', 'complete source file ledger required')
+    rows, texts, spans = [], [], []
+    offset = 0
+    for item in source_files:
+        require(isinstance(item.get('name'), str) and isinstance(item.get('text'), str)
+            and hashlib.sha256(item['text'].encode('utf-8')).hexdigest() == item.get('source_sha256'),
+            'SOURCE_HASH', '/source_files', 'exact extracted source text hashes required')
+        rows.extend(reflow(item['text'], item['name'], start_row=len(rows)+1))
+        texts.append(item['text'])
+        end = offset + len(item['text'].encode('utf-8'))
+        spans.append({'name': item['name'], 'source_sha256': item['source_sha256'], 'start_offset': offset, 'end_offset': end})
+        offset = end + 1  # the explicit file separator below
+    grid = Grid.from_dict(source_grid)
+    require(not grid.assets, 'SOURCE_VISUAL_OWNER_REQUIRED', '/source_grid/assets', 'visual source evidence needs explicit owner attachments')
+    require(grid.rows == rows and grid.files == [item['name'] for item in source_files],
+            'SOURCE_GRID_MISMATCH', '/source_grid', 'exact original text does not reproduce intake coordinates')
+    text = '\n'.join(texts)
+    return {'format': 'ms.production_source/v1', 'text': text, 'grid': source_grid,
+        'source_sha256': hashlib.sha256(text.encode('utf-8')).hexdigest(), 'files': spans}
+
+
+def _output_schema(phase):
+    result = {'$ref': '#/$defs/CoveragePlan'} if phase == 'coverage' else {
+        'type': 'object', 'additionalProperties': False,
+        'properties': {'format': {'const': 'morpheus.clip_lane/v1'},
+            'clip_intents': {'type': 'array', 'minItems': 1, 'items': {'$ref': '#/$defs/ClipIntent'}}},
+        'required': ['format', 'clip_intents']}
+    properties = {'request_id': {'type': 'string', 'minLength': 1},
+        'status': {'enum': ['ready', 'needs_context', 'needs_replan', 'blocked']},
+        'result': {'anyOf': [result, {'type': 'null'}]},
+        'missing_ids': {'type': 'array', 'uniqueItems': True, 'items': {'type': 'string', 'minLength': 1}},
+        'errors': {'type': 'array', 'items': {'$ref': '#/$defs/Issue'}},
+        'decision_summary': {'type': 'string', 'minLength': 1}}
+    return {'$schema': schema()['$schema'], '$defs': schema()['$defs'], 'type': 'object',
+        'additionalProperties': False, 'properties': properties, 'required': list(properties),
+        'allOf': [{'if': {'properties': {'status': {'const': 'ready'}}},
+            'then': {'properties': {'result': result, 'missing_ids': {'maxItems': 0}, 'errors': {'maxItems': 0}}},
+            'else': {'properties': {'result': {'type': 'null'}, 'errors': {'minItems': 1}}}}]}
+
+
+def _check_source(nodes, source_text, grid_data):
+    require(isinstance(source_text, str) and bool(source_text), 'SOURCE_REQUIRED', '/source_text', 'complete original source text required')
+    has_extent = any(node.cid.startswith(('dlg_', 'spk_')) and 'extent' in node.fields for node in nodes)
+    require(not has_extent or isinstance(grid_data, dict), 'SOURCE_GRID_REQUIRED', '/source_grid', 'exact original coordinate grid required to check dialogue extents')
+    if not grid_data:
+        return
+    require(grid_data.get('format') == 'storyatom.grid/v1.5', 'INVALID_SOURCE_GRID', '/source_grid/format', 'original grid format required')
+    grid = Grid.from_dict(grid_data)
+    require(bool(grid.rows) and [row.r for row in grid.rows] == list(range(1, len(grid.rows) + 1)),
+                'INVALID_SOURCE_GRID', '/source_grid/rows', 'original source grid rows must be contiguous')
+    require(all(len(row.text) == 72 for row in grid.rows), 'INVALID_SOURCE_GRID', '/source_grid/rows', 'source coordinates require exact width rows')
+    for node in nodes:
+        extent = node.fields.get('extent')
+        if extent is None:
+            continue
+        if isinstance(extent, list) and len(extent) == 2 and all(type(value) is int for value in extent):
+            spans = [Span(extent[0], None, extent[1], None)]
+        elif isinstance(extent, list) and extent and all(isinstance(value, str) for value in extent):
+            groups = [parse_spans(value) for value in extent]
+            spans = [span for group in groups for span in group] if all(groups) else []
+        else:
+            spans = parse_spans(extent) if isinstance(extent, str) else []
+        require(bool(spans), 'SOURCE_EXTENT_INVALID', '/nodes/' + node.cid + '/extent', 'source owner must repair malformed extent')
+        for span in spans:
+            require(1 <= span.r_from <= span.r_to <= len(grid.rows)
+                and (span.c_from is None or 1 <= span.c_from <= 72)
+                and (span.c_to is None or 1 <= span.c_to <= 72)
+                and (span.r_from != span.r_to or span.c_from is None or span.c_to is None or span.c_from <= span.c_to),
+                'SOURCE_EXTENT_BOUNDS', '/nodes/' + node.cid + '/extent', 'source owner must repair out-of-range extent before spending')
+        if node.cid.startswith('dlg_') and node.fields.get('mode') in ('quoted', 'thought', 'written', 'sung'):
+            line = node.fields.get('line')
+            text = ' '.join(grid.text_at(span) for span in spans)
+            normalize = lambda value: re.sub(r'\s+', ' ', value).strip()
+            require(isinstance(line, str) and normalize(line) in normalize(text), 'SOURCE_DIALOGUE_MISMATCH',
+                    '/nodes/' + node.cid + '/line', 'verbatim dialogue is absent from its authored extent; return to dialogue owner')
+
+
+def _source_context(projected_graph, source_text, source_grid, runtime):
+    """Read complete scoped story, independent of any selected legacy frames."""
+    validate('RevisionStamp', runtime['revision_stamp'])
+    for key in ('source_reference', 'graph_reference'):
+        validate('ArtifactRef', runtime[key])
+    require(hashlib.sha256(source_text.encode('utf-8')).hexdigest() == runtime['source_sha256'],
+            'SOURCE_HASH', '/source_sha256', 'original text differs from the cloud source wrapper')
+    store = ProjectedStore(projected_graph)
+    requested_scope = runtime['scope']
+    if requested_scope and requested_scope.startswith(('scene_', 'page_', 'cut_')):
+        candidates = [node for node in store.nodes() if node.cid == requested_scope]
+        require(len(candidates) == 1, 'AMBIGUOUS_SCOPE', '/scope', 'scene must resolve to one explicit Story Atom medium scope')
+        runtime['scope'] = candidates[0].scope
+    view = scoped(store, runtime['scope'])
+    nodes = view.nodes()
+    require(nodes and not view.unfinished_authoring_calls(scope=runtime['scope']), 'AUTHORING_INCOMPLETE', '/projected_graph', 'finish existing authoring calls first')
+    require(not any(node.stale for node in nodes), 'STALE_SOURCE', '/projected_graph', 'required authored records are stale')
+    require(len({node.cid for node in nodes}) == len(nodes), 'AMBIGUOUS_SOURCE', '/projected_graph', 'scoped source handles must be unique')
+    _check_source(nodes, source_text, source_grid)
+    by_id = {node.cid: node for node in nodes}
+    for node in nodes:
+        if not node.cid.startswith('spk_'):
+            continue
+        parent = by_id.get(node.fields.get('parent'))
+        line = node.fields.get('text', node.fields.get('line'))
+        parent_line = parent.fields.get('line', parent.fields.get('text')) if parent else None
+        normalize = lambda value: re.sub(r'\s+', ' ', value).strip()
+        require(isinstance(line, str) and bool(line) and isinstance(parent_line, str)
+            and normalize(line) in normalize(parent_line)
+            and node.fields.get('speaker_id', node.fields.get('speaker')) == parent.fields.get('speaker_id', parent.fields.get('speaker')),
+            'SOURCE_SPEECH_MISMATCH', '/nodes/' + node.cid,
+            'speech tag must retain exact words from its authored parent')
+    story_nodes = [node for node in nodes if not node.cid.startswith(('frame_', 'image_', 'video_', 'media_'))]
+    known = {node.cid for node in nodes}
+    required = {node.cid for node in story_nodes}
+    for node in story_nodes:
+        required.update(_explicit_ids(node.fields))
+    for edge in projected_graph.get('edges', []):
+        require(isinstance(edge, dict), 'SOURCE_EDGE_INVALID', '/edges', 'authored graph edge must be an object')
+        if edge.get('from_cid') in known:
+            require(isinstance(edge.get('to_cid'), str) and bool(edge['to_cid']), 'SOURCE_EDGE_INVALID', '/edges', 'authored edge endpoint must resolve')
+            required.add(edge['to_cid'])
+    require(not required - known, 'SOURCE_CLOSURE_MISSING', '/required_ids', 'missing exact authored objects: ' + ','.join(sorted(required-known)))
+    require(any(node.cid.startswith('chr_') for node in story_nodes), 'CHRONOLOGY_REQUIRED', '/projected_graph', 'complete scoped chronology required')
+    return nodes, sorted(required)
+
+
+def _manifest(runtime, source_text, required, *, target_id, look_snapshot_id):
+    observations = runtime.get('observations', [])
+    for observation in observations:
+        validate('ArtifactObservation', observation)
+    prior = runtime.get('prior_accepted_artifact_ids', [])
+    observation_ids = [row['observation_id'] for row in observations]
+    require(len(prior) == len(set(prior)) and len(observation_ids) == len(set(observation_ids)),
+            'AMBIGUOUS_CONTEXT', '/runtime_context', 'accepted artifacts and observations must be unique')
+    catalog_ids = {entry['entity_id'] for entry in runtime['catalog']['entries']}
+    catalog_ids.update(variant['variant_id'] for entry in runtime['catalog']['entries'] for variant in entry['variants'])
+    identities = sorted(set(required) | set(prior) | set(observation_ids) | catalog_ids
+        | set(runtime.get('visual_artifact_ids', []))
+        | {target_id, look_snapshot_id, runtime['source_reference']['artifact_id'], runtime['graph_reference']['artifact_id']})
+    context = {'schema_version': '1.0.0', 'context_manifest_id': runtime['context_manifest_id'],
+        'revision': runtime['revision_stamp'], 'target_id': target_id, 'required_ids': identities, 'loaded_ids': identities,
+        'unresolved_required_ids': [], 'optional_omissions': [],
+        'source_spans': [{'source_id': runtime['source_reference']['artifact_id'], 'start_offset': 0,
+            'end_offset': len(source_text.encode('utf-8')), 'unit': 'utf8_bytes'}],
+        'prior_accepted_artifact_ids': prior, 'observation_ids': observation_ids, 'board_id': runtime['board_id'],
+        'look_snapshot_id': look_snapshot_id, 'capability_id': runtime['capability_id'],
+        'budget_snapshot_id': runtime['budget_snapshot_id'], 'complete': True}
+    validate('ContextManifest', context)
+    return context
+
+
+def _intent_locks(intent, source_ids):
+    for lock in intent['locks']:
+        require(lock['source_id'] in source_ids, 'UNKNOWN_SOURCE_ID', '/locks', 'lock authority must resolve to an authored source')
+        pointer(intent, lock['pointer'])
+
+
+def production_target_context(*, projected_graph: dict, source_text: str, source_grid: dict,
+                              runtime_context: dict, intent: dict) -> dict:
+    """Project source for a newly authored typed target without package lookup.
+
+    The cloud caller verifies runtime artifact identities and actual acceptance.
+    This pure operation verifies source closure, exact utterances and revisions.
+    """
+    runtime = deepcopy(runtime_context)
+    kind, key = ('ClipIntent', 'clip_id') if 'clip_id' in intent else ('FrameIntent', 'frame_id')
+    validate(kind, intent)
+    nodes, required = _source_context(projected_graph, source_text, source_grid, runtime)
+    by_id = {node.cid: node for node in nodes}
+    _intent_locks(intent, set(by_id))
+    require(set(intent['chr_ids']) <= set(by_id), 'UNKNOWN_SOURCE_ID', '/intent/chr_ids', 'target chronology absent from complete source')
+    look = runtime['look_snapshots'][intent['scene_id']]
+    validate('LookSnapshot', look)
+    validate('EntityCatalog', runtime['catalog'])
+    require(look['snapshot_id'] == intent['look_snapshot_id'] and look['scene_id'] == intent['scene_id']
+        and look['look_revision'] == runtime['revision_stamp']['look_revision']
+        and runtime['catalog']['project_id'] == runtime['project_id']
+        and runtime['catalog']['catalog_revision'] == runtime['revision_stamp']['catalog_revision'],
+        'STALE_CONTEXT', '/runtime_context', 'target source snapshots differ from pinned context')
+    utterances = []
+    for node in nodes:
+        if not node.cid.startswith(('dlg_', 'spk_', 'dlgx_')):
+            continue
+        fields = node.fields
+        text = fields.get('line', fields.get('text'))
+        speaker = fields.get('speaker_id', fields.get('speaker'))
+        if isinstance(text, str) and text and isinstance(speaker, str) and speaker in by_id:
+            utterances.append({'utterance_id': node.cid, 'text': text, 'speaker_id': speaker,
+                'source_extent': deepcopy(fields.get('extent')), 'authored_by': node.authored_by})
+    selected_dialogue = intent.get('dialogue_ids', []) if kind == 'FrameIntent' else [row['utterance_id'] for row in intent['base_design']['dialogue_timing']]
+    require(set(selected_dialogue) <= {row['utterance_id'] for row in utterances}, 'DIALOGUE_OWNER_REQUIRED', '/intent/dialogue', 'exact authored text and canonical speaker must resolve before directing')
+    context = _manifest(runtime, source_text, required, target_id=intent[key], look_snapshot_id=look['snapshot_id'])
+    story_slice = {'format': 'storyatom.production_story_slice/v1', 'scope': runtime['scope'],
+        'source_reference': runtime['source_reference'], 'source_sha256': runtime['source_sha256'],
+        'source_text': source_text, 'source_grid': source_grid, 'graph_reference': runtime['graph_reference'],
+        'authored_sources': [_source(node) for node in nodes], 'utterances': utterances,
+        'authored_edges': [edge for edge in projected_graph.get('edges', []) if edge.get('from_cid') in required],
+        'complete_chronology_ids': [node.cid for node in nodes if node.cid.startswith('chr_')],
+        'target_chr_ids': intent['chr_ids'], 'required_ids': required}
+    return {'context_manifest': context, 'story_slice': story_slice}
+
+
+def _clip_assignments(nodes, runtime):
+    """Copy W10's actual clock/partition; never supply default silent timing."""
+    assignment = runtime['assignment']
+    policy = assignment.get('clip_policy')
+    require(isinstance(policy, dict) and 'allowed_changes' in policy and 'locks' in policy,
+        'DIRECTOR_POLICY_REQUIRED', '/assignment/clip_policy', 'explicit clip editing authority required')
+    accepted = assignment.get('accepted_frames')
+    require(isinstance(accepted, list) and bool(accepted), 'ACCEPTED_FRAMES_REQUIRED', '/assignment/accepted_frames', 'exact complete accepted frame records required')
+    by_id = {}
+    for row in accepted:
+        validate('FrameIntent', row['intent'])
+        validate('ArtifactRef', row['record']['artifact'])
+        require(row['frame_id'] == row['intent']['frame_id'] and bool(row.get('acceptance_id'))
+            and row['frame_id'] not in by_id, 'ACCEPTED_FRAMES_REQUIRED', '/assignment/accepted_frames', 'unique exact accepted intent/take binding required')
+        by_id[row['frame_id']] = row
+    source = {node.cid: node for node in nodes}
+    result, flattened, spoken = [], [], []
+    for allocation in assignment['scene_allocations']:
+        scene = allocation['scene_id']
+        plans = [node.fields for node in nodes if node.cid.startswith('video_')
+            and node.fields.get('video_clip_plan_v2', {}).get('container_id') == scene]
+        require(len(plans) == 1, 'CLIP_PLANNER_REQUIRED', '/video_clip_plan_v2', 'one current authored W10 clip plan per scene required')
+        fields = plans[0]
+        planner, acting, motion = (fields.get(key) for key in ('video_clip_plan_v2', 'video_acting_plan_v2', 'video_motion_plan_v2'))
+        require(isinstance(acting, dict) and isinstance(motion, dict) and not acting.get('findings')
+            and acting.get('container_id') == scene and motion.get('container_id') == scene,
+            'VIDEO_PERFORMANCE_REQUIRED', '/video_acting_plan_v2', 'current authored timing and motion with resolved findings required')
+        require(planner['clip_count'] == len(planner['clips'])
+            and [clip['sequence'] for clip in planner['clips']] == list(range(1, len(planner['clips'])+1)),
+            'CLIP_PARTITION', '/video_clip_plan_v2/clips', 'authored contiguous clip sequence required')
+        for planned in planner['clips']:
+            selected = [row['frame_id'] for row in planned['frames']]
+            require(bool(selected) and len(selected) == len(set(selected)) and set(selected) <= set(by_id)
+                and all(by_id[identity]['intent']['scene_id'] == scene for identity in selected),
+                'CLIP_PARTITION', '/video_clip_plan_v2/clips/frames', 'W10 partition must name exact currently accepted frames')
+            require(type(planned['primary_duration_s']) is int and 2 <= planned['primary_duration_s'] <= 10
+                and planned['extension_budget_s'] == 0, 'CLIP_CLOCK_REPLAN', '/video_clip_plan_v2/clips', 'unsupported extension clock needs authored replan')
+            duration = planned['primary_duration_s'] * 1000
+            rows = [row for row in acting['dialogue_ownership'] if row['clip_id'] == planned['clip_id']]
+            require(all(row['segment'] == 'primary' for row in rows + planned['speech'])
+                and [row['dialogue_id'] for row in rows] == [row['dialogue_id'] for row in planned['speech']],
+                'TIMING_CONFLICT', '/video_acting_plan_v2', 'planner and performance must preserve exact spoken ownership')
+            timing = []
+            for row in rows:
+                utterance = source.get(row['dialogue_id'])
+                require(utterance is not None and row['speaker_id'] == utterance.fields.get('speaker_id', utterance.fields.get('speaker')),
+                        'DIALOGUE_OWNER_REQUIRED', '/video_acting_plan_v2', 'canonical speaker must match authored timing')
+                require(type(row.get('start_s')) in (int, float) and type(row.get('end_s')) in (int, float),
+                        'TIMING_CONFLICT', '/video_acting_plan_v2', 'authored timing must contain numeric seconds')
+                start, end = Decimal(str(row['start_s']))*1000, Decimal(str(row['end_s']))*1000
+                require(start.is_finite() and end.is_finite() and start == start.to_integral_value() and end == end.to_integral_value()
+                    and 0 <= start < end <= duration, 'TIMING_CONFLICT', '/video_acting_plan_v2', 'exact authored milliseconds must fit the clip clock')
+                timing.append({'utterance_id': row['dialogue_id'], 'start_ms': int(start), 'end_ms': int(end), 'delivery': row['delivery']})
+                spoken.append(row['dialogue_id'])
+            motions = [row for row in motion['clips'] if row['clip_id'] == planned['clip_id']]
+            require(len(motions) == 1 and isinstance(motions[0].get('primary', {}).get('direction'), str)
+                and bool(motions[0]['primary']['direction']), 'VIDEO_PERFORMANCE_REQUIRED', '/video_motion_plan_v2', 'exact motion performance required')
+            intents = [by_id[identity]['intent'] for identity in selected]
+            lanes = {intent['story_time']['lane_id'] for intent in intents}
+            require(len(lanes) == 1, 'CLIP_LANE_REPLAN', '/video_clip_plan_v2', 'one clip cannot cross independent chronology lanes')
+            ordered = lambda values: list(dict.fromkeys(values))
+            result.append({'clip_id': planned['clip_id'], 'scene_id': scene,
+                'chr_ids': ordered(cid for intent in intents for cid in intent['chr_ids']), 'lane_id': next(iter(lanes)),
+                'required_variant_ids': ordered(cid for intent in intents for cid in intent['required_variant_ids']),
+                'eligible_variant_ids': ordered(cid for intent in intents for cid in intent['eligible_variant_ids']),
+                'required_frame_ids': selected, 'opening_frame_id': selected[0], 'selection_mode': 'exact',
+                'look_snapshot_id': runtime['look_snapshots'][scene]['snapshot_id'],
+                'allowed_changes': policy['allowed_changes'], 'locks': policy['locks'],
+                'base_design': {'selected_frame_ids': selected, 'target_duration_ms': duration,
+                    'dialogue_timing': timing, 'performance': motions[0]['primary']['direction'],
+                    'end_condition': planned['tail_state']['intent']}})
+            flattened.extend(selected)
+    require(flattened == [row['frame_id'] for row in accepted], 'CLIP_PARTITION', '/accepted_frames', 'complete accepted frame order must be covered exactly once')
+    required_speech = {identity for row in accepted for identity in row['intent']['dialogue_ids']}
+    require(len(spoken) == len(set(spoken)) and set(spoken) == required_speech,
+            'DIALOGUE_COVERAGE_INCOMPLETE', '/video_acting_plan_v2', 'every covered speech unit must be performed exactly once')
+    return result
+
+
+def prepare_production_authoring(*, projected_graph: dict, source_text: str, runtime_context: dict) -> dict:
+    runtime = deepcopy(runtime_context)
+    require(runtime.get('format') == 'storyatom.director_runtime/v1' and runtime.get('phase') in ('coverage', 'clips'),
+            'INVALID_RUNTIME', '/runtime_context', 'explicit coverage or clips runtime required')
+    phase = runtime['phase']
+    for name, value in (('RevisionStamp', runtime['revision_stamp']), ('EntityCatalog', runtime['catalog']),
+                        ('BudgetPlan', runtime['budget_plan']), ('ArtifactRef', runtime['source_reference']),
+                        ('ArtifactRef', runtime['graph_reference'])):
+        validate(name, value)
+    nodes, source_required = _source_context(projected_graph, source_text, runtime.get('source_grid'), runtime)
+    chronologies = [node.cid for node in nodes if node.cid.startswith('chr_')]
+    require(bool(chronologies), 'CHRONOLOGY_REQUIRED', '/projected_graph', 'complete scoped chronology required')
+    known = {node.cid for node in nodes}
+    # Do not mark old frame/image/video references required for replacement
+    # coverage. They remain inspectable history in the whole graph.
+    story_nodes = [node for node in nodes if not node.cid.startswith(('frame_', 'image_', 'video_', 'media_'))]
+    required = set(chronologies)
+    for node in story_nodes:
+        required.update(_explicit_ids(node.fields))
+    missing = required - known
+    require(not missing, 'SOURCE_CLOSURE_MISSING', '/required_ids', 'missing exact authored objects: ' + ','.join(sorted(missing)))
+    revision, catalog, budget = runtime['revision_stamp'], runtime['catalog'], runtime['budget_plan']
+    require(catalog['project_id'] == runtime['project_id'] and catalog['story_revision'] == revision['story_revision']
+        and catalog['catalog_revision'] == revision['catalog_revision'] and catalog['look_revision'] == revision['look_revision']
+        and budget['budget_revision'] == revision['budget_revision'], 'STALE_CONTEXT', '/runtime_context', 'runtime snapshots differ from assigned revisions')
+    looks = runtime.get('look_snapshots')
+    require(isinstance(looks, dict) and bool(looks), 'LOOK_REQUIRED', '/look_snapshots', 'resolved look per assigned scene required')
+    for scene_id, look in looks.items():
+        validate('LookSnapshot', look)
+        require(scene_id == look['scene_id'] and look['look_revision'] == revision['look_revision'], 'STALE_LOOK', '/look_snapshots', 'look belongs to another scene or revision')
+    assignment = runtime['assignment']
+    require(set(assignment.get('approved_omission_chr_ids', [])) <= set(chronologies)
+        and set(assignment.get('permitted_treatments_by_chr', {})) <= set(chronologies),
+        'UNKNOWN_SOURCE_ID', '/assignment', 'treatment authority must refer to exact scoped chronology')
+    catalog_sources = {identity for entry in catalog['entries'] for identity in [entry['entity_id'], *entry['source_ids'], *entry['context_ids']]}
+    catalog_sources.update(identity for entry in catalog['entries'] for variant in entry['variants'] for identity in variant['component_ids'])
+    require(catalog_sources <= known, 'CATALOG_SOURCE_MISSING', '/catalog', 'catalog identity and state components must resolve to authored sources')
+    require(assignment['coverage_revision'] == revision['coverage_revision']
+        and assignment['scene_allocations'] == budget['scene_allocations'], 'STALE_BUDGET', '/assignment', 'coverage IDs and numerical allocations are pinned')
+    scene_ids = [row['scene_id'] for row in budget['scene_allocations']]
+    require(set(scene_ids) <= known and set(scene_ids) <= set(looks), 'SCENE_CONTEXT_REQUIRED', '/scene_allocations', 'every allocated scene needs its authored record and resolved look')
+    if phase == 'clips':
+        projected_assignments = _clip_assignments(nodes, runtime)
+        require('clip_assignments' not in assignment or assignment['clip_assignments'] == projected_assignments,
+                'UNTRUSTED_CLIP_ASSIGNMENT', '/assignment', 'clip clock is projected from authored W10 records only')
+        assignment['clip_assignments'] = projected_assignments
+        require(bool(assignment.get('clip_assignments')) and bool(assignment.get('accepted_frames')),
+                'CLIP_ASSIGNMENT_REQUIRED', '/assignment', 'exact authored clip assignments and accepted media required')
+        for clip in assignment['clip_assignments']:
+            require(isinstance(clip.get('base_design'), dict) and 'dialogue_timing' in clip['base_design']
+                and 'allowed_changes' in clip and 'locks' in clip, 'CLIP_ASSIGNMENT_REQUIRED', '/assignment/clip_assignments', 'explicit authored timing, references and permissions required')
+    # Assignment contains explicit director authority; absent policy cannot
+    # silently become unrestricted permissions or default empty locks.
+    require(phase != 'coverage' or isinstance(assignment.get('frame_policy'), dict) and all(
+        key in assignment['frame_policy'] for key in ('allowed_changes', 'locks')),
+        'DIRECTOR_POLICY_REQUIRED', '/assignment/frame_policy', 'coverage owner needs explicit director editing policy')
+    require(isinstance(runtime.get('request_id'), str) and runtime['request_id'], 'ASSIGNED_ID_REQUIRED', '/request_id', 'durable owner request ID required')
+    context = _manifest(runtime, source_text, source_required, target_id=runtime['request_id'],
+        look_snapshot_id=looks[scene_ids[0]]['snapshot_id'])
+    output_schema = _output_schema(phase)
+    task = {'projected_graph': projected_graph, 'source_text': source_text, 'runtime_context': runtime,
+        'complete_chronology_ids': chronologies, 'authored_sources': [_source(node) for node in nodes],
+        'authored_edges': [edge for edge in projected_graph.get('edges', []) if edge.get('from_cid') in source_required],
+        'required_dialogue_ids': [node.cid for node in nodes if node.cid.startswith(('spk_', 'dlgx_'))],
+        'context_manifest': context}
+    record = {'format': FORMAT, 'request_id': runtime['request_id'], 'phase': phase,
+        'owner': 'coverage_planner' if phase == 'coverage' else 'video_performance_agent',
+        'instruction': PROMPT.read_text(encoding='utf-8'), 'response_schema': output_schema, 'task': task}
+    return {**record, 'request_sha256': digest(record)}
+
+
+def accept_production_authoring(*, prepared: dict, raw_response: str) -> dict:
+    receipt = {'format': 'storyatom.production_authoring_receipt/v1', 'request_id': prepared.get('request_id'),
+        'raw_response': raw_response, 'raw_response_sha256': hashlib.sha256(raw_response.encode()).hexdigest(),
+        'status': 'rejected', 'result': None, 'diagnostic': None}
+    try:
+        original = deepcopy(prepared)
+        claimed = original.pop('request_sha256', None)
+        require(claimed == digest(original), 'STALE_OWNER_REQUEST', '/request_sha256', 'owner request changed')
+        require(prepared['response_schema'] == _output_schema(prepared['phase']), 'SCHEMA_DRIFT', '/response_schema', 'canonical schema changed')
+        value = json.loads(raw_response, object_pairs_hook=_strict_object)
+        digest(value)
+        error = next(Draft202012Validator(prepared['response_schema']).iter_errors(value), None)
+        require(error is None, 'INVALID_SHAPE', '/', 'owner output must match the complete canonical schema')
+        require(value['request_id'] == prepared['request_id'], 'WRONG_REQUEST', '/request_id', 'owner answered another assignment')
+        if value['status'] != 'ready':
+            require(any(error['severity'] == 'blocking' for error in value['errors']), 'MISSING_ERROR', '/errors', 'non-ready owner output needs blocking diagnostics')
+            return {**receipt, 'status': value['status'], 'response': value}
+        runtime = prepared['task']['runtime_context']
+        assignment, result = runtime['assignment'], value['result']
+        variants = {variant['variant_id'] for entry in runtime['catalog']['entries'] for variant in entry['variants']}
+        if prepared['phase'] == 'coverage':
+            validate('CoveragePlan', result)
+            require(result['coverage_revision'] == assignment['coverage_revision'] and result['parent_revision'] == assignment['parent_revision']
+                and result['budget_revision'] == runtime['budget_plan']['budget_revision'] and result['scene_allocations'] == assignment['scene_allocations'],
+                'ASSIGNMENT_CHANGED', '/result', 'coverage revisions and numerical allocation changed')
+            frames = result['frame_intents']
+            require({frame['scene_id'] for frame in frames} <= {row['scene_id'] for row in assignment['scene_allocations']},
+                    'FRAME_ALLOCATION', '/frame_intents', 'unallocated scene cannot receive extra frames')
+            ids = [frame['frame_id'] for frame in frames]
+            require(len(ids) == len(set(ids)), 'DUPLICATE_FRAME', '/frame_intents', 'coverage frame IDs must be unique')
+            accounts = result['moment_accounts']
+            chr_ids = prepared['task']['complete_chronology_ids']
+            require(len(accounts) == len(chr_ids) and {row['chr_id'] for row in accounts} == set(chr_ids),
+                    'COVERAGE_INCOMPLETE', '/moment_accounts', 'every complete-story chronology moment needs exactly one account')
+            require(not result['unmet_required_chr_ids'], 'COVERAGE_INCOMPLETE', '/unmet_required_chr_ids', 'ready coverage cannot omit required story')
+            for allocation in assignment['scene_allocations']:
+                group = [frame for frame in frames if frame['scene_id'] == allocation['scene_id']]
+                require(len(group) == allocation['target'] and [frame['ordinal'] for frame in group] == list(range(1, len(group) + 1)),
+                        'FRAME_ALLOCATION', '/frame_intents', 'scene count/order differs from authorized allocation')
+            for frame in frames:
+                validate('FrameIntent', frame)
+                _intent_locks(frame, set(prepared['task']['context_manifest']['loaded_ids']))
+                require(frame['scene_id'] in runtime['look_snapshots'] and frame['look_snapshot_id'] == runtime['look_snapshots'][frame['scene_id']]['snapshot_id'],
+                        'STALE_LOOK', '/frame_intents', 'frame must use resolved scene look')
+                require(set(frame['chr_ids']) <= set(chr_ids) and set(frame['eligible_variant_ids']) <= variants,
+                        'UNKNOWN_SOURCE_ID', '/frame_intents', 'unknown chronology or variant')
+                source_ids = set(prepared['task']['context_manifest']['loaded_ids'])
+                require(set(frame['evt_ids'] + frame['beat_ids'] + frame['dialogue_ids'] + frame['offscreen_entity_ids']) <= source_ids,
+                        'UNKNOWN_SOURCE_ID', '/frame_intents', 'source references must resolve to authored records')
+                require(frame['story_time']['checkpoint_chr_id'] in frame['chr_ids'] and frame['story_time']['lane_id'] in source_ids,
+                        'UNKNOWN_SOURCE_ID', '/frame_intents/story_time', 'story checkpoint and lane must be authored')
+                require(set(frame['allowed_changes']) <= set(assignment['frame_policy']['allowed_changes'])
+                    and all(lock in frame['locks'] for lock in assignment['frame_policy']['locks']),
+                        'DIRECTOR_POLICY_CHANGED', '/frame_intents', 'author cannot expand director editing authority')
+            for account in accounts:
+                mapped = [frame['frame_id'] for frame in frames if account['chr_id'] in frame['chr_ids']]
+                require(account['frame_ids'] == mapped, 'COVERAGE_MAPPING', '/moment_accounts', 'account and frame chronology mappings disagree')
+                require(account['treatment'] != 'uncovered' and (account['treatment'] != 'shown' or bool(mapped)), 'COVERAGE_INCOMPLETE', '/moment_accounts', 'ready coverage needs its declared depiction')
+                require(account['treatment'] != 'approved_omission' or account['chr_id'] in assignment.get('approved_omission_chr_ids', []),
+                        'OMISSION_UNAUTHORIZED', '/moment_accounts', 'omission needs prior explicit approval')
+                require(account['treatment'] not in ('audio', 'implied') or account['treatment'] in assignment.get('permitted_treatments_by_chr', {}).get(account['chr_id'], []),
+                        'OMISSION_UNAUTHORIZED', '/moment_accounts', 'implicit or audio-only coverage needs authored treatment authority')
+                require(not account['clip_ids'], 'FUTURE_CLIP_CLAIM', '/moment_accounts/clip_ids', 'coverage preparation cannot claim clips before clip authoring')
+            covered_dialogue = {identity for frame in frames for identity in frame['dialogue_ids']}
+            require(set(prepared['task']['required_dialogue_ids']) <= covered_dialogue,
+                    'DIALOGUE_COVERAGE_INCOMPLETE', '/frame_intents/dialogue_ids', 'complete scoped delivered speech must remain assigned to coverage')
+        else:
+            clips = result['clip_intents']
+            expected = assignment['clip_assignments']
+            require([clip['clip_id'] for clip in clips] == [clip['clip_id'] for clip in expected], 'CLIP_SELECTION', '/clip_intents', 'preserve complete authored ordered clip partition')
+            for clip, pinned in zip(clips, expected, strict=True):
+                validate('ClipIntent', clip)
+                _intent_locks(clip, set(prepared['task']['context_manifest']['loaded_ids']))
+                require(all(clip.get(key) == value for key, value in pinned.items() if key not in ('base_design', 'locks', 'allowed_changes'))
+                    and all(clip['base_design'].get(key) == value for key, value in pinned['base_design'].items())
+                    and set(clip['allowed_changes']) <= set(pinned['allowed_changes']) and all(lock in clip['locks'] for lock in pinned['locks']),
+                    'ASSIGNMENT_CHANGED', '/clip_intents', 'pinned clip timing, partition or authority changed')
+                artifacts = {row['record']['artifact']['artifact_id'] for row in assignment['accepted_frames']}
+                artifacts.update(asset['artifact']['artifact_id'] for entry in runtime['catalog']['entries'] for variant in entry['variants'] for asset in variant['assets'])
+                require(all(ref['artifact_id'] in artifacts for ref in clip['base_design']['references']),
+                        'UNKNOWN_SOURCE_ID', '/clip_intents/base_design/references', 'clip reference must bind actual accepted take or canonical catalog asset')
+        return {**receipt, 'status': 'accepted', 'response': value, 'result': result, 'result_sha256': digest(result)}
+    except (ContractError, ValueError, TypeError, KeyError) as exc:
+        return {**receipt, 'diagnostic': {'code': getattr(exc, 'code', 'INVALID_RESPONSE'), 'pointer': getattr(exc, 'pointer', '/')}}

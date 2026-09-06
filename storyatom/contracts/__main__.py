@@ -4,9 +4,11 @@ stdin: {operation: validate|direction|allocate|schema, ...}; stdout is JSON only
 No provider calls or cloud credentials are used by this mechanical protocol.
 """
 from __future__ import annotations
+
 import json
 import sys
-from . import ContractError, VERSION, schema, validate
+
+from . import VERSION, ContractError, schema, validate, video_tool_schema
 from .allocation import Candidate, allocate
 from .direction import validate_direction
 
@@ -20,11 +22,59 @@ def main() -> int:
             validate(request["type"], request["value"])
         elif operation == "direction":
             validate_direction(request["envelope"], **request["context"])
+        elif operation == "video_direction":
+            from .video import validate_video_tool_decision
+            validate_video_tool_decision(request["decision"], **request["context"])
+        elif operation == "director_context":
+            from storyatom.package.director_context import compile_director_context
+            from storyatom.package.projected_store import ProjectedStore
+            result = compile_director_context(ProjectedStore(request["projected_graph"]),
+                target_id=request["target_id"], scope=request.get("scope"),
+                max_objects=request.get("max_objects", 100_000))
+        elif operation == "prepare_intent_authoring":
+            from .intent_authoring import prepare_intent_authoring
+            result = prepare_intent_authoring(**request["context"])
+        elif operation == "accept_intent_authoring":
+            from .intent_authoring import accept_intent_authoring
+            result = accept_intent_authoring(prepared=request["prepared"], raw_response=request["raw_response"])
+        elif operation == "prepare_production_authoring":
+            from .production_authoring import prepare_production_authoring
+            result = prepare_production_authoring(**request["context"])
+        elif operation == "production_target_context":
+            from .production_authoring import production_target_context
+            result = production_target_context(**request["context"])
+        elif operation == "production_source":
+            from .production_authoring import production_source
+            result = production_source(**request["context"])
+        elif operation == "production_catalog_sources":
+            from .visual_authoring import production_catalog_sources
+            result = production_catalog_sources(**request["context"])
+        elif operation == "prepare_visual_development":
+            from .visual_authoring import prepare_visual_development
+            result = prepare_visual_development(**request["context"])
+        elif operation == "accept_visual_development":
+            from .visual_authoring import accept_visual_development
+            result = accept_visual_development(prepared=request["prepared"], raw_response=request["raw_response"])
+        elif operation == "resolve_look":
+            from .look import resolve_look
+            result = resolve_look(**request["context"])
+        elif operation == "prepare_clip_authoring":
+            from .clip_authoring import prepare_clip_authoring
+            result = prepare_clip_authoring(**request["context"])
+        elif operation == "accept_clip_authoring":
+            from .clip_authoring import accept_clip_authoring
+            result = accept_clip_authoring(prepared=request["prepared"], raw_response=request["raw_response"])
+        elif operation == "clip_plan_schema":
+            from .clip_authoring import plan_schema
+            result = plan_schema()
+        elif operation == "accept_production_authoring":
+            from .production_authoring import accept_production_authoring
+            result = accept_production_authoring(prepared=request["prepared"], raw_response=request["raw_response"])
         elif operation == "allocate":
             slots, reserve = allocate(request["count"], [Candidate(**c) for c in request["candidates"]], request.get("mode", "banded"))
             result = {"frame_ids": slots, "reserve_slots": reserve}
         elif operation == "schema":
-            result = schema()
+            result = video_tool_schema() if request.get("type") == "VideoToolDecision" else schema()
         else:
             raise ContractError("UNKNOWN_OPERATION", "/operation", "unsupported contract operation")
         print(json.dumps({"schema_version": VERSION, "ok": True, "result": result}, ensure_ascii=False))
