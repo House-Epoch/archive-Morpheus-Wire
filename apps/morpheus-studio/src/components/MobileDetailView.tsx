@@ -18,6 +18,8 @@ import {
 import { projectDisplayName } from '../lib/projectDisplay';
 import { dialogueEntriesForComicPage } from '../lib/dialogueDisplay';
 import { productionMediaLabel } from '../lib/productionMediaStatus';
+import { MobileReferenceUpload } from './MobileReferenceUpload';
+import { toast } from 'sonner';
 
 interface FocusTarget {
   type: string;
@@ -262,12 +264,14 @@ export function MobileDetailView() {
     comicPages,
     reports,
     currentProject,
+    isObserver,
     setMobileView,
     injectFocusToChat,
     highlightedItem,
   } = useMorpheusStore();
 
   const [activeTabState, setActiveTabState] = useState<TabType>('outline');
+  const [referenceUploadOpen, setReferenceUploadOpen] = useState(false);
   const [lightbox, setLightbox] = useState<{
     projectId: string; items: LightboxItem[]; index: number;
   } | null>(null);
@@ -283,7 +287,7 @@ export function MobileDetailView() {
   // Mirror the desktop DetailPanel: at the reference-upload checkpoint,
   // green-highlight the Cast / Locations / Props tabs and surface a compact
   // "Upload references (optional)" nudge.
-  const referenceUploadWindow = isReferenceUploadCheckpoint(currentProject?.status);
+  const referenceUploadWindow = !isObserver && isReferenceUploadCheckpoint(currentProject?.status);
   // Scope-shaped, like the desktop strip. This was the module-level film
   // default, so it could not have followed the scope even in principle: a
   // comic got Frames and Video on mobile and no way to reach its pages.
@@ -671,15 +675,19 @@ export function MobileDetailView() {
       {referenceUploadWindow && someReferenceUploadTargetPopulated ? (
         <div className="mobile-upload-note" data-testid="reference-upload-nudge-mobile" role="status">
           <Upload size={14} aria-hidden="true" />
-          {/* Was "Tap the green Cast, Locations, or Props tabs" — colour was
-              the only cue, which is no cue at all for a good number of
-              people. The tabs are named instead. */}
-          <p>
-            <strong>Got your own images?</strong> Add them under Cast, Locations or Props.
-            Anything you skip, we make for you.
-          </p>
+          <div><p><strong>Optional references.</strong> Add identity or location images before reviewing generation costs.</p>
+            <button type="button" className="detail-tab" onClick={() => setReferenceUploadOpen(true)}>Upload references</button>
+            <button type="button" className="detail-tab" onClick={() => {
+              document.querySelector<HTMLButtonElement>('[data-testid="workflow-continue-button"]')?.focus();
+              toast.info('Review the proposed references and generation cost above. Start generation when ready.');
+            }}>Continue without uploads</button>
+          </div>
         </div>
       ) : null}
+
+      {referenceUploadOpen && referenceUploadWindow && currentProject ? <MobileReferenceUpload
+        projectId={currentProject.id} entities={entities.filter(item => ['cast', 'location', 'prop'].includes(item.type))}
+        onClose={() => setReferenceUploadOpen(false)} /> : null}
 
       {/* Content */}
       <div className="mobile-view-body">{renderContent()}</div>

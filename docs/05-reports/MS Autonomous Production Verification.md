@@ -143,3 +143,25 @@ legal consent. No agreement was fabricated. A full probe pass remains required.
 The repeat probe on `a5a7354ffe96` with `--skip-smoke` passes: highest measured
 gateway p95 765ms, zero stalls across 1,594 web log lines. Its skipped browser
 smoke must not be represented as a full deployment proof.
+
+PR 712 deployed `f4ef8288bc4a`. Native desktop Upload references selected the
+boat gallery; Continue without uploads focused the spending gate. The database
+still had only completed outline/preproduction jobs, no reference job, and
+provider cost $0.428142. The explicit reference-spending click then created a
+worker-owned reference build. Studio showed the saved blue boat and pond images.
+
+Script preparation subsequently stopped before submitting its beat-agent call:
+`INCOMPLETE_CONTEXT` named `prop_agent` and `scene_agent`. Cloud hydration confirmed
+these are `tags.authored_by` values. Story Atom PR 104 fixes only this provenance
+extraction and preserves missing-object validation. Ten targeted upstream tests
+pass; a broader selection has 86 passes and 15 failures, with the exact same 15
+failure identities reproduced on the previous pin. The consumer pin must deploy
+before the saved script job is retried. No full script or media completion is
+claimed yet.
+
+Mobile reference testing exposed its separate legacy reference panel. The
+mobile follow-up exposes the same optional choices and a base-reference upload
+form, using the existing cloud upload API and upload-in-progress spending lock.
+Thirteen focused mobile tests pass, including duplicate-submit suppression,
+failed-upload honesty and project binding. Full native verification follows its
+deployment; no mobile upload transport success is claimed by these synthetic tests.
