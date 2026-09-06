@@ -61,6 +61,9 @@ def main() -> int:
         elif operation == "resolve_look":
             from .look import resolve_look
             result = resolve_look(**request["context"])
+        elif operation == "preflight_look":
+            from .look import preflight_look
+            result = preflight_look(**request["context"])
         elif operation == "prepare_clip_authoring":
             from .clip_authoring import prepare_clip_authoring
             result = prepare_clip_authoring(**request["context"])

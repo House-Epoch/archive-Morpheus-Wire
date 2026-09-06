@@ -113,6 +113,13 @@ def accept_visual_development(*, prepared, raw_response):
                 'UNKNOWN_SOURCE_ID', '/source_ids', 'visual design must cite actual canonical source')
         require(all(override['scope_id'] in known for override in bible['overrides']),
                 'UNKNOWN_SOURCE_ID', '/overrides', 'scene overrides must reference actual authored scopes')
+        from .look import preflight_look
+        checked = preflight_look(bible)
+        if not checked['valid']:
+            return {**receipt, 'response': value, 'draft_result': bible,
+                'diagnostic': {'code': 'INVALID_LOOK_SEMANTICS', 'pointer': '/result',
+                    'message': 'The visual development owner must repair these look semantics before approval.',
+                    'issues': checked['issues'], 'preflight': checked}}
         return {**receipt, 'status': 'accepted', 'response': value, 'result': bible, 'result_sha256': digest(bible)}
     except (ContractError, ValueError, KeyError, TypeError) as exc:
         return {**receipt, 'diagnostic': {'code': getattr(exc, 'code', 'INVALID_RESPONSE'), 'pointer': getattr(exc, 'pointer', '/')}}
