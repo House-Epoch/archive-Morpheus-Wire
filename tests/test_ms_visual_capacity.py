@@ -220,15 +220,17 @@ async def test_new_frame_gate_precedes_preparation_without_blocking_paid_or_acce
     runtime._attempt_exists = AsyncMock(return_value=existing_paid)
     runtime._attempt_is_reserved = AsyncMock(return_value=False)
     runtime._prepare_target = AsyncMock(side_effect=RuntimeError('Existing preparation path reached'))
+    runtime._restore_frame_director_input = AsyncMock(side_effect=RuntimeError('Existing paid restoration reached'))
     runtime.put = AsyncMock(side_effect=AssertionError('No new input or reservation permitted'))
     runtime.directors = {'frames': SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock())}
     if accepted:
         assert (await runtime.execute_lane('frames'))['status'] == 'complete'
         runtime.attempt_id.assert_not_awaited()
     elif existing_paid:
-        with pytest.raises(RuntimeError, match='Existing preparation path reached'):
+        with pytest.raises(RuntimeError, match='Existing paid restoration reached'):
             await runtime.execute_lane('frames')
-        runtime._prepare_target.assert_awaited_once()
+        runtime._restore_frame_director_input.assert_awaited_once()
+        runtime._prepare_target.assert_not_awaited()
     else:
         with pytest.raises(DirectorInputError, match='look alone'):
             await runtime.execute_lane('frames')
