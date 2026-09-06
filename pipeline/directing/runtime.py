@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 from uuid import UUID, uuid5
 
+from persistence.client import SupabaseRequestError
 from pipeline.directing.executor_config import (
     director_route,
     load_executor_config,
@@ -474,8 +475,15 @@ class DirectorRuntime:
                     else:
                         preflight_video_observer_capacity(prepared, limits=self.limits)
                 if not media_exists:
-                    await renderer.reserve(**self.identity, attempt_id=media_id, target_id=target, compiled=compiled,
-                        tariff=tariff(settings['tariff']), maximum_quantities=maximum, repair=bool(self.repair))
+                    try:
+                        await renderer.reserve(**self.identity, **self.fence, usage_job_id=self.context['usage_job_id'],
+                            attempt_id=media_id, target_id=target, compiled=compiled,
+                            tariff=tariff(settings['tariff']), maximum_quantities=maximum, repair=bool(self.repair))
+                    except SupabaseRequestError as exc:
+                        if exc.database_code not in {'55P03', '40001'}:
+                            raise
+                        return await self._pending({'status':'awaiting_wallet_settlement',
+                            'reason':'database_transaction_retry','attempt':{'id':media_id}},stage,target,completed,total)
                 rendered = await renderer.execute(**self.identity, **self.fence, attempt_id=media_id,
                     project_dir=self.project_dir, stage=stage)
                 if rendered['status'] != 'delivered':
