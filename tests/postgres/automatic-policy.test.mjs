@@ -35,7 +35,7 @@ before(async()=>{
     create table morpheuswire_pipeline_jobs(id uuid primary key,project_id text,owner_user_id uuid,job_key text,status text,
       payload jsonb default '{}',result jsonb default '{}',progress integer default 0,target_phase integer,active_phase integer,
       cancel_requested boolean default false,message text,claimed_by text,worker_name text,started_at timestamptz,
-      completed_at timestamptz,updated_at timestamptz default now(),claim_count integer default 0,next_eligible_at timestamptz,
+      completed_at timestamptz,updated_at timestamptz default now(),attempt_count integer default 0,next_eligible_at timestamptz,
       project_fence_token uuid,project_fence_version bigint,unique(project_id,job_key));
     create table morpheuswire_usage_jobs(id uuid primary key,project_id text,user_id uuid,team_id uuid,pipeline_job_id uuid,
       status text,run_id text,created_at timestamptz default now(),completed_at timestamptz);
@@ -62,7 +62,8 @@ before(async()=>{
     '20260905170000_ms_production_runs.sql','20260905190000_ms_media_contract_acceptance.sql',
     '20260906230000_ms_av_observation_usage.sql',
     '20260907045000_ms_automatic_production_policy.sql',
-    '20260907050000_ms_autonomous_sequential_media.sql']) {
+    '20260907050000_ms_autonomous_sequential_media.sql',
+    '20260907051000_ms_automatic_continuation_job_schema.sql']) {
     try {await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));}
     catch(error) {throw new Error(file+': '+error.message,{cause:error});}
   }
