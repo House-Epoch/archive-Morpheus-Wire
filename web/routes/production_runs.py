@@ -158,7 +158,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
 
     def problem(exc: Exception) -> HTTPException:
         # RPC conflict labels contain no private payload. Convert only known
-        # close blockers into a concrete owner action; keep other DB errors private.
+        # owner-action blockers into a concrete action; keep other DB errors private.
         database_message = str(exc)
         try:
             body = exc.response.json()
@@ -171,6 +171,10 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             ('production_close_unsettled_usage', 'Existing provider requests or wallet charges must be reconciled before ending this plan.'),
             ('production_context_revision_conflict', 'Production context changed; refresh before continuing.'),
             ('production_close_identity_conflict', 'This plan was already ended with a different request.'),
+            ('reasoning_replacement_active_work', 'Wait for active project work to stop before authorizing a replacement.'),
+            ('reasoning_replacement_revision_conflict', 'Production context changed; refresh before authorizing a replacement.'),
+            ('reasoning_replacement_capacity_unavailable', 'The existing budget or repair attempt limits do not allow another request.'),
+            ('reasoning_replacement_identity_conflict', 'A replacement decision already exists; refresh its current state.'),
         ):
             if code in database_message:
                 return HTTPException(409, message)

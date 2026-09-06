@@ -204,3 +204,21 @@ def test_replacement_authorization_never_runs_in_local_verification_or_after_con
     assert client.post(url, json=body).status_code == 409
     spawn.assert_not_awaited()
     service.client.create_media_execution_authorization.assert_not_awaited()
+
+
+@pytest.mark.parametrize(('code', 'message'), [
+    ('active_work', 'active project work'), ('revision_conflict', 'Production context changed'),
+    ('capacity_unavailable', 'repair attempt limits'), ('identity_conflict', 'already exists'),
+])
+def test_replacement_rpc_conflicts_offer_a_safe_action_without_exposing_database_details(harness, monkeypatch, code, message):
+    client, _, spawn, run_id, _ = harness
+    authorize = AsyncMock(side_effect=RuntimeError('reasoning_replacement_' + code + ' private details'))
+    monkeypatch.setattr('pipeline.production.replacements.ReasoningReplacements',
+                        lambda persistence: SimpleNamespace(authorize=authorize))
+    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/replacements', json={
+        'expected_version': 2, 'attempt_id': str(uuid4()), 'reason': 'Proceed within the existing repair cap',
+        'acknowledge_uncertain_charge': True})
+    assert response.status_code == 409 and message in response.json()['detail']
+    assert 'private details' not in response.text
+    spawn.assert_not_awaited()
