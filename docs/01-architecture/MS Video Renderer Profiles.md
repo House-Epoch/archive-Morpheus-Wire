@@ -1,0 +1,98 @@
+---
+tags: [type/contract, area/media, project/morpheus-wire]
+updated: 2026-09-05
+---
+# MS Video Renderer Profiles
+
+`pipeline/directing/video_routes.py` exposes nine finite renderer profiles for
+`ms.video-tools/2.0.0`. The director selects registered IDs; the compiler never
+accepts arbitrary endpoints or provider settings. The catalog defaults every
+option to ineligible until the execution service supplies durable account,
+authorization, tariff, capability and transport-canary evidence. Documentation
+does not count as a successful paid canary or media-quality evaluation.
+
+| Profile | Shape | Current compiler status |
+| --- | --- | --- |
+| `xai_i2v_480p_native_v2` | Grok 1.5, one clean `image`, 480p, native audio; inherit input aspect | Implemented; runtime evidence required |
+| `xai_r2v_480p_native_v2` | Grok 1.5, ordered `reference_images`, 480p, 16:9, native audio | Implemented; runtime evidence required |
+| `xai_edit_inherit_v2` | `/videos/edits`, Grok video, source `video`; inherit source format | Disabled: source audio and finishing contract unverified |
+| `xai_extend_inherit_v2` | `/videos/extensions`, Grok video, source `video` | Disabled: exact source limits, audio and legacy dialogue mapping unverified |
+| `seedance_i2v_v2` | Seedance 2.5, one `input.image`, 480p, 16:9, native audio | Implemented; exact schema and runtime evidence required |
+| `seedance_anchors_v2` | `input.image` then `input.last_frame_image`, 480p, adaptive aspect, native audio | Implemented; exact schema and runtime evidence required |
+| `seedance_references_v2` | Up to 30 ordered `input.reference_images`, 480p, 16:9, native audio | Implemented for image references; exact schema and runtime evidence required |
+| `seedance_edit_v2` | Source-video editing through reference videos | Disabled: source audio, editing and delivered-timeline contract unverified |
+| `seedance_extend_v2` | Source-video extension through reference videos | Disabled: source audio, extension and delivered-timeline contract unverified |
+
+Primary sources checked on 2026-09-05:
+
+- [xAI image-to-video](https://docs.x.ai/developers/model-capabilities/video/image-to-video): native `image: {url}` on `/videos/generations`; opening image conditioning.
+- [xAI reference-to-video](https://docs.x.ai/developers/model-capabilities/video/reference-to-video): native `reference_images: [{url}]`, at most seven images; no first-frame lock or native ordered panel timing. Maximum 15 seconds, 720p.
+- [xAI generation](https://docs.x.ai/developers/model-capabilities/video/generation): 1–15 seconds; overriding opening-image aspect stretches the input, so the opening profile omits aspect. Native audio is the default. A silent option requires its own approved profile.
+- [xAI editing](https://docs.x.ai/developers/model-capabilities/video/editing) and [REST endpoints](https://docs.x.ai/developers/rest-api-reference/inference/videos): edits use `/videos/edits`; source duration and aspect are inherited, resolution capped at 720p.
+- [xAI extension](https://docs.x.ai/developers/model-capabilities/video/extension): request duration describes new material; returned video contains source plus continuation. The inner direction's target duration must retain generation-duration semantics. Delivery must begin after the source and dialogue offsets require an explicit mechanical transform.
+- [Seedance schema](https://replicate.com/bytedance/seedance-2.5/api/schema): the native browser rendered the full current schema after static and authenticated API retrieval had returned HTTP 403. The captured schema SHA-256 is `fb6db78b297b61a8871f10117b687b418271d43bee3b59b4b6756522a399f4db`. First-frame/last-frame inputs exclude reference media; a last frame requires a first frame. Reference images have a 30-image limit and documented `[Image1]`, `[Image2]` aliases. The full model also describes up to ten reference videos and ten reference audios, with 30-second aggregate limits; those modalities do not belong to the installed image-reference profile.
+- [Seedance HTTP API](https://replicate.com/bytedance/seedance-2.5/api): the official named-model endpoint accepts `POST /v1/models/bytedance/seedance-2.5/predictions` with an `input` object and plain image URI strings. The basic profiles use fixed whole-second durations 4–30, 480p, MP4, synchronized audio and no watermark. The schema's intelligent `duration=-1` and editing semantics are excluded. First/last-frame mode requires `aspect_ratio=adaptive`.
+- [Seedance pricing and README](https://replicate.com/bytedance/seedance-2.5): the rendered page lists non-video-input pricing of $0.1028 per output second at 480p and $0.2312 at 720p; video-input pricing is $0.4304 and $0.9676 respectively. These observed public rates are research, not an installed account tariff or authorization including fees and taxes. Current finite profiles use only the non-video-input 480p shape.
+
+The compiler preserves the complete ordered direction reference list and its
+verified cloud artifact hashes. The exact profile, payload, full branch revision,
+visual mode, references, selected frame IDs and timing are bound into the request
+digest and mechanically reconstructed at dispatch. It rejects unsupported roles,
+extra inputs, overlong prompts, implicit duration clamping, source-video inputs
+on generation routes, hidden trimming, annotation boards and changed digests.
+xAI opening images inherit their original aspect; this path does not resize or
+crop any provider input. Seedance profiles specify their exact aspect settings.
+Data-URI bytes must hash to the selected artifact's SHA-256 before reservation
+or dispatch. Exact source image order is preserved.
+The conservative local xAI prompt ceiling is 4096 Unicode characters. Seedance
+retains the handoff's conservative 2000-character ceiling: the newly rendered
+schema has no `maxLength`, which does not prove that larger prompts are accepted.
+The prompt must fit whole; no tail is removed or moved into image pixels.
+
+Seedance's documented official endpoint names a mutable provider model. A later
+authenticated model GET on 2026-09-05 succeeded and identified current schema
+version `ca38262bae0952bf80a7f10eda58af860a0eae7d48957a099e32632792b8f116`;
+the complete response is retained in central logs
+`20260905-live-canary-read-evidence.json`. This read is account/schema evidence,
+not a generation request or immutable named-endpoint guarantee. The local profile binds the
+captured schema hash. Executor and operation evidence must match that installed
+hash, alongside current account access, capability, tariff, transport canary and
+expiry checks. A known schema change invalidates the older evidence. The raw
+prediction retains any provider `version` and metrics supplied in the response.
+No canary, account eligibility, larger prompt limit or generated quality was
+inferred from the public documentation.
+
+The xAI reference-to-video page is internally inconsistent about special image
+aliases: its examples number images from `<IMAGE_1>`, while its reference-audio
+prose starts at `<IMAGE_0>`. Neither convention has been verified by an account
+canary here. The compiler uses explicit input ordering and provider input paths;
+it does not invent a magic alias mapping or change reference order to match an
+example. This ambiguity must be tested before enabling alias-dependent prompts.
+
+`VideoClipInput.selected_profile_request` enters the explicit path before legacy
+style routing. `authorized_request_digest` is bound by the execution service
+after its durable budget begin-submission transaction. The mandatory
+`on_provider_receipt(request_id, receipt)` callback stores the submitted receipt
+before polling and the completed response before download. `recover_request_id`
+uses GET only. A POST timeout requires reconciliation and never authorizes a
+second POST. Download and usage-annotation failures retain the paid provider URL
+and receipt as `delivered_with_warnings`. Unknown submitted jobs remain
+`provider_pending`; upstream callers must recover their recorded IDs.
+If completed receipt persistence itself fails, the adapter retains its URL and
+raw response as `receipt_pending` and pauses before download or usage annotation.
+The claimed runtime uses the shared paid lifecycle described in
+[[MS Paid Media and Output]], including strict transports, cloud artifacts and
+the existing per-item wallet.
+`VideoTransportSuite` selects xAI or Replicate from the immutable paid attempt's
+provider. Replicate recovery GETs the saved prediction; it does not consult a
+new mutable director choice. Its asynchronous selected-handler path returns a
+pending receipt and continues that same ID. Provider compute time is never
+treated as billed output duration: Seedance's fee-inclusive duration tariff uses
+independently decoded output duration, while xAI also checks its reported video
+duration. Missing fee or invoice evidence still retains the hold.
+
+The older caller path remains available for compatibility and retains its older
+style-based behavior. It does not inherit the stronger v2 contract merely by
+existing beside this adapter. Tests intercept transport; they demonstrate
+compilation and dispatch boundaries, not live generation quality or cloud
+recovery. End-to-end deployment and paid evaluation remain separate gates.

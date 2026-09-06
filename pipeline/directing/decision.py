@@ -28,3 +28,21 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     if result['base_artifact_id'] is not None and result['base_artifact_id'] not in attached:
         raise DirectorInputError('Edit or reuse requires its exact attached base image')
     return result
+
+
+async def validate_video_direction(prepared, decision: dict) -> dict:
+    """Keep route selection and direction together through the shared boundary."""
+    from pipeline.directing.prompts import VIDEO_RELEASE
+    if prepared.assembled.prompt_release != VIDEO_RELEASE:
+        raise DirectorInputError('Video tool decisions require their exact v2 prompt release')
+    task = json.loads(prepared.assembled.task_json)
+    await contract_call({'operation': 'video_direction', 'decision': decision, 'context': {
+        'intent': task['TARGET_CLIP']['intent'], 'context': task['CALL']['context_manifest'],
+        'decision_id': task['CALL']['decision_id'], 'binding_ids': task['CALL']['reference_binding_ids'],
+        'operation_options': task['EXECUTION']['operation_options'],
+        'media': task['MEDIA']['artifacts'], 'boards': task['BOARDS'].get('manifests', []),
+        'continuity': task['CONTINUITY'],
+        'pinned_references': task['TARGET_CLIP'].get('pinned_references')}})
+    if decision['envelope']['status'] != 'ready':
+        raise DirectorInputError('Only a ready video tool decision can dispatch a clip')
+    return decision

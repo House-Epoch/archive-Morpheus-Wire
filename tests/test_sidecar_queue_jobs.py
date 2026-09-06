@@ -707,3 +707,17 @@ def test_queue_job_stop_phase_and_approvals_preserves_phase_mapping() -> None:
     assert queue_job_stop_phase_and_approvals(
         {"target_phase": 6, "job_key": "media_restyle"}
     ) is None
+
+
+@pytest.mark.asyncio
+async def test_director_stop_queues_atomic_unpaid_cleanup_instead_of_parking_without_a_worker(tmp_path):
+    from unittest.mock import AsyncMock
+    persistence=FakePipelineJobsPersistence()
+    persistence.rpc=AsyncMock(return_value={'cleanup_job_id':'cleanup','status':'queued'})
+    job={'id':'original','job_key':'frame_generation','status':'queued',
+         'payload':{'ms_director':{'mode':'ms.director','run_id':'run'}}}
+    await cancel_queue_job(job,project_id='project',project_dir=tmp_path,persistence=persistence,
+        requester={'id':'owner'},mark_pipeline_invalidation=lambda *args,**kwargs:None,log=lambda *args,**kwargs:None)
+    assert persistence.rpc.await_args.args==('morpheuswire_request_production_stop',{
+        'p_run_id':'run','p_owner_user_id':'owner','p_original_job_id':'original'})
+    assert persistence.updates==[]

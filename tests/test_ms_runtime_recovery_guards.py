@@ -1,0 +1,78 @@
+"""Unpaid worker ordering/scope guards with explicit intercepted dependencies."""
+import json
+from copy import deepcopy
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+
+from pipeline.directing.media import ImageSelection
+from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.runtime import (
+    DirectorRuntime,
+    _merge_image_selections,
+    run_claimed,
+)
+from tests.test_ms_cloud_artifacts import StorageDouble
+
+
+@pytest.mark.asyncio
+async def test_paid_receipt_recovery_precedes_changed_authoring_and_expired_config(monkeypatch,tmp_path):
+    db=StorageDouble()
+    binding={'mode':'ms.director','operation':'frames','run_id':str(uuid4()),'job_id':str(uuid4()),
+        'fence_token':str(uuid4()),'fence_version':1}
+    monkeypatch.setenv('MORPHEUSWIRE_MS_DIRECTOR_CONTEXT',json.dumps(binding))
+    monkeypatch.setenv('MORPHEUSWIRE_CURRENT_USER_ID',db.user)
+    monkeypatch.delenv('XAI_API_KEY',raising=False)
+    monkeypatch.delenv('REPLICATE_API_TOKEN',raising=False)
+    events=[]
+    async def recover(persistence,**kwargs):
+        assert persistence is db and kwargs['project_id']=='test-project' and kwargs['fence_token']==binding['fence_token']
+        events.append('recover-known-paid-receipt')
+        return {'format':'ms.paid_recovery/v1','run_id':binding['run_id'],'results':[
+            {'attempt_id':str(uuid4()),'result':{'status':'paid_response_recovered'}}], 'next_cursor':None}
+    async def changed(*args,**kwargs):
+        events.append('validate-current-authoring')
+        raise DirectorInputError('Authoring changed')
+    async def forbidden(*args,**kwargs): pytest.fail('New-work executor config must not prevent recovery')
+    monkeypatch.setattr('pipeline.production.recovery.recover_paid_requests',recover)
+    monkeypatch.setattr('pipeline.directing.runtime.load_claimed_run',changed)
+    monkeypatch.setattr('pipeline.directing.runtime.load_executor_config',forbidden)
+    result=await run_claimed(db,project_dir=tmp_path/'test-project')
+    assert result['status']=='needs_input' and result['diagnostic_reference']
+    assert events==['recover-known-paid-receipt','validate-current-authoring']
+
+
+def test_reused_pixels_preserve_every_source_id_and_role_in_one_attachment():
+    ref={'artifact_id':'same','sha256':'a'*64}
+    other={'artifact_id':'other','sha256':'b'*64}
+    first=ImageSelection(ref,('frame-1',),('opening_anchor',))
+    second=ImageSelection(deepcopy(ref),('frame-2',),('closing_anchor','action_beat'))
+    result=_merge_image_selections([first,ImageSelection(other,('entity',),('identity',)),second])
+    assert [row.reference['artifact_id'] for row in result]==['same','other']
+    assert result[0].source_ids==('frame-1','frame-2')
+    assert result[0].allowed_reference_roles==('opening_anchor','closing_anchor','action_beat')
+    with pytest.raises(DirectorInputError,match='different cloud bytes'):
+        _merge_image_selections([first,ImageSelection({**ref,'sha256':'c'*64},('frame-2',),())])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('only,force,accepted,reason',[
+    (['frame-2'],False,False,'outside this authorized retry scope'),
+    (['absent'],False,False,'absent from the exact authored'),
+    (['frame-1'],True,True,'revised retake authorization'),
+])
+async def test_retry_scope_and_forced_accepted_takes_never_start_unapproved_work(only,force,accepted,reason):
+    runtime=object.__new__(DirectorRuntime)
+    state={'lane':{'coverage_reference':{}},'revision_stamp':{},'slots':[
+        {'frame_id':'frame-1','accepted_take_id':'take-1' if accepted else None},
+        {'frame_id':'frame-2','accepted_take_id':None}]}
+    runtime.board=SimpleNamespace(snapshot=AsyncMock(return_value=state))
+    runtime.identity={};runtime.fence={};runtime.context={'only':only,'force':force,'refs':{'coverage':{}}}
+    runtime._review=AsyncMock(return_value=None)
+    runtime.read=AsyncMock(return_value={'frame_intents':[{'frame_id':'frame-1'},{'frame_id':'frame-2'}]})
+    runtime._prepare_target=AsyncMock(side_effect=AssertionError('No input preparation or paid call is authorized'))
+    with pytest.raises(DirectorInputError,match=reason):
+        await runtime.execute_lane('frames')
+    runtime._prepare_target.assert_not_awaited()

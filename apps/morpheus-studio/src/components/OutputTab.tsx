@@ -67,16 +67,12 @@ export function OutputTab() {
     setDownloadError(null);
     setDownloadingId(item.id);
     try {
-      const response = await fetch(item.url);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      const blob = await response.blob();
+      const { blob, filename } = await API.output.download(item.url);
       const objectUrl = URL.createObjectURL(blob);
-      const extension = item.kind === 'archive' ? 'zip' : item.kind === 'document' ? 'pdf' : 'mp4';
+      const extension = item.id === 'script-md' ? 'md' : item.kind === 'archive' ? 'zip' : item.kind === 'document' ? 'pdf' : 'mp4';
       const anchor = document.createElement('a');
       anchor.href = objectUrl;
-      anchor.download = `${sanitizeFilename(`${currentProject?.name || 'morpheus'}-${item.id}`)}.${extension}`;
+      anchor.download = filename || `${sanitizeFilename(`${currentProject?.name || 'morpheus'}-${item.id}`)}.${extension}`;
       anchor.rel = 'noopener';
       document.body.appendChild(anchor);
       anchor.click();

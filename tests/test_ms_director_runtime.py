@@ -1,0 +1,207 @@
+"""Worker sequencing and actual owner review boundaries; no provider spend."""
+from copy import deepcopy
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+
+from pipeline.directing import runtime as runtime_module
+from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.runtime import DirectorRuntime
+
+
+def setup_runtime(decision='pending'):
+    runtime = DirectorRuntime.__new__(DirectorRuntime)
+    runtime.identity = {'project_id': 'project-test', 'user_id': str(uuid4()), 'run_id': str(uuid4())}
+    runtime.context = {**runtime.identity, 'plan': {'repair_hold_micro_usd': 100_000}}
+    runtime.fence = {'job_id': str(uuid4()), 'fence_token': str(uuid4()), 'fence_version': 3}
+    runtime.repair = None
+    stamp = {'board_revision': 'board-1'}
+    candidate = {'format': 'ms.director_review/v1', 'stage': 'frames', 'target_id': 'frame-1',
+        'revision_stamp': stamp, 'acceptance': {'frame_id': 'frame-1', 'acceptance_id': str(uuid4())}}
+    row = {'id': str(uuid4()), 'stage': 'frames', 'target_id': 'frame-1', 'revision_stamp': stamp,
+        'decision': decision, 'candidate_reference': {'artifact_id': 'candidate'},
+        'reviewer_user_id': runtime.identity['user_id'] if decision != 'pending' else None,
+        'reason': 'Wrong key location.' if decision == 'rejected' else 'Reviewed the actual take.'}
+    class Runs:
+        reviews = AsyncMock(return_value=[row])
+    class Board:
+        commit = AsyncMock()
+    runtime.runs, runtime.board, runtime.clips = Runs(), Board(), Board()
+    runtime.read = AsyncMock(return_value=candidate)
+    state = {'revision_stamp': stamp, 'slots': [{'frame_id': 'frame-1', 'accepted_take_id': None},
+                                               {'frame_id': 'frame-2', 'accepted_take_id': None}]}
+    return runtime, row, candidate, state
+
+
+@pytest.mark.asyncio
+async def test_pending_review_never_advances_or_manufactures_human_approval():
+    runtime, row, _, state = setup_runtime()
+    result = await runtime._review('frames', state)
+    assert result['status'] == 'pending_review' and result['review_id'] == row['id']
+    assert (result['completed'], result['total']) == (0, 2)
+    runtime.board.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_only_exact_authenticated_review_commits_under_current_worker_fence():
+    runtime, row, candidate, state = setup_runtime('approved')
+    assert await runtime._review('frames', state) is None
+    kwargs = runtime.board.commit.await_args.kwargs
+    assert kwargs['review_mode'] == 'human' and kwargs['user_id'] == runtime.identity['user_id']
+    assert kwargs['fence_token'] == runtime.fence['fence_token']
+    candidate['acceptance']['review_mode'] = 'human'
+    with pytest.raises(DirectorInputError, match='cannot set identity'):
+        await runtime._review('frames', state)
+    candidate['acceptance'].pop('review_mode')
+    row['reviewer_user_id'] = str(uuid4())
+    with pytest.raises(DirectorInputError, match='actual authenticated owner'):
+        await runtime._review('frames', state)
+
+
+@pytest.mark.asyncio
+async def test_rejected_take_uses_distinct_stable_repair_identity_and_cannot_advance():
+    runtime, row, _, state = setup_runtime('rejected')
+    original = runtime.id('frame-1', 'render', state['revision_stamp'])
+    assert await runtime._review('frames', state) is None
+    repaired = runtime.id('frame-1', 'render', state['revision_stamp'])
+    assert original != repaired
+    assert await runtime._review('frames', state) is None
+    assert runtime.id('frame-1', 'render', state['revision_stamp']) == repaired
+    runtime.board.commit.assert_not_awaited()
+    # Later pending review supersedes a rejected predecessor only for the same
+    # exact target/revision, while both paid artifacts remain durable.
+    later = {**deepcopy(row), 'id': str(uuid4()), 'decision': 'pending'}
+    runtime.runs.reviews.return_value.append(later)
+    assert (await runtime._review('frames', state))['review_id'] == later['id']
+    runtime.context['plan']['repair_hold_micro_usd'] = 0
+    runtime.runs.reviews.return_value = [row]
+    assert (await runtime._review('frames', state))['status'] == 'needs_input'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('prepared_status', ['complete', 'awaiting_provider'])
+async def test_video_approval_authors_missing_clip_lane_before_rendering(monkeypatch, tmp_path, prepared_status):
+    from tests.test_ms_video_media import LIMITS
+    context = {'operation': 'clips', 'project_id': 'project-test', 'user_id': str(uuid4()),
+        'refs': {'executor_config': {}}, 'revision_stamp': {}, 'plan': {}}
+    events = []
+    fake_runtime = SimpleNamespace(context=context)
+    async def prepare(runtime):
+        assert runtime is fake_runtime
+        events.append('author-clips')
+        if prepared_status == 'complete':
+            context['refs']['clip_lane'] = {'artifact_id': 'durable-authored-lane'}
+        return {'format': 'ms.director_runtime_result/v1', 'status': prepared_status, 'stage': 'prepare'}
+    async def render(stage):
+        assert stage == 'clips' and context['refs']['clip_lane']['artifact_id'] == 'durable-authored-lane'
+        events.append('render-clips')
+        return {'status': 'complete', 'stage': 'clips'}
+    fake_runtime.execute_lane = render
+    class Transport:
+        def __init__(self, **kwargs):
+            pass
+        async def aclose(self):
+            pass
+    monkeypatch.setattr(runtime_module, 'load_executor_config', AsyncMock(return_value={}))
+    monkeypatch.setattr(runtime_module, 'media_limits', lambda _: LIMITS)
+    monkeypatch.setattr(runtime_module, 'DirectorRuntime', lambda *args, **kwargs: fake_runtime)
+    monkeypatch.setattr(runtime_module, 'XaiResponsesTransport', Transport)
+    monkeypatch.setattr('pipeline.directing.image_transport.ReplicateImageTransport', Transport)
+    monkeypatch.setattr('pipeline.directing.video_transport.VideoTransportSuite', Transport)
+    monkeypatch.setattr('pipeline.production.media_execution.PaidMediaExecution', lambda *args, **kwargs: None)
+    monkeypatch.setattr('pipeline.directing.intent_authoring.prepare_claimed_production', prepare)
+    result = await runtime_module._execute_claimed(None, context=context, project_dir=tmp_path)
+    assert result['stage'] == 'clips' and result['status'] == prepared_status
+    assert events == (['author-clips', 'render-clips'] if prepared_status == 'complete' else ['author-clips'])
+
+
+@pytest.mark.asyncio
+async def test_renderer_prompt_overflow_diagnostic_retains_exact_rewrite_limit(monkeypatch, tmp_path):
+    import json
+
+    from pipeline.directing.video_routes import VideoProfileError
+    from pipeline.production.runs import ProductionRuns
+    from tests.test_ms_cloud_artifacts import StorageDouble
+
+    db = StorageDouble()
+    identity = {'project_id': 'test-project', 'user_id': db.user, 'run_id': str(uuid4())}
+    recovery = {'format': 'ms.paid_recovery/v1', 'results': []}
+    context = {**identity, 'revision_stamp': {'board_revision': 'board-1'}}
+    monkeypatch.setattr(runtime_module, '_recover_before_authoring',
+                        AsyncMock(return_value=(recovery, {'operation': 'clips'}, identity)))
+    monkeypatch.setattr(runtime_module, 'load_claimed_run', AsyncMock(return_value=context))
+    diagnostic = 'Prompt has 5120 Unicode characters; profile permits 4096. Authorized rewrite required; no content was dropped.'
+    monkeypatch.setattr(runtime_module, '_execute_claimed', AsyncMock(side_effect=VideoProfileError(diagnostic)))
+    result = await runtime_module.run_claimed(db, project_dir=tmp_path / 'test-project')
+    assert result['status'] == 'needs_input'
+    _, raw = await ProductionRuns(db).cloud.read(
+        project_id='test-project', user_id=db.user, artifact_id=result['diagnostic_reference']['artifact_id'])
+    assert json.loads(raw)['message'] == diagnostic
+
+
+@pytest.mark.asyncio
+async def test_explicit_stop_before_submission_has_one_durable_replacement_identity():
+    runtime, _, _, state = setup_runtime()
+    base = runtime.id('frame-1', 'director', state['revision_stamp'])
+    rows = {}
+
+    async def select(table, *, filters):
+        assert table == 'morpheuswire_production_attempts'
+        assert filters['run_id'] == 'eq.' + runtime.context['run_id']
+        row = rows.get(filters['id'][3:])
+        return [row] if row else []
+
+    runtime.client = SimpleNamespace(select_rows=select)
+    assert await runtime.attempt_id('frame-1', 'director', state['revision_stamp']) == base
+    stopped = {'status': 'canceled', 'cancel_requested': True, 'provider_request_id': None,
+               'receipt': None, 'response_manifest': None, 'job_id': None,
+               'stopped_before_submission': {'format': 'ms.owner_stop_before_submission/v1',
+                   'reason': 'owner_stop', 'job_id': str(uuid4()), 'fence_token': str(uuid4()),
+                   'fence_version': 1, 'stopped_at': '2026-09-05T19:00:00Z'}}
+    rows[base] = deepcopy(stopped)
+    next_id = await runtime.attempt_id('frame-1', 'director', state['revision_stamp'])
+    assert next_id != base
+    assert await runtime.attempt_id('frame-1', 'director', state['revision_stamp']) == next_id
+    rows[next_id] = {'status': 'complete', 'provider_request_id': 'paid-original'}
+    assert await runtime.attempt_id('frame-1', 'director', state['revision_stamp']) == next_id
+    rows[next_id] = deepcopy(stopped)
+    third = await runtime.attempt_id('frame-1', 'director', state['revision_stamp'])
+    assert third not in {base, next_id}
+    assert len(rows) == 2  # Selection never mutates cloud history or submits.
+    rows[base]['provider_request_id'] = 'possibly-paid'
+    with pytest.raises(DirectorInputError, match='submission never began'):
+        await runtime.attempt_id('frame-1', 'director', state['revision_stamp'])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status', ['reserved', 'submitting', 'reconcile_required', 'submitted', 'complete', 'canceled'])
+async def test_ordinary_or_uncertain_attempt_never_acquires_an_implicit_retry(status):
+    runtime, _, _, state = setup_runtime()
+    base = runtime.id('frame-1', 'director', state['revision_stamp'])
+    runtime.client = SimpleNamespace(select_rows=AsyncMock(return_value=[{'status': status}]))
+    assert await runtime.attempt_id('frame-1', 'director', state['revision_stamp']) == base
+
+
+@pytest.mark.asyncio
+async def test_impossible_locked_video_prompt_stops_before_any_paid_reservation(monkeypatch):
+    from pipeline.directing.video_routes import VideoProfileError
+
+    runtime, _, _, _ = setup_runtime()
+    state = {'lane': {'intent_reference': {}}, 'revision_stamp': {'board_revision': 'board-1'},
+             'slots': [{'clip_id': 'clip-1', 'accepted_take_id': None}]}
+    runtime.context['refs'] = {'clip_lane': {}}
+    runtime.clips = SimpleNamespace(snapshot=AsyncMock(return_value=state))
+    runtime._review = AsyncMock(return_value=None)
+    runtime.read = AsyncMock(return_value={'clip_intents': [{'clip_id': 'clip-1'}]})
+    runtime._prepare_target = AsyncMock(return_value=object())
+    runtime.put = AsyncMock(side_effect=AssertionError('No paid director input should be dispatched'))
+    runtime.attempt_id = AsyncMock(side_effect=AssertionError('No attempt should start'))
+    def impossible(prepared):
+        raise VideoProfileError('Required immutable renderer content exceeds every eligible profile')
+    monkeypatch.setattr(runtime_module, 'preflight_video_renderer', impossible)
+    with pytest.raises(VideoProfileError, match='immutable renderer content'):
+        await runtime.execute_lane('clips')
+    runtime.put.assert_not_awaited()
+    runtime.attempt_id.assert_not_awaited()

@@ -16,7 +16,7 @@ resolution specs, and live-action detection for the handler layer.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Awaitable, Callable, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -627,6 +627,13 @@ class VideoClipInput(BaseModel):
     output_dir: Path
     run_id: Optional[str] = None
     phase: str = ""
+    # Explicit director-selected transport bypasses legacy style routing,
+    # reference packing and prompt mutation. The executor owns cloud spend
+    # authorization and persists receipts before the handler may poll.
+    selected_profile_request: Optional[dict[str, Any]] = None
+    authorized_request_digest: str = ""
+    on_provider_receipt: Optional[Callable[[str, dict[str, Any]], Awaitable[None]]] = Field(default=None, exclude=True)
+    recover_request_id: str = ""
 
 
 class VideoClipOutput(HandlerOutput):
@@ -636,3 +643,9 @@ class VideoClipOutput(HandlerOutput):
     video_path: Optional[Path] = None  # video/clips/{frame_id}.mp4
     duration: int = 0  # Actual duration used (after clamping)
     resolution: str = "720p"
+    provider_url: str = ""
+    prediction_id: str = ""
+    delivery_status: str = ""
+    request_digest: str = ""
+    request_profile_id: str = ""
+    provider_receipt: dict[str, Any] = Field(default_factory=dict)

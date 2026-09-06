@@ -1,0 +1,34 @@
+---
+tags: [type/report, project/morpheus-wire, handoff]
+updated: 2026-09-05
+---
+# MS Director Integration Continuation
+
+This continuation implements the worker and Studio connections missing from Morpheus draft `1999e9f4` and Story Atom draft `ff7eb982`. Story Atom #101 is merged at `d13daa02f260ebea901b4931e94c7d993b538b11`; Morpheus's vendor checkout, pin file and committed gitlink agree on that upstream commit. Deployment and generated-video quality remain separate verification gates.
+
+## Implemented path
+
+The authenticated owner allocates an explicit numerical production budget and framing authority. The claimed worker imports checksummed source text, the original coordinate grid and the graph from cloud-hydrated scratch, then freezes those artifacts in Storage. Story Atom prepares and validates the complete source-owned visual and coverage calls. Canonical catalog projection preserves cast/age/state compositions, supporting cast, crowds, props/modes, places and visual registers. Existing reference plates are imported from their exact cloud identities and remain pending until human review. Missing variants do not receive fallback images or fabricated approval.
+
+Explicitly cleared reference occupancy stays cleared even when older plate bytes remain in Storage. The visual owner receives actual full image bytes and emits a draft bible. An authenticated owner reviews that exact draft and every supplied plate; the worker persists the approved bible, catalog and resolved scene looks. Whole-story coverage accounts for every chronology moment under the authorized frame allocation. Each frame then follows direction, one reserved render, cloud output persistence, observation and exact ordered acceptance. The next frame reads the current accepted board and paired observation.
+
+Video approval includes separate metered clip planning and performance stages over the accepted CoveragePlan. Their intermediate plan is an immutable cloud checkpoint. Existing authored clocks and spoken ownership are preserved even when old frame IDs differ. The video director receives actual accepted images, deterministic clip boards, full canonical context and finite provider profiles. Its selected tool and visual guidance compile losslessly into the exact native request. Unsupported profiles remain visible and ineligible. xAI's conflicting reference-token documentation is not treated as a verified alias convention; request-array positions are explicit.
+
+Known paid provider identities are recovered before current authoring or expired executor validation. Unknown submissions retain their hold. No provider result becomes an accepted take merely because retrieval or charging succeeded. Sampled video observations explicitly retain temporal/audio uncertainty; full-take acceptance requires human review. Exports project only current accepted lineage, require every authored slot, and persist derived output before download.
+
+## Evidence and remaining rollout work
+
+- The installed merged-SDK integration and vendor-facing run passed **354 tests**. Its three failures are the existing package-smoke identities; none of the five previous `UNKNOWN_OPERATION` failures remain. Exact output and JUnit are in central logs `20260905-ms-installed-merged-sdk`. The Studio production build passed. Runtime MW001 comparison against `60f9a19b` found zero introduced violations. The imported reference checker remains byte-identical to the supplied handoff ZIP.
+
+- Combined Morpheus MS suite at the first integration checkpoint: **188 passed, five failed**. All five failures were `UNKNOWN_OPERATION` for `video_direction` in the still-installed Story Atom pin. Later focused orchestration checks also passed; this count is not an aggregate of overlapping runs.
+- Explicit prospective two-draft test: the same five clip-acceptance tests passed using a temporary test-only adapter and the actual new Story Atom subprocess. Neither the production adapter nor the installed vendor/pin changed. This validates the proposed pair, not the installed pair. Source hashes and command output are recorded in the central `20260905-prospective-two-draft-sdk` evidence files.
+- Native Browser authenticated the real Supabase-connected Studio on `127.0.0.1:5276`, opened the Brass Key project and reached Production settings. The dialog returned an unavailable-persistence error and disabled authorization. Gateway reference `892ce9d8` correlates to Supabase `PGRST205` for the absent production-run table. Desktop, tablet and mobile bounds were checked; console inspection returned no captured warnings/errors. This is a negative-path proof, not a successful review or generation proof.
+- Read-only inspection of the Brass Key cloud graph and reference ledger confirmed exact existing clerk, crowd, cast states, key modes and location plates. The actual graph exposed a metadata traversal defect involving author-role names; source metadata must not become missing story IDs. The source graph checksum was `85023ce1738603859816942c3ffb70a574992d4a04f8a66cb606c1c9bdac6cd6`.
+- Catalog projection against that unmodified graph now retains **11 entries and 20 exact components**. The original source is 1,110 UTF-8 bytes with 22 grid rows, SHA-256 `a4d6f71b5eb47a1344f40f81a1535be407b419c9dc79df47515c6e4e859ca5d2`. Canonical string-list extents are accepted without changing coordinates. Original dialogue records `dlg_0001=[413,413]` and `dlg_0002=[415,416]` exceed that grid; preparation reports `SOURCE_EXTENT_BOUNDS`. The actual source was not repaired, renumbered or bypassed.
+- Overflow remains a precise durable renderer diagnostic containing the actual prompt length and profile ceiling; the worker no longer hides it behind a generic exception name. Six runtime tests and six visual-preparation tests cover these latest fixes; these overlap the combined suite.
+
+The production Supabase CLI dry run identified exactly the twelve MS migrations through `20260905184000`, with no unrelated pending files. They still need applying from the committed release. The server needs current provider schema, tariff, account and paid transport-canary evidence before enabling the executor. The basic Seedance opening, first/last-frame and image-reference profiles are implemented with exact schema binding; editing and extension remain ineligible where source-audio and delivered-timeline contracts are unverified. Paid generated-media quality and a successful live owner-review loop remain unproven.
+
+GitHub Actions did not start the published Morpheus draft checks: the check annotation reports account billing or spending-limit restrictions. That external CI block is separate from the installed-vendor failures above.
+
+Related: [[MS Production Run Approval]] · [[MS Video Renderer Profiles]] · [[MS Paid Media and Output]] · [[MS Production Approval Verification]] · [[MS Delivery Repair Verification]].

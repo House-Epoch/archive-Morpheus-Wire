@@ -468,7 +468,7 @@ def map_leaf_nodes(sandbox_dir: Path | str) -> list[dict[str, Any]]:
     nodes: list[dict[str, Any]] = []
     seen: set[str] = set()
     for kind in _MAP_LEAF_KINDS:
-        folder = root / "map" / kind
+        folder = path_for_io(root / "map" / kind, force=True)
         if not folder.is_dir():
             continue
         for path in sorted(folder.glob("*.md")):
@@ -524,7 +524,7 @@ def _with_map_leaves(
 
 def _load_packaged_graph_files(sandbox_dir: Path | str) -> dict[str, Any] | None:
     """Pick the richest packaged JSON: media leaves, else most authored nodes."""
-    graph_dir = Path(sandbox_dir) / "graph"
+    graph_dir = path_for_io(Path(sandbox_dir) / "graph", force=True)
     candidates = [graph_dir / "project_graph.json"]
     candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
     fallback: dict[str, Any] | None = None

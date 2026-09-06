@@ -65,6 +65,7 @@ class TimelineRouteDependencies:
     project_file_url: Callable[[str | Path], str]
     ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
     record_timeline_selection: Callable[..., bool] | None = None
+    production_output: Callable[[str], Awaitable[dict[str, Any] | None]] | None = None
 
 
 def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
@@ -72,10 +73,19 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
 
     @router.get("/api/projects/{project_id}/timeline")
     async def get_project_timeline(project_id: str) -> Any:
+        if deps.production_output:
+            projection = await deps.production_output(project_id)
+            if projection is not None:
+                from pipeline.production.output import apply_production_projection
+                return apply_production_projection({}, projection)['timelineFrames']
         return deps.workspace_snapshot(project_id)["timelineFrames"]
 
     @router.get("/api/projects/{project_id}/timeline/dialogue")
     async def get_project_timeline_dialogue(project_id: str) -> Any:
+        if deps.production_output and await deps.production_output(project_id) is not None:
+            # Native clip audio is reviewed with its take. Legacy frame timing
+            # cannot be overlaid on different authored clip identities.
+            return []
         return deps.workspace_snapshot(project_id)["dialogueBlocks"]
 
     @router.post("/api/projects/{project_id}/timeline/generate")

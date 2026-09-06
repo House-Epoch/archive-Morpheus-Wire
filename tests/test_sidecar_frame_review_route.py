@@ -19,6 +19,7 @@ def _client_for(
     side_effects: list[tuple[str, str | None]] | None = None,
     synced_assets: list[str] | None = None,
     dirty: list[tuple[str, str, str | None]] | None = None,
+    production_export: Any = None,
 ) -> TestClient:
     frame_snapshot = snapshot or {
         "project": {"name": "Demo Project"},
@@ -80,10 +81,25 @@ def _client_for(
                 ensure_pipeline_catchup=ensure_pipeline_catchup,
                 project_file_url=lambda rel_path: f"/api/project/file/{Path(rel_path).as_posix()}",
                 log_exception=lambda *args, **kwargs: None,
+                production_export=production_export,
             )
         )
     )
     return TestClient(app)
+
+
+def test_active_director_incomplete_downloads_never_fall_back_to_legacy_snapshot(tmp_path):
+    requested = []
+    side_effects = []
+    async def production_export(project_id, kind, scope):
+        requested.append(kind)
+        raise ValueError('Complete current accepted media are required')
+    client = _client_for(tmp_path/'project-a', production_export=production_export, side_effects=side_effects)
+    for endpoint in ('storyboard/images.zip','storyboard/storyboard.pdf','video/export.mp4','video/clips.zip'):
+        response = client.get('/api/projects/project-a/'+endpoint)
+        assert response.status_code == 409 and 'Complete current accepted' in response.json()['detail']
+    assert requested == ['images','storyboard','film','clips']
+    assert side_effects == []
 
 
 def test_frame_review_storyboard_compatibility_routes_return_frame_records(tmp_path: Path) -> None:
@@ -414,3 +430,23 @@ def test_frame_review_downloads_final_film(tmp_path: Path, monkeypatch) -> None:
     assert "attachment" in response.headers.get("content-disposition", "")
     assert response.content == b"assembled-mp4"
     assert side_effects == [("refresh", None)]
+
+
+def test_frame_review_final_film_conflicts_when_required_clip_is_missing(tmp_path: Path, monkeypatch) -> None:
+    from pipeline.ensemble.export_runtime import ExportRuntimeError
+
+    project_dir = tmp_path / "project-a"
+    project_dir.mkdir()
+    destinations = []
+
+    async def incomplete(_project_dir, dest_dir, **_kwargs):
+        destinations.append(Path(dest_dir))
+        raise ExportRuntimeError("missing complete clips: clip_006")
+
+    monkeypatch.setattr("pipeline.media.export.write_ephemeral_video_export", incomplete)
+    response = _client_for(project_dir, snapshot={}, side_effects=[]).get(
+        "/api/projects/project-a/video/export.mp4"
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"] == "missing complete clips: clip_006"
+    assert destinations and all(not path.exists() for path in destinations)

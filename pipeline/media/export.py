@@ -9,22 +9,27 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
+import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from collections.abc import Sequence
 from typing import Any
 
-from pipeline.project_runtime_config import project_scopes_from_config, read_onboarding_config
+from pipeline.project_runtime_config import (
+    project_scopes_from_config,
+    read_onboarding_config,
+)
 from pipeline.storyatom.adapter import map_scope
 from pipeline.storyatom.graph_handle import StoryAtomGraph, open_story_atom_graph
-from pipeline.storyatom.packages.clip_runtime import VIDEO_V2_SCHEMA
 from pipeline.storyatom.packages import (
     LANE_LEGACY_GRAPH,
     LANE_LEGACY_PACKAGE,
-    PackageReadError,
     VIDEO_CONSUME_ALLOWED_GAP_KINDS,
+    PackageReadError,
     resolve_package_authority,
 )
+from pipeline.storyatom.packages.clip_runtime import VIDEO_V2_SCHEMA
 from pipeline.storyatom.packages.planner import COMPLETE, plan_packages
 from pipeline.storyatom.production_state import artifact_rel
 
@@ -58,6 +63,7 @@ class NativeExportReport:
     rendered: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     failed: list[dict[str, str]] = field(default_factory=list)
+    cloud_exports: list[dict[str, Any]] = field(default_factory=list)
 
     def fail(self, item_id: str, error: str) -> None:
         self.failed.append({"id": item_id, "error": str(error)})
@@ -70,6 +76,7 @@ class NativeExportReport:
             "rendered": self.rendered,
             "skipped": self.skipped,
             "failed": self.failed,
+            "cloud_exports": self.cloud_exports,
         }
 
 
@@ -217,7 +224,12 @@ async def _export_comic(
     project_name: str,
     expected_authoring_revision: str | None = None,
 ) -> None:
-    from pipeline.export_archives import ExportArchiveError, assemble_comic_pages_zip, write_comic_pdf, zip_safe_name
+    from pipeline.export_archives import (
+        ExportArchiveError,
+        assemble_comic_pages_zip,
+        write_comic_pdf,
+        zip_safe_name,
+    )
 
     item_id = "export:comic"
     try:
@@ -266,38 +278,21 @@ async def _export_comic(
     report.completed.append(item_id)
 
 
-def _clip_file_rel(project_dir: Path, *candidates: str) -> str:
-    """First existing rendered clip path, otherwise empty."""
-    for candidate in candidates:
-        rel = str(candidate or "").strip().replace("\\", "/")
-        if not rel:
-            continue
-        path = project_dir / rel
-        if path.is_file() and path.stat().st_size > 0:
-            return rel
-    return ""
-
-
 def _v2_export_artifact(
     project_dir: Path,
     record: Any,
     item: Any | None,
 ) -> str:
-    """Use the rendered clip whenever a file exists, even if it is not COMPLETE.
+    """Use the durable rendered clip stamp, even with an advisory QA warning.
 
-    Dialogue QA, fingerprint staleness, and in-flight statuses must not pull a
-    packaged clip out of the assembled film. The file is the export input.
+    Pod scratch cannot authorize an export: an unstamped file may belong to a
+    failed or superseded attempt and will disappear on replacement workers.
     """
     production = item.production if item is not None else {}
     stamped = str(production.get("video_artifact_id") or "").strip()
     if stamped:
         return stamped
-    clip_id = str(record.package.get("clip_id") or record.identity or "").strip()
-    return _clip_file_rel(
-        project_dir,
-        f"video/clips/{record.identity}.mp4",
-        f"video/clips/{clip_id}.mp4" if clip_id else "",
-    )
+    return ""
 
 
 def _v2_export_rows(
@@ -376,7 +371,7 @@ def _plan_video_export(
     if logical_ids:
         all_logical_ids = list(logical_ids)
         partial = False
-        if only_clip_ids:
+        if only_clip_ids is not None:
             requested = {
                 str(clip_id or "").strip()
                 for clip_id in only_clip_ids
@@ -403,11 +398,12 @@ def _plan_video_export(
             if rel
         ]
         missing_ids = [clip_id for clip_id, rel in zip(logical_ids, v2_rels) if not rel]
-        if not present:
+        if missing_ids or not present:
+            empty.all_logical_ids = all_logical_ids
+            empty.logical_ids = [clip_id for clip_id, _ in present]
+            empty.rels = [rel for _, rel in present]
             empty.error = "missing complete clips: " + ", ".join(missing_ids or ["all clips"])
             return empty
-        if missing_ids:
-            partial = True
         logical_ids = [clip_id for clip_id, _ in present]
         rels = [rel for _, rel in present]
         ordered_frame_ids: list[str] = []
@@ -424,7 +420,7 @@ def _plan_video_export(
     else:
         partial = False
         all_logical_ids = []
-        if only_clip_ids:
+        if only_clip_ids is not None:
             empty.error = "partial clip export requires Video v2 package authority"
             return empty
         # Legacy packages still use frame aliases as their historical export
@@ -432,6 +428,9 @@ def _plan_video_export(
         frames = sa.frames()
         missing_ids = [frame.cid for frame in frames if not sa.video_artifact(frame.cid)]
         if not frames or missing_ids:
+            empty.all_logical_ids = [frame.cid for frame in frames]
+            empty.logical_ids = [frame.cid for frame in frames if sa.video_artifact(frame.cid)]
+            empty.rels = [sa.video_artifact(cid) for cid in empty.logical_ids]
             empty.error = "missing complete clips: " + ", ".join(missing_ids or ["all clips"])
             return empty
         rels = list(dict.fromkeys(sa.video_artifact(frame.cid) for frame in frames if sa.video_artifact(frame.cid)))
@@ -462,15 +461,21 @@ async def write_ephemeral_video_export(
     project_dir = Path(project_dir)
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    sa = open_story_atom_graph(project_dir)
-    if not sa.ready:
-        raise RuntimeError(f"Story Atom graph is unavailable for {project_dir}")
-    plan = _plan_video_export(
-        sa,
-        scope,
-        expected_authoring_revision=expected_authoring_revision,
-        only_clip_ids=only_clip_ids,
-    )
+    def read_plan() -> VideoExportPlan:
+        from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+        with story_atom_graph_read_scope():
+            sa = open_story_atom_graph(project_dir)
+            if not sa.ready:
+                raise RuntimeError(f"Story Atom graph is unavailable for {project_dir}")
+            return _plan_video_export(
+                sa,
+                scope,
+                expected_authoring_revision=expected_authoring_revision,
+                only_clip_ids=only_clip_ids,
+            )
+
+    plan = await asyncio.to_thread(read_plan)
     if plan.error:
         from pipeline.ensemble.export_runtime import ExportRuntimeError
 
@@ -549,6 +554,41 @@ async def run_native_export(
     expected_authoring_revision: str | None = None,
     only_clip_ids: Sequence[str] | None = None,
 ) -> NativeExportReport:
+    from pipeline.production.runs import production_director_enabled
+
+    if production_director_enabled():
+        from persistence.runtime import get_persistence_client
+        from pipeline.production.output import ProductionOutput, ProductionOutputError
+        from pipeline.storyatom.adapter import current_authoring_revision
+        from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+        user_id = os.environ.get('MORPHEUSWIRE_CURRENT_USER_ID', '').strip()
+        if not user_id:
+            raise ProductionOutputError('Authenticated worker identity is required for director output')
+        root = Path(project_dir)
+        def current_revision():
+            with story_atom_graph_read_scope():
+                return current_authoring_revision(root)
+        revision = await asyncio.to_thread(current_revision)
+        if not revision or expected_authoring_revision and expected_authoring_revision != revision:
+            raise ProductionOutputError('Current authored revision is required for director output')
+        service = ProductionOutput(get_persistence_client())
+        identity = {'project_id': root.name, 'user_id': user_id}
+        projection = await service.current(**identity, authoring_revision=revision, previews=False)
+        if projection is not None:
+            if only_clip_ids is not None and list(only_clip_ids) != [row['id'] for row in projection['clips']]:
+                raise ProductionOutputError('Final director output requires the entire accepted authored clip lane')
+            report = NativeExportReport(expected=['export:images','export:storyboard','export:clips','export:film'])
+            for kind in ('images','storyboard','clips','film'):
+                item_id = 'export:' + kind
+                try:
+                    with tempfile.TemporaryDirectory(prefix='ms_worker_export_') as scratch:
+                        result = await service.export(**identity, projection=projection, kind=kind, destination=Path(scratch))
+                    report.cloud_exports.append({'kind': kind, 'artifact': result['artifact'], 'manifest': result['manifest']})
+                    report.completed.append(item_id)
+                except ProductionOutputError as exc:
+                    report.fail(item_id, str(exc))
+            return report
     sa = open_story_atom_graph(project_dir)
     if not sa.ready:
         raise RuntimeError(f"Story Atom graph is unavailable for {Path(project_dir)}")

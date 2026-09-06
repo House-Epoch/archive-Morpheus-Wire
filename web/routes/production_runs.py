@@ -1,0 +1,370 @@
+"""Owner-only explicit director bootstrap, preparation, stage and take approval."""
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from pipeline.directing.video_routes import validate_compiled_video_request
+from pipeline.production.runs import (
+    ProductionRunError,
+    ProductionRuns,
+    canonical,
+    frozen_revisions,
+    production_director_enabled,
+)
+
+
+class StrictRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+
+class RunRequest(StrictRequest):
+    mode: Literal['ms.director']
+    run_id: UUID
+    authoring_revision: str = Field(min_length=1, max_length=220)
+    plan: dict[str, Any]
+    revision_stamp: dict[str, Any]
+    review_policy: Literal['human_every_frame', 'automatic_clear_after_scene_opening']
+    refs: dict[str, Any] = Field(default_factory=dict)
+    authorize_framing: Literal[True]
+    authorize_clip_timing: bool = False
+    authoring_reason: str = Field(min_length=1, max_length=8000)
+    scope: str = Field(min_length=1, max_length=120)
+
+
+class ArtifactRequest(StrictRequest):
+    expected_version: int = Field(ge=1)
+    refs: dict[str, Any]
+
+
+class CloseRequest(StrictRequest):
+    expected_version: int = Field(ge=1)
+    reason: str = Field(min_length=1, max_length=8000)
+
+
+class StageRequest(StrictRequest):
+    authoring_revision: str = Field(min_length=1)
+    expected_version: int = Field(ge=1)
+    stage: Literal['prepare', 'frames', 'clips']
+    # Numerical run caps are distinct from the item authorization and its
+    # revision. Require owner acknowledgment again for each paid stage.
+    authorize: Literal[True]
+
+
+class ReviewRequest(StrictRequest):
+    revision_stamp: dict[str, Any]
+    decision: Literal['approved', 'rejected']
+    reason: str = Field(min_length=1, max_length=8000)
+
+
+@dataclass(frozen=True)
+class ProductionRunRouteDependencies:
+    assert_project: Callable[[str], Path]
+    current_actor_id: Callable[[], str]
+    get_client: Callable[[], Any]
+    current_authoring_revision: Callable[[str], Awaitable[str]]
+    spawn_pipeline_phase_job: Callable[..., Awaitable[dict[str, Any]]]
+    bootstrap: Callable[[str], Awaitable[dict[str, Any]]]
+
+
+async def enrich_clip_review(runs: ProductionRuns, *, project_id: str, actor: str,
+                            review: dict, candidate: dict, observation: dict) -> dict:
+    """Read the exact saved renderer decision; this read never starts work."""
+    acceptance = candidate.get('acceptance') or {}
+    if (candidate.get('format') != 'ms.director_review/v1' or candidate.get('stage') != 'clips'
+            or candidate.get('target_id') != review['target_id']
+            or candidate.get('revision_stamp') != review['revision_stamp']
+            or acceptance.get('clip_id') != review['target_id']
+            or acceptance.get('expected_revision_stamp') != review['revision_stamp']
+            or acceptance.get('artifact_reference') != candidate.get('artifact_reference')
+            or acceptance.get('observation_reference') != candidate.get('observation_reference')
+            or not acceptance.get('direction_reference') or not acceptance.get('request_reference')):
+        raise ProductionRunError('Clip explanation differs from the exact review candidate')
+    decision = await runs._json(project_id, actor, acceptance['direction_reference'], 'observation', 'VideoToolDecision')
+    envelope = decision['envelope']
+    direction = envelope['result']
+    if (envelope['status'] != 'ready' or envelope['agent_role'] != 'video_director' or not direction
+            or direction['clip_id'] != review['target_id'] or direction['revision'] != review['revision_stamp']
+            or envelope['context_id'] != direction['context_manifest_id']
+            or envelope['decision_summary'] != direction['decision_summary']
+            or observation.get('context_manifest_id') != envelope['context_id']
+            or observation.get('intent_id') != review['target_id']
+            or observation.get('artifact_id') != candidate['artifact_reference']['artifact_id']):
+        raise ProductionRunError('Clip explanation differs from the reviewed clip or observation')
+    request = validate_compiled_video_request(await runs._json(project_id, actor, acceptance['request_reference'], 'manifest'))
+    selection = decision['selection']
+    if (request['route_id'] != selection['route_id'] or request['request_profile_id'] != selection['request_profile_id']
+            or request['visual_input_mode'] != selection['visual_input_mode']
+            or request['profile']['operation'] != direction['operation']
+            or request['branch_revision'] != review['revision_stamp']
+            or request['selected_frame_ids'] != direction['selected_frame_ids']
+            or request['timing']['target_duration_ms'] != direction['target_duration_ms']
+            or [(item['artifact_id'], item['role']) for item in request['references']]
+                != [(item['artifact_id'], item['role']) for item in direction['references']]):
+        raise ProductionRunError('Clip explanation differs from the exact rendered request')
+    profile = request['profile']
+    return {'video_direction': decision, 'renderer': {key: profile[key] for key in (
+        'provider', 'model', 'request_profile_id', 'route_id', 'operation')}}
+
+
+def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRouter:
+    router = APIRouter(tags=['production-runs'])
+
+    def service(project_id: str) -> tuple[ProductionRuns, str]:
+        deps.assert_project(project_id)
+        actor = deps.current_actor_id()
+        if not actor:
+            raise HTTPException(401, 'Authentication required')
+        if not production_director_enabled():
+            raise HTTPException(409, 'Director runtime is not enabled for this deployment')
+        return ProductionRuns(deps.get_client()), actor
+
+    async def current_revision(project_id: str, expected: str) -> None:
+        actual = await deps.current_authoring_revision(project_id)
+        if not actual or actual != expected:
+            raise ProductionRunError('Authored revision changed; refresh the project and review the new plan')
+
+    def problem(exc: Exception) -> HTTPException:
+        # RPC conflict labels contain no private payload. Convert only known
+        # close blockers into a concrete owner action; keep other DB errors private.
+        database_message = str(exc)
+        try:
+            body = exc.response.json()
+            if isinstance(body, dict):
+                database_message = str(body.get('message') or database_message)
+        except (AttributeError, ValueError, TypeError):
+            pass
+        for code, message in (
+            ('production_close_active_work', 'Stop or finish active project jobs before ending this plan.'),
+            ('production_close_unsettled_usage', 'Existing provider requests or wallet charges must be reconciled before ending this plan.'),
+            ('production_context_revision_conflict', 'Production context changed; refresh before continuing.'),
+            ('production_close_identity_conflict', 'This plan was already ended with a different request.'),
+        ):
+            if code in database_message:
+                return HTTPException(409, message)
+        if isinstance(exc, PermissionError):
+            return HTTPException(403, 'Project not available to this user')
+        if isinstance(exc, FileNotFoundError):
+            return HTTPException(404, str(exc))
+        if isinstance(exc, ValueError):
+            return HTTPException(409, str(exc))
+        # Do not leak database details, tokens or provider payloads.
+        return HTTPException(503, 'Production run persistence unavailable; no provider request was started')
+
+    @router.get('/api/projects/{project_id}/production-mode')
+    async def mode(project_id: str) -> dict:
+        deps.assert_project(project_id)
+        if not deps.current_actor_id():
+            raise HTTPException(401, 'Authentication required')
+        return {'enabled': production_director_enabled()}
+
+    @router.get('/api/projects/{project_id}/production-runs/current')
+    async def current(project_id: str) -> dict:
+        if not production_director_enabled():
+            deps.assert_project(project_id)
+            return {'enabled': False, 'run': None}
+        try:
+            runs, actor = service(project_id)
+            return {'enabled': True, 'run': await runs.current(project_id=project_id, user_id=actor)}
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise problem(exc) from exc
+
+    @router.get('/api/projects/{project_id}/production-runs/bootstrap')
+    async def bootstrap(project_id: str) -> dict:
+        try:
+            runs, actor = service(project_id)
+            await runs.cloud.authorize(project_id, actor)
+            return await deps.bootstrap(project_id)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise problem(exc) from exc
+
+    @router.post('/api/projects/{project_id}/production-runs')
+    async def create(project_id: str, req: RunRequest) -> dict:
+        try:
+            runs, actor = service(project_id)
+            await current_revision(project_id, req.authoring_revision)
+            if req.revision_stamp.get('story_revision') != req.authoring_revision:
+                raise ProductionRunError('Story revision must match the current authored revision')
+            if set(req.refs) & {'executor_config', 'authoring_authorization'}:
+                raise ProductionRunError('Executor configuration and owner consent are created by this authenticated approval')
+            draft = await deps.bootstrap(project_id)
+            if draft.get('prerequisites'):
+                raise ProductionRunError('Production prerequisites: ' + ', '.join(draft['prerequisites']))
+            if (req.plan.get('tariff_revision') != draft.get('tariff_revision')
+                    or req.revision_stamp.get('capability_revision') != draft.get('capability_revision')):
+                raise ProductionRunError('Server pricing or capabilities changed; refresh before authorizing')
+            if req.scope not in draft.get('scopes', []):
+                raise ProductionRunError('Choose an exact currently authored medium scope')
+            if {a.get('scene_id') for a in req.plan.get('scene_allocations', [])} != {s['scene_id'] for s in draft['scenes'] if s.get('scope') == req.scope}:
+                raise ProductionRunError('Budget scene allocations must cover exactly the current authored scenes')
+            from pipeline.directing.executor_config import persist_server_config
+            refs = {**req.refs, 'executor_config': await persist_server_config(runs.client, project_id=project_id, user_id=actor)}
+            stamp = frozen_revisions(str(req.run_id), req.revision_stamp)
+            policy = {'format': 'ms.authoring_authorization/v1', 'project_id': project_id, 'owner_user_id': actor,
+                'revision_stamp': stamp, 'approval': 'approved',
+                'scope': req.scope,
+                'frame_policy': {'allowed_changes': ['shot_size', 'angle', 'lens_intent', 'camera_height', 'camera_axis',
+                    'composition', 'focus', 'performance', 'motion_phase', 'reference_selection', 'camera_motion'], 'locks': []},
+                'clip_policy': {'allowed_changes': ['operation', 'selected_frame_ids', 'references',
+                    'camera_motion', 'performance', 'transition'], 'locks': []},
+                'approved_omission_chr_ids': [], 'permitted_treatments_by_chr': {}, 'reason': req.authoring_reason.strip()}
+            if req.authorize_clip_timing:
+                policy['clip_policy']['allowed_changes'].append('target_duration_ms')
+            refs['authoring_authorization'] = (await runs.cloud.put(project_id=project_id, user_id=actor,
+                content=canonical(policy), media_type='application/json', role='manifest')).reference()
+            return await runs.create(project_id=project_id, user_id=actor, run_id=str(req.run_id),
+                authoring_revision=req.authoring_revision, plan=req.plan, revision_stamp=stamp,
+                review_policy=req.review_policy, refs=refs)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise problem(exc) from exc
+
+    @router.get('/api/projects/{project_id}/production-runs/{run_id}')
+    async def read(project_id: str, run_id: UUID) -> dict:
+        try:
+            runs, actor = service(project_id)
+            row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
+            budget = await runs.budget.snapshot(project_id=project_id, user_id=actor, run_id=str(run_id))
+            reviews = await runs.reviews(project_id=project_id, user_id=actor, run_id=str(run_id))
+            for item in reviews:
+                item['current'] = item['revision_stamp'] == budget['revision_stamp']
+            for item in reviews:
+                if item['decision'] != 'pending' or not item['current']:
+                    continue
+                candidate = await runs._json(project_id, actor, item['candidate_reference'], 'manifest')
+                if item['stage'] == 'look':
+                    visual = await runs.look_review(project_id=project_id, user_id=actor, row=item)
+                    item['visual_bible'] = visual['visual_bible']
+                    item['catalog'] = visual['catalog']
+                    item['component_names'] = visual['component_names']
+                    item['reference_previews'] = []
+                    for reference_id, artifact in visual['artifacts'].items():
+                        item['reference_previews'].append({'artifact_id': reference_id,
+                            'url': await runs.client.create_signed_url(artifact.bucket, artifact.object_key, expires_in=300)})
+                    break
+                reference = candidate.get('artifact_reference')
+                observation_ref = candidate.get('observation_reference')
+                if not reference or not observation_ref:
+                    raise ProductionRunError('Review candidate lacks exact generated media and observation references')
+                artifact, _ = await runs.cloud.read(project_id=project_id, user_id=actor, artifact_id=reference['artifact_id'])
+                if artifact.reference() != reference or artifact.role != ('frame' if item['stage'] == 'frames' else 'clip'):
+                    raise ProductionRunError('Review media differs from the exact candidate')
+                item['preview_url'] = await runs.client.create_signed_url(artifact.bucket, artifact.object_key, expires_in=300)
+                item['observation'] = await runs._json(project_id, actor, observation_ref, 'observation', 'ArtifactObservation')
+                if item['stage'] == 'clips':
+                    item.update(await enrich_clip_review(runs, project_id=project_id, actor=actor,
+                        review=item, candidate=candidate, observation=item['observation']))
+                # The user acts on one ordered take at a time. Other candidates
+                # stay available by identity, with no accidental batch approval.
+                break
+            jobs = await runs.client.select_rows('morpheuswire_pipeline_jobs', filters={
+                'project_id': 'eq.' + project_id, 'owner_user_id': 'eq.' + actor,
+                'payload->ms_director->>run_id': 'eq.' + str(run_id), 'order': 'updated_at.desc', 'limit': '1'},
+                columns='id,status,message,payload')
+            diagnostic = None
+            if jobs:
+                result = (jobs[0].get('payload') or {}).get('ms_director_result') or {}
+                if result.get('run_id') == str(run_id) and result.get('status') == 'needs_input':
+                    reference = result.get('diagnostic_reference')
+                    detail = await runs._json(project_id, actor, reference, 'manifest') if reference else {}
+                    diagnostic = {'job_id': jobs[0]['id'], 'message': detail.get('message') or detail.get('reason') or jobs[0]['message'],
+                        'error_type': detail.get('error_type'), 'reference': reference}
+            return {'run': row, 'budget': budget, 'reviews': reviews, 'diagnostic': diagnostic}
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise problem(exc) from exc
+
+    @router.post('/api/projects/{project_id}/production-runs/{run_id}/artifacts')
+    async def attach(project_id: str, run_id: UUID, req: ArtifactRequest) -> dict:
+        try:
+            runs, actor = service(project_id)
+            row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
+            await current_revision(project_id, row['context']['authoring_revision'])
+            # Server registry evidence must be published by the trusted worker.
+            if set(req.refs) & {'executor_config', 'authoring_authorization'}:
+                raise ProductionRunError('Executor configuration and owner consent require their original authenticated approval')
+            return await runs.attach(project_id=project_id, user_id=actor, run_id=str(run_id),
+                expected_version=req.expected_version, refs=req.refs)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise problem(exc) from exc
+
+    @router.post('/api/projects/{project_id}/production-runs/{run_id}/close')
+    async def close(project_id: str, run_id: UUID, req: CloseRequest) -> dict:
+        try:
+            runs, actor = service(project_id)
+            # Closing a stale authoring revision is how the owner can replace
+            # it. SQL still requires exact run version and no unsettled work.
+            return await runs.close(project_id=project_id, user_id=actor, run_id=str(run_id),
+                expected_version=req.expected_version, reason=req.reason)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise problem(exc) from exc
+
+    @router.post('/api/projects/{project_id}/production-runs/{run_id}/stages')
+    async def stage(project_id: str, run_id: UUID, req: StageRequest) -> dict:
+        try:
+            runs, actor = service(project_id)
+            row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
+            await current_revision(project_id, req.authoring_revision)
+            if row['version'] != req.expected_version:
+                raise ProductionRunError('Production context changed; refresh before approving')
+            job_key, phase = {'prepare': ('production_prepare', 4), 'frames': ('frame_generation', 5),
+                              'clips': ('video_generation', 6)}[req.stage]
+            await runs.dispatch(project_id=project_id, user_id=actor, run_id=str(run_id),
+                job_key=job_key, authoring_revision=req.authoring_revision)
+            from core.local_execution import local_generation_disabled
+            if local_generation_disabled():
+                raise HTTPException(403, 'Generation is disabled in this local verification session')
+            from pipeline.media.billing import per_item_media_billing_enabled
+            if not per_item_media_billing_enabled():
+                raise ProductionRunError('Director execution requires per-item billing and usage reconciliation')
+            from core.economy_settlement import economy_enabled, get_economy_persistence
+            if not economy_enabled() or get_economy_persistence() is None:
+                raise ProductionRunError('Director execution requires active wallet reconciliation')
+            if req.stage != 'prepare':
+                # The grant is exact-revision only. An existing deferred legacy
+                # grant cannot authorize this new director path.
+                stage_authorization_id = str(uuid4())
+                await runs.client.create_media_execution_authorization(
+                    authorization_id=stage_authorization_id,
+                    project_id=project_id, stage=req.stage, authoring_revision=req.authoring_revision,
+                    actor_id=actor, estimated_max_usd=0.0, defer_authoring_binding=False,
+                    idempotency_key=f'ms:{run_id}:{req.stage}:{stage_authorization_id}',
+                    metadata={'mode': 'ms.director', 'production_run_id': str(run_id),
+                              'budget_revision': row['context']['revision_stamp']['budget_revision']})
+            return await deps.spawn_pipeline_phase_job(job_key, phase, expected_authoring_revision=req.authoring_revision,
+                production_run_id=str(run_id), display_name='Production preparation' if req.stage == 'prepare' else None)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise problem(exc) from exc
+
+    @router.post('/api/projects/{project_id}/production-runs/{run_id}/reviews/{review_id}')
+    async def review(project_id: str, run_id: UUID, review_id: UUID, req: ReviewRequest) -> dict:
+        try:
+            runs, actor = service(project_id)
+            row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
+            await current_revision(project_id, row['context']['authoring_revision'])
+            return await runs.review(project_id=project_id, user_id=actor, run_id=str(run_id), review_id=str(review_id),
+                revision_stamp=req.revision_stamp, decision=req.decision, reason=req.reason)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise problem(exc) from exc
+
+    return router

@@ -198,7 +198,7 @@ class DirectorRequest:
     payload: dict = field(repr=False)
 
 
-def request_for(prepared: PreparedImageDirector, input_reference: dict, route: DirectorModelRoute) -> DirectorRequest:
+def request_for(prepared, input_reference: dict, route: DirectorModelRoute) -> DirectorRequest:
     route.validate()
     task = json.loads(prepared.assembled.task_json)
     if task['CALL']['execution_mode'] != 'production':
@@ -221,18 +221,52 @@ def request_for(prepared: PreparedImageDirector, input_reference: dict, route: D
         parameters['stream'] = True
     payload = {**parameters, 'input': [
         {'role': 'system', 'content': messages[0]['content']}, {'role': 'user', 'content': content}]}
-    record = {'format': 'morpheus.paid_image_director/v1', 'provider': 'xai', 'endpoint': '/v1/responses',
+    role = task['CALL']['agent_role']
+    suffix = ':director'
+    if role == 'image_director' and isinstance(prepared, PreparedImageDirector):
+        request_format, target = 'morpheus.paid_image_director/v1', task['TARGET_FRAME']['intent']['frame_id']
+    elif role == 'video_director':
+        from pipeline.directing.video_media import PreparedVideoDirector
+        if not isinstance(prepared, PreparedVideoDirector):
+            raise DirectorInputError('Video dispatch requires video-specific prepared evidence')
+        request_format, target = 'morpheus.paid_video_director/v2', task['TARGET_CLIP']['intent']['clip_id']
+    elif role == 'observer':
+        from pipeline.directing.observer import PreparedObservation
+        if not isinstance(prepared, PreparedObservation):
+            raise DirectorInputError('Observation dispatch requires exact prepared media evidence')
+        request_format, target, suffix = 'morpheus.paid_observer/v1', task['TARGET']['intent_id'], ':observer'
+    elif role == 'story_owner':
+        from pipeline.directing.intent_authoring import PreparedStoryOwner
+        if not isinstance(prepared, PreparedStoryOwner):
+            raise DirectorInputError('Owner dispatch requires a Story Atom prepared assignment')
+        request_format, target, suffix = 'morpheus.paid_story_owner/v1', task['OWNER_REQUEST']['request_id'], ':owner'
+    else:
+        raise DirectorInputError('Paid director input role/type mismatch')
+    record = {'format': request_format, 'provider': 'xai', 'endpoint': '/v1/responses',
         'input_reference': dict(input_reference), 'input_digest': prepared.input_digest, 'parameters': parameters,
         'context_window_tokens': route.context_window_tokens, 'revision_stamp': task['CALL']['context_manifest']['revision'],
-        'target_id': task['TARGET_FRAME']['intent']['frame_id']+':director', 'request_digest': digest(payload)}
+        'target_id': target+suffix, 'request_digest': digest(payload)}
+    if role == 'observer':
+        record['observation_evidence_reference'] = task['observation_evidence_reference']
     return DirectorRequest(record, payload)
 
 
 class PaidImageDirector:
+    request_format = 'morpheus.paid_image_director/v1'
+    target_suffix = ':director'
+    ready_status = 'direction_ready'
+
     def __init__(self, persistence, *, transport: XaiResponsesTransport, limits: DirectorMediaLimits,
                  namespace: str = 'production'):
         self.budget = ProductionBudget(persistence, namespace=namespace)
         self.cloud, self.transport, self.limits = self.budget.artifacts, transport, limits
+
+    async def restore_input(self, *, project_id: str, user_id: str, input_reference: dict):
+        return await restore_image_director(cloud=self.cloud, project_id=project_id, user_id=user_id,
+            input_reference=input_reference, limits=self.limits)
+
+    async def validate_output(self, prepared, envelope: dict) -> None:
+        await validate_image_direction(prepared, envelope)
 
     async def _provider_failure(self, project_id: str, user_id: str, ids: dict, attempt: dict,
                                 failure: ProviderHTTPFailure) -> dict:
@@ -250,8 +284,7 @@ class PaidImageDirector:
                       purpose: str = 'normal') -> dict:
         if not route.stream:
             raise PaidDirectorError('New director attempts require streaming receipt persistence')
-        prepared = await restore_image_director(cloud=self.cloud, project_id=project_id, user_id=user_id,
-            input_reference=input_reference, limits=self.limits)
+        prepared = await self.restore_input(project_id=project_id, user_id=user_id, input_reference=input_reference)
         request = request_for(prepared, input_reference, route)
         manifest = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(request.record),
             media_type='application/json', role='manifest')
@@ -272,7 +305,7 @@ class PaidImageDirector:
         if not manifest:
             raise PaidDirectorError('Paid director attempt has no durable request input')
         record = await self._read(project_id, user_id, manifest, 'manifest')
-        if (record.get('format') != 'morpheus.paid_image_director/v1' or record.get('provider') != 'xai'
+        if (record.get('format') != self.request_format or record.get('provider') != 'xai'
                 or record.get('endpoint') != '/v1/responses' or record.get('request_digest') != attempt['request_digest']
                 or record.get('revision_stamp') != attempt['revision_stamp'] or record.get('target_id') != attempt['target_id']
                 or attempt['category'] != 'agent' or attempt['tariff_snapshot']['provider'] != 'xai'):
@@ -289,8 +322,7 @@ class PaidImageDirector:
                 stream=record['parameters'].get('stream', False))
         if route.tariff.reservation_snapshot(route.maximum_quantities()) != tariff:
             raise PaidDirectorError('Durable request bounds differ from the paid reservation')
-        prepared = await restore_image_director(cloud=self.cloud, project_id=project_id, user_id=user_id,
-            input_reference=record['input_reference'], limits=self.limits)
+        prepared = await self.restore_input(project_id=project_id, user_id=user_id, input_reference=record['input_reference'])
         request = request_for(prepared, record['input_reference'], route)
         if request.record != record:
             raise PaidDirectorError('Restored paid request changed; no provider call was submitted')
@@ -311,7 +343,7 @@ class PaidImageDirector:
         attempt = recovered['attempt']
         if attempt['status'] != 'complete' and recovered['action'] in {'cancel_stale_reservation', 'operator_reconciliation', 'no_submission'}:
             return {'status': recovered['action'], 'attempt': attempt}
-        if (attempt['category'] != 'agent' or not attempt['target_id'].endswith(':director')
+        if (attempt['category'] != 'agent' or not attempt['target_id'].endswith(self.target_suffix)
                 or attempt['tariff_snapshot']['provider'] != 'xai' or attempt['tariff_snapshot']['operation'] != 'responses'):
             raise PaidDirectorError('Attempt does not belong to the image director provider route')
         prepared = None
@@ -394,8 +426,32 @@ class PaidImageDirector:
         try:
             if prepared is None:
                 prepared, _ = await self._restore(project_id, user_id, attempt)
-            await validate_image_direction(prepared, envelope)
+            await self.validate_output(prepared, envelope)
         except (HandoffContractError, DirectorInputError):
             return {'status': 'needs_input', 'attempt': attempt, 'output_reference': result_artifact.reference()}
-        return {'status': 'direction_ready' if envelope['status'] == 'ready' else 'needs_input',
+        return {'status': self.ready_status,
                 'attempt': attempt, 'output_reference': result_artifact.reference()}
+
+
+class PaidVideoDirector(PaidImageDirector):
+    """The same durable paid-attempt lifecycle with a distinct v2 input/output.
+
+    Route selection stays inside the settled result artifact. Restoration never
+    downgrades the wrapper to the legacy image/video envelope.
+    """
+    request_format = 'morpheus.paid_video_director/v2'
+
+    def __init__(self, persistence, *, transport: XaiResponsesTransport, limits,
+                 namespace: str = 'production'):
+        limits.validate()
+        self.video_limits = limits
+        super().__init__(persistence, transport=transport, limits=limits.images, namespace=namespace)
+
+    async def restore_input(self, *, project_id: str, user_id: str, input_reference: dict):
+        from pipeline.directing.video_media import restore_video_director
+        return await restore_video_director(cloud=self.cloud, project_id=project_id, user_id=user_id,
+            input_reference=input_reference, limits=self.video_limits)
+
+    async def validate_output(self, prepared, envelope: dict) -> None:
+        from pipeline.directing.decision import validate_video_direction
+        await validate_video_direction(prepared, envelope)

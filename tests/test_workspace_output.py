@@ -230,9 +230,11 @@ def test_story_atom_output_ignores_noncanonical_duplicate_media_rows(tmp_path: P
 
     assert items["clips-zip"]["count"] == 1
     assert items["images-zip"]["count"] == 1
+    assert items["film-final"]["available"] is False
+    assert "frame_scene_0001_0002" in items["film-final"]["description"]
 
 
-def test_story_atom_output_exposes_an_explicit_degraded_preview(tmp_path: Path) -> None:
+def test_story_atom_output_does_not_relabel_full_export_as_old_preview(tmp_path: Path) -> None:
     project_dir = tmp_path / "proj_sa_preview"
     _write_onboarding(project_dir, {"projectScope": "film", "projectScopes": ["film"]})
     graph_dir = project_dir / "story_atom/sw/graph"
@@ -270,9 +272,8 @@ def test_story_atom_output_exposes_an_explicit_degraded_preview(tmp_path: Path) 
     item = _items(build_workspace_output("proj_sa_preview", project_dir, {}))["film-final"]
 
     assert item["available"] is True
-    assert item["label"] == "Preview cut"
-    assert "3 rendered clips" in item["description"]
-    assert "2 authored clips remain omitted" in item["description"]
+    assert item["label"] == "Final film"
+    assert "every approved clip" in item["description"]
     assert item["url"] == "/api/projects/proj_sa_preview/video/export.mp4?scope=film"
 
 

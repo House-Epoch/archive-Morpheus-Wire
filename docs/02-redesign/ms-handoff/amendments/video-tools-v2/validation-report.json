@@ -1,0 +1,91 @@
+{
+  "scope": "Schema and selected route/board boundaries only; no APIs, model quality, full application or complete semantic validation.",
+  "cases": [
+    {
+      "case": "single opening image",
+      "expected_valid": true,
+      "accepted": true,
+      "pass": true
+    },
+    {
+      "case": "two providers same operation",
+      "expected_valid": true,
+      "accepted": true,
+      "pass": true
+    },
+    {
+      "case": "unknown profile",
+      "expected_valid": false,
+      "accepted": false,
+      "pass": true
+    },
+    {
+      "case": "disabled preferred provider",
+      "expected_valid": false,
+      "accepted": false,
+      "pass": true
+    },
+    {
+      "case": "duplicate option identity",
+      "expected_valid": false,
+      "accepted": false,
+      "pass": true
+    },
+    {
+      "case": "operation mismatch",
+      "expected_valid": false,
+      "accepted": false,
+      "pass": true
+    },
+    {
+      "case": "board as opening image",
+      "expected_valid": false,
+      "accepted": false,
+      "pass": true
+    },
+    {
+      "case": "missing actual board binding",
+      "expected_valid": false,
+      "accepted": false,
+      "pass": true
+    },
+    {
+      "case": "reference board boundary",
+      "expected_valid": true,
+      "accepted": true,
+      "pass": true
+    },
+    {
+      "case": "board id on single frame",
+      "expected_valid": false,
+      "accepted": false,
+      "pass": true
+    },
+    {
+      "case": "unknown outer key",
+      "expected_valid": false,
+      "accepted": false,
+      "pass": true
+    },
+    {
+      "case": "provider hidden inside direction",
+      "expected_valid": false,
+      "accepted": false,
+      "pass": true
+    },
+    {
+      "case": "blocked executable selection",
+      "expected_valid": false,
+      "accepted": false,
+      "pass": true
+    },
+    {
+      "case": "blocked null selection",
+      "expected_valid": true,
+      "accepted": true,
+      "pass": true
+    }
+  ],
+  "passed": 14,
+  "total": 14
+}

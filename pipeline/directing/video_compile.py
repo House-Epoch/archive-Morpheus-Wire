@@ -1,0 +1,212 @@
+"""Project exact director decisions into bounded renderer instructions.
+
+Full source descriptions and acceptance provenance stay in the immutable input.
+Renderer prompts carry visual bindings and complete creative constraints.
+"""
+from __future__ import annotations
+
+import base64
+import json
+
+from pipeline.directing.decision import validate_video_direction
+from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.video_media import PreparedVideoDirector
+from pipeline.directing.video_routes import (
+    VideoProfileError,
+    compile_video_request,
+    get_video_profile,
+    provider_visual_binding,
+)
+
+
+def _json(value):
+    return json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+
+
+def _pointer(value, path):
+    if not isinstance(path, str) or not path.startswith('/'):
+        raise DirectorInputError('Renderer lock requires an exact authored JSON pointer')
+    try:
+        for token in path[1:].split('/'):
+            key = token.replace('~1', '/').replace('~0', '~')
+            value = value[int(key)] if isinstance(value, list) else value[key]
+        return value
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise DirectorInputError('Renderer lock does not resolve in the exact authored intent: ' + path) from None
+
+
+def _catalog(task):
+    catalog = task['CATALOG'].get('snapshot')
+    if not isinstance(catalog, dict):
+        raise DirectorInputError('Renderer compilation requires the canonical catalog')
+    entities = {entry['entity_id']: entry for entry in catalog['entries']}
+    variants = {variant['variant_id']: (entry, variant) for entry in catalog['entries'] for variant in entry['variants']}
+    if len(entities) != len(catalog['entries']) or len(variants) != sum(len(entry['variants']) for entry in catalog['entries']):
+        raise DirectorInputError('Renderer catalog contains ambiguous canonical identities')
+    return entities, variants
+
+
+def _subjects(metadata, binding, entities, variants):
+    """Copy accepted-frame/cell mappings or the exact selected catalog variant."""
+    if metadata.get('accepted') and any(key not in metadata for key in ('entity_ids', 'variant_ids', 'component_ids', 'state_ids')):
+        raise DirectorInputError('Accepted renderer frame lacks its canonical subject/state mapping')
+    source_ids = metadata.get('source_ids', [])
+    if 'variant_ids' in metadata:
+        variant_ids = list(metadata['variant_ids'])
+        if binding.get('variant_id') and binding['variant_id'] not in variant_ids:
+            raise DirectorInputError('Reference variant differs from the accepted frame subjects')
+    elif binding.get('variant_id'):
+        variant_ids = [binding['variant_id']]
+    else:
+        variant_ids = [identity for identity in source_ids if identity in variants and any(
+            asset['artifact']['artifact_id'] == metadata.get('artifact_id') for asset in variants[identity][1]['assets'])]
+    entity_ids = list(dict.fromkeys([*metadata.get('entity_ids', []),
+        *[identity for identity in source_ids if identity in entities]]))
+    for identity in variant_ids:
+        if identity not in variants:
+            raise DirectorInputError('Renderer variant is absent from the canonical catalog: ' + identity)
+        if variants[identity][0]['entity_id'] not in entity_ids:
+            entity_ids.append(variants[identity][0]['entity_id'])
+    subjects = []
+    for identity in entity_ids:
+        if identity not in entities:
+            raise DirectorInputError('Renderer subject is absent from the canonical catalog: ' + identity)
+        selected = [variants[key][1] for key in variant_ids if variants[key][0]['entity_id'] == identity]
+        subjects.append({'entity_id': identity, 'display_name': entities[identity]['display_name'],
+            'variants': [{'variant_id': item['variant_id'], 'component_ids': item['component_ids']} for item in selected]})
+    components = {part for identity in variant_ids for part in variants[identity][1]['component_ids']}
+    if metadata.get('state_ids') and not set(metadata['state_ids']) <= components:
+        raise DirectorInputError('Renderer state mapping differs from its exact canonical variants')
+    return subjects, variant_ids
+
+
+def _dialogue(task, timing):
+    utterances = task['STORY_SLICE'].get('utterances', [])
+    by_id = {row.get('utterance_id'): row for row in utterances}
+    if len(by_id) != len(utterances):
+        raise DirectorInputError('Ambiguous canonical dialogue utterance identities')
+    result = []
+    for interval in timing:
+        row = by_id.get(interval['utterance_id'])
+        if not row or not isinstance(row.get('text'), str) or not row['text'] or not row.get('speaker_id'):
+            raise DirectorInputError('Story Atom must supply exact dialogue text and speaker for ' + interval['utterance_id'])
+        result.append({**interval, 'text': row['text'], 'speaker_id': row['speaker_id']})
+    return result
+
+
+def _locks(task, variant_ids, dialogue):
+    intent = task['TARGET_CLIP']['intent']
+    _, variants = _catalog(task)
+    identities = set(intent['chr_ids']) | set(intent['offscreen_entity_ids'])
+    identities.update(row['speaker_id'] for row in dialogue)
+    result = [{**lock, 'value': _pointer(intent, lock['pointer'])} for lock in intent['locks']]
+    identities.update(lock['source_id'] for lock in intent['locks'])
+    for identity in dict.fromkeys([*intent['required_variant_ids'], *variant_ids]):
+        if identity not in variants:
+            raise DirectorInputError('Required render lock variant is absent from the canonical catalog: ' + identity)
+        entry, variant = variants[identity]
+        identities.update([entry['entity_id'], *variant['component_ids']])
+        if variant['identity_locks']:
+            result.append({'variant_id': identity, 'identity_locks': variant['identity_locks']})
+    for source in task['STORY_SLICE'].get('authored_sources', []):
+        if source['object_id'] not in identities:
+            continue
+        for field in source.get('locked', []):
+            # The canonical source protocol locks whole fields; body is stored
+            # separately. A locked absent field remains absent.
+            present = field == 'body' or field in source['fields']
+            result.append({'source_id': source['object_id'], 'field': field,
+                **({'value': source['body'] if field == 'body' else source['fields'][field]} if present else {'absent': True})})
+    return result
+
+
+def _fixed(task, direction, variant_ids):
+    intent = task['TARGET_CLIP']['intent']
+    look = task['LOOK'].get('snapshot')
+    if not isinstance(look, dict) or look.get('snapshot_id') != direction['look_snapshot_id']:
+        raise DirectorInputError('Renderer compilation requires the exact approved look snapshot')
+    dialogue = _dialogue(task, direction['dialogue_timing'])
+    return {'authored_intent': {key: intent[key] for key in ('narrative_purpose', 'required_start_facts',
+        'required_progression', 'required_end_facts', 'constraints', 'offscreen_entity_ids')},
+        'dialogue_verbatim': dialogue, 'approved_look': look['values'], 'render_locks': _locks(task, variant_ids, dialogue)}
+
+
+def preflight_video_renderer(prepared: PreparedVideoDirector) -> dict:
+    """Reject only provably impossible immutable floors before director spend.
+
+    Free reference selection and editable prose are excluded from this lower
+    bound. Final compilation still checks the complete selected prompt.
+    """
+    task = json.loads(prepared.assembled.task_json)
+    intent = task['TARGET_CLIP']['intent']
+    design = {**intent['base_design'], 'look_snapshot_id': intent['look_snapshot_id']}
+    creative = {key: value for key, value in design.items() if key in
+        ('start_condition', 'end_condition', 'camera_motion', 'performance', 'transition') and key not in intent['allowed_changes']}
+    count = len(_json({**_fixed(task, design, []), 'creative_direction': creative}))
+    options = []
+    for option in task['EXECUTION']['operation_options']:
+        if not option.get('enabled') or option.get('eligibility') != 'eligible':
+            continue
+        profile = get_video_profile(option['request_profile_id'])
+        if 'operation' not in intent['allowed_changes'] and profile.operation != design['operation']:
+            continue
+        if not profile.minimum_duration_ms <= design['target_duration_ms'] <= profile.maximum_duration_ms:
+            continue
+        options.append({'request_profile_id': profile.request_profile_id,
+            'immutable_floor_characters': count, 'maximum_characters': profile.prompt_max_characters,
+            'remaining_characters_upper_bound': max(0, profile.prompt_max_characters-count),
+            'fits_immutable_floor': count <= profile.prompt_max_characters})
+    if options and not any(row['fits_immutable_floor'] for row in options):
+        raise VideoProfileError('Immutable renderer constraints require at least ' + str(count)
+            + ' Unicode characters; eligible profile limits are ' + ', '.join(
+                row['request_profile_id'] + '=' + str(row['maximum_characters']) for row in options)
+            + '. Source-owner replan or another eligible profile required; no content was dropped.')
+    return {'format': 'ms.renderer_prompt_preflight/v1', 'profiles': options}
+
+
+async def compile_video_direction(prepared: PreparedVideoDirector, decision: dict) -> dict:
+    decision = await validate_video_direction(prepared, decision)
+    task = json.loads(prepared.assembled.task_json)
+    selection, direction = decision['selection'], decision['envelope']['result']
+    actual = {image.artifact.artifact_id: image for image in prepared.attachments}
+    media = {row['artifact_id']: row for row in task['MEDIA']['artifacts']}
+    boards = {row['artifact_id']: row for row in task['BOARDS'].get('manifests', [])}
+    entities, variants = _catalog(task)
+    references, visual_map, selected_variants = [], [], []
+    for index, binding in enumerate(direction['references']):
+        image = actual.get(binding['artifact_id'])
+        if image is None:
+            raise DirectorInputError('Selected renderer input has no full image transport; this route needs another adapter')
+        metadata = media[image.artifact.artifact_id]
+        board = boards.get(image.artifact.artifact_id)
+        references.append({**image.artifact.reference(), 'role': binding['role'],
+            'annotation_mode': board['annotation_mode'] if board else 'none',
+            'uri': 'data:' + image.artifact.media_type + ';base64,' + base64.b64encode(image.content).decode()})
+        subjects, identities = _subjects(metadata, binding, entities, variants)
+        selected_variants.extend(identities)
+        item = {'input_index': index+1, **provider_visual_binding(selection['request_profile_id'], index, binding['role']),
+            'role': binding['role'], 'reason': binding['reason'], 'pictured_subjects': subjects,
+            'canonical_source_ids': metadata['source_ids'], 'state_ids': metadata.get('state_ids', [])}
+        if board:
+            cells = {cell['cell_id']: cell for cell in board['cells']}
+            ordered = []
+            for cell_id in board['reading_order']:
+                cell = cells[cell_id]
+                cell_subjects, identities = _subjects(cell, {}, entities, variants)
+                selected_variants.extend(identities)
+                ordered.append({key: cell[key] for key in ('cell_id', 'frame_id', 'chr_ids', 'state_ids', 'bbox')} |
+                               {'pictured_subjects': cell_subjects})
+            item['board'] = {'annotation_mode': board['annotation_mode'], 'cells_in_reading_order': ordered}
+        visual_map.append(item)
+    body = {'visual_input_mode': selection['visual_input_mode'], 'visual_guidance': selection['visual_guidance'],
+        'visual_inputs_in_order': visual_map, 'creative_direction': {key: direction[key] for key in (
+            'start_condition', 'end_condition', 'camera_motion', 'performance', 'preserve', 'change', 'transition')},
+        **_fixed(task, direction, selected_variants)}
+    compiled = compile_video_request(request_profile_id=selection['request_profile_id'], prompt=_json(body),
+        references=references, selected_frame_ids=direction['selected_frame_ids'],
+        target_duration_ms=direction['target_duration_ms'],
+        expected_artifact_ids=[row['artifact_id'] for row in direction['references']],
+        branch_revision=direction['revision'], visual_input_mode=selection['visual_input_mode'])
+    if compiled['route_id'] != selection['route_id']:
+        raise DirectorInputError('Compiled renderer differs from the exact selected route')
+    return compiled

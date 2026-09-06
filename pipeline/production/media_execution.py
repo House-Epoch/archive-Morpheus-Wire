@@ -1,0 +1,312 @@
+"""Shared paid image/video execution from durable inputs and exact wallet leases.
+
+No provider retries, provider fallbacks, local persistence authority, or ceiling
+substitution for actual cost. A response and cloud artifact precede settlement;
+recovery only reads the same provider ID and reuses the same post-paid wallet.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from uuid import UUID
+
+from pipeline.directing.media import DirectorMediaLimits, _dimensions
+from pipeline.directing.paid import PaidDirectorError, ProviderHTTPFailure
+from pipeline.directing.video_samples import VideoEvidenceLimits, _decode
+from pipeline.media.billing import MediaItemLease, reserve_media_item
+from pipeline.production.artifacts import CloudArtifacts
+from pipeline.production.board import canonical, digest
+from pipeline.production.budget import ProductionBudget
+from pipeline.production.tariffs import Meter, TariffSnapshot, _integer
+
+
+def restore_tariff(value: dict) -> TariffSnapshot:
+    return TariffSnapshot(revision=value['revision'], provider=value['provider'], model=value['model'],
+        operation=value['operation'], recorded_at=value['recorded_at'],
+        meters=tuple(Meter(row['name'], row['micro_usd_per_unit'], row['units_per_price']) for row in value['meters']),
+        fixed_micro_usd=value['fixed_micro_usd'], surcharge_basis_points=value['surcharge_basis_points'],
+        fees_and_taxes_included=value['fees_and_taxes_included'], additional_max_micro_usd=value['additional_max_micro_usd'])
+
+
+class PaidMediaExecution:
+    def __init__(self, persistence, *, transport, category: str, namespace='production',
+            limits: VideoEvidenceLimits | None = None):
+        if category not in {'image', 'video'}:
+            raise PaidDirectorError('An exact installed media category is required')
+        self.category, self.transport, self.client = category, transport, persistence
+        self.cloud = CloudArtifacts(persistence, namespace=namespace)
+        self.budget = ProductionBudget(persistence, namespace=namespace)
+        self.limits = limits or VideoEvidenceLimits(DirectorMediaLimits(14, 20_000_000, 100_000_000, 40_000_000))
+        self.limits.validate()
+
+    def validate_request(self, value: dict) -> dict:
+        if self.category == 'image':
+            from pipeline.directing.image_compile import validate_compiled_image_request
+            return validate_compiled_image_request(value)
+        from pipeline.directing.video_routes import validate_compiled_video_request
+        return validate_compiled_video_request(value)
+
+    def request_facts(self, request: dict) -> dict:
+        if self.category == 'image':
+            return {'provider': request['provider'], 'model': request['model'], 'operation': 'image',
+                'revision': request['revision'], 'generated_ms': 0, 'quantities': {'output_images': 1}, 'stage': 'frames'}
+        profile = request['profile']
+        generated_ms = request['timing']['generated_duration_ms']
+        return {'provider': profile['provider'], 'model': profile['model'], 'operation': profile['operation'],
+            'revision': request['branch_revision'], 'generated_ms': generated_ms,
+            'quantities': {'generated_ms': generated_ms, 'input_images': len(request['references'])}, 'stage': 'clips'}
+
+    async def reserve(self, *, project_id: str, user_id: str, run_id: str, attempt_id: str,
+            target_id: str, compiled: dict, tariff: TariffSnapshot, maximum_quantities: dict | None = None,
+            repair: bool = False) -> dict:
+        request = self.validate_request(compiled)
+        facts = self.request_facts(request)
+        if (tariff.provider, tariff.model, tariff.operation) != (facts['provider'], facts['model'], facts['operation']):
+            raise PaidDirectorError('Renderer tariff differs from the exact selected profile')
+        quantities = facts['quantities']
+        if maximum_quantities is not None and maximum_quantities != quantities:
+            raise PaidDirectorError('Renderer price bounds differ from complete submitted inputs')
+        # Meter checks and fees are validated before Storage or budget mutations.
+        tariff.maximum_charge(quantities)
+        budget = await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
+        if budget['revision_stamp'] != facts['revision'] or budget['plan']['tariff_revision'] != tariff.revision:
+            raise PaidDirectorError('Renderer request or tariff is stale for the authorized run')
+        artifact = await self.cloud.put(project_id=project_id, user_id=user_id,
+            content=canonical(request), media_type='application/json', role='manifest')
+        return await self.budget.reserve_attempt(run_id=run_id, user_id=user_id, attempt_id=attempt_id,
+            target_id=target_id, category=self.category, repair=repair, request_digest=request['request_digest'],
+            tariff=tariff, maximum_quantities=quantities, revision_stamp=facts['revision'],
+            generated_ms=facts['generated_ms'], input_manifest=artifact.reference())
+
+    async def _read(self, project_id, user_id, reference, role):
+        artifact, raw = await self.cloud.read(project_id=project_id, user_id=user_id,
+            artifact_id=reference['artifact_id'], maximum_bytes=self.limits.images.max_total_bytes)
+        if artifact.reference() != reference or artifact.role != role or artifact.media_type != 'application/json':
+            raise PaidDirectorError('Paid media manifest differs from its exact cloud identity')
+        return json.loads(raw)
+
+    async def _restore(self, project_id, user_id, attempt):
+        if not attempt.get('input_manifest'):
+            raise PaidDirectorError('Paid renderer attempt has no durable input')
+        request = self.validate_request(await self._read(project_id, user_id, attempt['input_manifest'], 'manifest'))
+        facts = self.request_facts(request)
+        tariff = restore_tariff(attempt['tariff_snapshot'])
+        if (attempt['category'] != self.category or request['request_digest'] != attempt['request_digest']
+                or facts['revision'] != attempt['revision_stamp']
+                or tariff.reservation_snapshot(facts['quantities']) != attempt['tariff_snapshot']
+                or (tariff.provider, tariff.model, tariff.operation) != (facts['provider'], facts['model'], facts['operation'])):
+            raise PaidDirectorError('Durable media input differs from its exact paid reservation')
+        return request, facts, tariff
+
+    async def _wallet(self, *, project_id, user_id, run_id, attempt, project_dir, stage, facts):
+        """Restore the same lease without calling the legacy release/retry path."""
+        if Path(project_dir).name != project_id or stage != facts['stage']:
+            raise PaidDirectorError('Wallet scope differs from the cloud project or media stage')
+        binding = attempt.get('media_wallet')
+        filters = {'project_id': 'eq.'+project_id, 'user_id': 'eq.'+user_id,
+            'item_id': 'eq.'+attempt['target_id'], 'input_hash': 'eq.'+attempt['request_digest'],
+            'metadata->>production_attempt_id': 'eq.'+attempt['id'], 'limit': '2'}
+        if binding:
+            filters['id'] = 'eq.'+binding['item_charge_id']
+        rows = await self.client.select_rows('morpheuswire_media_item_charges', filters=filters)
+        if len(rows) > 1:
+            raise PaidDirectorError('Ambiguous wallet attempt binding; operator reconciliation required')
+        if rows:
+            row = rows[0]
+            if (row['status'] not in {'reserved', 'settled'} or row['provider'] != facts['provider']
+                    or row['model'] != facts['model'] or row['stage'] != stage
+                    or binding and row['status'] == 'reserved' and row.get('lease_token') != binding['lease_token']):
+                raise PaidDirectorError('Existing media wallet lease changed; no second provider call allowed')
+            lease = MediaItemLease(enabled=True, should_execute=row['status'] == 'reserved',
+                item_charge_id=row['id'], lease_token=(binding or {}).get('lease_token') or row.get('lease_token') or '',
+                item_id=attempt['target_id'], stage=stage, max_cost_usd=float(row['max_cost_usd']),
+                metadata=row.get('metadata') or {}, _closed=row['status'] == 'settled')
+        elif binding or attempt.get('provider_request_id') or attempt['status'] != 'reserved':
+            raise PaidDirectorError('Paid request wallet binding unavailable; preserve receipt for operator reconciliation')
+        else:
+            authorization = await self.client.get_media_execution_authorization(project_id, stage,
+                authoring_revision=facts['revision']['story_revision'])
+            metadata = (authorization or {}).get('metadata') or {}
+            if (not authorization or authorization.get('actor_id') != user_id
+                    or authorization.get('project_id') != project_id or authorization.get('stage') != stage
+                    or authorization.get('status') != 'authorized'
+                    or authorization.get('authoring_revision') != facts['revision']['story_revision']
+                    or metadata.get('mode') != 'ms.director'
+                    or metadata.get('production_run_id') != run_id
+                    or metadata.get('budget_revision') != attempt['revision_stamp']['budget_revision']):
+                raise PaidDirectorError('A current media grant for this exact production run and budget is required')
+            lease = await reserve_media_item(project_dir=project_dir, stage=stage, item_id=attempt['target_id'],
+                input_hash=attempt['request_digest'], provider=facts['provider'], model=facts['model'],
+                max_cost_usd=attempt['maximum_micro_usd']/1_000_000, durable_artifact_path=None,
+                recover_interrupted_reservation=False,
+                metadata={'production_attempt_id': attempt['id'], 'production_run_id': run_id,
+                    'mode': 'ms.director',
+                    'budget_revision': attempt['revision_stamp']['budget_revision'],
+                    'request_digest': attempt['request_digest']})
+        if not lease.enabled or not lease.item_charge_id:
+            raise PaidDirectorError('Paid media requires the live per-item wallet; legacy billing is ineligible')
+        if not binding:
+            if not lease.should_execute or not lease.lease_token:
+                raise PaidDirectorError('A new production attempt cannot reuse a settled wallet item')
+            attempt = await self.client.rpc('morpheuswire_bind_production_media_wallet', {
+                **ProductionBudget._ids(run_id, user_id, attempt['id']),
+                'p_item_charge_id': str(UUID(lease.item_charge_id)), 'p_lease_token': str(UUID(lease.lease_token))})
+        return lease, attempt
+
+    def _output_url(self, response):
+        if self.category == 'video':
+            value = response.get('video') or {}
+            if isinstance(value, dict) and value.get('url'):
+                return value['url']
+        output = response.get('output')
+        if isinstance(output, str):
+            return output
+        if isinstance(output, list) and len(output) == 1 and isinstance(output[0], str):
+            return output[0]
+        return None
+
+    async def inspect_output(self, raw):
+        if self.category == 'image':
+            await asyncio.to_thread(_dimensions, raw, 'image/png', self.limits.images.max_pixels)
+            return {'media_type': 'image/png', 'role': 'frame', 'generated_ms': 0}
+        measured, _ = await asyncio.to_thread(_decode, raw, (), self.limits)
+        return {'media_type': 'video/mp4', 'role': 'clip', 'generated_ms': measured['duration_ms'], 'measured_media': measured}
+
+    def _observed_cost(self, *, response, facts, tariff, observed):
+        usage = response.get('usage')
+        ticks = usage.get('cost_in_usd_ticks') if isinstance(usage, dict) else None
+        if type(ticks) is int and ticks >= 0:
+            return _integer((ticks + 9999)//10000, 'actual provider micro-USD'), 'provider_invoice'
+        if not tariff.fees_and_taxes_included or tariff.additional_max_micro_usd not in {None, 0}:
+            return None, 'unobserved_fees_or_invoice'
+        quantities = {'output_images': 1} if self.category == 'image' else {
+            'generated_ms': observed['generated_ms'], 'input_images': facts['quantities']['input_images']}
+        if self.category == 'video' and facts['provider'] == 'xai':
+            # Reconcile the billed provider interval with independent decode.
+            try:
+                provider_ms = Decimal(str(response['video']['duration'])) * 1000
+            except (KeyError, TypeError, InvalidOperation):
+                return None, 'unobserved_provider_duration'
+            if not provider_ms.is_finite() or provider_ms != observed['generated_ms']:
+                return None, 'provider_duration_differs_from_measured_output'
+        return tariff.maximum_charge(quantities), 'observed_units_at_authorized_fee_inclusive_tariff'
+
+    async def execute(self, *, project_id: str, user_id: str, run_id: str, attempt_id: str,
+            project_dir: Path | str, stage: str, job_id: str, fence_token: str, fence_version: int) -> dict:
+        await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
+        ids = {'run_id': str(UUID(run_id)), 'user_id': str(UUID(user_id)), 'attempt_id': str(UUID(attempt_id))}
+        recovered = await self.budget.recover_attempt(**ids)
+        attempt = recovered['attempt']
+        if attempt['category'] != self.category:
+            raise PaidDirectorError('Attempt belongs to a different media category')
+        if attempt['status'] == 'complete':
+            if attempt.get('artifact_id'):
+                artifact, _ = await self.cloud.read(project_id=project_id, user_id=user_id,
+                    artifact_id=attempt['artifact_id'], maximum_bytes=self.limits.max_video_bytes)
+                return {'status': 'delivered' if attempt['outcome'] == 'delivered' else 'provider_failed',
+                    'attempt': attempt, 'output_reference': artifact.reference()}
+            return {'status': 'provider_failed', 'attempt': attempt}
+        if recovered['action'] in {'cancel_stale_reservation', 'operator_reconciliation', 'no_submission'}:
+            return {'status': recovered['action'], 'attempt': attempt}
+        transport = (self.transport.for_provider(attempt['tariff_snapshot']['provider'])
+            if hasattr(self.transport, 'for_provider') else self.transport)
+        # Read a bought result before checking authoring or wallet availability.
+        if attempt.get('response_manifest'):
+            response = await self._read(project_id, user_id, attempt['response_manifest'], 'observation')
+        elif attempt.get('provider_request_id'):
+            try:
+                response = await transport.recover(attempt['provider_request_id'])
+            except (PaidDirectorError, ProviderHTTPFailure) as exc:
+                return {'status': 'awaiting_same_response', 'attempt': attempt, 'reason': type(exc).__name__}
+        else:
+            request, facts, _ = await self._restore(project_id, user_id, attempt)
+            lease, attempt = await self._wallet(project_id=project_id, user_id=user_id, run_id=run_id,
+                attempt=attempt, project_dir=project_dir, stage=stage, facts=facts)
+            begun = await self.client.rpc('morpheuswire_begin_media_request', {
+                **ProductionBudget._ids(run_id, user_id, attempt_id), 'p_job_id': str(UUID(job_id)),
+                'p_fence_token': str(UUID(fence_token)), 'p_fence_version': fence_version,
+                'p_request_digest': attempt['request_digest']})
+            if not begun['may_submit']:
+                return {'status': 'submission_already_started', 'attempt': begun['attempt']}
+            attempt = begun['attempt']
+            async def received_identity(identity):
+                nonlocal attempt
+                attempt = await self.budget.record_receipt(**ids, request_digest=attempt['request_digest'],
+                    provider_request_id=identity, receipt={'provider': facts['provider'], 'model': facts['model'],
+                        'operation': facts['operation'], 'request_id': identity,
+                        'response_digest': digest({'request_id': identity, 'request_digest': attempt['request_digest']})})
+            try:
+                with lease.usage_context():
+                    response = await transport.submit(request, on_identity=received_identity)
+            except (PaidDirectorError, ProviderHTTPFailure) as exc:
+                return {'status': 'awaiting_same_response' if attempt.get('provider_request_id') else 'operator_reconciliation',
+                    'attempt': attempt, 'reason': type(exc).__name__}
+        if response.get('id') != attempt.get('provider_request_id'):
+            raise PaidDirectorError('Provider result identity differs from its durable paid receipt')
+        status = response.get('status')
+        if status not in {'done', 'succeeded', 'failed', 'canceled', 'cancelled', 'expired'}:
+            return {'status': 'awaiting_same_response', 'attempt': attempt}
+        raw_response = await self.cloud.put(project_id=project_id, user_id=user_id,
+            content=canonical(response), media_type='application/json', role='observation')
+        attempt = await self.budget.record_response(**ids, request_digest=attempt['request_digest'],
+            provider_request_id=response['id'], response_manifest=raw_response.reference())
+        url = self._output_url(response)
+        if not url:
+            # No zero-cost assumption for a provider rejection. The immutable
+            # response survives for invoice reconciliation and explicit retry.
+            return {'status': 'awaiting_actual_cost' if status in {'failed','canceled','cancelled','expired'} else 'needs_input',
+                'attempt': attempt, 'response_reference': raw_response.reference()}
+        try:
+            raw = await transport.fetch(url)
+        except (PaidDirectorError, ProviderHTTPFailure) as exc:
+            return {'status': 'awaiting_same_artifact', 'attempt': attempt,
+                'response_reference': raw_response.reference(), 'reason': type(exc).__name__}
+        # Persist paid bytes before decode. Invalid bytes remain an observable
+        # purchased artifact, never permission to create another provider call.
+        artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=raw,
+            media_type='image/png' if self.category == 'image' else 'video/mp4',
+            role='frame' if self.category == 'image' else 'clip', source_request_id=response['id'])
+        common = {'attempt': attempt, 'output_reference': artifact.reference(), 'response_reference': raw_response.reference()}
+        try:
+            observed = await self.inspect_output(raw)
+            request, facts, tariff = await self._restore(project_id, user_id, attempt)
+        except (ValueError, PaidDirectorError) as exc:
+            return {'status': 'delivered_with_warnings', **common, 'reason': type(exc).__name__}
+        if response.get('model') != facts['model']:
+            return {'status': 'delivered_with_warnings', **common, 'reason': 'provider_model_changed'}
+        cost, cost_basis = self._observed_cost(response=response, facts=facts, tariff=tariff, observed=observed)
+        if cost is None:
+            return {'status': 'awaiting_actual_cost', **common, 'reason': cost_basis}
+        try:
+            lease, attempt = await self._wallet(project_id=project_id, user_id=user_id, run_id=run_id,
+                attempt=attempt, project_dir=project_dir, stage=stage, facts=facts)
+            wallet_result = await lease.settle(actual_cost_usd=cost/1_000_000,
+                provider_request_id=response['id'], artifact_content_hash=artifact.sha256,
+                metadata={'production_attempt_id': attempt_id, 'cloud_artifact': artifact.reference(),
+                    'response_reference': raw_response.reference(), 'cost_basis': cost_basis})
+        except Exception as exc:  # noqa: BLE001 - bare-except-ok: persisted paid artifacts survive uncertain wallet outcomes
+            return {'status': 'awaiting_wallet_settlement', **common, 'reason': type(exc).__name__}
+        # Wallet settlement is idempotent. If this budget RPC fails, recovery
+        # sees the same settled wallet and cannot debit it a second time.
+        attempt = await self.client.rpc('morpheuswire_settle_media_request', {
+            **ProductionBudget._ids(run_id, user_id, attempt_id), 'p_actual_micro_usd': cost,
+            'p_actual_generated_ms': observed['generated_ms'], 'p_artifact_id': artifact.artifact_id,
+            'p_terminal_receipt': {'request_id': response['id'], 'status': 'succeeded',
+                'response_digest': raw_response.sha256, 'actual_micro_usd': cost,
+                'actual_generated_ms': observed['generated_ms']}, 'p_cost_basis': cost_basis,
+            'p_provider_cost_ticks': (response.get('usage') or {}).get('cost_in_usd_ticks') if cost_basis == 'provider_invoice' else None})
+        return {'status': 'delivered', 'attempt': attempt, 'output_reference': artifact.reference(),
+            'response_reference': raw_response.reference(), 'wallet_settlement': wallet_result,
+            'cost_basis': cost_basis, 'measured_media': observed.get('measured_media')}
+
+
+class PaidVideoExecution(PaidMediaExecution):
+    def __init__(self, persistence, **kwargs):
+        super().__init__(persistence, category='video', **kwargs)
+
+
+class PaidImageExecution(PaidMediaExecution):
+    def __init__(self, persistence, **kwargs):
+        super().__init__(persistence, category='image', **kwargs)

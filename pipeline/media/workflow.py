@@ -1358,6 +1358,7 @@ async def _run_package_family(
         only=[item.identity for item in payable],
         force=force,
         expected_authoring_revision=(authority.authoring_revision or None),
+        progress_items=planned,
     )
     report.rendered.extend(family.rendered)
     report.skipped.extend(family.skipped)

@@ -4,17 +4,18 @@ No durable local paths, implicit project creation, or local fallback. Ownership
 is checked even though the injected server client uses a service-role key.
 """
 from __future__ import annotations
+
 import hashlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
-from uuid import UUID, uuid5, NAMESPACE_URL
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from persistence.assets import MORPHEUSWIRE_PROJECT_ASSETS_TABLE
 
 _COMPONENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,159}\Z")
-_ROLES = frozenset({"source", "graph", "catalog", "look", "intent", "package", "manifest", "observation", "recipe", "identity", "state", "place", "frame", "clip", "analysis_board", "provider_storyboard", "pdf", "export", "checkpoint", "timeline"})
+_ROLES = frozenset({"source", "graph", "catalog", "look", "intent", "package", "manifest", "observation", "recipe", "identity", "state", "place", "frame", "clip", "video_sample", "analysis_board", "provider_storyboard", "pdf", "export", "checkpoint", "timeline"})
 
 
 class ArtifactError(RuntimeError):
@@ -79,7 +80,7 @@ class CloudArtifacts:
             try:
                 await self.client._request("POST", f"/storage/v1/object/{quote(bucket, safe='')}/{quote(key, safe='/')}",
                     headers=self.client._headers({"content-type": media_type, "x-upsert": "false", "cache-control": "max-age=31536000, immutable"}), content=content)
-            except Exception:
+            except Exception:  # noqa: BLE001 - an uncertain upload must verify the same immutable object
                 recovered = await self.client.download_storage_object(bucket, key)
                 if hashlib.sha256(recovered).hexdigest() != checksum:
                     raise ArtifactError("Upload outcome could not be verified") from None
@@ -101,8 +102,13 @@ class CloudArtifacts:
         artifact, _ = await self.read(project_id=project_id, user_id=user_id, artifact_id=identity)
         return artifact
 
-    async def read(self, *, project_id: str, user_id: str, artifact_id: str,
-                   maximum_bytes: int | None = None) -> tuple[Artifact, bytes]:
+    async def describe(self, *, project_id: str, user_id: str, artifact_id: str,
+                       maximum_bytes: int | None = None) -> Artifact:
+        """Authorize an immutable index entry without fetching media bytes.
+
+        Use for previews only. Execution and exports still use ``read`` to
+        verify the object's complete bytes against this immutable identity.
+        """
         if maximum_bytes is not None and (type(maximum_bytes) is not int or maximum_bytes < 1):
             raise ArtifactError('Artifact read limit must be a positive integer')
         await self.authorize(project_id, user_id)
@@ -130,10 +136,16 @@ class CloudArtifacts:
         bucket = row["storage_bucket"]
         if bucket not in (self.client.settings.asset_bucket, self.client.settings.export_bucket):
             raise ArtifactError("Artifact bucket outside configured storage")
-        content = await self.client.download_storage_object(bucket, key)
-        if len(content) != row["byte_size"] or hashlib.sha256(content).hexdigest() != checksum:
+        return Artifact(artifact_id, project_id, bucket, key, checksum, row["content_type"], row["byte_size"], role)
+
+    async def read(self, *, project_id: str, user_id: str, artifact_id: str,
+                   maximum_bytes: int | None = None) -> tuple[Artifact, bytes]:
+        artifact = await self.describe(project_id=project_id, user_id=user_id,
+            artifact_id=artifact_id, maximum_bytes=maximum_bytes)
+        content = await self.client.download_storage_object(artifact.bucket, artifact.object_key)
+        if len(content) != artifact.byte_size or hashlib.sha256(content).hexdigest() != artifact.sha256:
             raise ArtifactError("Cloud artifact checksum/size verification failed")
-        return Artifact(artifact_id, project_id, bucket, key, checksum, row["content_type"], len(content), role), content
+        return artifact, content
 
     async def access(self, *, project_id: str, user_id: str, artifact_id: str, expires_in: int = 60) -> str:
         if type(expires_in) is not int or not 1 <= expires_in <= 86400:

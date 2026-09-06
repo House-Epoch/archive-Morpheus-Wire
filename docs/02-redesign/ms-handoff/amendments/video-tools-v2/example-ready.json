@@ -1,0 +1,70 @@
+{
+  "format": "ms.video-tools/2.0.0",
+  "selection": {
+    "route_id": "route_seedance_i2v",
+    "request_profile_id": "profile_seedance_i2v_approved",
+    "visual_input_mode": "single_frame",
+    "board_artifact_id": null,
+    "visual_guidance": "Use the selected accepted opening frame as the composition and appearance source. Animate only the authored progression; retain its medium and approved look."
+  },
+  "envelope": {
+    "schema_version": "1.0.0",
+    "agent_role": "video_director",
+    "context_id": "context_clip_0001",
+    "status": "ready",
+    "result": {
+      "schema_version": "1.0.0",
+      "decision_id": "direction_clip_0001",
+      "clip_id": "clip_0001",
+      "revision": {
+        "story_revision": "story_v1",
+        "coverage_revision": "coverage_v1",
+        "look_revision": "look_v1",
+        "catalog_revision": "catalog_v1",
+        "board_revision": "board_v1",
+        "capability_revision": "cap_fixture_v1",
+        "budget_revision": "budget_v1",
+        "branch_id": "branch_main"
+      },
+      "context_manifest_id": "context_clip_0001",
+      "chr_ids": [
+        "chr_0002"
+      ],
+      "selected_frame_ids": [
+        "frame_0002"
+      ],
+      "previous_clip_artifact_id": null,
+      "previous_observation_id": null,
+      "operation": "image_to_video",
+      "references": [
+        {
+          "binding_id": "opening",
+          "artifact_id": "asset_frame_0002",
+          "variant_id": null,
+          "role": "opening_anchor",
+          "reason": "Animate the accepted reaction frame."
+        }
+      ],
+      "target_duration_ms": 5000,
+      "start_condition": "Mara looks toward the key.",
+      "end_condition": "Recognition settles; no reaching yet.",
+      "camera_motion": "Hold the established viewpoint; no camera movement is needed for recognition to register.",
+      "performance": "Let Mara's gaze settle on the key and recognition become readable through the approved restrained animation language. Hold that recognition without reaching for the key or adding speech.",
+      "dialogue_timing": [],
+      "preserve": [
+        {
+          "subject_id": "prop_key",
+          "property": "location",
+          "instruction": "Keep key on table."
+        }
+      ],
+      "change": [],
+      "look_snapshot_id": "look_scene_01_v1",
+      "transition": "cut",
+      "decision_summary": "Use the single accepted reaction image as the opening anchor for image-to-video. A held viewpoint gives recognition time to register while the key stays on the table; no closing image, extra cast reference or added action is needed."
+    },
+    "missing_ids": [],
+    "errors": [],
+    "decision_summary": "Use the single accepted reaction image as the opening anchor for image-to-video. A held viewpoint gives recognition time to register while the key stays on the table; no closing image, extra cast reference or added action is needed."
+  }
+}

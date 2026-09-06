@@ -1,0 +1,143 @@
+from pathlib import Path
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes import production_runs as routes
+
+
+@pytest.fixture
+def harness(monkeypatch):
+    monkeypatch.setenv('MORPHEUSWIRE_MS_DIRECTOR_ENABLED', '1')
+    monkeypatch.setenv('MORPHEUSWIRE_LOCAL_ALLOW_GENERATION', '0')
+    user, run_id = str(uuid4()), str(uuid4())
+    row = {'run_id': run_id, 'version': 2, 'status': 'ready', 'context': {'authoring_revision': 'revision-1',
+        'revision_stamp': {'budget_revision': 'budget-1'}, 'refs': {}, 'prerequisites': []}}
+    persistence = SimpleNamespace(create_media_execution_authorization=AsyncMock())
+    service = SimpleNamespace(client=persistence, cloud=SimpleNamespace(authorize=AsyncMock()),
+        current=AsyncMock(return_value=row), get=AsyncMock(return_value=row),
+        dispatch=AsyncMock(return_value={'mode': 'ms.director', 'run_id': run_id}),
+        create=AsyncMock(return_value=row), attach=AsyncMock(return_value=row), close=AsyncMock(return_value={**row, 'status': 'closed'}), review=AsyncMock(return_value={'decision': 'approved'}))
+    monkeypatch.setattr(routes, 'ProductionRuns', lambda _: service)
+    spawn = AsyncMock(return_value={'status': 'queued'})
+    deps = routes.ProductionRunRouteDependencies(assert_project=lambda _: Path('test-project'), current_actor_id=lambda: user,
+        get_client=lambda: persistence, current_authoring_revision=AsyncMock(return_value='revision-1'),
+        spawn_pipeline_phase_job=spawn, bootstrap=AsyncMock(return_value={'prerequisites': [], 'scenes': [{'scene_id': 'scene-1'}],
+            'tariff_revision': 'tariff-1', 'capability_revision': 'capability-1'}))
+    app = FastAPI(); app.include_router(routes.create_production_run_router(deps))
+    return TestClient(app), service, spawn, run_id, deps
+
+
+def test_stage_approval_requires_current_context_and_never_queues_local_verification(harness, monkeypatch):
+    client, service, spawn, run_id, _ = harness
+    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: True)
+    url = f'/api/projects/test-project/production-runs/{run_id}/stages'
+    body = {'authoring_revision': 'revision-1', 'expected_version': 1, 'stage': 'frames', 'authorize': True}
+    assert client.post(url, json=body).status_code == 409
+    body['expected_version'] = 2
+    assert client.post(url, json=body).status_code == 403
+    spawn.assert_not_awaited(); service.client.create_media_execution_authorization.assert_not_awaited()
+
+
+def test_stage_approval_creates_exact_non_deferred_grant_before_queued_claim(harness, monkeypatch):
+    client, service, spawn, run_id, _ = harness
+    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
+    monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
+    monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
+    monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages', json={
+        'authoring_revision': 'revision-1', 'expected_version': 2, 'stage': 'frames', 'authorize': True})
+    assert response.status_code == 200
+    grant = service.client.create_media_execution_authorization.await_args.kwargs
+    assert grant['authoring_revision'] == 'revision-1' and grant['defer_authoring_binding'] is False
+    assert grant['metadata']['production_run_id'] == run_id
+    assert spawn.await_args.kwargs['production_run_id'] == run_id
+    # Explicit resume authorizes a new wallet key; previously canceled leases
+    # remain terminal and cannot be rebound to the replacement attempt.
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages', json={
+        'authoring_revision': 'revision-1', 'expected_version': 2, 'stage': 'frames', 'authorize': True})
+    assert response.status_code == 200
+    later = service.client.create_media_execution_authorization.await_args.kwargs
+    assert later['authorization_id'] != grant['authorization_id']
+    assert later['idempotency_key'] != grant['idempotency_key']
+    assert later['metadata'] == grant['metadata']
+
+
+def test_review_only_records_owner_decision_and_never_implicitly_spends(harness):
+    client, service, spawn, run_id, _ = harness
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/reviews/{uuid4()}', json={
+        'revision_stamp': {'board_revision': 'board-1'}, 'decision': 'approved', 'reason': 'I inspected the exact pixels'})
+    assert response.status_code == 200
+    assert service.review.await_args.kwargs['decision'] == 'approved'
+    assert 'fence_token' not in service.review.await_args.kwargs
+    spawn.assert_not_awaited()
+
+
+def test_browser_cannot_mint_executor_evidence_or_supply_worker_fence(harness):
+    client, service, _, run_id, _ = harness
+    path = f'/api/projects/test-project/production-runs/{run_id}/artifacts'
+    assert client.post(path, json={'expected_version': 2, 'refs': {'executor_config': {'artifact_id': str(uuid4())}}}).status_code == 409
+    assert client.post(path, json={'expected_version': 2, 'refs': {}, 'fence_token': str(uuid4())}).status_code == 422
+    service.attach.assert_not_awaited()
+
+
+def test_disabled_rollout_reads_mode_without_new_schema_calls(harness, monkeypatch):
+    client, service, *_ = harness
+    monkeypatch.setenv('MORPHEUSWIRE_MS_DIRECTOR_ENABLED', '0')
+    assert client.get('/api/projects/test-project/production-mode').json() == {'enabled': False}
+    assert client.get('/api/projects/test-project/production-runs/current').json() == {'enabled': False, 'run': None}
+    service.current.assert_not_awaited()
+
+
+@pytest.mark.parametrize('timing', [False, True])
+def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness, monkeypatch, timing):
+    client, service, spawn, run_id, deps = harness
+    deps.bootstrap.return_value = {'prerequisites': [], 'scenes': [{'scene_id': 'scene-1', 'scope': 'short-film'}],
+        'scopes': ['short-film'], 'tariff_revision': 'tariff-1', 'capability_revision': 'capability-1'}
+    monkeypatch.setattr('pipeline.directing.executor_config.persist_server_config', AsyncMock(return_value={'artifact_id': 'server-config'}))
+    service.cloud.put = AsyncMock(return_value=SimpleNamespace(reference=lambda: {'artifact_id': 'owner-consent'}))
+    body = {'mode': 'ms.director', 'run_id': run_id, 'authoring_revision': 'revision-1',
+        'revision_stamp': {'story_revision': 'revision-1', 'budget_revision': 'budget-1', 'branch_id': 'branch-1',
+                           'capability_revision': 'capability-1'},
+        'plan': {'tariff_revision': 'tariff-1', 'scene_allocations': [{'scene_id': 'scene-1'}]},
+        'review_policy': 'human_every_frame', 'authorize_framing': True, 'authorize_clip_timing': timing,
+        'scope': 'short-film', 'authoring_reason': 'Frame existing story; approved duration allocation only if selected.'}
+    assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 200
+    consent = json.loads(service.cloud.put.await_args.kwargs['content'])
+    assert ('target_duration_ms' in consent['clip_policy']['allowed_changes']) is timing
+    assert consent['approved_omission_chr_ids'] == []
+    spawn.assert_not_awaited()
+    service.create.reset_mock()
+    body['revision_stamp']['story_revision'] = 'stale-story'
+    assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 409
+    service.create.assert_not_awaited()
+
+
+def test_paid_stage_cannot_start_without_wallet_reconciliation(harness, monkeypatch):
+    client, service, spawn, run_id, _ = harness
+    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
+    monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
+    monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: False)
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages', json={
+        'authoring_revision': 'revision-1', 'expected_version': 2, 'stage': 'prepare', 'authorize': True})
+    assert response.status_code == 409 and 'wallet reconciliation' in response.json()['detail']
+    spawn.assert_not_awaited()
+
+
+def test_owner_can_close_stale_authored_plan_without_scheduling_or_deleting(harness):
+    client, service, spawn, run_id, deps = harness
+    deps.current_authoring_revision.return_value = 'new-source'
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/close',
+        json={'expected_version': 2, 'reason': 'Use updated approved reference images'})
+    assert response.status_code == 200 and response.json()['status'] == 'closed'
+    assert service.close.await_args.kwargs['expected_version'] == 2
+    spawn.assert_not_awaited()
+    service.close.side_effect = RuntimeError('production_close_unsettled_usage')
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/close',
+        json={'expected_version': 2, 'reason': 'Use updated references'})
+    assert response.status_code == 409 and 'reconciled' in response.json()['detail']

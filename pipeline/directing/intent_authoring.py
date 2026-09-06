@@ -1,0 +1,378 @@
+"""Cloud-restorable Story Atom owner calls on the metered reasoning lifecycle.
+
+Story Atom prepares and validates story-owned output. Morpheus supplies cloud
+identities, explicit budget/authority, and its current paid-attempt fence.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from dataclasses import dataclass
+
+from pipeline.directing.media import (
+    AttachedImage,
+    DirectorMediaLimits,
+    PreparedImageDirector,
+    _dimensions,
+    _json,
+)
+from pipeline.directing.paid import PaidImageDirector
+from pipeline.directing.prompts import AssembledDirector, DirectorInputError
+from pipeline.production.board import canonical
+from pipeline.storyatom.contracts import contract_call
+
+RELEASE = 'storyatom.production_authoring/v1'
+FRAME_POLICY = {'allowed_changes': ['shot_size', 'angle', 'lens_intent', 'camera_height',
+    'composition', 'focus', 'reference_selection'], 'locks': []}
+CLIP_POLICY = {'allowed_changes': ['operation', 'references', 'camera_motion'], 'locks': []}
+
+
+@dataclass(frozen=True)
+class PreparedStoryOwner(PreparedImageDirector):
+    def record(self):
+        return {**super().record(), 'format': 'morpheus.owner_input/v1'}
+
+
+async def _read_json(cloud, project_id, user_id, reference, role, maximum_bytes):
+    artifact, raw = await cloud.read(project_id=project_id, user_id=user_id,
+        artifact_id=reference.get('artifact_id'), maximum_bytes=maximum_bytes)
+    if artifact.reference() != reference or artifact.role != role or artifact.media_type != 'application/json':
+        raise DirectorInputError('Owner input differs from its exact cloud identity')
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise DirectorInputError('Owner input requires a JSON object')
+    return value
+
+
+async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
+        runtime_context: dict, limits: DirectorMediaLimits) -> PreparedStoryOwner:
+    limits.validate()
+    runtime = json.loads(_json(runtime_context))
+    if runtime.get('project_id') != project_id:
+        raise DirectorInputError('Owner context belongs to another project')
+    source = await _read_json(cloud, project_id, user_id, runtime['source_reference'], 'source', limits.max_total_bytes)
+    graph = await _read_json(cloud, project_id, user_id, runtime['graph_reference'], 'graph', limits.max_total_bytes)
+    if (source.get('format') != 'ms.production_source/v1' or not isinstance(source.get('text'), str)
+            or not isinstance(source.get('grid'), dict)
+            or hashlib.sha256(source['text'].encode('utf-8')).hexdigest() != source.get('source_sha256')):
+        raise DirectorInputError('Original text and exact source grid must share the immutable source wrapper')
+    runtime['source_grid'], runtime['source_sha256'] = source['grid'], source['source_sha256']
+    visual = runtime.get('phase') == 'visuals'
+    clip_owner = runtime.get('phase') in {'clip_planning', 'clip_performance'}
+    attachments, total = [], 0
+    if visual:
+        images = runtime.get('reference_images', [])
+        if len(images) > limits.max_images:
+            raise DirectorInputError('Visual owner image count exceeded; no required source was dropped')
+        seen = set()
+        for image in images:
+            reference = image['reference']
+            if reference['artifact_id'] in seen:
+                raise DirectorInputError('Visual owner reference must occur exactly once')
+            seen.add(reference['artifact_id'])
+            remaining = min(limits.max_image_bytes, limits.max_total_bytes-total)
+            if remaining <= 0:
+                raise DirectorInputError('Visual owner complete reference bytes exceed the configured limit')
+            artifact, pixels = await cloud.read(project_id=project_id, user_id=user_id,
+                artifact_id=reference['artifact_id'], maximum_bytes=remaining)
+            if artifact.reference() != reference or artifact.role not in {'identity', 'state', 'place', 'look'}:
+                raise DirectorInputError('Visual owner reference differs from its exact source plate')
+            width, height = await asyncio.to_thread(_dimensions, pixels, artifact.media_type, limits.max_pixels)
+            attachments.append(AttachedImage(artifact, tuple(image['source_ids']), (), width, height, pixels))
+            total += len(pixels)
+        actual_ids = [image.artifact.artifact_id for image in attachments]
+        if 'reference_artifact_ids' in runtime and runtime['reference_artifact_ids'] != actual_ids:
+            raise DirectorInputError('Visual owner must receive all declared exact references')
+        runtime['reference_artifact_ids'] = actual_ids
+        if runtime.get('catalog_draft_reference'):
+            runtime['catalog_draft'] = await _read_json(cloud, project_id, user_id, runtime['catalog_draft_reference'], 'catalog', limits.max_total_bytes)
+            await contract_call({'operation': 'validate', 'type': 'EntityCatalog', 'value': runtime['catalog_draft']})
+    context = {'projected_graph': graph, 'source_text': source['text'], 'runtime_context': runtime}
+    if visual or clip_owner:
+        context['source_grid'] = source['grid']
+    operation = 'prepare_visual_development' if visual else 'prepare_clip_authoring' if clip_owner else 'prepare_production_authoring'
+    response = await contract_call({'operation': operation, 'context': context})
+    prepared = response['result']
+    instruction = prepared['instruction'] + '\n\n' + _json(prepared['response_schema'])
+    task = {'CALL': {'agent_role': 'story_owner', 'execution_mode': 'production',
+        'context_manifest': prepared['task']['context_manifest'], 'prompt_release': RELEASE},
+        'PROJECT': {'project_id': project_id}, 'OWNER_REQUEST': prepared,
+        'MEDIA': {'artifacts': [image.manifest() for image in attachments]}}
+    task_json = _json(task)
+    if len(instruction.encode()) + len(task_json.encode()) + total > limits.max_total_bytes:
+        raise DirectorInputError('Complete owner context exceeds configured byte limit; no source was truncated')
+    assembled = AssembledDirector(instruction, task_json, RELEASE,
+        hashlib.sha256(instruction.encode()).hexdigest(), hashlib.sha256(task_json.encode()).hexdigest())
+    checksum = hashlib.sha256(_json({'instruction_sha256': assembled.instruction_sha256,
+        'task_sha256': assembled.task_sha256, 'attachments': [image.manifest() for image in attachments]}).encode()).hexdigest()
+    return PreparedStoryOwner(assembled, tuple(attachments), checksum, tuple(image.artifact.artifact_id for image in attachments))
+
+
+async def restore_story_owner(*, cloud, project_id: str, user_id: str,
+        input_reference: dict, limits: DirectorMediaLimits) -> PreparedStoryOwner:
+    record = await _read_json(cloud, project_id, user_id, input_reference, 'manifest', limits.max_total_bytes)
+    if record.get('format') != 'morpheus.owner_input/v1':
+        raise DirectorInputError('Unknown owner input release')
+    task = json.loads(record['task_json'])
+    prepared = await prepare_story_owner(cloud=cloud, project_id=project_id, user_id=user_id,
+        runtime_context=task['OWNER_REQUEST']['task']['runtime_context'], limits=limits)
+    if prepared.record() != record:
+        raise DirectorInputError('Restored owner context changed')
+    return prepared
+
+
+async def accept_story_owner(*, cloud, project_id: str, user_id: str,
+        prepared: PreparedStoryOwner, raw_response: str) -> dict:
+    """Persist exact raw response even on rejection before exposing typed output."""
+    request = json.loads(prepared.assembled.task_json)['OWNER_REQUEST']
+    visual = request.get('phase') == 'visuals'
+    operation = 'accept_visual_development' if visual else 'accept_clip_authoring' if request.get('phase') in {'clip_planning', 'clip_performance'} else 'accept_production_authoring'
+    response = await contract_call({'operation': operation,
+        'prepared': request, 'raw_response': raw_response})
+    receipt = response['result']
+    artifact = await cloud.put(project_id=project_id, user_id=user_id, role='observation',
+        media_type='application/json', content=canonical(receipt))
+    result_reference = None
+    if receipt['status'] == 'accepted':
+        result = await cloud.put(project_id=project_id, user_id=user_id, role='look' if visual else 'intent',
+            media_type='application/json', content=canonical(receipt['result']))
+        result_reference = result.reference()
+    return {'status': receipt['status'], 'receipt_reference': artifact.reference(),
+        'result_reference': result_reference}
+
+
+class PaidStoryOwner(PaidImageDirector):
+    request_format = 'morpheus.paid_story_owner/v1'
+    target_suffix = ':owner'
+    ready_status = 'authoring_ready'
+
+    async def restore_input(self, *, project_id, user_id, input_reference):
+        return await restore_story_owner(cloud=self.cloud, project_id=project_id, user_id=user_id,
+            input_reference=input_reference, limits=self.limits)
+
+    async def validate_output(self, prepared, envelope):
+        request = json.loads(prepared.assembled.task_json)['OWNER_REQUEST']
+        phase = request.get('phase')
+        operation = 'accept_visual_development' if phase == 'visuals' else 'accept_clip_authoring' if phase in {'clip_planning', 'clip_performance'} else 'accept_production_authoring'
+        response = await contract_call({'operation': operation, 'prepared': request, 'raw_response': _json(envelope)})
+        if response['result']['status'] != 'accepted':
+            raise DirectorInputError('Story Atom owner result needs input; paid response remains retained')
+
+
+async def _attach(runtime, refs):
+    row = await runtime.runs.attach(**runtime.identity, **runtime.fence,
+        expected_version=runtime.context['context_version'], refs=refs)
+    current = runtime.context['revision_stamp']
+    authorized = row['context']['revision_stamp']
+    if ((current | {'board_revision': authorized['board_revision']}) != authorized
+            or runtime.context.get('authorized_revision_stamp', authorized) != authorized):
+        raise DirectorInputError('Preparation checkpoint changed an immutable authorized revision')
+    # Adding a clip plan never rolls accepted frame/board progress back to the
+    # original consent stamp stored in the immutable run context.
+    runtime.context.update(row['context'], context_version=row['version'], context_reference=row['context_reference'],
+        revision_stamp=current, authorized_revision_stamp=authorized)
+
+
+def _scratch_source(project_dir, maximum_bytes):
+    """Read one freshly cloud-hydrated sandbox; never choose by disk mtime."""
+    from core.windows_path import path_for_io
+    folder = path_for_io(project_dir / 'story_atom', force=True)
+    candidates = list(folder.glob('*/graph/project_graph.json')) if folder.is_dir() else []
+    if len(candidates) != 1:
+        raise DirectorInputError('Source import requires one exact hydrated Story Atom sandbox')
+    graph_path = candidates[0]
+    sandbox = graph_path.parent.parent.resolve()
+    manifest_path = sandbox / 'intake/manifest.json'
+    grid_paths = [path for path in (sandbox / 'source/grid.json', sandbox / 'source/source_grid.json') if path.is_file()]
+    if len(grid_paths) != 1 or not manifest_path.is_file():
+        raise DirectorInputError('Original intake manifest and exact source grid are required')
+    for path in (graph_path, manifest_path, grid_paths[0]):
+        if path.stat().st_size > maximum_bytes:
+            raise DirectorInputError('Complete source import exceeds its configured byte limit')
+    graph = json.loads(graph_path.read_text(encoding='utf-8'))
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    grid = json.loads(grid_paths[0].read_text(encoding='utf-8'))
+    files, total = [], 0
+    for entry in manifest['files']:
+        path = (sandbox / entry['sandbox_path']).resolve()
+        if not path.is_relative_to(sandbox / 'intake/raw') or not path.is_file():
+            raise DirectorInputError('Original source must remain inside the hydrated intake manifest')
+        if entry['suffix'] not in {'.txt', '.md', '.markdown', '.json'}:
+            raise DirectorInputError('Nontext original sources require a source-owner export with complete extracted text and visual evidence')
+        total += path.stat().st_size
+        if total > maximum_bytes:
+            raise DirectorInputError('Complete source import exceeds its configured byte limit')
+        raw = path.read_bytes()
+        if len(raw) != entry['bytes'] or hashlib.sha256(raw).hexdigest() != entry['sha256']:
+            raise DirectorInputError('Hydrated source differs from the original intake checksum')
+        for encoding in ('utf-8', 'utf-8-sig', 'cp1252', 'latin-1'):
+            try:
+                text = raw.decode(encoding)
+                break
+            except UnicodeDecodeError:
+                continue
+        files.append({'name': path.name, 'text': text, 'source_sha256': hashlib.sha256(text.encode('utf-8')).hexdigest()})
+    return graph, grid, files
+
+
+async def _bootstrap_source(runtime):
+    refs = runtime.context['refs']
+    if refs.get('source') and refs.get('graph'):
+        return
+    from pipeline.storyatom.adapter import current_authoring_revision
+    revision = await asyncio.to_thread(current_authoring_revision, runtime.project_dir)
+    if revision != runtime.context['authoring_revision']:
+        raise DirectorInputError('Hydrated Story Atom revision changed after production authorization')
+    graph, grid, files = await asyncio.to_thread(_scratch_source, runtime.project_dir, runtime.limits.images.max_total_bytes)
+    source = (await contract_call({'operation': 'production_source', 'context': {
+        'source_files': files, 'source_grid': grid}}))['result']
+    imported = {'source': await runtime.put(source, 'source'), 'graph': await runtime.put(graph, 'graph')}
+    # Upload and fence the durable references before any step relies on them.
+    await _attach(runtime, imported)
+
+
+async def prepare_claimed_production(runtime):
+    """Actual claimed worker preparation entry, called by directing.runtime."""
+    from pipeline.directing.executor_config import director_route
+    await _bootstrap_source(runtime)
+    refs, revision = runtime.context['refs'], runtime.context['revision_stamp']
+    if refs.get('visual_bible') and refs.get('coverage') and refs.get('clip_lane'):
+        return runtime.result('complete', stage='prepare', completed=1, total=1)
+    if not refs.get('visual_bible'):
+        from pipeline.directing.visual_preparation import (
+            consume_visual_review,
+            prepare_visual_catalog,
+        )
+        await prepare_visual_catalog(runtime)
+        waiting = await consume_visual_review(runtime)
+        if waiting is not None:
+            return waiting
+        refs, revision = runtime.context['refs'], runtime.context['revision_stamp']
+    phase = ('visuals' if not refs.get('visual_bible') else 'coverage' if not refs.get('coverage')
+        else 'clip_planning' if not refs.get('clip_plan') else 'clip_performance')
+    target = 'authoring_' + phase
+    owner = PaidStoryOwner(runtime.client, transport=runtime.directors['frames'].transport, limits=runtime.limits.images)
+    attempt_id = await runtime.attempt_id(target, 'owner', revision)
+    if await runtime._attempt_exists(attempt_id):
+        # Recover and settle a purchased response before reading mutable board
+        # state or requiring any source/visual artifact to remain available.
+        paid = await owner.execute(**runtime.identity, **runtime.fence, attempt_id=attempt_id)
+        return await _finish_owner(runtime, owner, paid, phase, target)
+    missing = [key for key in ('catalog', 'looks') if not refs.get(key)]
+    if missing and phase != 'visuals':
+        return runtime.result('needs_input', stage='prepare', prerequisites=missing)
+    graph = await runtime.read(refs['graph'], 'graph')
+    catalog = await runtime.read(refs['catalog'], 'catalog') if refs.get('catalog') else None
+    looks = {scene: await runtime.read(reference, 'look') for scene, reference in refs.get('looks', {}).items()}
+    authorization = {}
+    if refs.get('authoring_authorization'):
+        from pipeline.directing.authoring_authorization import (
+            validate_authoring_authorization,
+        )
+        authorization = await runtime.read(refs['authoring_authorization'], 'manifest')
+        authorized_revision = runtime.context.get('authorized_revision_stamp', revision)
+        if (revision | {'board_revision': authorized_revision['board_revision']}) != authorized_revision:
+            raise DirectorInputError('Authoring consent cannot authorize changed source, coverage, look or budget revisions')
+        await validate_authoring_authorization(authorization, project_id=runtime.identity['project_id'],
+            user_id=runtime.identity['user_id'], revision_stamp=authorized_revision)
+    scope = authorization.get('scope')
+    if not scope:
+        scopes = {node.get('scope') for node in graph['nodes'] if node.get('scope') is not None}
+        if len(scopes) != 1:
+            raise DirectorInputError('Production owner requires one exact canonical medium scope')
+        scope = scopes.pop()
+    assignment = {'coverage_revision': revision['coverage_revision'], 'parent_revision': None,
+        'scene_allocations': runtime.context['plan']['scene_allocations'],
+        'frame_policy': authorization.get('frame_policy', FRAME_POLICY),
+        'clip_policy': authorization.get('clip_policy', CLIP_POLICY),
+        'approved_omission_chr_ids': authorization.get('approved_omission_chr_ids', []),
+        'permitted_treatments_by_chr': authorization.get('permitted_treatments_by_chr', {})}
+    if phase in {'clip_planning', 'clip_performance'}:
+        state = await runtime.board.snapshot(**runtime.identity)
+        if state['revision_stamp'] != revision:
+            raise DirectorInputError('Clip authoring requires the current accepted frame board revision')
+        if not state.get('slots') or any(not row.get('accepted_take_id') or not row.get('acceptance') for row in state['slots']):
+            return runtime.result('needs_input', stage='prepare', prerequisites=['accepted_frames_before_clip_authoring'])
+        coverage = await runtime.read(refs['coverage'], 'intent')
+        by_id = {intent['frame_id']: intent for intent in coverage['frame_intents']}
+        assignment['accepted_frames'] = [{'frame_id': row['frame_id'], 'intent': by_id[row['frame_id']],
+            'acceptance_id': row['accepted_take_id'], 'record': row['acceptance']['record']} for row in state['slots']]
+    request_id = 'owner_' + runtime.id(target, 'request', revision)
+    owner_runtime = {'format': 'storyatom.director_runtime/v1', 'phase': phase, 'project_id': runtime.identity['project_id'],
+        'scope': scope, 'revision_stamp': revision, 'request_id': request_id,
+        'context_manifest_id': 'context_' + runtime.id(target, 'context', revision),
+        'board_id': 'board_' + runtime.context['run_id'], 'capability_id': revision['capability_revision'],
+        'budget_snapshot_id': revision['budget_revision'], 'catalog': catalog, 'look_snapshots': looks,
+        'budget_plan': runtime.context['plan'], 'assignment': assignment,
+        'source_reference': refs['source'], 'graph_reference': refs['graph']}
+    if phase == 'visuals':
+        from pipeline.directing.visual_preparation import visual_owner_references
+        owner_runtime['bible_id'] = 'bible_' + runtime.id(target, 'bible', revision)
+        owner_runtime['catalog_draft_reference'] = refs['catalog_draft']
+        owner_runtime['reference_images'] = await visual_owner_references(runtime)
+        if getattr(runtime, 'repair', None):
+            owner_runtime['rejected_visual_draft'] = await runtime.read(runtime.repair['candidate']['visual_bible_reference'], 'look')
+            owner_runtime['owner_review_reason'] = runtime.repair['reason']
+    if phase in {'clip_planning', 'clip_performance'}:
+        from pipeline.directing.video_routes import video_operation_options
+        owner_runtime.update(coverage_plan=coverage, accepted_frames=assignment['accepted_frames'],
+            clip_policy=assignment['clip_policy'], plan_id='clip_plan_' + runtime.id('clips', 'plan', revision),
+            clip_slots=[{'clip_id': 'clip_' + runtime.id(str(index), 'clip_slot', revision),
+                'delivery_plan_id': 'delivery_' + runtime.id(str(index), 'delivery_slot', revision)}
+                for index in range(len(assignment['accepted_frames']))])
+        owner_runtime['operation_options'] = video_operation_options(evidence={
+            row['request_profile_id']: {'account_access': True, 'budget_authorized': True, 'transport_canary_passed': True,
+                'capability_revision': runtime.config['capability_revision'], 'tariff_revision': runtime.config['tariff_revision']}
+            for row in runtime.config['videos']})
+        if phase == 'clip_performance':
+            owner_runtime['clip_plan'] = await runtime.read(refs['clip_plan'], 'intent')
+    prepared = await prepare_story_owner(cloud=runtime.cloud, project_id=runtime.identity['project_id'],
+        user_id=runtime.identity['user_id'], runtime_context=owner_runtime, limits=runtime.limits.images)
+    input_ref = await runtime.put(prepared.record())
+    await owner.reserve(**runtime.identity, attempt_id=attempt_id, input_reference=input_ref,
+        route=director_route(runtime.config), usage_job_id=runtime.context['usage_job_id'], repair=bool(getattr(runtime, 'repair', None)),
+        purpose='semantic_replan' if getattr(runtime, 'repair', None) else 'normal')
+    paid = await owner.execute(**runtime.identity, **runtime.fence, attempt_id=attempt_id)
+    return await _finish_owner(runtime, owner, paid, phase, target)
+
+
+async def _finish_owner(runtime, owner, paid, phase, target):
+    if paid['status'] != 'authoring_ready':
+        return await runtime._pending(paid, 'prepare', target, 0, 1)
+    # Recover the exact provider text, including malformed/duplicate fields, from
+    # the purchased response artifact; never substitute reserialized JSON.
+    attempt = paid['attempt']
+    request_record = await runtime.read(attempt['input_manifest'], 'manifest')
+    prepared = await restore_story_owner(cloud=runtime.cloud, project_id=runtime.identity['project_id'],
+        user_id=runtime.identity['user_id'], input_reference=request_record['input_reference'], limits=runtime.limits.images)
+    response = await runtime.read(attempt['response_manifest'], 'observation')
+    texts = [part.get('text') for item in response.get('output', []) if item.get('type') == 'message'
+        and item.get('role') == 'assistant' for part in item.get('content', []) if part.get('type') == 'output_text']
+    if len(texts) != 1 or not isinstance(texts[0], str):
+        raise DirectorInputError('Owner response does not contain one exact JSON result')
+    receipt = await accept_story_owner(cloud=runtime.cloud, project_id=runtime.identity['project_id'],
+        user_id=runtime.identity['user_id'], prepared=prepared, raw_response=texts[0])
+    if receipt['status'] != 'accepted':
+        return runtime.result('needs_input', stage='prepare', diagnostic_reference=receipt['receipt_reference'])
+    if phase == 'visuals':
+        task = json.loads(prepared.assembled.task_json)['OWNER_REQUEST']['task']
+        bible_id = task['runtime_context']['bible_id']
+        revision = task['runtime_context']['revision_stamp']
+        candidate = await runtime.put({'format': 'ms.director_review/v1', 'stage': 'look',
+            'target_id': bible_id, 'revision_stamp': revision, 'visual_bible_reference': receipt['result_reference'],
+            'receipt_reference': receipt['receipt_reference'], 'catalog_reference': runtime.context['refs']['catalog_draft'],
+            'catalog_sources_reference': runtime.context['refs']['catalog_sources'],
+            'component_names': (await runtime.read(runtime.context['refs']['catalog_sources'], 'manifest'))['component_names']})
+        review_id = runtime.id(bible_id, 'review', revision)
+        await runtime.runs.publish_review(**runtime.identity, **runtime.fence, stage='look', target_id=bible_id,
+            review_id=review_id, revision_stamp=revision, candidate_reference=candidate)
+        return runtime.result('pending_review', stage='prepare', prepared_phase='visuals', review_id=review_id,
+            target_id=bible_id, receipt_reference=receipt['receipt_reference'], draft_reference=receipt['result_reference'])
+    output_key = 'coverage' if phase == 'coverage' else 'clip_plan' if phase == 'clip_planning' else 'clip_lane'
+    await _attach(runtime, {output_key: receipt['result_reference']})
+    if phase == 'clip_planning':
+        # A durable clip plan is the checkpoint between distinct metered owners.
+        return await prepare_claimed_production(runtime)
+    return runtime.result('complete', stage='prepare', completed=1, total=1,
+        prepared_phase=phase, receipt_reference=receipt['receipt_reference'], result_reference=receipt['result_reference'])

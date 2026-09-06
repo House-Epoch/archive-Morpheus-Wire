@@ -1,5 +1,6 @@
-"""Exact ms.directors/1.0.0 assembly; no hidden instruction suffixes."""
+"""Exact versioned director assembly; no hidden instruction suffixes."""
 from __future__ import annotations
+
 import hashlib
 import json
 from dataclasses import dataclass
@@ -8,6 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = ROOT / "docs/02-redesign/ms-handoff"
 RELEASE = "ms.directors/1.0.0"
+VIDEO_RELEASE = "ms.video-tools/2.0.0"
+VIDEO_SPEC = SPEC / "amendments/video-tools-v2"
 AGENTS = {"image_director": "frame_director_agent", "video_director": "video_director_agent"}
 COMMON_SECTIONS = {"CALL", "PROJECT", "STORY_SLICE", "CATALOG", "LOOK", "CONTINUITY", "MEDIA", "BOARDS", "EXECUTION", "USER_NOTES"}
 
@@ -24,7 +27,21 @@ def release_path(relative: str) -> Path:
     return SPEC / relative
 
 
-def verify_release() -> dict:
+def verify_release(prompt_release: str = RELEASE) -> dict:
+    if prompt_release == VIDEO_RELEASE:
+        release = json.loads((VIDEO_SPEC / "release.json").read_text(encoding="utf-8"))
+        if release["release"] != VIDEO_RELEASE:
+            raise DirectorInputError("Unexpected video prompt release")
+        for entry in release["files"]:
+            path = (VIDEO_SPEC / entry["path"]).resolve()
+            if not path.is_relative_to(VIDEO_SPEC.resolve()):
+                raise DirectorInputError("Invalid release leaf path")
+            content = path.read_bytes().replace(b"\r\n", b"\n")
+            if hashlib.sha256(content).hexdigest() != entry["sha256"]:
+                raise DirectorInputError("Video director release drift: " + entry["path"])
+        return release
+    if prompt_release != RELEASE:
+        raise DirectorInputError("Unknown director prompt release")
     release = json.loads((SPEC / "contracts/director-prompt-release.json").read_text(encoding="utf-8"))
     if release["prompt_release"] != RELEASE:
         raise DirectorInputError("Unexpected director prompt release")
@@ -45,14 +62,16 @@ class AssembledDirector:
 
 
 def assemble(role: str, task: dict) -> AssembledDirector:
-    verify_release()
     if role not in AGENTS:
         raise DirectorInputError("Unknown director role")
     target = "TARGET_FRAME" if role == "image_director" else "TARGET_CLIP"
     if set(task) != COMMON_SECTIONS | {target}:
         raise DirectorInputError("Task must supply the exact director input sections")
     call = task["CALL"]
-    if call.get("prompt_release") != RELEASE or call.get("agent_role") != role:
+    prompt_release = call.get("prompt_release")
+    verify_release(prompt_release)
+    if (call.get("agent_role") != role
+            or role == "image_director" and prompt_release != RELEASE):
         raise DirectorInputError("CALL release/role mismatch")
     if call.get("execution_mode") not in ("production", "evaluation"):
         raise DirectorInputError("Explicit execution mode required")
@@ -66,15 +85,25 @@ def assemble(role: str, task: dict) -> AssembledDirector:
     # Option contents retain the ProviderCapability schema. The bundle shape
     # is a runtime view, not a second authored story contract.
     options = task["EXECUTION"].get("operation_options", [])
-    operations = [option["capability"]["operation"] for option in options]
-    if len(operations) != len(set(operations)):
-        raise DirectorInputError("Ambiguous routes: at most one capability per operation")
+    if prompt_release == VIDEO_RELEASE:
+        identities = [(option.get("route_id"), option.get("request_profile_id")) for option in options]
+        if any(not all(isinstance(value, str) and value for value in identity) for identity in identities):
+            raise DirectorInputError("Video route/profile identities required")
+        if len(identities) != len(set(identities)):
+            raise DirectorInputError("Ambiguous video route/profile identity")
+    else:
+        operations = [option["capability"]["operation"] for option in options]
+        if len(operations) != len(set(operations)):
+            raise DirectorInputError("Ambiguous routes: at most one capability per operation")
     agent = AGENTS[role]
     paths = [release_path("prompts/SHARED-CONTRACT.md"), *(
         ROOT / f"agent_prompts/agents/{agent}/{leaf}.md" for leaf in ("1_role", "3_thinking", "2_emit"))]
+    if prompt_release == VIDEO_RELEASE:
+        paths = [VIDEO_SPEC / "SHARED-CONTRACT.md", *(
+            VIDEO_SPEC / f"agent_prompts/agents/{agent}/{leaf}.md" for leaf in ("1_role", "3_thinking", "2_emit"))]
     instruction = "\n\n".join(path.read_text(encoding="utf-8") for path in paths)
     # Task data is a separate transport message, never interpolated into the
     # trusted instruction. Actual attachments are added by the media caller.
     task_json = json.dumps(task, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    return AssembledDirector(instruction, task_json, RELEASE,
+    return AssembledDirector(instruction, task_json, prompt_release,
         hashlib.sha256(instruction.encode()).hexdigest(), hashlib.sha256(task_json.encode()).hexdigest())

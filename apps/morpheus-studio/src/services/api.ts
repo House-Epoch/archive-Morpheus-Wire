@@ -215,10 +215,8 @@ function webSocketBaseForProject(projectId: string): string {
   return wsBaseUrl;
 }
 
-// Every deliverable the studio assembles and streams per request, rather than
-// serving from a file under /file/. The Output tab downloads these with a bare
-// `fetch` — it needs the blob to give the download a filename — so no
-// Authorization header is attached and the token has to ride on the URL.
+// Deliverables opened directly by media elements or the export wizard need
+// query authentication. Output-tab downloads use fetchApiBlob headers instead.
 //
 // This list is the whole reason a download works or 401s, and it had only ever
 // grown to the two storyboard routes while `web/routes/frame_review.py` added
@@ -259,7 +257,7 @@ function withAccessTokenQuery(url: string): string {
   }
   try {
     const parsed = new URL(url, urlBase());
-    if (!shouldAttachAccessToken(parsed)) {
+    if (!isTrustedApiOrigin(parsed) || !shouldAttachAccessToken(parsed)) {
       return parsed.toString();
     }
     if (apiAccessToken && !parsed.searchParams.has('access_token')) {
@@ -271,6 +269,12 @@ function withAccessTokenQuery(url: string): string {
   } catch {
     return url;
   }
+}
+
+function isTrustedApiOrigin(parsed: URL): boolean {
+  return [urlBase(), bridgeBaseUrl, typeof window === 'undefined' ? '' : window.location.origin]
+    .filter(Boolean)
+    .some((base) => new URL(base, urlBase()).origin === parsed.origin);
 }
 
 // Dedupe concurrent rebind attempts per project, and back off briefly after a
@@ -1147,13 +1151,17 @@ async function fetchApiBlob(
     if (
       allowRebind &&
       projectId &&
-      [401, 404, 405, 409, 500, 502, 503].includes(response.status) &&
+      [401, 404, 405, 500, 502, 503].includes(response.status) &&
       await rebindProjectRuntime(projectId)
     ) {
       return fetchApiBlob(endpoint, options, false);
     }
     const raw = await response.text().catch(() => '');
-    throw new Error(raw.trim() || `HTTP ${response.status}`);
+    let payload: unknown = null;
+    try { payload = JSON.parse(raw); } catch { /* Proxy text is not member copy. */ }
+    const problem = problemFromPayload(response.status, payload);
+    problem.correlationId = problem.correlationId || problem.correlation_id || correlationIdOf(response) || undefined;
+    throw new ApiProblemError(problem);
   }
 
   const contentType = response.headers.get('content-type') || '';
@@ -1962,6 +1970,96 @@ export const MediaSpendAPI = {
   },
 };
 
+export interface ProductionRun {
+  run_id: string;
+  version: number;
+  status: 'pending_preparation' | 'ready' | 'closed';
+  context_reference: Record<string, string>;
+  context: {
+    format: 'ms.director_runtime/v1'; mode: 'ms.director'; project_id: string;
+    authoring_revision: string; revision_stamp: Record<string, string>;
+    review_policy: 'human_every_frame' | 'automatic_clear_after_scene_opening';
+    refs: Record<string, unknown>; prerequisites: string[];
+  };
+}
+
+export interface ProductionVideoDecision {
+  format: 'ms.video-tools/2.0.0';
+  selection: { route_id: string; request_profile_id: string;
+    visual_input_mode: 'single_frame' | 'reference_set' | 'storyboard' | 'video_source' | 'editorial';
+    board_artifact_id: string | null; visual_guidance: string };
+  envelope: { schema_version: string; agent_role: 'video_director'; context_id: string; status: 'ready';
+    result: Record<string, unknown> & { clip_id: string; decision_summary: string };
+    missing_ids: string[]; errors: unknown[]; decision_summary: string };
+}
+
+export interface ProductionReview {
+  current?: boolean;
+  id: string; run_id: string; stage: 'frames' | 'clips' | 'look'; target_id: string;
+  revision_stamp: Record<string, string>; candidate_reference: Record<string, string>;
+  decision: 'pending' | 'approved' | 'rejected'; reviewer_user_id: string | null;
+  reason: string | null;
+  preview_url?: string;
+  video_direction?: ProductionVideoDecision;
+  renderer?: { provider: string; model: string; request_profile_id: string; route_id: string; operation: string };
+  observation?: { summary: string; facts: string[]; differences: unknown[]; uncertainties: unknown[]; recommendation: string };
+  visual_bible?: { bible_id: string; values: Record<string, unknown>; overrides: unknown[]; locks: unknown[];
+    unresolved_decisions: string[]; reference_artifact_ids: string[]; source_ids: string[] };
+  reference_previews?: { artifact_id: string; url: string }[];
+  component_names?: Record<string, string>;
+  catalog?: { entries: { entity_id: string; kind: string; display_name: string; description: string;
+    variants: { variant_id: string; component_ids: string[]; identity_locks: string[]; availability: string;
+      assets: { artifact: { artifact_id: string }; role: string; approval: string }[] }[] }[] } | null;
+}
+
+export interface ProductionBootstrap {
+  authoring_revision: string;
+  scenes: { scene_id: string; title: string; scope: string | null }[];
+  scopes: string[];
+  prerequisites: string[];
+  tariff_revision?: string;
+  capability_revision?: string;
+}
+
+export interface ProductionDiagnostic { job_id: string; message: string; error_type?: string; reference?: Record<string, string> }
+
+/** All mutations require an explicit owner action; reads never start work. */
+export const ProductionRunsAPI = {
+  mode: (projectId: string): Promise<{ enabled: boolean }> => fetchApi(`/api/projects/${projectId}/production-mode`),
+  bootstrap: (projectId: string): Promise<ProductionBootstrap> =>
+    fetchApi(`/api/projects/${projectId}/production-runs/bootstrap`),
+  current: (projectId: string): Promise<{ enabled: boolean; run: ProductionRun | null }> =>
+    fetchApi(`/api/projects/${projectId}/production-runs/current`),
+  create: (projectId: string, value: {
+    mode: 'ms.director'; run_id: string; authoring_revision: string;
+    plan: Record<string, unknown>; revision_stamp: Record<string, string>;
+    review_policy: ProductionRun['context']['review_policy']; refs?: Record<string, unknown>;
+    authorize_framing: true; authorize_clip_timing: boolean; authoring_reason: string; scope: string;
+  }): Promise<ProductionRun> => fetchApi(`/api/projects/${projectId}/production-runs`, {
+    method: 'POST', body: JSON.stringify(value),
+  }),
+  get: (projectId: string, runId: string): Promise<{
+    run: ProductionRun; budget: Record<string, unknown>; reviews: ProductionReview[]; diagnostic?: ProductionDiagnostic | null;
+  }> => fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}`),
+  attach: (projectId: string, runId: string, expectedVersion: number, refs: Record<string, unknown>): Promise<ProductionRun> =>
+    fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}/artifacts`, {
+      method: 'POST', body: JSON.stringify({ expected_version: expectedVersion, refs }),
+    }),
+  close: (projectId: string, run: ProductionRun, reason: string): Promise<ProductionRun> =>
+    fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/close`, {
+      method: 'POST', body: JSON.stringify({ expected_version: run.version, reason }),
+    }),
+  approveStage: (projectId: string, run: ProductionRun, stage: 'prepare' | 'frames' | 'clips'): Promise<Record<string, unknown>> =>
+    fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/stages`, {
+      method: 'POST', body: JSON.stringify({ stage, authorize: true,
+        expected_version: run.version, authoring_revision: run.context.authoring_revision }),
+    }),
+  review: (projectId: string, review: ProductionReview, decision: 'approved' | 'rejected', reason: string): Promise<ProductionReview> =>
+    fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(review.run_id)}/reviews/${encodeURIComponent(review.id)}`, {
+      method: 'POST', body: JSON.stringify({ revision_stamp: review.revision_stamp, decision, reason }),
+    }),
+};
+
 export const WorkflowAPI = {
   /**
    * Approve a human gate. That click *is* the spend approval for the paid
@@ -2343,6 +2441,31 @@ export const OutputAPI = {
         ...item,
         url: item.url ? normalizeAssetUrl(item.url) || item.url : item.url,
       })),
+    };
+  },
+  download: async (url: string): Promise<{ blob: Blob; filename?: string }> => {
+    const parsed = new URL(url, urlBase());
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+      throw new Error('Unsupported download URL.');
+    }
+    const endpoint = parsed.pathname.replace(/^\/runtime\/[^/]+(?=\/api\/projects\/)/, '');
+    if (isTrustedApiOrigin(parsed) && /^\/api\/projects\/[^/]+\//.test(endpoint)) {
+      // Resolve the active runtime once, refresh expired auth normally, and
+      // keep credentials out of the URL even if a legacy response included them.
+      parsed.searchParams.delete('access_token');
+      parsed.searchParams.delete('share_token');
+      return fetchApiBlob(`${endpoint}${parsed.search}`);
+    }
+    // Signed Storage/asset URLs authorize themselves. Never give an external
+    // host the Studio bearer, share token, or cookies.
+    const response = await fetchWithTimeout(parsed.toString(), { credentials: 'omit' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if ((response.headers.get('content-type') || '').includes('text/html')) {
+      throw new Error('The download returned a page instead of a file.');
+    }
+    return {
+      blob: await response.blob(),
+      filename: filenameFromContentDisposition(response.headers.get('content-disposition')),
     };
   },
 };
@@ -3091,6 +3214,7 @@ export const API = {
   chat: AgentChatAPI,
   feedback: AlphaFeedbackAPI,
   workflow: WorkflowAPI,
+  productionRuns: ProductionRunsAPI,
   mediaSpend: MediaSpendAPI,
   workers: WorkersAPI,
   ws: wsService,

@@ -174,7 +174,7 @@ async def test_targeted_v2_export_is_durable_degraded_preview(monkeypatch, tmp_p
 
 
 @pytest.mark.asyncio
-async def test_full_v2_export_stitches_clips_that_are_not_done(monkeypatch, tmp_path) -> None:
+async def test_full_v2_export_rejects_missing_required_clips(monkeypatch, tmp_path) -> None:
     sa = _FakeStoryAtom(tmp_path)
     report = media_export.NativeExportReport()
     captured = {}
@@ -199,15 +199,31 @@ async def test_full_v2_export_stitches_clips_that_are_not_done(monkeypatch, tmp_
 
     await media_export._export_video(sa, report, "film")
 
-    assert captured["hydrated"] == ["video/clips/clip_001.mp4", "video/clips/clip_003.mp4"]
-    assert report.completed == ["export:film"]
+    assert "hydrated" not in captured
+    assert report.completed == []
     assert report.rendered == []
     _args, stamped = sa.stamps[-1]
-    assert stamped["status"] == "degraded"
-    assert stamped["partial"] is True
-    assert stamped["artifact_id"] == ""
-    assert stamped["ordered_clip_ids"] == ["clip_001", "clip_003"]
-    assert stamped["omitted_clip_ids"] == ["clip_002"]
+    assert stamped["status"] == "failed"
+    assert stamped["error"] == "missing complete clips: clip_002"
+
+
+@pytest.mark.parametrize("selected", [["clip_001", "clip_002"], []])
+def test_explicit_preview_does_not_silently_omit_selected_missing_clips(monkeypatch, tmp_path, selected) -> None:
+    monkeypatch.setattr(
+        media_export,
+        "_v2_export_rows",
+        lambda *_args, **_kwargs: (["clip_001", "clip_002"], ["video/clips/clip_001.mp4", ""]),
+    )
+    plan = media_export._plan_video_export(_FakeStoryAtom(tmp_path), "film", only_clip_ids=selected)
+    assert plan.error
+
+
+def test_unstamped_scratch_clip_is_not_export_authority(tmp_path) -> None:
+    path = tmp_path / "video/clips/clip_001.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"leftover-paid-attempt")
+    record = SimpleNamespace(identity="clip_001", package={"clip_id": "clip_001"})
+    assert media_export._v2_export_artifact(tmp_path, record, None) == ""
 
 
 @pytest.mark.asyncio
