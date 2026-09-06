@@ -1,0 +1,162 @@
+"""Real cloud board pixels and director transport; synthetic owned DB snapshot."""
+import base64
+import json
+from copy import deepcopy
+from types import SimpleNamespace
+
+import pytest
+
+from pipeline.directing.media import (
+    DirectorMediaLimits,
+    prepare_image_director,
+    restore_image_director,
+)
+from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.rolling_frame_board import prepare_rolling_frame_board
+from pipeline.production.artifacts import CloudArtifacts
+from pipeline.production.board import canonical, digest
+from tests.test_ms_director_media import fixture, pixels
+from tests.test_ms_director_release import task
+from tests.test_ms_video_media import setup
+
+
+async def history(monkeypatch):
+    db, cloud, board, state, first, catalog, _, put = await setup(monkeypatch)
+    scene = fixture('frame-intent')['scene_id']
+    first_slot = state['slots'][0]
+    first_slot['scene_id'] = scene
+    observation = fixture('observation')
+    observation.update(artifact_id=first.artifact_id, intent_id=first_slot['frame_id'])
+    observation['evidence'][0]['artifact_id'] = first.artifact_id
+    first_slot['acceptance']['record']['observation'] = (await put(observation, 'observation')).reference()
+    second = deepcopy(fixture('frame-intent'))
+    second.update(frame_id='frame_0003', ordinal=3)
+    second_artifact = await put(pixels('blue', (64, 48)), 'frame', 'image/png')
+    direction = fixture('frame-direction')
+    direction.update(frame_id=second['frame_id'], intent_sha256=digest(second))
+    direction_ref = await put({'agent_role':'image_director','status':'ready','result':direction}, 'observation')
+    second_obs = deepcopy(observation)
+    second_obs.update(observation_id='observation_0003', artifact_id=second_artifact.artifact_id, intent_id=second['frame_id'])
+    second_obs['evidence'][0]['artifact_id'] = second_artifact.artifact_id
+    second_obs_ref = await put(second_obs, 'observation')
+    state['slots'].append({'frame_id':second['frame_id'],'scene_id':scene,'accepted_take_id':'take-2',
+        'acceptance':{'id':'take-2','record':{'artifact':second_artifact.reference(),
+            'direction':direction_ref.reference(),'observation':second_obs_ref.reference()}}})
+    target = deepcopy(second)
+    target.update(frame_id='frame_0004', ordinal=4)
+    state['slots'].append({'frame_id':target['frame_id'],'scene_id':scene,'accepted_take_id':None,'acceptance':None})
+    coverage = fixture('coverage-plan')
+    coverage['frame_intents'] = [fixture('frame-intent'), second, target]
+    state['lane']['coverage_reference'] = (await put(coverage, 'intent')).reference()
+    identity = {'project_id':'test-project','user_id':db.user,'run_id':state['run_id']}
+    async def read(reference, role):
+        return await board._json(identity['project_id'], identity['user_id'], reference, role)
+    async def persist(value):
+        return (await put(value, 'manifest')).reference()
+    runtime = SimpleNamespace(identity=identity,context={'refs':{'catalog':catalog.reference()}},
+        board=board,read=read,put=persist)
+    return runtime, state, target, cloud, db, first, second_artifact
+
+
+@pytest.mark.asyncio
+async def test_complete_scene_board_preserves_all_originals_observations_and_cast_tags(monkeypatch):
+    runtime, state, target, cloud, _, first, second = await history(monkeypatch)
+    result = await prepare_rolling_frame_board(runtime, target, state, 2)
+    record = result['scene_storyboard']
+    assert record['panel_order'] == ['frame_0002','frame_0003']
+    assert [cell['acceptance_id'] for cell in record['accepted_panels']] == ['take-1','take-2']
+    assert [cell['source_sha256'] for cell in record['accepted_panels']] == [first.sha256,second.sha256]
+    assert all('cast_mara' in cell['entity_ids'] and cell['variant_ids'] and cell['component_ids']
+        for cell in record['accepted_panels'])
+    assert result['prior_accepted_artifact_ids'] == [first.artifact_id, second.artifact_id]
+    assert len(result['observations']) == len(result['observation_references']) == 2
+    assert len(result['selections']) == 3 and result['selections'][-1].allowed_reference_roles == ()
+    assert record['board']['purpose'] == 'analysis' and record['board']['annotation_mode'] == 'minimal_labels'
+    _, raw = await CloudArtifacts(cloud.client, namespace=cloud.namespace).read(
+        project_id=runtime.identity['project_id'], user_id=runtime.identity['user_id'],
+        artifact_id=result['context_reference']['artifact_id'])
+    assert json.loads(raw) == record
+
+
+@pytest.mark.asyncio
+async def test_exact_scene_history_reaches_real_director_transport_and_cold_restore(monkeypatch):
+    runtime, state, target, cloud, _, first, second = await history(monkeypatch)
+    result = await prepare_rolling_frame_board(runtime, target, state, 2)
+    value = task('image_director')
+    value['PROJECT'] = {'project_id':'test-project'}
+    value['TARGET_FRAME'] = {'intent':target,'intent_sha256':digest(target),'pinned_references':None}
+    manifest = fixture('context')
+    manifest.update(target_id=target['frame_id'], required_ids=[target['frame_id']],loaded_ids=[target['frame_id']],
+        prior_accepted_artifact_ids=result['prior_accepted_artifact_ids'],
+        observation_ids=[row['observation_id'] for row in result['observations']])
+    value['CALL']['context_manifest'] = manifest
+    value['BOARDS'] = {'rolling_scene':result['scene_storyboard'], 'context_reference':result['context_reference']}
+    limits = DirectorMediaLimits(12,2_000_000,8_000_000,2_000_000)
+    prepared = await prepare_image_director(cloud=cloud,project_id='test-project',user_id=runtime.identity['user_id'],
+        task=value,selections=result['selections'],required_visual_artifact_ids=[s.reference['artifact_id'] for s in result['selections']],
+        observation_references=result['observation_references'],limits=limits)
+    sent = prepared.messages()[1]['content']
+    assert base64.b64decode(sent[2]['image_url']['url'].split(',',1)[1]) == pixels('red',(64,48))
+    assert base64.b64decode(sent[4]['image_url']['url'].split(',',1)[1]) == pixels('blue',(64,48))
+    assert prepared.attachments[-1].manifest()['annotated'] is True
+    reference = await runtime.put(prepared.record())
+    restored = await restore_image_director(cloud=CloudArtifacts(cloud.client,namespace=cloud.namespace),
+        project_id='test-project',user_id=runtime.identity['user_id'],input_reference=reference,limits=limits)
+    assert restored.record() == prepared.record()
+    assert [row['artifact_id'] for row in json.loads(restored.assembled.task_json)['CONTINUITY']['observations']] == [first.artifact_id,second.artifact_id]
+
+
+@pytest.mark.asyncio
+async def test_scene_opening_explicitly_has_no_invented_history_or_cloud_writes(monkeypatch):
+    runtime, state, target, _, db, _, _ = await history(monkeypatch)
+    target = {**target, 'frame_id':state['slots'][0]['frame_id']}
+    before = len(db.requests)
+    result = await prepare_rolling_frame_board(runtime, target, state, 0)
+    assert result['scene_storyboard']['panel_order'] == [] and result['scene_storyboard']['board'] is None
+    assert result['selections'] == [] and result['observations'] == [] and len(db.requests) == before
+
+
+@pytest.mark.asyncio
+async def test_new_scene_keeps_global_predecessor_identity_without_mislabeling_old_scene_panels(monkeypatch):
+    runtime, state, target, _, _, _, _ = await history(monkeypatch)
+    target = {**target, 'scene_id':'scene_next'}
+    state['slots'][2]['scene_id'] = target['scene_id']
+    result = await prepare_rolling_frame_board(runtime,target,state,2)
+    assert result['scene_storyboard']['predecessor_acceptance_id'] == 'take-2'
+    assert result['scene_storyboard']['panel_order'] == [] and result['selections'] == []
+
+
+@pytest.mark.asyncio
+async def test_board_change_during_context_persistence_requires_fresh_preparation(monkeypatch):
+    runtime, state, target, _, _, _, _ = await history(monkeypatch)
+    put = runtime.put
+    async def replace_after_write(value):
+        reference = await put(value)
+        state['revision_stamp']['board_revision'] = 'replacement-board'
+        return reference
+    runtime.put = replace_after_write
+    with pytest.raises(DirectorInputError, match='changed during preparation'):
+        await prepare_rolling_frame_board(runtime,target,state,2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', ['missing_take','wrong_take','wrong_target','foreign_run','wrong_observation'])
+async def test_unaccepted_foreign_or_mismatched_history_cannot_become_context(monkeypatch, change):
+    runtime, state, target, cloud, _, _, _ = await history(monkeypatch)
+    if change == 'missing_take':
+        state['slots'][0]['accepted_take_id'] = None
+    elif change == 'wrong_take':
+        state['slots'][0]['accepted_take_id'] = 'not-this-take'
+    elif change == 'wrong_target':
+        target = {**target,'frame_id':'different'}
+    elif change == 'foreign_run':
+        state['run_id'] = 'different'
+    else:
+        observation_ref = state['slots'][0]['acceptance']['record']['observation']
+        observation = await runtime.read(observation_ref,'observation')
+        observation['intent_id'] = 'frame_foreign'
+        updated = await cloud.put(project_id='test-project',user_id=runtime.identity['user_id'],
+            content=canonical(observation),media_type='application/json',role='observation')
+        state['slots'][0]['acceptance']['record']['observation'] = updated.reference()
+    with pytest.raises(DirectorInputError):
+        await prepare_rolling_frame_board(runtime,target,state,2)
