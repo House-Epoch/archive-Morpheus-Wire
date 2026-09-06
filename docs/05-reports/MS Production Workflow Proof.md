@@ -79,8 +79,37 @@ is `20260905-ms-followup-upgraded-eb5437ae.*` and
 
 ## Remaining live proof
 
-The next production run must record its exact budget and run identities,
-reviewed visual bible and plates, complete canonical coverage, ordered frame
+The native owner authorized run `b1c71e04-fd7f-4c5b-95e7-7bec27800e82`
+with $40 provider cost, $10 repair reserve, six exact frames, 18 image and
+18 video attempts, 100 agent calls, 240 generated seconds and 60 final seconds.
+Each target has at most three attempts, with three response repairs and two
+coverage replans. Every frame requires review; framing and bounded clip timing
+were explicitly approved. The exact brief is retained in the owner consent.
+
+The first real preparation job `b13388f5-5c5a-44be-9927-bae9efed1515`
+was claimed by Railway production at the deployed revision. It persisted the
+repaired source and graph, imported the catalog and saved the complete owner
+request. It then stopped before any paid attempt because the installed SQL
+reservation guard admitted only `:director`, excluding both `:owner` and
+`:observer`. The durable diagnostic is
+`f265fa9a-940d-5c21-ad85-421399984d71`; committed cost and holds remained zero.
+
+Migration `20260905200000_ms_reasoning_request_families.sql` fixes both
+reservation and settlement gates, retaining all other authority, tariff,
+receipt and replay checks. It passed six isolated hosted PostgreSQL checks
+using the actual captured owner request, plus fifteen board SQL tests, and
+was applied to production on 2026-09-06 at 04:01:51 UTC. Its reviewed SHA-256
+is `0983fd6818274d312708e442d4796ef21614ea385afba11bd75d51448952b85f`.
+
+The same native run exposed that the primary gateway workspace route skipped
+the current production projection. Commit `7e5786ba` overlays current cloud
+acceptances after cached authored data and clears legacy media for an empty
+active plan; 72 gateway/output checks pass. Commit `123a6598` adds safe
+failure call locations and HTTP status without response bodies or locals;
+20 runtime checks pass. Their live deployment and resume are the next proof.
+
+The continuing run must record its reviewed visual bible and plates,
+complete canonical coverage, ordered frame
 acceptances, director renderer/input explanations, full clip/audio review,
 cloud resume evidence and accepted export. Until those results are recorded,
 the entire generated-story workflow is not claimed complete.
