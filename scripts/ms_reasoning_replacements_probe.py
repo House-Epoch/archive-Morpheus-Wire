@@ -7,9 +7,10 @@ import base64
 import hashlib
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 
 import psycopg
 from psycopg import sql
@@ -22,7 +23,8 @@ from pipeline.production.board import canonical
 from scripts.ms_director_probe_schema import create_schema
 from scripts.ms_frame_acceptance_probe import connect
 
-MIGRATION = Path(__file__).resolve().parents[1]/'supabase/migrations/20260906220000_ms_reasoning_replacements.sql'
+MIGRATION_DIR = Path(__file__).resolve().parents[1]/'supabase/migrations'
+MIGRATIONS = ['20260906220000_ms_reasoning_replacements.sql', '20260906221000_ms_reasoning_replacement_reservation.sql']
 
 
 async def capture(args):
@@ -52,13 +54,14 @@ def probe(captured):
     try:
         report['migration_hashes'] = create_schema(namespace, project, owner, job, fence, usage, include_loop=True)
         created = True
-        migration = MIGRATION.read_bytes()
-        report['migration_hashes'][MIGRATION.name] = hashlib.sha256(migration).hexdigest()
-        body = migration.decode().replace('\nbegin;', '\n', 1).rstrip().removesuffix('commit;')
-        body = body.replace('public.', namespace+'.').replace('auth.users', namespace+'.users')
-        body = re.sub(r'search_path\s*=\s*public\s*,\s*pg_temp', f'search_path={namespace},pg_temp', body)
         with connect() as conn:
-            conn.execute(body)
+            for filename in MIGRATIONS:
+                migration = (MIGRATION_DIR/filename).read_bytes()
+                report['migration_hashes'][filename] = hashlib.sha256(migration).hexdigest()
+                body = migration.decode().replace('\nbegin;', '\n', 1).rstrip().removesuffix('commit;')
+                body = body.replace('public.', namespace+'.').replace('auth.users', namespace+'.users')
+                body = re.sub(r'search_path\s*=\s*public\s*,\s*pg_temp', f'search_path={namespace},pg_temp', body)
+                conn.execute(body)
             conn.execute(sql.SQL('set search_path to {}').format(sql.Identifier(namespace)))
             conn.execute("update morpheuswire_pipeline_jobs set status='error'; update morpheuswire_project_execution_fences set status='released'")
 
@@ -138,6 +141,107 @@ def probe(captured):
             assert before == after and result['replacement_attempt_id'] == replacement
             assert conn.execute('select count(*) from morpheuswire_production_attempts where run_id=%s', (run,)).fetchone()[0] == 1
             report['checks'].append('one_mapping_replay_preserves_original_attempt_budget_usage_and_hold_exactly')
+
+            new_usage = str(uuid4())
+            conn.execute("insert into morpheuswire_usage_jobs(id,project_id,user_id,pipeline_job_id,job_type,status) values(%s,%s,%s,%s,'production_prepare','running')",
+                (new_usage, project, owner, job))
+            request_digest = 'e'*64
+            request_ref = asset({'format': 'synthetic-replacement-request/v1', 'request_digest': request_digest}, 'manifest')
+            tariff = {'provider': 'xai', 'model': 'synthetic-model', 'operation': 'responses', 'revision': 'tariff-v1',
+                'maximum_micro_usd': 2598304, 'additional_max_micro_usd': 500000, 'meters': [
+                    {'name': 'input_tokens', 'maximum_quantity': 500000, 'micro_usd_per_unit': 4, 'units_per_price': 1},
+                    {'name': 'output_tokens', 'maximum_quantity': 8192, 'micro_usd_per_unit': 12, 'units_per_price': 1}]}
+            reserve_args = [run, owner, replacement, 'visual-owner:owner', 'agent', True, request_digest,
+                Jsonb(tariff), Jsonb(revision), 2598304, 0, 'contract_repair', Jsonb(request_ref), new_usage]
+
+            def call(connection, name, values):
+                return connection.execute(sql.SQL('select {}.{}({})').format(sql.Identifier(namespace),
+                    sql.Identifier('morpheuswire_'+name), sql.SQL(',').join(sql.Placeholder() for _ in values)), values).fetchone()[0]
+
+            def reject_call(name, values, code):
+                try:
+                    call(conn, name, values)
+                except psycopg.Error as exc:
+                    if code not in exc.diag.message_primary:
+                        raise AssertionError('Unexpected SQL rejection class') from exc
+                else:
+                    raise AssertionError('SQL guard bypassed: '+code)
+
+            reject_call('reserve_director_request', [*reserve_args[:2], str(uuid4()), *reserve_args[3:]], 'target_attempt_unresolved')
+            reject_call('reserve_director_request', [*reserve_args[:3], 'other:owner', *reserve_args[4:]], 'reservation_conflict')
+            report['checks'].append('only_exact_mapped_repair_can_reserve_with_original_hold')
+
+            def cold_reserve(_):
+                with connect() as fresh:
+                    fresh.execute('set role service_role')
+                    return call(fresh, 'reserve_director_request', reserve_args)
+
+            # Independent hosted sessions contend on the real budget lock.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                simultaneous = list(pool.map(cold_reserve, range(2)))
+            assert simultaneous[0] == simultaneous[1]
+            reserved = simultaneous[0]
+            assert reserved['id'] == replacement and reserved['repair'] and reserved['purpose'] == 'contract_repair'
+            assert reserved['usage_job_id'] == new_usage
+            reserved_budget = conn.execute('select held_micro_usd,normal_held_micro_usd,counters from morpheuswire_production_budgets where id=%s', (run,)).fetchone()
+            assert reserved_budget == (5196608, 2598304, {'agent_call_cap': 2, 'image_attempt_cap': 0, 'video_attempt_cap': 0, 'generated_video_ms_cap': 0})
+            report['checks'].append('concurrent_reservation_replay_adds_one_distinct_repair_and_one_hold')
+            conn.execute("update morpheuswire_pipeline_jobs set status='running',cancel_requested=true where id=%s", (job,))
+            conn.execute("update morpheuswire_project_execution_fences set status='held',expires_at=now()+interval '5 minutes' where project_id=%s", (project,))
+            stopped = call(conn, 'stop_unsubmitted_production', [run,owner,job,fence,1])
+            assert stopped['canceled_attempt_ids'] == [replacement]
+            stopped_attempt = conn.execute('select to_jsonb(a) from morpheuswire_production_attempts a where id=%s', (replacement,)).fetchone()[0]
+            assert stopped_attempt['status'] == 'canceled' and stopped_attempt['stopped_before_submission']['reason'] == 'owner_stop'
+            assert conn.execute('select held_micro_usd from morpheuswire_production_budgets where id=%s', (run,)).fetchone()[0] == 2598304
+            wrong_namespace = str(uuid5(UUID(replacement), 'resume-after-owner-stop:'+replacement))
+            reject_call('reserve_director_request', [*reserve_args[:2], wrong_namespace, *reserve_args[3:]], 'target_attempt_unresolved')
+            resumed = str(uuid5(UUID(attempt), 'resume-after-owner-stop:'+replacement))
+            sql_resumed = conn.execute("select extensions.uuid_generate_v5(%s,'resume-after-owner-stop:'||%s::text)", (attempt,replacement)).fetchone()[0]
+            assert str(sql_resumed) == resumed
+            replacement = resumed
+            new_usage = str(uuid4())
+            conn.execute("insert into morpheuswire_usage_jobs(id,project_id,user_id,pipeline_job_id,job_type,status) values(%s,%s,%s,%s,'production_prepare','running')",
+                (new_usage, project, owner, job))
+            reserve_args[2], reserve_args[13] = replacement, new_usage
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                simultaneous = list(pool.map(cold_reserve, range(2)))
+            assert simultaneous[0] == simultaneous[1] and simultaneous[0]['id'] == replacement
+            assert conn.execute('select to_jsonb(a) from morpheuswire_production_attempts a where id=%s', (stopped_attempt['id'],)).fetchone()[0] == stopped_attempt
+            report['checks'].append('actual_owner_stop_then_cold_deterministic_resume_preserves_canceled_attempt_and_original_hold')
+            conn.execute("update morpheuswire_pipeline_jobs set cancel_requested=false where id=%s", (job,))
+            conn.execute("update morpheuswire_pipeline_jobs set status='running' where id=%s", (job,))
+            conn.execute("update morpheuswire_project_execution_fences set status='held',expires_at=now()+interval '5 minutes' where project_id=%s", (project,))
+            begin_args = [run, owner, replacement, job, fence, 1, request_digest]
+            reject_call('begin_director_request', [*begin_args[:4], str(uuid4()), *begin_args[5:]], 'stale_fence')
+            assert call(conn, 'begin_director_request', begin_args)['may_submit']
+            assert not call(conn, 'begin_director_request', begin_args)['may_submit']
+            report['checks'].append('fresh_fenced_usage_grant_gives_exactly_one_submission_permit')
+            # Synthetic provider evidence exercises SQL accounting without a
+            # provider POST, a real invoice claim, or any public wallet write.
+            response_id = 'synthetic-replacement-'+str(uuid4())
+            call(conn, 'record_production_receipt', [run, owner, replacement, request_digest, response_id,
+                Jsonb({'provider': 'xai', 'model': 'synthetic-model', 'operation': 'responses', 'request_id': response_id,
+                       'response_digest': 'a'*64})])
+            response_ref = asset({'id': response_id, 'status': 'completed', 'usage': {'cost_in_usd_ticks': 3607600000}}, 'observation')
+            call(conn, 'record_production_response', [run, owner, replacement, request_digest, response_id, Jsonb(response_ref)])
+            output_ref = asset({'format': 'synthetic-owner-result/v1'}, 'manifest')
+            terminal = {'request_id': response_id, 'status': 'succeeded', 'response_digest': response_ref['sha256'],
+                        'actual_micro_usd': 360760, 'actual_generated_ms': 0}
+            settle_args = [run, owner, replacement, 360760, 0, 'delivered', output_ref['artifact_id'], Jsonb(terminal),
+                Jsonb({'input_tokens': 1000, 'output_tokens': 200, 'cost_in_usd_ticks': 3607600000})]
+            with connect() as cold:
+                cold.execute('set role service_role')
+                completed = call(cold, 'settle_director_request', settle_args)
+                assert call(cold, 'settle_director_request', settle_args) == completed
+            assert completed['status'] == 'complete'
+            assert conn.execute('select to_jsonb(a),to_jsonb(u) from morpheuswire_production_attempts a join morpheuswire_usage_jobs u on u.id=a.usage_job_id where a.id=%s', (attempt,)).fetchone() == (before[0], before[2])
+            final_budget = conn.execute('select held_micro_usd,normal_held_micro_usd,committed_micro_usd,normal_committed_micro_usd from morpheuswire_production_budgets where id=%s', (run,)).fetchone()
+            assert final_budget == (2598304, 2598304, 360760, 0)
+            assert conn.execute('select count(*) from morpheuswire_token_usage where id=%s and usage_job_id=%s', (replacement,new_usage)).fetchone()[0] == 1
+            assert conn.execute("select count(*) from morpheuswire_outbox_events where run_id=%s and event_type='ms_production_attempt_reserved'", (run,)).fetchone()[0] == 2
+            report['checks'].append('cold_settlement_replay_keeps_original_unknown_hold_and_usage_unchanged')
+            report['synthetic_accounting'] = {'held_micro_usd': final_budget[0], 'committed_micro_usd': final_budget[2],
+                'original_attempt_unchanged': True, 'original_usage_unchanged': True, 'replacement_usage_rows': 1}
             conn.execute('reset role;set role authenticated')
             rejects(args, 'permission denied')
             report['checks'].append('browser_role_cannot_authorize')
