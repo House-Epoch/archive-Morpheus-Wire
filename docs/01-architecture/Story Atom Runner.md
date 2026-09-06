@@ -7,7 +7,7 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 # Story Atom Runner
 
 The MS production integration pins upstream main merge
-`20a80335f1b9d103091a370f535aad34ab65e8ad` (through Story Atom #106). It adds exact
+`c01c0c0166b54488e7b8a1bcb28d24ef78da75fb` (through Story Atom #107). It adds exact
 source/grid wrappers, canonical catalog projection, draft visual development,
 whole-source coverage and separate clip planning/performance contracts. The
 v2 video director wrapper preserves the shared inner handoff schema. These
@@ -19,6 +19,13 @@ the `previous_frame` role for continuity. It cannot substitute that image as
 the current opening anchor, bind a future frame, or invent an artifact. This
 allows the already-paid Paper Boat performance response to validate without
 altering its request, result or authored clocks.
+
+Clip director context includes the accepted cloud clip plan and its exact
+artifact reference. Plan-owned duration and selected-frame locks resolve only
+after hash, stable revision and target binding validation. Board revisions may
+advance as clips are accepted; source and authorization revisions must match.
+The four saved Paper Boat intents pass this pure context replay without new
+provider calls. This is automated replay evidence, not live video proof.
 
 The current pin excludes only `tags.authored_by` from required-story-ID traversal.
 Agent names such as `prop_agent` and `scene_agent` overlap canonical ID prefixes

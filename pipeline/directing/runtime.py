@@ -477,6 +477,9 @@ class DirectorRuntime:
             'board_id': 'board_' + self.context['run_id'], 'capability_id': revision['capability_revision'],
             'budget_snapshot_id': revision['budget_revision'],
             'visual_artifact_ids': [row.reference['artifact_id'] for row in selected]}
+        if stage == 'clips':
+            runtime_context['clip_plan'] = await self.read(refs['clip_plan'], 'intent')
+            runtime_context['clip_plan_reference'] = refs['clip_plan']
         projection = (await contract_call({'operation': 'production_target_context', 'context': {'projected_graph': graph,
             'source_text': source['text'], 'source_grid': source['grid'], 'runtime_context': runtime_context, 'intent': intent}}))['result']
         task = {'CALL': {'agent_role': 'image_director' if stage == 'frames' else 'video_director',
