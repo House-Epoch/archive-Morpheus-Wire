@@ -858,7 +858,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                 <GateCostEstimate
                   projectId={currentProject.id}
                   gate={continueGate}
-                  visible={gateOpen}
+                  visible={gateOpen && !directorAutomatic}
                 />
               ) : null}
               {showProgressButton ? (

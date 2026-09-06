@@ -343,7 +343,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             jobs = await runs.client.select_rows('morpheuswire_pipeline_jobs', filters={
                 'project_id': 'eq.' + project_id, 'owner_user_id': 'eq.' + actor,
                 'payload->ms_director->>run_id': 'eq.' + str(run_id), 'order': 'updated_at.desc', 'limit': '1'},
-                columns='id,job_key,status,message,payload')
+                columns='id,job_key,status,message,payload,cancel_requested')
             # Explicitly distinguish a run with no dispatch from an older API
             # that did not report queue state. This read never grants a stage.
             latest_job = ({'id': jobs[0]['id'], 'job_key': jobs[0]['job_key'],

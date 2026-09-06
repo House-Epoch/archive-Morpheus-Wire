@@ -19,6 +19,24 @@ beforeEach(() => { vi.spyOn(API.productionRuns, 'current').mockResolvedValue({ e
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('production approval behavior', () => {
+  it('shows the latest machine look repair without asking for another approval', async () => {
+    const automaticRun = { ...run, context: { ...run.context, review_policy: 'automatic_clear' as const } };
+    const older = { ...candidate, stage: 'look' as const, machine_managed: true, target_id: 'old-look' };
+    const latest: ProductionReview = { ...older, id: 'new-look', target_id: 'latest-look',
+      visual_bible: { bible_id: 'latest-look', values: { medium: 'Natural daylight' }, overrides: [], locks: [],
+        reference_artifact_ids: [], unresolved_decisions: [] },
+      look_preflight: { valid: false, issues: [{ message: 'Conflicting scene override' }] } };
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run: automaticRun });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run: automaticRun, budget: {}, reviews: [older, latest] });
+    const decide = vi.spyOn(API.productionRuns, 'review');
+    show();
+    await screen.findByText('Natural daylight');
+    expect(screen.queryByText('old-look')).toBeNull();
+    expect(screen.getByText('The worker applies focused repairs within the stored limits.')).toBeInTheDocument();
+    expect(screen.queryByText(/Another preparation call requires your approval/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Approve visual bible' })).toBeNull();
+    expect(decide).not.toHaveBeenCalled();
+  });
   it.each(['frames', 'clips'] as const)('resumes exact saved %s work once without approving a new render', async stage => {
     vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
     vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
@@ -392,6 +410,7 @@ describe('production approval behavior', () => {
     expect(await screen.findByText('Visual preparation needs repair')).toBeVisible();
     expect(screen.getByText(issue)).toBeVisible();
     expect(screen.getByRole('dialog').querySelector('script, img')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('checkbox')).toBeEnabled());
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.change(screen.getByLabelText('Review reason'), { target: { value: 'Preserve the locked lamp and repair the conflicting override.' } });
     expect(screen.getByRole('button', { name: 'Approve visual bible' })).toBeDisabled();

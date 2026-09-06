@@ -4,6 +4,47 @@ updated: 2026-09-06
 ---
 # MS Autonomous Production Verification
 
+Latest automated release checks: 1,022 Python media tests, 444 PostgreSQL
+contract tests, and 591 Studio tests pass. TypeScript and the production Vite
+build pass. These are automated checks, not a substitute for the live evidence
+below.
+
+All four Paper Boat frames were machine-accepted by 22:00:41 UTC. Native
+Studio showed three accepted images and the remaining story intent while the
+last frame was running. Mobile progress and upload-form contrast were checked
+at 390x844; cancel left production running. No browser warnings/errors appeared.
+
+The frame job then completed and settled, but video did not queue. Inspecting
+the actual deployed `morpheuswire_advance_pending_automatic_continuations`
+revealed its inherited selector only included prepare/frames. The exact saved
+frame-to-clip intent is `d80e7030-0d88-5c9f-964c-d325b3204e67`;
+usage `8832d239-788f-4b88-b8dd-c76b9e7a5a8a` is succeeded and the fence released.
+Additive migration `20260907055000_ms_clip_continuation_sweep.sql` changes only
+that selector to include clips. All 60 automatic-policy PostgreSQL tests pass;
+clip acceptance fixtures now use the batch sweep instead of bypassing it with
+direct dispatch. The new regression checks settlement ordering and exactly-once
+video admission. The migration preserves the current function's guards and ACLs.
+Immediately before deployment, the real queue had no running/queued/canceling
+jobs and Paper Boat had no unsettled attempts or holds.
+
+At 21:35:42 UTC the Paper Boat first frame was machine-accepted, verdict
+`80500f74-a7ef-5257-b3c7-4e6c80b5071a`, acceptance
+`b580e631-a44d-5be0-a68c-b25ffad3f862`. The actor is machine and the reviewer is
+null. Two warning differences (ripple origin and soft daylight) and four
+uncertainties were retained without a pause. The project browser was closed.
+The next director request `058e3b2a-e6bb-5434-bc5b-9de742dfee57` contains the exact
+accepted JPEG `efad567a-a28f-5135-80d7-f788974348b1`, observation
+`d1b5e516-f0a5-5ba6-96b7-380140464f89`, and rebuilt scene storyboard
+`89dc7136-2b3f-54da-b0c4-caa43454ddb6`. Its hash-verified cloud input artifact is
+`0d877150-41d2-5cda-80b5-d3e4b24cf6c0`.
+
+Native Studio on `9344b6431960` showed the actual first image, “Preparing next
+shot”, the retained differences/uncertainties, and “Machine-managed result”.
+Only stop/close controls were offered; no media approval was required. Browser
+warning/error logs were empty. The screenshot and exact cloud audit are saved
+under the central `20260906-autonomous` log directory. The tab was closed again
+after inspection. Clips and final assembly remain to be proven live.
+
 Implementation: [[MS Autonomous Sequential Production]]. Release branch:
 `codex/autonomous-sequential-media`, based on `d4c2b248` from current main.
 
@@ -194,3 +235,26 @@ machine-managed prompt selected by the trusted runtime. Nine upstream tests
 pass. Consumer verification has 122 passes before committing the new gitlink;
 the only failure then was the deliberately uncommitted pin vs HEAD comparison.
 PR 716 includes the pin and the native preparation-progress button correction.
+
+PR 716 deployed 9344b6431960 with upstream pin 78bf6ccbb24b7162b1777013b6423ac2c63ef300.
+All 123 consumer owner/repair/package/pin checks pass; both Railway services have
+no STORY_ATOM_REF override. Resume correlation f857b943af8d4e20bf868f74de08a852
+recovered the paid history. Native Studio opened the preparation progress view
+without an approval action and reported no browser errors.
+
+Machine look acceptance 5c9d9427-280a-5839-8f5d-929ff2d4f03b at 21:24:08 UTC
+accepted the new draft with actor=machine and reviewer_user_id=null. Its original
+paid decision summary retains compatible reference-lighting and framing choices.
+Coverage then completed, and automatic dispatch started frame job
+50512e28-8070-5880-80c3-2e5804fd536e while the project tab was closed. Four frame
+slots were registered. At 21:31 UTC the first image request was submitted and the
+worker yielded to recover that same request. No accepted frame or clip is yet
+claimed by this evidence.
+
+Two additional read-only progress corrections follow native inspection: choose
+the latest machine look rather than an older undecoded draft; keep its repair
+copy machine-managed. Surface a worker's terminal cancel_requested flag as stopped
+rather than a new error. Thirty-seven route/state tests and 35 focused modal tests
+pass. The full Studio suite passes all 591 tests after a historical-review test
+was made to wait for its inspection control to become enabled; production build
+passes. No financial or acceptance RPC changes are part of these display fixes.
