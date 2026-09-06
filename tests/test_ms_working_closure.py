@@ -53,3 +53,26 @@ def test_renamed_self_reference_terminates_without_losing_the_old_handle():
         found = resolve(store, [store.node('scene_0001')], prefixes=('cast_',), scope=None)
         assert [node.cid for node in found.nodes] == [renamed]
         assert found.unresolved == []
+
+
+def test_author_tags_do_not_invent_required_story_objects():
+    # Exact provenance shape retained in the hosted Paper Boat graph.
+    with Store(Path(':memory:'), 'project') as store:
+        store.write_node(cid='prop_paper_boat', type='prop', wave='2', authored_by='prop_agent',
+            run='r1', fields={'tags': {'wave': '2', 'kind': 'declare', 'authored_by': 'prop_agent'},
+                             'name': 'the paper boat'})
+        store.write_node(cid='scene_0001', type='scene', wave='4', authored_by='scene_agent',
+            run='r1', fields={'tags': {'authored_by': 'scene_agent'}, 'prop': 'prop_paper_boat'})
+        found = resolve(store, [store.node('scene_0001')], prefixes=('scene_', 'prop_'), scope=None)
+        assert [node.cid for node in found.nodes] == ['prop_paper_boat']
+        assert found.unresolved == []
+        assert store.node('prop_paper_boat').fields['tags']['authored_by'] == 'prop_agent'
+
+
+def test_author_metadata_exclusion_does_not_hide_missing_story_references():
+    with Store(Path(':memory:'), 'project') as store:
+        store.write_node(cid='scene_0001', type='scene', wave='4', authored_by='scene_agent',
+            run='r1', fields={'tags': {'authored_by': 'scene_agent', 'required': 'prop_tag_missing'},
+                             'prop': 'prop_agent', 'detail': {'authored_by': 'prop_nested_missing'}})
+        found = resolve(store, [store.node('scene_0001')], prefixes=('scene_', 'prop_'), scope=None)
+        assert found.unresolved == ['prop_agent', 'prop_nested_missing', 'prop_tag_missing']
