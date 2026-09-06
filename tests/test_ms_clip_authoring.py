@@ -107,6 +107,26 @@ class ClipAuthoringTests(unittest.TestCase):
         result['clip_intents'][0]['base_design']['references'][0]['artifact_id'] = 'invented_take'
         self.assertEqual(self.accept(result)['diagnostic']['code'], 'UNKNOWN_SOURCE_ID')
 
+    def test_performance_can_bind_exact_preceding_accepted_frame_for_continuity(self):
+        result = self.performance()
+        previous = deepcopy(result['clip_intents'][0]['base_design']['references'][0])
+        previous.update(binding_id='prior_context', role='previous_frame')
+        result['clip_intents'][1]['base_design']['references'].append(previous)
+        self.assertEqual(self.accept(result)['status'], 'accepted')
+        previous['role'] = 'opening_anchor'
+        self.assertEqual(self.accept(result)['diagnostic']['code'], 'UNKNOWN_SOURCE_ID')
+        previous.update(role='previous_frame', artifact_id='take_2')
+        self.assertEqual(self.accept(result)['diagnostic']['code'], 'UNKNOWN_SOURCE_ID')
+        previous['artifact_id'] = 'unknown'
+        self.assertEqual(self.accept(result)['diagnostic']['code'], 'UNKNOWN_SOURCE_ID')
+
+    def test_first_clip_cannot_invent_a_previous_frame(self):
+        result = self.performance()
+        reference = deepcopy(result['clip_intents'][0]['base_design']['references'][0])
+        reference.update(binding_id='future_context', role='previous_frame', artifact_id='take_1')
+        result['clip_intents'][0]['base_design']['references'].append(reference)
+        self.assertEqual(self.accept(result)['diagnostic']['code'], 'UNKNOWN_SOURCE_ID')
+
     def test_new_untimed_speech_is_owned_not_mechanically_retimed(self):
         self.args['projected_graph']['nodes'].pop()
         plan = self.plan()

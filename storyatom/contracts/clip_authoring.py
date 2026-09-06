@@ -197,6 +197,7 @@ def _validate_performance(result, task):
     frames = {frame['frame_id']: frame for frame in runtime['coverage_plan']['frame_intents']}
     known = set(task['context_manifest']['loaded_ids'])
     media = {row['frame_id']: row['record']['artifact']['artifact_id'] for row in runtime['accepted_frames']}
+    accepted_order = list(media)
     catalog_artifacts = {asset['artifact']['artifact_id'] for entry in runtime['catalog']['entries'] for variant in entry['variants'] for asset in variant['assets']}
     sources = {row['object_id']: row['fields'] for row in task['authored_sources']}
     for clip, assigned in zip(clips, plan['clips'], strict=True):
@@ -228,7 +229,11 @@ def _validate_performance(result, task):
         require(set(clip['offscreen_entity_ids']) <= known and (clip['audio_plan_id'] is None or clip['audio_plan_id'] in known),
                 'UNKNOWN_SOURCE_ID', '/clip_intents', 'offscreen identities and audio plans must resolve to canonical source')
         artifacts = catalog_artifacts | {media[identity] for identity in assigned['frame_ids']}
-        require(all(ref['artifact_id'] in artifacts for ref in clip['base_design']['references'])
+        opening_position = accepted_order.index(assigned['frame_ids'][0])
+        predecessor = media[accepted_order[opening_position-1]] if opening_position else None
+        require(all(ref['artifact_id'] in artifacts or
+                    (ref['role'] == 'previous_frame' and ref['artifact_id'] == predecessor)
+                    for ref in clip['base_design']['references'])
             and all(ref['role'] != 'opening_anchor' or ref['artifact_id'] == media[assigned['frame_ids'][0]] for ref in clip['base_design']['references']),
             'UNKNOWN_SOURCE_ID', '/references', 'references must be exact accepted or catalog artifacts')
 
