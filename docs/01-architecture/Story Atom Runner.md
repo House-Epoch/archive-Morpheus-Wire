@@ -1,18 +1,24 @@
 ---
 aliases: [story atom runner, vendor subprocess, storyatom adapter]
 tags: [type/concept, area/pipeline, project/morpheus-wire, project/story-atom]
-updated: 2026-09-05
+updated: 2026-09-06
 source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · vendors/STORY_ATOM_REF · scripts/restore_story_atom.sh
 ---
 # Story Atom Runner
 
 The MS production integration pins upstream main merge
-`922733908295abfddccc1337b96aeb3da765567d` (Story Atom #101 and #102). It adds exact
+`2643a9cfa06359d1fcaa1efe496cbb4031ede4cb` (through Story Atom #104). It adds exact
 source/grid wrappers, canonical catalog projection, draft visual development,
 whole-source coverage and separate clip planning/performance contracts. The
 v2 video director wrapper preserves the shared inner handoff schema. These
 mechanical operations run through the pinned subprocess; they do not submit
 provider calls or approve generated media. See [[MS Director Integration Continuation]].
+
+The current pin excludes only `tags.authored_by` from required-story-ID traversal.
+Agent names such as `prop_agent` and `scene_agent` overlap canonical ID prefixes
+but are writer provenance, not story dependencies. Other tag values and all
+story fields retain complete-context validation. This fixes the hosted Paper
+Boat script preflight without changing its stored graph or buying prior work again.
 
 Source preparation excludes unrelated legacy rendered products from canonical
 source claims, while requiring every dependency explicitly named by a canonical
