@@ -57,6 +57,18 @@ Windows' default text encoding; explicit UTF-8 and deployed-worker replay both
 confirm the original request hash is valid. Recovery after pin deployment is
 still required before claiming live clip generation.
 
+PR 718 deployed `e53fde0d43f4` with the matching 20a8033 pin. Authorized recovery
+at 22:30:34 UTC (correlation `4ba6826c81014e4790a6d9db00a8b598`) consumed the saved
+performance response and registered clip intent context without increasing
+the $3.907208 production spend. Before any renderer purchase it stopped at
+`build_visual_board`: default columns=2 rejected a one-frame clip. The default
+now chooses one column for one source, retaining rejection of explicitly invalid
+geometry and all pixel/revision/provenance checks. The 45 video/board/runtime
+tests pass; a further predecessor-input test brings focused runtime checks to
+26. Declared preceding frames are attached as full images with previous_frame
+permissions only. The gateway-only probe on e53fde0d passes with zero stalls;
+the skipped dedicated-account smoke still prevents a full probe claim.
+
 At 21:35:42 UTC the Paper Boat first frame was machine-accepted, verdict
 `80500f74-a7ef-5257-b3c7-4e6c80b5071a`, acceptance
 `b580e631-a44d-5be0-a68c-b25ffad3f862`. The actor is machine and the reviewer is

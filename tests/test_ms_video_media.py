@@ -86,11 +86,12 @@ async def setup(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_board_uses_exact_accepted_pixels_and_keeps_full_roll_call(monkeypatch):
+@pytest.mark.parametrize('columns', [None, 1])
+async def test_board_uses_exact_accepted_pixels_and_keeps_full_roll_call(monkeypatch, columns):
     db, cloud, board, snapshot, frame, catalog, _, _ = await setup(monkeypatch)
     options = dict(board=board, project_id='test-project', user_id=db.user, run_id=snapshot['run_id'],  # noqa: C408 - readable named test configuration
         expected_revision=snapshot['revision_stamp'], frame_ids=['frame_0002'], catalog_reference=catalog.reference(),
-        purpose='provider_guidance', columns=1, cell_width=160, cell_height=90)
+        purpose='provider_guidance', columns=columns, cell_width=160, cell_height=90)
     first = await build_visual_board(**options)
     again = await build_visual_board(**options)
     assert first == again
@@ -100,6 +101,8 @@ async def test_board_uses_exact_accepted_pixels_and_keeps_full_roll_call(monkeyp
     assert cell['chr_ids'] == ['chr_0002'] and 'cast_mara' in cell['entity_ids']
     _, raw = await cloud.read(project_id='test-project', user_id=db.user, artifact_id=first['provenance']['artifact_id'])
     assert len(json.loads(raw)['roll_call']) == len(fixture('catalog')['entries'])
+    with pytest.raises(DirectorInputError, match='geometry is not usable'):
+        await build_visual_board(**(options | {'columns': 2}))
     snapshot['slots'][0]['accepted_take_id'] = None
     with pytest.raises(DirectorInputError, match='accepted authored frame'):
         await build_visual_board(**options)

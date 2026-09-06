@@ -11,6 +11,24 @@ from pipeline.directing.prompts import DirectorInputError
 from pipeline.directing.runtime import DirectorRuntime
 
 
+def test_clip_continuity_attaches_the_exact_preceding_still_without_anchor_authority():
+    accepted = {key: {'acceptance': {'record': {'artifact': {'artifact_id': 'image-'+key}}}}
+                for key in ('first', 'second', 'third')}
+    intent = {'opening_frame_id': 'second', 'base_design': {'references': [
+        {'role': 'previous_frame', 'artifact_id': 'image-first'}]}}
+    selections = runtime_module._clip_predecessor_inputs(intent, accepted, ['second'])
+    assert len(selections) == 1
+    assert selections[0].reference == accepted['first']['acceptance']['record']['artifact']
+    assert selections[0].source_ids == ('first',)
+    assert selections[0].allowed_reference_roles == ('previous_frame',)
+    intent['base_design']['references'][0]['artifact_id'] = 'image-third'
+    with pytest.raises(DirectorInputError, match='exact preceding'):
+        runtime_module._clip_predecessor_inputs(intent, accepted, ['second'])
+    intent['opening_frame_id'] = 'first'
+    with pytest.raises(DirectorInputError, match='exact preceding'):
+        runtime_module._clip_predecessor_inputs(intent, accepted, ['first'])
+
+
 def setup_runtime(decision='pending'):
     runtime = DirectorRuntime.__new__(DirectorRuntime)
     runtime.identity = {'project_id': 'project-test', 'user_id': str(uuid4()), 'run_id': str(uuid4())}

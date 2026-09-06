@@ -55,6 +55,23 @@ from pipeline.production.visual_board import build_visual_board
 from pipeline.storyatom.contracts import contract_call
 
 
+def _clip_predecessor_inputs(intent, accepted, selected_frame_ids):
+    """Attach a declared preceding still without making it a current clip anchor."""
+    order = list(accepted)
+    position = order.index(intent['opening_frame_id'])
+    previous_id = order[position-1] if position else None
+    current_artifacts = {accepted[key]['acceptance']['record']['artifact']['artifact_id'] for key in selected_frame_ids}
+    result = []
+    for reference in intent['base_design']['references']:
+        if reference['role'] != 'previous_frame' or reference['artifact_id'] in current_artifacts:
+            continue
+        artifact = accepted[previous_id]['acceptance']['record']['artifact'] if previous_id else None
+        if artifact is None or reference['artifact_id'] != artifact['artifact_id']:
+            raise DirectorInputError('Clip continuity reference is not its exact preceding accepted frame')
+        result.append(ImageSelection(artifact, (previous_id,), ('previous_frame',)))
+    return result
+
+
 def _merge_image_selections(selections):
     """One byte-identical attachment can ground several accepted frame slots."""
     merged = {}
@@ -417,6 +434,7 @@ class DirectorRuntime:
                     raise DirectorInputError('Video needs the accepted authored frame: ' + frame_id)
                 selected.append(ImageSelection(accepted[frame_id]['acceptance']['record']['artifact'], (frame_id,),
                     ('opening_anchor', 'closing_anchor', 'action_beat', 'montage_cut', 'previous_frame')))
+            selected.extend(_clip_predecessor_inputs(intent, accepted, frames))
             derived = await build_visual_board(board=self.board, **self.identity, expected_revision=revision,
                 frame_ids=frames, catalog_reference=refs['catalog'], purpose='provider_guidance')
             board_refs.append(derived['provenance'])

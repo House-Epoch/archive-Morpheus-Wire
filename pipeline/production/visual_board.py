@@ -49,7 +49,7 @@ def _render(sources: list[bytes], labels: list[str], *, columns: int,
 
 async def build_visual_board(*, board: ProductionBoard, project_id: str, user_id: str,
                              run_id: str, expected_revision: dict, frame_ids: Sequence[str], catalog_reference: dict,
-                             purpose: str, annotation_mode: str = 'none', columns: int = 2,
+                             purpose: str, annotation_mode: str = 'none', columns: int | None = None,
                              cell_width: int = 640, cell_height: int = 360) -> dict:
     """Derive one ordered board and store both pixels and complete provenance.
 
@@ -63,6 +63,8 @@ async def build_visual_board(*, board: ProductionBoard, project_id: str, user_id
         raise DirectorInputError('Board needs explicit unique accepted frame IDs within the image limit')
     if purpose not in {'analysis', 'provider_guidance'} or annotation_mode not in {'none', 'minimal_labels'}:
         raise DirectorInputError('Explicit supported board purpose and annotation mode required')
+    if columns is None:
+        columns = min(2, len(selected))
     if any(type(value) is not int or value < 1 for value in (columns, cell_width, cell_height)):
         raise DirectorInputError('Positive integer board geometry required')
     if columns > len(selected) or cell_width < 32 or cell_height < 32:
