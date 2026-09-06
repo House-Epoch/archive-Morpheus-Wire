@@ -27,6 +27,36 @@ video admission. The migration preserves the current function's guards and ACLs.
 Immediately before deployment, the real queue had no running/queued/canceling
 jobs and Paper Boat had no unsettled attempts or holds.
 
+PR 717 deployed `1e735c0c7f7e` to both services before applying 550. The migration
+was applied at 22:07 UTC; history was aligned from connector timestamp
+20260906220704 to repository version 20260907055000. Security advisors remain
+the same 73 findings. All 445 PostgreSQL tests pass after the migration.
+The new worker `worker:5ea0c455:01f55b03dc30:26` automatically claimed video job
+`ce80fea9-aed9-541a-a7e0-16345d8ec7c2` at 22:07:05 UTC and hydrated the project
+at 22:07:24 (correlation `c36f4b4884b74712b75b367769c703f0`). No browser request
+dispatched it. The four exact accepted frame attempts and charges remained
+unchanged. Clip planning and performance authoring began on that worker.
+
+Native progress on this release exposed “Generating clip 0 of 0” between
+preparation calls before lane registration. The follow-up read-only projection
+uses “Preparing video production” until slots exist; five focused state tests
+pass. This display correction still needs deployment and native verification.
+
+Video planning and performance calls settled at $3.907208 total production
+cost. Performance `07b0a886-1ec8-5829-a279-279150657ce0` was rejected with
+`UNKNOWN_SOURCE_ID /references`: each later clip used the exact preceding
+accepted image as `previous_frame`, but the contract permitted only its own
+selected frames. Story Atom PR 106 permits that one role-bound predecessor
+while rejecting future/unknown frames and opening-anchor substitution. All ten
+upstream clip-owner tests pass. Replaying the exact paid response and request
+now yields accepted, result SHA
+`99d730a508c47e88ef565de62c7ea3628cfe5a83a7f7c7c26ba9afd6949349c5`.
+No historical manifest was changed and no new authoring call was purchased.
+An initial local hash diagnostic was caused by the verification helper using
+Windows' default text encoding; explicit UTF-8 and deployed-worker replay both
+confirm the original request hash is valid. Recovery after pin deployment is
+still required before claiming live clip generation.
+
 At 21:35:42 UTC the Paper Boat first frame was machine-accepted, verdict
 `80500f74-a7ef-5257-b3c7-4e6c80b5071a`, acceptance
 `b580e631-a44d-5be0-a68c-b25ffad3f862`. The actor is machine and the reviewer is

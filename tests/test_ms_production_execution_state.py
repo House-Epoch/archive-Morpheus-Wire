@@ -7,6 +7,22 @@ from pipeline.production.execution_state import execution_state
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('job_key, message', [
+    ('video_generation', 'Preparing video production'),
+    ('frame_generation', 'Preparing frame production'),
+])
+async def test_unregistered_media_lane_is_preparation_not_zero_of_zero(job_key, message):
+    client = SimpleNamespace(select_rows=AsyncMock(return_value=[]))
+    state = await execution_state(client,
+        run={'run_id': 'run', 'status': 'ready', 'context': {'review_policy': 'automatic_clear'}},
+        budget={'plan': {'video_attempt_cap': 3}}, reviews=[], diagnostic=None,
+        jobs=[{'status': 'running', 'job_key': job_key, 'payload': {}}])
+    assert state['status'] == 'preparing'
+    assert state['message'] == message
+    assert state['requires_user_action'] is False
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('job_status', ['queued', 'running'])
 async def test_pending_original_request_is_recovery_not_a_new_render(job_status):
     client = SimpleNamespace(select_rows=AsyncMock(return_value=[]))

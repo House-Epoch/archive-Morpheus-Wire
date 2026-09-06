@@ -34,7 +34,10 @@ async def execution_state(client, *, run, budget, jobs, reviews, diagnostic):
             return state
         if stage in lanes:
             counts = lanes[stage]
-            state.update(status='generating', message=f"Generating {stage[:-1]} {min(counts['accepted']+1, counts['total'])} of {counts['total']}")
+            if not counts['total']:
+                state.update(status='preparing', message='Preparing video production' if stage == 'clips' else 'Preparing frame production')
+            else:
+                state.update(status='generating', message=f"Generating {stage[:-1]} {min(counts['accepted']+1, counts['total'])} of {counts['total']}")
             if stage == 'clips' and counts['total'] and counts['accepted'] == counts['total']:
                 state.update(status='assembling', message='Assembling the accepted sequence')
             attempts = await client.select_rows('morpheuswire_production_attempts', filters={
