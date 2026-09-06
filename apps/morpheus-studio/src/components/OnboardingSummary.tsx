@@ -282,7 +282,7 @@ export function OnboardingSummary({ projectId, projectDetails }: OnboardingSumma
           </div>
         ) : null}
         <div>
-          <dt>Frames</dt>
+          <dt>Requested frames</dt>
           <dd>{budgetLabel(concept?.frameBudget)}</dd>
         </div>
         {concept?.creativityLevel ? (

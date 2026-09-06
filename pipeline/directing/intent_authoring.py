@@ -184,6 +184,17 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
             'already supplied global look. Each immutable renderer floor must leave at least 700 characters '
             'for visual bindings and director choices. Return blocked if complete meaning cannot fit. '
             'Never remove a requirement or change the accepted plan to satisfy a length check.')
+        if runtime['clip_capacity_repair'].get('previous_failed_attempt_id'):
+            rejected = await _read_json(cloud, project_id, user_id,
+                runtime['clip_capacity_repair']['rejected_proposal_reference'], 'observation', limits.max_total_bytes)
+            if rejected.get('result') != runtime['clip_capacity_repair']['rejected_proposal']:
+                raise DirectorInputError('Capacity feedback differs from the exact paid proposal')
+            instruction += ('\n\nThe previous concise proposal still failed actual compiler measurement. '
+                'Use rejected_proposal and measured_floor_failures, not an estimated count. '
+                'Aim well below each listed maximum. Use short unambiguous subject names in prose; '
+                'exact IDs remain in typed bindings. Preserve every requirement and keep the full fixed '
+                'look unchanged. Do not claim a character allowance has passed without tool evidence. '
+                'Existing camera_motion authority permits concise equivalent camera wording.')
     if 'coverage_observer_constraints' in runtime:
         from pipeline.directing.coverage_capacity import coverage_constraints
         if runtime.get('phase') != 'coverage':
@@ -389,6 +400,8 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None):
         if phase != 'clip_performance':
             raise DirectorInputError('Capacity repair cannot bypass production preparation')
         target += '_repair_' + clip_capacity_repair['previous_reference']['artifact_id']
+        if clip_capacity_repair.get('previous_failed_attempt_id'):
+            target += '_after_' + clip_capacity_repair['previous_failed_attempt_id']
         runtime.clip_capacity_repair = clip_capacity_repair
     owner = PaidStoryOwner(runtime.client, transport=runtime.directors['frames'].transport, limits=runtime.limits.images)
     attempt_id = await runtime.attempt_id(target, 'owner', revision)

@@ -38,6 +38,7 @@ from pipeline.directing.prompts import RELEASE, VIDEO_RELEASE, DirectorInputErro
 from pipeline.directing.video_compile import (
     compile_video_direction,
     preflight_video_renderer,
+    video_renderer_capacity,
 )
 from pipeline.directing.video_media import prepare_video_director
 from pipeline.directing.video_routes import (
@@ -502,6 +503,9 @@ class DirectorRuntime:
         if stage == 'clips':
             from pipeline.directing.renderer_projection import POLICY
             task['EXECUTION']['renderer_projection'] = dict(POLICY)
+            task['EXECUTION']['renderer_capacity'] = {**video_renderer_capacity(task),
+                'instruction': 'The remaining character allowance must cover visual bindings and editable direction. '
+                    'Use concise choices. Complete compilation must fit; no content may be truncated.'}
         args = {'cloud': self.cloud, 'project_id': self.identity['project_id'], 'user_id': self.identity['user_id'],
             'task': task, 'selections': selected, 'required_visual_artifact_ids': [row.reference['artifact_id'] for row in selected],
             'observation_references': observation_refs}

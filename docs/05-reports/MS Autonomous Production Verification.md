@@ -376,3 +376,28 @@ finding identities relative to the pre-replan baseline.
 
 The broader media suite completed: 1,033 tests passed in 383.42 seconds. The two
 additional worker-routing assertions also pass in the 50-test focused follow-up.
+
+PR 721 deployed c12dbe198d69. Recovery correlation
+9988ff677e8b4a44927cd75cd1405e3e started repair owner attempt
+c7356d44-e03b-5a27-914f-b01a48d3f420 with the production tab closed.
+Native Studio displayed “Repairing clip within budget,” $3.907208 spent and
+$2.598304 reserved, with no approval controls or browser errors. The screenshot
+is 20260906-live-clip-capacity-repair.png. The partial deployment probe measured
+/ready p95 691 ms, /version p95 675 ms and zero gateway stalls in 239 log lines;
+the dedicated-account sign-in smoke was skipped and is not claimed complete.
+
+The repair owner settled $0.308102, bringing production cost to $4.215310 with
+zero held. Its ready response preserved all plan bindings, but shortened
+camera wording (already permitted) and still measured 3,630–3,670 characters,
+leaving less than the required 700-character director allowance. No lane
+amendment or clip purchase occurred. The follow-up allows camera prose only
+under existing camera authority, feeds exact measured failures and the paid
+proposal into bounded subsequent owner attempts, and derives each identity
+from its settled predecessor. It does not lower provider or capacity limits.
+New video directors receive their measured remaining allowance directly.
+
+Follow-up verification: 107 focused Python tests passed, including owner,
+renderer, runtime and route checks; Studio summary tests and production build
+passed. Label corrections distinguish initial requested frames, show short
+films in seconds, and remove legacy review-gate text from autonomous recovery
+responses. Native verification of those labels awaits deployment.

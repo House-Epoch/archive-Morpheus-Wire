@@ -89,6 +89,20 @@ def test_stage_approval_creates_exact_non_deferred_grant_before_queued_claim(har
     assert later['metadata'] == grant['metadata']
 
 
+def test_autonomous_recovery_does_not_report_a_legacy_human_gate(harness, monkeypatch):
+    client, service, spawn, run_id, _ = harness
+    service.get.return_value['context']['review_policy'] = 'automatic_clear'
+    spawn.return_value = {'status': 'queued', 'message': 'Queued: References ready for review.'}
+    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
+    monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
+    monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
+    monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages', json={
+        'authoring_revision': 'revision-1', 'expected_version': 2, 'stage': 'clips', 'authorize': True})
+    assert response.status_code == 200
+    assert response.json()['message'] == 'Autonomous production queued'
+
+
 def test_review_only_records_owner_decision_and_never_implicitly_spends(harness):
     client, service, spawn, run_id, _ = harness
     response = client.post(f'/api/projects/test-project/production-runs/{run_id}/reviews/{uuid4()}', json={

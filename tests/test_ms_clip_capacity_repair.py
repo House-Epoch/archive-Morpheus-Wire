@@ -31,6 +31,22 @@ async def test_repair_preserves_plan_and_retains_director_headroom(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_repair_may_shorten_camera_prose_only_with_existing_authority(monkeypatch):
+    task, lane = await fixture(monkeypatch)
+    previous = task['runtime_context']['clip_capacity_repair']['previous_lane']
+    previous['clip_intents'][0]['allowed_changes'] = ['camera_motion']
+    lane['clip_intents'][0]['allowed_changes'] = ['camera_motion']
+    task['runtime_context']['clip_capacity_repair']['previous_reference']['sha256'] = digest(previous)
+    lane['clip_intents'][0]['base_design']['camera_motion'] = 'Static.'
+    validate_repair(task, lane)
+    previous['clip_intents'][0]['allowed_changes'] = []
+    lane['clip_intents'][0]['allowed_changes'] = []
+    task['runtime_context']['clip_capacity_repair']['previous_reference']['sha256'] = digest(previous)
+    with pytest.raises(DirectorInputError, match='changed frames, timing'):
+        validate_repair(task, lane)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('change', ['clock', 'frames', 'authority', 'reference', 'partition'])
 async def test_repair_cannot_change_immutable_bindings(monkeypatch, change):
     task, lane = await fixture(monkeypatch)
@@ -71,3 +87,24 @@ async def test_capacity_owner_restores_only_from_exact_cloud_records(monkeypatch
     with pytest.raises(DirectorInputError, match='original cloud lane'):
         await owner.prepare_story_owner(cloud=cloud, project_id='test-project', user_id=db.user,
             runtime_context=runtime, limits=LIMITS)
+
+
+@pytest.mark.asyncio
+async def test_measured_capacity_feedback_advances_a_durable_paid_lineage(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from pipeline.directing import clip_capacity_repair as module, intent_authoring
+    runtime = SimpleNamespace(identity={'run_id': 'run'}, context={'refs': {'clip_lane': {'artifact_id': 'original'}},
+        'plan': {'semantic_replan_cap': 2}}, clips=SimpleNamespace(snapshot=AsyncMock(return_value={
+            'slots': [{'clip_id': 'clip-1', 'accepted_take_id': None}]})),
+        client=SimpleNamespace(select_rows=AsyncMock(return_value=[])), read=AsyncMock(return_value={'original': True}))
+    prepared = SimpleNamespace(assembled=SimpleNamespace(task_json=json.dumps({'EXECUTION': {'operation_options': [
+        {'request_profile_id': 'xai_i2v_480p_native_v2', 'enabled': True, 'eligibility': 'eligible'}]}})))
+    owner = AsyncMock(side_effect=[{'status': 'needs_input'}, {'status': 'repair_ready'}])
+    monkeypatch.setattr(intent_authoring, 'prepare_claimed_production', owner)
+    monkeypatch.setattr(module, '_capacity_feedback', AsyncMock(side_effect=[{'previous_failed_attempt_id': 'paid-first'}, None]))
+    result = await module.repair_capacity(runtime, prepared, DirectorInputError('capacity'))
+    assert result == {'status': 'repair_ready', 'stage': 'clips'}
+    second = owner.await_args_list[1].kwargs['clip_capacity_repair']
+    assert second['previous_reference'] == {'artifact_id': 'original'}
+    assert second['previous_failed_attempt_id'] == 'paid-first'

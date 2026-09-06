@@ -8,6 +8,13 @@ from pipeline.directing.video_compile import _fixed, _json
 from pipeline.production.board import canonical, digest
 
 
+class ClipCapacityError(DirectorInputError):
+    def __init__(self, floors):
+        self.floors = floors
+        super().__init__('Repaired clip still exceeds its renderer allowance: ' + '; '.join(
+            row['clip_id'] + '=' + str(row['characters']) + ' characters, maximum ' + str(row['maximum']) for row in floors))
+
+
 def validate_repair(task, lane):
     runtime = task['runtime_context']
     repair = runtime['clip_capacity_repair']
@@ -17,11 +24,14 @@ def validate_repair(task, lane):
             or len(previous) != len(updated)):
         raise DirectorInputError('Clip repair differs from the exact prior lane')
     maximum = max(row['maximum_characters'] for row in repair['profiles']) - 700
+    floors = []
     for old, new in zip(previous, updated, strict=True):
         editable = {'required_start_facts', 'required_progression', 'required_end_facts', 'constraints', 'base_design'}
         if {k: v for k, v in old.items() if k not in editable} != {k: v for k, v in new.items() if k not in editable}:
             raise DirectorInputError('Clip capacity repair changed locked target authority')
         prose = {'start_condition', 'end_condition', 'performance', 'transition'}
+        if 'camera_motion' in old['allowed_changes']:
+            prose.add('camera_motion')
         if ({k: v for k, v in old['base_design'].items() if k not in prose}
                 != {k: v for k, v in new['base_design'].items() if k not in prose}):
             raise DirectorInputError('Clip capacity repair changed frames, timing, dialogue or operation')
@@ -34,8 +44,46 @@ def validate_repair(task, lane):
         design = {**new['base_design'], 'look_snapshot_id': new['look_snapshot_id']}
         creative = {key: value for key, value in design.items() if key in
             ('start_condition', 'end_condition', 'camera_motion', 'performance', 'transition') and key not in new['allowed_changes']}
-        if len(_json({**_fixed(projected, design, []), 'creative_direction': creative})) > maximum:
-            raise DirectorInputError('Repaired clip still exceeds its renderer allowance; paid response retained')
+        count = len(_json({**_fixed(projected, design, []), 'creative_direction': creative}))
+        if count > maximum:
+            floors.append({'clip_id': new['clip_id'], 'characters': count, 'maximum': maximum})
+    if floors:
+        raise ClipCapacityError(floors)
+
+
+async def _capacity_feedback(runtime, result):
+    """Interpret a settled invalid proposal without another provider request."""
+    if result.get('status') != 'needs_input' or not result.get('diagnostic_reference'):
+        return None
+    pending = await runtime.read(result['diagnostic_reference'], 'manifest')
+    if (pending.get('format') != 'ms.director_pending/v1'
+            or pending.get('provider_reason') != 'paid_response_validation_failed'):
+        return None
+    rows = await runtime.client.select_rows('morpheuswire_production_attempts', filters={
+        'run_id': 'eq.' + runtime.identity['run_id'], 'id': 'eq.' + pending['attempt_id']})
+    if len(rows) != 1 or rows[0]['status'] != 'complete' or rows[0]['purpose'] != 'semantic_replan':
+        return None
+    attempt = rows[0]
+    request = await runtime.read(attempt['input_manifest'], 'manifest')
+    if request.get('request_digest') != attempt['request_digest']:
+        raise DirectorInputError('Capacity repair request differs from its settled identity')
+    record = await runtime.read(request['input_reference'], 'manifest')
+    prepared = json.loads(record['task_json'])['OWNER_REQUEST']
+    artifact, raw = await runtime.cloud.read(project_id=runtime.identity['project_id'], user_id=runtime.identity['user_id'],
+        artifact_id=attempt['artifact_id'], maximum_bytes=runtime.limits.images.max_total_bytes)
+    if artifact.role != 'observation' or artifact.media_type != 'application/json':
+        raise DirectorInputError('Capacity repair result requires its exact paid observation artifact')
+    value = json.loads(raw)
+    from pipeline.storyatom.contracts import contract_call
+    receipt = (await contract_call({'operation': 'accept_clip_authoring', 'prepared': prepared, 'raw_response': _json(value)}))['result']
+    if receipt['status'] != 'accepted':
+        return None
+    try:
+        validate_repair(prepared['task'], receipt['result'])
+    except ClipCapacityError as exc:
+        return {'previous_failed_attempt_id': attempt['id'], 'rejected_proposal_reference': artifact.reference(),
+            'rejected_proposal': receipt['result'], 'measured_floor_failures': exc.floors}
+    return None
 
 
 async def repair_capacity(runtime, prepared, error):
@@ -58,9 +106,18 @@ async def repair_capacity(runtime, prepared, error):
         'profiles': [{'request_profile_id': row['request_profile_id'],
             'maximum_characters': get_video_profile(row['request_profile_id']).prompt_max_characters}
             for row in task['EXECUTION']['operation_options'] if row.get('enabled') and row.get('eligibility') == 'eligible']}
-    result = await prepare_claimed_production(runtime, clip_capacity_repair=repair)
-    result['stage'] = 'clips'
-    return result
+    # Each next identity includes its settled failed predecessor. A cold worker
+    # walks the same chain; SQL budget purpose caps are enforced on reservation.
+    for _ in range(runtime.context['plan']['semantic_replan_cap'] + 1):
+        result = await prepare_claimed_production(runtime, clip_capacity_repair=repair)
+        result['stage'] = 'clips'
+        feedback = await _capacity_feedback(runtime, result)
+        if feedback is None:
+            return result
+        repair = {**repair, **feedback}
+    reason = 'Clip performance repair exhausted its authorized replan allowance; saved proposals remain available'
+    reference = await runtime.put({'format': 'ms.clip_capacity_blocked/v1', 'reason': reason, 'repair': repair})
+    return runtime.result('needs_input', stage='clips', reason=reason, diagnostic_reference=reference)
 
 
 async def commit_repair(runtime, prepared, attempt, receipt):
