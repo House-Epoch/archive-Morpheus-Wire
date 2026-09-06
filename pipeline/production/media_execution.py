@@ -17,6 +17,7 @@ from PIL import Image, UnidentifiedImageError
 
 from pipeline.directing.media import DirectorMediaLimits, _dimensions
 from pipeline.directing.paid import PaidDirectorError, ProviderHTTPFailure
+from pipeline.directing.prompts import DirectorInputError
 from pipeline.directing.video_samples import VideoEvidenceLimits, _decode
 from pipeline.media.billing import MediaItemLease, reserve_media_item
 from pipeline.production.artifacts import CloudArtifacts
@@ -50,7 +51,7 @@ class PaidMediaExecution:
             from pipeline.directing.image_compile import validate_compiled_image_request
             return validate_compiled_image_request(value, for_submission=for_submission)
         from pipeline.directing.video_routes import validate_compiled_video_request
-        return validate_compiled_video_request(value)
+        return validate_compiled_video_request(value, for_submission=for_submission)
 
     def request_facts(self, request: dict) -> dict:
         if self.category == 'image':
@@ -180,7 +181,7 @@ class PaidMediaExecution:
             return output[0]
         return None
 
-    async def inspect_output(self, raw):
+    async def inspect_output(self, raw, *, include_frame_rate=False):
         if self.category == 'image':
             def inspect():
                 try:
@@ -193,7 +194,15 @@ class PaidMediaExecution:
                 width, height = _dimensions(raw, media_type, self.limits.images.max_pixels)
                 return {'media_type': media_type, 'role': 'frame', 'generated_ms': 0, 'width': width, 'height': height}
             return await asyncio.to_thread(inspect)
-        measured, _ = await asyncio.to_thread(_decode, raw, (), self.limits)
+        measured, _ = await asyncio.to_thread(_decode, raw, (), self.limits, include_frame_rate=include_frame_rate)
+        if include_frame_rate:
+            try:
+                measured, _ = await asyncio.to_thread(_decode, raw, (), self.limits,
+                    include_frame_rate=True, full_stream_decode=True)
+            except DirectorInputError:
+                # Retain a valid measured header and actual invoice for money
+                # reconciliation, but never accept corrupt or undecodable media.
+                measured['full_stream_decode_passed'] = False
         return {'media_type': 'video/mp4', 'role': 'clip', 'generated_ms': measured['duration_ms'], 'measured_media': measured}
 
     def _observed_cost(self, *, response, facts, tariff, observed):
@@ -312,8 +321,8 @@ class PaidMediaExecution:
             role='frame' if self.category == 'image' else 'clip', source_request_id=response['id'])
         common = {'attempt': attempt, 'output_reference': artifact.reference(), 'response_reference': raw_response.reference()}
         try:
-            observed = await self.inspect_output(raw)
             request, facts, tariff = await self._restore(project_id, user_id, attempt)
+            observed = await self.inspect_output(raw, include_frame_rate=True) if request.get('output_quality_policy') else await self.inspect_output(raw)
         except (ValueError, PaidDirectorError) as exc:
             return {'status': 'delivered_with_warnings', **common, 'reason': type(exc).__name__}
         if response.get('model') != facts['model']:
@@ -339,6 +348,9 @@ class PaidMediaExecution:
             except VideoProfileError:
                 warnings.append({'code': 'provider_output_duration_outside_policy',
                     'actual_duration_ms': observed['generated_ms'], 'policy': request['output_timing_policy']})
+        if self.category == 'video':
+            from pipeline.directing.video_routes import video_quality_warnings
+            warnings.extend(video_quality_warnings(request, observed.get('measured_media', {})))
         common.update(output_reference=artifact.reference(), raw_artifact_reference=source.reference(), contract_warnings=warnings)
         diagnostic = await self.cloud.put(project_id=project_id, user_id=user_id, media_type='application/json',
             role='observation', content=canonical({'format': 'ms.media_contract_diagnostic/v1',

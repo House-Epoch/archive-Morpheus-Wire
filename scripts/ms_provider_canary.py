@@ -44,7 +44,9 @@ CEILING = 30_000_000
 MEDIA_CASES = ('image_opening', 'image_closing', 'xai_opening', 'xai_references',
     'seedance_opening', 'seedance_anchors', 'seedance_references')
 JPEG_CASES = ('image_opening', 'image_opening_jpeg', *MEDIA_CASES[1:])
+QUALITY_CASES = ('xai_1080p_opening', 'xai_720p_references')
 PROFILES = {'xai_opening': 'xai_i2v_480p_native_v2', 'xai_references': 'xai_r2v_480p_native_v2',
+    'xai_1080p_opening': 'xai_i2v_1080p_native_v3', 'xai_720p_references': 'xai_r2v_720p_native_v3',
     'seedance_opening': 'seedance_i2v_v2', 'seedance_anchors': 'seedance_anchors_v2',
     'seedance_references': 'seedance_references_v2'}
 LIMITS = DirectorMediaLimits(14, 20_000_000, 100_000_000, 40_000_000)
@@ -70,16 +72,22 @@ def case_id(run_id: str, case: str) -> str:
 def validate_spec(value: dict) -> dict:
     required = {'format', 'project_id', 'user_id', 'run_id', 'authorized_micro_usd',
         'new_calls_expires_at', 'evidence_references', 'tariffs', 'cases', 'reasoning_input_reference'}
-    if set(value) not in (required, required | {'image_request_profile_id'}) or value['format'] != 'ms.provider_canary/v1':
+    quality = value.get('cases') == list(QUALITY_CASES)
+    shapes = (required | {'image_request_profile_id', 'source_image_references'},) if quality else (required, required | {'image_request_profile_id'})
+    if set(value) not in shapes or value['format'] != 'ms.provider_canary/v1':
         raise ValueError('Exact immutable operator canary control required')
     UUID(value['user_id'])
     UUID(value['run_id'])
     if (type(value['authorized_micro_usd']) is not int or not 0 < value['authorized_micro_usd'] <= CEILING
             or not value['evidence_references'] or value['cases'] not in [list(suite) + (
-                ['reasoning'] if value['reasoning_input_reference'] else []) for suite in (MEDIA_CASES, JPEG_CASES, ())]):
+                ['reasoning'] if value['reasoning_input_reference'] else []) for suite in (MEDIA_CASES, JPEG_CASES, QUALITY_CASES, ())]):
         raise ValueError('Canary requires the exact finite suite, durable evidence and at most thirty dollars')
-    if set(value['tariffs']) != {'image', 'xai', 'seedance', 'reasoning'}:
+    if set(value['tariffs']) != {'image', 'xai', 'seedance', 'reasoning'} | ({'xai_1080p', 'xai_720p'} if quality else set()):
         raise ValueError('Every canary provider requires an explicit current tariff')
+    if quality and (value['authorized_micro_usd'] > 3_000_000 or value['reasoning_input_reference'] is not None
+            or len(value['source_image_references']) != 2
+            or len({ref['artifact_id'] for ref in value['source_image_references']}) != 2):
+        raise ValueError('Quality canary requires exactly two owned source images and at most three dollars')
     expiry = datetime.fromisoformat(value['new_calls_expires_at'].replace('Z', '+00:00'))
     if expiry.tzinfo is None:
         raise ValueError('Canary expiry requires a timezone')
@@ -89,7 +97,7 @@ def validate_spec(value: dict) -> dict:
 
 
 def compile_case(case: str, *, references: list[dict], revision: dict) -> tuple[str, dict]:
-    if case not in JPEG_CASES:
+    if case not in (*JPEG_CASES, *QUALITY_CASES):
         raise ValueError('Unknown canary case')
     if case.startswith('image_'):
         edit = case == 'image_closing'
@@ -109,7 +117,7 @@ def compile_case(case: str, *, references: list[dict], revision: dict) -> tuple[
         prompt += ' Start exactly at the opening image; finish at the last-frame image.'
     elif case == 'seedance_references':
         prompt += ' [Image1] establishes the opening pose and identity. [Image2] guides the final key-holding pose.'
-    elif case == 'xai_references':
+    elif case in {'xai_references', 'xai_720p_references'}:
         prompt += ' The first reference establishes the opening pose and identity; the second guides the final key-holding pose.'
     return 'video', compile_video_request(request_profile_id=PROFILES[case], prompt=prompt,
         references=refs, selected_frame_ids=['canary_opening'] + (['canary_closing'] if expected == 2 else []),
@@ -203,17 +211,26 @@ async def execute_case(client, *, spec: dict, case: str, binding: dict) -> dict:
                     needed = [] if case in {'image_opening', 'image_opening_jpeg'} else [opening_case]
                     if not case.startswith('image_') and not case.endswith('opening'):
                         needed.append('image_closing')
-                    for predecessor in needed:
-                        previous = (await budget.recover_attempt(run_id=identity['run_id'], user_id=identity['user_id'],
-                            attempt_id=case_id(identity['run_id'], predecessor)))['attempt']
-                        if previous['status'] != 'complete' or previous['outcome'] != 'delivered':
-                            raise ValueError('Previous canary image must be delivered and actually settled')
+                    quality_refs = spec.get('source_image_references')
+                    for index, predecessor in enumerate(needed):
+                        if quality_refs:
+                            source_reference = quality_refs[index]
+                        else:
+                            previous = (await budget.recover_attempt(run_id=identity['run_id'], user_id=identity['user_id'],
+                                attempt_id=case_id(identity['run_id'], predecessor)))['attempt']
+                            if previous['status'] != 'complete' or previous['outcome'] != 'delivered':
+                                raise ValueError('Previous canary image must be delivered and actually settled')
+                            source_reference = {'artifact_id': previous['artifact_id']}
                         artifact, pixels = await cloud.read(project_id=identity['project_id'], user_id=identity['user_id'],
-                            artifact_id=previous['artifact_id'], maximum_bytes=LIMITS.max_image_bytes)
+                            artifact_id=source_reference['artifact_id'], maximum_bytes=LIMITS.max_image_bytes)
+                        if quality_refs and artifact.reference() != source_reference:
+                            raise ValueError('Quality canary source pixels differ from their owned cloud identities')
                         refs.append({**artifact.reference(), 'role': 'opening_anchor',
                             'uri': 'data:'+artifact.media_type+';base64,'+base64.b64encode(pixels).decode()})
                     category, compiled = compile_case(case, references=refs, revision=current['revision_stamp'])
-                    price = spec['tariffs']['image' if category == 'image' else 'xai' if case.startswith('xai_') else 'seedance']
+                    tariff_key = ('xai_1080p' if case == QUALITY_CASES[0] else 'xai_720p' if case == QUALITY_CASES[1]
+                        else 'image' if category == 'image' else 'xai' if case.startswith('xai_') else 'seedance')
+                    price = spec['tariffs'][tariff_key]
                     # Seedance's three operations share one priced output unit;
                     # the persisted snapshot still binds the exact operation.
                     price = {**price, 'operation': 'image' if category == 'image' else get_video_profile(PROFILES[case]).operation}
@@ -280,6 +297,19 @@ async def execute_case(client, *, spec: dict, case: str, binding: dict) -> dict:
                 artifact, raw = await cloud.read(project_id=identity['project_id'], user_id=identity['user_id'],
                     artifact_id=report['output_reference']['artifact_id'], maximum_bytes=100_000_000)
                 report['checks']['rehydrated_output_after_scratch_discard'] = artifact.reference() == report['output_reference'] and bool(raw)
+                if case in QUALITY_CASES:
+                    from pipeline.directing.video_routes import (
+                        measured_video_timing,
+                        video_quality_warnings,
+                    )
+                    # Re-decode cloud bytes in fresh disposable scratch after
+                    # settlement; no quality verdict relies on a retained file.
+                    observed = await service.inspect_output(raw, include_frame_rate=True)
+                    request = await read_json(cloud, identity, result['attempt']['input_manifest'])
+                    measured_video_timing(request, observed['generated_ms'])
+                    if video_quality_warnings(request, observed['measured_media']):
+                        raise ValueError('Quality canary decoded output differs from its exact profile')
+                    report['measured_media'] = observed['measured_media']
             report['transport_canary_passed'] = (all(report['checks'].values()) and len(report['checks']) == 4
                 and result['attempt']['outcome'] == 'delivered'
                 and result['status'] in {'delivered', 'direction_ready'})
@@ -332,7 +362,7 @@ if __name__ == '__main__':
     parser.add_argument('--project-id')
     parser.add_argument('--user-id')
     parser.add_argument('--control-artifact-id')
-    parser.add_argument('--case', choices=(*JPEG_CASES, 'reasoning'))
+    parser.add_argument('--case', choices=(*JPEG_CASES, *QUALITY_CASES, 'reasoning'))
     parser.add_argument('--claim', type=Path)
     args = parser.parse_args()
     try:

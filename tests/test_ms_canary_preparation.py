@@ -1,4 +1,6 @@
 """Offline preparation tests; only separate cloud reports establish paid proof."""
+import base64
+import hashlib
 import json
 from uuid import uuid4
 
@@ -9,13 +11,14 @@ from pipeline.directing.video_routes import (
     VideoProfileError,
     measured_video_timing,
     validate_compiled_video_request,
+    video_quality_warnings,
 )
 from pipeline.production.artifacts import CloudArtifacts
 from scripts.ms_canary_reasoning_input import prepare
-from scripts.ms_provider_canary import case_id
+from scripts.ms_provider_canary import QUALITY_CASES, case_id, compile_case
 from tests.test_ms_cloud_artifacts import StorageDouble
 from tests.test_ms_director_media import fixture, pixels
-from tests.test_ms_video_routes import compiled
+from tests.test_ms_video_routes import compiled, reference
 
 
 @pytest.mark.asyncio
@@ -58,3 +61,42 @@ def test_retired_and_new_canary_case_ids_never_share_a_paid_identity():
     run=str(uuid4())
     assert case_id(run,'image_opening')!=case_id(run,'image_opening_jpeg')
     assert case_id(run,'reasoning')==case_id(run,'reasoning')
+
+
+@pytest.mark.parametrize(('case','resolution','count'),[(QUALITY_CASES[0],'1080p',1),(QUALITY_CASES[1],'720p',2)])
+def test_quality_cases_use_distinct_profiles_keep_all_inputs_and_reject_output_downgrades(case,resolution,count):
+    raw=pixels('blue',(1376,768))
+    refs=[{**reference(name), 'sha256':hashlib.sha256(raw).hexdigest(),
+        'uri':'data:image/png;base64,'+base64.b64encode(raw).decode()} for name in ('a','b')][:count]
+    category,request=compile_case(case,references=refs,revision={'branch_id':'canary'})
+    assert category=='video' and validate_compiled_video_request(request)==request
+    assert request['payload']['resolution']==resolution and request['payload']['duration']==4
+    assert [r['artifact_id'] for r in request['references']]==[r['artifact_id'] for r in refs]
+    assert request['output_timing_policy']['maximum_returned_duration_ms']==4042
+    good={'width':1920 if count==1 else 1280,'height':1088 if count==1 else 720,
+        'frame_rate':'24/1','has_audio_stream':True,'full_stream_decode_passed':True}
+    assert video_quality_warnings(request,good)==[]
+    assert video_quality_warnings(request,{**good,'height':480})[0]['code']=='provider_output_resolution_below_profile'
+    assert video_quality_warnings(request,{**good,'frame_rate':'30/1'})[0]['code']=='provider_output_frame_rate_outside_profile'
+    assert video_quality_warnings(request,{**good,'has_audio_stream':False})[0]['code']=='provider_output_audio_stream_missing'
+    assert video_quality_warnings(request,{**good,'full_stream_decode_passed':False})[0]['code']=='provider_output_full_stream_decode_failed'
+    for width,height in ((720,1280),(1080,1080),(3840,2160),(1952,1088)):
+        assert 'provider_output_geometry_outside_profile' in [w['code'] for w in video_quality_warnings(request,{**good,'width':width,'height':height})]
+    geometry=request['output_geometry_policy']
+    if count==1:
+        assert (geometry['expected_width'],geometry['expected_height'])==(1935,1080)
+        assert geometry['source_sha256']==refs[0]['sha256'] and geometry['source_width']==1376
+        assert video_quality_warnings(request,{**good,'height':1080})==[]
+    from pipeline.directing.video_routes import compile_video_request
+    historical=compile_video_request(request_profile_id=request['request_profile_id'],prompt=request['payload']['prompt'],
+        references=request['references'],selected_frame_ids=request['selected_frame_ids'],target_duration_ms=4000,
+        expected_artifact_ids=[r['artifact_id'] for r in refs],branch_revision=request['branch_revision'],
+        visual_input_mode=request['visual_input_mode'],include_output_geometry_policy=False)
+    assert historical['payload']==request['payload'] and validate_compiled_video_request(historical)==historical
+    with pytest.raises(VideoProfileError,match='recovery-only'):
+        validate_compiled_video_request(historical,for_submission=True)
+    changed={**request}
+    changed.pop('output_timing_policy')
+    with pytest.raises(VideoProfileError,match='timing bound'):validate_compiled_video_request(changed)
+    old=compiled(include_output_timing_policy=False)
+    assert 'output_quality_policy' not in old and validate_compiled_video_request(old)==old

@@ -48,6 +48,49 @@ proof belongs to its separate project/run. These cloud records, not local log
 files or canary scratch, are the renewal authority. They prove transport and
 accounting, not accepted story quality or a finished film.
 
+## Staged quality release
+
+`ms-executor-20260905-jpeg-xai-quality-v2` is stored and validated in Supabase,
+but **is not yet selected on the production services**. Deploy the reviewed
+compiler/decoder first, then select this exact revision on both web and worker
+and verify the deployed selection before calling it installed. The existing
+release above remains the service selection until that operator step.
+
+- Registry SHA: `1467054f3c99f4d7b05c1e0d0b636fc17f6dfd0c088c2f6339817ed75f73e5cf`.
+- Expiry: **2026-09-13 03:38:39.333600 UTC**, with the same seven-day renewal rules.
+- Cloud project: `ms-canary-2f2515ea52fc48f0`; owner is the same test account above.
+- Configuration: `0b6d29d4-df38-5a38-9820-be388c1d10df`, SHA equals the registry SHA.
+- Attestation: `1fb0a18a-adb7-5ff6-8b8a-ad6bd7be77e8`, SHA `992fe451558970c61fd2a72296c22d2cca41136587aee801fd473cebb9c0d378`.
+- 1080p audit: `74dda092-25d5-50ed-9fcc-bfbf5e22e850`, SHA `9b020c1233cb378b76f270dc9488b3d33019b76f4522a6ba3bb0eccc094fe247`.
+- 720p audit: `e7d92f6c-01f1-5f0c-b97c-90e61651d8f5`, SHA `58a643904b5aa306b914e9e941c6b2c363c82635dc62735af11d97c0176ceb03`.
+
+The release retains JPEG, Grok 4.6 and both 480p profiles, and adds
+`xai_i2v_1080p_native_v3` and `xai_r2v_720p_native_v3`. Seedance remains excluded.
+The two four-second requests cost **$1.59 total** from actual xAI invoice ticks
+and 46 settled wallet credits, with zero remaining holds in their separate
+$3 run. Fresh-cloud full motion/audio decode measured 1920×1088 and 1280×720,
+both at 24/1 FPS and 4042 ms. These results are transport evidence, not human
+acceptance or dialogue/fidelity approval.
+
+The paid canaries preceded the final geometry guard. Their original request
+bytes and immutable diagnostic rows are preserved. Each audit above binds a
+separate prospective request with the unchanged provider payload to those
+same bought outputs, invoice, wallet and usage. New submissions require the
+source-bound geometry/full-decode contract; geometryless historical requests
+remain recoverable without another POST. The opening raster allowance is an
+explicit local operator bound, not a provider-wide rounding guarantee. See
+[[MS Video Renderer Profiles]] for exact bounds and the two-reference scope.
+
+To repeat that audit without provider calls or debit, use the committed
+cloud-only operator command with the exact original report artifact, for example:
+
+```powershell
+python -m scripts.ms_quality_canary_audit --project-id ms-canary-2f2515ea52fc48f0 --user-id 9835f239-5a5d-4797-a1b2-b3f8915e6e44 --report-artifact-id 7ca5b963-04bc-576d-9b0c-4ee7622cedbe
+```
+
+The other original report is `7314563d-3843-5644-9ec8-561dea9c12f5`. The command
+records a new audit manifest and never rewrites old paid requests or verdicts.
+
 ## Review before renewal
 
 Use the committed Python 3.12 environment and read only the labeled
