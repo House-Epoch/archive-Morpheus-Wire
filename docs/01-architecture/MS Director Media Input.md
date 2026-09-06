@@ -1,11 +1,18 @@
 # MS Director Media Input
 
-The adaptive pipeline must direct **every logical frame**. Generate, edit and
+The opt-in adaptive runtime directs **every logical frame**. Generate, edit and
 reuse are decisions made at that frame's turn. For a continuous sequence, the
 next frame is directed after the prior take has been persisted, observed and
 accepted. The opening frame uses approved references with an explicit absence
 of a predecessor. Existing static frame descriptions and selected reuse-image
 bindings do not satisfy this requirement.
+
+Studio run/stage approval now reaches `pipeline.directing.runtime` through the
+claimed Railway worker. The runtime builds typed context from immutable source,
+coverage, catalog, looks, accepted predecessors and observations, then invokes
+this boundary before paid direction. [[MS Production Run Approval]] describes
+that connection. [[MS Production Workflow Proof]] distinguishes the deployed
+native preparation request from the still-unfinished accepted-frame/film proof.
 
 ## Implemented input boundary
 
@@ -21,7 +28,7 @@ the supplied director instruction leaves byte-for-byte in their required order.
 - Always require every predecessor in the context manifest, in addition to the
   scheduler's explicit required visual IDs. Pair each predecessor with a durable
   observation of that exact image and source frame. Record actual availability
-  and attach actual image bytes as multimodal parts.
+  and provide the actual image as a multimodal input.
 - Preserve image order, frame/variant source mappings and allowed reference
   roles. Annotated analysis boards remain distinguishable and cannot become a
   clean predecessor or provider reference by relabeling the input.
@@ -29,6 +36,16 @@ the supplied director instruction leaves byte-for-byte in their required order.
   `input_digest` as an immutable cloud manifest. A fresh process can rebuild
   identical multimodal input using only this cloud identity. It refuses changed
   instructions, hashes or mappings. No data URL is persisted in this manifest.
+
+The paid transport may send those verified full bytes as data URIs or use its
+explicit cloud-image URL policy. The latter records the exact original object,
+ordered manifest, signed URL and expiry in the private paid-request record;
+replay does not renew access or substitute a smaller image. This input boundary
+still verifies the original pixels and retains all required references. See
+[[MS Paid Director]] for submission checks and the live storage-limit incident
+that motivated the URL transport. [[MS Reasoning Cloud Image Transport]] records
+the successful full fourteen-image request and its stored-response recovery,
+separate from Studio visual approval and accepted-story proof.
 
 `input_digest` identifies the director input, **not** a complete billed provider
 request. [[MS Paid Director]] binds model, route, parameters and token limits
@@ -41,9 +58,9 @@ cloud observation records. `MEDIA.artifacts` is populated from the bytes actuall
 loaded. Other canonical sections remain supplied by the pinned context builder;
 this media boundary does not invent or certify their producer/approval state.
 
-## Verification and remaining work
+## Verification and current integration
 
-39 focused media, artifact, prompt-release and tariff tests passed. Cases cover
+The initial 39 focused media, artifact, prompt-release and tariff tests passed. Cases cover
 missing predecessor/observer, mismatched observation source, stale selection,
 wrong project, corrupt bytes, hash drift, excessive bytes/reference count,
 annotated-reference misuse, unchanged instruction text and exact recovery.
@@ -56,10 +73,21 @@ representation. See
 The image and observation are explicitly synthetic evaluation fixtures. No LLM
 or image provider was called; this is not cinematic-quality evidence.
 
-The live image executor does not yet call this boundary for every frame. Durable
-take acceptance and board advancement now have a tested cloud boundary in
-[[MS Frame Acceptance]]. Observer execution, canonical context producers and
-the image adapter and live worker integration remain open. No complete adaptive
-pipeline or browser generation proof is claimed. Acceptance must commit before
-the next frame's director is scheduled; an unavailable observer waits explicitly.
-See [[MS Production Budget]] and [[MS Authoring Refusal Proof]].
+The implemented worker flow calls the boundary for each frame, including the
+opening frame and reuse. Source-owner preparation produces typed coverage and
+intents; approved visual development supplies the catalog and per-scene looks.
+Paid direction, image rendering, observation and ordered acceptance use durable
+attempts and cloud artifacts. Acceptance must commit before the next dependent
+frame is directed; unavailable inputs, uncertain observation or a pending owner
+review stop advancement explicitly. [[MS Frame Acceptance]] defines that commit,
+and [[MS Paid Media and Output]] defines accepted output projection and export.
+
+The live native run has proved Studio authorization, real worker invocation,
+cloud source/catalog hydration and a paid visual-owner request carrying all
+fourteen original reference images. It stopped at a provider response-storage
+limit before visual approval or frame execution. A successful image-provider
+canary, structural context validation or a passing deployment probe does not
+prove the complete ordered story loop. Reviewed looks, every accepted frame,
+video direction and full clip/audio review remain to be recorded in
+[[MS Production Workflow Proof]]. The original synthetic evidence and
+[[MS Authoring Refusal Proof]] retain their narrower historical scope.
