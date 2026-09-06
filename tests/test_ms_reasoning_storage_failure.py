@@ -11,6 +11,7 @@ import pytest
 
 from pipeline.directing.media import DirectorMediaLimits
 from pipeline.directing.paid import (
+    PaidDirectorError,
     PaidImageDirector,
     ProviderHTTPFailure,
     XaiResponsesTransport,
@@ -161,3 +162,17 @@ async def test_real_stream_transport_preserves_early_id_and_entire_error_evidenc
         assert 'unaccepted partial output' not in str(captured.value)
     finally:
         await transport.aclose()
+
+
+@pytest.mark.asyncio
+async def test_explicit_lookup_can_never_submit_a_reserved_request_without_provider_identity():
+    db, fresh = await setup_service()
+    db.attempt.update(status='reserved', provider_request_id=None)
+    service, transport = fresh()
+    with pytest.raises(PaidDirectorError, match='existing provider response identity'):
+        await service.execute(project_id='test-project', user_id=db.user, run_id=db.attempt['run_id'],
+            attempt_id=db.attempt['id'], job_id=str(uuid4()), fence_token=str(uuid4()), fence_version=2,
+            retry_storage_limit_lookup=True)
+    transport.retrieve.assert_not_called()
+    transport.submit.assert_not_called()
+    service.budget.begin_submission.assert_not_called()

@@ -445,6 +445,8 @@ class PaidImageDirector:
         ids = {'run_id': str(UUID(run_id)), 'user_id': str(UUID(user_id)), 'attempt_id': str(UUID(attempt_id))}
         recovered = await self.budget.recover_attempt(**ids)
         attempt = recovered['attempt']
+        if retry_storage_limit_lookup and not attempt.get('provider_request_id'):
+            raise PaidDirectorError('Storage-limit lookup requires an existing provider response identity')
         if attempt['status'] != 'complete' and recovered['action'] in {'cancel_stale_reservation', 'operator_reconciliation', 'no_submission'}:
             return {'status': recovered['action'], 'attempt': attempt}
         if (attempt['category'] != 'agent' or not attempt['target_id'].endswith(self.target_suffix)
