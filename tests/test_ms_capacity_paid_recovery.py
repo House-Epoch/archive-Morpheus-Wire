@@ -264,6 +264,10 @@ async def test_historical_identical_samples_restore_and_publish_exact_review_wit
         "timing": {"target_duration_ms": 5000},
         "references": [{}],
     }
+    # This test isolates sampling/review recovery. Exact compiled request
+    # validation is exercised by test_ms_named_renderer_projection.
+    runtime._stored_request = AsyncMock(return_value=compiled)
+    monkeypatch.setattr("pipeline.directing.video_routes.validate_compiled_video_request", lambda value: value)
     monkeypatch.setattr(
         runtime_module, "compile_video_direction", AsyncMock(return_value=compiled)
     )
@@ -349,6 +353,8 @@ async def test_existing_direction_is_recovered_but_unpurchased_render_still_requ
         "timing": {"target_duration_ms": 5000},
         "references": [{}],
     }
+    runtime._stored_request = AsyncMock(return_value=compiled)
+    monkeypatch.setattr("pipeline.directing.video_routes.validate_compiled_video_request", lambda value: value)
     runtime.config = {
         "image": {"tariff": {}},
         "videos": [{"request_profile_id": "profile", "tariff": {}}],

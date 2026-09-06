@@ -83,6 +83,9 @@ def lane_runtime(prepared, limits, stage='frames'):
     runtime._review = AsyncMock(return_value=None)
     runtime.read = AsyncMock(return_value={'frame_intents' if stage == 'frames' else 'clip_intents': [{target_key: 'target-1'}]})
     runtime._prepare_target = AsyncMock(return_value=prepared)
+    # Capacity tests isolate the input builder; projection recovery is covered
+    # separately using the real persisted request and restore operation.
+    runtime._restore_clip_director_input = AsyncMock(return_value=prepared)
     runtime.put = AsyncMock(return_value={'artifact_id': 'exact-input'})
     runtime.attempt_id = AsyncMock(return_value=str(uuid4()))
     runtime._attempt_exists = AsyncMock(return_value=False)

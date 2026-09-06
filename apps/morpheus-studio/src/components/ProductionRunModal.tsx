@@ -199,7 +199,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
               <p>Request visual changes with your review reason. Another preparation call requires your approval.</p></div> : null}
             {rendererBlocked ? <div role="alert"><strong>Renderer capacity needs attention</strong>
               <ul>{review.renderer_capacity!.issues.map((item, index) => <li key={index}>{item.message}</li>)}</ul>
-              <p>This separate check covers the look alone. The complete clip prompt must also fit. Request visual changes with your review reason.</p></div> : null}
+              <p>This is a minimum bound. The complete clip prompt must also fit. Request visual changes with your review reason.</p></div> : null}
             {review.catalog ? <>
               <strong>Entity references</strong>
               <p>{review.catalog.entries.length} entities, {catalogVariants.length} variants, {missingVariants} variants without a usable reference. Approval covers only the exact reference images shown here.</p>

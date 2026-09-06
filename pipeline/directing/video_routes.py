@@ -213,13 +213,15 @@ def _canonical(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
 
 
-def compile_video_request(*, request_profile_id: str, prompt: str,
-        references: Sequence[Mapping[str, Any]], selected_frame_ids: Sequence[str],
-        target_duration_ms: int, expected_artifact_ids: Sequence[str],
-        branch_revision: Mapping[str, Any], visual_input_mode: str,
-        source_duration_ms: int | None = None, delivered_start_ms: int = 0,
-        delivered_end_ms: int | None = None, include_output_timing_policy: bool = True,
-        include_output_geometry_policy: bool = True) -> dict:
+def compile_video_request(
+    *, request_profile_id: str, prompt: str,
+    references: Sequence[Mapping[str, Any]], selected_frame_ids: Sequence[str],
+    target_duration_ms: int, expected_artifact_ids: Sequence[str],
+    branch_revision: Mapping[str, Any], visual_input_mode: str,
+    source_duration_ms: int | None = None, delivered_start_ms: int = 0,
+    delivered_end_ms: int | None = None, include_output_timing_policy: bool = True,
+    include_output_geometry_policy: bool = True, renderer_projection: dict | None = None,
+) -> dict:
     """Compile exact already-hydrated inputs. Does not authorize or submit.
 
     URLs must identify bytes whose cloud artifact/hash the preparation service
@@ -251,6 +253,20 @@ def compile_video_request(*, request_profile_id: str, prompt: str,
     actual_ids = [ref.get('artifact_id') for ref in refs]
     if actual_ids != list(expected_artifact_ids) or len(set(actual_ids)) != len(actual_ids):
         raise VideoProfileError('Reference order or complete selection differs from the direction')
+    if renderer_projection is not None:
+        from pipeline.directing.renderer_projection import projection_prompt
+        if prompt != projection_prompt(renderer_projection):
+            raise VideoProfileError('Renderer prompt differs from its exact canonical projection')
+        provenance = renderer_projection['provenance']
+        if (provenance['revision_stamp'] != branch_revision
+                or provenance['reference_artifacts'] != [{key: value for key, value in ref.items() if key != 'uri'} for ref in refs]
+                or renderer_projection['semantic_body']['visual_input_mode'] != visual_input_mode):
+            raise VideoProfileError('Renderer projection differs from exact selected inputs or revision')
+        for index, (binding, reference) in enumerate(zip(renderer_projection['canonical_inputs'], refs, strict=True)):
+            if binding['role'] != reference['role'] or any(
+                    binding.get(key) != value for key, value in
+                    provider_visual_binding(request_profile_id, index, reference['role']).items()):
+                raise VideoProfileError('Renderer projection changed an exact provider input role or slot')
     for ref in refs:
         if ref.get('role') not in profile.roles:
             raise VideoProfileError(f'Role {ref.get("role")} is not supported by selected input slot')
@@ -295,7 +311,7 @@ def compile_video_request(*, request_profile_id: str, prompt: str,
         payload.update(image=refs[0]['uri'], last_frame_image=refs[1]['uri'])
     else:
         raise VideoProfileError('No verified compiler for selected API field')
-    request = {'format': 'ms.compiled-video/2.0.0', 'route_id': profile.route_id,
+    request = {'format': 'ms.compiled-video/3.0.0' if renderer_projection is not None else 'ms.compiled-video/2.0.0', 'route_id': profile.route_id,
         'request_profile_id': profile.request_profile_id, 'endpoint': profile.endpoint,
         'profile': asdict(profile), 'payload': {'input': payload} if profile.provider == 'replicate' else payload, 'references': refs,
         'selected_frame_ids': list(selected_frame_ids), 'branch_revision': dict(branch_revision),
@@ -304,6 +320,8 @@ def compile_video_request(*, request_profile_id: str, prompt: str,
             'generated_duration_ms': target_duration_ms, 'returned_duration_ms': target_duration_ms,
             'delivered_start_ms': delivered_start_ms, 'delivered_end_ms': end_ms},
         **({'schema_sha256': _SEEDANCE_SCHEMA_SHA256} if profile.provider == 'replicate' else {})}
+    if renderer_projection is not None:
+        request['renderer_projection'] = renderer_projection
     quality_profile = profile.request_profile_id in _QUALITY_PROFILES
     adaptive_profile = profile.request_profile_id == SEEDANCE_ADAPTIVE_PROFILE
     if adaptive_profile:
@@ -361,7 +379,8 @@ def validate_compiled_video_request(request: Mapping[str, Any], *, for_submissio
             branch_revision=request['branch_revision'], visual_input_mode=request['visual_input_mode'],
             source_duration_ms=timing['source_duration_ms'], delivered_start_ms=timing['delivered_start_ms'],
             delivered_end_ms=timing['delivered_end_ms'], include_output_timing_policy='output_timing_policy' in request,
-            include_output_geometry_policy='output_geometry_policy' in request)
+            include_output_geometry_policy='output_geometry_policy' in request,
+            renderer_projection=request.get('renderer_projection'))
     except (KeyError, TypeError) as exc:
         raise VideoProfileError('Malformed compiled renderer request') from exc
     if _canonical(compiled) != _canonical(request):

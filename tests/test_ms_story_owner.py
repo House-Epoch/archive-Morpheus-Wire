@@ -18,6 +18,7 @@ from pipeline.directing.prompts import DirectorInputError
 from pipeline.production.artifacts import CloudArtifacts
 from tests.test_ms_cloud_artifacts import StorageDouble
 from tests.test_ms_director_media import fixture, pixels
+from tests.test_ms_executor_config import config_fixture
 from tests.test_ms_paid_director import route
 
 LIMITS = DirectorMediaLimits(5, 1_000_000, 4_000_000, 1_000_000)
@@ -230,7 +231,8 @@ async def test_clip_owner_consent_binds_original_pins_and_current_accepted_board
     async def read(ref, role):
         return values[ref['artifact_id']]
     refs = {key: {'artifact_id': key} for key in ('source', 'graph', 'catalog', 'coverage', 'visual_bible')}
-    refs.update(looks={'scene_01': {'artifact_id': 'look'}}, authoring_authorization={'artifact_id': 'policy'})
+    refs.update(looks={'scene_01': {'artifact_id': 'look'}}, authoring_authorization={'artifact_id': 'policy'},
+                executor_config={'artifact_id': 'executor'})
     snapshot = {'revision_stamp': authorized if changed == 'snapshot' else current,
         'slots': [{'frame_id': frame['frame_id'], 'accepted_take_id': 'take_1',
             'acceptance': {'record': {'artifact': {'artifact_id': 'accepted_frame'}}}}]}
@@ -240,7 +242,7 @@ async def test_clip_owner_consent_binds_original_pins_and_current_accepted_board
         _attempt_exists=AsyncMock(return_value=False), id=lambda *args: 'assigned', read=read,
         attempt_id=AsyncMock(return_value='assigned'),
         board=SimpleNamespace(snapshot=AsyncMock(return_value=snapshot)), cloud=object(),
-        config={'videos': [], 'capability_revision': current['capability_revision'], 'tariff_revision': 'tariff'})
+        config={**config_fixture(), 'videos': [], 'capability_revision': current['capability_revision'], 'tariff_revision': 'tariff'})
     probe = AsyncMock(side_effect=DirectorInputError('Reached metered owner boundary'))
     monkeypatch.setattr(owner, 'prepare_story_owner', probe)
     message = ('changed source' if changed == 'story_revision' else 'current accepted frame board' if changed == 'snapshot'

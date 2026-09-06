@@ -126,6 +126,23 @@ class DirectorRuntime:
             raise DirectorInputError('Reserved attempt contradicts its durable provider identity')
         return row['status'] == 'reserved'
 
+    async def _stored_request(self, attempt_id: str, *, category: str, target_id: str) -> dict:
+        rows = await self.client.select_rows('morpheuswire_production_attempts', filters={
+            'id': 'eq.' + attempt_id, 'run_id': 'eq.' + self.context['run_id'], 'limit': '1'})
+        if (len(rows) != 1 or rows[0].get('id') != attempt_id or rows[0].get('run_id') != self.context['run_id']
+                or rows[0].get('category') != category or rows[0].get('target_id') != target_id):
+            raise DirectorInputError('Historical request differs from the exact attempt/run/target')
+        request = await self.read(rows[0]['input_manifest'], 'manifest')
+        if not request.get('request_digest') or request.get('request_digest') != rows[0].get('request_digest'):
+            raise DirectorInputError('Historical request differs from its immutable reservation')
+        return request
+
+    async def _restore_clip_director_input(self, attempt_id: str, target_id: str):
+        request = await self._stored_request(attempt_id, category='agent', target_id=target_id + ':director')
+        return await self.directors['clips'].restore_input(
+            project_id=self.identity['project_id'], user_id=self.identity['user_id'],
+            input_reference=request['input_reference'])
+
     async def attempt_id(self, target: str, purpose: str, revision: dict) -> str:
         """Resume the authorized request lineage from durable records.
 
@@ -350,6 +367,9 @@ class DirectorRuntime:
                 for row in self.config['videos']})},
             'USER_NOTES': {'retake_request': self.repair['reason']} if self.repair else {},
             'TARGET_FRAME' if stage == 'frames' else 'TARGET_CLIP': {'intent': intent, 'intent_sha256': digest(intent), 'pinned_references': None}}
+        if stage == 'clips':
+            from pipeline.directing.renderer_projection import POLICY
+            task['EXECUTION']['renderer_projection'] = dict(POLICY)
         args = {'cloud': self.cloud, 'project_id': self.identity['project_id'], 'user_id': self.identity['user_id'],
             'task': task, 'selections': selected, 'required_visual_artifact_ids': [row.reference['artifact_id'] for row in selected],
             'observation_references': observation_refs}
@@ -398,7 +418,10 @@ class DirectorRuntime:
                     check_runtime_look_capacity,
                 )
                 await check_runtime_look_capacity(self)
-            prepared = await self._prepare_target(stage, intents[target], state, index)
+            prepared = (
+                await self._restore_clip_director_input(director_id, target)
+                if stage == 'clips' and director_exists
+                else await self._prepare_target(stage, intents[target], state, index))
             if stage == 'frames':
                 if director_needs_capacity:
                     preflight_still_observer_capacity(prepared, limits=self.limits)
@@ -430,8 +453,17 @@ class DirectorRuntime:
                 artifact_ref = next(image.artifact.reference() for image in prepared.attachments
                                     if image.artifact.artifact_id == direction['base_artifact_id'])
             else:
-                compiled = await (compile_image_direction(prepared, decision) if stage == 'frames'
-                                  else compile_video_direction(prepared, decision))
+                media_id = await self.attempt_id(target, 'render', revision)
+                media_exists = await self._attempt_exists(media_id)
+                if stage == 'clips' and media_exists:
+                    from pipeline.directing.video_routes import (
+                        validate_compiled_video_request,
+                    )
+                    compiled = validate_compiled_video_request(await self._stored_request(
+                        media_id, category='video', target_id=target))
+                else:
+                    compiled = await (compile_image_direction(prepared, decision) if stage == 'frames'
+                                      else compile_video_direction(prepared, decision))
                 request_ref = await self.put(compiled)
                 settings = self.config['image'] if stage == 'frames' else next(
                     row for row in self.config['videos'] if row['request_profile_id'] == compiled['request_profile_id'])
@@ -440,8 +472,6 @@ class DirectorRuntime:
                         'maximum_returned_duration_ms', compiled['timing']['target_duration_ms']),
                     'input_images': len(compiled['references'])}
                 renderer = self.renderers[stage]
-                media_id = await self.attempt_id(target, 'render', revision)
-                media_exists = await self._attempt_exists(media_id)
                 media_needs_capacity = not media_exists or await self._attempt_is_reserved(media_id)
                 if media_needs_capacity and director_exists:
                     # Recover purchased direction first. A new render must

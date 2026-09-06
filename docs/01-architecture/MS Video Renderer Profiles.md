@@ -52,6 +52,9 @@ The conservative local xAI prompt ceiling is 4096 Unicode characters. Seedance
 retains the handoff's conservative 2000-character ceiling: the newly rendered
 schema has no `maxLength`, which does not prove that larger prompts are accepted.
 The prompt must fit whole; no tail is removed or moved into image pixels.
+New prepared inputs can pin [[MS Named Renderer Projection]]: explicit
+source-owned subject/state labels in the prompt, complete canonical bindings
+in the immutable request, and exact historical prompt restoration.
 
 The 2026-09-06 adaptive Seedance candidate preserves the original PNG/JPEG
 opening bytes. Its local requirement is a wide source (ratio 1.7–1.85) producing
