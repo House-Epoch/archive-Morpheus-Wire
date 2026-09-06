@@ -135,6 +135,43 @@ function enableDirectorDiagnostic(run = directorRun) {
 }
 
 describe('Navigation production recovery', () => {
+  it('labels a pending look as review and opens its modal without approving or retrying', async () => {
+    enableDirectorDiagnostic();
+    vi.mocked(API.productionRuns.get).mockResolvedValue({ run: directorRun, budget: {}, reviews: [{
+      id: 'review_1', stage: 'look', decision: 'pending', current: true,
+    }] } as Awaited<ReturnType<typeof API.productionRuns.get>>);
+    useMorpheusStore.setState({ executionState: {
+      ...directorWorker.execution!, state: 'awaiting_user_gate', action: 'review_gate', retryable: false,
+      reasonCode: 'ms_director_pending_review', displayMessage: 'Review the generated production draft to continue.',
+    } });
+    render(<Navigation />);
+    const button = await screen.findByRole('button', { name: 'Review the production look' });
+    expect(button.getAttribute('title')).toBe('Review the production look');
+    expect(button.textContent).toContain('review');
+    fireEvent.click(button);
+    expect(screen.getByRole('dialog', { name: 'Production recovery' })).toBeTruthy();
+    expect(API.workers.retry).not.toHaveBeenCalled();
+    expect(API.workflow.approve).not.toHaveBeenCalled();
+  });
+
+  it('retains Pause when a review response is stale after preparation resumed', async () => {
+    enableDirectorDiagnostic();
+    vi.mocked(API.productionRuns.get).mockResolvedValue({ run: directorRun, budget: {}, reviews: [{
+      id: 'review_1', stage: 'look', decision: 'pending', current: true,
+    }] } as Awaited<ReturnType<typeof API.productionRuns.get>>);
+    const active: WorkerStatus = { ...directorWorker, status: 'running', execution: {
+      state: 'generating', jobKey: 'production_prepare', action: 'wait', retryable: false,
+    } };
+    useMorpheusStore.setState({ workers: [active], executionState: active.execution! });
+    render(<Navigation />);
+    await waitFor(() => expect(API.productionRuns.get).toHaveBeenCalled());
+    const button = screen.getByTestId('workflow-continue-button');
+    expect(button.getAttribute('aria-label')).toContain('preparing in progress, preparation is running — pause');
+    fireEvent.click(button);
+    await waitFor(() => expect(API.workers.cancelAll).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog', { name: 'Production recovery' })).toBeNull();
+  });
+
   it('opens the exact current needs-input run instead of retrying or approving a paid stage', async () => {
     enableDirectorDiagnostic();
     render(<Navigation />);

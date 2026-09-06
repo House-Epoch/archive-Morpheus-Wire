@@ -772,6 +772,11 @@ async function resolveProjectMediaUrl(
   return attempt;
 }
 
+/** Sign the exact API source without a CDN transform, only on viewer demand. */
+export function resolveLightboxMediaUrl(source: string): Promise<string | undefined> {
+  return resolveProjectMediaUrl(source);
+}
+
 // Default transform sizes used across the UI. Centralising them here means the
 // API layer decides bandwidth/quality tradeoffs instead of every component
 // guessing. THUMBNAIL=cast strip / frame strip / left-rail card; PREVIEW=
@@ -1507,6 +1512,7 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
     stateVariants,
     directionalCells,
     locationGrid,
+    sourceImageUrl: normalized.sourceImageUrl || normalized.imageUrl,
   };
 }
 
@@ -1520,6 +1526,7 @@ async function normalizeStoryboardFrameAsync(frame: StoryboardFrame): Promise<St
     ...normalized,
     imageUrl,
     thumbnailUrl,
+    sourceImageUrl: normalized.sourceImageUrl || normalized.imageUrl,
   };
 }
 

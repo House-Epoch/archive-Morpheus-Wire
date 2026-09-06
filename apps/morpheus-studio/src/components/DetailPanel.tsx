@@ -1041,6 +1041,7 @@ export function DetailPanel() {
       const fresh = await API.entities.get(currentProject.id, memberId);
       updateEntity(memberId, {
         imageUrl: fresh.imageUrl,
+        sourceImageUrl: fresh.sourceImageUrl,
         thumbnailUrl: fresh.thumbnailUrl,
         stateVariants: fresh.stateVariants,
         status: fresh.status,
@@ -1059,7 +1060,7 @@ export function DetailPanel() {
     try {
       await API.entities.clearImage(currentProject.id, entityId, apiState);
       if (entityId !== memberId) {
-        updateEntity(entityId, { imageUrl: undefined, thumbnailUrl: undefined, status: 'pending' });
+        updateEntity(entityId, { imageUrl: undefined, sourceImageUrl: undefined, thumbnailUrl: undefined, status: 'pending' });
       }
       await refreshCastMember(memberId);
       toast.success('Image cleared. The next generate will use the parent still.');
@@ -2453,6 +2454,7 @@ export function DetailPanel() {
             id: location.id,
             name: location.name,
             imageUrl: location.imageUrl || location.thumbnailUrl,
+            sourceImageUrl: location.sourceImageUrl,
             subtitle: 'Location base reference',
           }));
           return (
@@ -2572,6 +2574,7 @@ export function DetailPanel() {
           id: prop.id,
           name: prop.name,
           imageUrl: prop.imageUrl || prop.thumbnailUrl,
+          sourceImageUrl: prop.sourceImageUrl,
           subtitle: 'Prop',
         }));
         return (
@@ -2606,6 +2609,7 @@ export function DetailPanel() {
           id: frame.id,
           name: `Frame ${frame.sequence}`,
           imageUrl: frame.imageUrl || frame.thumbnailUrl,
+          sourceImageUrl: frame.sourceImageUrl,
           subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Frame',
         }));
         // Both exports read `imageUrl` server-side and 404 when nothing has

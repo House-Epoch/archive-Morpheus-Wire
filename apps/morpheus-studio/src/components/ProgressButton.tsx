@@ -33,6 +33,8 @@ export interface ProgressButtonProps {
   uploadsPending?: number;
   /** Gate used for aria / tooltips when in approve mode. */
   continueGate?: WorkflowGate | null;
+  /** Opens an existing production review; the modal owns the actual decision. */
+  reviewLabel?: string | null;
   /** Pipeline blocked or a worker is in error — surfaces red RETRY. */
   hasFailed?: boolean;
   /** Authored-revision fence — retry outranks an open review gate. */
@@ -80,6 +82,7 @@ export function ProgressButton({
   canApprove = false,
   uploadsPending = 0,
   continueGate = null,
+  reviewLabel = null,
   hasFailed = false,
   forceRetry = false,
   failureMessage = null,
@@ -151,6 +154,8 @@ export function ProgressButton({
     subProgress: detailWorker?.subProgress ?? null,
     currentActivity: detailWorker?.currentActivity ?? null,
   });
+  const preparation = execution?.jobKey === 'production_prepare';
+  const waveLabel = preparation ? 'preparing' : state.wave;
 
   const scriptWaitMinutes: ScriptWaitMinutes = scriptWaitMinutesForProjectSize({
     castCount,
@@ -241,7 +246,11 @@ export function ProgressButton({
       // instead of making the whole run appear to have changed stages.
       : state.mode === 'progress' && execution?.state === 'blocked'
         ? executionLabel || state.label
-        : state.label;
+        : reviewLabel && state.mode === 'approve'
+          ? 'review'
+          : preparation && state.mode === 'progress' && state.transport !== 'paused'
+            ? waveLabel
+            : state.label;
   const label =
     rotateWaitLabel && showWaitEstimate ? waitLabel : baseLabel;
   const isHollowProgress = state.mode === 'progress' && !isBusy;
@@ -275,14 +284,16 @@ export function ProgressButton({
   const progressStatusText = detailSummary
     ? `${detailSummary} · ${fillPct}%`
     : state.indeterminate
-      ? 'waiting to start'
+      ? preparation && execution?.state === 'generating'
+        ? 'preparation is running'
+        : 'waiting to start'
       : `${fillPct}%`;
 
   const transportTitle =
     state.transport === 'paused'
-      ? `Paused · ${state.wave} · ${progressStatusText} — click to pick it back up`
+      ? `Paused · ${waveLabel} · ${progressStatusText} — click to pick it back up`
       : state.transport === 'playing'
-        ? `${state.wave} · ${progressStatusText} — click to pause`
+        ? `${waveLabel} · ${progressStatusText} — click to pause`
         : null;
 
   return (
@@ -320,6 +331,7 @@ export function ProgressButton({
       }
       aria-label={
         (uploadLocked ? uploadLockTitle : '') ||
+        (reviewLabel && state.mode === 'approve' ? reviewLabel : '') ||
         (isRevisionRetry
           ? `Refresh the plan and try again: ${execution?.displayMessage || 'Story changes were detected.'}`
           : '') ||
@@ -337,18 +349,18 @@ export function ProgressButton({
             : state.mode === 'approve'
               ? `Approve ${state.wave} and continue${state.hadFailure ? ' (one item did not finish — check the activity strip)' : ''}`
               : state.transport === 'paused'
-                ? `${state.wave} paused at ${fillPct} percent — resume`
+                ? `${waveLabel} paused at ${fillPct} percent — resume`
                 : state.transport === 'playing'
-                  ? `${state.wave} in progress, ${progressStatusText} — pause`
+                  ? `${waveLabel} in progress, ${progressStatusText} — pause`
                   : detailSummary
-                    ? `${state.wave} in progress, ${detailSummary}, ${fillPct}%`
+                    ? `${waveLabel} in progress, ${detailSummary}, ${fillPct}%`
                     : rotateOutlineWait
                       ? `Outlining in progress, about ${OUTLINE_WAIT_MINUTES} minutes, ${fillPct}%`
                       : rotateScriptWait
                         ? `Scripting in progress, about ${scriptWaitMinutes} minutes, ${fillPct}%`
                         : state.indeterminate
-                          ? `${state.wave} starting, waiting for the first progress update`
-                          : `${state.wave} in progress, ${fillPct}%`)
+                          ? preparation ? `${waveLabel}, ${progressStatusText}` : `${state.wave} starting, waiting for the first progress update`
+                          : `${waveLabel} in progress, ${fillPct}%`)
       }
       title={
         // While the lock holds, why the button will not move is the only thing
