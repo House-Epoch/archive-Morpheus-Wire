@@ -76,6 +76,11 @@ tariff calculation, not an invoice claim. Historical settled rows are unchanged;
 the separate [[MS Seedance Provider Cost Correction]] proposes an append-only
 correction for the earlier neutral canary.
 
+The authorized adaptive canary later returned 856×478 with a shorter audio
+track and correctly failed these provisional v3 limits. Exact paid evidence,
+cleanup and a separate area-based contract proposal are recorded in
+[[MS Seedance Adaptive Canary]]. No Seedance profile was enabled.
+
 Seedance's documented official endpoint names a mutable provider model. A later
 authenticated model GET on 2026-09-05 succeeded and identified current schema
 version `ca38262bae0952bf80a7f10eda58af860a0eae7d48957a099e32632792b8f116`;
