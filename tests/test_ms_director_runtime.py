@@ -17,6 +17,9 @@ def setup_runtime(decision='pending'):
     runtime.context = {**runtime.identity, 'plan': {'repair_hold_micro_usd': 100_000}}
     runtime.fence = {'job_id': str(uuid4()), 'fence_token': str(uuid4()), 'fence_version': 3}
     runtime.repair = None
+    # These sequencing fixtures isolate paid services. The allocation RPC and
+    # its real lane call sites have separate affordability/SQL regressions.
+    runtime._ensure_observer_affordability = AsyncMock()
     stamp = {'board_revision': 'board-1'}
     candidate = {'format': 'ms.director_review/v1', 'stage': 'frames', 'target_id': 'frame-1',
         'revision_stamp': stamp, 'acceptance': {'frame_id': 'frame-1', 'acceptance_id': str(uuid4())}}

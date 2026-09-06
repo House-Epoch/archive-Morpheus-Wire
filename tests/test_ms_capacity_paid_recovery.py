@@ -295,6 +295,7 @@ async def test_historical_identical_samples_restore_and_publish_exact_review_wit
     runtime.runs = SimpleNamespace(publish_review=AsyncMock())
     result = await runtime.execute_lane("clips")
     assert result["status"] == "pending_review"
+    runtime._ensure_observer_affordability.assert_not_awaited()
     published = runtime.runs.publish_review.await_args.kwargs
     candidate = await read(published["candidate_reference"], "manifest")
     assert candidate["artifact_reference"] == source.reference()
