@@ -124,6 +124,29 @@ def test_look_get_returns_exact_semantic_preflight_and_never_starts_work(harness
     spawn.assert_not_awaited()
 
 
+@pytest.mark.parametrize('status', [None, 'complete', 'queued', 'running', 'error', 'cancelled'])
+def test_get_reports_latest_owned_run_job_without_granting_work(harness, status):
+    client, service, spawn, run_id, deps = harness
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}, 'plan': {}}))
+    service.reviews = AsyncMock(return_value=[])
+    job_id = str(uuid4())
+    job = {'id': job_id, 'job_key': 'production_prepare', 'status': status,
+           'message': 'Private failure text must not enter the queue summary',
+           'payload': {'ms_director': {'run_id': run_id}, 'fence_token': 'private'}}
+    service.client.select_rows = AsyncMock(return_value=[job] if status else [])
+    response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
+    assert response.status_code == 200
+    assert response.json()['latest_job'] == ({'id': job_id, 'job_key': 'production_prepare',
+                                             'status': status, 'run_id': run_id} if status else None)
+    service.client.select_rows.assert_awaited_once_with('morpheuswire_pipeline_jobs', filters={
+        'project_id': 'eq.test-project', 'owner_user_id': 'eq.' + deps.current_actor_id(),
+        'payload->ms_director->>run_id': 'eq.' + run_id, 'order': 'updated_at.desc', 'limit': '1'},
+        columns='id,job_key,status,message,payload')
+    spawn.assert_not_awaited()
+    service.dispatch.assert_not_awaited()
+    service.client.create_media_execution_authorization.assert_not_awaited()
+
+
 def test_browser_cannot_mint_executor_evidence_or_supply_worker_fence(harness):
     client, service, _, run_id, _ = harness
     path = f'/api/projects/test-project/production-runs/{run_id}/artifacts'

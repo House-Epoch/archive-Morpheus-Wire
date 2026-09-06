@@ -47,6 +47,17 @@ import {
   isPipelineFailureActionable,
 } from '../lib/projectPipelineState';
 
+function readyDirectorPlan(projectId: string, runId: string,
+  full: Awaited<ReturnType<typeof API.productionRuns.get>>) {
+  const job = full.latest_job;
+  if (full.run.run_id !== runId || full.run.status !== 'ready'
+    || full.run.context.mode !== 'ms.director' || full.run.context.project_id !== projectId
+    || full.diagnostic || job === undefined) return null;
+  if (job !== null && (job.run_id !== runId || !job.id || job.status !== 'complete'
+    || !['production_prepare', 'frame_generation', 'video_generation'].includes(job.job_key))) return null;
+  return { projectId, jobKey: job?.job_key ?? null };
+}
+
 function getContinueGate(
   status?: string | null,
   execution?: ExecutionState | null,
@@ -146,6 +157,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const [directorEnabled, setDirectorEnabled] = useState(false);
   const [directorReviewStage, setDirectorReviewStage] = useState<'frames' | 'clips' | 'look' | null>(null);
   const [directorNeedsInputProject, setDirectorNeedsInputProject] = useState<string | null>(null);
+  const [directorReadyPlan, setDirectorReadyPlan] = useState<{ projectId: string; jobKey: string | null } | null>(null);
   const [directorModalOpen, setDirectorModalOpen] = useState(false);
   const {
     currentView,
@@ -333,6 +345,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     setDirectorEnabled(false);
     setDirectorReviewStage(null);
     setDirectorNeedsInputProject(null);
+    setDirectorReadyPlan(null);
     setDirectorModalOpen(false);
     if (!directorProjectId) return;
     const projectId = directorProjectId;
@@ -344,12 +357,13 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
         if (!mode.enabled) {
           setDirectorReviewStage(null);
           setDirectorNeedsInputProject(null);
+          setDirectorReadyPlan(null);
           return;
         }
         const current = await API.productionRuns.current(projectId);
         if (!active) return;
         setDirectorEnabled(current.enabled);
-        if (current.run) {
+        if (current.enabled && current.run) {
           const full = await API.productionRuns.get(projectId, current.run.run_id);
           if (active) {
             setDirectorReviewStage((full.reviews || []).find(item => item.decision === 'pending' && item.current !== false)?.stage || null);
@@ -359,10 +373,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
               && full.run.status !== 'closed' && full.run.context.mode === 'ms.director'
               && full.run.context.project_id === projectId
               && full.diagnostic ? projectId : null);
+            setDirectorReadyPlan(readyDirectorPlan(projectId, current.run.run_id, full));
           }
         } else if (active) {
           setDirectorReviewStage(null);
           setDirectorNeedsInputProject(null);
+          setDirectorReadyPlan(null);
         }
         if (active && current.enabled) timer = setTimeout(() => void refresh(), 10000);
       } catch {
@@ -665,12 +681,18 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const directorNeedsInputAction = directorNeedsInputProject === directorProjectId
     && Boolean(directorProjectId) && !hasInflightWorker && !isStagePaused;
   const directorReviewAction = !hasInflightWorker && !isStagePaused ? directorReviewStage : null;
+  // Only the current run's explicit queue summary can supersede an unrelated
+  // legacy error. This opens its approval form; it never dispatches generation.
+  const directorReadyAction = directorReadyPlan?.projectId === directorProjectId
+    && Boolean(directorProjectId) && !hasInflightWorker && !isStagePaused
+    && !hasRevisionRetryAction && !directorNeedsInputAction && !directorReviewAction
+    && (!failedWorker || failedWorker.id !== directorReadyPlan?.jobKey);
   const directorReviewLabel = directorReviewAction
     ? `Review the production ${directorReviewAction === 'look' ? 'look' : directorReviewAction === 'frames' ? 'frame' : 'clip'}`
-    : null;
+    : directorReadyAction ? 'Review production plan' : null;
 
   const handleProgressButtonClick = () => {
-    if (directorReviewAction || directorNeedsInputAction) { setDirectorModalOpen(true); return; }
+    if (directorReviewAction || directorNeedsInputAction || directorReadyAction) { setDirectorModalOpen(true); return; }
     // Belt and braces with ProgressButton's own lock: a keyboard activation
     // that lands in the same tick an upload starts must not slip through.
     if (uploadsInFlight.length > 0 && gateOpen) {
@@ -720,13 +742,14 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   return (
     <nav className="navigation">
       {directorModalOpen && currentProject ? <ProductionRunModal projectId={currentProject.id}
-        stage={directorReviewStage === 'look' ? 'frames' : directorReviewStage || (continueGate === 'timeline' ? 'clips' : 'frames')}
+        stage={directorReadyAction || directorReviewStage === 'look' ? 'frames' : directorReviewStage || (continueGate === 'timeline' ? 'clips' : 'frames')}
         onClose={() => setDirectorModalOpen(false)} onChanged={() => {
           void API.workspace.get(currentProject.id).then(hydrateWorkspace).catch(() => undefined);
           void API.productionRuns.current(currentProject.id).then(async current => {
             if (!current.run) {
               setDirectorReviewStage(null);
               setDirectorNeedsInputProject(null);
+              setDirectorReadyPlan(null);
               return;
             }
             const full = await API.productionRuns.get(currentProject.id, current.run.run_id);
@@ -736,6 +759,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
               && full.run.status !== 'closed' && full.run.context.mode === 'ms.director'
               && full.run.context.project_id === currentProject.id
               && full.diagnostic ? currentProject.id : null);
+            setDirectorReadyPlan(current.enabled ? readyDirectorPlan(currentProject.id, current.run.run_id, full) : null);
           }).catch(() => undefined);
         }} /> : null}
       <div className="nav-side nav-side-left">
@@ -831,17 +855,17 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   // the real precondition (it is derived from a *_review
                   // status), and `continueDisabled` above already guards the
                   // click handler without consulting hasFailed.
-                  canApprove={Boolean(directorReviewAction) || (gateOpen && !hasRevisionRetryAction)}
+                  canApprove={Boolean(directorReviewAction) || directorReadyAction || (gateOpen && !hasRevisionRetryAction)}
                   reviewLabel={directorReviewLabel}
                   uploadsPending={uploadsInFlight.length}
                   continueGate={directorReviewAction ? (directorReviewAction === 'look' ? 'script' : directorReviewAction === 'frames' ? 'timeline' : 'video') : continueGate}
-                  hasFailed={!directorReviewAction && (directorNeedsInputAction || (hasFailed && (!isStagePaused || hasRevisionRetryAction)))}
+                  hasFailed={!directorReviewAction && !directorReadyAction && (directorNeedsInputAction || (hasFailed && (!isStagePaused || hasRevisionRetryAction)))}
                   forceRetry={hasRevisionRetryAction || directorNeedsInputAction}
                   failureMessage={failureMessage}
                   isBusy={isContinuing || isRetrying || isTransportBusy}
                   isPaused={isStagePaused && !hasRevisionRetryAction}
                   disabled={
-                    directorReviewAction || directorNeedsInputAction ? isContinuing : hasRevisionRetryAction
+                    directorReviewAction || directorNeedsInputAction || directorReadyAction ? isContinuing : hasRevisionRetryAction
                       ? isRetrying
                       : isStagePaused
                         ? isTransportBusy

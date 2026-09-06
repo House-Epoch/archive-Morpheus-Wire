@@ -2057,6 +2057,7 @@ export const ProductionRunsAPI = {
   }),
   get: (projectId: string, runId: string): Promise<{
     run: ProductionRun; budget: Record<string, unknown>; reviews: ProductionReview[]; diagnostic?: ProductionDiagnostic | null;
+    latest_job?: { id: string; job_key: string; status: string; run_id: string } | null;
   }> => fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}`),
   attach: (projectId: string, runId: string, expectedVersion: number, refs: Record<string, unknown>): Promise<ProductionRun> =>
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}/artifacts`, {

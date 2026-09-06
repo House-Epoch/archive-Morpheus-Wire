@@ -304,7 +304,11 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             jobs = await runs.client.select_rows('morpheuswire_pipeline_jobs', filters={
                 'project_id': 'eq.' + project_id, 'owner_user_id': 'eq.' + actor,
                 'payload->ms_director->>run_id': 'eq.' + str(run_id), 'order': 'updated_at.desc', 'limit': '1'},
-                columns='id,status,message,payload')
+                columns='id,job_key,status,message,payload')
+            # Explicitly distinguish a run with no dispatch from an older API
+            # that did not report queue state. This read never grants a stage.
+            latest_job = ({'id': jobs[0]['id'], 'job_key': jobs[0]['job_key'],
+                           'status': jobs[0]['status'], 'run_id': str(run_id)} if jobs else None)
             diagnostic = None
             if jobs:
                 result = (jobs[0].get('payload') or {}).get('ms_director_result') or {}
@@ -325,7 +329,8 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                                'You may authorize a separate request within the existing repair budget.'))
                         if not authorized:
                             diagnostic['replacement'] = {'attempt_id': target, 'stage': result['stage']}
-            return {'run': row, 'budget': budget, 'reviews': reviews, 'diagnostic': diagnostic}
+            return {'run': row, 'budget': budget, 'reviews': reviews, 'diagnostic': diagnostic,
+                    'latest_job': latest_job}
         except HTTPException:
             raise
         except Exception as exc:

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./MorpheusLogo', () => ({
@@ -12,8 +12,8 @@ vi.mock('./CreditsBadge', () => ({ CreditsBadge: () => null }));
 vi.mock('./ProjectSpendTracker', () => ({ ProjectSpendTracker: () => null }));
 vi.mock('./GateCostEstimate', () => ({ GateCostEstimate: () => null }));
 vi.mock('./GateNotifyBell', () => ({ GateNotifyBell: () => null }));
-vi.mock('./ProductionRunModal', () => ({ ProductionRunModal: ({ projectId }: { projectId: string }) =>
-  <div role="dialog" aria-label="Production recovery">{projectId}</div> }));
+vi.mock('./ProductionRunModal', () => ({ ProductionRunModal: ({ projectId, stage }: { projectId: string; stage: string }) =>
+  <div role="dialog" aria-label="Production recovery" data-stage={stage}>{projectId}</div> }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 import API, { type ProductionRun } from '../services/api';
@@ -135,6 +135,99 @@ function enableDirectorDiagnostic(run = directorRun) {
 }
 
 describe('Navigation production recovery', () => {
+  const readyRun: ProductionRun = { ...directorRun, status: 'ready' };
+  const completedJob = { id: 'current_job', job_key: 'production_prepare', status: 'complete', run_id: readyRun.run_id };
+  const legacyVideo: WorkerStatus = { id: 'video_generation', name: 'Film render', status: 'error', progress: 100,
+    message: 'This step stopped before it finished.', execution: {
+      state: 'failed', jobKey: 'video_generation', reasonCode: 'pipeline_fail', action: 'retry', retryable: true,
+      displayMessage: 'This step stopped before it finished.', resolutionAction: 'wait_story_atom',
+    } };
+  function enableReadyPlan(full: Awaited<ReturnType<typeof API.productionRuns.get>> = {
+    run: readyRun, budget: {}, reviews: [], latest_job: completedJob,
+  }) {
+    vi.mocked(API.productionRuns.mode).mockResolvedValue({ enabled: true });
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run: readyRun });
+    vi.mocked(API.productionRuns.get).mockResolvedValue(full);
+    useMorpheusStore.setState({ workers: [legacyVideo], executionState: legacyVideo.execution! });
+  }
+
+  it.each([completedJob, null])('opens the current ready plan with an explicit queue summary %j without dispatching', async (job) => {
+    enableReadyPlan({ run: readyRun, budget: {}, reviews: [], latest_job: job });
+    render(<Navigation />);
+    const button = await screen.findByRole('button', { name: 'Review production plan' });
+    fireEvent.click(button);
+    expect(screen.getByRole('dialog', { name: 'Production recovery' }).textContent).toBe('project_1');
+    expect(API.workers.retry).not.toHaveBeenCalled();
+    expect(API.workers.cancelAll).not.toHaveBeenCalled();
+    expect(API.workflow.approve).not.toHaveBeenCalled();
+    expect(useMorpheusStore.getState().workers[0].execution?.reasonCode).toBe('pipeline_fail');
+  });
+
+  it('does not inherit the historical timeline gate as a clip approval when opening the ready plan', async () => {
+    enableReadyPlan();
+    useMorpheusStore.setState({ currentProject: { ...project, status: 'timeline_review' } });
+    render(<Navigation />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review production plan' }));
+    expect(screen.getByRole('dialog', { name: 'Production recovery' }).getAttribute('data-stage')).toBe('frames');
+    expect(API.workflow.approve).not.toHaveBeenCalled();
+    expect(API.workers.retry).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { latest_job: undefined },
+    { latest_job: { ...completedJob, run_id: 'other_run' } },
+    { latest_job: { ...completedJob, job_key: 'unknown_stage' } },
+    { latest_job: { ...completedJob, status: 'error' } },
+    { latest_job: { ...completedJob, status: 'running' } },
+    { latest_job: { ...completedJob, status: 'queued' } },
+    { run: { ...readyRun, status: 'closed' as const } },
+    { run: { ...readyRun, run_id: 'old_run' } },
+    { run: { ...readyRun, context: { ...readyRun.context, project_id: 'other_project' } } },
+  ])('does not infer a ready action from incomplete or different run state %j', async (override) => {
+    enableReadyPlan({ run: readyRun, budget: {}, reviews: [], latest_job: completedJob, ...override });
+    render(<Navigation />);
+    await waitFor(() => expect(API.productionRuns.get).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Review production plan' })).toBeNull();
+  });
+
+  it.each(['running', 'queued', 'paused'] as const)('retains the exact %s transport when workers update after a ready-plan read', async (status) => {
+    enableReadyPlan();
+    render(<Navigation />);
+    await screen.findByRole('button', { name: 'Review production plan' });
+    const currentWorker: WorkerStatus = { ...directorWorker, status, execution: {
+      state: status === 'running' ? 'generating' : status, jobKey: 'production_prepare',
+      action: status === 'paused' ? 'resume' : 'wait', retryable: status === 'paused',
+    } };
+    act(() => useMorpheusStore.setState({ workers: [legacyVideo, currentWorker] }));
+    expect(screen.queryByRole('button', { name: 'Review production plan' })).toBeNull();
+    fireEvent.click(screen.getByTestId('workflow-continue-button'));
+    if (status === 'paused') {
+      await waitFor(() => expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'production_prepare'));
+    } else {
+      await waitFor(() => expect(API.workers.cancelAll).toHaveBeenCalledWith('project_1'));
+    }
+    expect(API.workers.retry).not.toHaveBeenCalledWith('project_1', 'video_generation');
+    expect(API.workflow.approve).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('retains a current preparation failure and explicit revision recovery over a cached ready read', async () => {
+    enableReadyPlan();
+    render(<Navigation />);
+    await screen.findByRole('button', { name: 'Review production plan' });
+    act(() => useMorpheusStore.setState({ workers: [directorWorker], executionState: directorWorker.execution! }));
+    expect(screen.queryByRole('button', { name: 'Review production plan' })).toBeNull();
+    fireEvent.click(screen.getByTestId('workflow-continue-button'));
+    await waitFor(() => expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'production_prepare'));
+    act(() => useMorpheusStore.setState({ workers: [{ ...legacyVideo, execution: {
+      state: 'replanning', jobKey: 'video_generation', retryable: true, action: 'retry', resolutionAction: 'retry_current_revision',
+    } }] }));
+    expect(screen.queryByRole('button', { name: 'Review production plan' })).toBeNull();
+    fireEvent.click(screen.getByTestId('workflow-continue-button'));
+    await waitFor(() => expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'video_generation'));
+    expect(API.workflow.approve).not.toHaveBeenCalled();
+  });
+
   it.each(['queued', 'running', 'paused'] as const)(
     'names the active %s preparation while retaining a legacy video failure and the same transport',
     async (status) => {
