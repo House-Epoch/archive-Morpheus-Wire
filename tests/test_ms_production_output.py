@@ -8,10 +8,12 @@ import json
 import shutil
 import subprocess
 from copy import deepcopy
+from io import BytesIO
 from uuid import uuid4
 from zipfile import ZipFile
 
 import pytest
+from PIL import Image
 
 from pipeline.production.artifacts import ArtifactError
 from pipeline.production.board import canonical, digest
@@ -148,6 +150,32 @@ async def test_zip_and_pdf_export_persist_then_discard_scratch_and_rehydrate(tmp
         artifact, recovered = await replacement.cloud.read(**identity, artifact_id=result['artifact']['artifact_id'])
         assert artifact.role == 'export' and recovered == expected
         assert not destination.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('image_format', 'media_type', 'extension'), [
+    ('JPEG', 'image/jpeg', '.jpg'), ('WEBP', 'image/webp', '.webp')])
+async def test_image_archive_preserves_actual_format_and_bytes_after_cloud_rehydration(
+        tmp_path, image_format, media_type, extension):
+    db, service, identity, put = await setup()
+    encoded = BytesIO()
+    Image.new('RGB', (64, 48), 'blue').save(encoded, format=image_format)
+    raw = encoded.getvalue()
+    db.snapshot['frames'][0]['acceptance']['record']['artifact'] = await put(raw, 'frame', media_type)
+    projection = await service.current(**identity)
+    destination = tmp_path/'archive'
+    result = await service.export(**identity, projection=projection, kind='images', destination=destination)
+    shutil.rmtree(destination)
+    replacement = ProductionOutput(db, namespace='test-output')
+    _, archive_bytes = await replacement.cloud.read(**identity, artifact_id=result['artifact']['artifact_id'])
+    with ZipFile(BytesIO(archive_bytes)) as archive:
+        manifest = json.loads(archive.read('frame_index.json'))
+        row = manifest['frames'][0]
+        assert row['path'].endswith(extension)
+        assert row['artifact']['media_type'] == media_type
+        assert archive.read(row['path']) == raw
+        assert archive.read(row['promptPath'])
+    assert not destination.exists()
 
 
 @pytest.mark.asyncio

@@ -164,7 +164,7 @@ class ProductionOutput:
         identity = {'project_id': project_id, 'user_id': user_id}
         await self.require_current(**identity, projection=projection)
         destination = Path(destination)
-        destination.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(destination.mkdir, parents=True, exist_ok=True)
         rows = projection[stage]
         content_by_id = {}
         for row in rows:
@@ -183,7 +183,10 @@ class ProductionOutput:
             path, mime = destination / (kind + '.zip'), 'application/zip'
             entries = []
             for row in rows:
-                extension = '.png' if stage == 'frames' else '.mp4'
+                extensions = {'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp'} if stage == 'frames' else {'video/mp4': '.mp4'}
+                extension = extensions.get(row['artifact']['media_type'])
+                if extension is None:
+                    raise ProductionOutputError('Accepted media format has no installed archive extension')
                 name = f"{stage}/{row['sequence']:04d}_{zip_safe_name(row['id'], stage)}{extension}"
                 entries.append(ArchiveEntry(entry_name=name, source_rel=row['id'], path_key='path',
                     row={key: row[key] for key in ('id', 'scene_id', 'sequence', 'acceptance_id', 'artifact')},

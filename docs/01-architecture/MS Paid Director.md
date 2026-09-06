@@ -1,7 +1,7 @@
 # MS Paid Director
 
-`pipeline/directing/paid.py` connects the exact cloud input in [[MS Director
-Media Input]] to one xAI Responses request. Each logical frame will use this
+`pipeline/directing/paid.py` connects the exact cloud input in [[MS Director Media Input]]
+to one xAI Responses request. Each logical frame will use this
 boundary, including the opening frame and reuse decisions. The live scheduler
 does not yet invoke it; this is a tested service boundary, not a deployed loop.
 
