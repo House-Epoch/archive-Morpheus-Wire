@@ -315,8 +315,13 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                 if result.get('run_id') == str(run_id) and result.get('status') == 'needs_input':
                     reference = result.get('diagnostic_reference')
                     detail = await runs._json(project_id, actor, reference, 'manifest') if reference else {}
-                    diagnostic = {'job_id': jobs[0]['id'], 'message': detail.get('message') or detail.get('reason') or jobs[0]['message'],
-                        'error_type': detail.get('error_type'), 'reference': reference}
+                    from web.production_recovery import saved_media_recovery
+                    diagnostic = {
+                        'job_id': jobs[0]['id'], 'reference': reference,
+                        **await saved_media_recovery(
+                            runs, project_id=project_id, user_id=actor,
+                            run=row, job=jobs[0], result=result, detail=detail),
+                    }
                     target = storage_replacement_target(detail)
                     if target and result.get('stage') in {'prepare', 'frames', 'clips'}:
                         from pipeline.production.replacements import (
@@ -329,6 +334,8 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                                'You may authorize a separate request within the existing repair budget.'))
                         if not authorized:
                             diagnostic['replacement'] = {'attempt_id': target, 'stage': result['stage']}
+                        else:
+                            diagnostic['resolution'] = {'action': 'resume_authorized_replacement', 'stage': result['stage']}
             next_stage = None
             if (row['status'] == 'ready' and not diagnostic
                     and not any(item['decision'] == 'pending' and item['current'] for item in reviews)

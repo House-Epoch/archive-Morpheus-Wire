@@ -19,6 +19,89 @@ beforeEach(() => { vi.spyOn(API.productionRuns, 'current').mockResolvedValue({ e
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('production approval behavior', () => {
+  it.each(['frames', 'clips'] as const)('resumes exact saved %s work once without approving a new render', async stage => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
+      job_id: 'original-job', message: 'Morpheus saved this request. Resume retrieves the same result.',
+      resolution: { action: 'resume_saved_work', stage, attempt_ids: ['original-attempt'] },
+    } });
+    let finish!: (value: { status: string }) => void;
+    const approve = vi.spyOn(API.productionRuns, 'approveStage').mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const close = vi.fn();
+    // The selected tab cannot redirect this recovery to a different paid lane.
+    render(<ProductionRunModal projectId="project-1" stage={stage === 'frames' ? 'clips' : 'frames'} onClose={close} onChanged={vi.fn()} />);
+    const button = await screen.findByRole('button', { name: 'Resume saved work' });
+    expect(screen.queryByRole('button', { name: 'Approve rendering' })).toBeNull();
+    expect(screen.queryByText('The exact authored inputs are ready.')).toBeNull();
+    fireEvent.click(button); fireEvent.click(button);
+    expect(button).toBeDisabled();
+    await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('project-1', run, stage));
+    finish({ status: 'queued' });
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  });
+
+  it.each([undefined, { action: 'operator_attention' as const }])('blocks unknown diagnostics without a paid-approval fallback (%s)', async resolution => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
+      job_id: 'job-1', message: resolution ? 'Morpheus needs to resolve this production issue.' : 'raw SupabaseRequestError private', resolution,
+    } });
+    const approve = vi.spyOn(API.productionRuns, 'approveStage');
+    show();
+    await screen.findByText('Production needs attention');
+    expect(screen.queryByRole('button', { name: /Approve rendering|Approve preparation|Retry rejected take|Resume saved work/ })).toBeNull();
+    expect(screen.queryByText('The exact authored inputs are ready.')).toBeNull();
+    expect(screen.queryByText(/raw SupabaseRequestError/)).toBeNull();
+    expect(approve).not.toHaveBeenCalled();
+  });
+
+  it('offers no paid action when the full run diagnostic read fails after current-run lookup', async () => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    vi.spyOn(API.productionRuns, 'get').mockRejectedValue(new Error('Production state unavailable.'));
+    const approve = vi.spyOn(API.productionRuns, 'approveStage');
+    show();
+    await screen.findByText('Production state unavailable.');
+    expect(screen.queryByRole('button', { name: /Approve rendering|Approve preparation|Retry rejected take|Resume saved work/ })).toBeNull();
+    expect(approve).not.toHaveBeenCalled();
+  });
+
+  it('preserves a classified capacity explanation as text without granting another paid request', async () => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    const message = 'Still observation requires 15 images; the approved limit is 14. <script>fixture</script>';
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
+      job_id: 'job-1', message, resolution: { action: 'operator_attention' },
+    } });
+    show();
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(document.querySelector('script')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Approve rendering|Resume saved work/ })).toBeNull();
+  });
+
+  it('does not interpret an unknown future resolution as an authorized replacement', async () => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
+      job_id: 'job-1', message: 'raw unknown future reason',
+      resolution: { action: 'unknown_future_action', stage: 'frames' },
+    } } as unknown as Awaited<ReturnType<typeof API.productionRuns.get>>);
+    show();
+    await screen.findByText('Production needs attention');
+    expect(screen.queryByRole('button', { name: /Approve rendering|Resume saved work|Resume authorized replacement/ })).toBeNull();
+    expect(screen.queryByText('raw unknown future reason')).toBeNull();
+  });
+
+  it('preserves explicit authorized replacement resumption without authorizing a second replacement', async () => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
+      job_id: 'job-1', message: 'A separate replacement is already authorized.',
+      resolution: { action: 'resume_authorized_replacement', stage: 'prepare' },
+    } });
+    const approve = vi.spyOn(API.productionRuns, 'approveStage').mockResolvedValue({ status: 'queued' });
+    const replace = vi.spyOn(API.productionRuns, 'authorizeReplacement');
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume authorized replacement' }));
+    await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('project-1', run, 'prepare'));
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['frames', 'look', true],
     ['clips', 'look', true],

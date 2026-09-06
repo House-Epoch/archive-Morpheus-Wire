@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -299,4 +300,50 @@ def test_replacement_rpc_conflicts_offer_a_safe_action_without_exposing_database
         'acknowledge_uncertain_charge': True})
     assert response.status_code == 409 and message in response.json()['detail']
     assert 'private details' not in response.text
+    spawn.assert_not_awaited()
+
+
+@pytest.mark.parametrize('known', [True, False])
+def test_get_projects_exact_saved_recovery_or_safe_operator_action_without_raw_errors(harness, known):
+    from tests.test_ms_recovery_display import fixture
+    from web.production_recovery import OPERATOR_MESSAGE, SAVED_MESSAGE
+
+    client, service, spawn, _, deps = harness
+    saved, args, _, wallet = asyncio.run(fixture())
+    run_id = args['run']['run_id']
+    # The route uses the authenticated actor, then an exact owned manifest.
+    saved.client.user = args['user_id'] = wallet['user_id'] = deps.current_actor_id()
+    service.client = saved.client
+    service.cloud = saved.cloud
+    service.get.return_value = {**service.get.return_value, **args['run']}
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}, 'plan': {}}))
+    service.reviews = AsyncMock(return_value=[])
+    ref = {'artifact_id': str(uuid4()), 'sha256': 'e'*64, 'media_type': 'application/json',
+           'durable_uri': 'supabase://exact-owned-manifest'}
+    detail = args['detail']
+    detail['message'] = 'private DB/provider failure text'
+    if not known:
+        detail['results'][0]['result']['reason'] = 'unknown private exception'
+    service._json = AsyncMock(return_value=detail)
+    job = {**args['job'], 'message': 'private job error', 'payload': {'ms_director_result': {
+        **args['result'], 'status': 'needs_input', 'diagnostic_reference': ref}}}
+    original_select = service.client.select_rows
+    async def select(table, **kwargs):
+        if table == 'morpheuswire_pipeline_jobs':
+            assert kwargs['filters']['owner_user_id'] == 'eq.' + args['user_id']
+            assert kwargs['filters']['payload->ms_director->>run_id'] == 'eq.' + run_id
+            return [job]
+        return await original_select(table, **kwargs)
+    service.client.select_rows = select
+    response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
+    assert response.status_code == 200, response.text
+    diagnostic = response.json()['diagnostic']
+    assert diagnostic['message'] == (SAVED_MESSAGE if known else OPERATOR_MESSAGE)
+    assert diagnostic['resolution']['action'] == ('resume_saved_work' if known else 'operator_attention')
+    assert diagnostic['reference'] == ref
+    assert 'private' not in response.text and 'SupabaseRequestError' not in response.text
+    assert response.json()['next_stage'] is None
+    service._json.assert_awaited_once_with('test-project', args['user_id'], ref, 'manifest')
+    service.dispatch.assert_not_awaited()
+    service.client.rpc.assert_not_awaited()
     spawn.assert_not_awaited()

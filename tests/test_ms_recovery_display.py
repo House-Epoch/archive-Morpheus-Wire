@@ -1,0 +1,385 @@
+"""Cloud-index/API doubles; no hosted wallet, native UI or recovery claim."""
+
+from copy import deepcopy
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+
+from pipeline.production.artifacts import CloudArtifacts
+from tests.test_ms_cloud_artifacts import StorageDouble
+from web.production_recovery import (
+    OPERATOR_MESSAGE,
+    SAVED_MESSAGE,
+    saved_media_recovery,
+)
+
+
+async def fixture(category="image"):
+    db = StorageDouble()
+    cloud = CloudArtifacts(db, namespace="production")
+    source = await cloud.put(
+        project_id="test-project",
+        user_id=db.user,
+        content=b'{"immutable":"submitted renderer payload"}',
+        media_type="application/json",
+        role="manifest",
+    )
+    run_id, attempt_id, wallet_id, job_id, token = (str(uuid4()) for _ in range(5))
+    stage = "frames" if category == "image" else "clips"
+    run = {"run_id": run_id, "status": "ready"}
+    attempt = {
+        "id": attempt_id,
+        "run_id": run_id,
+        "target_id": "target-1",
+        "category": category,
+        "status": "submitted",
+        "provider_request_id": "saved-provider-1",
+        "request_digest": "a" * 64,
+        "revision_stamp": {"board_revision": "original-board"},
+        "maximum_micro_usd": 34000,
+        "input_manifest": source.reference(),
+        "tariff_snapshot": {"provider": "replicate", "model": "exact-model"},
+        "media_wallet": {"item_charge_id": wallet_id, "lease_token": token},
+    }
+    wallet = {
+        "id": wallet_id,
+        "project_id": "test-project",
+        "user_id": db.user,
+        "status": "settled",
+        "item_id": "target-1",
+        "input_hash": "a" * 64,
+        "stage": stage,
+        "lease_token": None,
+        "provider_request_id": "saved-provider-1",
+        "provider": "replicate",
+        "model": "exact-model",
+        "metadata": {
+            "production_attempt_id": attempt_id,
+            "production_run_id": run_id,
+            "request_digest": "a" * 64,
+        },
+    }
+    record = {
+        "attempt_id": attempt_id,
+        "target_id": "target-1",
+        "category": category,
+        "result": {
+            "status": "awaiting_reconciliation",
+            "reason": "SupabaseRequestError",
+        },
+    }
+    args = {
+        "project_id": "test-project",
+        "user_id": db.user,
+        "run": run,
+        "job": {
+            "id": job_id,
+            "job_key": "frame_generation"
+            if category == "image"
+            else "video_generation",
+            "status": "error",
+        },
+        "result": {"run_id": run_id, "stage": stage},
+        "detail": {
+            "format": "ms.paid_recovery/v1",
+            "run_id": run_id,
+            "results": [record],
+            "next_cursor": None,
+        },
+    }
+    original_select = db.select_rows
+    db.attempts, db.wallets, db.calls = [attempt], [wallet], []
+
+    async def select(table, **kwargs):
+        db.calls.append((table, kwargs))
+        if table == "morpheuswire_production_attempts":
+            assert kwargs["filters"] == {
+                "run_id": "eq." + run_id,
+                "status": "in.(reserved,submitting,submitted,reconcile_required)",
+                "limit": "101",
+            }
+            return db.attempts
+        if table == "morpheuswire_media_item_charges":
+            assert kwargs["filters"] == {
+                "id": "eq." + wallet_id,
+                "project_id": "eq.test-project",
+                "user_id": "eq." + db.user,
+                "limit": "2",
+            }
+            return db.wallets
+        return await original_select(table, **kwargs)
+
+    db.select_rows = select
+    db.requests.clear()
+    db.download_storage_object = AsyncMock(
+        side_effect=AssertionError("GET must not download renderer image payloads")
+    )
+    db.rpc = AsyncMock(side_effect=AssertionError("GET cannot mutate durable state"))
+    return SimpleNamespace(client=db, cloud=cloud), args, attempt, wallet
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("category", ["image", "video"])
+@pytest.mark.parametrize("reason", ["historical", "database_transaction_retry"])
+async def test_original_saved_request_is_previewed_from_exact_cloud_identity_without_download(
+    category, reason
+):
+    runs, args, attempt, _ = await fixture(category)
+    if reason != "historical":
+        args["detail"]["results"][0]["result"] = {
+            "status": "awaiting_wallet_settlement",
+            "reason": reason,
+        }
+    # A fresh API service has no scratch, provider credentials or cached bytes.
+    runs.cloud = CloudArtifacts(runs.client, namespace="production")
+    actual = await saved_media_recovery(runs, **args)
+    assert actual == {
+        "message": SAVED_MESSAGE,
+        "resolution": {
+            "action": "resume_saved_work",
+            "stage": args["result"]["stage"],
+            "attempt_ids": [attempt["id"]],
+        },
+    }
+    assert "generated" not in actual["message"] and "charged" not in actual["message"]
+    assert (
+        len(
+            [
+                row
+                for row in runs.client.calls
+                if row[0] == "morpheuswire_project_assets"
+            ]
+        )
+        == 1
+    )
+    assert not runs.client.requests
+    runs.client.rpc.assert_not_awaited()
+    runs.client.download_storage_object.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "foreign_run",
+        "foreign_wallet",
+        "wrong_wallet_owner",
+        "wrong_wallet_digest",
+        "wrong_wallet_model",
+        "wrong_target",
+        "wrong_category",
+        "unknown_reason",
+        "missing_provider",
+        "reserved",
+        "missing_wallet",
+        "wrong_request_sha",
+        "wrong_request_role",
+        "wrong_request_uri",
+        "oversize_request",
+        "unknown_submission",
+        "duplicate_report",
+        "many_attempts",
+        "cursor",
+        "running_job",
+        "wrong_job_stage",
+        "wrong_detail_run",
+        "malformed_result",
+        "request_missing",
+        "wrong_wallet_provider_id",
+        "wrong_wallet_metadata",
+    ],
+)
+async def test_unproven_identity_or_unknown_failure_never_offers_paid_approval(
+    mutation,
+):
+    runs, args, attempt, wallet = await fixture()
+    report = args["detail"]["results"][0]
+    if mutation == "foreign_run":
+        attempt["run_id"] = str(uuid4())
+    elif mutation == "foreign_wallet":
+        wallet["project_id"] = "other"
+    elif mutation == "wrong_wallet_owner":
+        wallet["user_id"] = str(uuid4())
+    elif mutation == "wrong_wallet_digest":
+        wallet["input_hash"] = "b" * 64
+    elif mutation == "wrong_wallet_model":
+        wallet["model"] = "other"
+    elif mutation == "wrong_target":
+        report["target_id"] = "other"
+    elif mutation == "wrong_category":
+        report["category"] = "video"
+    elif mutation == "unknown_reason":
+        report["result"]["reason"] = "secret provider/DB text"
+    elif mutation == "missing_provider":
+        attempt["provider_request_id"] = None
+    elif mutation == "reserved":
+        attempt["status"] = "reserved"
+    elif mutation == "missing_wallet":
+        runs.client.wallets = []
+    elif mutation == "wrong_request_sha":
+        attempt["input_manifest"]["sha256"] = "b" * 64
+    elif mutation == "wrong_request_role":
+        runs.client.rows[attempt["input_manifest"]["artifact_id"]]["metadata"][
+            "role"
+        ] = "observation"
+    elif mutation == "wrong_request_uri":
+        attempt["input_manifest"]["durable_uri"] += "/other"
+    elif mutation == "oversize_request":
+        runs.client.rows[attempt["input_manifest"]["artifact_id"]]["byte_size"] = (
+            100_000_001
+        )
+    elif mutation == "unknown_submission":
+        runs.client.attempts.append(
+            {**attempt, "id": str(uuid4()), "provider_request_id": None}
+        )
+    elif mutation == "duplicate_report":
+        args["detail"]["results"].append(deepcopy(report))
+    elif mutation == "many_attempts":
+        runs.client.attempts = [attempt] * 101
+    elif mutation == "cursor":
+        args["detail"]["next_cursor"] = str(uuid4())
+    elif mutation == "running_job":
+        args["job"]["status"] = "running"
+    elif mutation == "wrong_job_stage":
+        args["job"]["job_key"] = "video_generation"
+    elif mutation == "wrong_detail_run":
+        args["detail"]["run_id"] = str(uuid4())
+    elif mutation == "malformed_result":
+        report["result"] = []
+    elif mutation == "request_missing":
+        runs.client.rows.clear()
+    elif mutation == "wrong_wallet_provider_id":
+        wallet["provider_request_id"] = "other-provider-request"
+    elif mutation == "wrong_wallet_metadata":
+        wallet["metadata"]["request_digest"] = "b" * 64
+    assert await saved_media_recovery(runs, **args) == {
+        "message": OPERATOR_MESSAGE,
+        "resolution": {"action": "operator_attention"},
+    }
+    assert not runs.client.requests
+    runs.client.rpc.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("valid", [True, False])
+async def test_earlier_unknown_reasoning_hold_is_ignored_only_with_exact_durable_replacement(
+    monkeypatch, valid
+):
+    runs, args, attempt, _ = await fixture()
+    old = {
+        **attempt,
+        "id": str(uuid4()),
+        "category": "agent",
+        "target_id": "owner:owner",
+    }
+    outcome = {
+        "status": "operator_replaced_pending_reconciliation",
+        "authorization_id": str(uuid4()),
+        "replacement_attempt_id": str(uuid4()),
+        "retained_maximum_micro_usd": old["maximum_micro_usd"],
+    }
+    runs.client.attempts.append(old)
+    args["detail"]["results"].append(
+        {
+            "attempt_id": old["id"],
+            "target_id": old["target_id"],
+            "category": "agent",
+            "result": outcome,
+        }
+    )
+    mappings = [
+        {
+            "original_attempt_id": old["id"],
+            "authorization_id": outcome["authorization_id"],
+            "replacement_attempt_id": outcome["replacement_attempt_id"],
+            "revision_stamp": old["revision_stamp"],
+            "original_request_digest": old["request_digest"],
+            "original_provider_request_id": old["provider_request_id"],
+            "original_maximum_micro_usd": old["maximum_micro_usd"],
+        }
+    ]
+    if not valid:
+        mappings[0]["original_provider_request_id"] = "wrong-paid-request"
+    read = AsyncMock(return_value=mappings)
+    monkeypatch.setattr(
+        "pipeline.production.replacements.ReasoningReplacements",
+        lambda _: SimpleNamespace(list_for_run=read),
+    )
+    actual = await saved_media_recovery(runs, **args)
+    assert actual["resolution"]["action"] == (
+        "resume_saved_work" if valid else "operator_attention"
+    )
+    read.assert_awaited_once_with(
+        project_id=args["project_id"],
+        user_id=args["user_id"],
+        run_id=args["run"]["run_id"],
+    )
+    assert not runs.client.requests
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error_type,message,preserved",
+    [
+        (
+            "DirectorInputError",
+            "Still observation requires 15 images; the approved limit is 14.",
+            True,
+        ),
+        (
+            "HandoffContractError",
+            "Authored dialogue is outside the exact source extent.",
+            True,
+        ),
+        (
+            "VideoProfileError",
+            "The complete renderer prompt exceeds the selected profile limit.",
+            True,
+        ),
+        (
+            "SupabaseRequestError",
+            (
+                "This production plan has used its approved response-repair or creative-replan call allowance. "
+                "No new request was submitted. Review the existing results and approve a revised plan before requesting another repair."
+            ),
+            True,
+        ),
+        (
+            "SupabaseRequestError",
+            (
+                "Morpheus could not complete a cloud-state operation. "
+                "A Morpheus operator must resolve the cloud-state error before this plan resumes."
+            ),
+            True,
+        ),
+        (
+            "SupabaseRequestError",
+            "production_run_purpose_limit; private HTTP body and token",
+            False,
+        ),
+        ("ProviderHTTPFailure", "private provider response", False),
+    ],
+)
+async def test_classified_runtime_explanations_survive_without_becoming_paid_actions(
+    error_type, message, preserved
+):
+    runs, args, _, _ = await fixture()
+    args["detail"] = {
+        "format": "ms.director_runtime_diagnostic/v1",
+        "run_id": args["run"]["run_id"],
+        "stage": args["result"]["stage"],
+        "error_type": error_type,
+        "message": message,
+    }
+    actual = await saved_media_recovery(runs, **args)
+    assert actual == {
+        "message": message if preserved else OPERATOR_MESSAGE,
+        "resolution": {"action": "operator_attention"},
+    }
+    assert (
+        runs.client.calls == []
+    )  # classified blocked reads need no extra ledger lookups
+    args["detail"]["run_id"] = str(uuid4())
+    assert (await saved_media_recovery(runs, **args))["message"] == OPERATOR_MESSAGE

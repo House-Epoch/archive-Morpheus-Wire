@@ -68,13 +68,20 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const [loadedReferences, setLoadedReferences] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [stateReady, setStateReady] = useState(false);
   const [error, setError] = useState('');
   const runId = useRef(crypto.randomUUID());
   const requestInFlight = useRef(false);
   const review = reviews.find(item => item.decision === 'pending' && item.current !== false);
   const rejected = reviews.some(item => item.stage === stage && item.decision === 'rejected' && item.current !== false);
+  const resolution = diagnostic?.resolution;
+  const recovery = resolution?.action === 'resume_saved_work' && ['frames', 'clips'].includes(resolution.stage)
+    && Array.isArray(resolution.attempt_ids) && resolution.attempt_ids.length === 1 && typeof resolution.attempt_ids[0] === 'string'
+    || resolution?.action === 'resume_authorized_replacement' && ['prepare', 'frames', 'clips'].includes(resolution.stage)
+    ? resolution : null;
 
   async function reload() {
+    setStateReady(false);
     const result = await API.productionRuns.current(projectId);
     if (!result.enabled) throw new Error('Director mode is not enabled for this deployment.');
     setRun(result.run);
@@ -98,6 +105,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
       setScope(safeDraft.scopes.length === 1 ? safeDraft.scopes[0] : '');
       setAllocations(Object.fromEntries(safeDraft.scenes.map(scene => [scene.scene_id, { minimum: '1', target: '1', maximum: '1' }])));
     }
+    setStateReady(true);
   }
 
   useEffect(() => {
@@ -249,7 +257,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
             <p>Provider costs committed: ${(Number(budget?.committed_micro_usd || 0) / 1_000_000).toFixed(6)}. Reserved for existing attempts: ${(Number(budget?.held_micro_usd || 0) / 1_000_000).toFixed(6)}.</p>
             <ul>{CAPS.map(([key, label, unit]) => <li key={key}>{label}: {approvedPlan[key] / (unit === 'usd' ? 1_000_000 : unit === 'seconds' ? 1000 : 1)}</li>)}</ul>
           </> : null}
-          {diagnostic ? <div role="alert"><strong>Production needs attention</strong><p>{diagnostic.message.replaceAll('_', ' ')}</p>
+          {diagnostic ? <div role="alert"><strong>Production needs attention</strong><p>{recovery || resolution?.action === 'operator_attention' || diagnostic.replacement ? diagnostic.message : 'Morpheus needs to resolve this production issue before work can continue. Your existing requests and budget remain recorded.'}</p>
             <p>Reference: {diagnostic.reference?.artifact_id || diagnostic.job_id}</p></div> : null}
           {diagnostic?.replacement ? <>
             <label>Replacement request reason<textarea className="edit-media-modal-prompt" value={replacementReason}
@@ -258,8 +266,8 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
               onChange={event => setReplacementApproved(event.target.checked)} />
               I authorize a separate request within this budget. The earlier request remains reserved until its cost is known.</label>
           </> : null}
-          {run.context.prerequisites.length ? <div><strong>Preparation still required</strong><ul>{run.context.prerequisites.map(item => <li key={item}>{item.replaceAll('_', ' ')}</li>)}</ul></div> : <p>The exact authored inputs are ready.</p>}
-          {rejected ? <p>A take was rejected. Retrying uses your review feedback within the existing repair budget and attempt limits.</p> : null}
+          {run.context.prerequisites.length ? <div><strong>Preparation still required</strong><ul>{run.context.prerequisites.map(item => <li key={item}>{item.replaceAll('_', ' ')}</li>)}</ul></div> : !diagnostic && stateReady ? <p>The exact authored inputs are ready.</p> : null}
+          {rejected && !diagnostic ? <p>A take was rejected. Retrying uses your review feedback within the existing repair budget and attempt limits.</p> : null}
         </> : !loading && bootstrap ? <>
           <p>Set the maximum spend and attempts for this production. Authorizing these limits saves the run; preparation starts only when you approve it next.</p>
           <p>These USD limits cover provider costs. Your account's credit pricing determines the wallet charge.</p>
@@ -285,12 +293,12 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           <label>Preparation instruction<textarea className="edit-media-modal-prompt" value={authoringReason} maxLength={8000} disabled={busy}
             onChange={event => setAuthoringReason(event.target.value)} /></label>
         </> : null}
-        {run && !loading && !endingPlan ? <button type="button" className="edit-media-modal-cancel" disabled={busy}
+        {run && !loading && !endingPlan ? <button type="button" className="edit-media-modal-cancel" disabled={busy || !stateReady}
           onClick={() => { setEndingPlan(true); setError(''); }}>End production plan</button> : null}
       </div>
       <div className="edit-media-modal-footer">
         <button type="button" className="edit-media-modal-cancel" onClick={onClose} disabled={busy}>Close</button>
-        {endingPlan && run ? <button type="button" className="edit-media-modal-apply" disabled={busy || !endReason.trim()}
+        {!stateReady ? null : endingPlan && run ? <button type="button" className="edit-media-modal-apply" disabled={busy || !endReason.trim()}
           onClick={() => void act(async () => { await API.productionRuns.close(projectId, run, endReason.trim());
             runId.current = crypto.randomUUID(); setCaps({}); setFramingApproved(false); setClipTimingApproved(false); setAuthoringReason('');
             setEndingPlan(false); setEndReason(''); await reload(); })}>End plan and prepare a new budget</button> : review ? <>
@@ -305,6 +313,9 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
             catch (err) { await reload(); throw err; }
             onClose();
           })}>{busy ? 'Saving…' : 'Authorize replacement and continue'}</button>
+        : run && diagnostic ? recovery ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
+          onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, recovery.stage); onClose(); })}>
+          {busy ? 'Resuming…' : recovery.action === 'resume_saved_work' ? 'Resume saved work' : 'Resume authorized replacement'}</button> : null
         : run ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
           onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, run.status === 'pending_preparation' ? 'prepare' : stage); onClose(); })}>
           {busy ? 'Saving…' : run.status === 'pending_preparation' ? 'Approve preparation' : rejected ? 'Retry rejected take' : 'Approve rendering'}</button>

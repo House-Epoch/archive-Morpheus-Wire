@@ -39,6 +39,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[MS Production Run Approval]] — explicit Studio budget/review approval, durable bootstrap and claimed director worker routing.
 - [[MS Video Renderer Profiles]] — exact finite renderer choices, supported visual inputs and unresolved provider capabilities.
 - [[MS Paid Media and Output]] — durable wallet execution, paid recovery, clip acceptance and current accepted exports.
+- [[MS Saved Request Recovery Display]] — exact saved-request actions, classified explanations and blocked unknown errors.
 - [[Data Model]] — Supabase tables, RPCs, RLS, buckets.
 - [[Storage and CDN]] — signed URLs, transforms, caching, static assets.
 - [[Studio Frontend]] — SPA, data flow, polling and sockets, UI states.
