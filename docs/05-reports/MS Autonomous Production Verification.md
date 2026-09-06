@@ -194,3 +194,26 @@ machine-managed prompt selected by the trusted runtime. Nine upstream tests
 pass. Consumer verification has 122 passes before committing the new gitlink;
 the only failure then was the deliberately uncommitted pin vs HEAD comparison.
 PR 716 includes the pin and the native preparation-progress button correction.
+
+PR 716 deployed 9344b6431960 with upstream pin 78bf6ccbb24b7162b1777013b6423ac2c63ef300.
+All 123 consumer owner/repair/package/pin checks pass; both Railway services have
+no STORY_ATOM_REF override. Resume correlation f857b943af8d4e20bf868f74de08a852
+recovered the paid history. Native Studio opened the preparation progress view
+without an approval action and reported no browser errors.
+
+Machine look acceptance 5c9d9427-280a-5839-8f5d-929ff2d4f03b at 21:24:08 UTC
+accepted the new draft with actor=machine and reviewer_user_id=null. Its original
+paid decision summary retains compatible reference-lighting and framing choices.
+Coverage then completed, and automatic dispatch started frame job
+50512e28-8070-5880-80c3-2e5804fd536e while the project tab was closed. Four frame
+slots were registered. At 21:31 UTC the first image request was submitted and the
+worker yielded to recover that same request. No accepted frame or clip is yet
+claimed by this evidence.
+
+Two additional read-only progress corrections follow native inspection: choose
+the latest machine look rather than an older undecoded draft; keep its repair
+copy machine-managed. Surface a worker's terminal cancel_requested flag as stopped
+rather than a new error. Thirty-seven route/state tests and 35 focused modal tests
+pass. The full Studio suite passes all 591 tests after a historical-review test
+was made to wait for its inspection control to become enabled; production build
+passes. No financial or acceptance RPC changes are part of these display fixes.

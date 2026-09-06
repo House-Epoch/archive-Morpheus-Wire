@@ -20,7 +20,7 @@ async def execution_state(client, *, run, budget, jobs, reviews, diagnostic):
         'status': 'preparing', 'message': 'Preparing production', 'requires_user_action': False}
     if run['status'] == 'closed':
         state.update(status='stopped', message='Production plan ended')
-    elif job.get('status') in {'canceled', 'cancel_requested', 'paused'}:
+    elif job.get('cancel_requested') or job.get('status') in {'canceled', 'cancelled', 'cancel_requested', 'paused'}:
         state.update(status='stopped', message='Production stopped; paid results are retained')
     elif diagnostic or result.get('status') in {'needs_input', 'blocked'} or job.get('status') == 'error':
         state.update(status='blocked', message='Blocked: '+((diagnostic or {}).get('message')

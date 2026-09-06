@@ -189,7 +189,7 @@ def test_get_reports_latest_owned_run_job_without_granting_work(harness, status)
     service.client.select_rows.assert_any_await('morpheuswire_pipeline_jobs', filters={
         'project_id': 'eq.test-project', 'owner_user_id': 'eq.' + deps.current_actor_id(),
         'payload->ms_director->>run_id': 'eq.' + run_id, 'order': 'updated_at.desc', 'limit': '1'},
-        columns='id,job_key,status,message,payload')
+        columns='id,job_key,status,message,payload,cancel_requested')
     spawn.assert_not_awaited()
     service.dispatch.assert_not_awaited()
     service.client.create_media_execution_authorization.assert_not_awaited()

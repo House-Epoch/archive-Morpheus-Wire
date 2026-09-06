@@ -49,7 +49,7 @@ function evidenceText(value: unknown): string {
 }
 
 function visibleReview(reviews: ProductionReview[]): ProductionReview | undefined {
-  return [...reviews].reverse().find(item => item.machine_managed && item.stage !== 'look')
+  return [...reviews].reverse().find(item => item.machine_managed)
     || reviews.find(item => item.decision === 'pending' && item.current !== false);
 }
 
@@ -336,13 +336,13 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
             {unresolvedLook ? <div role="alert"><strong>Visual decisions still required</strong><ul>{review.visual_bible.unresolved_decisions.map(item => <li key={item}>{item}</li>)}</ul></div> : null}
             {invalidLook ? <div role="alert"><strong>Visual preparation needs repair</strong>
               <ul>{review.look_preflight!.issues.map((item, index) => <li key={index}>{item.message}</li>)}</ul>
-              <p>Request visual changes with your review reason. Another preparation call requires your approval.</p></div> : null}
+              <p>{automatic ? 'The worker applies focused repairs within the stored limits.' : 'Request visual changes with your review reason. Another preparation call requires your approval.'}</p></div> : null}
             {rendererBlocked ? <div role="alert"><strong>Renderer capacity needs attention</strong>
               <ul>{review.renderer_capacity!.issues.map((item, index) => <li key={index}>{item.message}</li>)}</ul>
-              <p>This is a minimum bound. The complete clip prompt must also fit. Request visual changes with your review reason.</p></div> : null}
+              <p>This is a minimum bound. The complete clip prompt must also fit. {automatic ? 'The worker checks this before generation.' : 'Request visual changes with your review reason.'}</p></div> : null}
             {review.catalog ? <>
               <strong>Entity references</strong>
-              <p>{review.catalog.entries.length} entities, {catalogVariants.length} variants, {missingVariants} variants without a usable reference. Approval covers only the exact reference images shown here.</p>
+              <p>{review.catalog.entries.length} entities, {catalogVariants.length} variants, {missingVariants} variants without a usable reference. {automatic ? 'Machine evaluation uses the exact saved reference images.' : 'Approval covers only the exact reference images shown here.'}</p>
               {review.catalog.entries.map(entry => <section key={entry.entity_id}>
                 <strong>{entry.display_name} ({entry.kind})</strong><p>{entry.description}</p><p>{entry.entity_id}</p>
                 {entry.variants.length === 0 ? <p>No reference variants are available.</p> : null}
