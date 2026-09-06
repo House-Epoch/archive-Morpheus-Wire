@@ -35,6 +35,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[MS Director Media Input]] — exact cloud image/observation input and the remaining per-frame loop.
 - [[MS Paid Director]] — one-request dispatch, cloud recovery and atomic usage accounting.
 - [[MS Observer Affordability]] — reserve mandatory observation money and call capacity before buying a new take.
+- [[MS Machine AV Affordability]] — fund both mandatory automatic video observers in the same approved run.
 - [[MS Frame Acceptance]] — ordered coverage slots, cloud evidence, accepted takes and board revision transactions.
 - [[MS Coverage Observer Capacity]] — complete frame-plan image counts and authorized retake headroom before the first lane.
 - [[MS Production Run Approval]] — explicit Studio budget/review approval, durable bootstrap and claimed director worker routing.
