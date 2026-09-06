@@ -2452,7 +2452,7 @@ export function DetailPanel() {
           const locationLightboxItems: LightboxItem[] = locations.map((location) => ({
             id: location.id,
             name: location.name,
-            imageUrl: location.thumbnailUrl || location.imageUrl,
+            imageUrl: location.imageUrl || location.thumbnailUrl,
             subtitle: 'Location base reference',
           }));
           return (
@@ -2571,7 +2571,7 @@ export function DetailPanel() {
         const propLightboxItems: LightboxItem[] = props.map((prop) => ({
           id: prop.id,
           name: prop.name,
-          imageUrl: prop.thumbnailUrl || prop.imageUrl,
+          imageUrl: prop.imageUrl || prop.thumbnailUrl,
           subtitle: 'Prop',
         }));
         return (
@@ -2605,7 +2605,7 @@ export function DetailPanel() {
         const storyboardLightboxItems: LightboxItem[] = storyboardFrames.map((frame) => ({
           id: frame.id,
           name: `Frame ${frame.sequence}`,
-          imageUrl: frame.thumbnailUrl || frame.imageUrl,
+          imageUrl: frame.imageUrl || frame.thumbnailUrl,
           subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Frame',
         }));
         // Both exports read `imageUrl` server-side and 404 when nothing has
