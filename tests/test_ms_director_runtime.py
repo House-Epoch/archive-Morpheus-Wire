@@ -325,6 +325,39 @@ async def test_impossible_locked_video_prompt_stops_before_any_paid_reservation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('owner_status', ['repair_ready', 'awaiting_provider'])
+async def test_automatic_capacity_repair_is_worker_owned(monkeypatch, owner_status):
+    from pipeline.directing.video_routes import VideoProfileError
+    from pipeline.directing import clip_capacity_repair
+    runtime, _, _, _ = setup_runtime()
+    state = {'lane': {}, 'revision_stamp': {'board_revision': 'board-1'},
+        'slots': [{'clip_id': 'clip-1', 'accepted_take_id': None}]}
+    state['lane'] = {'intent_reference': {}}
+    runtime.context.update(review_policy='automatic_clear', refs={'clip_lane': {}})
+    runtime.clips = SimpleNamespace(snapshot=AsyncMock(return_value=state))
+    runtime._review = AsyncMock(return_value=None)
+    runtime.read = AsyncMock(return_value={'clip_intents': [{'clip_id': 'clip-1'}]})
+    runtime._prepare_target = AsyncMock(return_value=object())
+    runtime.put = AsyncMock(side_effect=AssertionError('No renderer input before capacity repair'))
+    runtime.attempt_id = AsyncMock(return_value='unreserved-director-id')
+    runtime._attempt_exists = AsyncMock(return_value=False)
+    def impossible(_): raise VideoProfileError('Immutable renderer floor exceeds capacity')
+    monkeypatch.setattr(runtime_module, 'preflight_video_renderer', impossible)
+    repair = AsyncMock(return_value={'status': owner_status, 'stage': 'clips'})
+    monkeypatch.setattr(clip_capacity_repair, 'repair_capacity', repair)
+    runtime.execute_lane = AsyncMock(return_value={'status': 'complete', 'stage': 'clips'})
+    result = await DirectorRuntime.execute_lane(runtime, 'clips')
+    repair.assert_awaited_once()
+    if owner_status == 'repair_ready':
+        runtime.execute_lane.assert_awaited_once_with('clips')
+        assert result['status'] == 'complete'
+    else:
+        runtime.execute_lane.assert_not_awaited()
+        assert result['status'] == 'awaiting_provider'
+    runtime.put.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('measured_ms,reservation_code', [(4000,None),(4042,None),(4043,None),
     (4000,'55P03'),(4000,'40001'),(4000,'XX000')])
 async def test_clip_review_uses_full_cloud_measured_delivery_and_rejects_excess(monkeypatch, tmp_path, measured_ms,reservation_code):

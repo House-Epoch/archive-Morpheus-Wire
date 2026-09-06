@@ -41,6 +41,7 @@ from pipeline.directing.video_compile import (
 )
 from pipeline.directing.video_media import prepare_video_director
 from pipeline.directing.video_routes import (
+    VideoProfileError,
     measured_video_timing,
     video_operation_options,
 )
@@ -567,7 +568,16 @@ class DirectorRuntime:
             else:
                 # Locked facts cannot be shortened by another paid director
                 # call. Refuse impossible renderer floors before reserving it.
-                preflight_video_renderer(prepared)
+                try:
+                    preflight_video_renderer(prepared)
+                except VideoProfileError as exc:
+                    if self.context.get('review_policy') != 'automatic_clear' or director_exists:
+                        raise
+                    from pipeline.directing.clip_capacity_repair import repair_capacity
+                    repaired = await repair_capacity(self, prepared, exc)
+                    if repaired['status'] == 'repair_ready':
+                        return await self.execute_lane(stage)
+                    return repaired
                 if director_needs_capacity:
                     preflight_video_observer_capacity(prepared, limits=self.limits)
             input_ref = await self.put(prepared.record())

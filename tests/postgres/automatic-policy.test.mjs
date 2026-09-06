@@ -66,7 +66,8 @@ before(async()=>{
     '20260907050000_ms_autonomous_sequential_media.sql',
     '20260907051000_ms_automatic_continuation_job_schema.sql',
     '20260907054000_ms_automatic_job_revision_binding.sql',
-    '20260907055000_ms_clip_continuation_sweep.sql']) {
+    '20260907055000_ms_clip_continuation_sweep.sql',
+    '20260907056000_ms_unrendered_clip_replan.sql']) {
     try {await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));}
     catch(error) {throw new Error(file+': '+error.message,{cause:error});}
   }
@@ -602,4 +603,61 @@ for(const field of ['target','context','input','reviewer','decision','cost','fen
   if(field==='cost')await db.query('update morpheuswire_token_usage set metadata=$2 where id=$1',[f.observerId,{}]);
   await assert.rejects(rpc('record_machine_take_verdict',args));
   assert.equal((await db.query('select * from morpheuswire_machine_take_verdicts where run_id=$1',[f.run])).rows.length,0);
+});
+
+async function unrenderedReplan() {
+  const f=await fixture({automatic:true,ready:true});
+  const oldLane={format:'morpheus.clip_lane/v1',clip_intents:[{clip_id:'clip-1',scene_id:'scene-1',required_frame_ids:['frame-1'],description:'verbose'}]};
+  const oldRef=await asset(f.project,oldLane,'intent');
+  f.context.refs.clip_lane=oldRef;f.ref=await asset(f.project,f.context);await create(f);
+  const claim=await running(f),oldSlots=[{clip_id:'clip-1',scene_id:'scene-1',required_frame_ids:['frame-1'],intent_sha256:sha(encoded(oldLane.clip_intents[0]))}];
+  await rpc('register_clip_lane',[f.run,owner,stamp,oldRef,oldSlots,'automatic_clear',claim.job,claim.fence,1]);
+  const nextLane={...oldLane,clip_intents:[{...oldLane.clip_intents[0],description:'concise'}]};
+  const nextRef=await asset(f.project,nextLane,'intent'),nextContext={...f.context,refs:{...f.context.refs,clip_lane:nextRef}};
+  const nextContextRef=await asset(f.project,nextContext),id=randomUUID(),requestId='owner_'+randomUUID();
+  const responseText=JSON.stringify({request_id:requestId,status:'ready',result:nextLane},null,2);
+  const raw=await asset(f.project,JSON.parse(responseText),'observation'),request=await asset(f.project,{requestId});
+  const providerResponse={id:'paid-provider',status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:responseText}]}]};
+  const providerRef=await asset(f.project,providerResponse,'observation');
+  await db.query(`insert into morpheuswire_production_attempts(id,run_id,target_id,category,repair,purpose,request_digest,
+    tariff_snapshot,revision_stamp,maximum_micro_usd,generated_ms,status,outcome,actual_micro_usd,artifact_id,
+    usage_job_id,input_manifest,response_manifest,terminal_receipt,provider_request_id)
+    values($1,$2,$3,'agent',true,'semantic_replan',$4,'{}',$5,1,0,'complete','delivered',1,$6,$7,$8,$8,'{}','paid-provider')`,
+    [id,f.run,requestId+':owner','d'.repeat(64),stamp,raw.artifact_id,claim.usage,request]);
+  await db.query('update morpheuswire_production_attempts set response_manifest=$2,terminal_receipt=$3 where id=$1',
+    [id,providerRef,{response_digest:providerRef.sha256}]);
+  const receipt={format:'storyatom.clip_authoring_receipt/v1',request_id:requestId,status:'accepted',result:nextLane,
+    result_sha256:nextRef.sha256,raw_response:responseText,raw_response_sha256:sha(responseText)};
+  await db.query('insert into morpheuswire_token_usage(id,usage_job_id,project_id,user_id) values($1,$2,$3,$4)',[id,claim.usage,f.project,owner]);
+  const receiptRef=await asset(f.project,receipt,'observation'),slots=[{...oldSlots[0],intent_sha256:sha(encoded(nextLane.clip_intents[0])),intent_canonical:encoded(nextLane.clip_intents[0])}];
+  return {...f,...claim,id,oldRef,nextRef,nextContextRef,slots,args:[f.run,owner,1,oldRef,nextContext,nextContextRef,id,
+    receiptRef,encoded(receipt),slots,claim.job,claim.fence,1,encoded(nextContext),encoded(nextLane),encoded(providerResponse)]};
+}
+test('unrendered clip replan preserves all accounting and immutable history, and replays once',async()=>{
+  const f=await unrenderedReplan(),before=await business(f);
+  const changed=await rpc('replan_unrendered_clip_lane',f.args);
+  assert.equal(changed.version,2);assert.deepEqual(changed.context.refs.clip_lane,f.nextRef);
+  assert.deepEqual(await business(f),before);
+  const history=(await db.query('select * from morpheuswire_production_clip_replans where run_id=$1',[f.run])).rows;
+  assert.equal(history.length,1);assert.equal(history[0].actor,'machine');
+  assert.deepEqual(history[0].previous_context.refs.clip_lane,f.oldRef);
+  assert.equal((await rpc('replan_unrendered_clip_lane',f.args)).version,2);
+});
+for(const [name,modify,pattern] of [
+  ['stale fence',async f=>{f.args[11]=randomUUID()},/fence|claim/],
+  ['stale version',async f=>{f.args[2]=99},/state_conflict/],
+  ['changed frame partition',async f=>{f.args[9]=[{...f.slots[0],required_frame_ids:['other']}]},/partition_conflict/],
+  ['changed budget context',async f=>{f.args[4]={...f.args[4],review_policy:'human_every_clip'}},/context_conflict/],
+  ['unsettled owner',async f=>{await db.query("update morpheuswire_production_attempts set terminal_receipt=null where id=$1",[f.id])},/paid_evidence_mismatch/],
+  ['missing usage identity',async f=>{await db.exec('reset role');await db.query('delete from morpheuswire_token_usage where id=$1',[f.id]);await db.exec('set role service_role')},/paid_evidence_mismatch/],
+  ['changed cloud context',async f=>{f.args[13]='{}'},/artifact_hash/],
+  ['changed cloud lane',async f=>{f.args[14]='{}'},/artifact_hash/],
+  ['changed paid response',async f=>{f.args[15]='{}'},/response_hash/],
+  ['prior paid director',async f=>{await db.query("update morpheuswire_production_attempts set target_id='clip-1:director' where id=$1",[f.id])},/paid_evidence_mismatch|already_purchased/],
+  ['existing clip request',async f=>{await db.query(`insert into morpheuswire_production_attempts
+    select (jsonb_populate_record(null::morpheuswire_production_attempts,to_jsonb(a)||$2::jsonb)).*
+    from morpheuswire_production_attempts a where id=$1`,[f.id,{id:randomUUID(),target_id:'clip-1:director',provider_request_id:'other-provider'}])},/already_purchased/],
+]) test('unrendered clip replan rejects '+name,async()=>{
+  const f=await unrenderedReplan();await modify(f);await assert.rejects(rpc('replan_unrendered_clip_lane',f.args),pattern);
+  assert.equal((await db.query('select count(*) n from morpheuswire_production_clip_replans where run_id=$1',[f.run])).rows[0].n,0);
 });
