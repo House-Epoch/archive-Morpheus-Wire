@@ -5,6 +5,13 @@ from __future__ import annotations
 from uuid import UUID
 
 SQL_STATES = frozenset({"P0001", "55P03", "40001", "42501", "23503", "23505", "23514"})
+OBSERVER_CAPACITY_CODES = frozenset(
+    {
+        "production_observer_funding_required",
+        "production_observer_call_capacity_required",
+        "production_observer_purpose_capacity_required",
+    }
+)
 APPLICATION_CODES = frozenset(
     {
         "production_media_original_usage_interval_not_unique",
@@ -16,6 +23,11 @@ APPLICATION_CODES = frozenset(
         "production_media_attribution_wallet_conflict",
         "production_media_attribution_replay_conflict",
         "production_run_purpose_limit",
+        "production_observer_funding_required",
+        "production_observer_call_capacity_required",
+        "production_observer_purpose_capacity_required",
+        "production_observer_commitment_required",
+        "production_observer_commitment_conflict",
     }
 )
 ERROR_TYPES = {
@@ -67,6 +79,12 @@ def exception_fields(exc: Exception) -> dict:
 
     code, kind = ERROR_TYPES.get(type(exc).__name__, ("runtime_failed", "fault"))
     state = None
+    if type(exc).__name__ == "DirectorInputError" and isinstance(
+        exc.__cause__, SupabaseRequestError
+    ):
+        original = exception_fields(exc.__cause__)
+        if original["error_code"] in OBSERVER_CAPACITY_CODES:
+            return {**original, "outcome_class": "needs_input"}
     if isinstance(exc, SupabaseRequestError):
         state = getattr(exc, "database_code", None)
         state = state if _allowed(state, SQL_STATES) else None
@@ -86,7 +104,10 @@ def exception_fields(exc: Exception) -> dict:
                     details.get("message"), APPLICATION_CODES
                 ):
                     code = details["message"]
-                    if code == "production_run_purpose_limit":
+                    if (
+                        code == "production_run_purpose_limit"
+                        or code in OBSERVER_CAPACITY_CODES
+                    ):
                         kind = "needs_input"
         if state in {"55P03", "40001"}:
             code = "cloud_transaction_retry"
@@ -105,7 +126,9 @@ def _failure(value):
     if isinstance(code, str) and code in APPLICATION_CODES:
         return (
             code,
-            "needs_input" if code == "production_run_purpose_limit" else "fault",
+            "needs_input"
+            if code == "production_run_purpose_limit" or code in OBSERVER_CAPACITY_CODES
+            else "fault",
         )
     if code == "cloud_transaction_retry":
         return code, "fault"
@@ -184,10 +207,13 @@ def worker_outcome(
         if _allowed(diagnostic.get("provider_reason"), PAID_REASONS):
             code, kind = PAID_REASONS[diagnostic["provider_reason"]]
         location = "paid_request"
-    if (status == "awaiting_reservation" and isinstance(diagnostic, dict)
-            and diagnostic.get("format") == "ms.media_reservation_retry/v1"
-            and diagnostic.get("run_id") == value.get("run_id")
-            and diagnostic.get("stage") == stage):
+    if (
+        status == "awaiting_reservation"
+        and isinstance(diagnostic, dict)
+        and diagnostic.get("format") == "ms.media_reservation_retry/v1"
+        and diagnostic.get("run_id") == value.get("run_id")
+        and diagnostic.get("stage") == stage
+    ):
         location = "media_reservation"
         state = diagnostic.get("database_code")
     if isinstance(diagnostic, dict) and diagnostic.get("run_id") == value.get("run_id"):

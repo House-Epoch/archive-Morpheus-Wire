@@ -202,6 +202,11 @@ class DirectorRuntime:
             return {'repair': True, 'purpose': 'contract_repair'}
         return {'repair': bool(self.repair), 'purpose': purpose}
 
+    async def _ensure_observer_affordability(self, **identities) -> dict:
+        from pipeline.production.observer_affordability import ensure_observer_affordability
+
+        return await ensure_observer_affordability(self, **identities)
+
     async def _pending(self, paid: dict, stage: str, target: str, completed: int, total: int) -> dict:
         reason = paid['status']
         status = 'awaiting_provider' if reason in {'awaiting_same_response', 'awaiting_terminal_status',
@@ -422,6 +427,12 @@ class DirectorRuntime:
                     preflight_video_observer_capacity(prepared, limits=self.limits)
             input_ref = await self.put(prepared.record())
             director = self.directors[stage]
+            prospective_media_id = await self.attempt_id(target, 'render', revision)
+            observer_id = await self.attempt_id(target, 'observer', revision)
+            if director_needs_capacity:
+                await self._ensure_observer_affordability(
+                    stage=stage, target=target, revision=revision, director_id=director_id,
+                    media_id=prospective_media_id, observer_id=observer_id)
             if not director_exists:
                 await director.reserve(**self.identity, attempt_id=director_id, input_reference=input_ref,
                     route=director_route(self.config), usage_job_id=self.context['usage_job_id'],
@@ -442,7 +453,7 @@ class DirectorRuntime:
                 artifact_ref = next(image.artifact.reference() for image in prepared.attachments
                                     if image.artifact.artifact_id == direction['base_artifact_id'])
             else:
-                media_id = await self.attempt_id(target, 'render', revision)
+                media_id = prospective_media_id
                 media_exists = await self._attempt_exists(media_id)
                 if stage == 'clips' and media_exists:
                     from pipeline.directing.video_routes import (
@@ -474,6 +485,9 @@ class DirectorRuntime:
                         preflight_still_observer_capacity(prepared, limits=self.limits)
                     else:
                         preflight_video_observer_capacity(prepared, limits=self.limits)
+                    await self._ensure_observer_affordability(
+                        stage=stage, target=target, revision=revision, director_id=director_id,
+                        media_id=media_id, observer_id=observer_id)
                 if not media_exists:
                     try:
                         await renderer.reserve(**self.identity, **self.fence, usage_job_id=self.context['usage_job_id'],
@@ -508,7 +522,6 @@ class DirectorRuntime:
                 # the requested creative duration remains unchanged.
                 delivery_timing = measured_video_timing(
                     compiled, sampled['evidence']['measured_media']['duration_ms'])
-            observer_id = await self.attempt_id(target, 'observer', revision)
             observation_input = await prepare_observer(cloud=self.cloud, project_id=self.identity['project_id'],
                 user_id=self.identity['user_id'], director_input_reference=input_ref, artifact_reference=artifact_ref,
                 observation_id='observation_' + observer_id, limits=self.limits, observation_evidence_reference=evidence_ref)
