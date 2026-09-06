@@ -77,8 +77,11 @@ its budget paused with $0.411200 committed and zero held. Its completed status
 means the authorized transport test finished, not that the failed profile passed.
 No running helper or new provider request remains. This provider-work allocation
 now totals $12.289190 including $9.028512 of earlier unresolved holds. That total
-does not include the separate story workflow's budget and does not subtract the
-unapplied historical correction.
+does not include the separate story workflow's budget. The separately reviewed
+−$0.006580 historical correction was subsequently appended; effective accounting
+is $12.282610, while the original $12.289190 remains the conservative spending
+allocation used for future authorization. No headroom was restored. See
+[[MS Seedance Provider Cost Correction]] for the exact applied audit.
 
 ## Proposed separate profile, not enabled
 
