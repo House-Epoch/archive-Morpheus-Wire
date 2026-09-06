@@ -49,6 +49,20 @@ class VisualAuthoringTests(unittest.TestCase):
         with self.assertRaisesRegex(ContractError, 'LOOK_APPROVAL_REQUIRED'):
             resolve_look(self.response()['result'], scene_id='scene_01', snapshot_id='look_approved_1')
 
+    def test_automatic_visual_owner_resolves_authorized_choices_but_cannot_self_approve(self):
+        historical = self.prepared()
+        self.assertIn('explicit human review', historical['instruction'])
+        self.args['runtime_context']['review_policy'] = 'automatic_clear'
+        automatic = self.prepared()
+        self.assertIn('separate backend machine reviewer', automatic['instruction'])
+        self.assertIn('nonblocking uncertainty in decision_summary', automatic['instruction'])
+        self.assertNotIn('Only the authenticated human owner can approve', automatic['instruction'])
+        self.assertNotEqual(automatic['request_sha256'], historical['request_sha256'])
+        value = self.response()
+        self.assertEqual(self.accept(value)['status'], 'accepted')
+        value['result']['approval'] = 'approved'
+        self.assertEqual(self.accept(value)['diagnostic']['code'], 'HUMAN_APPROVAL_REQUIRED')
+
     def test_unknown_canon_or_fake_visual_reference_is_rejected(self):
         for field, values in [('source_ids', ['cast_fabricated']), ('reference_artifact_ids', ['fake_image'])]:
             value = self.response()
