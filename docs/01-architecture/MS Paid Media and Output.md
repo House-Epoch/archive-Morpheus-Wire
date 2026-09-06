@@ -187,3 +187,49 @@ original paid artifact's proof. Completed requests created before this check
 may register their existing diagnostic through recovery; this performs no new
 provider submission or debit. Missing proof fails closed. Visual uncertainties
 still follow the separate explicit owner review policy.
+
+
+## Original usage attribution and cold output recovery
+
+The first live frame on the context-32 release exposed a split settlement:
+the provider JPEG and exact decoded contract were stored in Supabase and the
+media wallet settled once, but the renderer subprocess had not activated the
+worker's usage context. The wallet and attempt therefore lacked the original
+usage-job reference required by the budget settlement. The paid image remains
+unaccepted; generating it and settling its invoice do not establish visual quality.
+
+The repair activates the validated current usage context only around new claimed
+execution. Recovery stays outside that scope. Additive migration
+`20260907040000_ms_media_usage_attribution.sql` supplies an audited, null-only
+repair for a settled wallet: original pipeline job, original usage job, provider
+identity, request digest, indexed output, saved response and contract diagnostic
+must agree under a current owned recovery fence. The journal retains complete
+before rows. This operation changes neither the invoice nor wallet credits or
+budget totals; the existing idempotent settlement then records the original
+usage and settles the held budget. A new provider submission requires its usage
+binding before the irreversible submission marker.
+
+A fresh worker restores the typed output and original bytes from Storage,
+verifies both exact references and hashes, and reproduces the decoded contract
+before settlement. A valid archive needs no provider GET, POST or delivery URL
+fetch. Corrupt or conflicting archive evidence fails closed. Structured SQLSTATE
+`55P03` and `40001` during saved-result settlement return a bounded same-receipt
+retry; other database failures retain the operator reconciliation path. Only
+validated five-character ASCII database codes cross that diagnostic boundary.
+
+The focused tests discard executor/scratch state, restore cloud bytes, forbid
+all provider methods, and assert one wallet charge and one budget settlement.
+Actual-migration tests cover the original attribution, replay, ownership and
+fence rejection and hosted-default privilege restrictions. These are repair
+implementation checks; deployment, native Resume and actual observer/owner
+acceptance are separate live gates recorded in [[MS Production Workflow Proof]].
+
+
+Before deployment, the exact migration also passed a public-schema DDL rollback:
+the original live usage linkage matched, the new journal and RPC privileges were
+restricted, the old settlement and claim definitions remained unchanged, and
+all 14 tracked production and financial digests matched after rollback. This
+check made no business RPC, provider call or Storage write. Central evidence is
+`20260906-media-usage-hosted-rollback.json`; implementation evidence is
+`20260906-ms-media-usage-repair.log` (76 Python checks) and
+`20260906-media-attribution-postgres.log` (24 PostgreSQL checks).

@@ -15,6 +15,7 @@ from uuid import UUID
 
 from PIL import Image, UnidentifiedImageError
 
+from persistence.client import SupabaseRequestError
 from pipeline.directing.media import DirectorMediaLimits, _dimensions
 from pipeline.directing.paid import PaidDirectorError, ProviderHTTPFailure
 from pipeline.directing.prompts import DirectorInputError
@@ -116,6 +117,60 @@ class PaidMediaExecution:
             return await self.budget.record_diagnostic(**ids, request_digest=attempt['request_digest'],
                 diagnostic_manifest=diagnostic.reference())
         return attempt
+
+    async def _archived_output(self, project_id, user_id, attempt, response):
+        """Recover exact paid pixels from cloud before touching expiring delivery URLs."""
+        found = None
+        for reference in attempt.get('diagnostic_manifests', []):
+            diagnostic = await self._read(project_id, user_id, reference, 'observation')
+            if diagnostic.get('format') != 'ms.media_contract_diagnostic/v1':
+                continue
+            if (diagnostic.get('request_digest') != attempt['request_digest']
+                    or response.get('id') != attempt.get('provider_request_id')):
+                raise PaidDirectorError('Archived media diagnostic differs from its exact paid request')
+            output, raw_ref = diagnostic['output_reference'], diagnostic['raw_artifact_reference']
+            typed, pixels = await self.cloud.read(project_id=project_id, user_id=user_id,
+                artifact_id=output['artifact_id'], maximum_bytes=self.limits.max_video_bytes)
+            original, raw = await self.cloud.read(project_id=project_id, user_id=user_id,
+                artifact_id=raw_ref['artifact_id'], maximum_bytes=self.limits.max_video_bytes)
+            role = 'frame' if self.category == 'image' else 'clip'
+            if (typed.reference() != output or original.reference() != raw_ref or typed.role != role
+                    or original.role != role or original.media_type != 'application/octet-stream'
+                    or pixels != raw or not isinstance(diagnostic.get('contract_warnings'), list)
+                    or not isinstance(diagnostic.get('observed'), dict)):
+                raise PaidDirectorError('Archived typed and original paid pixels or contract evidence differ')
+            current = {'raw': raw, 'diagnostic': diagnostic, 'diagnostic_reference': reference}
+            if found is not None and found != current:
+                raise PaidDirectorError('Multiple different archived media contracts require reconciliation')
+            found = current
+        return found
+
+    async def _attribute_settled_wallet(self, *, project_id, user_id, run_id, attempt,
+            output_reference, diagnostic_reference, response_reference, job_id, fence_token, fence_version):
+        binding = attempt.get('media_wallet')
+        if not binding:
+            return
+        rows = await self.client.select_rows('morpheuswire_media_item_charges', filters={
+            'id': 'eq.' + binding['item_charge_id'], 'project_id': 'eq.' + project_id,
+            'user_id': 'eq.' + user_id, 'limit': '2'})
+        if len(rows) != 1:
+            raise PaidDirectorError('Exact original media wallet required for usage attribution')
+        wallet = rows[0]
+        if wallet.get('status') != 'settled' or wallet.get('usage_job_id') is not None:
+            return
+        # This is the original paid job, never the current recovery job's usage.
+        originals = await self.client.select_rows('morpheuswire_pipeline_jobs', filters={
+            'id': 'eq.' + str(UUID(attempt['job_id'])), 'project_id': 'eq.' + project_id,
+            'owner_user_id': 'eq.' + user_id, 'limit': '1'})
+        usage = (originals[0].get('payload') or {}).get('ms_director_usage_job_id') if originals else None
+        if not usage:
+            raise PaidDirectorError('Original paid pipeline job has no durable usage attribution')
+        await self.client.rpc('morpheuswire_attribute_settled_media_usage', {
+            **ProductionBudget._ids(run_id, user_id, attempt['id']), 'p_original_job_id': str(UUID(attempt['job_id'])),
+            'p_usage_job_id': str(UUID(usage)), 'p_request_digest': attempt['request_digest'],
+            'p_provider_request_id': attempt['provider_request_id'], 'p_output_reference': output_reference,
+            'p_diagnostic_reference': diagnostic_reference, 'p_response_reference': response_reference,
+            'p_job_id': str(UUID(job_id)), 'p_fence_token': str(UUID(fence_token)), 'p_fence_version': fence_version})
 
     async def _wallet(self, *, project_id, user_id, run_id, attempt, project_dir, stage, facts):
         """Restore the same lease without calling the legacy release/retry path."""
@@ -364,17 +419,21 @@ class PaidMediaExecution:
             content=canonical(response), media_type='application/json', role='observation')
         attempt = await self.budget.record_response(**ids, request_digest=attempt['request_digest'],
             provider_request_id=response['id'], response_manifest=raw_response.reference())
+        archived = await self._archived_output(project_id, user_id, attempt, response)
         url = self._output_url(response)
-        if not url:
+        if archived is None and not url:
             # No zero-cost assumption for a provider rejection. The immutable
             # response survives for invoice reconciliation and explicit retry.
             return {'status': 'awaiting_actual_cost' if status in {'failed','canceled','cancelled','expired'} else 'needs_input',
                 'attempt': attempt, 'response_reference': raw_response.reference()}
-        try:
-            raw = await transport.fetch(url)
-        except (PaidDirectorError, ProviderHTTPFailure) as exc:
-            return {'status': 'awaiting_same_artifact', 'attempt': attempt,
-                'response_reference': raw_response.reference(), 'reason': type(exc).__name__}
+        if archived is not None:
+            raw = archived['raw']
+        else:
+            try:
+                raw = await transport.fetch(url)
+            except (PaidDirectorError, ProviderHTTPFailure) as exc:
+                return {'status': 'awaiting_same_artifact', 'attempt': attempt,
+                    'response_reference': raw_response.reference(), 'reason': type(exc).__name__}
         # Persist paid bytes before decode. Invalid bytes remain an observable
         # purchased artifact, never permission to create another provider call.
         artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=raw,
@@ -414,6 +473,11 @@ class PaidMediaExecution:
         if self.category == 'video':
             from pipeline.directing.video_routes import video_quality_warnings
             warnings.extend(video_quality_warnings(request, observed.get('measured_media', {})))
+        if archived is not None and (archived['diagnostic']['observed'] != observed
+                or archived['diagnostic']['contract_warnings'] != warnings
+                or archived['diagnostic']['output_reference'] != artifact.reference()
+                or archived['diagnostic']['raw_artifact_reference'] != source.reference()):
+            raise PaidDirectorError('Reproduced cloud media contract differs from its immutable archive')
         common.update(output_reference=artifact.reference(), raw_artifact_reference=source.reference(), contract_warnings=warnings)
         diagnostic = await self.cloud.put(project_id=project_id, user_id=user_id, media_type='application/json',
             role='observation', content=canonical({'format': 'ms.media_contract_diagnostic/v1',
@@ -439,15 +503,23 @@ class PaidMediaExecution:
                     'response_reference': raw_response.reference(), 'cost_basis': cost_basis})
         except Exception as exc:  # noqa: BLE001 - bare-except-ok: persisted paid artifacts survive uncertain wallet outcomes
             return {'status': 'awaiting_wallet_settlement', **common, 'reason': type(exc).__name__}
-        # Wallet settlement is idempotent. If this budget RPC fails, recovery
-        # sees the same settled wallet and cannot debit it a second time.
-        attempt = await self.client.rpc('morpheuswire_settle_media_request', {
-            **ProductionBudget._ids(run_id, user_id, attempt_id), 'p_actual_micro_usd': cost,
-            'p_actual_generated_ms': observed['generated_ms'], 'p_artifact_id': artifact.artifact_id,
-            'p_terminal_receipt': {'request_id': response['id'], 'status': 'succeeded',
-                'response_digest': raw_response.sha256, 'actual_micro_usd': cost,
-                'actual_generated_ms': observed['generated_ms']}, 'p_cost_basis': cost_basis,
-            'p_provider_cost_ticks': (response.get('usage') or {}).get('cost_in_usd_ticks') if cost_basis == 'provider_invoice' else None})
+        try:
+            await self._attribute_settled_wallet(project_id=project_id, user_id=user_id, run_id=run_id, attempt=attempt,
+                output_reference=artifact.reference(), diagnostic_reference=diagnostic.reference(),
+                response_reference=raw_response.reference(), job_id=job_id, fence_token=fence_token, fence_version=fence_version)
+            # Wallet settlement is idempotent. If this budget RPC fails, recovery
+            # sees the same settled wallet and cannot debit it a second time.
+            attempt = await self.client.rpc('morpheuswire_settle_media_request', {
+                **ProductionBudget._ids(run_id, user_id, attempt_id), 'p_actual_micro_usd': cost,
+                'p_actual_generated_ms': observed['generated_ms'], 'p_artifact_id': artifact.artifact_id,
+                'p_terminal_receipt': {'request_id': response['id'], 'status': 'succeeded',
+                    'response_digest': raw_response.sha256, 'actual_micro_usd': cost,
+                    'actual_generated_ms': observed['generated_ms']}, 'p_cost_basis': cost_basis,
+                'p_provider_cost_ticks': (response.get('usage') or {}).get('cost_in_usd_ticks') if cost_basis == 'provider_invoice' else None})
+        except SupabaseRequestError as exc:
+            if exc.database_code not in {'55P03', '40001'}:
+                raise
+            return {'status': 'awaiting_wallet_settlement', **common, 'reason': 'database_transaction_retry'}
         return {'status': 'delivered_with_warnings' if warnings else 'delivered',
             'attempt': attempt, 'output_reference': artifact.reference(), 'contract_warnings': warnings,
             'response_reference': raw_response.reference(), 'wallet_settlement': wallet_result,

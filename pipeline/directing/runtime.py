@@ -544,6 +544,23 @@ class DirectorRuntime:
 
 
 async def _execute_claimed(persistence, *, context: dict, project_dir: Path) -> dict:
+    from core.usage_tracking import activate_usage_context
+
+    # load_claimed_run has verified this persisted usage row against the
+    # current owner/project/job and live fence. Bind it for legacy item-wallet
+    # reservation; this context manager emits no usage or settlement itself.
+    # Old paid recovery occurs before this scope and retains its original row.
+    job_key = {'prepare': 'production_prepare', 'frames': 'frame_generation', 'clips': 'video_generation'}[context['operation']]
+    with activate_usage_context(
+        project_id=context['project_id'], user_id=str(UUID(context['user_id'])),
+        usage_job_id=str(UUID(context['usage_job_id'])), run_id=job_key,
+        phase=context['operation'], handler='ms_director', tier='execute',
+        team_id=None, billing_item_id=None,
+    ):
+        return await _execute_with_usage(persistence, context=context, project_dir=project_dir)
+
+
+async def _execute_with_usage(persistence, *, context: dict, project_dir: Path) -> dict:
     config = await load_executor_config(persistence, project_id=context['project_id'], user_id=context['user_id'],
         reference=context['refs']['executor_config'], revision_stamp=context['revision_stamp'], plan=context['plan'])
     from pipeline.directing.image_transport import ReplicateImageTransport

@@ -139,7 +139,7 @@ async def setup(monkeypatch, tmp_path, category='image', provider='xai', profile
         identity, token = str(uuid4()), str(uuid4())
         db.wallets[identity] = {'id': identity, 'lease_token': token, 'status': 'reserved',
             'provider': facts['provider'], 'model': facts['model'], 'stage': facts['stage'],
-            'max_cost_usd': kwargs['max_cost_usd'], 'metadata': kwargs['metadata']}
+            'max_cost_usd': kwargs['max_cost_usd'], 'metadata': kwargs['metadata'], 'usage_job_id': str(uuid4())}
         return MediaItemLease(enabled=True, item_charge_id=identity, lease_token=token,
             item_id='target_1', stage=facts['stage'], max_cost_usd=kwargs['max_cost_usd'])
     async def settle_wallet(**kwargs):
