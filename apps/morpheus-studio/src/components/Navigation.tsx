@@ -52,10 +52,11 @@ function readyDirectorPlan(projectId: string, runId: string,
   const job = full.latest_job;
   if (full.run.run_id !== runId || full.run.status !== 'ready'
     || full.run.context.mode !== 'ms.director' || full.run.context.project_id !== projectId
-    || full.diagnostic || job === undefined) return null;
+    || full.diagnostic || job === undefined
+    || (full.next_stage !== 'frames' && full.next_stage !== 'clips' && full.next_stage !== null)) return null;
   if (job !== null && (job.run_id !== runId || !job.id || job.status !== 'complete'
     || !['production_prepare', 'frame_generation', 'video_generation'].includes(job.job_key))) return null;
-  return { projectId, jobKey: job?.job_key ?? null };
+  return { projectId, jobKey: job?.job_key ?? null, stage: full.next_stage };
 }
 
 function getContinueGate(
@@ -157,7 +158,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const [directorEnabled, setDirectorEnabled] = useState(false);
   const [directorReviewStage, setDirectorReviewStage] = useState<'frames' | 'clips' | 'look' | null>(null);
   const [directorNeedsInputProject, setDirectorNeedsInputProject] = useState<string | null>(null);
-  const [directorReadyPlan, setDirectorReadyPlan] = useState<{ projectId: string; jobKey: string | null } | null>(null);
+  const [directorReadyPlan, setDirectorReadyPlan] = useState<{
+    projectId: string; jobKey: string | null; stage: 'frames' | 'clips' | null;
+  } | null>(null);
   const [directorModalOpen, setDirectorModalOpen] = useState(false);
   const {
     currentView,
@@ -681,17 +684,25 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const directorNeedsInputAction = directorNeedsInputProject === directorProjectId
     && Boolean(directorProjectId) && !hasInflightWorker && !isStagePaused;
   const directorReviewAction = !hasInflightWorker && !isStagePaused ? directorReviewStage : null;
-  // Only the current run's explicit queue summary can supersede an unrelated
-  // legacy error. This opens its approval form; it never dispatches generation.
-  const directorReadyAction = directorReadyPlan?.projectId === directorProjectId
+  // The current run's queue and acceptance pointers supersede only the old
+  // video failure. Other current failures, including export, retain recovery.
+  const directorIdlePlan = directorReadyPlan?.projectId === directorProjectId
     && Boolean(directorProjectId) && !hasInflightWorker && !isStagePaused
     && !hasRevisionRetryAction && !directorNeedsInputAction && !directorReviewAction
-    && (!failedWorker || failedWorker.id !== directorReadyPlan?.jobKey);
+    && !pipelineBlocked
+    && !(shellExecution?.state === 'failed'
+      && (shellExecution.jobKey !== 'video_generation' || shellExecution.jobKey === directorReadyPlan?.jobKey))
+    && !visibleWorkers.some(worker => !isHistoricalPipelineFailure(worker.execution)
+      && (worker.status === 'error' || worker.execution?.state === 'failed')
+      && (worker.id !== 'video_generation' || worker.id === directorReadyPlan?.jobKey));
+  const directorReadyAction = directorIdlePlan && Boolean(directorReadyPlan?.stage);
+  const directorCompleted = directorIdlePlan && directorReadyPlan?.stage === null;
   const directorReviewLabel = directorReviewAction
     ? `Review the production ${directorReviewAction === 'look' ? 'look' : directorReviewAction === 'frames' ? 'frame' : 'clip'}`
     : directorReadyAction ? 'Review production plan' : null;
 
   const handleProgressButtonClick = () => {
+    if (directorCompleted) return;
     if (directorReviewAction || directorNeedsInputAction || directorReadyAction) { setDirectorModalOpen(true); return; }
     // Belt and braces with ProgressButton's own lock: a keyboard activation
     // that lands in the same tick an upload starts must not slip through.
@@ -742,7 +753,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   return (
     <nav className="navigation">
       {directorModalOpen && currentProject ? <ProductionRunModal projectId={currentProject.id}
-        stage={directorReadyAction || directorReviewStage === 'look' ? 'frames' : directorReviewStage || (continueGate === 'timeline' ? 'clips' : 'frames')}
+        stage={directorReviewStage === 'look' ? 'frames' : directorReviewStage
+          || (directorReadyPlan?.projectId === currentProject.id ? directorReadyPlan.stage : null)
+          || (continueGate === 'timeline' ? 'clips' : 'frames')}
         onClose={() => setDirectorModalOpen(false)} onChanged={() => {
           void API.workspace.get(currentProject.id).then(hydrateWorkspace).catch(() => undefined);
           void API.productionRuns.current(currentProject.id).then(async current => {
@@ -859,13 +872,13 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   reviewLabel={directorReviewLabel}
                   uploadsPending={uploadsInFlight.length}
                   continueGate={directorReviewAction ? (directorReviewAction === 'look' ? 'script' : directorReviewAction === 'frames' ? 'timeline' : 'video') : continueGate}
-                  hasFailed={!directorReviewAction && !directorReadyAction && (directorNeedsInputAction || (hasFailed && (!isStagePaused || hasRevisionRetryAction)))}
+                  hasFailed={!directorReviewAction && !directorReadyAction && !directorCompleted && (directorNeedsInputAction || (hasFailed && (!isStagePaused || hasRevisionRetryAction)))}
                   forceRetry={hasRevisionRetryAction || directorNeedsInputAction}
                   failureMessage={failureMessage}
                   isBusy={isContinuing || isRetrying || isTransportBusy}
                   isPaused={isStagePaused && !hasRevisionRetryAction}
                   disabled={
-                    directorReviewAction || directorNeedsInputAction || directorReadyAction ? isContinuing : hasRevisionRetryAction
+                    directorCompleted ? true : directorReviewAction || directorNeedsInputAction || directorReadyAction ? isContinuing : hasRevisionRetryAction
                       ? isRetrying
                       : isStagePaused
                         ? isTransportBusy
@@ -875,7 +888,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                         ? isTransportBusy
                         : continueDisabled
                   }
-                  isExport={showExportAction || currentProject.status === 'complete'}
+                  isExport={directorCompleted || showExportAction || currentProject.status === 'complete'}
                   exportReady={Boolean(exportUrl)}
                   castCount={castCount}
                   locationCount={locationCount}
@@ -885,7 +898,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   title={
                     // Names the entity being uploaded, which the button's own
                     // generic lock copy cannot; ProgressButton prefers this.
-                    directorReviewLabel
+                    directorCompleted
+                      ? 'All required clips are accepted. Export from the Video workspace.'
+                      : directorReviewLabel
                       ? directorReviewLabel
                       : directorNeedsInputAction
                       ? 'Review production recovery options before continuing.'

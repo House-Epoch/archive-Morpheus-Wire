@@ -143,7 +143,7 @@ describe('Navigation production recovery', () => {
       displayMessage: 'This step stopped before it finished.', resolutionAction: 'wait_story_atom',
     } };
   function enableReadyPlan(full: Awaited<ReturnType<typeof API.productionRuns.get>> = {
-    run: readyRun, budget: {}, reviews: [], latest_job: completedJob,
+    run: readyRun, budget: {}, reviews: [], latest_job: completedJob, next_stage: 'frames',
   }) {
     vi.mocked(API.productionRuns.mode).mockResolvedValue({ enabled: true });
     vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run: readyRun });
@@ -152,7 +152,7 @@ describe('Navigation production recovery', () => {
   }
 
   it.each([completedJob, null])('opens the current ready plan with an explicit queue summary %j without dispatching', async (job) => {
-    enableReadyPlan({ run: readyRun, budget: {}, reviews: [], latest_job: job });
+    enableReadyPlan({ run: readyRun, budget: {}, reviews: [], latest_job: job, next_stage: 'frames' });
     render(<Navigation />);
     const button = await screen.findByRole('button', { name: 'Review production plan' });
     fireEvent.click(button);
@@ -175,6 +175,7 @@ describe('Navigation production recovery', () => {
 
   it.each([
     { latest_job: undefined },
+    { next_stage: undefined },
     { latest_job: { ...completedJob, run_id: 'other_run' } },
     { latest_job: { ...completedJob, job_key: 'unknown_stage' } },
     { latest_job: { ...completedJob, status: 'error' } },
@@ -184,9 +185,43 @@ describe('Navigation production recovery', () => {
     { run: { ...readyRun, run_id: 'old_run' } },
     { run: { ...readyRun, context: { ...readyRun.context, project_id: 'other_project' } } },
   ])('does not infer a ready action from incomplete or different run state %j', async (override) => {
-    enableReadyPlan({ run: readyRun, budget: {}, reviews: [], latest_job: completedJob, ...override });
+    enableReadyPlan({ run: readyRun, budget: {}, reviews: [], latest_job: completedJob, next_stage: 'frames', ...override });
     render(<Navigation />);
     await waitFor(() => expect(API.productionRuns.get).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Review production plan' })).toBeNull();
+  });
+
+  it('opens clips when the owned acceptance slots say clips are next, despite the latest preparation job', async () => {
+    enableReadyPlan({ run: readyRun, budget: {}, reviews: [], latest_job: completedJob, next_stage: 'clips' });
+    render(<Navigation />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review production plan' }));
+    expect(screen.getByRole('dialog', { name: 'Production recovery' }).getAttribute('data-stage')).toBe('clips');
+    expect(API.workflow.approve).not.toHaveBeenCalled();
+    expect(API.workers.retry).not.toHaveBeenCalled();
+  });
+
+  it('shows completed output with no header action only for explicit all-accepted null', async () => {
+    enableReadyPlan({ run: readyRun, budget: {}, reviews: [], latest_job: completedJob, next_stage: null });
+    render(<Navigation />);
+    const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
+    await waitFor(() => expect(button.textContent).toContain('complete'));
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe('All required clips are accepted. Export from the Video workspace.');
+    fireEvent.click(button);
+    expect(API.workers.retry).not.toHaveBeenCalled();
+    expect(API.workflow.approve).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([true, false])('does not suppress a current export failure beneath the all-accepted indicator (worker DTO %s)', async (hasWorker) => {
+    enableReadyPlan({ run: readyRun, budget: {}, reviews: [], latest_job: completedJob, next_stage: null });
+    const exportFailure: WorkerStatus = { ...directorWorker, id: 'render_export', name: 'Export', execution: {
+      state: 'failed', jobKey: 'render_export', action: 'retry', retryable: true,
+    } };
+    useMorpheusStore.setState({ workers: hasWorker ? [legacyVideo, exportFailure] : [], executionState: exportFailure.execution! });
+    render(<Navigation />);
+    await waitFor(() => expect(API.productionRuns.get).toHaveBeenCalled());
+    expect(screen.getByTestId('workflow-continue-button').textContent).not.toContain('complete');
     expect(screen.queryByRole('button', { name: 'Review production plan' })).toBeNull();
   });
 
