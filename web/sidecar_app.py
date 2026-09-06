@@ -6339,6 +6339,8 @@ app.include_router(
             project_workers_payload=_project_workers_payload_async,
             get_project_asset_revision=lambda: project_asset_revision,
             get_project_asset_event=lambda: project_asset_event,
+            bind_user_context=lambda socket: _request_user_var.set(current_request_user(socket)),
+            reset_user_context=_request_user_var.reset,
         )
     )
 )

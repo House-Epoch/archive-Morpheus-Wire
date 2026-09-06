@@ -12,6 +12,9 @@ from web.routes.project_ws import ProjectWebSocketDependencies, create_project_w
 
 
 def test_project_websocket_sends_initial_workspace_snapshot(tmp_path: Path) -> None:
+    from web.sidecar_identity_context import (
+        _request_user_var, current_request_user, current_request_user_ctx,
+    )
     calls: list[tuple[str, Any]] = []
     token = object()
 
@@ -27,6 +30,7 @@ def test_project_websocket_sends_initial_workspace_snapshot(tmp_path: Path) -> N
         calls.append(("reset_context", received_token is token))
 
     async def workspace_snapshot(project_id: str) -> dict[str, Any]:
+        assert current_request_user_ctx()["id"] == "9835f239-5a5d-4797-a1b2-b3f8915e6e44"
         calls.append(("workspace_snapshot", project_id))
         return {
             "project": {"id": project_id, "title": "Project A"},
@@ -50,12 +54,16 @@ def test_project_websocket_sends_initial_workspace_snapshot(tmp_path: Path) -> N
                 project_workers_payload=project_workers_payload,
                 get_project_asset_revision=lambda: 1,
                 get_project_asset_event=lambda: None,
+                bind_user_context=lambda socket: _request_user_var.set(current_request_user(socket)),
+                reset_user_context=_request_user_var.reset,
             )
         )
     )
 
     with TestClient(app) as client:
-        with client.websocket_connect("/ws/projects/project-a") as websocket:
+        with client.websocket_connect("/ws/projects/project-a", headers={
+            "x-morpheuswire-user-id": "9835f239-5a5d-4797-a1b2-b3f8915e6e44",
+        }) as websocket:
             assert websocket.receive_json() == {"type": "connected", "data": {"projectId": "project-a"}}
             assert websocket.receive_json() == {
                 "type": "workspace_update",

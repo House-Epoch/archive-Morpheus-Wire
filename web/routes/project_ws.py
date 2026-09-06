@@ -50,6 +50,8 @@ class ProjectWebSocketDependencies:
     project_workers_payload: Callable[[str], Awaitable[list[dict[str, Any]]]]
     get_project_asset_revision: Callable[[], int]
     get_project_asset_event: Callable[[], dict[str, Any] | None]
+    bind_user_context: Callable[[WebSocket], Any] | None = None
+    reset_user_context: Callable[[Any], None] | None = None
 
 
 class _ProjectFeed:
@@ -238,6 +240,10 @@ def create_project_ws_router(deps: ProjectWebSocketDependencies) -> APIRouter:
     async def project_events_socket(websocket: WebSocket, project_id: str) -> None:
         project_dir = await deps.ensure_project_dir(project_id)
         token = deps.set_project_context(project_dir)
+        # HTTP middleware does not run for websockets. Bind the gateway's
+        # authenticated identity before the shared feed task is created so
+        # durable production reads inherit the same authorization context.
+        user_token = deps.bind_user_context(websocket) if deps.bind_user_context else None
         feed: _ProjectFeed | None = None
         try:
             await websocket.accept()
@@ -321,5 +327,7 @@ def create_project_ws_router(deps: ProjectWebSocketDependencies) -> APIRouter:
             if feed is not None:
                 await _release_feed(project_id)
             deps.reset_project_context(token)
+            if deps.reset_user_context is not None:
+                deps.reset_user_context(user_token)
 
     return router

@@ -37,6 +37,21 @@ understanding, charges or browser-closed cloud execution.
 
 ## Hosted release evidence
 
+PR 709 deployed web and worker revision `9d7cd2a69613`. Native Studio testing
+found the inherited continuation function used `claim_count`, while the live
+queue has `attempt_count`. The first amendment rolled back without charges or
+policy changes. Additive migration `20260907051000` corrects the exact live
+function; the SQL fixture now matches that column and all 57 policy tests pass.
+The websocket route also now binds its authenticated identity before spawning
+the shared feed (HTTP middleware does not bind websocket scope); eight focused
+identity/feed tests pass.
+
+The native Studio retry recorded amendment
+`54bfc541-4908-4a61-b985-72852a48abd9` at `2026-09-06T19:35:24Z`, from version
+6 to 7, preserving prior context and accounting. The frame job became running.
+The native Studio tab was then closed to test worker-owned continuation.
+These observations establish admission, not yet completed media production.
+
 The exact migration from commit `b1e92034` was applied successfully to the
 Morpheus Supabase project on 2026-09-06. Its migration-history version was
 aligned to the repository version `20260907050000` after the connector assigned
