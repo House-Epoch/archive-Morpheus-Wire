@@ -276,6 +276,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                 if item['stage'] == 'look':
                     visual = await runs.look_review(project_id=project_id, user_id=actor, row=item)
                     item['visual_bible'] = visual['visual_bible']
+                    item['look_preflight'] = visual['look_preflight']
                     item['catalog'] = visual['catalog']
                     item['component_names'] = visual['component_names']
                     item['reference_previews'] = []

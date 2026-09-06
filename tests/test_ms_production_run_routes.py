@@ -97,6 +97,29 @@ def test_review_only_records_owner_decision_and_never_implicitly_spends(harness)
     spawn.assert_not_awaited()
 
 
+def test_look_get_returns_exact_semantic_preflight_and_never_starts_work(harness):
+    client, service, spawn, run_id, deps = harness
+    stamp = service.get.return_value['context']['revision_stamp']
+    review = {'id': str(uuid4()), 'stage': 'look', 'target_id': 'bible-1', 'decision': 'pending',
+        'revision_stamp': stamp, 'candidate_reference': {'artifact_id': 'candidate'}}
+    checked = {'valid': False, 'bible_sha256': 'a'*64, 'issues': [
+        {'code': 'LOOK_LOCKED', 'pointer': '/values/lighting_grammar', 'message': '<script>private text</script>'}]}
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': stamp}))
+    service.reviews = AsyncMock(return_value=[review])
+    service._json = AsyncMock(return_value={'stage': 'look'})
+    service.look_review = AsyncMock(return_value={'visual_bible': {'bible_id': 'bible-1'},
+        'look_preflight': checked, 'catalog': None, 'component_names': {}, 'artifacts': {}})
+    service.client.select_rows = AsyncMock(return_value=[])
+    response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
+    assert response.status_code == 200 and response.json()['reviews'][0]['look_preflight'] == checked
+    service.look_review.assert_awaited_once_with(project_id='test-project', user_id=deps.current_actor_id(), row=review)
+    spawn.assert_not_awaited()
+    service.review.assert_not_awaited()
+    service.look_review.side_effect = routes.ProductionRunError('Exact look bytes changed')
+    assert client.get(f'/api/projects/test-project/production-runs/{run_id}').status_code == 409
+    spawn.assert_not_awaited()
+
+
 def test_browser_cannot_mint_executor_evidence_or_supply_worker_fence(harness):
     client, service, _, run_id, _ = harness
     path = f'/api/projects/test-project/production-runs/{run_id}/artifacts'

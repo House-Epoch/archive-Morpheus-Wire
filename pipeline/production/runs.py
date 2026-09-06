@@ -10,6 +10,7 @@ import json
 import os
 from uuid import UUID, uuid5
 
+from pipeline.directing.visual_preflight import preflight_visual_bible
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.budget import ProductionBudget
 from pipeline.storyatom.contracts import contract_call
@@ -353,7 +354,8 @@ class ProductionRuns:
                 raise ProductionRunError('Catalog component names differ from their exact canonical source')
         elif candidate.get('component_names'):
             raise ProductionRunError('Catalog component names require their exact canonical source artifact')
-        return {'visual_bible': bible, 'catalog': catalog, 'artifacts': artifacts, 'component_names': component_names}
+        return {'visual_bible': bible, 'catalog': catalog, 'artifacts': artifacts, 'component_names': component_names,
+                'look_preflight': await preflight_visual_bible(bible)}
 
     async def review(self, *, project_id: str, user_id: str, run_id: str, review_id: str,
                      revision_stamp: dict, decision: str, reason: str) -> dict:
@@ -366,6 +368,8 @@ class ProductionRuns:
             raise FileNotFoundError('Review unavailable')
         if rows[0]['stage'] == 'look' and decision == 'approved':
             visual = await self.look_review(project_id=project_id, user_id=user_id, row=rows[0])
+            if not visual['look_preflight']['valid']:
+                raise ProductionRunError('Request visual changes to repair conflicting look rules before approval')
             if visual['visual_bible']['unresolved_decisions'] or rows[0]['revision_stamp'] != revision_stamp:
                 raise ProductionRunError('Resolve every visual decision at the current look revision before approval')
         return await self.client.rpc('morpheuswire_decide_production_review', {
