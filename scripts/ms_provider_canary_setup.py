@@ -24,7 +24,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.usage_tracking import get_usage_tracker
 from persistence import get_persistence_client
 from pipeline.directing.image_compile import PROFILE_ID
-from pipeline.media.billing import create_media_execution_authorization
+from pipeline.media.billing import (
+    create_media_execution_authorization,
+    per_item_media_billing_enabled,
+)
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.board import canonical
 from pipeline.production.runs import ProductionRuns
@@ -45,6 +48,8 @@ from scripts.ms_provider_canary import (
 
 
 async def prepare(args):
+    if not args.reasoning_only and not per_item_media_billing_enabled():
+        raise ValueError('Real per-item billing mode must be enabled before creating a media canary')
     quality = bool(getattr(args, 'quality_video_only', False))
     neutral = bool(getattr(args, 'neutral_seedance_only', False))
     ceiling = 750_000 if neutral else 3_000_000 if args.reasoning_only or quality else CEILING
@@ -216,10 +221,12 @@ async def prepare(args):
         control = await cloud.put(project_id=project, user_id=user, content=canonical(spec), media_type='application/json', role='manifest')
         report['control_reference'] = control.reference()
         for stage in (() if args.reasoning_only else ('clips',) if quality or neutral else ('frames', 'clips')):
-            await create_media_execution_authorization(project_dir=Path(project), stage=stage, actor_id=user,
+            grant = await create_media_execution_authorization(project_dir=Path(project), stage=stage, actor_id=user,
                 estimated_max_usd=ceiling/1_000_000, idempotency_key=run+':'+stage, authoring_revision=revision, persistence=client,
                 metadata={'mode': 'ms.director', 'production_run_id': run, 'budget_revision': stamp['budget_revision'],
                     'operator_canary_control': control.reference()})
+            if not grant or grant['status'] != 'authorized':
+                raise ValueError('Exact real media wallet grant must exist before claiming the canary job')
         queued = await client.update_pipeline_job(project_id=project, job_key=job_key, status='queued', progress=0,
             message='Explicitly authorized provider canary; no story take acceptance', target_phase=0,
             owner_user_id=user, cancel_requested=False, payload={'worker_origin': origin, 'dispatch_revision': 'dev',

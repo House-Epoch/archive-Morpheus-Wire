@@ -94,6 +94,20 @@ def test_neutral_seedance_probe_has_one_distinct_identity_and_no_image_or_reason
         with pytest.raises(ValueError):validate_spec({**spec,**changed})
 
 
+@pytest.mark.asyncio
+async def test_media_canary_setup_rejects_missing_wallet_mode_before_creating_cloud_state(monkeypatch):
+    from types import SimpleNamespace
+
+    import scripts.ms_provider_canary_setup as setup
+
+    monkeypatch.setattr(setup,'per_item_media_billing_enabled',lambda:False)
+    def forbidden():
+        raise AssertionError('No cloud project, budget, or claim may precede the billing prerequisite')
+    monkeypatch.setattr(setup,'get_persistence_client',forbidden)
+    with pytest.raises(ValueError,match='billing mode'):
+        await setup.prepare(SimpleNamespace(reasoning_only=False))
+
+
 @pytest.mark.parametrize(('case','resolution','count'),[(QUALITY_CASES[0],'1080p',1),(QUALITY_CASES[1],'720p',2)])
 def test_quality_cases_use_distinct_profiles_keep_all_inputs_and_reject_output_downgrades(case,resolution,count):
     raw=pixels('blue',(1376,768))
