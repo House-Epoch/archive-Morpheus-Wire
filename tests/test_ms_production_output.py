@@ -28,6 +28,14 @@ from tests.test_ms_director_media import fixture, pixels
 
 async def setup():
     db = StorageDouble()
+    db.attempts, db.reviews = [], []
+    select = db.select_rows
+    async def select_rows(table, *, filters, columns=None):
+        if table in {'morpheuswire_production_attempts', 'morpheuswire_production_reviews'}:
+            assert filters['run_id'] == 'eq.' + db.snapshot['run']['run_id']
+            return deepcopy(db.attempts if table.endswith('attempts') else db.reviews)
+        return await select(table, filters=filters, columns=columns)
+    db.select_rows = select_rows
     service = ProductionOutput(db, namespace='test-output')
     identity = {'project_id': 'test-project', 'user_id': db.user}
     async def put(value, role='manifest', mime='application/json'):
@@ -107,6 +115,114 @@ async def test_missing_current_frame_invalidates_dependent_clip_prefix_and_block
         with pytest.raises(ProductionOutputError, match='Complete current accepted'):
             await service.export(**identity, projection=projection, kind=kind, destination=tmp_path)
     assert list(tmp_path.iterdir()) == []
+
+
+async def generated_candidate(db, put, *, stage='frames', review='pending', media_attempt=True):
+    slot = db.snapshot[stage][0]
+    artifact = slot['acceptance']['record']['artifact']
+    target = slot[stage[:-1] + '_id']
+    slot['accepted_take_id'] = None
+    slot['acceptance'] = None
+    revision = deepcopy(db.snapshot['revision_stamp'])
+    if media_attempt:
+        db.attempts.insert(0, {'id': str(uuid4()), 'run_id': db.snapshot['run']['run_id'],
+            'target_id': target, 'category': 'image' if stage == 'frames' else 'video',
+            'status': 'complete', 'outcome': 'delivered', 'revision_stamp': revision,
+            'artifact_id': artifact['artifact_id'], 'created_at': '2026-09-06T10:00:00+00:00'})
+    if review:
+        reference = await put({'format': 'ms.director_review/v1', 'stage': stage, 'target_id': target,
+            'revision_stamp': revision, 'artifact_reference': artifact})
+        db.reviews.insert(0, {'id': str(uuid4()), 'run_id': db.snapshot['run']['run_id'], 'stage': stage,
+            'target_id': target, 'revision_stamp': revision, 'candidate_reference': reference,
+            'decision': review, 'created_at': '2026-09-06T10:01:00+00:00'})
+    return artifact
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('stage', 'decision', 'label'), [
+    ('frames', 'pending', 'awaiting_review'), ('frames', 'rejected', 'repair_requested'),
+    ('clips', 'approved', 'approval_recorded'), ('clips', None, 'generated')])
+async def test_generated_originals_are_visible_but_not_accepted_or_exportable(tmp_path, stage, decision, label):
+    db, service, identity, put = await setup()
+    expected = await generated_candidate(db, put, stage=stage, review=decision)
+    read = db.download_storage_object
+    async def metadata_only(bucket, path):
+        assert '/frame/' not in path and '/clip/' not in path
+        return await read(bucket, path)
+    db.download_storage_object = metadata_only
+    projection = await service.current(**identity)
+    row = projection[stage][0]
+    assert row['preview_artifact'] == expected and row['preview_url']
+    assert row['media_status'] == label and row['artifact'] is None and row['acceptance_id'] is None
+    assert not row['accepted'] and not projection[stage + '_complete']
+    display = apply_production_projection({}, projection)
+    displayed = display['storyboardFrames' if stage == 'frames' else 'timelineFrames'][0]
+    assert displayed['status'] == 'complete' and displayed['productionMediaStatus'] == label
+    if stage == 'clips':
+        assert displayed['videoUrl'] and displayed['videoGenerationStatus'] == 'complete'
+    with pytest.raises(ProductionOutputError, match='Complete current accepted'):
+        await service.export(**identity, projection=projection, kind='images' if stage == 'frames' else 'film', destination=tmp_path)
+
+
+@pytest.mark.asyncio
+async def test_reused_candidate_preview_needs_no_renderer_and_remains_immutable():
+    db, service, identity, put = await setup()
+    expected = await generated_candidate(db, put, media_attempt=False)
+    projection = await ProductionOutput(db, namespace='test-output').current(**identity)
+    row = projection['frames'][0]
+    assert row['preview_artifact'] == expected and row['preview_attempt_id'] is None
+    assert not row['accepted'] and row['review_id'] == db.reviews[0]['id']
+    candidate_ref = db.reviews[0]['candidate_reference']
+    _, raw = await service.cloud.read(**identity, artifact_id=candidate_ref['artifact_id'])
+    candidate = json.loads(raw)
+    candidate['artifact_reference']['sha256'] = '0' * 64
+    db.reviews[0]['candidate_reference'] = await put(candidate)
+    with pytest.raises(ProductionOutputError, match='immutable cloud artifact'):
+        await service.current(**identity)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', ['board', 'authoring', 'run', 'failed', 'unsettled'])
+async def test_stale_or_unproven_candidate_never_fills_a_current_slot(change):
+    db, service, identity, put = await setup()
+    await generated_candidate(db, put)
+    kwargs = {}
+    if change == 'board':
+        db.snapshot['revision_stamp'] = {**db.snapshot['revision_stamp'], 'board_revision': 'new-board'}
+    elif change == 'authoring':
+        kwargs['authoring_revision'] = 'authoring-v2'
+    else:
+        db.reviews.clear()
+        db.attempts[0][{'run': 'run_id', 'failed': 'outcome', 'unsettled': 'status'}[change]] = {
+            'run': str(uuid4()), 'failed': 'provider_failed', 'unsettled': 'submitting'}[change]
+    projection = await service.current(**identity, **kwargs)
+    assert projection['frames'][0]['preview_url'] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('newer_review', [False, True])
+async def test_new_repair_and_later_reuse_show_the_latest_exact_candidate(newer_review):
+    db, service, identity, put = await setup()
+    original = await generated_candidate(db, put, review='rejected')
+    repaired = await put(pixels('green'), 'frame', 'image/png')
+    db.attempts[0].update(artifact_id=repaired['artifact_id'], created_at='2026-09-06T10:02:00+00:00')
+    if newer_review:
+        db.reviews[0]['created_at'] = '2026-09-06T10:03:00+00:00'
+    projection = await service.current(**identity)
+    row = projection['frames'][0]
+    assert row['preview_artifact'] == (original if newer_review else repaired)
+    assert row['media_status'] == ('repair_requested' if newer_review else 'generated')
+
+
+@pytest.mark.asyncio
+async def test_export_projection_does_not_query_or_sign_candidates():
+    db, service, identity, put = await setup()
+    await generated_candidate(db, put)
+    async def forbidden(*args, **kwargs):
+        raise AssertionError('Candidate read must not participate in export authority')
+    service._candidate_previews = forbidden
+    projection = await service.current(**identity, previews=False)
+    assert projection['frames'][0]['artifact'] is None and projection['frames'][0]['preview_url'] is None
 
 
 @pytest.mark.asyncio

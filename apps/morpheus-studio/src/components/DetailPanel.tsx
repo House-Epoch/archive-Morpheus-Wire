@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
 import { humanizeEntityTags } from '../lib/entityDisplayNames';
+import { productionMediaLabel } from '../lib/productionMediaStatus';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { OutlineReview } from './OutlineReview';
@@ -2610,11 +2611,14 @@ export function DetailPanel() {
           name: `Frame ${frame.sequence}`,
           imageUrl: frame.imageUrl || frame.thumbnailUrl,
           sourceImageUrl: frame.sourceImageUrl,
-          subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Frame',
+          subtitle: productionMediaLabel(frame.productionMediaStatus)
+            || (frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Frame'),
         }));
         // Both exports read `imageUrl` server-side and 404 when nothing has
         // rendered, so a board of prompt-only frames must not offer them.
-        const hasExportableFrameImage = storyboardFrames.some((frame) => Boolean(frame.imageUrl));
+        const hasExportableFrameImage = storyboardFrames.some((frame) => Boolean(frame.imageUrl))
+          && (!storyboardFrames.some((frame) => frame.productionMediaStatus)
+            || storyboardFrames.every((frame) => frame.productionMediaStatus === 'accepted'));
         const storyboardDownloadDisabled = !currentProject || !hasExportableFrameImage || storyboardExportKind !== null;
         // The two Frames-tab export styles: assets you can re-prompt from
         // (image + its prompt .txt) and a board you can read (six per sheet).
@@ -2734,6 +2738,11 @@ export function DetailPanel() {
                         </div>
                         <p className="storyboard-panel-copy">{composition}</p>
                       </div>
+                    )}
+                    {frame.productionMediaStatus && frameImageUrl && !promptView && (
+                      <span className="storyboard-panel-media-status">
+                        {productionMediaLabel(frame.productionMediaStatus)}
+                      </span>
                     )}
                     {isSelected && (
                       <div className="storyboard-panel-selected-mark" aria-hidden="true">
@@ -2900,7 +2909,11 @@ export function DetailPanel() {
                     )}
                     </div>
                   </div>
-                  <strong className="video-panel-frame-title">{previewVideoTitle}</strong>
+                  <strong className="video-panel-frame-title">
+                    {previewVideoTitle}
+                    {previewVideoFrame?.productionMediaStatus
+                      ? ` · ${productionMediaLabel(previewVideoFrame.productionMediaStatus)}` : ''}
+                  </strong>
                   {!isVideoPreviewPlaying ? (
                     <button
                       type="button"

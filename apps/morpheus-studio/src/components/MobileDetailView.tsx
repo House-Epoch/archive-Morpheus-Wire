@@ -17,6 +17,7 @@ import {
 } from '../lib/projectTabs';
 import { projectDisplayName } from '../lib/projectDisplay';
 import { dialogueEntriesForComicPage } from '../lib/dialogueDisplay';
+import { productionMediaLabel } from '../lib/productionMediaStatus';
 
 interface FocusTarget {
   type: string;
@@ -239,7 +240,9 @@ function StoryboardFocusCard({
         padding: '10px',
         background: 'linear-gradient(to top, rgba(0,0,0,0.9), transparent)',
       }}>
-        <span style={{ fontSize: '12px' }}>{frame.shotType}</span>
+        <span style={{ fontSize: '12px' }}>
+          {productionMediaLabel(frame.productionMediaStatus) || frame.shotType}
+        </span>
       </div>
       <HoldToFocusOverlay isPressing={isPressing} />
     </div>
@@ -466,7 +469,8 @@ export function MobileDetailView() {
               />
               <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                 {preview
-                  ? `${playable.length} rendered timeline clip${playable.length === 1 ? '' : 's'}`
+                  ? `${playable.length} rendered timeline clip${playable.length === 1 ? '' : 's'}${
+                    preview.productionMediaStatus ? ` · ${productionMediaLabel(preview.productionMediaStatus)}` : ''}`
                   : 'Final film'}
               </div>
             </div>

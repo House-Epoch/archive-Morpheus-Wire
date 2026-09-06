@@ -12074,6 +12074,20 @@ button.nav-project-spend:hover {
    one. It used to be a two-part row (page number + panel count) at 10px/14px
    padding = 39px; the panel count now lives on the card's tooltip and under
    the page in the lightbox, where there is room for it. */
+.storyboard-panel-media-status {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  max-width: calc(100% - 12px);
+  padding: 3px 6px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
 .storyboard-card-label {
   display: block;
   padding: 3px 10px 4px;
