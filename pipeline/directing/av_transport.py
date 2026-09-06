@@ -21,6 +21,7 @@ class PredictionReceipt:
 
 
 class ReplicateAVTransport:
+    validate_paid_request = staticmethod(validate_request)
     def __init__(self, *, api_key: str, _transport=None):
         if not api_key:
             raise AVAuditError('Explicit operator provider credentials required')
@@ -83,7 +84,7 @@ class ReplicateAVTransport:
         return PredictionReceipt(value, raw, status_code)
 
     async def submit(self, request: dict, *, on_identity):
-        validate_request(request, for_submission=True)
+        self.validate_paid_request(request, for_submission=True)
         value = await self._request('POST', request['profile']['endpoint'], payload=request['payload'],
             cancel_after=request['profile']['cancel_after_seconds'])
         # Save a valid ID before semantic model/version/output validation.

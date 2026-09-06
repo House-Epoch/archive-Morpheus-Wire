@@ -572,7 +572,7 @@ async def test_local_execution_cannot_use_recognized_worker_entry(monkeypatch):
     monkeypatch.setenv('RAILWAY_ENVIRONMENT_ID', 'synthetic-env')
     monkeypatch.setenv('RAILWAY_SERVICE_ID', 'synthetic-service')
     assert av_worker_capabilities('local-dev') is None
-    assert av_worker_capabilities('railway-prod') == [op.CAPABILITY]
+    assert av_worker_capabilities('railway-prod') == [op.CAPABILITY, 'operator_multivideo_av_audit/v1']
 
 
 @pytest.mark.asyncio

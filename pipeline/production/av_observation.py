@@ -31,6 +31,11 @@ from pipeline.production.budget import ProductionBudget
 
 
 class PaidAVObservation:
+    validate_paid_request = staticmethod(validate_request)
+    observed_paid_cost = staticmethod(observed_cost)
+    make_report = staticmethod(report_for)
+    begin_rpc = 'morpheuswire_begin_av_observation'
+    settle_rpc = 'morpheuswire_settle_av_observation'
     def __init__(self, persistence, *, transport, namespace='production'):
         self.client, self.transport = persistence, transport
         self.cloud = CloudArtifacts(persistence, namespace=namespace)
@@ -115,7 +120,7 @@ class PaidAVObservation:
             'top_p': 0.95, 'prompt': prompt, 'system_instruction': INSTRUCTION}} if request_profile_id == AV else
             {'version': spec['model_version'], 'input': {'file_url': urls[0]['url'], 'translate': False}})
         request['request_digest'] = digest(request)
-        validate_request(request)
+        self.validate_paid_request(request)
         if len(canonical(request)) > 4_000_000:
             raise AVAuditError('Complete audit request exceeds its durable restore byte bound; no context was truncated')
         artifact = await self._put(project_id, user_id, request, role='manifest')
@@ -130,7 +135,7 @@ class PaidAVObservation:
 
     async def _restore(self, project_id, user_id, attempt):
         request = await self._read(project_id, user_id, attempt['input_manifest'])
-        validate_request(request)
+        self.validate_paid_request(request)
         if (request['request_digest'] != attempt['request_digest'] or request['project_id'] != project_id
                 or request['owner_user_id'] != user_id or request['run_id'] != attempt['run_id']
                 or request['tariff_snapshot'] != attempt['tariff_snapshot'] or attempt['category'] != 'agent'
@@ -139,7 +144,7 @@ class PaidAVObservation:
         return request
 
     async def _before_submit(self, project_id, user_id, run_id, request, snapshot):
-        validate_request(request, for_submission=True)
+        self.validate_paid_request(request, for_submission=True)
         approval = await self._approval(project_id, user_id, run_id, request['approval_reference'],
             request['source_reference'], for_submission=True)
         if approval['revision_stamp'] != snapshot['revision_stamp'] or request['revision_stamp'] != snapshot['revision_stamp']:
@@ -182,7 +187,7 @@ class PaidAVObservation:
                 else:
                     if recovered['action'] in {'cancel_stale_reservation', 'operator_reconciliation', 'no_submission'}:
                         return {'status': recovered['action'], 'attempt': attempt, 'automatic_acceptance': False}
-                    begun = await self.client.rpc('morpheuswire_begin_av_observation', {
+                    begun = await self.client.rpc(self.begin_rpc, {
                         **ids, 'p_job_id': str(UUID(job_id)), 'p_fence_token': str(UUID(fence_token)),
                         'p_fence_version': fence_version, 'p_request_digest': request['request_digest']})
                     if not begun['may_submit']:
@@ -218,7 +223,7 @@ class PaidAVObservation:
                 provider_request_id=response['id'], response_manifest=raw.reference())
             response_reference = raw.reference()
         try:
-            cost, usage = observed_cost(request, response)
+            cost, usage = self.observed_paid_cost(request, response)
         except AVAuditError as exc:
             diagnostic = await self._put(project_id, user_id, {'format': 'ms.av_cost_reconciliation/v1',
                 'request_digest': request['request_digest'], 'response_reference': response_reference, 'reason': str(exc)})
@@ -226,9 +231,9 @@ class PaidAVObservation:
                 diagnostic_manifest=diagnostic.reference())
             return {'status': 'awaiting_actual_cost', 'attempt': attempt,
                 'diagnostic_reference': diagnostic.reference(), 'automatic_acceptance': False}
-        report = report_for(request, response, response_reference)
+        report = self.make_report(request, response, response_reference)
         artifact = await self._put(project_id, user_id, report)
-        attempt = await self.client.rpc('morpheuswire_settle_av_observation', {
+        attempt = await self.client.rpc(self.settle_rpc, {
             **ids, 'p_actual_micro_usd': cost, 'p_actual_generated_ms': 0, 'p_outcome': 'delivered',
             'p_artifact_id': artifact.artifact_id, 'p_provider_usage': usage,
             'p_terminal_receipt': {'request_id': response['id'], 'status': 'succeeded',

@@ -6,6 +6,19 @@ import os
 from uuid import UUID
 
 from pipeline.directing.av_transport import ReplicateAVTransport
+from pipeline.production.av_multivideo_observation import ReplicateMultivideoAVTransport
+from pipeline.production.av_multivideo_operator import (
+    CAPABILITY as MULTIVIDEO_CAPABILITY,
+)
+from pipeline.production.av_multivideo_operator import (
+    DISPATCH_FORMAT as MULTIVIDEO_DISPATCH,
+)
+from pipeline.production.av_multivideo_operator import (
+    SELECTION_FORMAT as MULTIVIDEO_SELECTION,
+)
+from pipeline.production.av_multivideo_operator import (
+    MultivideoAVOperator,
+)
 from pipeline.production.av_operator import (
     CAPABILITY,
     JOB_KEY,
@@ -19,7 +32,7 @@ LOGGER = logging.getLogger(__name__)
 
 def av_worker_capabilities(worker_origin: str) -> list[str] | None:
     """Local workers keep the legacy claim API, which excludes AV jobs."""
-    return [CAPABILITY] if (worker_origin == 'railway-prod' and os.environ.get('RAILWAY_ENVIRONMENT_ID')
+    return [CAPABILITY, MULTIVIDEO_CAPABILITY] if (worker_origin == 'railway-prod' and os.environ.get('RAILWAY_ENVIRONMENT_ID')
         and os.environ.get('RAILWAY_SERVICE_ID')) else None
 
 
@@ -30,16 +43,20 @@ async def run_claimed_av_audit(persistence, job: dict, *, worker_name: str, work
     require(job.get('job_key') == JOB_KEY and job.get('status') == 'running'
         and job.get('worker_name') == worker_name, 'Exact recognized AV worker claim required')
     operation = (job.get('payload') or {}).get('operator_av_audit') or {}
-    require(operation.get('format') == 'ms.operator_av_dispatch/v1', 'Exact durable AV operation required')
+    require(operation.get('format') in {'ms.operator_av_dispatch/v1', MULTIVIDEO_DISPATCH}, 'Exact durable AV operation required')
     run_id = str(UUID(operation['run_id']))
     binding = {'job_id': str(UUID(job['id'])), 'fence_token': str(UUID(job['project_fence_token'])),
         'fence_version': job['project_fence_version'], 'worker_name': worker_name}
     require(type(binding['fence_version']) is int and binding['fence_version'] > 0, 'Actual positive fence version required')
-    operator = AVOperator(persistence)
+    is_multivideo = operation['format'] == MULTIVIDEO_DISPATCH
+    operator = MultivideoAVOperator(persistence) if is_multivideo else AVOperator(persistence)
+    transport_type = ReplicateMultivideoAVTransport if is_multivideo else ReplicateAVTransport
     rows = await operator.rows('morpheuswire_av_audit_dispatches', {'run_id': 'eq.'+run_id,
         'project_id': 'eq.'+job['project_id'], 'owner_user_id': 'eq.'+job['owner_user_id'], 'job_id': 'eq.'+job['id']})
     require(len(rows) == 1, 'Exact durable operator dispatch required')
     dispatch = {**rows[0], 'user_id': job['owner_user_id'], 'job_key': JOB_KEY}
+    require(dispatch['selection']['format'] == (MULTIVIDEO_SELECTION if is_multivideo else 'ms.operator_av_selection/v1'),
+        'Queue operation must match the exact immutable dispatch variant')
     transport = None
     async with operator.heartbeat(dispatch, binding) as guard:
         try:
@@ -48,10 +65,10 @@ async def run_claimed_av_audit(persistence, job: dict, *, worker_name: str, work
             stops = await operator.rows('morpheuswire_av_audit_stops', {'run_id': 'eq.'+run_id})
             if stops:
                 await operator.one('morpheuswire_av_audit_stop_reconciliations', {'run_id': 'eq.'+run_id})
-                from pipeline.production.av_operator import PROFILES, stable
-                minimal = {'run_id': run_id, 'attempts': {p: stable(run_id, p) for p in PROFILES}}
+                from pipeline.production.av_operator import stable
+                minimal = {'run_id': run_id, 'attempts': {p: stable(run_id, p) for p in operator.profile_ids}}
                 if await operator.needs_provider_transport(minimal, stopped=True):
-                    transport = ReplicateAVTransport(api_key=os.environ.get('REPLICATE_API_TOKEN') or os.environ.get('REPLICATE_API_KEY'))
+                    transport = transport_type(api_key=os.environ.get('REPLICATE_API_TOKEN') or os.environ.get('REPLICATE_API_KEY'))
                 operator.transport = transport
                 await operator.advance_stopped(dispatch=dispatch, binding=binding, guard=guard)
                 return
@@ -66,7 +83,7 @@ async def run_claimed_av_audit(persistence, job: dict, *, worker_name: str, work
                 'Prepared AV control differs from this exact operator dispatch')
             await guard()
             if await operator.needs_provider_transport(control):
-                transport = ReplicateAVTransport(api_key=os.environ.get('REPLICATE_API_TOKEN') or os.environ.get('REPLICATE_API_KEY'))
+                transport = transport_type(api_key=os.environ.get('REPLICATE_API_TOKEN') or os.environ.get('REPLICATE_API_KEY'))
             operator.transport = transport
             await operator.advance(project_id=dispatch['project_id'], user_id=dispatch['user_id'],
                 control_reference=reference, binding=binding, guard=guard)

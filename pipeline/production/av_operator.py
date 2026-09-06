@@ -79,6 +79,12 @@ def selection(value):
 
 
 class AVOperator:
+    profile_ids = PROFILES
+    control_format = FORMAT
+    validate_selection = staticmethod(selection)
+    paid_observation = PaidAVObservation
+    validate_paid_request = staticmethod(validate_request)
+    observed_paid_cost = staticmethod(observed_cost)
     def __init__(self, client, *, transport=None, settle_wallet=None):
         self.client = client
         self.cloud = CloudArtifacts(client, namespace='production')
@@ -113,14 +119,14 @@ class AVOperator:
         return artifact.reference()
 
     async def load_selection(self, project, user, reference):
-        value = selection(await self.document(project, user, reference))
+        value = self.validate_selection(await self.document(project, user, reference))
         require(value['source_project_id'] == project and value['user_id'] == user,
             'Selection belongs to another source project or owner')
         return value
 
     async def inspect(self, selected):
         """Metadata and immutable JSON reads only. No FFmpeg, signed URLs, uploads or jobs."""
-        value = selection(selected)
+        value = self.validate_selection(selected)
         project, user = value['source_project_id'], value['user_id']
         await self.cloud.authorize(project, user)
         budget = await self.budget.snapshot(project_id=project, user_id=user, run_id=value['source_run_id'])
@@ -200,17 +206,17 @@ class AVOperator:
             'p_control_reference': control_reference, 'p_request_id': request_id, 'p_reason': reason})
 
     async def prepare(self, *, dispatch, binding):
-        selected = selection(dispatch['selection'])
+        selected = self.validate_selection(dispatch['selection'])
         source_project_id, user_id = selected['source_project_id'], selected['user_id']
         selection_reference = dispatch['selection_reference']
         await self.fence(dispatch, binding)
         require(datetime.now(timezone.utc) < datetime.fromisoformat(selected['expires_at'].replace('Z', '+00:00')),
             'New preparation requires unexpired explicit selection')
         inspected = await self.inspect(selected)
-        control = {'format': FORMAT, 'project_id': selected['audit_project_id'], 'user_id': user_id,
+        control = {'format': self.control_format, 'project_id': selected['audit_project_id'], 'user_id': user_id,
             'run_id': selected['audit_run_id'], 'selection_reference': selection_reference,
             'selection': selected, 'maximum_micro_usd': CAP, 'automatic_acceptance': False,
-            'profiles': list(PROFILES), 'attempts': {item: stable(selected['audit_run_id'], item) for item in PROFILES},
+            'profiles': list(self.profile_ids), 'attempts': {item: stable(selected['audit_run_id'], item) for item in self.profile_ids},
             'usage_job_id': stable(selected['audit_run_id'], 'usage'), 'job_id': stable(selected['audit_run_id'], 'queue'),
             'job_key': JOB_KEY}
         # All decoding occurs on the approved cloud worker, before reservation.
@@ -263,7 +269,7 @@ class AVOperator:
         evidence = await self.put(control, EVIDENCE)
         approval = {'format': 'ms.operator_av_approval/v1', 'project_id': control['project_id'],
             'owner_user_id': user_id, 'run_id': control['run_id'], 'source_reference': copied[0],
-            'request_profile_ids': list(PROFILES), 'maximum_micro_usd': CAP, 'evidence_sha256': EVIDENCE_SHA,
+            'request_profile_ids': list(self.profile_ids), 'maximum_micro_usd': CAP, 'evidence_sha256': EVIDENCE_SHA,
             'automatic_acceptance': False, 'operator_authorized': True, 'reason': selected['reason'],
             'recorded_at': selected['recorded_at'], 'expires_at': selected['expires_at'],
             'revision_stamp': stamp, 'evidence_reference': evidence}
@@ -279,13 +285,13 @@ class AVOperator:
 
     async def load_control(self, project_id, user_id, reference):
         control = await self.document(project_id, user_id, reference)
-        require(control.get('format') == FORMAT and control.get('project_id') == project_id
+        require(control.get('format') == self.control_format and control.get('project_id') == project_id
             and control.get('user_id') == user_id and control.get('maximum_micro_usd') == CAP
-            and control.get('profiles') == list(PROFILES) and control.get('automatic_acceptance') is False,
+            and control.get('profiles') == list(self.profile_ids) and control.get('automatic_acceptance') is False,
             'Exact immutable operator control required')
-        selected = selection(control['selection'])
+        selected = self.validate_selection(control['selection'])
         require(selected['audit_project_id'] == project_id and selected['audit_run_id'] == control['run_id']
-            and selected['user_id'] == user_id and control['attempts'] == {p: stable(control['run_id'], p) for p in PROFILES}
+            and selected['user_id'] == user_id and control['attempts'] == {p: stable(control['run_id'], p) for p in self.profile_ids}
             and control['usage_job_id'] == stable(control['run_id'], 'usage')
             and control['job_id'] == stable(control['run_id'], 'queue')
             and control['job_key'] == JOB_KEY, 'Stable audit identities changed')
@@ -336,7 +342,7 @@ class AVOperator:
         control = (await self.load_control(dispatch['project_id'], dispatch['user_id'], reference) if reference else
             {**identity(dispatch), 'job_id': binding['job_id'], 'job_key': JOB_KEY,
                 'usage_job_id': stable(dispatch['run_id'], 'usage'),
-                'attempts': {profile: stable(dispatch['run_id'], profile) for profile in PROFILES}})
+                'attempts': {profile: stable(dispatch['run_id'], profile) for profile in self.profile_ids}})
         if reference is not None:
             require(control['selection'] == dispatch['selection']
                 and control['selection_reference'] == dispatch['selection_reference']
@@ -356,7 +362,7 @@ class AVOperator:
             return await self.publish_completion(control, None, binding, guard, {'actual_micro_usd': 0,
                 'reports': [], 'canceled_slots': proofs, 'audit_status': 'canceled', 'automatic_acceptance': False})
         await self.usage(control, reference, binding, stopped=True)
-        paid = PaidAVObservation(self.client, transport=self.transport)
+        paid = self.paid_observation(self.client, transport=self.transport)
         end = asyncio.get_running_loop().time()+poll_seconds
         while True:
             attempts = await self.rows('morpheuswire_production_attempts', {'run_id': 'eq.'+control['run_id']})
@@ -485,8 +491,8 @@ class AVOperator:
                 and attempt['actual_micro_usd'] >= 0 and attempt['usage_job_id'] == control['usage_job_id']
                 and attempt.get('response_manifest') and attempt.get('provider_request_id'), 'Pair contains unknown/unsettled work')
             request = await self.document(control['project_id'], control['user_id'], attempt['input_manifest'])
-            validate_request(request)
-            require(request['request_profile_id'] in PROFILES and request['source_reference'] == control['source_reference']
+            self.validate_paid_request(request)
+            require(request['request_profile_id'] in self.profile_ids and request['source_reference'] == control['source_reference']
                 and request['input_reference'] == control['input_reference'] and request['approval_reference'] == control['approval_reference']
                 and request['request_digest'] == attempt['request_digest']
                 and request['project_id'] == control['project_id'] and request['owner_user_id'] == control['user_id']
@@ -510,7 +516,7 @@ class AVOperator:
                 and row['metadata'].get('automatic_acceptance') is False
                 and row['metadata'].get('source_reference') == control['source_reference'], 'Exact known rate-card usage required')
             response = await self.document(control['project_id'], control['user_id'], attempt['response_manifest'], 'observation')
-            actual, provider_usage = observed_cost(request, response)
+            actual, provider_usage = self.observed_paid_cost(request, response)
             require(response['id'] == attempt['provider_request_id'] and actual == attempt['actual_micro_usd']
                 and row['metadata'].get('provider_usage') == provider_usage,
                 'Stored raw terminal metrics differ from exact settled usage')
@@ -597,14 +603,14 @@ class AVOperator:
             return await self.finish(control, control_reference, binding, guard)
         require(self.transport is not None or not await self.needs_provider_transport(control),
             'Explicit approved cloud provider transport required')
-        paid = PaidAVObservation(self.client, transport=self.transport)
+        paid = self.paid_observation(self.client, transport=self.transport)
         await guard()
         from core.financials import job_credits_billed
         existing = await self.rows('morpheuswire_production_attempts', {'run_id': 'eq.'+control['run_id']})
         if not any(row.get('provider_request_id') or row['status'] in {'submitting', 'submitted', 'complete'} for row in existing):
             wallet = await self.client.get_wallet(user_id)
             require(wallet and wallet['balance_credits'] >= job_credits_billed(CAP/1_000_000), 'Real wallet cannot cover full pair')
-        for profile_id in PROFILES:
+        for profile_id in self.profile_ids:
             await guard()
             await paid.reserve(**identity(control), attempt_id=control['attempts'][profile_id],
                 input_reference=control['input_reference'], approval_reference=control['approval_reference'],
@@ -612,15 +618,15 @@ class AVOperator:
         end = asyncio.get_running_loop().time()+poll_seconds
         while True:
             results = []
-            for profile_id in PROFILES:
+            for profile_id in self.profile_ids:
                 await guard()
                 results.append(await paid.execute(**identity(control), attempt_id=control['attempts'][profile_id],
                     **{key: binding[key] for key in ('job_id', 'fence_token', 'fence_version')}))
             if all(row['status'] in {'quality_report_ready', 'report_with_warnings'} for row in results):
                 # Discard service state and reread the terminal request, report and
                 # receipt through fresh cloud objects before wallet completion.
-                cold = PaidAVObservation(self.client, transport=self.transport)
-                for profile_id in PROFILES:
+                cold = self.paid_observation(self.client, transport=self.transport)
+                for profile_id in self.profile_ids:
                     await guard()
                     replay = await cold.execute(**identity(control), attempt_id=control['attempts'][profile_id],
                         **{key: binding[key] for key in ('job_id', 'fence_token', 'fence_version')})

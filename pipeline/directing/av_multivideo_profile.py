@@ -116,6 +116,11 @@ def observed_prototype_cost(request: dict, response: dict) -> tuple[int, dict]:
 def report_for(request: dict, raw_json: bytes) -> dict:
     """Parse only advisory findings with explicit exact source-local intervals."""
     validate_request(request)
+    return parse_report(request, raw_json)
+
+
+def parse_report(request: dict, raw_json: bytes) -> dict:
+    """Pure source-local parser shared by separately validated immutable adapters."""
     require(isinstance(raw_json, bytes) and len(raw_json) <= 1_000_000, 'Finite original provider report required')
     warning = None
     findings = None
@@ -149,7 +154,7 @@ def report_for(request: dict, raw_json: bytes) -> dict:
             require(item['category'] != 'continuity' or len(set(indices)) >= 2,
                 'Cross-video continuity must cite both local intervals')
         findings, limitations = value['findings'], value['limitations']
-    except (ValueError, TypeError, KeyError, OverflowError) as exc:
+    except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
         warning = 'Provider advisory report failed exact source/timeline validation: '+type(exc).__name__
     return {'format': 'ms.multivideo_av_advisory/v1', 'request_digest': request['request_digest'],
         'projection_digest': request['projection_digest'], 'findings': findings, 'provider_limitations': limitations,

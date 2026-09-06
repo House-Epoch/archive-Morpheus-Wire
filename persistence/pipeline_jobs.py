@@ -321,7 +321,8 @@ class PipelineJobs(GraphSnapshots):
             args["p_worker_revision"] = str(worker_revision or "").strip()[:12]
         rpc_name = MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC
         if capabilities is not None:
-            if capabilities != ["operator_av_audit/v1"]:
+            if capabilities not in (["operator_av_audit/v1"],
+                    ["operator_av_audit/v1", "operator_multivideo_av_audit/v1"]):
                 raise ValueError("Unknown queue worker capabilities")
             args.update(p_worker_origin=worker_origin, p_worker_revision=worker_revision,
                         p_capabilities=capabilities)

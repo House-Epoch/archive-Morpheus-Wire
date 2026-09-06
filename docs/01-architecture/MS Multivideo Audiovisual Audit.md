@@ -4,12 +4,13 @@ updated: 2026-09-06
 ---
 # Multivideo audiovisual audit
 
-This is a disabled prototype, separate from the installed
-`gemini31_av_24fps_v1` single-video audit. It has no provider submit method,
-worker operation, SQL authorization, registry entry, or acceptance authority.
-Existing single-video requests and their recovery remain unchanged. The next
-reviewed integration must install a distinct worker/control and financial
-authorization revision before a real canary can run.
+This is an operator-only integration under review, separate from the installed
+`gemini31_av_24fps_v1` single-video audit. Its original disabled request
+prototype remains disabled. The distinct paid request, control and SQL grant
+below require an explicit new selection; they have no automatic acceptance
+authority or quality registry entry. Existing single-video requests and their
+recovery remain unchanged. No multi-video paid canary or production installation
+has been performed by this change.
 
 The prospective `gemini31_av_24fps_three_sources_v1` sends the current full MP4
 first, its exact accepted predecessor second when present, and one exact
@@ -39,8 +40,8 @@ Supabase rows and hash-verified Storage originals. It checks the current
 candidate, exact complete renderer attempt, wallet settlement and clean media
 contract; joins the predecessor by the current candidate's accepted take ID;
 and requires the exact owner-rejected target review. It performs no writes,
-reservation or RPC. FFmpeg runs only as a pure preparation step; a future
-production invocation must run on the recognized cloud worker.
+reservation or RPC. Production FFmpeg preparation runs only inside the
+recognized claimed cloud worker. The operator CLI remains metadata-only.
 
 `project_archive` preserves the original director task/instruction, direction,
 candidate, current historical observation/sample evidence, board provenance,
@@ -72,11 +73,34 @@ their separate provider image indices. Any extra source, ambiguous source
 scope, missing byte, mismatched PNG, or more than ten remaining stills refuses
 preparation. Historical `audio_inspected:false` evidence is never rewritten.
 
-Before future spending, all originals, authority rows, proof, selection and
+Before spending, all originals, authority rows, proof, selection and
 control must be copied into the isolated audit project's immutable cloud
 archive, checked byte-for-byte and indexed by original provenance. A fresh
-worker must restore only those copies. The prototype's returned in-memory
-archive is explicitly unpublished and is not resumable production authority.
+worker restores only those copies. `ms.multivideo_av_cloud_archive/v1` includes
+the original current paid attempt, wallet and clean-contract rows, diagnostic
+and raw terminal receipt. First control attachment checks the actual source
+rows and original/copy indices. Once that exact archive hash is attached,
+reservation checks the registered copies without depending on current source
+project availability. A new submission reproduces full pixels, actual PTS and
+complete PCM; known paid GET/terminal recovery does not re-run mutable source
+preparation or require fresh provider configuration for cloud-only settlement.
+
+`ms.operator_multivideo_av_selection/v1` extends the original selection with
+the exact ordered `request_profile_ids` pair and an explicit nullable
+`rejected_review_id`. It records the entire original image list, not only the
+remaining provider stills. The queue retains `operator_av_audit`, with operation
+format `ms.operator_multivideo_av_dispatch/v1` and capability
+`operator_multivideo_av_audit/v1`. The immutable dispatch selects the fixed
+paid slots; a legacy, v1-only, null-origin or local worker cannot claim them.
+
+The real worker archives, creates the finite budget, attaches
+`ms.operator_multivideo_av_control/v1` and attributed usage, and calls the dedicated reserve,
+begin and settle RPCs in migration `20260907050000`. A developer can inspect or
+explicitly dispatch/resume the exact cloud artifact with `scripts/ms_av_operator.py`;
+there is no local execution mode. Both selection and source approval expire
+after at most 24 hours for new submissions. Existing paid identities remain
+recoverable after expiry. Operator dispatch still requires a reviewed deployed
+worker revision; this document does not authorize a provider call.
 
 ## Accounting and reports
 
@@ -91,15 +115,18 @@ Provider-reported actual inclusive token quantities select the exact tariff
 tier; missing or contradictory billing evidence retains the hold. The pure
 prototype cost inspector never settles a wallet or writes usage.
 
-Future dispatch must retain the installed guarantees: a real owned usage/job
+The cloud operation retains the installed guarantees: a real owned usage/job
 binding, exclusive live cloud fence, one POST, durable provider ID before
 polling, immutable raw terminal receipt before parsing, exact ID-only GET
 recovery, no retry of unknown submissions, Stop without fabricated usages,
 and exactly once wallet completion after all required slot outcomes are known.
 The provider's [deadline documentation](https://replicate.com/docs/topics/predictions/lifecycle)
 and the existing Whisper hardware/timing proof remain authoritative; a timeout
-is not evidence of zero cost. None of that new-profile integration is installed
-by the prototype.
+is not evidence of zero cost. Missing or contradictory quantities remain held.
+The shared Stop sweep derives this pair from immutable dispatch, records only
+proven unsubmitted cancellations, and preserves every unknown or submitted
+identity. A missing provider report yields a partial/canceled audit; an entirely
+canceled pair records zero credits without fabricating provider usage.
 
 Advisory findings must name video index, role, source SHA and a bounded local
 time interval. Cross-video continuity cites both intervals; current dialogue
@@ -111,5 +138,7 @@ instead of usable findings; no report automatically accepts a clip.
 
 Validation is offline: real FFmpeg pixel/PTS and full decode tests, exact
 lineage/partition negatives, original-byte reconstruction after discarded
-scratch, finite request/tariff and source-local report tests. These are not
+scratch, finite request/tariff and source-local report tests, actual PostgreSQL
+function composition, and intercepted worker/Storage/HTTP recovery with two
+real-shaped usage rows before a single wallet settlement. These are not
 hosted recovery, paid provider, visual-fidelity, or semantic-audio proof.
