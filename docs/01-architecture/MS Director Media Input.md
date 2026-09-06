@@ -77,6 +77,8 @@ cloud observation records. `MEDIA.artifacts` is populated from the bytes actuall
 loaded. Other canonical sections remain supplied by the pinned context builder;
 this media boundary does not invent or certify their producer/approval state.
 
+The same preflight also accounts for image bytes before a new director or renderer submission. It sums the exact bytes of each unique original attachment and leaves the full configured per-image allowance for one generated still or all three future clip samples. With the current 20,000,000-byte per-image and 100,000,000-byte total limits, original context must use at most 80,000,000 bytes for a still or 40,000,000 bytes for a clip. This is a conservative bound on allowed output bytes, not an image-compression or token estimate. It does not change the 32-image executor allowance, resize sources, alter originals, or reserve money. If that bound does not fit, new spending fails before POST. Already-submitted and completed outputs retain the existing recovery path: their actual saved pixels and exact deduplication determine whether the unchanged observer builder fits.
+
 ## Verification and current integration
 
 The initial 39 focused media, artifact, prompt-release and tariff tests passed. Cases cover
