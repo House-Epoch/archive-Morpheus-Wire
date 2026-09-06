@@ -1,6 +1,6 @@
 ---
 tags: [type/report, project/morpheus-wire, verification]
-updated: 2026-09-05
+updated: 2026-09-06
 ---
 # MS production workflow proof
 
@@ -177,9 +177,51 @@ and lint, and 16 actual PostgreSQL-engine checks passed. Subsequent activation,
 GET-only, route-conflict and lineage regressions passed separately. The 28
 vendor-pin checks match Story Atom main at `922733908295abfddccc1337b96aeb3da765567d`.
 GitHub Actions could not start because of the account billing/spending block;
-the user authorized admin merge. Matching production revisions, the complete
-live deployment probe and native replacement action are still required after
-the follow-up merge.
+the user authorized admin merge. The follow-up landed in #678 as
+`d3b2c4e5f1834b4d4456806abc904608a8076900` and both production services deployed
+it. The 05:11:19 UTC verification passed all three live checks without skips,
+gateway p95 at most 810 ms, 262 web log records with zero gateway event-loop
+stalls, matching Story Atom pin and a fresh worker heartbeat. Central evidence
+is `20260906-051119_*`.
+
+## Authorized replacement reservation gap
+
+Native Studio on #678 displayed the complete location reference at 640 × 357,
+zero current frames and disabled exports. At 05:17:58 UTC the owner filled the
+replacement reason, checked the explicit unresolved-charge acknowledgment and
+clicked Authorize replacement and continue once. The button remained disabled
+until both inputs were present and disabled while saving. The cloud recorded
+the immutable authorization and queued the same production run.
+
+The worker then stopped at 05:19:01 UTC before reserving or posting the new
+request. Diagnostic `e6650aa3-35dd-50d8-84b6-5f55314e63c4` located the HTTP 400
+at the paid reservation RPC. A rollback-only replay of the exact new cloud
+request confirmed `production_target_attempt_unresolved`: the underlying
+reservation rule still rejected the explicitly mapped original attempt.
+The original attempt and $2.598304 hold remained unchanged; no replacement
+provider call or additional committed cost occurred.
+
+The next additive reservation repair is under hosted validation. It must allow
+only the exact authorized lineage, preserve unresolved ancestors and every
+spending/attempt/fence guard, and support a proven pre-submission Stop without
+creating arbitrary replacement identities. This is separate from #677's
+already deployed owner/observer route correction.
+
+The same native inspection found that the header Retry action queued a generic
+retry rather than opening production recovery. Commit `c159fae3` routes an idle
+current MS plan needing input to its production dialog; 13 navigation tests
+pass. Commit `ee9cf322` gives cloud-operation failures a safe operator action
+while preserving redacted diagnostic type/location; 25 runtime/recovery tests
+pass. Commit `84a0f6a8` uses the complete available image in prop, base-location
+and frame lightboxes; Studio build and targeted lint pass. These changes still
+require deployment and native verification.
+
+Actual full character previews confirm that Ivo's exchange coat is charcoal
+while his holding pose is navy, and the holding pose does not clearly retain
+the prop plate's round blue tag. The prop plate adds lettering absent from the
+source. These are unresolved visual choices for the authored visual review,
+not accepted final-story output. Screenshots are retained under the central
+`20260905_director-continuation/production-*` records.
 
 The continuing run must record its reviewed visual bible and plates,
 complete canonical coverage, ordered frame
