@@ -180,6 +180,29 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
             'dialogue, look and permissions. Never remove a required reference, omit source coverage or assume '
             'a later observer can silently drop context. Report impossible required-only bounds explicitly.'
         )
+    if 'coverage_reference_replan' in runtime:
+        from pipeline.production.coverage_replans import CHANGE, FORMAT
+        replan = runtime['coverage_reference_replan']
+        proof = await _read_json(cloud, project_id, user_id, replan['authorization_reference'], 'manifest', limits.max_total_bytes)
+        previous = await _read_json(cloud, project_id, user_id, proof['previous_coverage_reference'], 'intent', limits.max_total_bytes)
+        if (runtime.get('phase') != 'coverage' or proof != replan['authorization'] or previous != replan['previous_coverage']
+                or proof.get('format') != FORMAT or proof.get('allowed_change') != CHANGE
+                or proof.get('project_id') != project_id or proof.get('owner_user_id') != user_id
+                or proof.get('purpose') != 'semantic_replan' or proof.get('automatic_dispatch') is not False
+                or runtime['revision_stamp'] != proof['revision_stamp']
+                or runtime['assignment']['parent_revision'] != previous['coverage_revision']
+                or proof['parent_revision'] != previous['coverage_revision']):
+            raise DirectorInputError('Coverage replan must retain its exact authorized source-owner boundary')
+        instruction += (
+            '\n\nApply coverage_reference_replan.authorization.reason to the complete previous_coverage. '
+            'The only permitted semantic change is an ordered narrowing of optional eligible_variant_ids. '
+            'Retain every required_variant_id, all frame IDs, slots, ordering and every other FrameIntent field; '
+            'preserve all moment accounts, chronology, source dialogue and omissions exactly. '
+            'Use the assigned new coverage revision and exact parent. Do not add or reorder eligible IDs, '
+            'change required IDs, rewrite facts or return a smaller source context. Return the complete revised '
+            'CoveragePlan, or report that the required-only reference union cannot fit. This request does not '
+            'approve images, expand rendering permissions, change spend limits or authorize automatic dispatch.'
+        )
     task = {'CALL': {'agent_role': 'story_owner', 'execution_mode': 'production',
         'context_manifest': prepared['task']['context_manifest'], 'prompt_release': RELEASE},
         'PROJECT': {'project_id': project_id}, 'OWNER_REQUEST': prepared,
@@ -225,6 +248,17 @@ async def accept_story_owner(*, cloud, project_id: str, user_id: str,
         result_reference = result.reference()
     outcome = {'status': receipt['status'], 'receipt_reference': artifact.reference(),
         'result_reference': result_reference}
+    if receipt['status'] == 'accepted' and request['task']['runtime_context'].get('coverage_reference_replan'):
+        try:
+            _validate_coverage_replan_output(request, receipt['result'])
+        except DirectorInputError as exc:
+            diagnostic = await cloud.put(
+                project_id=project_id, user_id=user_id, role='manifest',
+                media_type='application/json', content=canonical({
+                    'format': 'ms.coverage_replan_rejection/v1', 'code': 'COVERAGE_REPLAN_SCOPE',
+                    'message': str(exc), 'receipt_reference': artifact.reference(), 'result_reference': result_reference,
+                    'authorization_reference': request['task']['runtime_context']['coverage_reference_replan']['authorization_reference']}))
+            outcome.update(status='rejected', diagnostic_reference=diagnostic.reference())
     if (visual and receipt['status'] == 'rejected'
             and receipt.get('diagnostic', {}).get('code') == 'INVALID_LOOK_SEMANTICS'
             and isinstance(receipt.get('draft_result'), dict)):
@@ -235,6 +269,17 @@ async def accept_story_owner(*, cloud, project_id: str, user_id: str,
             media_type='application/json', content=canonical(receipt['draft_result']))
         outcome.update(draft_reference=draft.reference(), look_preflight=checked)
     return outcome
+
+
+def _validate_coverage_replan_output(request, result):
+    replan = request['task']['runtime_context'].get('coverage_reference_replan')
+    if replan:
+        from pipeline.directing.coverage_capacity import (
+            validate_optional_reference_revision,
+        )
+        validate_optional_reference_revision(
+            replan['previous_coverage'], result,
+            revision=request['task']['runtime_context']['revision_stamp']['coverage_revision'])
 
 
 class PaidStoryOwner(PaidImageDirector):
@@ -253,14 +298,16 @@ class PaidStoryOwner(PaidImageDirector):
         response = await contract_call({'operation': operation, 'prepared': request, 'raw_response': _json(envelope)})
         if response['result']['status'] != 'accepted':
             raise DirectorInputError('Story Atom owner result needs input; paid response remains retained')
+        _validate_coverage_replan_output(request, response['result']['result'])
 
 
 async def _attach(runtime, refs):
     row = await runtime.runs.attach(**runtime.identity, **runtime.fence,
         expected_version=runtime.context['context_version'], refs=refs)
     current = runtime.context['revision_stamp']
-    authorized = row['context']['revision_stamp']
-    if ((current | {'board_revision': authorized['board_revision']}) != authorized
+    checkpoint = row['context']['revision_stamp']
+    authorized = row['context'].get('authorized_revision_stamp', checkpoint)
+    if ((current | {'board_revision': checkpoint['board_revision']}) != checkpoint
             or runtime.context.get('authorized_revision_stamp', authorized) != authorized):
         raise DirectorInputError('Preparation checkpoint changed an immutable authorized revision')
     # Adding a clip plan never rolls accepted frame/board progress back to the
@@ -346,6 +393,10 @@ async def prepare_claimed_production(runtime):
         refs, revision = runtime.context['refs'], runtime.context['revision_stamp']
     phase = ('visuals' if not refs.get('visual_bible') else 'coverage' if not refs.get('coverage')
         else 'clip_planning' if not refs.get('clip_plan') else 'clip_performance')
+    if phase == 'coverage' and refs.get('coverage_replan'):
+        # The immutable authorization artifact supplies stable identity before
+        # any lookup. Purchased requests recover before reading its contents.
+        runtime.repair = {'id': refs['coverage_replan']['artifact_id'], 'purpose': 'semantic_replan'}
     target = 'authoring_' + phase
     owner = PaidStoryOwner(runtime.client, transport=runtime.directors['frames'].transport, limits=runtime.limits.images)
     attempt_id = await runtime.attempt_id(target, 'owner', revision)
@@ -361,13 +412,21 @@ async def prepare_claimed_production(runtime):
     catalog = await runtime.read(refs['catalog'], 'catalog') if refs.get('catalog') else None
     looks = {scene: await runtime.read(reference, 'look') for scene, reference in refs.get('looks', {}).items()}
     authorization = {}
+    replan = None
+    if refs.get('coverage_replan'):
+        from pipeline.production.coverage_replans import CoverageReplans
+        replan = await CoverageReplans(runtime.runs).for_context(
+            project_id=runtime.identity['project_id'], user_id=runtime.identity['user_id'], context=runtime.context)
     if refs.get('authoring_authorization'):
         from pipeline.directing.authoring_authorization import (
             validate_authoring_authorization,
         )
         authorization = await runtime.read(refs['authoring_authorization'], 'manifest')
         authorized_revision = runtime.context.get('authorized_revision_stamp', revision)
-        if (revision | {'board_revision': authorized_revision['board_revision']}) != authorized_revision:
+        comparable = revision | {'board_revision': authorized_revision['board_revision']}
+        if replan:
+            comparable['coverage_revision'] = authorized_revision['coverage_revision']
+        if comparable != authorized_revision:
             raise DirectorInputError('Authoring consent cannot authorize changed source, coverage, look or budget revisions')
         await validate_authoring_authorization(authorization, project_id=runtime.identity['project_id'],
             user_id=runtime.identity['user_id'], revision_stamp=authorized_revision)
@@ -377,7 +436,7 @@ async def prepare_claimed_production(runtime):
         if len(scopes) != 1:
             raise DirectorInputError('Production owner requires one exact canonical medium scope')
         scope = scopes.pop()
-    assignment = {'coverage_revision': revision['coverage_revision'], 'parent_revision': None,
+    assignment = {'coverage_revision': revision['coverage_revision'], 'parent_revision': replan['parent_revision'] if replan and phase == 'coverage' else None,
         'scene_allocations': runtime.context['plan']['scene_allocations'],
         'frame_policy': authorization.get('frame_policy', FRAME_POLICY),
         'clip_policy': authorization.get('clip_policy', CLIP_POLICY),
@@ -408,6 +467,10 @@ async def prepare_claimed_production(runtime):
         owner_runtime['coverage_observer_constraints'] = coverage_constraints(
             config=runtime.config, executor_reference=refs['executor_config'], catalog=catalog,
             catalog_reference=refs['catalog'], plan=runtime.context['plan'])
+        if replan:
+            owner_runtime['coverage_reference_replan'] = {
+                'authorization_reference': refs['coverage_replan'], 'authorization': replan,
+                'previous_coverage': await runtime.read(replan['previous_coverage_reference'], 'intent')}
     if phase == 'visuals':
         from pipeline.directing.visual_preparation import visual_owner_references
         owner_runtime['bible_id'] = 'bible_' + runtime.id(target, 'bible', revision)
@@ -451,7 +514,9 @@ async def prepare_claimed_production(runtime):
 async def _finish_owner(runtime, owner, paid, phase, target):
     rejected_visual = (phase == 'visuals' and paid['status'] == 'needs_input'
                        and paid.get('attempt', {}).get('status') == 'complete')
-    if paid['status'] != 'authoring_ready' and not rejected_visual:
+    rejected_coverage = (phase == 'coverage' and paid['status'] == 'needs_input'
+                         and paid.get('attempt', {}).get('status') == 'complete')
+    if paid['status'] != 'authoring_ready' and not rejected_visual and not rejected_coverage:
         return await runtime._pending(paid, 'prepare', target, 0, 1)
     # Recover the exact provider text, including malformed/duplicate fields, from
     # the purchased response artifact; never substitute reserialized JSON.
@@ -460,7 +525,7 @@ async def _finish_owner(runtime, owner, paid, phase, target):
     prepared = await restore_story_owner(cloud=runtime.cloud, project_id=runtime.identity['project_id'],
                                          user_id=runtime.identity['user_id'], input_reference=request_record['input_reference'], limits=runtime.limits.images)
     response = await runtime.read(attempt['response_manifest'], 'observation')
-    if rejected_visual and (response.get('status') != 'completed'
+    if (rejected_visual or rejected_coverage) and (response.get('status') != 'completed'
                             or response.get('model') != attempt['tariff_snapshot']['model']):
         return await runtime._pending(paid, 'prepare', target, 0, 1)
     output = response.get('output')
@@ -475,7 +540,9 @@ async def _finish_owner(runtime, owner, paid, phase, target):
                                        user_id=runtime.identity['user_id'], prepared=prepared, raw_response=texts[0])
     repair_only = phase == 'visuals' and bool(receipt.get('draft_reference'))
     if receipt['status'] != 'accepted' and not repair_only:
-        return runtime.result('needs_input', stage='prepare', diagnostic_reference=receipt['receipt_reference'])
+        return runtime.result(
+            'needs_input', stage='prepare',
+            diagnostic_reference=receipt.get('diagnostic_reference', receipt['receipt_reference']))
     if phase == 'visuals':
         task = json.loads(prepared.assembled.task_json)['OWNER_REQUEST']['task']
         bible_id = task['runtime_context']['bible_id']

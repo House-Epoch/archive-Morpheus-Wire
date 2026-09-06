@@ -53,6 +53,11 @@ class ReplacementRequest(CloseRequest):
     acknowledge_uncertain_charge: Literal[True]
 
 
+class CoverageReplanRequest(CloseRequest):
+    authorization_id: UUID
+    optional_references_only: Literal[True]
+
+
 def storage_replacement_target(detail: dict) -> str | None:
     """Expose an action only for the worker's exact classified failure."""
     if not isinstance(detail, dict):
@@ -345,8 +350,14 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                     if not clips or any(not slot.get('accepted_take_id') for slot in clips):
                         next_stage = 'clips'
             capacity = await runs.coverage_capacity(project_id=project_id, user_id=actor, row=row)
+            coverage_replan = None
+            if (capacity and capacity['blocked']) or (
+                    row['context']['refs'].get('coverage_replan') and not row['context']['refs'].get('coverage')):
+                from pipeline.production.coverage_replans import CoverageReplans
+                coverage_replan = await CoverageReplans(runs).availability(project_id=project_id, user_id=actor, row=row)
             return {'run': row, 'budget': budget, 'reviews': reviews, 'diagnostic': diagnostic,
-                    'latest_job': latest_job, 'next_stage': next_stage, 'coverage_capacity': capacity}
+                    'latest_job': latest_job, 'next_stage': next_stage, 'coverage_capacity': capacity,
+                    'coverage_replan': coverage_replan}
         except HTTPException:
             raise
         except Exception as exc:
@@ -359,10 +370,25 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
             await current_revision(project_id, row['context']['authoring_revision'])
             # Server registry evidence must be published by the trusted worker.
-            if set(req.refs) & {'executor_config', 'authoring_authorization'}:
+            if set(req.refs) & {'executor_config', 'authoring_authorization', 'coverage_replan'}:
                 raise ProductionRunError('Executor configuration and owner consent require their original authenticated approval')
             return await runs.attach(project_id=project_id, user_id=actor, run_id=str(run_id),
                 expected_version=req.expected_version, refs=req.refs)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise problem(exc) from exc
+
+    @router.post('/api/projects/{project_id}/production-runs/{run_id}/coverage-replans')
+    async def request_coverage_changes(project_id: str, run_id: UUID, req: CoverageReplanRequest) -> dict:
+        try:
+            from pipeline.production.coverage_replans import CoverageReplans
+            runs, actor = service(project_id)
+            row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
+            await current_revision(project_id, row['context']['authoring_revision'])
+            return await CoverageReplans(runs).authorize(
+                project_id=project_id, user_id=actor, run_id=str(run_id),
+                authorization_id=str(req.authorization_id), expected_version=req.expected_version, reason=req.reason)
         except HTTPException:
             raise
         except Exception as exc:

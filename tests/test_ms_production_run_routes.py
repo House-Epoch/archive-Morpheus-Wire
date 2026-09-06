@@ -179,8 +179,30 @@ def test_browser_cannot_mint_executor_evidence_or_supply_worker_fence(harness):
     client, service, _, run_id, _ = harness
     path = f'/api/projects/test-project/production-runs/{run_id}/artifacts'
     assert client.post(path, json={'expected_version': 2, 'refs': {'executor_config': {'artifact_id': str(uuid4())}}}).status_code == 409
+    assert client.post(path, json={'expected_version': 2, 'refs': {'coverage_replan': {'artifact_id': str(uuid4())}}}).status_code == 409
     assert client.post(path, json={'expected_version': 2, 'refs': {}, 'fence_token': str(uuid4())}).status_code == 422
     service.attach.assert_not_awaited()
+
+
+def test_coverage_change_records_explicit_owner_scope_without_queueing(harness, monkeypatch):
+    client, service, spawn, run_id, deps = harness
+    from pipeline.production.coverage_replans import CoverageReplans
+    authorize = AsyncMock(return_value={**service.get.return_value, 'version': 3, 'status': 'pending_preparation'})
+    monkeypatch.setattr(CoverageReplans, 'authorize', authorize)
+    path = f'/api/projects/test-project/production-runs/{run_id}/coverage-replans'
+    identity = str(uuid4())
+    body = {
+        'expected_version': 2, 'authorization_id': identity, 'optional_references_only': True,
+        'reason': 'Narrow only redundant optional references. Preserve all required story content.'}
+    assert client.post(path, json={**body, 'optional_references_only': False}).status_code == 422
+    assert client.post(path, json={**body, 'owner_user_id': str(uuid4())}).status_code == 422
+    result = client.post(path, json=body)
+    assert result.status_code == 200 and result.json()['status'] == 'pending_preparation'
+    authorize.assert_awaited_once_with(
+        project_id='test-project', user_id=deps.current_actor_id(), run_id=run_id,
+        authorization_id=identity, expected_version=2, reason=body['reason'])
+    spawn.assert_not_awaited()
+    service.client.create_media_execution_authorization.assert_not_awaited()
 
 
 def test_disabled_rollout_reads_mode_without_new_schema_calls(harness, monkeypatch):

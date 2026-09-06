@@ -115,9 +115,13 @@ class ProductionRuns:
         return value
 
     async def validate_refs(self, *, project_id: str, user_id: str, revision_stamp: dict, refs: dict,
-                            current_revision_stamp: dict | None = None, budget_plan: dict | None = None) -> list[str]:
-        if set(refs) - {'coverage', 'catalog', 'catalog_draft', 'catalog_sources', 'looks', 'source', 'graph', 'visual_bible', 'clip_plan', 'clip_lane', 'executor_config', 'authoring_authorization'}:
+                            current_revision_stamp: dict | None = None, budget_plan: dict | None = None,
+                            source_authorized_revision_stamp: dict | None = None) -> list[str]:
+        if set(refs) - {'coverage', 'catalog', 'catalog_draft', 'catalog_sources', 'looks', 'source', 'graph', 'visual_bible', 'clip_plan', 'clip_lane', 'executor_config', 'authoring_authorization', 'coverage_replan'}:
             raise ProductionRunError('Unknown runtime artifact role')
+        if bool(refs.get('coverage_replan')) != (source_authorized_revision_stamp is not None):
+            raise ProductionRunError('Coverage revision requires its verified durable owner lineage')
+        source_stamp = source_authorized_revision_stamp or revision_stamp
         missing = []
         coverage = catalog = config = None
         for key, role, type_name, pins in (
@@ -188,7 +192,7 @@ class ProductionRuns:
         if refs.get('catalog_sources') is not None:
             sources = await self._json(project_id, user_id, refs['catalog_sources'], 'manifest')
             if (sources.get('format') != 'storyatom.catalog_sources/v1'
-                    or sources.get('revision_stamp') != revision_stamp):
+                    or sources.get('revision_stamp') != source_stamp):
                 raise ProductionRunError('Canonical catalog sources require the exact authorized revision')
         if refs.get('authoring_authorization') is None:
             missing.append('authoring_authorization')
@@ -197,7 +201,7 @@ class ProductionRuns:
                 validate_authoring_authorization,
             )
             policy = await self._json(project_id, user_id, refs['authoring_authorization'], 'manifest')
-            await validate_authoring_authorization(policy, project_id=project_id, user_id=user_id, revision_stamp=revision_stamp)
+            await validate_authoring_authorization(policy, project_id=project_id, user_id=user_id, revision_stamp=source_stamp)
         if coverage is not None and catalog is not None and config is not None and budget_plan is not None:
             from pipeline.directing.coverage_capacity import (
                 coverage_capacity,
@@ -256,9 +260,22 @@ class ProductionRuns:
                 context['refs'][key] = value
         snapshot = await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
         current_stamp = snapshot['revision_stamp']
+        source_stamp = None
+        if row['context']['refs'].get('coverage_replan'):
+            from pipeline.production.coverage_replans import CoverageReplans
+            lineage = await CoverageReplans(self).for_context(project_id=project_id, user_id=user_id, context=row['context'])
+            source_stamp = lineage['authorized_revision_stamp']
+            if refs.get('coverage'):
+                from pipeline.directing.coverage_capacity import (
+                    validate_optional_reference_revision,
+                )
+                previous = await self._json(project_id, user_id, lineage['previous_coverage_reference'], 'intent', 'CoveragePlan')
+                revised = await self._json(project_id, user_id, refs['coverage'], 'intent', 'CoveragePlan')
+                validate_optional_reference_revision(previous, revised, revision=context['revision_stamp']['coverage_revision'])
         context['prerequisites'] = await self.validate_refs(
             project_id=project_id, user_id=user_id,
             revision_stamp=context['revision_stamp'], refs=context['refs'], current_revision_stamp=current_stamp,
+            source_authorized_revision_stamp=source_stamp,
             # Clip owner checkpoints occur after frame acceptance. Their
             # purchased work must not be reclassified by a prospective still
             # plan bound. First frame dispatch independently enforces it.
@@ -480,7 +497,12 @@ async def load_claimed_run(persistence, *, project_id: str, user_id: str | None 
         raise ProductionRunError('Director retry scope must name explicit authored targets')
     if type(binding.get('force', False)) is not bool:
         raise ProductionRunError('Director regeneration must be an explicit boolean')
-    return {**context, 'authorized_revision_stamp': dict(context['revision_stamp']),
+    authorized_stamp = dict(context['revision_stamp'])
+    if context['refs'].get('coverage_replan'):
+        from pipeline.production.coverage_replans import CoverageReplans
+        lineage = await CoverageReplans(service).for_context(project_id=project_id, user_id=user_id, context=context)
+        authorized_stamp = lineage['authorized_revision_stamp']
+    return {**context, 'authorized_revision_stamp': authorized_stamp,
         'revision_stamp': budget['revision_stamp'], 'plan': budget['plan'],
         'context_reference': row['context_reference'], 'context_version': row['version'],
         'operation': binding['operation'], 'job_id': job_id, 'fence_token': fence_token,

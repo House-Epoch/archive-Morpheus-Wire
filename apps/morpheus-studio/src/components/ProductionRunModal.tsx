@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
-import API, { type ProductionBootstrap, type ProductionRun, type ProductionReview, type ProductionDiagnostic } from '../services/api';
+import API, { type ProductionBootstrap, type ProductionRun, type ProductionReview, type ProductionDiagnostic,
+  type ProductionCoverageCapacity, type ProductionCoverageReplan } from '../services/api';
 import { useOverlayLock } from '../hooks/useOverlayLock';
 
 interface Props {
@@ -51,6 +52,9 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const [reviews, setReviews] = useState<ProductionReview[]>([]);
   const [diagnostic, setDiagnostic] = useState<ProductionDiagnostic | null>(null);
   const [budget, setBudget] = useState<Record<string, unknown> | null>(null);
+  const [coverageCapacity, setCoverageCapacity] = useState<ProductionCoverageCapacity | null>(null);
+  const [coverageReplan, setCoverageReplan] = useState<ProductionCoverageReplan | null>(null);
+  const [coverageReason, setCoverageReason] = useState('');
   const [endingPlan, setEndingPlan] = useState(false);
   const [endReason, setEndReason] = useState('');
   const [caps, setCaps] = useState<Record<string, string>>({});
@@ -70,6 +74,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const runId = useRef(crypto.randomUUID());
+  const coverageRequestId = useRef(crypto.randomUUID());
   const requestInFlight = useRef(false);
   const review = reviews.find(item => item.decision === 'pending' && item.current !== false);
   const rejected = reviews.some(item => item.stage === stage && item.decision === 'rejected' && item.current !== false);
@@ -84,8 +89,10 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
       setReviews(full.reviews);
       setBudget(full.budget);
       setDiagnostic(full.diagnostic || null);
+      setCoverageCapacity(full.coverage_capacity || null);
+      setCoverageReplan(full.coverage_replan || null);
     } else {
-      setReviews([]); setDiagnostic(null); setBudget(null);
+      setReviews([]); setDiagnostic(null); setBudget(null); setCoverageCapacity(null); setCoverageReplan(null);
       const draft = await API.productionRuns.bootstrap(projectId);
       // Older or blocked sidecar responses may omit scope fields. Keep
       // that response blocked without putting a partial shape into render state.
@@ -258,6 +265,16 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
               onChange={event => setReplacementApproved(event.target.checked)} />
               I authorize a separate request within this budget. The earlier request remains reserved until its cost is known.</label>
           </> : null}
+          {coverageCapacity?.blocked ? <div role="alert"><strong>Coverage reference limit</strong>
+            <ul>{coverageCapacity.frames.map(frame => <li key={frame.frame_id}>{frame.frame_id}: {frame.initial_observation_images} images initially,
+              {' '}{frame.repair_observation_images} with an authorized retake; maximum {frame.maximum_images}.</li>)}</ul>
+            <p>Required references and story coverage remain intact. Preparation may narrow only optional eligible references after your explicit request.</p>
+          </div> : null}
+          {coverageReplan?.reason ? <p>{coverageReplan.reason}</p> : null}
+          {coverageReplan?.available ? <label>Coverage change reason<textarea className="edit-media-modal-prompt"
+            aria-label="Coverage change reason" value={coverageReason} maxLength={8000} disabled={busy} onChange={event => setCoverageReason(event.target.value)} />
+            This uses the existing coverage replan allowance. It preserves every required reference, frame, story moment, dialogue and other authored field.
+            Requesting changes does not start preparation.</label> : null}
           {run.context.prerequisites.length ? <div><strong>Preparation still required</strong><ul>{run.context.prerequisites.map(item => <li key={item}>{item.replaceAll('_', ' ')}</li>)}</ul></div> : <p>The exact authored inputs are ready.</p>}
           {rejected ? <p>A take was rejected. Retrying uses your review feedback within the existing repair budget and attempt limits.</p> : null}
         </> : !loading && bootstrap ? <>
@@ -305,7 +322,13 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
             catch (err) { await reload(); throw err; }
             onClose();
           })}>{busy ? 'Saving…' : 'Authorize replacement and continue'}</button>
-        : run ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
+        : run && coverageReplan?.available ? <button type="button" className="edit-media-modal-apply"
+          disabled={busy || loading || !coverageReason.trim()} onClick={() => void act(async () => {
+            try { await API.productionRuns.requestCoverageChanges(projectId, run, coverageRequestId.current, coverageReason.trim()); }
+            catch (err) { await reload(); throw err; }
+            coverageRequestId.current = crypto.randomUUID(); setCoverageReason(''); await reload();
+          })}>{busy ? 'Saving…' : 'Request coverage changes'}</button>
+        : run ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading || Boolean(stage === 'frames' && coverageReplan?.pre_media && coverageCapacity?.blocked)}
           onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, run.status === 'pending_preparation' ? 'prepare' : stage); onClose(); })}>
           {busy ? 'Saving…' : run.status === 'pending_preparation' ? 'Approve preparation' : rejected ? 'Retry rejected take' : 'Approve rendering'}</button>
           : <button type="button" className="edit-media-modal-apply" disabled={busy || loading || !bootstrap || blockers.length > 0 || !scope || !framingApproved || !authoringReason.trim() || CAPS.some(([key]) => !caps[key])}

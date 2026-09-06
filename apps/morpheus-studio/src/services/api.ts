@@ -2040,6 +2040,21 @@ export interface ProductionDiagnostic {
   replacement?: { attempt_id: string; stage: 'prepare' | 'frames' | 'clips' };
 }
 
+export interface ProductionCoverageCapacity {
+  format: 'ms.coverage_observer_capacity/v1';
+  blocked: boolean;
+  frames: { frame_id: string; initial_observation_images: number; repair_observation_images: number; maximum_images: number }[];
+  issues: { code: string; frame_id: string; pointer: string; message: string }[];
+}
+
+export interface ProductionCoverageReplan {
+  available: boolean;
+  pre_media: boolean;
+  reason?: string;
+  purpose?: 'semantic_replan';
+  automatic_dispatch?: false;
+}
+
 /** All mutations require an explicit owner action; reads never start work. */
 export const ProductionRunsAPI = {
   mode: (projectId: string): Promise<{ enabled: boolean }> => fetchApi(`/api/projects/${projectId}/production-mode`),
@@ -2059,6 +2074,8 @@ export const ProductionRunsAPI = {
     run: ProductionRun; budget: Record<string, unknown>; reviews: ProductionReview[]; diagnostic?: ProductionDiagnostic | null;
     latest_job?: { id: string; job_key: string; status: string; run_id: string } | null;
     next_stage?: 'frames' | 'clips' | null;
+    coverage_capacity?: ProductionCoverageCapacity | null;
+    coverage_replan?: ProductionCoverageReplan | null;
   }> => fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}`),
   attach: (projectId: string, runId: string, expectedVersion: number, refs: Record<string, unknown>): Promise<ProductionRun> =>
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}/artifacts`, {
@@ -2077,6 +2094,11 @@ export const ProductionRunsAPI = {
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/replacements`, {
       method: 'POST', body: JSON.stringify({ expected_version: run.version, attempt_id: attemptId,
         reason, acknowledge_uncertain_charge: true }),
+    }),
+  requestCoverageChanges: (projectId: string, run: ProductionRun, authorizationId: string, reason: string): Promise<ProductionRun> =>
+    fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/coverage-replans`, {
+      method: 'POST', body: JSON.stringify({ expected_version: run.version, authorization_id: authorizationId,
+        reason, optional_references_only: true }),
     }),
   review: (projectId: string, review: ProductionReview, decision: 'approved' | 'rejected', reason: string): Promise<ProductionReview> =>
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(review.run_id)}/reviews/${encodeURIComponent(review.id)}`, {

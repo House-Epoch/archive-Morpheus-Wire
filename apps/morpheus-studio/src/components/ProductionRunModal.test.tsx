@@ -69,6 +69,48 @@ describe('production approval behavior', () => {
     await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('project-1', preparing, 'prepare'));
   });
 
+  it('records optional-only coverage changes before a separate preparation approval', async () => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    const details = vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [],
+      coverage_capacity: { format: 'ms.coverage_observer_capacity/v1', blocked: true, issues: [], frames: [
+        { frame_id: '<script>frame-6</script>', initial_observation_images: 15, repair_observation_images: 16, maximum_images: 14 },
+      ] }, coverage_replan: { available: true, pre_media: true, purpose: 'semantic_replan', automatic_dispatch: false } });
+    const pending = { ...run, version: 3, status: 'pending_preparation' as const };
+    const request = vi.spyOn(API.productionRuns, 'requestCoverageChanges').mockImplementation(async () => {
+      vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run: pending });
+      details.mockResolvedValue({ run: pending, budget: {}, reviews: [], coverage_replan: {
+        available: false, pre_media: true, reason: 'Coverage changes are authorized. Approve preparation separately.',
+      } });
+      return pending;
+    });
+    const approve = vi.spyOn(API.productionRuns, 'approveStage').mockResolvedValue({ status: 'queued' });
+    show();
+    const button = await screen.findByRole('button', { name: 'Request coverage changes' });
+    expect(button).toBeDisabled();
+    expect(screen.getByText(/15 images initially/)).toHaveTextContent('<script>frame-6</script>');
+    expect(document.querySelector('script')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Coverage change reason'), { target: { value: 'Narrow redundant optional plates, preserving all required refs and eleven moments.' } });
+    fireEvent.click(button); fireEvent.click(button);
+    await screen.findByRole('button', { name: 'Approve preparation' });
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0]).toEqual(['project-1', run, expect.any(String),
+      'Narrow redundant optional plates, preserving all required refs and eleven moments.']);
+    expect(approve).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve preparation' }));
+    await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('project-1', pending, 'prepare'));
+  });
+
+  it.each([true, false])('uses a still capacity block only before media (pre_media=%s)', async preMedia => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [],
+      coverage_capacity: { format: 'ms.coverage_observer_capacity/v1', blocked: true, issues: [], frames: [] },
+      coverage_replan: { available: false, pre_media: preMedia, reason: preMedia ? 'Replan allowance exhausted.' : 'Media already started.' } });
+    show();
+    const button = await screen.findByRole('button', { name: 'Approve rendering' });
+    if (preMedia) expect(button).toBeDisabled();
+    else expect(button).toBeEnabled();
+  });
+
   it('requires separate liability acknowledgment and authorizes one replacement before queueing', async () => {
     vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
     vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
