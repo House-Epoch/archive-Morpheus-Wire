@@ -195,6 +195,35 @@ def _intent_locks(intent, source_ids):
         pointer(intent, lock['pointer'])
 
 
+def _target_clip_plan(runtime, intent):
+    """Bind plan-owned timing locks to the exact accepted cloud plan."""
+    from .clip_authoring import plan_schema
+    plan, reference = runtime.get('clip_plan'), runtime.get('clip_plan_reference')
+    require(isinstance(plan, dict) and isinstance(reference, dict),
+            'CLIP_PLAN_REQUIRED', '/runtime_context/clip_plan', 'accepted clip plan and artifact reference required')
+    require(not list(Draft202012Validator(plan_schema()).iter_errors(plan)),
+            'INVALID_CLIP_PLAN', '/runtime_context/clip_plan', 'accepted clip plan must satisfy its contract')
+    validate('ArtifactRef', reference)
+    require(reference['media_type'] == 'application/json' and digest(plan) == reference['sha256'],
+            'CLIP_PLAN_HASH', '/runtime_context/clip_plan_reference', 'exact accepted clip plan hash required')
+    require(all(value == runtime['revision_stamp'].get(key)
+                for key, value in plan['revision_stamp'].items() if key != 'board_revision'),
+            'STALE_CONTEXT', '/runtime_context/clip_plan/revision_stamp', 'clip plan source and authorization revisions must remain current')
+    matches = [row for row in plan['clips'] if row['clip_id'] == intent['clip_id']]
+    require(len(matches) == 1, 'CLIP_PLAN_TARGET', '/intent/clip_id', 'one exact planned target required')
+    assigned = matches[0]
+    require(all(intent[key] == assigned[key] for key in
+                ('scene_id', 'lane_id', 'chr_ids', 'narrative_purpose', 'delivery_plan_id'))
+            and intent['required_frame_ids'] == intent['base_design']['selected_frame_ids'] == assigned['frame_ids']
+            and intent['base_design']['target_duration_ms'] == assigned['target_duration_ms'],
+            'CLIP_PLAN_TARGET', '/intent', 'target must preserve accepted plan binding, frames and timing')
+    for lock in intent['locks']:
+        if lock['source_id'] == plan['plan_id']:
+            require(lock['pointer'] in ('/base_design/target_duration_ms', '/base_design/selected_frame_ids'),
+                    'CLIP_PLAN_AUTHORITY', '/locks', 'clip plan authority covers selected frames and duration')
+    return plan, reference
+
+
 def production_target_context(*, projected_graph: dict, source_text: str, source_grid: dict,
                               runtime_context: dict, intent: dict) -> dict:
     """Project source for a newly authored typed target without package lookup.
@@ -207,7 +236,14 @@ def production_target_context(*, projected_graph: dict, source_text: str, source
     validate(kind, intent)
     nodes, required = _source_context(projected_graph, source_text, source_grid, runtime)
     by_id = {node.cid: node for node in nodes}
-    _intent_locks(intent, set(by_id))
+    plan_evidence = None
+    lock_sources = set(by_id)
+    if kind == 'ClipIntent' and ('clip_plan' in runtime or 'clip_plan_reference' in runtime):
+        plan, reference = _target_clip_plan(runtime, intent)
+        plan_evidence = {'plan': plan, 'reference': reference}
+        lock_sources.add(plan['plan_id'])
+        required = sorted(set(required) | {plan['plan_id'], reference['artifact_id']})
+    _intent_locks(intent, lock_sources)
     require(set(intent['chr_ids']) <= set(by_id), 'UNKNOWN_SOURCE_ID', '/intent/chr_ids', 'target chronology absent from complete source')
     look = runtime['look_snapshots'][intent['scene_id']]
     validate('LookSnapshot', look)
@@ -237,6 +273,8 @@ def production_target_context(*, projected_graph: dict, source_text: str, source
         'authored_edges': [edge for edge in projected_graph.get('edges', []) if edge.get('from_cid') in required],
         'complete_chronology_ids': [node.cid for node in nodes if node.cid.startswith('chr_')],
         'target_chr_ids': intent['chr_ids'], 'required_ids': required}
+    if plan_evidence is not None:
+        story_slice['accepted_clip_plan'] = plan_evidence
     return {'context_manifest': context, 'story_slice': story_slice}
 
 

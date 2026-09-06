@@ -3,6 +3,7 @@ import unittest
 from copy import deepcopy
 
 from storyatom.contracts import ContractError, digest
+from storyatom.contracts.production_authoring import production_target_context
 from storyatom.contracts.clip_authoring import (
     accept_clip_authoring,
     prepare_clip_authoring,
@@ -98,6 +99,56 @@ class ClipAuthoringTests(unittest.TestCase):
         self.assertEqual(self.accept(result)['status'], 'accepted')
         result['clip_intents'][0]['base_design']['dialogue_timing'][0]['end_ms'] = 2101
         self.assertEqual(self.accept(result)['diagnostic']['code'], 'CLOCK_CHANGED')
+
+    def target_context(self):
+        intent = self.performance()['clip_intents'][0]
+        runtime = self.args['runtime_context']
+        reference = deepcopy(runtime['source_reference'])
+        reference.update(artifact_id='accepted_plan_artifact', sha256=digest(runtime['clip_plan']))
+        runtime['clip_plan_reference'] = reference
+        intent['locks'] = [{'pointer': '/base_design/target_duration_ms', 'source_id': runtime['clip_plan']['plan_id'],
+                            'reason': 'Preserve accepted timing.'}]
+        return intent
+
+    def test_director_receives_exact_accepted_clip_plan(self):
+        intent = self.target_context()
+        result = production_target_context(**self.args, intent=intent)
+        self.assertEqual(result['story_slice']['accepted_clip_plan']['plan'], self.args['runtime_context']['clip_plan'])
+        self.assertIn('clip_plan_1', result['context_manifest']['loaded_ids'])
+        self.assertIn('accepted_plan_artifact', result['context_manifest']['required_ids'])
+        self.args['runtime_context']['revision_stamp']['board_revision'] = 'board_after_clip'
+        production_target_context(**self.args, intent=intent)
+
+    def test_director_rejects_changed_plan_evidence_and_target(self):
+        intent = self.target_context()
+        runtime = self.args['runtime_context']
+        runtime['clip_plan_reference']['sha256'] = 'f' * 64
+        with self.assertRaisesRegex(ContractError, 'CLIP_PLAN_HASH'):
+            production_target_context(**self.args, intent=intent)
+        runtime['clip_plan_reference']['sha256'] = digest(runtime['clip_plan'])
+        intent['base_design']['target_duration_ms'] += 1
+        with self.assertRaisesRegex(ContractError, 'CLIP_PLAN_TARGET'):
+            production_target_context(**self.args, intent=intent)
+
+    def test_plan_does_not_authorize_unknown_or_story_locks(self):
+        intent = self.target_context()
+        intent['locks'][0]['source_id'] = 'unknown_plan'
+        with self.assertRaisesRegex(ContractError, 'UNKNOWN_SOURCE_ID'):
+            production_target_context(**self.args, intent=intent)
+        intent['locks'][0].update(source_id='clip_plan_1', pointer='/narrative_purpose')
+        with self.assertRaisesRegex(ContractError, 'CLIP_PLAN_AUTHORITY'):
+            production_target_context(**self.args, intent=intent)
+
+    def test_director_requires_current_plan_authorization_and_reference(self):
+        intent = self.target_context()
+        runtime = self.args['runtime_context']
+        runtime['clip_plan']['revision_stamp']['budget_revision'] = 'another_budget'
+        runtime['clip_plan_reference']['sha256'] = digest(runtime['clip_plan'])
+        with self.assertRaisesRegex(ContractError, 'STALE_CONTEXT'):
+            production_target_context(**self.args, intent=intent)
+        del runtime['clip_plan_reference']
+        with self.assertRaisesRegex(ContractError, 'CLIP_PLAN_REQUIRED'):
+            production_target_context(**self.args, intent=intent)
 
     def test_performance_cannot_expand_rendering_authority_or_invent_media(self):
         result = self.performance()
