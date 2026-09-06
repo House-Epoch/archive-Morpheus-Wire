@@ -216,6 +216,7 @@ async def test_new_frame_gate_precedes_preparation_without_blocking_paid_or_acce
     runtime.read = read
     runtime.attempt_id = AsyncMock(return_value='paid-director-identity')
     runtime._attempt_exists = AsyncMock(return_value=existing_paid)
+    runtime._attempt_is_reserved = AsyncMock(return_value=False)
     runtime._prepare_target = AsyncMock(side_effect=RuntimeError('Existing preparation path reached'))
     runtime.put = AsyncMock(side_effect=AssertionError('No new input or reservation permitted'))
     runtime.directors = {'frames': SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock())}

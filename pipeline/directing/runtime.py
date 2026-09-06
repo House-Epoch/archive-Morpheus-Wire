@@ -111,6 +111,21 @@ class DirectorRuntime:
             'id': 'eq.' + attempt_id, 'run_id': 'eq.' + self.context['run_id'], 'limit': '1'})
         return bool(rows)
 
+    async def _attempt_is_reserved(self, attempt_id: str) -> bool:
+        """A reservation is still capable of its first POST; existence is not spend."""
+        rows = await self.client.select_rows('morpheuswire_production_attempts', filters={
+            'id': 'eq.' + attempt_id, 'run_id': 'eq.' + self.context['run_id'], 'limit': '1'},
+            columns='id,run_id,status,provider_request_id')
+        statuses = {'reserved', 'submitting', 'submitted', 'reconcile_required', 'complete', 'canceled'}
+        if (len(rows) != 1 or rows[0].get('id') != attempt_id
+                or rows[0].get('run_id') != self.context['run_id']
+                or rows[0].get('status') not in statuses):
+            raise DirectorInputError('Existing attempt lacks its exact durable submission state')
+        row = rows[0]
+        if row['status'] == 'reserved' and row.get('provider_request_id') is not None:
+            raise DirectorInputError('Reserved attempt contradicts its durable provider identity')
+        return row['status'] == 'reserved'
+
     async def attempt_id(self, target: str, purpose: str, revision: dict) -> str:
         """Resume the authorized request lineage from durable records.
 
@@ -377,20 +392,21 @@ class DirectorRuntime:
             revision = state['revision_stamp']
             director_id = await self.attempt_id(target, 'director', revision)
             director_exists = await self._attempt_exists(director_id)
-            if stage == 'frames' and not director_exists:
+            director_needs_capacity = not director_exists or await self._attempt_is_reserved(director_id)
+            if stage == 'frames' and director_needs_capacity:
                 from pipeline.directing.visual_capacity import (
                     check_runtime_look_capacity,
                 )
                 await check_runtime_look_capacity(self)
             prepared = await self._prepare_target(stage, intents[target], state, index)
             if stage == 'frames':
-                if not director_exists:
+                if director_needs_capacity:
                     preflight_still_observer_capacity(prepared, limits=self.limits)
             else:
                 # Locked facts cannot be shortened by another paid director
                 # call. Refuse impossible renderer floors before reserving it.
                 preflight_video_renderer(prepared)
-                if not director_exists:
+                if director_needs_capacity:
                     preflight_video_observer_capacity(prepared, limits=self.limits)
             input_ref = await self.put(prepared.record())
             director = self.directors[stage]
@@ -425,19 +441,21 @@ class DirectorRuntime:
                     'input_images': len(compiled['references'])}
                 renderer = self.renderers[stage]
                 media_id = await self.attempt_id(target, 'render', revision)
-                if not await self._attempt_exists(media_id):
-                    if director_exists:
-                        # Recover purchased direction first. A new render must
-                        # still leave capacity for its unknown output; existing
-                        # paid output instead uses actual observer deduplication.
-                        if stage == 'frames':
-                            from pipeline.directing.visual_capacity import (
-                                check_runtime_look_capacity,
-                            )
-                            await check_runtime_look_capacity(self)
-                            preflight_still_observer_capacity(prepared, limits=self.limits)
-                        else:
-                            preflight_video_observer_capacity(prepared, limits=self.limits)
+                media_exists = await self._attempt_exists(media_id)
+                media_needs_capacity = not media_exists or await self._attempt_is_reserved(media_id)
+                if media_needs_capacity and director_exists:
+                    # Recover purchased direction first. A new render must
+                    # still leave capacity for its unknown output; existing
+                    # paid output instead uses actual observer deduplication.
+                    if stage == 'frames':
+                        from pipeline.directing.visual_capacity import (
+                            check_runtime_look_capacity,
+                        )
+                        await check_runtime_look_capacity(self)
+                        preflight_still_observer_capacity(prepared, limits=self.limits)
+                    else:
+                        preflight_video_observer_capacity(prepared, limits=self.limits)
+                if not media_exists:
                     await renderer.reserve(**self.identity, attempt_id=media_id, target_id=target, compiled=compiled,
                         tariff=tariff(settings['tariff']), maximum_quantities=maximum, repair=bool(self.repair))
                 rendered = await renderer.execute(**self.identity, **self.fence, attempt_id=media_id,

@@ -66,7 +66,11 @@ capacity evidence plus the owner's reason. Existing paid frame attempts and
 accepted frames follow their previous recovery/read paths.
 
 Observer slot estimates likewise apply before new director spending and before
-a new render following an already purchased direction. Existing paid output uses
+a new render following an already purchased direction. A durable `reserved`
+row has not reached submission: it must pass these checks before its first POST,
+including the frozen look bound for frames. Row existence alone grants no bypass.
+Submitted, uncertain and terminal states retain their existing recovery rules.
+Existing paid output uses
 its actual, complete observer input and artifact-identity deduplication. A
 historical static clip may have three timestamps pointing to one identical
 decoded image; its valid 13-image observation must not be blocked by a new

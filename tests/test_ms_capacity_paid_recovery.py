@@ -8,6 +8,7 @@ import json
 import shutil
 import subprocess
 from copy import deepcopy
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -22,8 +23,127 @@ from pipeline.directing.video_samples import (
     video_observer_sample_timestamps,
 )
 from pipeline.production.artifacts import CloudArtifacts
+from tests.test_ms_director_media import fixture
+from tests.test_ms_executor_config import config_fixture
 from tests.test_ms_still_observer_capacity import lane_runtime
+from tests.test_ms_video_media import LIMITS
 from tests.test_ms_video_observer_capacity import prepared_context
+
+
+def stored_states(runtime, states):
+    async def select(table, *, filters, columns):
+        assert table == "morpheuswire_production_attempts"
+        assert filters["run_id"] == "eq." + runtime.context["run_id"]
+        identity = filters["id"][3:]
+        return [
+            {
+                "id": identity,
+                "run_id": runtime.context["run_id"],
+                "status": states[identity],
+                "provider_request_id": None,
+            }
+        ]
+
+    runtime.client = SimpleNamespace(select_rows=AsyncMock(side_effect=select))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "stage,look_block", [("frames", False), ("clips", False), ("frames", True)]
+)
+async def test_reserved_director_has_no_post_yet_and_must_pass_capacity(
+    monkeypatch, stage, look_block
+):
+    count = 14 if stage == "frames" else 12
+    prepared = SimpleNamespace(
+        attachments=tuple(
+            SimpleNamespace(artifact=SimpleNamespace(artifact_id=str(index)))
+            for index in range(count)
+        ),
+        record=lambda: {"complete": "unchanged"},
+    )
+    limits = replace(LIMITS, images=replace(LIMITS.images, max_images=14))
+    runtime = lane_runtime(prepared, limits, stage=stage)
+    runtime.attempt_id = AsyncMock(return_value="director")
+    runtime._attempt_exists = AsyncMock(return_value=True)
+    stored_states(runtime, {"director": "reserved"})
+    monkeypatch.setattr(runtime_module, "preflight_video_renderer", lambda _: None)
+    if look_block:
+        runtime.context["plan"] = fixture("budget")
+        runtime.context["refs"].update(
+            executor_config={"artifact_id": "config"},
+            visual_bible={"artifact_id": "look"},
+        )
+        bible = fixture("visual-bible")
+        bible["values"]["lighting_grammar"] = ["Exact lamp. " * 600]
+        original = runtime.read.side_effect
+
+        async def read(ref, role):
+            if ref == {}:
+                return {"frame_intents": [{"frame_id": "target-1"}]}
+            return config_fixture() if ref["artifact_id"] == "config" else bible
+
+        runtime.read.side_effect = read
+        assert original is None
+    with pytest.raises(
+        DirectorInputError,
+        match="look alone" if look_block else "observer capacity before generation",
+    ):
+        await runtime.execute_lane(stage)
+    runtime.client.select_rows.assert_awaited_once()
+    runtime.directors[stage].reserve.assert_not_awaited()
+    runtime.directors[stage].execute.assert_not_awaited()
+    runtime.renderers[stage].reserve.assert_not_awaited()
+    runtime.renderers[stage].execute.assert_not_awaited()
+    if look_block:
+        runtime._prepare_target.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,expected",
+    [
+        ("reserved", True),
+        ("submitting", False),
+        ("submitted", False),
+        ("reconcile_required", False),
+        ("complete", False),
+        ("canceled", False),
+    ],
+)
+async def test_capacity_bypass_uses_exact_persisted_status(status, expected):
+    runtime = lane_runtime(None, LIMITS)
+    stored_states(runtime, {"attempt": status})
+    assert await runtime._attempt_is_reserved("attempt") is expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"id": "foreign"},
+        {"run_id": "foreign"},
+        {"status": "unknown"},
+        {"provider_request_id": "contradicts-reserved"},
+    ],
+)
+async def test_capacity_status_read_fails_closed_on_wrong_or_contradictory_rows(change):
+    runtime = lane_runtime(None, LIMITS)
+    runtime.client = SimpleNamespace(
+        select_rows=AsyncMock(
+            return_value=[
+                {
+                    "id": "attempt",
+                    "run_id": runtime.context["run_id"],
+                    "status": "reserved",
+                    "provider_request_id": None,
+                    **change,
+                }
+            ]
+        )
+    )
+    with pytest.raises(DirectorInputError):
+        await runtime._attempt_is_reserved("attempt")
 
 
 @pytest.fixture(scope="module")
@@ -113,6 +233,7 @@ async def test_historical_identical_samples_restore_and_publish_exact_review_wit
         side_effect=lambda target, purpose, revision: purpose
     )
     runtime._attempt_exists = AsyncMock(return_value=True)
+    stored_states(runtime, {"director": "complete", "render": "complete"})
     decision = {"envelope": {"result": {"target_duration_ms": 5000}}}
     decision_ref = (await put(decision, "observation")).reference()
     observation_ref = (
@@ -187,8 +308,9 @@ async def test_historical_identical_samples_restore_and_publish_exact_review_wit
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stage,count", [("frames", 14), ("clips", 12)])
+@pytest.mark.parametrize("media_state", [None, "reserved", "submitted"])
 async def test_existing_direction_is_recovered_but_unpurchased_render_still_requires_capacity(
-    monkeypatch, stage, count
+    monkeypatch, stage, count, media_state
 ):
     _, _, prepared, limits, _ = await prepared_context(monkeypatch, count)
     runtime = lane_runtime(prepared, limits, stage=stage)
@@ -196,8 +318,9 @@ async def test_existing_direction_is_recovered_but_unpurchased_render_still_requ
         side_effect=lambda target, purpose, revision: purpose
     )
     runtime._attempt_exists = AsyncMock(
-        side_effect=lambda identity: identity == "director"
+        side_effect=lambda identity: identity == "director" or media_state is not None
     )
+    stored_states(runtime, {"director": "complete", "render": media_state})
     direction = {"operation": "generate", "target_duration_ms": 5000}
     decision = (
         {"result": direction}
@@ -237,12 +360,22 @@ async def test_existing_direction_is_recovered_but_unpurchased_render_still_requ
         runtime_module, "compile_video_direction", AsyncMock(return_value=compiled)
     )
     monkeypatch.setattr(runtime_module, "preflight_video_renderer", lambda _: None)
-    with pytest.raises(DirectorInputError, match="observer capacity before generation"):
-        await runtime.execute_lane(stage)
+    if media_state == "submitted":
+        runtime.project_dir = None
+        runtime.renderers[stage].execute.return_value = {
+            "status": "awaiting_same_artifact"
+        }
+        assert (await runtime.execute_lane(stage))["status"] == "awaiting_provider"
+        runtime.renderers[stage].execute.assert_awaited_once()
+    else:
+        with pytest.raises(
+            DirectorInputError, match="observer capacity before generation"
+        ):
+            await runtime.execute_lane(stage)
+        runtime.renderers[stage].execute.assert_not_awaited()
     runtime.directors[stage].execute.assert_awaited_once()
     runtime.directors[stage].reserve.assert_not_awaited()
     runtime.renderers[stage].reserve.assert_not_awaited()
-    runtime.renderers[stage].execute.assert_not_awaited()
     runtime.observer.reserve.assert_not_awaited()
 
 
