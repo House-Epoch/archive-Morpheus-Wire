@@ -15,7 +15,13 @@ from pipeline.directing.video_routes import (
 )
 from pipeline.production.artifacts import CloudArtifacts
 from scripts.ms_canary_reasoning_input import prepare
-from scripts.ms_provider_canary import QUALITY_CASES, case_id, compile_case
+from scripts.ms_provider_canary import (
+    NEUTRAL_CASES,
+    QUALITY_CASES,
+    case_id,
+    compile_case,
+    validate_spec,
+)
 from tests.test_ms_cloud_artifacts import StorageDouble
 from tests.test_ms_director_media import fixture, pixels
 from tests.test_ms_video_routes import compiled, reference
@@ -61,6 +67,31 @@ def test_retired_and_new_canary_case_ids_never_share_a_paid_identity():
     run=str(uuid4())
     assert case_id(run,'image_opening')!=case_id(run,'image_opening_jpeg')
     assert case_id(run,'reasoning')==case_id(run,'reasoning')
+
+
+def test_neutral_seedance_probe_has_one_distinct_identity_and_no_image_or_reasoning_spend():
+    from dataclasses import asdict
+
+    from pipeline.production.tariffs import Meter, TariffSnapshot
+
+    run=str(uuid4())
+    case=NEUTRAL_CASES[0]
+    assert case_id(run,case)!=case_id(run,'seedance_opening')
+    category,request=compile_case(case,references=[reference()],revision={'branch_id':'neutral'})
+    assert category=='video' and request['request_profile_id']=='seedance_i2v_v2'
+    assert request['payload']['input']['duration']==4 and 'archivist' not in request['payload']['input']['prompt']
+    assert 'brass key and round blue tag' in request['payload']['input']['prompt']
+    price=asdict(TariffSnapshot('test','replicate','bytedance/seedance-2.5','image_to_video',
+        '2026-09-05T00:00:00Z',(Meter('generated_ms',102800,1000),),fees_and_taxes_included=True))
+    spec={'format':'ms.provider_canary/v1','project_id':'neutral','user_id':str(uuid4()),'run_id':run,
+        'authorized_micro_usd':750000,'new_calls_expires_at':'2026-09-10T00:00:00Z',
+        'evidence_references':[reference()], 'tariffs':{name:price for name in ('image','xai','seedance','reasoning')},
+        'cases':[case],'reasoning_input_reference':None,'image_request_profile_id':'unused-test',
+        'source_image_references':[reference()]}
+    assert validate_spec(spec)==spec
+    for changed in ({'authorized_micro_usd':750001},{'source_image_references':[reference(),reference('two')]},
+            {'reasoning_input_reference':reference()}):
+        with pytest.raises(ValueError):validate_spec({**spec,**changed})
 
 
 @pytest.mark.parametrize(('case','resolution','count'),[(QUALITY_CASES[0],'1080p',1),(QUALITY_CASES[1],'720p',2)])

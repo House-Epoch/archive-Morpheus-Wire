@@ -45,10 +45,12 @@ MEDIA_CASES = ('image_opening', 'image_closing', 'xai_opening', 'xai_references'
     'seedance_opening', 'seedance_anchors', 'seedance_references')
 JPEG_CASES = ('image_opening', 'image_opening_jpeg', *MEDIA_CASES[1:])
 QUALITY_CASES = ('xai_1080p_opening', 'xai_720p_references')
+NEUTRAL_CASES = ('seedance_neutral_opening',)
 PROFILES = {'xai_opening': 'xai_i2v_480p_native_v2', 'xai_references': 'xai_r2v_480p_native_v2',
     'xai_1080p_opening': 'xai_i2v_1080p_native_v3', 'xai_720p_references': 'xai_r2v_720p_native_v3',
     'seedance_opening': 'seedance_i2v_v2', 'seedance_anchors': 'seedance_anchors_v2',
     'seedance_references': 'seedance_references_v2'}
+PROFILES['seedance_neutral_opening'] = 'seedance_i2v_v2'
 LIMITS = DirectorMediaLimits(14, 20_000_000, 100_000_000, 40_000_000)
 OPENING = ('Cinematic still, 16:9. A fictional adult woman archivist, about forty, short dark curly hair, '
     'ochre work jacket, stands at a walnut desk in a quiet archive. Her right hand rests beside one large '
@@ -63,6 +65,9 @@ MOTION = ('One continuous four-second medium shot with a locked camera. The adul
     'picks up the single brass key from the desk with her right hand and looks down at it. Keep face, '
     'ochre jacket, three blue folders, lamp and archive room consistent. Small natural breathing and '
     'hand movement. Quiet room tone and one gentle key click. No music, speech, subtitles, cuts or zoom.')
+NEUTRAL_MOTION = ('One continuous four-second product shot of the brass key and round blue tag from the opening image '
+    'resting on the wooden surface. Keep the key, tag, surface and lighting consistent. The camera slowly moves '
+    'closer by a small amount. Quiet room ambience. No people, hands, speech, music, text overlays or cuts.')
 
 
 def case_id(run_id: str, case: str) -> str:
@@ -73,14 +78,15 @@ def validate_spec(value: dict) -> dict:
     required = {'format', 'project_id', 'user_id', 'run_id', 'authorized_micro_usd',
         'new_calls_expires_at', 'evidence_references', 'tariffs', 'cases', 'reasoning_input_reference'}
     quality = value.get('cases') == list(QUALITY_CASES)
-    shapes = (required | {'image_request_profile_id', 'source_image_references'},) if quality else (required, required | {'image_request_profile_id'})
+    neutral = value.get('cases') == list(NEUTRAL_CASES)
+    shapes = (required | {'image_request_profile_id', 'source_image_references'},) if quality or neutral else (required, required | {'image_request_profile_id'})
     if set(value) not in shapes or value['format'] != 'ms.provider_canary/v1':
         raise ValueError('Exact immutable operator canary control required')
     UUID(value['user_id'])
     UUID(value['run_id'])
     if (type(value['authorized_micro_usd']) is not int or not 0 < value['authorized_micro_usd'] <= CEILING
             or not value['evidence_references'] or value['cases'] not in [list(suite) + (
-                ['reasoning'] if value['reasoning_input_reference'] else []) for suite in (MEDIA_CASES, JPEG_CASES, QUALITY_CASES, ())]):
+                ['reasoning'] if value['reasoning_input_reference'] else []) for suite in (MEDIA_CASES, JPEG_CASES, QUALITY_CASES, NEUTRAL_CASES, ())]):
         raise ValueError('Canary requires the exact finite suite, durable evidence and at most thirty dollars')
     if set(value['tariffs']) != {'image', 'xai', 'seedance', 'reasoning'} | ({'xai_1080p', 'xai_720p'} if quality else set()):
         raise ValueError('Every canary provider requires an explicit current tariff')
@@ -88,6 +94,9 @@ def validate_spec(value: dict) -> dict:
             or len(value['source_image_references']) != 2
             or len({ref['artifact_id'] for ref in value['source_image_references']}) != 2):
         raise ValueError('Quality canary requires exactly two owned source images and at most three dollars')
+    if neutral and (value['authorized_micro_usd'] > 750_000 or value['reasoning_input_reference'] is not None
+            or len(value['source_image_references']) != 1):
+        raise ValueError('Neutral canary permits one existing product image and at most seventy-five cents')
     expiry = datetime.fromisoformat(value['new_calls_expires_at'].replace('Z', '+00:00'))
     if expiry.tzinfo is None:
         raise ValueError('Canary expiry requires a timezone')
@@ -97,7 +106,7 @@ def validate_spec(value: dict) -> dict:
 
 
 def compile_case(case: str, *, references: list[dict], revision: dict) -> tuple[str, dict]:
-    if case not in (*JPEG_CASES, *QUALITY_CASES):
+    if case not in (*JPEG_CASES, *QUALITY_CASES, *NEUTRAL_CASES):
         raise ValueError('Unknown canary case')
     if case.startswith('image_'):
         edit = case == 'image_closing'
@@ -112,7 +121,7 @@ def compile_case(case: str, *, references: list[dict], revision: dict) -> tuple[
     roles = (['opening_anchor'] if expected == 1 else ['opening_anchor', 'closing_anchor']
         if case == 'seedance_anchors' else ['action_beat', 'action_beat'])
     refs = [{**ref, 'role': role} for ref, role in zip(references, roles, strict=True)]
-    prompt = MOTION
+    prompt = NEUTRAL_MOTION if case in NEUTRAL_CASES else MOTION
     if case == 'seedance_anchors':
         prompt += ' Start exactly at the opening image; finish at the last-frame image.'
     elif case == 'seedance_references':
@@ -362,7 +371,7 @@ if __name__ == '__main__':
     parser.add_argument('--project-id')
     parser.add_argument('--user-id')
     parser.add_argument('--control-artifact-id')
-    parser.add_argument('--case', choices=(*JPEG_CASES, *QUALITY_CASES, 'reasoning'))
+    parser.add_argument('--case', choices=(*JPEG_CASES, *QUALITY_CASES, *NEUTRAL_CASES, 'reasoning'))
     parser.add_argument('--claim', type=Path)
     args = parser.parse_args()
     try:
