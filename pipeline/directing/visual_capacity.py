@@ -1,4 +1,4 @@
-"""Conservative look-only renderer bounds; never edit or approve authored looks.
+"""Versioned renderer bounds; never edit or approve authored looks.
 
 The full clip compiler still checks facts, dialogue, locks and selected visual
 inputs. Passing this preliminary bound does not prove that complete prompt fits.
@@ -6,7 +6,7 @@ inputs. Passing this preliminary bound does not prove that complete prompt fits.
 from __future__ import annotations
 
 from pipeline.directing.prompts import DirectorInputError
-from pipeline.directing.video_compile import _json
+from pipeline.directing.video_compile import _json, renderer_envelope_floor
 from pipeline.directing.video_routes import video_operation_options
 from pipeline.production.board import digest
 
@@ -16,18 +16,27 @@ def video_planned(plan: dict) -> bool:
         ('video_attempt_cap', 'generated_video_ms_cap', 'delivered_video_ms_cap'))
 
 
-def renderer_constraints(config: dict | None, reference: dict | None, plan: dict) -> dict:
+def renderer_constraints(config: dict | None, reference: dict | None, plan: dict, *,
+        evidence_format: str = 'ms.visual_renderer_constraints/v2') -> dict:
     """Read recorded evidence without making expired configs undisplayable.
 
     Execution still validates the executor's current validity separately. This
     immutable description must also remain identical during owner-input replay.
     """
+    if evidence_format not in {'ms.visual_renderer_constraints/v1', 'ms.visual_renderer_constraints/v2'}:
+        raise DirectorInputError('Unknown visual renderer constraints evidence version')
+    envelope = evidence_format == 'ms.visual_renderer_constraints/v2'
     applicable = video_planned(plan)
-    result = {'format': 'ms.visual_renderer_constraints/v1', 'applicable': applicable,
+    result = {'format': evidence_format, 'applicable': applicable,
         'executor_reference': reference, 'executor_sha256': digest(config) if config is not None else None,
         'budget_plan_sha256': digest(plan), 'scene_ids': sorted({row['scene_id'] for row in plan['scene_allocations']}),
-        'length_unit': 'unicode_characters', 'bound_scope': 'look_only_lower_bound',
+        'length_unit': 'unicode_characters', 'bound_scope': (
+            'look_and_compiler_envelope_lower_bound' if envelope else 'look_only_lower_bound'),
         'complete_prompt_check_required': True, 'profiles': []}
+    if envelope:
+        result['compiler_envelope_version'] = 'ms.video_renderer_envelope/v1'
+        result['compiler_envelope_overhead_characters'] = (
+            len(_json(renderer_envelope_floor({}))) - len(_json({'approved_look': {}})))
     if not applicable:
         return result
     if not config or not reference:
@@ -64,6 +73,10 @@ def visual_renderer_capacity(bible: dict, constraints: dict) -> dict:
     field here is conservative even when semantic preflight rejects the
     override. Append operations cannot reduce the serialized base field.
     """
+    evidence_format = constraints.get('format')
+    if evidence_format not in {'ms.visual_renderer_constraints/v1', 'ms.visual_renderer_constraints/v2'}:
+        raise DirectorInputError('Unknown visual renderer constraints evidence version')
+    envelope = evidence_format == 'ms.visual_renderer_constraints/v2'
     profiles = constraints['profiles']
     applicable = constraints['applicable']
     scenes, issues = [], []
@@ -80,17 +93,25 @@ def visual_renderer_capacity(bible: dict, constraints: dict) -> dict:
             excluded = set(bible['values'])
         values = {key: value for key, value in bible['values'].items() if key not in excluded}
         count = len(_json({'approved_look': values}))
-        fits = [row['request_profile_id'] for row in profiles if count <= row['maximum_characters']]
+        floor = len(_json(renderer_envelope_floor(values))) if envelope else count
+        fits = [row['request_profile_id'] for row in profiles if floor <= row['maximum_characters']]
         scenes.append({'scene_id': scene, 'look_floor_characters': count,
-            'excluded_from_lower_bound_only': sorted(excluded), 'profiles_fitting_look_floor': fits})
+            'excluded_from_lower_bound_only': sorted(excluded),
+            'profiles_fitting_look_floor': [row['request_profile_id'] for row in profiles if count <= row['maximum_characters']]})
+        if envelope:
+            scenes[-1].update(compiler_envelope_floor_characters=floor,
+                compiler_envelope_overhead_characters=floor-count,
+                profiles_fitting_compiler_envelope_floor=fits)
         if profiles and not fits:
             issues.append({'code': 'VISUAL_RENDERER_CAPACITY', 'pointer': '/values',
-                'scene_id': scene, 'message': f'Scene {scene} requires at least {count} Unicode characters for '
-                'the look alone; eligible total prompt limits are ' + ', '.join(
+                'scene_id': scene, 'message': f'Scene {scene} requires at least {floor} Unicode characters for '
+                + (f'the look and mandatory renderer envelope ({count} for the look alone plus {floor-count} empty structure); '
+                    if envelope else 'the look alone; ')
+                + 'eligible total prompt limits are ' + ', '.join(
                     f"{row['request_profile_id']}={row['maximum_characters']}" for row in profiles)
                 + '. Request concise equivalent visual values preserving every executable constraint. '
                 'The complete clip also needs exact facts, dialogue, locks and visual-input guidance; no content was truncated.'})
-    return {'format': 'ms.visual_renderer_capacity/v1', 'bible_id': bible['bible_id'],
+    return {'format': 'ms.visual_renderer_capacity/v2' if envelope else 'ms.visual_renderer_capacity/v1', 'bible_id': bible['bible_id'],
         'bible_sha256': digest(bible), 'constraints_sha256': digest(constraints),
         'constraints': constraints, 'applicable': applicable, 'available': bool(profiles) if applicable else None,
         'blocked': bool(issues), 'scenes': scenes, 'issues': issues,
