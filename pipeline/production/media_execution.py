@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import nullcontext
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from pathlib import Path
@@ -15,6 +16,7 @@ from uuid import UUID
 
 from PIL import Image, UnidentifiedImageError
 
+from core.usage_tracking import activate_usage_context
 from persistence.client import SupabaseRequestError
 from pipeline.directing.media import DirectorMediaLimits, _dimensions
 from pipeline.directing.paid import PaidDirectorError, ProviderHTTPFailure
@@ -70,7 +72,9 @@ class PaidMediaExecution:
 
     async def reserve(self, *, project_id: str, user_id: str, run_id: str, attempt_id: str,
             target_id: str, compiled: dict, tariff: TariffSnapshot, maximum_quantities: dict | None = None,
-            repair: bool = False) -> dict:
+            usage_job_id: str, job_id: str, fence_token: str, fence_version: int, repair: bool = False) -> dict:
+        usage_job_id, job_id, fence_token = (str(UUID(value)) for value in (usage_job_id, job_id, fence_token))
+        _integer(fence_version, 'fence version', positive=True)
         request = self.validate_request(compiled, for_submission=True)
         facts = self.request_facts(request)
         if (tariff.provider, tariff.model, tariff.operation) != (facts['provider'], facts['model'], facts['operation']):
@@ -88,7 +92,8 @@ class PaidMediaExecution:
         return await self.budget.reserve_attempt(run_id=run_id, user_id=user_id, attempt_id=attempt_id,
             target_id=target_id, category=self.category, repair=repair, request_digest=request['request_digest'],
             tariff=tariff, maximum_quantities=quantities, revision_stamp=facts['revision'],
-            generated_ms=facts['generated_ms'], input_manifest=artifact.reference())
+            generated_ms=facts['generated_ms'], input_manifest=artifact.reference(), usage_job_id=usage_job_id,
+            job_id=job_id, fence_token=fence_token, fence_version=fence_version)
 
     async def _read(self, project_id, user_id, reference, role):
         artifact, raw = await self.cloud.read(project_id=project_id, user_id=user_id,
@@ -192,6 +197,7 @@ class PaidMediaExecution:
             row = rows[0]
             if (row['status'] not in {'reserved', 'settled'} or row['provider'] != facts['provider']
                     or row['model'] != facts['model'] or row['stage'] != stage
+                    or attempt.get('usage_job_id') and row.get('usage_job_id') != attempt['usage_job_id']
                     or binding and row['status'] == 'reserved' and row.get('lease_token') != binding['lease_token']):
                 raise PaidDirectorError('Existing media wallet lease changed; no second provider call allowed')
             lease = MediaItemLease(enabled=True, should_execute=row['status'] == 'reserved',
@@ -212,14 +218,20 @@ class PaidMediaExecution:
                     or metadata.get('production_run_id') != run_id
                     or metadata.get('budget_revision') != attempt['revision_stamp']['budget_revision']):
                 raise PaidDirectorError('A current media grant for this exact production run and budget is required')
-            lease = await reserve_media_item(project_dir=project_dir, stage=stage, item_id=attempt['target_id'],
-                input_hash=attempt['request_digest'], provider=facts['provider'], model=facts['model'],
-                max_cost_usd=attempt['maximum_micro_usd']/1_000_000, durable_artifact_path=None,
-                recover_interrupted_reservation=False,
-                metadata={'production_attempt_id': attempt['id'], 'production_run_id': run_id,
-                    'mode': 'ms.director',
-                    'budget_revision': attempt['revision_stamp']['budget_revision'],
-                    'request_digest': attempt['request_digest']})
+            # A fresh worker may carry another usage in its context. New media
+            # attempts already own their immutable original usage at creation.
+            usage_scope = (activate_usage_context(project_id=project_id, user_id=user_id,
+                usage_job_id=str(UUID(attempt['usage_job_id'])), run_id='frame_generation' if stage=='frames' else 'video_generation',
+                team_id=None, billing_item_id=None) if attempt.get('usage_job_id') else nullcontext())
+            with usage_scope:
+                lease = await reserve_media_item(project_dir=project_dir, stage=stage, item_id=attempt['target_id'],
+                    input_hash=attempt['request_digest'], provider=facts['provider'], model=facts['model'],
+                    max_cost_usd=attempt['maximum_micro_usd']/1_000_000, durable_artifact_path=None,
+                    recover_interrupted_reservation=False,
+                    metadata={'production_attempt_id': attempt['id'], 'production_run_id': run_id,
+                        'mode': 'ms.director',
+                        'budget_revision': attempt['revision_stamp']['budget_revision'],
+                        'request_digest': attempt['request_digest']})
         if not lease.enabled or not lease.item_charge_id:
             raise PaidDirectorError('Paid media requires the live per-item wallet; legacy billing is ineligible')
         if not binding:

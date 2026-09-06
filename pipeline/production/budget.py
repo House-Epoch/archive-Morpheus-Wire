@@ -62,7 +62,8 @@ class ProductionBudget:
                               maximum_quantities: Mapping[str, int],
                               revision_stamp: dict, generated_ms: int = 0,
                               purpose: str = 'normal', input_manifest: dict | None = None,
-                              usage_job_id: str | None = None) -> dict:
+                              usage_job_id: str | None = None, job_id: str | None = None,
+                              fence_token: str | None = None, fence_version: int | None = None) -> dict:
         snapshot = tariff.reservation_snapshot(maximum_quantities)
         await contract_call({'operation': 'validate', 'type': 'RevisionStamp', 'value': revision_stamp})
         _integer(generated_ms, 'generated duration', positive=category == 'video')
@@ -89,7 +90,12 @@ class ProductionBudget:
             if input_manifest is None:
                 raise ValueError('Director usage attribution requires durable input')
             payload['p_usage_job_id'] = str(UUID(usage_job_id))
-            rpc = 'morpheuswire_reserve_director_request'
+            if category in {'image', 'video'}:
+                _integer(fence_version, 'fence version', positive=True)
+                payload.update(p_job_id=str(UUID(job_id)), p_fence_token=str(UUID(fence_token)), p_fence_version=fence_version)
+                rpc = 'morpheuswire_reserve_media_request'
+            else:
+                rpc = 'morpheuswire_reserve_director_request'
         return await self.client.rpc(rpc, payload)
 
     async def begin_submission(self, *, run_id: str, user_id: str, attempt_id: str,

@@ -156,6 +156,7 @@ def worker_outcome(
         "complete": ("none", "complete"),
         "pending_review": ("owner_review_required", "controlled_pending"),
         "awaiting_provider": ("provider_response_pending", "controlled_pending"),
+        "awaiting_reservation": ("cloud_transaction_retry", "controlled_pending"),
         "needs_input": ("production_input_required", "needs_input"),
     }
     if not _allowed(status, defaults):
@@ -183,6 +184,12 @@ def worker_outcome(
         if _allowed(diagnostic.get("provider_reason"), PAID_REASONS):
             code, kind = PAID_REASONS[diagnostic["provider_reason"]]
         location = "paid_request"
+    if (status == "awaiting_reservation" and isinstance(diagnostic, dict)
+            and diagnostic.get("format") == "ms.media_reservation_retry/v1"
+            and diagnostic.get("run_id") == value.get("run_id")
+            and diagnostic.get("stage") == stage):
+        location = "media_reservation"
+        state = diagnostic.get("database_code")
     if isinstance(diagnostic, dict) and diagnostic.get("run_id") == value.get("run_id"):
         if (
             diagnostic.get("format") == "ms.director_runtime_diagnostic/v1"

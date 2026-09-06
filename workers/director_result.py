@@ -72,7 +72,7 @@ def parse_director_result(lines: list[str], *, run_id: str, operation: str, exit
     value = values[0]
     if value.get('run_id') != run_id or value.get('stage') != operation:
         raise ProductionRunError('Director result differs from the claimed run/stage')
-    if value.get('status') not in {'complete', 'pending_review', 'awaiting_provider', 'needs_input'}:
+    if value.get('status') not in {'complete', 'pending_review', 'awaiting_provider', 'awaiting_reservation', 'needs_input'}:
         raise ProductionRunError('Unknown director terminal state')
     if exit_code != (0 if value['status'] == 'complete' else 75):
         raise ProductionRunError('Director exit status contradicts its terminal result')
@@ -92,7 +92,7 @@ async def durable_progress(persistence, *, project_id: str, user_id: str, run_id
 
 
 async def verify_director_result(persistence, *, project_id: str, user_id: str, binding: dict, value: dict,
-                                 outcome: dict | None = None) -> dict:
+                                 outcome: dict | None = None, job: dict | None = None) -> dict:
     runs = ProductionRuns(persistence)
     row = await runs.get(project_id=project_id, user_id=user_id, run_id=binding['run_id'])
     budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id, run_id=binding['run_id'])
@@ -110,6 +110,9 @@ async def verify_director_result(persistence, *, project_id: str, user_id: str, 
                 or matching[0]['target_id'] != value.get('target_id')
                 or matching[0]['revision_stamp'] != budget['revision_stamp']):
             raise ProductionRunError('Director wait has no exact pending owner review')
+    elif value['status'] == 'awaiting_reservation':
+        await verify_reservation_retry(persistence, runs=runs, project_id=project_id, user_id=user_id,
+            binding=binding, value=value, budget=budget, job=job)
     elif value['status'] == 'awaiting_provider':
         attempts = await persistence.select_rows('morpheuswire_production_attempts', filters={
             'run_id': 'eq.' + binding['run_id'], 'status': 'in.(submitting,submitted,reconcile_required)', 'limit': '1'})
@@ -139,3 +142,45 @@ async def verify_director_result(persistence, *, project_id: str, user_id: str, 
         from core.production_outcomes import worker_outcome
         outcome.update(worker_outcome(binding, value, diagnostic=diagnostic, verified=True))
     return counts
+
+
+async def verify_reservation_retry(persistence, *, runs, project_id, user_id, binding, value, budget, job):
+    """A transient reservation wait is distinct from an existing provider request."""
+    ref = value.get('diagnostic_reference')
+    if not isinstance(ref, dict) or not isinstance(job, dict):
+        raise ProductionRunError('Reservation retry needs its exact cloud diagnostic and current claim')
+    diagnostic = await runs._json(project_id, user_id, ref, 'manifest')
+    if (set(diagnostic) != {'format', 'run_id', 'stage', 'target_id', 'attempt_id', 'revision_stamp',
+            'job_id', 'fence_token', 'fence_version', 'request_reference', 'request_digest', 'reason', 'database_code'}
+            or diagnostic['format'] != 'ms.media_reservation_retry/v1'
+            or diagnostic['run_id'] != binding['run_id']
+            or diagnostic['stage'] != binding['operation'] or binding['operation'] not in {'frames', 'clips'}
+            or diagnostic['target_id'] != value.get('target_id') or not diagnostic['target_id']
+            or diagnostic['revision_stamp'] != budget['revision_stamp']
+            or diagnostic['reason'] != 'database_transaction_retry'
+            or diagnostic['database_code'] not in {'55P03', '40001'}
+            or diagnostic['job_id'] != job['id']
+            or diagnostic['fence_token'] != job['project_fence_token']
+            or diagnostic['fence_version'] != job['project_fence_version']):
+        raise ProductionRunError('Reservation retry differs from its current run, revision or claim')
+    from uuid import UUID
+    try:
+        UUID(diagnostic['attempt_id'])
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ProductionRunError('Reservation retry requires its exact attempted identity') from exc
+    request = await runs._json(project_id, user_id, diagnostic['request_reference'], 'manifest')
+    if not isinstance(request, dict) or request.get('request_digest') != diagnostic['request_digest']:
+        raise ProductionRunError('Reservation retry differs from its saved request')
+    await persistence.rpc('morpheuswire_validate_paid_recovery_claim', _claim_args(binding, user_id, job))
+    category = 'image' if binding['operation'] == 'frames' else 'video'
+    attempts = await persistence.select_rows('morpheuswire_production_attempts', filters={
+        'run_id': 'eq.' + binding['run_id'], 'id': 'eq.' + diagnostic['attempt_id']})
+    for attempt in attempts:
+        if (attempt.get('status') != 'reserved' or attempt.get('cancel_requested')
+                or attempt.get('target_id') != diagnostic['target_id'] or attempt.get('category') != category
+                or attempt.get('revision_stamp') != budget['revision_stamp']
+                or attempt.get('request_digest') != diagnostic['request_digest']
+                or any(attempt.get(key) is not None for key in ('provider_request_id', 'receipt',
+                    'response_manifest', 'terminal_receipt', 'actual_micro_usd', 'artifact', 'media_wallet',
+                    'job_id', 'fence_token', 'fence_version'))):
+            raise ProductionRunError('Reservation retry cannot stand in for a submitted, paid or changed request')

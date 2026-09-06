@@ -302,8 +302,10 @@ async def test_impossible_locked_video_prompt_stops_before_any_paid_reservation(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('measured_ms', [4000, 4042, 4043])
-async def test_clip_review_uses_full_cloud_measured_delivery_and_rejects_excess(monkeypatch, tmp_path, measured_ms):
+@pytest.mark.parametrize('measured_ms,reservation_code', [(4000,None),(4042,None),(4043,None),
+    (4000,'55P03'),(4000,'40001'),(4000,'XX000')])
+async def test_clip_review_uses_full_cloud_measured_delivery_and_rejects_excess(monkeypatch, tmp_path, measured_ms,reservation_code):
+    from persistence.client import SupabaseRequestError
     from pipeline.directing.video_routes import VideoProfileError
     from tests.test_ms_video_routes import compiled
 
@@ -331,6 +333,8 @@ async def test_clip_review_uses_full_cloud_measured_delivery_and_rejects_excess(
         'status': 'direction_ready', 'output_reference': {'artifact_id': 'direction'}}))
     renderer = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
         'status': 'delivered', 'output_reference': {'artifact_id': 'paid-video'}}))
+    if reservation_code:
+        renderer.reserve.side_effect=SupabaseRequestError('private database details',database_code=reservation_code)
     runtime.directors, runtime.renderers = {'clips': director}, {'clips': renderer}
     runtime.observer = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
         'status': 'observation_ready', 'output_reference': {'artifact_id': 'observation'}}))
@@ -343,6 +347,21 @@ async def test_clip_review_uses_full_cloud_measured_delivery_and_rejects_excess(
         'manifest': {'artifact_id': 'samples'}, 'evidence': {'measured_media': {'duration_ms': measured_ms}}}))
     prepare = AsyncMock(return_value=SimpleNamespace(record=lambda: {'observer': 'exact'}))
     monkeypatch.setattr(runtime_module, 'prepare_observer', prepare)
+    if reservation_code:
+        if reservation_code in {'55P03','40001'}:
+            result = await runtime.execute_lane('clips')
+            assert result['status']=='awaiting_reservation'
+            assert stored[-1]['reason']=='database_transaction_retry'
+            from tests.test_ms_reservation_retry import verify_emitted_reservation_retry
+            await verify_emitted_reservation_retry(monkeypatch, runtime, result, stored, state)
+            assert 'private database details' not in str(stored)
+        else:
+            with pytest.raises(SupabaseRequestError):await runtime.execute_lane('clips')
+        renderer.execute.assert_not_awaited()
+        runtime.runs.publish_review.assert_not_awaited()
+        assert renderer.reserve.await_args.kwargs['usage_job_id']==runtime.context['usage_job_id']
+        assert renderer.reserve.await_args.kwargs['job_id']==runtime.fence['job_id']
+        return
     if measured_ms > 4042:
         with pytest.raises(VideoProfileError, match='output timing policy'):
             await runtime.execute_lane('clips')

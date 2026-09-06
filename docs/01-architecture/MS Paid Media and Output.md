@@ -255,3 +255,32 @@ is recorded in `20260906-ms-original-usage-lineage.log` and
 `20260906-media-usage-lineage-postgres.log`. The separate hosted read/DDL rollback
 proof is `20260906-usage-lineage-hosted-rollback.json`; deployment and native
 recovery remain separate from these implementation checks.
+
+New media must not need that historical reconstruction. Additive
+`20260907042000_ms_media_creation_usage.sql` binds the original usage ID in the
+same transaction that creates each new image/video attempt and its budget hold.
+The owned running job, exact stage and current fence authorize a service-only
+reservation RPC. Its immutable creation record keeps the original job/fence and
+usage snapshot; the attempt receives its usage ID before it becomes visible.
+Generic reservation and direct INSERT cannot create unbound media, and neither
+the attempt nor its wallet may change that usage ID later. Existing agent and
+historical media paths remain distinct.
+
+After a restart or same-job retry, a wallet not yet created uses the attempt's
+saved original usage, even when the current execution has another usage ID.
+The current claim still controls submission. Creation does not populate the
+existing submission job/fence fields: their null state remains the installed
+owner-Stop proof that no POST began. A Stop may release a proven unsubmitted
+reservation; submitted or uncertain attempts preserve their original liability.
+Transient SQL lock/serialization conflicts return a bounded same-identity wait
+before renderer execution. Install042000 before deploying this caller; older
+callers fail closed when trying to create unbound media after the migration.
+
+Creation-specific tests exercise actual PostgreSQL reservation, Stop,
+attribution and settlement functions, plus fresh executor restoration through
+Storage and the real item-reservation adapter. They verify original usage across
+same-job retries and opaque provider uncertainty. The broader interruption chain
+through observation and accepted next-context construction is a separate test
+surface; these checks do not claim new live frames or owner acceptance.
+
+Transient reservation SQLSTATE `55P03`/`40001` now produces a distinct `awaiting_reservation` worker outcome. The cloud diagnostic binds the attempted identity, saved request, run, revision and original current fence. The worker verifies that the attempt is absent or still unsubmitted and unpaid, then requeues the same job after 60 seconds. Submitted, paid, changed or stale claims cannot use this path; no provider request is implied by a reservation wait.

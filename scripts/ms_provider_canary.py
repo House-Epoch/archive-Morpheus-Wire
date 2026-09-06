@@ -249,7 +249,8 @@ async def execute_case(client, *, spec: dict, case: str, binding: dict) -> dict:
                     # the persisted snapshot still binds the exact operation.
                     price = {**price, 'operation': 'image' if category == 'image' else get_video_profile(PROFILES[case]).operation}
                     await service.reserve(**identity, attempt_id=attempt_id, target_id='canary_'+case,
-                        compiled=compiled, tariff=tariff(price))
+                        compiled=compiled, tariff=tariff(price),
+                        **{key:binding[key] for key in ('usage_job_id','job_id','fence_token','fence_version')})
             if not known and case != 'reasoning':
                 report['phase'] = 'hydrate_current_cloud_authoring'
                 scratch = await client.hydrate_project_tree(identity['project_id'], Path(directory), scaffold_only=True,
