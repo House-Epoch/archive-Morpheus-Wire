@@ -17,6 +17,11 @@ SAVED_MESSAGE = (
     "it does not request a replacement render for this saved request. "
     "Later work still follows your existing approvals, review policy and budget."
 )
+SAVED_OBSERVATION_MESSAGE = (
+    "Morpheus saved this observation and its original response. Resume revalidates that same response "
+    "before owner review; it does not purchase another observation or replacement image for this saved result. "
+    "Later work still follows your existing approvals, review policy and budget."
+)
 _PENDING = {"submitting", "submitted", "reconcile_required"}
 _REASONS = {
     ("awaiting_reconciliation", "SupabaseRequestError"),
@@ -63,6 +68,65 @@ def _operator_message(detail: dict, *, run_id: str, stage: str) -> str:
     return OPERATOR_MESSAGE
 
 
+async def _saved_observation(runs, *, project_id, user_id, run, result, detail):
+    """Preview an archived completed observer, never turn invalid output into acceptance."""
+    if (detail.get('format') != 'ms.director_pending/v1' or detail.get('reason') != 'needs_input'
+            or detail.get('provider_reason') not in (None, 'observation_validation_failed')
+            or not result.get('target_id') or detail.get('target_id') != result['target_id']):
+        return None
+    try:
+        identity = str(UUID(detail['attempt_id']))
+        rows = await runs.client.select_rows('morpheuswire_production_attempts', filters={
+            'run_id': 'eq.' + run['run_id'], 'id': 'eq.' + identity, 'limit': '2'})
+        if len(rows) != 1:
+            return None
+        attempt = rows[0]
+        if (attempt['id'] != identity or attempt['run_id'] != run['run_id']
+                or attempt['category'] != 'agent' or attempt['status'] != 'complete'
+                or attempt['outcome'] != 'delivered' or not attempt.get('provider_request_id')
+                or attempt['target_id'] != result['target_id'] + ':observer'
+                or attempt['tariff_snapshot']['provider'] != 'xai'
+                or attempt['tariff_snapshot']['operation'] != 'responses'
+                or type(attempt.get('actual_micro_usd')) is not int or attempt['actual_micro_usd'] < 0
+                or not re.fullmatch(r'[a-f0-9]{64}', attempt.get('request_digest') or '')
+                or detail['output_reference']['artifact_id'] != attempt['artifact_id']):
+            return None
+        budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run['run_id'])
+        if budget['state'] != 'authorized' or attempt['revision_stamp'] != budget['revision_stamp']:
+            return None
+        for reference, role in ((attempt['input_manifest'], 'manifest'),
+                                (attempt['response_manifest'], 'observation'),
+                                (detail['output_reference'], 'observation')):
+            artifact = await runs.cloud.describe(project_id=project_id, user_id=user_id,
+                artifact_id=reference['artifact_id'], maximum_bytes=100_000_000)
+            if artifact.reference() != reference or artifact.role != role or artifact.media_type != 'application/json':
+                return None
+        # The saved observer cannot excuse an unrelated uncertain purchase.
+        # An explicitly replaced reasoning hold remains an audited liability.
+        pending = await runs.client.select_rows('morpheuswire_production_attempts', filters={
+            'run_id': 'eq.' + run['run_id'], 'status': 'in.(reserved,submitting,submitted,reconcile_required)',
+            'limit': '101'})
+        if len(pending) > 100:
+            return None
+        if pending:
+            from pipeline.production.replacements import ReasoningReplacements
+            mappings = await ReasoningReplacements(runs.client).list_for_run(
+                project_id=project_id, user_id=user_id, run_id=run['run_id'])
+            for item in pending:
+                matches = [mapping for mapping in mappings
+                    if mapping['original_attempt_id'] == item['id']
+                    and mapping['revision_stamp'] == item['revision_stamp']
+                    and mapping['original_request_digest'] == item['request_digest']
+                    and mapping['original_provider_request_id'] == item['provider_request_id']
+                    and mapping['original_maximum_micro_usd'] == item['maximum_micro_usd']]
+                if item['run_id'] != run['run_id'] or item['category'] != 'agent' or item['status'] != 'submitted' or len(matches) != 1:
+                    return None
+    except (KeyError, TypeError, ValueError, AttributeError, ArtifactError, PermissionError, FileNotFoundError):
+        return None
+    return {'message': SAVED_OBSERVATION_MESSAGE,
+        'resolution': {'action': 'resume_saved_work', 'stage': result['stage'], 'attempt_ids': [identity]}}
+
+
 async def saved_media_recovery(
     runs,
     *,
@@ -91,7 +155,14 @@ async def saved_media_recovery(
         or job.get("job_key")
         != {"frames": "frame_generation", "clips": "video_generation"}[stage]
         or job.get("status") != "error"
-        or detail.get("format") != "ms.paid_recovery/v1"
+    ):
+        return blocked
+    saved = await _saved_observation(runs, project_id=project_id, user_id=user_id,
+                                    run=run, result=result, detail=detail)
+    if saved:
+        return saved
+    if (
+        detail.get("format") != "ms.paid_recovery/v1"
         or detail.get("run_id") != run["run_id"]
         or detail.get("next_cursor") is not None
     ):
