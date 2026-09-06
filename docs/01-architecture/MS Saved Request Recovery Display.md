@@ -43,7 +43,12 @@ reviews, explicit paused transport and separately authorized replacements keep
 their existing behavior.
 
 Validation uses cloud-index doubles, authenticated API doubles, modal/header
-behavior tests and the Studio TypeScript/Vite build. These checks do not prove
+behavior tests and the Studio TypeScript/Vite build: 94 Python/API/lifecycle
+checks and 71 modal/header checks passed on the attribution-repair base
+`e7875eca`. Ruff and targeted ESLint passed. A separate read-only operator
+check resolved the actual owned first-frame attempt to the same resume action;
+its evidence is `20260906-saved-recovery-display-readonly.json` in central logs.
+These checks do not prove
 hosted settlement, generated-story quality or native browser behavior. Native
 DB-connected verification and the same-request continuation remain deployment
 checks owned by the live workflow operator. No provider or production write

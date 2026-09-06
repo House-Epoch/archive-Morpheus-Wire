@@ -316,9 +316,12 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                     reference = result.get('diagnostic_reference')
                     detail = await runs._json(project_id, actor, reference, 'manifest') if reference else {}
                     from web.production_recovery import saved_media_recovery
-                    diagnostic = {'job_id': jobs[0]['id'], 'reference': reference,
-                        **await saved_media_recovery(runs, project_id=project_id, user_id=actor,
-                            run=row, job=jobs[0], result=result, detail=detail)}
+                    diagnostic = {
+                        'job_id': jobs[0]['id'], 'reference': reference,
+                        **await saved_media_recovery(
+                            runs, project_id=project_id, user_id=actor,
+                            run=row, job=jobs[0], result=result, detail=detail),
+                    }
                     target = storage_replacement_target(detail)
                     if target and result.get('stage') in {'prepare', 'frames', 'clips'}:
                         from pipeline.production.replacements import (
