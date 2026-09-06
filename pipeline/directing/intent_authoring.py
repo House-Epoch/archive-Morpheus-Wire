@@ -123,7 +123,8 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
         constraints = runtime['renderer_prompt_constraints']
         reference = constraints['executor_reference']
         config = await _read_json(cloud, project_id, user_id, reference, 'manifest', limits.max_total_bytes) if reference else None
-        if constraints != renderer_constraints(config, reference, runtime['budget_plan']):
+        if constraints != renderer_constraints(config, reference, runtime['budget_plan'],
+                                              evidence_format=constraints.get('format')):
             raise DirectorInputError('Visual renderer constraints differ from exact frozen executor evidence')
         instruction += ('\n\nUse runtime_context.renderer_prompt_constraints to author concise, non-repetitive executable '
                         'visual values within the eligible renderers\' total prompt limits. The full clip also carries exact facts, '

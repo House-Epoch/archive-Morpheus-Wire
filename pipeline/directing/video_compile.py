@@ -23,6 +23,23 @@ def _json(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
 
 
+def renderer_envelope_floor(look_values: dict) -> dict:
+    """Unconditional renderer structure with deliberately empty content slots.
+
+    These are lower bounds, not a valid clip or substituted source content.
+    Actual compilation below retains every authored value and visual binding.
+    Keep this version frozen: recorded owner evidence must restore identically.
+    """
+    return {
+        'visual_input_mode': '', 'visual_guidance': '', 'visual_inputs_in_order': [],
+        'creative_direction': {key: '' for key in (
+            'start_condition', 'end_condition', 'camera_motion', 'performance', 'transition')} | {
+                'preserve': [], 'change': []},
+        'authored_intent': {'narrative_purpose': '', 'required_start_facts': [],
+            'required_progression': [], 'required_end_facts': [], 'constraints': [], 'offscreen_entity_ids': []},
+        'dialogue_verbatim': [], 'approved_look': look_values, 'render_locks': []}
+
+
 def _pointer(value, path):
     if not isinstance(path, str) or not path.startswith('/'):
         raise DirectorInputError('Renderer lock requires an exact authored JSON pointer')

@@ -157,7 +157,8 @@ async def test_worker_promotion_and_explicit_repair_preserve_separate_exact_evid
 
 
 @pytest.mark.asyncio
-async def test_new_owner_exact_constraints_restore_and_tampering_fails(monkeypatch):
+@pytest.mark.parametrize('version', ['v1', 'v2'])
+async def test_new_owner_exact_constraints_restore_and_tampering_fails(monkeypatch, version):
     db, cloud, runtime, sdk = await inputs(monkeypatch)
     runtime.update(phase='visuals', budget_plan=fixture('budget'))
     async def prepare(request):
@@ -169,7 +170,8 @@ async def test_new_owner_exact_constraints_restore_and_tampering_fails(monkeypat
         return (await cloud.put(project_id='test-project', user_id=db.user, content=canonical(value),
             role='manifest', media_type='application/json')).reference()
     config = config_fixture(); config['expires_at'] = '2021-01-01T00:00:00Z'
-    runtime['renderer_prompt_constraints'] = renderer_constraints(config, await put(config), runtime['budget_plan'])
+    runtime['renderer_prompt_constraints'] = renderer_constraints(config, await put(config), runtime['budget_plan'],
+        evidence_format='ms.visual_renderer_constraints/' + version)
     runtime['rejected_visual_draft'] = large_bible()
     runtime['owner_review_reason'] = 'Preserve every requirement using concise equivalent values.'
     runtime['visual_renderer_repair_diagnostics'] = visual_renderer_capacity(

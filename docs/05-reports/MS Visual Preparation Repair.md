@@ -32,29 +32,45 @@ rules use `contract_repair`; a valid draft rejected for creative changes uses
 checks still govern reservation. Repeated reads do not enqueue work, and a cold
 worker uses the same rejected review identity to recover the same paid attempt.
 
-Renderer capacity is a separate consumer check. The current live draft's full
+Renderer capacity is a separate consumer check. The first live draft's full
 `approved_look` serialization measures 11,355 Unicode characters; the four xAI
 profiles in that run's frozen executor each allow 4,096 characters for the
 **complete** renderer prompt. Source-owner semantic validity does not imply that
 the look can be rendered within those limits.
 
-New visual owner requests receive `ms.visual_renderer_constraints/v1`, bound to
+New visual owner requests receive `ms.visual_renderer_constraints/v2`, bound to
 the exact cloud executor reference, configuration digest, BudgetPlan digest and
 recorded eligible profile limits. The owner is asked for concise equivalent
 executable values while retaining complete source and reference context. Rationale
 may live outside `values` only when the executable meaning remains complete
 inside them. No renderer truncation, schema change or profile activation occurs.
 Historical owner inputs lacking this field retain their original instructions.
+Inputs recording v1 constraints retain the exact v1 look-only evidence and
+instructions during restoration; the recorded version is authoritative for
+that purchased request. Unknown versions are refused.
 
 GET, API approval, claimed-worker promotion and preparation of a new frame
-director request compute separate `ms.visual_renderer_capacity/v1` evidence.
-It binds the exact bible digest and reports the unchanged base look's conservative
-lower bound per assigned scene. A replacement or clear excludes its containing
+director request compute separate `ms.visual_renderer_capacity/v2` evidence.
+It binds the exact bible digest and reports both the unchanged base look count
+and the mandatory compiler-envelope lower bound per assigned scene. The latter
+includes all unconditional field names and empty string/list slots from the
+current compiler, adding 416 Unicode characters before any clip content. It is
+a deliberately incomplete lower bound, never a replacement authored intent or
+renderer payload. A replacement or clear excludes its containing
 field **only from this bound**, since it could shorten the value; actual look
 resolution and rendering still consume the full payload. The SDK independently
 rejects invalid overrides. Passing the bound does not prove that full clip facts,
 dialogue, locks and visual-input instructions will fit; the final compiler still
 checks all of them without truncation.
+
+The native repair on 2026-09-06 returned an SDK-valid draft with no unresolved
+choices and the same 14 reference IDs. Its look measured 4,094 characters and
+passed the historical look-only bound, but the mandatory empty compiler envelope
+already requires 4,510 against the frozen 4,096 limit. V2 refuses approval,
+worker promotion and new/reserved frame spending for that exact case. It keeps
+SDK validity separate from renderer capacity. The full source, repair response,
+usage and previous look remain unchanged. No provider prompt keys, renderer
+profile, source facts or accepted inputs are compressed by this guard.
 
 Still/book-only plans with no numerical video allowance are unaffected. A video
 plan with no eligible frozen renderer reports unavailable, not a fabricated
@@ -99,5 +115,15 @@ New regressions cover exact frozen/expired evidence, separate SDK validity,
 Unicode counts, conservative replacement handling, unavailable versus still-only
 plans, explicit contract-repair routing, historical restoration, and rejection
 before new frame preparation without blocking already paid or accepted history.
+
+The v2 envelope follow-up passed 124 affected backend and vault-link tests,
+including the captured 4,094-character look and all unconditional fields from a
+real compiler result. A separate read-only check restored the actual completed
+14-image v1 owner input and paid request byte-for-byte under v2-default code;
+no provider operation or cloud mutation occurred. Evidence is in
+`20260906-renderer-envelope-capacity-final.log` and
+`20260906-envelope-historical-request-restore.json` under the central project logs.
+This validates request compatibility and guard behavior, not a new visual
+approval, generated frame/clip, or live UI deployment.
 
 Related: [[MS Paid Director]] · [[MS Production Run Approval]]
