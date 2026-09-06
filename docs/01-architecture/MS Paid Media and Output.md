@@ -123,6 +123,28 @@ and the accepted snapshot is checked again during export. A changed board
 requires a fresh export. Silent AAC is preserved when integrated loudness is
 not finite, rather than passed through a normalization that can emit NaNs.
 
+MS final-film assembly uses `ms.native_source_export/v1`: its canvas is the
+largest accepted source width and height, with no source downsampling or crop.
+A 1920×1088 accepted clip stays 1920×1088, rather than being reduced to the
+legacy 1280×720 delivery. Smaller clips fit the canvas with their aspect ratio
+preserved and padding recorded; upsampling does not create new source detail.
+The exporter compares the existing accepted measurements, then derives extra
+24fps motion-frame and audio/track timing evidence from the same hash-verified
+bytes. This export-only evidence never changes the accepted record or sample
+manifest. Attached cover thumbnails are excluded from motion tracks.
+When accepted audio outlasts picture, the exporter explicitly holds the final
+picture to carry the entire accepted interval, adding at most one frame of
+quantization beyond that interval. The added frames and source timings are
+recorded as a hold transform; audio is never silently trimmed to picture.
+Policy, encoder settings, source acceptances and per-clip transforms are bound
+into the cache signature and durable cloud export manifest, so an older 720p
+export cannot satisfy this policy. Legacy export defaults remain unchanged.
+This is a native-resolution H264 CRF18/AAC delivery, not a lossless master; the
+clip ZIP retains the original bytes. Real FFmpeg tests cover mixed 720/1088
+sources, one-pixel detail, ordered audio/picture, 97-frame delivery, audio-tail
+holds, the real acceptance decoder shape, and cloud
+rehydration. Those synthetic tests do not claim live accepted-film quality.
+
 Current generation profiles deliver their entire returned clip. An extension
 or partial delivered interval is export-ineligible until an explicit verified
 trim transform is installed. This prevents repetition of the source segment.

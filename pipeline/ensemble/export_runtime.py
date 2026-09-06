@@ -29,6 +29,7 @@ class ExportResult:
     audio_codec: str
     resolution: str
     reused: bool = False
+    export_policy: dict[str, Any] | None = None
 
 
 
@@ -57,7 +58,7 @@ def _probe(path: Path, ffprobe: str) -> dict[str, Any]:
         [
             ffprobe,
             "-v", "error",
-            "-show_entries", "format=duration,size:stream=index,codec_type,codec_name,width,height",
+            "-show_entries", "format=duration,size:stream=index,codec_type,codec_name,width,height,avg_frame_rate,nb_frames,duration_ts,time_base,sample_aspect_ratio:stream_disposition=attached_pic",
             "-of", "json",
             str(path),
         ],
@@ -151,6 +152,7 @@ def _cached_result(project_dir: Path, final_path: Path, manifest_path: Path, sig
         audio_codec=str(payload.get("audioCodec") or "aac"),
         resolution=str(payload.get("resolution") or "1280x720"),
         reused=True,
+        export_policy=payload.get('exportPolicy'),
     )
 
 
@@ -161,6 +163,8 @@ def export_ordered_clips(
     ordered_clip_paths: list[Path],
     variant: str = "final",
     output_dir: Path | str | None = None,
+    export_policy: str | None = None,
+    source_contracts: list[dict[str, Any]] | None = None,
 ) -> ExportResult:
     """Normalize, concatenate, loudness-process, and verify ordered clips.
 
@@ -180,6 +184,18 @@ def export_ordered_clips(
     if not ffmpeg or not ffprobe:
         raise ExportRuntimeError("final export requires ffmpeg and ffprobe on PATH")
 
+    native_plan = None
+    source_probes = None
+    if export_policy is not None:
+        from pipeline.ensemble.export_policy import (
+            MS_NATIVE_SOURCE_POLICY,
+            native_source_plan,
+        )
+        if export_policy != MS_NATIVE_SOURCE_POLICY:
+            raise ExportRuntimeError('Unknown final export policy')
+        source_probes = [_probe(path, ffprobe) for path in ordered_clip_paths]
+        native_plan = native_source_plan(source_probes, source_contracts or [])
+
     export_dir = Path(output_dir) if output_dir is not None else project_dir / "video" / "export"
     work_dir = export_dir / ".work"
     export_dir.mkdir(parents=True, exist_ok=True)
@@ -187,6 +203,14 @@ def export_ordered_clips(
     final_path = export_dir / f"project_{_safe(project_id)}_{_safe(variant)}.mp4"
     manifest_path = export_dir / f"project_{_safe(project_id)}_{_safe(variant)}.json"
     signature, source_records = _signature(ordered_clip_paths)
+    if native_plan is not None:
+        for source, record in zip(native_plan['sources'], source_records, strict=True):
+            accepted_artifact = source['accepted_source'].get('artifact')
+            if accepted_artifact and accepted_artifact.get('sha256') != record['sha256']:
+                raise ExportRuntimeError('Native export bytes differ from the exact accepted artifact hash')
+            source['source_sha256'] = record['sha256']
+        signature = hashlib.sha256(json.dumps({'inputSignature': signature, 'exportPolicy': native_plan},
+            sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     cached = _cached_result(project_dir, final_path, manifest_path, signature)
     if cached is not None:
         return cached
@@ -195,7 +219,7 @@ def export_ordered_clips(
     expected_duration = 0.0
     any_real_audio = False
     for index, source in enumerate(ordered_clip_paths, 1):
-        source_probe = _probe(source, ffprobe)
+        source_probe = source_probes[index-1] if source_probes is not None else _probe(source, ffprobe)
         if _stream(source_probe, "video") is None:
             raise ExportRuntimeError(f"clip {source.name} has no video stream")
         source_duration = _duration(source_probe)
@@ -203,6 +227,10 @@ def export_ordered_clips(
             raise ExportRuntimeError(f"clip {source.name} has no positive duration")
         clip_duration = _frame_exact_duration(source_duration)
         frame_count = max(1, int(round(clip_duration * 24.0)))
+        native_source = native_plan['sources'][index-1] if native_plan else None
+        if native_source:
+            frame_count = native_source['output_frame_count']
+            clip_duration = frame_count / 24.0
         has_audio = _stream(source_probe, "audio") is not None
         any_real_audio = any_real_audio or has_audio
         target = work_dir / f"normalized_{index:04d}.mp4"
@@ -217,11 +245,22 @@ def export_ordered_clips(
             command.extend(
                 ["-f", "lavfi", "-t", f"{clip_duration:.6f}", "-i", "anullsrc=r=48000:cl=stereo"]
             )
+        video_map = '0:v:0'
+        audio_map = '0:a:0' if has_audio else '1:a:0'
+        video_filter = 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1'
+        if native_source:
+            transform = native_source['transform']
+            video_map = '0:' + str(native_source['motion_stream_index'])
+            audio_map = '0:' + str(native_source['audio_stream_index'])
+            video_filter = (f"scale={transform['scaled_width']}:{transform['scaled_height']}:flags=lanczos,"
+                f"pad={native_plan['width']}:{native_plan['height']}:{transform['pad_left']}:{transform['pad_top']},setsar=1")
+            if native_source['hold_transform']['added_frames']:
+                video_filter += f",tpad=stop_mode=clone:stop={native_source['hold_transform']['added_frames']}"
         command.extend(
             [
-                "-map", "0:v:0",
-                "-map", "0:a:0" if has_audio else "1:a:0",
-                "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1",
+                "-map", video_map,
+                "-map", audio_map,
+                "-vf", video_filter,
                 "-r", "24",
                 "-frames:v", str(frame_count),
                 "-c:v", "libx264",
@@ -294,7 +333,8 @@ def export_ordered_clips(
     if video is None or audio is None:
         raise ExportRuntimeError("final MP4 must contain video and audio streams")
     resolution = f"{video.get('width', 0)}x{video.get('height', 0)}"
-    if resolution != "1280x720" or video.get("codec_name") != "h264" or audio.get("codec_name") != "aac":
+    expected_resolution = f"{native_plan['width']}x{native_plan['height']}" if native_plan else '1280x720'
+    if resolution != expected_resolution or video.get("codec_name") != "h264" or audio.get("codec_name") != "aac":
         raise ExportRuntimeError(
             f"final MP4 contract mismatch: {video.get('codec_name')}/{audio.get('codec_name')} {resolution}"
         )
@@ -303,6 +343,13 @@ def export_ordered_clips(
         raise ExportRuntimeError(
             f"final duration {duration:.3f}s differs from ordered clips {expected_duration:.3f}s"
         )
+    if native_plan:
+        from fractions import Fraction
+        if (Fraction(video.get('avg_frame_rate', '0/1')) != 24
+                or int(video.get('nb_frames', 0)) != sum(item['output_frame_count'] for item in native_plan['sources'])):
+            raise ExportRuntimeError('Native export changed the accepted motion frame count or rate')
+        _run([ffmpeg, '-v', 'error', '-xerror', '-nostdin', '-i', str(final_path),
+            '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'], label='decode native final media')
     size_bytes = final_path.stat().st_size
     if size_bytes <= 0:
         raise ExportRuntimeError("final MP4 is empty")
@@ -323,6 +370,7 @@ def export_ordered_clips(
         "videoCodec": str(video.get("codec_name") or ""),
         "audioCodec": str(audio.get("codec_name") or ""),
         "resolution": resolution,
+        **({'exportPolicy': native_plan} if native_plan else {}),
     }
     manifest_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return ExportResult(
@@ -333,6 +381,7 @@ def export_ordered_clips(
         video_codec=payload["videoCodec"],
         audio_codec=payload["audioCodec"],
         resolution=resolution,
+        export_policy=native_plan,
     )
 
 
