@@ -10,6 +10,7 @@ import { test, expect, Page } from '@playwright/test';
 
 const TEST_EMAIL = process.env.TEST_ACCOUNT_USER || process.env.MORPHEUS_TEST_EMAIL || '';
 const TEST_PASSWORD = process.env.TEST_USER_PASSWORD || process.env.MORPHEUS_TEST_PASSWORD || '';
+const TEST_WORKSPACE_PROJECT_ID = process.env.TEST_WORKSPACE_PROJECT_ID || '';
 const LIVE_STACK_CONFIGURED = Boolean(
   process.env.PLAYWRIGHT_BASE_URL && TEST_EMAIL && TEST_PASSWORD,
 );
@@ -67,6 +68,19 @@ async function login(page: Page, email: string, password: string) {
 /** The workspace budget the Studio itself enforces (ProjectWorkspace's 75 s attempt timeout). */
 const WORKSPACE_OPEN_BUDGET_MS = 75_000;
 
+async function selectExistingWorkspace(page: Page) {
+  const project = TEST_WORKSPACE_PROJECT_ID
+    ? page.getByTestId(`project-card-${TEST_WORKSPACE_PROJECT_ID}`)
+    : page.locator('[data-testid^="project-card-"]').first();
+  if (!TEST_WORKSPACE_PROJECT_ID) {
+    test.skip(!await project.isVisible().catch(() => false), 'Skip: no existing projects');
+  }
+  // A specified test workspace must exist; never silently switch to another
+  // project or treat an onboarding project as a loaded production workspace.
+  await expect(project).toBeVisible({ timeout: 15_000 });
+  await project.click();
+}
+
 async function openedWorkspace(page: Page) {
   // The loading splash carries data-morpheus-app-rendered="loading" until the
   // workspace snapshot lands; the shell then renders. An open slower than the
@@ -122,13 +136,7 @@ test.describe('@smoke Project Lifecycle', () => {
   });
 
   test('select existing project and open workspace', async ({ page }) => {
-    // If projects exist, click the first one
-    const firstProject = page.locator('[data-testid^="project-card-"]').first();
-    const hasProjects = await firstProject.isVisible().catch(() => false);
-
-    test.skip(!hasProjects, 'Skip: no existing projects');
-
-    await firstProject.click();
+    await selectExistingWorkspace(page);
     await openedWorkspace(page);
   });
 });
@@ -198,11 +206,7 @@ test.describe('@smoke Pipeline Phases (UI presence)', () => {
   });
 
   test('agent chat panel renders in project workspace', async ({ page }) => {
-    const firstProject = page.locator('[data-testid^="project-card-"]').first();
-    const hasProjects = await firstProject.isVisible().catch(() => false);
-    test.skip(!hasProjects, 'Skip: no projects to open');
-
-    await firstProject.click();
+    await selectExistingWorkspace(page);
     await openedWorkspace(page);
     await expect(page.locator('[data-testid="agent-panel"]')).toBeVisible({ timeout: 15_000 });
   });

@@ -1,0 +1,171 @@
+"""Budgeted observations of exact generated media; acceptance is separate."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from dataclasses import dataclass
+
+from pipeline.directing.media import (
+    AttachedImage,
+    PreparedImageDirector,
+    _dimensions,
+    _json,
+)
+from pipeline.directing.paid import PaidImageDirector
+from pipeline.directing.prompts import ROOT, SPEC, AssembledDirector, DirectorInputError
+from pipeline.directing.video_samples import VideoEvidenceLimits
+from pipeline.production.artifacts import CloudArtifacts
+from pipeline.storyatom.contracts import contract_call
+
+RELEASE = 'morpheus.observer/1.0.0'
+
+
+@dataclass(frozen=True)
+class PreparedObservation(PreparedImageDirector):
+    def record(self) -> dict:
+        return {**super().record(), 'format': 'morpheus.observer_input/v1'}
+
+
+async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: str,
+                           director_input_reference: dict, artifact_reference: dict,
+                           observation_id: str, limits: VideoEvidenceLimits,
+                           observation_evidence_reference: dict | None = None) -> PreparedObservation:
+    """Attach the actual take and the exact pinned directing context.
+
+    Video is explicitly sample-scoped. Its observation cannot claim complete
+    temporal/audio inspection or silently become an accepted predecessor.
+    """
+    limits.validate()
+
+    async def read(reference: dict, role: str):
+        artifact, raw = await cloud.read(project_id=project_id, user_id=user_id,
+            artifact_id=reference.get('artifact_id'), maximum_bytes=limits.images.max_total_bytes)
+        if artifact.reference() != reference or artifact.role != role or artifact.media_type != 'application/json':
+            raise DirectorInputError('Observer context differs from its pinned cloud reference')
+        return json.loads(raw)
+
+    original = await read(director_input_reference, 'manifest')
+    if original.get('format') not in {'morpheus.director_input/v1', 'morpheus.video_director_input/v2'}:
+        raise DirectorInputError('Observer needs the exact registered director input')
+    director_task = json.loads(original['task_json'])
+    video = original['format'] == 'morpheus.video_director_input/v2'
+    intent = director_task['TARGET_CLIP' if video else 'TARGET_FRAME']['intent']
+    identity = intent['clip_id' if video else 'frame_id']
+    if director_task['PROJECT'].get('project_id') != project_id:
+        raise DirectorInputError('Observer context belongs to another project')
+    if not isinstance(observation_id, str) or not observation_id:
+        raise DirectorInputError('Scheduler must supply an observation identity')
+    artifact, raw = await cloud.read(project_id=project_id, user_id=user_id,
+        artifact_id=artifact_reference.get('artifact_id'),
+        maximum_bytes=limits.max_video_bytes if video else limits.images.max_image_bytes)
+    if artifact.reference() != artifact_reference or artifact.role != ('clip' if video else 'frame'):
+        raise DirectorInputError('Observer target differs from its generated cloud take')
+    selected = []
+    if video:
+        if not observation_evidence_reference:
+            raise DirectorInputError('Video observer requires an exact temporal evidence manifest')
+        evidence = await read(observation_evidence_reference, 'manifest')
+        if (evidence.get('format') != 'morpheus.video_samples/v1' or evidence.get('source') != artifact_reference
+                or evidence.get('clip_id') != identity or evidence.get('audio_inspected') is not False
+                or not evidence.get('samples') or not evidence.get('limitations')):
+            raise DirectorInputError('Video observer temporal evidence does not match its exact take')
+        selected = [(row['artifact'], (identity,), (), 'video_sample') for row in evidence['samples']]
+        modality = 'sampled_video'
+    else:
+        if observation_evidence_reference is not None:
+            raise DirectorInputError('Still observations cannot claim video evidence')
+        await asyncio.to_thread(_dimensions, raw, artifact.media_type, limits.images.max_pixels)
+        evidence = {'source': artifact_reference, 'representation': 'full_media', 'audio_inspected': False}
+        selected = [(artifact_reference, (identity,), (), 'frame')]
+        modality = 'still'
+    # Same approved images as the actual director, with the generated take
+    # first. Clean sources remain cloud references in the durable input.
+    for image in original['attachments']:
+        ref = {key: image[key] for key in ('artifact_id', 'sha256', 'media_type', 'durable_uri')}
+        selected.append((ref, tuple(image['source_ids']), (), None))
+    attached, seen, total = [], set(), 0
+    for ref, source_ids, roles, required_role in selected:
+        if ref['artifact_id'] in seen:
+            continue
+        if len(attached) >= limits.images.max_images:
+            raise DirectorInputError('Observer image count exceeded; reference context was not dropped')
+        remaining = min(limits.images.max_image_bytes, limits.images.max_total_bytes-total)
+        if remaining < 1:
+            raise DirectorInputError('Observer image bytes exceeded; reference context was not dropped')
+        image, pixels = await cloud.read(project_id=project_id, user_id=user_id,
+            artifact_id=ref['artifact_id'], maximum_bytes=remaining)
+        if image.reference() != ref or required_role and image.role != required_role:
+            raise DirectorInputError('Observer image differs from its exact provenance')
+        width, height = await asyncio.to_thread(_dimensions, pixels, image.media_type, limits.images.max_pixels)
+        attached.append(AttachedImage(image, source_ids, roles, width, height, pixels))
+        seen.add(image.artifact_id)
+        total += len(pixels)
+    schema = json.loads((ROOT/'vendors/story_atom/storyatom/contracts/handoff-v1.schema.json').read_text(encoding='utf-8'))
+    output_schema = {'$ref': '#/$defs/ArtifactObservation', '$defs': schema['$defs']}
+    instruction = (SPEC/'prompts/OBSERVER.md').read_text(encoding='utf-8')+'\n\n'+_json(output_schema)
+    task = {'CALL': {'agent_role': 'observer', 'execution_mode': director_task['CALL']['execution_mode'],
+        'prompt_release': RELEASE, 'context_manifest': director_task['CALL']['context_manifest']},
+        'TARGET': {'intent_id': identity, 'intent': intent, 'artifact': artifact_reference,
+            'observation_id': observation_id, 'modality': modality},
+        'director_input_reference': director_input_reference,
+        'observation_evidence_reference': observation_evidence_reference,
+        'SOURCE_CONTEXT': director_task, 'EVIDENCE': evidence,
+        'MEDIA': {'artifacts': [image.manifest() for image in attached]}}
+    task_json = _json(task)
+    assembled = AssembledDirector(instruction, task_json, RELEASE,
+        hashlib.sha256(instruction.encode()).hexdigest(), hashlib.sha256(task_json.encode()).hexdigest())
+    digest = hashlib.sha256(_json({'instruction_sha256': assembled.instruction_sha256,
+                                  'task_sha256': assembled.task_sha256}).encode()).hexdigest()
+    return PreparedObservation(assembled, tuple(attached), digest, (artifact.artifact_id,))
+
+
+async def restore_observer(*, cloud: CloudArtifacts, project_id: str, user_id: str,
+                           input_reference: dict, limits: VideoEvidenceLimits) -> PreparedObservation:
+    artifact, raw = await cloud.read(project_id=project_id, user_id=user_id,
+        artifact_id=input_reference.get('artifact_id'), maximum_bytes=limits.images.max_total_bytes)
+    if artifact.reference() != input_reference or artifact.role != 'manifest':
+        raise DirectorInputError('Observer input differs from its cloud identity')
+    record = json.loads(raw)
+    if record.get('format') != 'morpheus.observer_input/v1':
+        raise DirectorInputError('Unsupported observer input release')
+    task = json.loads(record['task_json'])
+    prepared = await prepare_observer(cloud=cloud, project_id=project_id, user_id=user_id,
+        director_input_reference=task['director_input_reference'], artifact_reference=task['TARGET']['artifact'],
+        observation_id=task['TARGET']['observation_id'], limits=limits,
+        observation_evidence_reference=task['observation_evidence_reference'])
+    if prepared.record() != record:
+        raise DirectorInputError('Restored observer input changed')
+    return prepared
+
+
+class PaidObserver(PaidImageDirector):
+    request_format = 'morpheus.paid_observer/v1'
+    target_suffix = ':observer'
+    ready_status = 'observation_ready'
+
+    def __init__(self, persistence, *, transport, limits: VideoEvidenceLimits, namespace='production'):
+        limits.validate()
+        self.video_limits = limits
+        super().__init__(persistence, transport=transport, limits=limits.images, namespace=namespace)
+
+    async def restore_input(self, *, project_id, user_id, input_reference):
+        return await restore_observer(cloud=self.cloud, project_id=project_id, user_id=user_id,
+            input_reference=input_reference, limits=self.video_limits)
+
+    async def validate_output(self, prepared, observation: dict) -> None:
+        await contract_call({'operation': 'validate', 'type': 'ArtifactObservation', 'value': observation})
+        task = json.loads(prepared.assembled.task_json)
+        target = task['TARGET']
+        if (observation['observation_id'] != target['observation_id'] or observation['artifact_id'] != target['artifact']['artifact_id']
+                or observation['intent_id'] != target['intent_id'] or observation['modality'] != target['modality']
+                or observation['context_manifest_id'] != task['CALL']['context_manifest']['context_manifest_id']):
+            raise DirectorInputError('Observer result differs from its exact target/context/coverage')
+        timestamps = {row['timestamp_ms'] for row in task['EVIDENCE'].get('samples', [])}
+        for row in observation['evidence']:
+            if row['artifact_id'] != target['artifact']['artifact_id']:
+                raise DirectorInputError('Observer cited media outside its target')
+            if target['modality'] == 'sampled_video' and row['timestamp_ms'] not in timestamps:
+                raise DirectorInputError('Observer cited a time absent from its actual samples')
+        if target['modality'] == 'sampled_video' and (not observation['uncertainties'] or observation['recommendation'] == 'accept'):
+            raise DirectorInputError('Limited temporal evidence requires visible uncertainty and review')

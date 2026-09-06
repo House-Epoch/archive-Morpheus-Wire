@@ -195,6 +195,7 @@ from web.routes.transactional_runs import (
     TransactionalRunRouteDependencies,
     create_transactional_run_router,
 )
+from web.routes.production_runs import ProductionRunRouteDependencies, create_production_run_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 from web.routes.workers import WorkerRouteDependencies, create_worker_router
 from web.sidecar_audit_middleware import (
@@ -1306,7 +1307,8 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
         project_id,
         workers=workers,
     )
-    return snapshot
+    from pipeline.production.output import apply_production_projection
+    return apply_production_projection(snapshot, await _production_output(project_id))
 
 
 async def _output_workspace_snapshot_async(project_id: str) -> dict[str, Any]:
@@ -1317,6 +1319,28 @@ async def _output_workspace_snapshot_async(project_id: str) -> dict[str, Any]:
         project_id,
         workers=[],
     )
+
+
+async def _production_output(project_id: str) -> dict | None:
+    from pipeline.production.runs import production_director_enabled
+    if not production_director_enabled():
+        return None
+    from web.production_output import project_production_output
+    bundle = get_persistence_bundle(http_client)
+    return await project_production_output(bundle.client if bundle else None, project_id=project_id,
+        user_id=str(current_request_user_ctx().get("id") or ""),
+        authoring_revision=await _production_run_authoring_revision(project_id))
+
+
+async def _production_export(project_id: str, kind: str, scope: str | None) -> dict | None:
+    from pipeline.production.runs import production_director_enabled
+    if not production_director_enabled():
+        return None
+    from web.production_output import export_production_output
+    bundle = get_persistence_bundle(http_client)
+    return await export_production_output(bundle.client if bundle else None, project_id=project_id,
+        user_id=str(current_request_user_ctx().get("id") or ""), kind=kind, scope=scope,
+        authoring_revision=await _production_run_authoring_revision(project_id))
 
 
 _timeline_runtime = _sidecar_timeline_runtime.SidecarTimelineRuntime(
@@ -2656,6 +2680,9 @@ def _spend_block_reason(exc: HTTPException) -> str | None:
 
 async def _ensure_pipeline_catchup(project_id: str) -> None:
     _assert_project(project_id)
+    from core.local_execution import local_generation_disabled
+    if local_generation_disabled():
+        return
     # Debounce FIRST. This gate used to sit ~100 lines lower, after
     # fetch_user_project_approvals and the REP-converge heal had already made
     # their Supabase round-trips, so a debounced call still cost network on
@@ -4247,7 +4274,17 @@ async def _spawn_pipeline_phase_job(
     retry_scope_revision: str | None = None,
     target_media_style: str | None = None,
     pin_dispatch_revision: bool = True,
+    production_run_id: str | None = None,
 ) -> dict[str, Any]:
+    # Local UI/storage verification must never enqueue work that a hosted
+    # worker could later spend on. Check before prelaunch, leases or queue rows.
+    from core.local_execution import local_generation_disabled
+    if local_generation_disabled():
+        raise HTTPException(status_code=403, detail={
+            "error": "local_generation_disabled",
+            "message": "Your source is saved. Generation is disabled in this local session; the operator must configure an authorized generation budget before enabling it.",
+            "actor": "operator",
+        })
     retry_targets = tuple(
         dict.fromkeys(
             str(item).strip() for item in retry_targets or () if str(item).strip()
@@ -4329,7 +4366,37 @@ async def _spawn_pipeline_phase_job(
         "media_only": job_name == "frame_generation" and not retry_targets,
         "skipAuthoringOnce": False,
         "skip_authoring_once": False,
+        # Reused terminal rows must not inherit a previous opt-in run.
+        "ms_director": None,
+        "ms_director_usage_job_id": None,
     }
+    from pipeline.production.runs import ProductionRuns, ProductionRunError, production_director_enabled, stage_grant_matches
+    if production_director_enabled() or production_run_id is not None or job_name == "production_prepare":
+        if not production_director_enabled():
+            raise HTTPException(409, "Director runtime is not enabled for this deployment")
+        bundle = get_persistence_bundle(http_client)
+        if bundle is None:
+            raise HTTPException(503, "Production run persistence unavailable")
+        try:
+            revision_payload["ms_director"] = await ProductionRuns(bundle.client).dispatch(
+                project_id=project_id, user_id=str(current_request_user_ctx().get("id") or ""),
+                job_key=job_name, authoring_revision=resolved_authoring_revision, run_id=production_run_id)
+            if revision_payload["ms_director"] and not _queue_execution_enabled():
+                raise ProductionRunError("Director execution requires the durable Supabase queue and worker fence")
+            if revision_payload["ms_director"] and job_name != "production_prepare":
+                stage = "frames" if job_name == "frame_generation" else "clips"
+                grant = await bundle.client.get_media_execution_authorization(
+                    project_id, stage, authoring_revision=resolved_authoring_revision)
+                active_run = await ProductionRuns(bundle.client).get(project_id=project_id,
+                    user_id=str(current_request_user_ctx().get("id") or ""),
+                    run_id=revision_payload["ms_director"]["run_id"])
+                if not stage_grant_matches(grant, project_id=project_id,
+                        user_id=str(current_request_user_ctx().get("id") or ""), stage=stage,
+                        authoring_revision=resolved_authoring_revision, run_id=active_run["run_id"],
+                        budget_revision=active_run["context"]["revision_stamp"]["budget_revision"]):
+                    raise ProductionRunError("Approve this director stage at the current authored revision before rendering")
+        except (ValueError, PermissionError, FileNotFoundError) as exc:
+            raise HTTPException(409, str(exc)) from exc
     normalized_target_media_style = str(target_media_style or "").strip()
     if normalized_target_media_style:
         media_style_mutation_id = str(uuid.uuid4())
@@ -4433,7 +4500,7 @@ async def _spawn_pipeline_phase_job(
         approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
     except Exception:
         approvals = {}
-    if target_phase == 5 and _sidecar_pipeline_gates.should_route_frames_through_references(
+    if not revision_payload.get("ms_director") and target_phase == 5 and _sidecar_pipeline_gates.should_route_frames_through_references(
         requested_job_name=requested_job_name,
         references_downstream_ready=references_downstream_ready,
         retry_targets=retry_targets,
@@ -4462,7 +4529,7 @@ async def _spawn_pipeline_phase_job(
     # voucher and hold remain bound to input A, and an A -> B mutation requires
     # explicit reapproval rather than silently financing new authored work.
     _deferred_candidate = bool(
-        resolved_authoring_revision
+        not revision_payload.get("ms_director") and resolved_authoring_revision
         and expected_authoring_revision is None
         and not retry_targets
         and job_name in {"frame_generation", "video_generation"}
@@ -4725,7 +4792,21 @@ async def _spawn_pipeline_phase_job(
                 _media_estimate = 0.0
                 _priced_from_storyatom = False
                 _storyatom_active = False
-                if _restyle_spend_plans:
+                if revision_payload.get("ms_director"):
+                    from pipeline.production.budget import ProductionBudget
+                    director_bundle = get_persistence_bundle(http_client)
+                    if director_bundle is None:
+                        raise RuntimeError("Director budget persistence unavailable")
+                    budget = await ProductionBudget(director_bundle.client).snapshot(project_id=project_id,
+                        user_id=_owner_user_id, run_id=revision_payload["ms_director"]["run_id"])
+                    if budget["state"] != "authorized":
+                        raise HTTPException(409, "Production budget requires owner or billing review")
+                    _media_estimate = max(0, int(budget["plan"]["authorized_micro_usd"])
+                        - int(budget["committed_micro_usd"]) - int(budget["held_micro_usd"])) / 1_000_000
+                    _phase_estimate = 0.0
+                    _priced_from_storyatom = True
+                    _storyatom_active = True
+                elif _restyle_spend_plans:
                     _media_estimate = (
                         _sidecar_queue_jobs.combined_spend_plan_ceiling_usd(
                             _restyle_spend_plans
@@ -4733,7 +4814,7 @@ async def _spawn_pipeline_phase_job(
                     )
                     _priced_from_storyatom = True
                     _storyatom_active = True
-                if job_name in {"reference_build", "frame_generation", "video_generation"}:
+                if not revision_payload.get("ms_director") and job_name in {"reference_build", "frame_generation", "video_generation"}:
                     # Price the job's ceiling off Story Atom, which authored the
                     # work. It is the only basis for money: there is no second
                     # graph to price from, so an unreadable one is a 409, never a
@@ -5875,6 +5956,58 @@ app.include_router(
         )
     )
 )
+async def _production_run_authoring_revision(project_id: str) -> str:
+    await _refresh_project_scaffold(project_id, force=True)
+    project_dir = _assert_project(project_id)
+    inherited = await _authoring_revision_from_completed_jobs(project_id)
+
+    def read() -> str:
+        from pipeline.storyatom.consumption import resolve_presentation_revision
+        from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+        with story_atom_graph_read_scope():
+            revision, _source, _available = resolve_presentation_revision(
+                project_dir, completed_job_revision=inherited or None)
+            return str(revision or inherited or "")
+
+    return await asyncio.to_thread(read)
+
+
+async def _production_run_bootstrap(project_id: str) -> dict:
+    revision = await _production_run_authoring_revision(project_id)
+    project_dir = _assert_project(project_id)
+    from pipeline.directing.executor_config import executor_bootstrap
+    bundle = get_persistence_bundle(http_client)
+    settings = await executor_bootstrap(bundle.client if bundle else None, project_id=project_id,
+        user_id=str(current_request_user_ctx().get("id") or ""))
+
+    def read() -> dict:
+        from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+        with story_atom_graph_read_scope():
+            graph = open_story_atom_graph(project_dir)
+            if not graph.ready:
+                return {**settings, "authoring_revision": revision, "scenes": [], "scopes": [],
+                        "prerequisites": list(settings.get("prerequisites") or []) + ["authored_story"]}
+            scopes = sorted({node['scope'] for node in graph.graph.get('nodes', [])
+                             if isinstance(node.get('scope'), str) and node['scope']})
+            scenes = [{"scene_id": node["cid"], "title": str(node.get("title") or node.get("name") or node["cid"]),
+                       "scope": node.get('scope') or (scopes[0] if len(scopes) == 1 else None)}
+                      for node in graph.scenes()]
+        return {**settings, "authoring_revision": revision, "scenes": scenes, "scopes": scopes,
+                "prerequisites": list(settings.get("prerequisites") or []) + ([] if scenes else ["authored_scenes"])
+                    + ([] if scopes else ["canonical_medium_scope"])}
+
+    return await asyncio.to_thread(read)
+
+
+app.include_router(create_production_run_router(ProductionRunRouteDependencies(
+    assert_project=_assert_project,
+    current_actor_id=lambda: str(current_request_user_ctx().get("id") or ""),
+    get_client=lambda: (get_persistence_bundle(http_client).client if get_persistence_bundle(http_client) else None),
+    current_authoring_revision=_production_run_authoring_revision,
+    spawn_pipeline_phase_job=_spawn_pipeline_phase_job,
+    bootstrap=_production_run_bootstrap,
+)))
 app.include_router(
     create_transactional_run_router(
         TransactionalRunRouteDependencies(
@@ -6064,6 +6197,8 @@ app.include_router(
     create_frame_review_router(
         FrameReviewRouteDependencies(
             assert_project=_assert_project,
+            production_output=_production_output,
+            production_export=_production_export,
             refresh_project_scaffold=_refresh_project_scaffold,
             workspace_snapshot=_workspace_snapshot,
             get_assets_persistence=lambda: get_assets_persistence(supabase_http_client),
@@ -6085,6 +6220,7 @@ app.include_router(
     create_output_router(
         OutputRouteDependencies(
             assert_project=_assert_project,
+            production_output=_production_output,
             workspace_snapshot=_output_workspace_snapshot_async,
         )
     )
@@ -6095,6 +6231,7 @@ app.include_router(
     create_timeline_router(
         TimelineRouteDependencies(
             assert_project=_assert_project,
+            production_output=_production_output,
             workspace_snapshot=_workspace_snapshot,
             continue_workflow_gate=_continue_workflow_gate,
             timeline_overrides=_timeline_overrides,

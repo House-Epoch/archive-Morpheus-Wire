@@ -32,6 +32,12 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[Worker and Job Lifecycle]] — claim, heartbeat, state machine, terminal classes.
 - [[Story Atom Runner]] — subprocess contract, pins, exit codes, package leaves.
 - [[Media Layer]] — handlers, providers, spend authorization, artifact writeback.
+- [[MS Director Media Input]] — exact cloud image/observation input and the remaining per-frame loop.
+- [[MS Paid Director]] — one-request dispatch, cloud recovery and atomic usage accounting.
+- [[MS Frame Acceptance]] — ordered coverage slots, cloud evidence, accepted takes and board revision transactions.
+- [[MS Production Run Approval]] — explicit Studio budget/review approval, durable bootstrap and claimed director worker routing.
+- [[MS Video Renderer Profiles]] — exact finite renderer choices, supported visual inputs and unresolved provider capabilities.
+- [[MS Paid Media and Output]] — durable wallet execution, paid recovery, clip acceptance and current accepted exports.
 - [[Data Model]] — Supabase tables, RPCs, RLS, buckets.
 - [[Storage and CDN]] — signed URLs, transforms, caching, static assets.
 - [[Studio Frontend]] — SPA, data flow, polling and sockets, UI states.
@@ -50,6 +56,8 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 
 - [[Deploy]] · [[Environment Variables]] · [[Local Development]]
 - [[Incident Playbook]] · [[Supabase Read-only Queries]] · [[Vendor Pin Bump]]
+- [[Source Extent Repair]] — exact owner-approved coordinate corrections, atomic cloud checkpoint publication and fenced recovery.
+- [[MS Executor Renewal]] — seven-day provider evidence, exact cloud proofs and operator renewal/reapproval.
 
 ## Decisions
 
@@ -64,6 +72,14 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[ADR-009 Director agents steer prompts on the Morpheus side]]
 
 ## Reports
+
+- [[MS Package Smoke Baseline Audit]] — isolated main-branch reproduction and
+  structural proof for corrected frozen reference expectations and trace hashes.
+- [[MS Deployment Readiness Instructions]] — runtime defaults, rollout flags,
+  required live probe and bootstrap version-skew evidence.
+
+- [[MS Handoff Takeover Audit]] - independent cross-repository audit, tested
+  authoring/context fixes, cloud checkpoint evidence and remaining release gates.
 
 - [[2026-09-03 Live Census]] — jobs, projects, failure classes on the day of the redesign.
 - [[2026-09-03 Cleanup Report]] — what this session changed, verified how.

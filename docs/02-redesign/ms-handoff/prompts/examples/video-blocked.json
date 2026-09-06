@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0.0",
+  "agent_role": "video_director",
+  "context_id": "context_clip_0001",
+  "status": "blocked",
+  "result": null,
+  "missing_ids": [],
+  "errors": [
+    {
+      "code": "BUDGET_EXHAUSTED",
+      "object_id": "budget_v1",
+      "pointer": "/",
+      "message": "The current budget assessment allows no further video attempt. No executable clip direction can proceed under this authorization.",
+      "owner": "budget_service",
+      "severity": "blocking"
+    }
+  ],
+  "decision_summary": "The current budget assessment allows no further video attempt. No executable clip direction can proceed under this authorization."
+}

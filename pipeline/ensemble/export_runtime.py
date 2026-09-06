@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
-
+from typing import Any
 
 
 class ExportRuntimeError(RuntimeError):
@@ -87,6 +88,26 @@ def _duration(payload: dict[str, Any]) -> float:
         return float((payload.get("format") or {}).get("duration") or 0.0)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _has_measurable_loudness(path: Path, ffmpeg: str) -> bool:
+    """Silent/below-gate audio has no finite loudness to normalize.
+
+    FFmpeg can emit NaN samples when loudnorm is applied to such audio and
+    AAC correctly refuses them. Preserve the already normalized source track
+    when its measured integrated loudness is not finite.
+    """
+    measured = subprocess.run([ffmpeg, '-hide_banner', '-nostats', '-i', str(path),
+        '-vn', '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json', '-f', 'null', '-'],
+        capture_output=True, text=True, check=False)
+    if measured.returncode:
+        raise ExportRuntimeError('Could not measure final audio before normalization')
+    blocks = re.findall(r'\{[^{}]*"input_i"[^{}]*\}', measured.stderr or '')
+    try:
+        result = json.loads(blocks[-1])
+        return all(math.isfinite(float(result[key])) for key in ('input_i', 'input_tp'))
+    except (IndexError, KeyError, ValueError, TypeError) as exc:
+        raise ExportRuntimeError('Final audio loudness measurement is malformed') from exc
 
 
 def _frame_exact_duration(source_duration: float, *, fps: float = 24.0) -> float:
@@ -252,7 +273,7 @@ def export_ordered_clips(
         [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_path), "-c", "copy", str(draft)],
         label="concatenate clips",
     )
-    if any_real_audio:
+    if any_real_audio and _has_measurable_loudness(draft, ffmpeg):
         _run(
             [
                 ffmpeg, "-y", "-i", str(draft),

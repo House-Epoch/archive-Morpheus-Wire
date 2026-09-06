@@ -1,0 +1,413 @@
+{
+  "schema_version": "1.0.0",
+  "project_id": "project_fixture",
+  "catalog_revision": "catalog_v1",
+  "story_revision": "story_v1",
+  "look_revision": "look_v1",
+  "entries": [
+    {
+      "entity_id": "aes_main",
+      "kind": "style",
+      "display_name": "aes_main",
+      "description": "{\"body\":\"\",\"fields\":{\"advancements\":\"Oil lamp; hand-worked wood and metal; no engines or electric light.\",\"cid\":\"aes_main\",\"evidence\":[\"r0005-r0022\"],\"kind\":\"implied\",\"period_characteristics\":\"Wood joined and worn smooth by use; iron and brass hand-finished; heavy wool and cotton garments mended at stress points; oil-lamp illumination.\",\"principles\":[\"light falls from one fixed point and everything else accepts the resulting shadow\",\"every object shows the material it is made from and the work that shaped it\"],\"qualities\":[{\"name\":\"single warm light source\",\"shows_as\":\"one brass lamp casting directed light across the counter while surrounding space remains dim\"},{\"name\":\"functional materials left visible\",\"shows_as\":\"wood grain, wool weave, brass surface, glass tag all retain their unaltered character\"},{\"name\":\"continuous background activity\",\"shows_as\":\"dockworkers and clerk perform repeated tasks without pause or emphasis\"}],\"register\":\"Dusk harbor counter under one brass lamp, wooden surfaces, practical wool garments, brass key with blue tag, continuous background movement.\",\"restraint\":\"Refuses added locations; refuses new props; refuses decorative lighting; refuses any alteration to stated wardrobe or dialogue.\",\"tags\":{\"authored_by\":\"aesthetic_agent\",\"kind\":\"interpret\",\"scope\":\"full-feature\",\"wave\":\"1\"}}}",
+      "source_ids": [
+        "aes_main"
+      ],
+      "context_ids": [],
+      "variants": [
+        {
+          "variant_id": "aes_main",
+          "component_ids": [
+            "aes_main"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "text_only",
+          "assets": []
+        }
+      ]
+    },
+    {
+      "entity_id": "cast_clerk",
+      "kind": "cast",
+      "display_name": "the clerk",
+      "description": "{\"body\":\"\",\"fields\":{\"ages\":[\"age_clerk_adult\"],\"aliases\":[{\"expression\":\"a clerk in a cream apron\",\"first_seen\":\"r0007\"}],\"avoids\":\"interruption\",\"branch\":\"person\",\"cid\":\"cast_clerk\",\"color\":{\"eyes\":\"gray\",\"hair\":\"light brown\",\"skin\":\"pale\"},\"contradiction\":\"none shown\",\"delivery\":\"silent\",\"description\":\"Adult human male of ordinary proportions.\",\"disposition\":\"attentive to work\",\"edges\":[{\"to\":\"spc_human\",\"type\":\"belongs_to\"}],\"first_seen\":\"r0007\",\"gender\":\"male\",\"genotype\":\"spc_human\",\"humour\":\"none shown\",\"moral_line\":\"none shown\",\"name\":\"the clerk\",\"pitch\":\"medium\",\"primary_age_id\":\"age_clerk_adult\",\"station\":\"cup stacker\",\"tags\":{\"authored_by\":\"cast_agent\",\"kind\":\"declare\",\"wave\":\"2\"},\"tells\":\"continues repeated motion without pause\",\"timbre\":\"neutral\",\"tone\":\"task-focused\",\"under_pressure\":\"unchanged\",\"wants\":\"complete stacking\"}}",
+      "source_ids": [
+        "cast_clerk",
+        "age_clerk_adult",
+        "state_clerk_working_at_counter"
+      ],
+      "context_ids": [
+        "spc_human"
+      ],
+      "variants": [
+        {
+          "variant_id": "cast_clerk",
+          "component_ids": [
+            "cast_clerk"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        },
+        {
+          "variant_id": "age_clerk_adult",
+          "component_ids": [
+            "cast_clerk",
+            "age_clerk_adult"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        },
+        {
+          "variant_id": "state_clerk_working_at_counter",
+          "component_ids": [
+            "cast_clerk",
+            "age_clerk_adult",
+            "state_clerk_working_at_counter"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        }
+      ]
+    },
+    {
+      "entity_id": "cast_ivo",
+      "kind": "cast",
+      "display_name": "Ivo",
+      "description": "{\"body\":\"\",\"fields\":{\"ages\":[\"age_ivo_adult\"],\"aliases\":[{\"expression\":\"Ivo\",\"first_seen\":\"r0006\"},{\"expression\":\"an adult man in a red scarf\",\"first_seen\":\"r0006\"}],\"avoids\":\"unnecessary movement\",\"branch\":\"person\",\"cid\":\"cast_ivo\",\"color\":{\"eyes\":\"hazel\",\"hair\":\"brown\",\"skin\":\"fair with ruddy tone\"},\"contradiction\":\"none shown\",\"delivery\":\"concise\",\"description\":\"Adult human male of ordinary proportions.\",\"disposition\":\"reliable\",\"edges\":[{\"to\":\"spc_human\",\"type\":\"belongs_to\"}],\"first_seen\":\"r0006\",\"gender\":\"male\",\"genotype\":\"spc_human\",\"humour\":\"none shown\",\"moral_line\":\"keeps word given\",\"name\":\"Ivo\",\"pitch\":\"low\",\"primary_age_id\":\"age_ivo_adult\",\"station\":\"counter attendant\",\"tags\":{\"authored_by\":\"cast_agent\",\"kind\":\"declare\",\"wave\":\"2\"},\"tells\":\"meets eyes after examining object\",\"timbre\":\"even\",\"tone\":\"assuring\",\"under_pressure\":\"calm\",\"wants\":\"to fulfill the request\"}}",
+      "source_ids": [
+        "cast_ivo",
+        "age_ivo_adult",
+        "state_ivo_dusk_counter_exchange",
+        "state_ivo_dusk_counter_holding_key"
+      ],
+      "context_ids": [
+        "spc_human"
+      ],
+      "variants": [
+        {
+          "variant_id": "cast_ivo",
+          "component_ids": [
+            "cast_ivo"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        },
+        {
+          "variant_id": "age_ivo_adult",
+          "component_ids": [
+            "cast_ivo",
+            "age_ivo_adult"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        },
+        {
+          "variant_id": "state_ivo_dusk_counter_exchange",
+          "component_ids": [
+            "cast_ivo",
+            "age_ivo_adult",
+            "state_ivo_dusk_counter_exchange"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        },
+        {
+          "variant_id": "state_ivo_dusk_counter_holding_key",
+          "component_ids": [
+            "cast_ivo",
+            "age_ivo_adult",
+            "state_ivo_dusk_counter_holding_key"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        }
+      ]
+    },
+    {
+      "entity_id": "cast_mara",
+      "kind": "cast",
+      "display_name": "Mara",
+      "description": "{\"body\":\"\",\"fields\":{\"ages\":[\"age_mara_adult\"],\"aliases\":[{\"expression\":\"Mara\",\"first_seen\":\"r0005\"},{\"expression\":\"an adult woman in a blue coat\",\"first_seen\":\"r0005\"}],\"avoids\":\"prolonged presence\",\"branch\":\"person\",\"cid\":\"cast_mara\",\"color\":{\"eyes\":\"medium brown\",\"hair\":\"dark brown\",\"skin\":\"warm olive\"},\"contradiction\":\"none shown\",\"delivery\":\"measured\",\"description\":\"Adult human female of ordinary proportions.\",\"disposition\":\"resolute\",\"edges\":[{\"to\":\"spc_human\",\"type\":\"belongs_to\"}],\"first_seen\":\"r0005\",\"gender\":\"female\",\"genotype\":\"spc_human\",\"humour\":\"none shown\",\"moral_line\":\"honors commitments made\",\"name\":\"Mara\",\"pitch\":\"medium\",\"primary_age_id\":\"age_mara_adult\",\"station\":\"harbor visitor\",\"tags\":{\"authored_by\":\"cast_agent\",\"kind\":\"declare\",\"wave\":\"2\"},\"tells\":\"places object and states terms plainly\",\"timbre\":\"clear\",\"tone\":\"direct\",\"under_pressure\":\"steady\",\"wants\":\"the key held until morning\"}}",
+      "source_ids": [
+        "cast_mara",
+        "age_mara_adult",
+        "state_mara_harbor_exchange"
+      ],
+      "context_ids": [
+        "spc_human"
+      ],
+      "variants": [
+        {
+          "variant_id": "cast_mara",
+          "component_ids": [
+            "cast_mara"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        },
+        {
+          "variant_id": "age_mara_adult",
+          "component_ids": [
+            "cast_mara",
+            "age_mara_adult"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        },
+        {
+          "variant_id": "state_mara_harbor_exchange",
+          "component_ids": [
+            "cast_mara",
+            "age_mara_adult",
+            "state_mara_harbor_exchange"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        }
+      ]
+    },
+    {
+      "entity_id": "crd_dockworkers",
+      "kind": "crowd",
+      "display_name": "dockworkers",
+      "description": "{\"body\":\"\",\"fields\":{\"age_mix\":\"adult\",\"appearance\":\"Distant working figures in functional harbor clothing crossing the quay at dusk; salt-dulled garments and boots visible only at distance under low light.\",\"applies_by_scope\":{\"feature-length\":[\"chr_0002\",\"chr_0009\"]},\"branch\":\"person\",\"cid\":\"crd_dockworkers\",\"first_seen\":\"r0007\",\"genotype\":\"spc_human\",\"how_many\":\"six\",\"label\":\"dockworkers\",\"sex_mix\":\"unspecified\",\"tags\":{\"authored_by\":\"body_roster_agent\",\"kind\":\"declare\",\"wave\":\"2.2\"}}}",
+      "source_ids": [
+        "crd_dockworkers"
+      ],
+      "context_ids": [
+        "spc_human",
+        "chr_0002",
+        "chr_0009"
+      ],
+      "variants": [
+        {
+          "variant_id": "crd_dockworkers",
+          "component_ids": [
+            "crd_dockworkers"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        }
+      ]
+    },
+    {
+      "entity_id": "cul_harbour_idiom",
+      "kind": "culture",
+      "display_name": "the harbour idiom",
+      "description": "{\"body\":\"\",\"fields\":{\"cid\":\"cul_harbour_idiom\",\"definition\":\"Harbor people whose work follows the light and the quay traffic at dusk. Trust is shown by leaving a marked key overnight at the counter. Households and crews overlap; a clerk stacks cups while dockworkers pass. Meals and rest keyed to the tide and the lamp. The brass key with blue tag marks an obligation that ends at morning.\",\"evidence\":[\"r0005-r0010\",\"r0012-r0017\",\"r0019-r0021\"],\"kind\":\"implied\",\"markers\":[\"key placed on counter between two people\",\"right hand takes the key\",\"dockworkers remain in background without speaking\"],\"name\":\"the harbour idiom\",\"registers\":{\"everyday\":{\"bottoms\":\"trousers under coat\",\"footware\":\"boots for quay walking\",\"headware\":\"bare-headed\",\"top\":\"blue coat\"},\"formal\":{\"bottoms\":\"trousers\",\"footware\":\"boots\",\"headware\":\"bare-headed\",\"top\":\"red scarf at neck over coat\"},\"mourning\":{\"bottoms\":\"trousers\",\"footware\":\"boots\",\"headware\":\"bare-headed\",\"top\":\"coat reversed\"},\"working\":{\"bottoms\":\"trousers\",\"footware\":\"boots for standing at counter\",\"headware\":\"bare-headed\",\"top\":\"cream apron over shirt\"}},\"tags\":{\"authored_by\":\"cultures_agent\",\"kind\":\"interpret\",\"wave\":\"1\"}}}",
+      "source_ids": [
+        "cul_harbour_idiom"
+      ],
+      "context_ids": [],
+      "variants": [
+        {
+          "variant_id": "cul_harbour_idiom",
+          "component_ids": [
+            "cul_harbour_idiom"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "text_only",
+          "assets": []
+        }
+      ]
+    },
+    {
+      "entity_id": "loc_harbor_counter",
+      "kind": "location",
+      "display_name": "the harbor counter",
+      "description": "{\"body\":\"\",\"fields\":{\"aliases\":[{\"expression\":\"wooden harbor counter\",\"first_seen\":\"r0005\"},{\"expression\":\"harbor counter\",\"first_seen\":\"r0005\"}],\"cid\":\"loc_harbor_counter\",\"description\":\"Interior space at dusk containing a wooden counter running left to right, with a door on the left wall and a window showing the quay beyond; single brass lamp providing directed warm light across the counter surface; functional wood construction with visible grain.\",\"entered\":true,\"entrance\":\"the door on the left at 000\",\"first_seen\":\"r0005\",\"has_exterior\":false,\"has_interior\":true,\"name\":\"the harbor counter\",\"radial\":{\"000\":\"Door on the left wall, exit used by Mara; open floor space immediately inside.\",\"060\":\"Left end of the wooden counter where Mara stands; brass lamp positioned above the counter surface casting warm directed light.\",\"120\":\"Center span of the wooden counter between the two figures; round blue tag visible on the brass key resting on the surface.\",\"180\":\"Right end of the wooden counter where Ivo stands; clerk stacking cups in the space directly behind.\",\"240\":\"Window wall showing the quay beyond with distant dockworkers crossing; dim exterior light at dusk.\",\"300\":\"Blank wall returning toward the entrance door; open circulation space along the near side of the counter.\"},\"scale\":\"room\",\"sub_locations\":[],\"tags\":{\"authored_by\":\"location_agent\",\"kind\":\"declare\",\"wave\":\"2\"}}}",
+      "source_ids": [
+        "loc_harbor_counter"
+      ],
+      "context_ids": [],
+      "variants": [
+        {
+          "variant_id": "loc_harbor_counter",
+          "component_ids": [
+            "loc_harbor_counter"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        }
+      ]
+    },
+    {
+      "entity_id": "prop_brass_key",
+      "kind": "prop",
+      "display_name": "brass key with round blue tag",
+      "description": "{\"body\":\"\",\"fields\":{\"aliases\":[{\"expression\":\"small brass key with a round blue tag\",\"first_seen\":\"r0012\"}],\"cid\":\"prop_brass_key\",\"description\":\"small brass key with round blue tag\",\"first_seen\":\"r0012\",\"function\":\"object left in trust to be kept until morning\",\"modes\":[\"mode_brass_key_on_counter\",\"mode_brass_key_held\"],\"name\":\"brass key with round blue tag\",\"operation\":\"placed on counter between two people; taken in right hand; held continuously\",\"seen\":true,\"tags\":{\"authored_by\":\"prop_agent\",\"kind\":\"declare\",\"wave\":\"2\"}}}",
+      "source_ids": [
+        "prop_brass_key",
+        "mode_brass_key_on_counter",
+        "mode_brass_key_held"
+      ],
+      "context_ids": [],
+      "variants": [
+        {
+          "variant_id": "prop_brass_key",
+          "component_ids": [
+            "prop_brass_key"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        },
+        {
+          "variant_id": "mode_brass_key_on_counter",
+          "component_ids": [
+            "prop_brass_key",
+            "mode_brass_key_on_counter"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        },
+        {
+          "variant_id": "mode_brass_key_held",
+          "component_ids": [
+            "prop_brass_key",
+            "mode_brass_key_held"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "reference_pending",
+          "assets": []
+        }
+      ]
+    },
+    {
+      "entity_id": "spc_human",
+      "kind": "species",
+      "display_name": "human",
+      "description": "{\"body\":\"\",\"fields\":{\"aliases\":[{\"expression\":\"adult woman\",\"first_seen\":\"r0005\"},{\"expression\":\"adult man\",\"first_seen\":\"r0006\"},{\"expression\":\"clerk\",\"first_seen\":\"r0007\"}],\"capabilities\":\"Ordinary human body.\",\"cid\":\"spc_human\",\"evidence\":[\"r0005-r0007\"],\"female\":\"\",\"general\":\"Adult human body plan, upright bipedal posture, two arms with hands, two legs with plantigrade feet, skin covering, head with forward-facing eyes, external nose, mouth, ears; ordinary human scale and proportions.\",\"kind\":\"stated\",\"life_stages\":[],\"lifespan\":\"\",\"limits\":\"Ordinary human body.\",\"male\":\"\",\"name\":\"human\",\"reproduction_and_kinship\":\"Not established beyond ordinary human kinship.\",\"sensory\":\"Ordinary human senses.\",\"tags\":{\"authored_by\":\"species_agent\",\"kind\":\"declare\",\"wave\":\"1\"}}}",
+      "source_ids": [
+        "spc_human"
+      ],
+      "context_ids": [],
+      "variants": [
+        {
+          "variant_id": "spc_human",
+          "component_ids": [
+            "spc_human"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "text_only",
+          "assets": []
+        }
+      ]
+    },
+    {
+      "entity_id": "syn_main",
+      "kind": "context",
+      "display_name": "syn_main",
+      "description": "{\"body\":\"\",\"fields\":{\"changes\":\"Mara has placed the key between them and exited through the door on the left; Ivo remains behind the counter holding the same brass key with its blue tag.\",\"cid\":\"syn_main\",\"costs\":\"The separation after the exchange, with Mara gone and Ivo alone in possession of the key under the continuing presence of the clerk and dockworkers.\",\"ends_on\":\"Ivo stays behind the counter holding the brass key with its blue tag while the clerk continues stacking cups and the dockworkers continue along the quay.\",\"follows\":\"Mara and Ivo at the wooden harbor counter, with the clerk stacking cups and the dockworkers crossing the quay as background.\",\"not_this\":\"Not a confrontation or revelation between the two adults. Not an arrival, departure, or new event beyond the key exchange and exit described.\",\"premise\":\"An adult woman in a blue coat places a small brass key with a round blue tag on a wooden harbor counter at dusk and asks an adult man in a red scarf to keep it until morning. The man accepts the responsibility while a clerk stacks cups behind him and dockworkers cross the quay beyond the window. Warm light from one brass lamp falls across the counter where the exchange occurs.\",\"tags\":{\"authored_by\":\"synopsis_agent\",\"kind\":\"interpret\",\"wave\":\"1\"},\"turns_on\":\"The commitment to hold the brass key with its blue tag until morning and the assurance of remaining present at the counter.\"}}",
+      "source_ids": [
+        "syn_main"
+      ],
+      "context_ids": [],
+      "variants": [
+        {
+          "variant_id": "syn_main",
+          "component_ids": [
+            "syn_main"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "text_only",
+          "assets": []
+        }
+      ]
+    },
+    {
+      "entity_id": "vis_main",
+      "kind": "style",
+      "display_name": "vis_main",
+      "description": "{\"body\":\"\",\"fields\":{\"cid\":\"vis_main\",\"contrast\":\"Soft and low outdoors at dusk; narrow and hard under single brass lamp on counter.\",\"depth\":\"Counter plane separates foreground figures from distant quay and dockworkers; background remains legible behind subjects.\",\"evidence\":[\"r0009-r0010\",\"r0012-r0013\",\"r0015-r0017\",\"r0019-r0021\"],\"kind\":\"stated\",\"light_behaviour\":\"Single low brass lamp source from one side; warm spill across counter only. Shadows remain soft and minimal outside lamp radius.\",\"palette\":{\"accent\":{\"value\":\"brass with blue tag and red scarf\",\"where\":\"key, lamp, scarf, coat\"},\"flesh\":{\"value\":\"natural skin tones under warm lamp light\",\"where\":\"Mara, Ivo, clerk\"},\"ground\":{\"value\":\"weathered wood and dusk harbor tones\",\"where\":\"wooden counter, quay, harbor setting\"},\"signal\":{\"value\":\"brass warm highlight on key\",\"where\":\"key under lamp\"},\"void\":{\"value\":\"deep shadow brown-black\",\"where\":\"doorways, distant water, interior corners\"}},\"palette_logic\":\"Source establishes one brass lamp as sole warm source against dusk harbor and wood; blue coat/tag, red scarf, cream apron supply the only named color accents. Scheme never mixes warm accent with ground in same frame third except on the key itself.\",\"signature_image\":\"Brass key with round blue tag resting on wooden counter under single warm lamp, blue-coated hand near left edge, red-scarfed hand at right.\",\"tags\":{\"authored_by\":\"visuals_agent\",\"kind\":\"interpret\",\"wave\":\"1\"},\"texture\":\"Matte wood grain on counter, salt-dulled metal on key, fabric weave on coats and scarf; edges stay crisp where dry surfaces meet.\"}}",
+      "source_ids": [
+        "vis_main"
+      ],
+      "context_ids": [],
+      "variants": [
+        {
+          "variant_id": "vis_main",
+          "component_ids": [
+            "vis_main"
+          ],
+          "scene_ids": [],
+          "lane_ids": [],
+          "checkpoint_ids": [],
+          "identity_locks": [],
+          "availability": "text_only",
+          "assets": []
+        }
+      ]
+    }
+  ]
+}

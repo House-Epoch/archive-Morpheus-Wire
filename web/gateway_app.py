@@ -2534,6 +2534,14 @@ async def startup_event() -> None:
         template_root=str(TEMPLATE_ROOT),
         allowed_origins=ALLOWED_ORIGINS,
     )
+    # Local cloud-connected verification uses the real authenticated project
+    # routes and existing Storage buckets, but must not maintain other projects
+    # in the shared database. Hosted gateways remain responsible for global
+    # sweeps, payment reconciliation, bucket provisioning and outbox draining.
+    install_pipeline_event_sink()
+    if _env_truthy("MORPHEUSWIRE_LOCAL_DEV"):
+        gateway_log(logging.INFO, "gateway_global_maintenance_disabled", reason="local_dev")
+        return
     # Best-effort: make sure the Storage bucket used for media mirroring exists
     # on the current Supabase project. Failures are logged but do not abort
     # startup — the auth flows + /bridge/projects listing still work without
@@ -2546,7 +2554,6 @@ async def startup_event() -> None:
     # Route every WARNING/ERROR log_event across the gateway into the
     # structured Supabase events table so the UI + SQL queries see them
     # without having to tail Railway stdout.
-    install_pipeline_event_sink()
 
     # Admin Console usage tracker: the gateway is the read-path for the
     # console dashboards and also fires alert writes, so the drain task

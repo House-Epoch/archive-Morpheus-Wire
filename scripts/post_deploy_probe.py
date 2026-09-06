@@ -87,20 +87,26 @@ def check_latency(base: str, samples: int, budget_ms: float) -> dict:
     return {"ok": ok, "budget_ms": budget_ms, "samples": samples, "routes": rows}
 
 
-def check_stalls(lines: int, service: str) -> dict:
+def check_stalls(lines: int, service: str, environment: str = "production") -> dict:
     try:
-        raw = subprocess.run(
-            ["railway", "logs", "-n", str(lines), "--service", service],
-            capture_output=True, text=True, shell=os.name == "nt", timeout=180,
-        ).stdout
+        result = subprocess.run(
+            ["railway", "logs", "-n", str(lines), "--service", service, "--environment", environment],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            shell=os.name == "nt", timeout=180,
+        )
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"railway logs unavailable: {type(exc).__name__}"}
-    events = [line for line in raw.splitlines() if 'event="event_loop_stall"' in line]
+    if result.returncode != 0 or not result.stdout.strip():
+        return {"ok": False, "error": "railway logs failed or returned no evidence"}
+    raw = result.stdout
+    events = [line for line in raw.splitlines() if re.search(
+        r'(?:event=|"event"\s*:\s*)"event_loop_stall"', line
+    )]
     by_service = Counter()
     frames = Counter()
     for line in events:
-        svc = re.search(r'"service":"([^"]+)"', line)
-        diag = re.search(r'"diagnosis":"([^"]+)"', line)
+        svc = re.search(r'"service"\s*:\s*"([^"]+)"', line)
+        diag = re.search(r'"diagnosis"\s*:\s*"([^"]+)"', line)
         by_service[f"{svc.group(1) if svc else '?'}/{diag.group(1) if diag else '?'}"] += 1
         loop = re.search(r'"loop_frames":\[([^\]]*)\]', line)
         block = loop.group(1) if loop and loop.group(1) else ""
@@ -111,7 +117,9 @@ def check_stalls(lines: int, service: str) -> dict:
             frames[frame] += 1
     gateway = sum(count for key, count in by_service.items() if key.startswith("web-gateway/"))
     return {
-        "ok": gateway == 0,
+        "ok": gateway == 0 and not any(key.startswith("?/") for key in by_service),
+        "environment": environment,
+        "service": service,
         "lines_scanned": len(raw.splitlines()),
         "stall_events": len(events),
         "by_service_and_diagnosis": dict(by_service),
@@ -143,12 +151,14 @@ def check_smoke(base: str) -> dict:
         "--reporter=list", "--timeout", "120000",
     ]
     start = time.perf_counter()
-    result = subprocess.run(cmd, cwd=REPO / "apps" / "morpheus-studio", env=env, capture_output=True, text=True, shell=os.name == "nt")
+    result = subprocess.run(cmd, cwd=REPO / "apps" / "morpheus-studio", env=env,
+                            capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", shell=os.name == "nt")
     output = (result.stdout or "") + (result.stderr or "")
     passed = re.search(r"(\d+) passed", output)
     failed = re.search(r"(\d+) failed", output)
     return {
-        "ok": result.returncode == 0,
+        "ok": result.returncode == 0 and passed is not None and int(passed.group(1)) == 3 and failed is None,
         "seconds": round(time.perf_counter() - start, 1),
         "passed": int(passed.group(1)) if passed else 0,
         "failed": int(failed.group(1)) if failed else 0,
@@ -163,6 +173,7 @@ def main() -> int:
     parser.add_argument("--budget-ms", type=float, default=1500.0)
     parser.add_argument("--lines", type=int, default=2000, help="railway log lines to scan")
     parser.add_argument("--service", default="web")
+    parser.add_argument("--environment", default="production", help="Railway environment for matching deployment logs; never inherit a dev link")
     parser.add_argument("--skip-stalls", action="store_true")
     parser.add_argument("--skip-smoke", action="store_true")
     args = parser.parse_args()
@@ -171,7 +182,7 @@ def main() -> int:
     report["latency"] = check_latency(args.base, args.samples, args.budget_ms)
     print(json.dumps({"latency": report["latency"]}, indent=1), flush=True)
     if not args.skip_stalls:
-        report["stalls"] = check_stalls(args.lines, args.service)
+        report["stalls"] = check_stalls(args.lines, args.service, args.environment)
         print(json.dumps({"stalls": report["stalls"]}, indent=1), flush=True)
     if not args.skip_smoke:
         report["smoke"] = check_smoke(args.base)

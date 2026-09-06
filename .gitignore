@@ -98,6 +98,8 @@ media/__pycache__/
 !/tests/fixtures/graph_v5/
 # Deterministic progress-safety graphs (prop-mode resolve + waiting-but-rendered)
 !/tests/fixtures/progress_safety/
+# Read-only canonical source catalog for bounded renderer projection tests.
+!/tests/fixtures/ms_video/
 
 # Debug-run logs (test38 harness + playwright install helper)
 .test38-*.log

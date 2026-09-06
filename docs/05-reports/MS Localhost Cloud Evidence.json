@@ -1,0 +1,81 @@
+{
+  "project_id": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp",
+  "project_exists": true,
+  "source_text_in_cloud_concept": true,
+  "assets": [
+    {
+      "logical_path": "graph/production_state.json",
+      "storage_bucket": "project-assets",
+      "storage_object_path": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp/graph/production_state.json"
+    },
+    {
+      "logical_path": "CLAUDE.md",
+      "storage_bucket": "project-assets",
+      "storage_object_path": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp/CLAUDE.md"
+    },
+    {
+      "logical_path": "project_manifest.json",
+      "storage_bucket": "project-assets",
+      "storage_object_path": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp/project_manifest.json"
+    },
+    {
+      "logical_path": "dialogue.json",
+      "storage_bucket": "project-assets",
+      "storage_object_path": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp/dialogue.json"
+    },
+    {
+      "logical_path": "source_files/onboarding_config.json",
+      "storage_bucket": "project-assets",
+      "storage_object_path": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp/source_files/onboarding_config.json"
+    },
+    {
+      "logical_path": "source_files/.normalized/ms-local-cloud-source_da375816.txt",
+      "storage_bucket": "project-assets",
+      "storage_object_path": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp/source_files/normalized/ms-local-cloud-source_da375816.txt"
+    },
+    {
+      "logical_path": "source_files/source_index.json",
+      "storage_bucket": "project-assets",
+      "storage_object_path": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp/source_files/source_index.json"
+    },
+    {
+      "logical_path": "source_files/visual_references.md",
+      "storage_bucket": "project-assets",
+      "storage_object_path": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp/source_files/visual_references.md"
+    },
+    {
+      "logical_path": "source_files/pitch.md",
+      "storage_bucket": "project-assets",
+      "storage_object_path": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp/source_files/pitch.md"
+    },
+    {
+      "logical_path": "source_files/ms-local-cloud-source.txt",
+      "storage_bucket": "project-assets",
+      "storage_object_path": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp/source_files/ms-local-cloud-source.txt"
+    },
+    {
+      "logical_path": "source_files/.normalized/pitch_3ef7686b.txt",
+      "storage_bucket": "project-assets",
+      "storage_object_path": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp/source_files/normalized/pitch_3ef7686b.txt"
+    }
+  ],
+  "source_proofs": [
+    {
+      "logical_path": "source_files/.normalized/ms-local-cloud-source_da375816.txt",
+      "storage_bucket": "project-assets",
+      "storage_object_path": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp/source_files/normalized/ms-local-cloud-source_da375816.txt",
+      "bytes": 243,
+      "sha256": "d3515b3ef0e89abd7de2ee0775fff1b483b4f70528632f7a920f99fce0319c14",
+      "matches_upload": true
+    },
+    {
+      "logical_path": "source_files/ms-local-cloud-source.txt",
+      "storage_bucket": "project-assets",
+      "storage_object_path": "ms_local_cloud_proof_20260905_1788602943818_1ayz1cncvzdjvppqp6k98dhcmp/source_files/ms-local-cloud-source.txt",
+      "bytes": 243,
+      "sha256": "d3515b3ef0e89abd7de2ee0775fff1b483b4f70528632f7a920f99fce0319c14",
+      "matches_upload": true
+    }
+  ],
+  "job_count": 0
+}

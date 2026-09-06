@@ -1138,7 +1138,11 @@ def _tasks(
 
 def _graph_native_reference_ids(sa: StoryAtomGraph) -> set[str]:
     ids: set[str] = set()
-    for getter_name in ("extras", "crowds", "props", "locations", "sublocations"):
+    # Only extra/crowd identities lack a package family. Props and locations
+    # have authoritative base packages; exempting every graph row here lets a
+    # partial handoff purchase reconstructed identities. Named-room placeholder
+    # recovery has its own exact parent-bound exception in the selector.
+    for getter_name in ("extras", "crowds"):
         getter = getattr(sa, getter_name, None)
         if not callable(getter):
             continue

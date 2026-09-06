@@ -32,24 +32,23 @@ from typing import Any
 
 from PIL import Image
 
+from media.paths import frame_video_path, video_input_frame_path
 from pipeline.llm.xai_client import XAI_BASE_URL
-from pipeline.whisper_check import quote_dialogue_for_video_request
 from pipeline.video_api_audit import file_metadata, write_video_api_input_audit
 from pipeline.video_clip_preset import lead_with_video_clip_prefix
-
-from media.paths import frame_video_path, video_input_frame_path
+from pipeline.whisper_check import quote_dialogue_for_video_request
 
 from .base import (
-    BaseHandler,
-    video_input_image_usd,
     POLL_BACKOFF_FACTOR,
     POLL_INITIAL_INTERVAL_S,
     POLL_MAX_ATTEMPTS,
     POLL_MAX_INTERVAL_S,
     POLL_TRANSIENT_ERROR_RETRIES,
+    BaseHandler,
     _replicate_cost_shape,
     _tail_text,
     _trace_fields,
+    video_input_image_usd,
 )
 from .models import (
     VideoClipInput,
@@ -507,8 +506,10 @@ class VideoClipHandler(BaseHandler):
         self,
         payload: dict[str, Any],
         extra_headers: dict[str, str],
+        *,
+        endpoint: str = XAI_VIDEO_GENERATIONS_PATH,
     ) -> dict[str, Any]:
-        url = f"{XAI_BASE_URL}{XAI_VIDEO_GENERATIONS_PATH}"
+        url = f"{XAI_BASE_URL}{endpoint}"
         headers = self._xai_headers(extra_headers)
         try:
             from observability.api_call_logger import record_api_call_async
@@ -517,9 +518,9 @@ class VideoClipHandler(BaseHandler):
         else:
             async with record_api_call_async(
                 provider="xai",
-                api_name="videos.generations",
+                api_name=endpoint.strip('/').replace('/', '.'),
                 method="POST",
-                endpoint=XAI_VIDEO_GENERATIONS_PATH,
+                endpoint=endpoint,
                 request_payload=payload,
                 metadata={
                     "model": payload.get("model"),
@@ -541,7 +542,7 @@ class VideoClipHandler(BaseHandler):
             )
         try:
             submitted = response.json()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise XAIVideoError(
                 f"xAI video submit returned non-JSON: {_tail_text(response.text)}"
             ) from exc
@@ -572,7 +573,7 @@ class VideoClipHandler(BaseHandler):
                 response = await self.client.get(url, headers=headers)
                 response.raise_for_status()
                 body = response.json()
-            except Exception as exc:  # noqa: BLE001 - transient poll failures
+            except Exception as exc:
                 consecutive_failures += 1
                 if consecutive_failures > POLL_TRANSIENT_ERROR_RETRIES:
                     raise XAIVideoError(
@@ -650,6 +651,8 @@ class VideoClipHandler(BaseHandler):
         return url.strip() if isinstance(url, str) and url.strip() else ""
 
     async def generate(self, inp: VideoClipInput) -> VideoClipOutput:
+        if inp.selected_profile_request is not None:
+            return await self._generate_selected_profile(inp)
         t0 = time.monotonic()
         model = video_model_for_media_style(inp.media_style)
         is_seedance = model == "bytedance/seedance-2.5"
@@ -843,7 +846,7 @@ class VideoClipHandler(BaseHandler):
             reference_uris = (
                 await self.upload_many(reference_paths) if reference_paths else []
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 -- bare-except-ok: report a pre-submission input transport failure
             return VideoClipOutput(
                 success=False,
                 frame_id=inp.frame_id,
@@ -1158,6 +1161,160 @@ class VideoClipHandler(BaseHandler):
             resolution=SEEDANCE_VIDEO_RESOLUTION if is_seedance else XAI_VIDEO_RESOLUTION,
             elapsed_s=time.monotonic() - t0,
         )
+
+    async def _generate_selected_profile(self, inp: VideoClipInput) -> VideoClipOutput:
+        """One authorized renderer submission, or GET-only receipt recovery.
+
+        The cloud execution service binds ``authorized_request_digest`` after
+        its durable begin_submission transaction. The response callback must
+        persist to cloud before any poll, billing annotation or download. No
+        legacy packing, shortening, retries, audio fallback or style routing.
+        """
+        from pipeline.directing.video_routes import (
+            get_video_profile,
+            validate_compiled_video_request,
+        )
+
+        t0 = time.monotonic()
+        request = validate_compiled_video_request(inp.selected_profile_request or {})
+        profile = get_video_profile(request['request_profile_id'])
+        if inp.authorized_request_digest != request['request_digest']:
+            raise ValueError('Selected video request lacks its exact durable spend authorization')
+        if inp.on_provider_receipt is None:
+            raise ValueError('Selected video request requires a durable provider receipt callback')
+        if profile.provider == 'replicate':
+            return await self._generate_selected_replicate_profile(inp, request, profile)
+        if profile.provider != 'xai' or not self.xai_key:
+            raise ValueError('Selected renderer provider is unavailable')
+        request_id = inp.recover_request_id
+        if request_id and (len(request_id) > 200 or not all(c.isalnum() or c in '-_' for c in request_id)):
+            raise ValueError('Malformed recovered provider request ID')
+        payload = request['payload']
+        headers = self._build_request_headers(run_id=inp.run_id or '', phase=inp.phase,
+            frame_id=inp.frame_id, asset_id=inp.frame_id)
+        output_path = inp.output_dir / frame_video_path(inp.frame_id)
+        output_url = ''
+        completed: dict[str, Any] = {}
+        receipt: dict[str, Any] = {}
+        warnings: list[str] = []
+        try:
+            if not request_id:
+                submitted = await self._xai_video_submit(payload, headers, endpoint=profile.endpoint)
+                request_id = str(submitted.get('request_id') or submitted.get('id') or '').strip()
+                if not request_id:
+                    raise XAIVideoError('Provider accepted submission without a recoverable request ID')
+                receipt = {'phase': 'submitted', 'request_digest': request['request_digest'],
+                    'route_id': profile.route_id, 'request_profile_id': profile.request_profile_id,
+                    'request_id': request_id, 'response': submitted}
+                await inp.on_provider_receipt(request_id, receipt)
+            completed = await self._xai_video_poll(request_id, extra_headers=headers)
+            output_url = self.xai_video_url(completed)
+            receipt = {'phase': 'completed', 'request_digest': request['request_digest'],
+                'route_id': profile.route_id, 'request_profile_id': profile.request_profile_id,
+                'request_id': request_id, 'provider_url': output_url, 'response': completed}
+            await inp.on_provider_receipt(request_id, receipt)
+            if not output_url:
+                raise XAIVideoError('Completed renderer receipt has no video URL')
+        except Exception as exc:  # noqa: BLE001 -- bare-except-ok: preserve a known paid receipt across transport/storage boundaries
+            if not output_url:
+                return VideoClipOutput(success=False, frame_id=inp.frame_id, model_used=profile.model,
+                    error=f'{type(exc).__name__}: {exc}', prediction_id=request_id,
+                    delivery_status='provider_pending' if request_id else 'submission_uncertain',
+                    request_digest=request['request_digest'], request_profile_id=profile.request_profile_id,
+                    provider_receipt=receipt, elapsed_s=time.monotonic() - t0,
+                    error_detail={'next_action': 'recover_recorded_request' if request_id else 'operator_reconcile_submission',
+                        'automatic_resubmit_allowed': False})
+            # Keep the purchased URL and raw receipt available, but do not
+            # continue past the durable-response boundary until its write wins.
+            return VideoClipOutput(success=True, frame_id=inp.frame_id, model_used=profile.model,
+                provider_url=output_url, prediction_id=request_id, provider_receipt=receipt,
+                request_digest=request['request_digest'], request_profile_id=profile.request_profile_id,
+                delivery_status='receipt_pending', elapsed_s=time.monotonic() - t0,
+                error_detail={'next_action': 'persist_completed_receipt', 'automatic_resubmit_allowed': False,
+                    'warnings': [f'completed_receipt_persistence:{type(exc).__name__}']})
+
+        try:
+            multiplier, kind = _replicate_cost_shape(profile.model, payload, completed)
+            self._track_replicate_cost(model=profile.model, prediction=completed,
+                extra_headers=headers, per_call_multiplier=multiplier, request_kind=kind,
+                billing_input=payload, provider=profile.provider,
+                generation_metadata={'asset_kind': 'video_clip', 'frame_id': inp.frame_id,
+                    'request_profile_id': profile.request_profile_id, 'request_digest': request['request_digest']})
+            if video_input_image_usd(profile.model) > 0:
+                self._track_replicate_cost(model=f'{profile.model}:image-input', prediction=completed,
+                    extra_headers=headers, per_call_multiplier=float(len(request['references'])),
+                    request_kind='video_input', billing_input=payload, provider=profile.provider)
+        except Exception as exc:  # noqa: BLE001 -- bare-except-ok: usage annotation failure cannot discard purchased video
+            warnings.append(f'usage_annotation:{type(exc).__name__}')
+        video_path = None
+        try:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            await self.download_output(output_url, output_path)
+            video_path = output_path
+        except Exception as exc:  # noqa: BLE001 -- bare-except-ok: preserve the purchased URL for same-artifact recovery
+            warnings.append(f'download:{type(exc).__name__}')
+        return VideoClipOutput(success=True, frame_id=inp.frame_id, video_path=video_path,
+            model_used=profile.model, duration=payload['duration'], resolution=profile.resolution,
+            provider_url=output_url, prediction_id=request_id, provider_receipt=receipt,
+            request_digest=request['request_digest'], request_profile_id=profile.request_profile_id,
+            delivery_status='delivered_with_warnings' if warnings else 'delivered',
+            error_detail={'warnings': warnings} if warnings else None, elapsed_s=time.monotonic() - t0)
+
+    async def _generate_selected_replicate_profile(self, inp, request, profile):
+        """Bounded asynchronous selected-profile path; continuation GETs one ID."""
+        from pipeline.directing.video_transport import ReplicateVideoTransport
+
+        if not self.replicate_token:
+            raise ValueError('Selected renderer provider is unavailable')
+        t0, identity, receipt, url = time.monotonic(), inp.recover_request_id, {}, None
+        transport = ReplicateVideoTransport(api_key=self.replicate_token)
+        try:
+            async def received(value):
+                nonlocal identity, receipt
+                identity = value
+                receipt = {'phase': 'submitted', 'request_digest': request['request_digest'],
+                    'route_id': profile.route_id, 'request_profile_id': profile.request_profile_id, 'request_id': identity}
+                await inp.on_provider_receipt(identity, receipt)
+            try:
+                response = await transport.recover(identity) if identity else await transport.submit(request, on_identity=received)
+                if response.get('status') == 'succeeded':
+                    output = response.get('output')
+                    url = output if isinstance(output, str) else output[0] if isinstance(output, list) and len(output) == 1 else None
+                receipt = {'phase': 'completed' if response.get('status') == 'succeeded' else 'pending',
+                    'request_digest': request['request_digest'], 'route_id': profile.route_id,
+                    'request_profile_id': profile.request_profile_id, 'request_id': identity, 'response': response}
+                await inp.on_provider_receipt(identity, receipt)
+            except Exception as exc:  # noqa: BLE001 -- bare-except-ok: preserve a known identity across receipt or transport failure
+                return VideoClipOutput(success=bool(url), frame_id=inp.frame_id, model_used=profile.model,
+                    provider_url=url,
+                    prediction_id=identity, provider_receipt=receipt, request_digest=request['request_digest'],
+                    request_profile_id=profile.request_profile_id, elapsed_s=time.monotonic() - t0,
+                    delivery_status='receipt_pending' if url else 'provider_pending' if identity else 'submission_uncertain',
+                    error_detail={'reason': type(exc).__name__, 'automatic_resubmit_allowed': False})
+            if response.get('status') != 'succeeded':
+                return VideoClipOutput(success=False, frame_id=inp.frame_id, model_used=profile.model,
+                    prediction_id=identity, provider_receipt=receipt, request_digest=request['request_digest'],
+                    request_profile_id=profile.request_profile_id, delivery_status='provider_pending',
+                    elapsed_s=time.monotonic() - t0, error_detail={'automatic_resubmit_allowed': False})
+            path, warnings = None, []
+            try:
+                if not isinstance(url, str):
+                    raise TypeError('Completed prediction has no single video output')
+                raw = await transport.fetch(url)
+                path = inp.output_dir / frame_video_path(inp.frame_id)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(raw)
+            except Exception as exc:  # noqa: BLE001 -- bare-except-ok: a purchased output stays recoverable without a second POST
+                path = None
+                warnings.append(type(exc).__name__)
+            return VideoClipOutput(success=True, frame_id=inp.frame_id, model_used=profile.model,
+                video_path=path, provider_url=url, prediction_id=identity, provider_receipt=receipt,
+                duration=request['timing']['target_duration_ms']/1000, resolution=profile.resolution,
+                request_digest=request['request_digest'], request_profile_id=profile.request_profile_id,
+                delivery_status='delivered_with_warnings' if warnings else 'delivered',
+                elapsed_s=time.monotonic() - t0, error_detail={'warnings': warnings} if warnings else None)
+        finally:
+            await transport.aclose()
 
     def _make_error_output(self, inp: VideoClipInput, exc: Exception) -> VideoClipOutput:
         """Return a typed error output for batch failure isolation."""

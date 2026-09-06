@@ -1,0 +1,576 @@
+"""Claimed cloud worker for ordered Story Atom direction and take acceptance.
+
+Every resume starts with the current Supabase run and fence. A target advances
+only after its exact cloud acceptance transaction; no future prompt batch or
+local output directory determines progress.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+from pathlib import Path
+from uuid import UUID, uuid5
+
+from pipeline.directing.executor_config import (
+    director_route,
+    load_executor_config,
+    media_limits,
+    tariff,
+)
+from pipeline.directing.image_compile import MODEL, PROFILE_ID, compile_image_direction
+from pipeline.directing.media import ImageSelection, prepare_image_director
+from pipeline.directing.observer import PaidObserver, prepare_observer
+from pipeline.directing.paid import (
+    PaidDirectorError,
+    PaidImageDirector,
+    PaidVideoDirector,
+    XaiResponsesTransport,
+)
+from pipeline.directing.prompts import RELEASE, VIDEO_RELEASE, DirectorInputError
+from pipeline.directing.video_compile import (
+    compile_video_direction,
+    preflight_video_renderer,
+)
+from pipeline.directing.video_media import prepare_video_director
+from pipeline.directing.video_routes import (
+    measured_video_timing,
+    video_operation_options,
+)
+from pipeline.directing.video_samples import derive_video_samples
+from pipeline.production.board import ProductionBoard, canonical, digest
+from pipeline.production.clips import ClipAcceptance
+from pipeline.production.runs import ProductionRuns, load_claimed_run
+from pipeline.production.visual_board import build_visual_board
+from pipeline.storyatom.contracts import contract_call
+
+
+def _merge_image_selections(selections):
+    """One byte-identical attachment can ground several accepted frame slots."""
+    merged = {}
+    for selection in selections:
+        key = selection.reference['artifact_id']
+        existing = merged.get(key)
+        if existing is None:
+            merged[key] = selection
+            continue
+        if existing.reference != selection.reference:
+            raise DirectorInputError('One selected artifact identity maps to different cloud bytes')
+        merged[key] = ImageSelection(existing.reference,
+            tuple(dict.fromkeys((*existing.source_ids, *selection.source_ids))),
+            tuple(dict.fromkeys((*existing.allowed_reference_roles, *selection.allowed_reference_roles))))
+    return list(merged.values())
+
+
+class DirectorRuntime:
+    def __init__(self, persistence, *, context: dict, config: dict, project_dir: Path, reasoning_transport,
+                 image_execution, video_execution):
+        self.client, self.context, self.config, self.project_dir = persistence, context, config, project_dir
+        self.runs = ProductionRuns(persistence)
+        self.cloud = self.runs.cloud
+        self.limits = media_limits(config)
+        self.board = ProductionBoard(persistence, limits=self.limits.images)
+        self.clips = ClipAcceptance(persistence, limits=self.limits)
+        self.directors = {
+            'frames': PaidImageDirector(persistence, transport=reasoning_transport, limits=self.limits.images),
+            'clips': PaidVideoDirector(persistence, transport=reasoning_transport, limits=self.limits)}
+        self.observer = PaidObserver(persistence, transport=reasoning_transport, limits=self.limits)
+        self.renderers = {'frames': image_execution, 'clips': video_execution}
+        self.identity = {key: context[key] for key in ('project_id', 'user_id', 'run_id')}
+        self.fence = {key: context[key] for key in ('job_id', 'fence_token', 'fence_version')}
+        self.repair = None
+
+    def id(self, target: str, purpose: str, revision: dict) -> str:
+        return str(uuid5(UUID(self.context['run_id']), digest({'target': target, 'purpose': purpose, 'revision': revision,
+            'repair_review_id': self.repair['id'] if self.repair else None})))
+
+    def result(self, status: str, *, stage: str, completed: int = 0, total: int = 0, **details) -> dict:
+        return {'format': 'ms.director_runtime_result/v1', 'status': status, 'stage': stage,
+            'run_id': self.context['run_id'], 'completed': completed, 'total': total, **details}
+
+    async def read(self, reference: dict, role: str) -> dict:
+        return await self.runs._json(self.identity['project_id'], self.identity['user_id'], reference, role)
+
+    async def put(self, value: dict, role: str = 'manifest') -> dict:
+        artifact = await self.cloud.put(project_id=self.identity['project_id'], user_id=self.identity['user_id'],
+            content=canonical(value), media_type='application/json', role=role)
+        return artifact.reference()
+
+    async def _attempt_exists(self, attempt_id: str) -> bool:
+        rows = await self.client.select_rows('morpheuswire_production_attempts', filters={
+            'id': 'eq.' + attempt_id, 'run_id': 'eq.' + self.context['run_id'], 'limit': '1'})
+        return bool(rows)
+
+    async def attempt_id(self, target: str, purpose: str, revision: dict) -> str:
+        """Resume one logical request, replacing only a proven pre-POST Stop.
+
+        Each replacement is derived from its immutable canceled predecessor.
+        Concurrent/replacement workers select the same next ID; submitted,
+        uncertain, failed or ordinary canceled attempts never acquire a retry.
+        The current cloud claim still authorizes every reservation/submission.
+        """
+        original = candidate = self.id(target, purpose, revision)
+        for _ in range(128):
+            rows = await self.client.select_rows('morpheuswire_production_attempts', filters={
+                'id': 'eq.' + candidate, 'run_id': 'eq.' + self.context['run_id'], 'limit': '1'})
+            if not rows:
+                return candidate
+            row = rows[0]
+            stopped = row.get('stopped_before_submission') or {}
+            if (row.get('status') != 'canceled' or stopped.get('format') != 'ms.owner_stop_before_submission/v1'
+                    or stopped.get('reason') != 'owner_stop'):
+                return candidate
+            if (row.get('cancel_requested') is not True
+                    or any(row.get(key) is not None for key in ('provider_request_id', 'receipt', 'response_manifest',
+                                                                'terminal_receipt', 'job_id', 'fence_token'))
+                    or type(stopped.get('fence_version')) is not int or stopped['fence_version'] < 1
+                    or not stopped.get('stopped_at')):
+                raise DirectorInputError('Stopped attempt lacks exact durable proof that submission never began')
+            try:
+                UUID(stopped['job_id'])
+                UUID(stopped['fence_token'])
+            except (KeyError, TypeError, ValueError, AttributeError) as exc:
+                raise DirectorInputError('Stopped attempt lacks the original authenticated worker fence') from exc
+            candidate = str(uuid5(UUID(original), 'resume-after-owner-stop:' + candidate))
+        raise DirectorInputError('Too many pre-submission Stop records; inspect this logical request before resuming')
+
+    async def _pending(self, paid: dict, stage: str, target: str, completed: int, total: int) -> dict:
+        reason = paid['status']
+        status = 'awaiting_provider' if reason in {'awaiting_same_response', 'awaiting_terminal_status',
+            'awaiting_same_artifact', 'submission_already_started', 'awaiting_wallet_settlement'} else 'needs_input'
+        reference = await self.put({'format': 'ms.director_pending/v1', 'target_id': target,
+            'reason': reason, 'attempt_id': paid.get('attempt', {}).get('id'),
+            'output_reference': paid.get('output_reference'), 'diagnostic_reference': paid.get('diagnostic_reference')})
+        return self.result(status, stage=stage, target_id=target, completed=completed, total=total,
+            diagnostic_reference=reference)
+
+    async def _review(self, stage: str, state: dict) -> dict | None:
+        self.repair = None
+        # A later retake review supersedes a rejected candidate only for this
+        # exact target/revision. Earlier paid artifacts stay in cloud history.
+        reviews = await self.runs.reviews(**self.identity)
+        for row in reversed(reviews):
+            if row['stage'] != stage or row['revision_stamp'] != state['revision_stamp']:
+                continue
+            if self.context.get('only') is not None and row['target_id'] not in self.context['only']:
+                continue
+            slot = next((slot for slot in state['slots'] if slot[stage[:-1] + '_id'] == row['target_id']), None)
+            if slot is None or slot.get('accepted_take_id'):
+                continue
+            candidate = await self.read(row['candidate_reference'], 'manifest')
+            if (candidate.get('format') != 'ms.director_review/v1' or candidate.get('stage') != stage
+                    or candidate.get('target_id') != row['target_id'] or candidate.get('revision_stamp') != row['revision_stamp']):
+                raise DirectorInputError('Owner review candidate identity changed')
+            if row['decision'] == 'rejected':
+                if not self.context['plan']['repair_hold_micro_usd']:
+                    return self.result('needs_input', stage=stage, target_id=row['target_id'], review_id=row['id'],
+                        completed=sum(bool(slot.get('accepted_take_id')) for slot in state['slots']), total=len(state['slots']))
+                self.repair = {**row, 'candidate': candidate}
+                return None
+            if row['decision'] != 'approved':
+                return self.result('pending_review' if row['decision'] == 'pending' else 'needs_input', stage=stage,
+                    target_id=row['target_id'], review_id=row['id'],
+                    completed=sum(bool(slot.get('accepted_take_id')) for slot in state['slots']), total=len(state['slots']))
+            if row.get('reviewer_user_id') != self.identity['user_id']:
+                raise DirectorInputError('Take approval requires the actual authenticated owner')
+            acceptance = dict(candidate['acceptance'])
+            if set(acceptance) & (set(self.identity) | set(self.fence) | {'review_mode', 'review_reason'}):
+                raise DirectorInputError('Stored candidate cannot set identity, fence or human approval')
+            service = self.board if stage == 'frames' else self.clips
+            await service.commit(**self.identity, **self.fence, **acceptance,
+                review_mode='human', review_reason=row['reason'])
+            return None
+        return None
+
+    async def _catalog_inputs(self, catalog: dict, intent: dict) -> list[ImageSelection]:
+        wanted = set(intent['eligible_variant_ids'])
+        required = set(intent['required_variant_ids'])
+        merged = {}
+        for entry in catalog['entries']:
+            for variant in entry['variants']:
+                if variant['variant_id'] not in wanted:
+                    continue
+                usable = [asset for asset in variant['assets'] if asset['approval'] == 'approved'
+                    and asset['look_revision'] == catalog['look_revision'] and asset['role'] in {'identity', 'state', 'place', 'look'}]
+                if variant['variant_id'] in required and (variant['availability'] != 'ready' or not usable):
+                    raise DirectorInputError('Required variant lacks current approved cloud reference: ' + variant['variant_id'])
+                for asset in usable:
+                    ref = asset['artifact']
+                    row = merged.setdefault(ref['artifact_id'], {'reference': ref, 'ids': [], 'roles': []})
+                    if row['reference'] != ref:
+                        raise DirectorInputError('Catalog maps one artifact identity to different bytes')
+                    row['ids'] = list(dict.fromkeys([*row['ids'], entry['entity_id'], variant['variant_id'], *variant['component_ids']]))
+                    row['roles'] = list(dict.fromkeys([*row['roles'], asset['role']]))
+        return [ImageSelection(row['reference'], tuple(row['ids']), tuple(row['roles'])) for row in merged.values()]
+
+    def _image_options(self) -> list[dict]:
+        common = {'schema_version': '1.0.0', 'capability_revision': self.config['capability_revision'],
+            'provider_id': 'replicate', 'model_id': MODEL, 'max_input_images': 14,
+            'supports_temporal_anchors': False, 'first_frame_conditioning': False,
+            'min_output_duration_ms': 0, 'max_output_duration_ms': 0,
+            'allowed_resolutions': ['provider_default'], 'allowed_aspect_ratios': ['16:9'], 'audio_behavior': 'none',
+            'idempotency': 'unknown', 'reconciliation': 'request_id', 'tariff_revision': self.config['tariff_revision'],
+            'canary_status': 'passed', 'evidence_url': 'https://replicate.com/google/nano-banana-2-lite/api/schema',
+            'checked_at': self.config['recorded_at']}
+        return [{'capability': {**common, 'operation': operation}, 'request_profile_id': PROFILE_ID,
+                 'enabled': True, 'eligibility': 'eligible', 'exclusion_reasons': []}
+                for operation in ('generate', 'edit', 'reuse')]
+
+    async def _prepare_target(self, stage: str, intent: dict, state: dict, slot_index: int):
+        revision = state['revision_stamp']
+        refs = self.context['refs']
+        catalog = await self.read(refs['catalog'], 'catalog')
+        look_ref = refs['looks'][intent['scene_id']]
+        look = await self.read(look_ref, 'look')
+        selected = await self._catalog_inputs(catalog, intent)
+        observations, observation_refs, sample_refs, board_refs = [], [], [], []
+        continuity = {'previous_clip_artifact_id': None, 'previous_observation_id': None}
+        prior_ids = []
+        if slot_index:
+            previous = state['slots'][slot_index-1]
+            if not previous.get('accepted_take_id') or not previous.get('acceptance'):
+                raise DirectorInputError('The immediately preceding authored take is not accepted')
+            record = previous['acceptance']['record']
+            observation = await self.read(record['observation'], 'observation')
+            observations.append(observation)
+            observation_refs.append(record['observation'])
+            prior_ids.append(record['artifact']['artifact_id'])
+            if stage == 'frames':
+                selected.append(ImageSelection(record['artifact'], (previous['frame_id'],), ('previous_frame',)))
+            else:
+                sample_refs.append(record['observation_evidence'])
+                continuity = {'previous_clip_artifact_id': record['artifact']['artifact_id'],
+                              'previous_observation_id': observation['observation_id']}
+        if stage == 'clips':
+            frame_state = await self.board.snapshot(**self.identity)
+            if frame_state['revision_stamp'] != revision:
+                raise DirectorInputError('Frame acceptance board changed during video preparation')
+            accepted = {slot['frame_id']: slot for slot in frame_state['slots'] if slot.get('accepted_take_id')}
+            # Eligible frame context is complete; selecting a route may use a
+            # subset, but a profile limit cannot silently remove director input.
+            frames = list(dict.fromkeys([*intent['required_frame_ids'], *intent.get('eligible_frame_ids', [])]))
+            for frame_id in frames:
+                if frame_id not in accepted:
+                    raise DirectorInputError('Video needs the accepted authored frame: ' + frame_id)
+                selected.append(ImageSelection(accepted[frame_id]['acceptance']['record']['artifact'], (frame_id,),
+                    ('opening_anchor', 'closing_anchor', 'action_beat', 'montage_cut', 'previous_frame')))
+            derived = await build_visual_board(board=self.board, **self.identity, expected_revision=revision,
+                frame_ids=frames, catalog_reference=refs['catalog'], purpose='provider_guidance')
+            board_refs.append(derived['provenance'])
+            board_ref = {key: derived['board'][key] for key in ('artifact_id', 'sha256', 'media_type', 'durable_uri')}
+            selected.append(ImageSelection(board_ref, tuple(frames), ('storyboard',)))
+        if self.repair:
+            rejected = self.repair['candidate']
+            observation = await self.read(rejected['observation_reference'], 'observation')
+            observations.append(observation)
+            observation_refs.append(rejected['observation_reference'])
+            if stage == 'frames':
+                selected.append(ImageSelection(rejected['artifact_reference'], (self.repair['target_id'],), ()))
+            else:
+                sample_refs.append(rejected['acceptance']['observation_evidence_reference'])
+            continuity['rejected_take'] = {'artifact': rejected['artifact_reference'], 'accepted': False,
+                'observation': observation, 'owner_review_reason': self.repair['reason']}
+        selected = _merge_image_selections(selected)
+        target = intent['frame_id' if stage == 'frames' else 'clip_id']
+        source, graph = await self.read(refs['source'], 'source'), await self.read(refs['graph'], 'graph')
+        runtime_context = {'project_id': self.identity['project_id'], 'revision_stamp': revision,
+            'context_manifest_id': 'context_' + self.id(target, 'context', revision),
+            'scope': intent['scene_id'], 'catalog': catalog, 'look_snapshots': {intent['scene_id']: look},
+            'budget_plan': self.context['plan'], 'source_reference': refs['source'],
+            'graph_reference': refs['graph'], 'source_sha256': source['source_sha256'],
+            'prior_accepted_artifact_ids': prior_ids, 'observations': observations,
+            'board_id': 'board_' + self.context['run_id'], 'capability_id': revision['capability_revision'],
+            'budget_snapshot_id': revision['budget_revision'],
+            'visual_artifact_ids': [row.reference['artifact_id'] for row in selected]}
+        projection = (await contract_call({'operation': 'production_target_context', 'context': {'projected_graph': graph,
+            'source_text': source['text'], 'source_grid': source['grid'], 'runtime_context': runtime_context, 'intent': intent}}))['result']
+        task = {'CALL': {'agent_role': 'image_director' if stage == 'frames' else 'video_director',
+            'prompt_release': RELEASE if stage == 'frames' else VIDEO_RELEASE, 'execution_mode': 'production',
+            'decision_id': 'direction_' + self.id(target, 'decision', revision),
+            'reference_binding_ids': ['ref_' + str(index) for index in range(1, len(selected)+1)],
+            'context_manifest': projection['context_manifest']},
+            'PROJECT': {'project_id': self.identity['project_id'], 'production_run_id': self.context['run_id']},
+            'STORY_SLICE': projection['story_slice'], 'CATALOG': {'reference': refs['catalog'], 'snapshot': catalog},
+            'LOOK': {'reference': look_ref, 'snapshot': look}, 'CONTINUITY': continuity, 'MEDIA': {}, 'BOARDS': {},
+            'EXECUTION': {'operation_options': self._image_options() if stage == 'frames' else video_operation_options(evidence={
+                row['request_profile_id']: {'account_access': True, 'budget_authorized': True, 'transport_canary_passed': True,
+                    'capability_revision': self.config['capability_revision'], 'tariff_revision': self.config['tariff_revision'],
+                    'schema_sha256': row.get('schema_sha256')}
+                for row in self.config['videos']})},
+            'USER_NOTES': {'retake_request': self.repair['reason']} if self.repair else {},
+            'TARGET_FRAME' if stage == 'frames' else 'TARGET_CLIP': {'intent': intent, 'intent_sha256': digest(intent), 'pinned_references': None}}
+        args = {'cloud': self.cloud, 'project_id': self.identity['project_id'], 'user_id': self.identity['user_id'],
+            'task': task, 'selections': selected, 'required_visual_artifact_ids': [row.reference['artifact_id'] for row in selected],
+            'observation_references': observation_refs}
+        if stage == 'frames':
+            return await prepare_image_director(**args, limits=self.limits.images)
+        return await prepare_video_director(**args, limits=self.limits, video_sample_references=sample_refs,
+            board_provenance_references=board_refs)
+
+    async def execute_lane(self, stage: str) -> dict:
+        service = self.board if stage == 'frames' else self.clips
+        refs = self.context['refs']
+        state = await service.snapshot(**self.identity)
+        if not state.get('lane'):
+            args = {'coverage_reference': refs['coverage']} if stage == 'frames' else {'intent_reference': refs['clip_lane']}
+            await service.register(**self.identity, **self.fence, revision_stamp=state['revision_stamp'],
+                review_policy=self.context['review_policy'], **args)
+            state = await service.snapshot(**self.identity)
+        target_key = 'frame_id' if stage == 'frames' else 'clip_id'
+        selected_ids = self.context.get('only')
+        if selected_ids is not None and not set(selected_ids).issubset({slot[target_key] for slot in state['slots']}):
+            raise DirectorInputError('Requested target is absent from the exact authored production lane')
+        if self.context.get('force') and any(slot.get('accepted_take_id') for slot in state['slots']
+                if selected_ids is None or slot[target_key] in selected_ids):
+            raise DirectorInputError('Replacing an accepted take requires an explicit revised retake authorization')
+        pending = await self._review(stage, state)
+        if pending:
+            return pending
+        state = await service.snapshot(**self.identity)
+        lane = await self.read(refs['coverage' if stage == 'frames' else 'clip_lane'], 'intent')
+        intents = {item['frame_id' if stage == 'frames' else 'clip_id']: item
+                   for item in lane['frame_intents' if stage == 'frames' else 'clip_intents']}
+        total = len(state['slots'])
+        completed = sum(bool(slot.get('accepted_take_id')) for slot in state['slots'])
+        for index, slot in enumerate(state['slots']):
+            if slot.get('accepted_take_id'):
+                continue
+            target = slot['frame_id' if stage == 'frames' else 'clip_id']
+            if selected_ids is not None and target not in selected_ids:
+                raise DirectorInputError('The next required authored target is outside this authorized retry scope: ' + target)
+            revision = state['revision_stamp']
+            prepared = await self._prepare_target(stage, intents[target], state, index)
+            if stage == 'clips':
+                # Locked facts cannot be shortened by another paid director
+                # call. Refuse impossible renderer floors before reserving it.
+                preflight_video_renderer(prepared)
+            input_ref = await self.put(prepared.record())
+            director = self.directors[stage]
+            director_id = await self.attempt_id(target, 'director', revision)
+            if not await self._attempt_exists(director_id):
+                await director.reserve(**self.identity, attempt_id=director_id, input_reference=input_ref,
+                    route=director_route(self.config), usage_job_id=self.context['usage_job_id'], repair=bool(self.repair))
+            directed = await director.execute(**self.identity, **self.fence, attempt_id=director_id)
+            if directed['status'] != 'direction_ready':
+                return await self._pending(directed, stage, target, completed, total)
+            decision_ref = directed['output_reference']
+            decision = await self.read(decision_ref, 'observation')
+            direction = decision['result'] if stage == 'frames' else decision['envelope']['result']
+            media_id = None
+            request_ref = None
+            if stage == 'frames' and direction['operation'] == 'reuse':
+                accepted_ids = {row['acceptance']['record']['artifact']['artifact_id']
+                    for row in state['slots'] if row.get('accepted_take_id') and row.get('acceptance')}
+                if direction['base_artifact_id'] not in accepted_ids:
+                    raise DirectorInputError('Reuse requires an accepted clean frame; rejected feedback is not a reusable take')
+                artifact_ref = next(image.artifact.reference() for image in prepared.attachments
+                                    if image.artifact.artifact_id == direction['base_artifact_id'])
+            else:
+                compiled = await (compile_image_direction(prepared, decision) if stage == 'frames'
+                                  else compile_video_direction(prepared, decision))
+                request_ref = await self.put(compiled)
+                settings = self.config['image'] if stage == 'frames' else next(
+                    row for row in self.config['videos'] if row['request_profile_id'] == compiled['request_profile_id'])
+                maximum = {'output_images': 1} if stage == 'frames' else {
+                    'generated_ms': compiled.get('output_timing_policy', {}).get(
+                        'maximum_returned_duration_ms', compiled['timing']['target_duration_ms']),
+                    'input_images': len(compiled['references'])}
+                renderer = self.renderers[stage]
+                media_id = await self.attempt_id(target, 'render', revision)
+                if not await self._attempt_exists(media_id):
+                    await renderer.reserve(**self.identity, attempt_id=media_id, target_id=target, compiled=compiled,
+                        tariff=tariff(settings['tariff']), maximum_quantities=maximum, repair=bool(self.repair))
+                rendered = await renderer.execute(**self.identity, **self.fence, attempt_id=media_id,
+                    project_dir=self.project_dir, stage=stage)
+                if rendered['status'] != 'delivered':
+                    return await self._pending(rendered, stage, target, completed, total)
+                artifact_ref = rendered['output_reference']
+            evidence_ref = None
+            if stage == 'clips':
+                # Explicit sample timestamps and honest limitations. Complete
+                # video/audio review is a separate owner action below.
+                duration = direction['target_duration_ms']
+                timestamps = sorted({0, duration//2, max(0, duration-200)})
+                sampled = await derive_video_samples(cloud=self.cloud, project_id=self.identity['project_id'],
+                    user_id=self.identity['user_id'], reference=artifact_ref, clip_id=target,
+                    timestamps_ms=timestamps, limits=self.limits)
+                evidence_ref = sampled['manifest']
+                # Use independently decoded cloud bytes for the complete
+                # delivery range. The compiled policy bounds codec padding;
+                # the requested creative duration remains unchanged.
+                delivery_timing = measured_video_timing(
+                    compiled, sampled['evidence']['measured_media']['duration_ms'])
+            observer_id = await self.attempt_id(target, 'observer', revision)
+            observation_input = await prepare_observer(cloud=self.cloud, project_id=self.identity['project_id'],
+                user_id=self.identity['user_id'], director_input_reference=input_ref, artifact_reference=artifact_ref,
+                observation_id='observation_' + observer_id, limits=self.limits, observation_evidence_reference=evidence_ref)
+            observer_ref = await self.put(observation_input.record())
+            if not await self._attempt_exists(observer_id):
+                await self.observer.reserve(**self.identity, attempt_id=observer_id, input_reference=observer_ref,
+                    route=director_route(self.config), usage_job_id=self.context['usage_job_id'], repair=bool(self.repair))
+            observed = await self.observer.execute(**self.identity, **self.fence, attempt_id=observer_id)
+            if observed['status'] != 'observation_ready':
+                return await self._pending(observed, stage, target, completed, total)
+            observation_ref = observed['output_reference']
+            observation = await self.read(observation_ref, 'observation')
+            acceptance = {'acceptance_id': self.id(target, 'acceptance', revision),
+                'frame_id' if stage == 'frames' else 'clip_id': target, 'expected_revision_stamp': revision,
+                'board_revision': 'board_' + self.id(target, 'accepted_board', revision),
+                'predecessor_take_id': state['slots'][index-1]['accepted_take_id'] if index else None,
+                'input_reference': input_ref, 'direction_reference': decision_ref, 'artifact_reference': artifact_ref,
+                'observation_reference': observation_ref, 'director_attempt_id': director_id, 'observer_attempt_id': observer_id}
+            if stage == 'frames':
+                acceptance['image_attempt_id'] = media_id
+            else:
+                acceptance.update(video_attempt_id=media_id, request_reference=request_ref,
+                    observation_evidence_reference=evidence_ref,
+                    delivered_start_ms=delivery_timing['delivered_start_ms'],
+                    delivered_end_ms=delivery_timing['delivered_end_ms'])
+            scene_opening = not any(previous['scene_id'] == slot['scene_id'] for previous in state['slots'][:index])
+            automatic = (stage == 'frames' and self.context['review_policy'] == 'automatic_clear_after_scene_opening'
+                and not scene_opening and observation['recommendation'] == 'accept'
+                and not observation['differences'] and not observation['uncertainties'])
+            if automatic:
+                await service.commit(**self.identity, **self.fence, **acceptance,
+                    review_mode='automatic', review_reason='Exact still observation is clear under the authorized review policy.')
+                # Re-enter from current durable accepted pointers. This cannot
+                # build a later frame from an unaccepted image in memory.
+                return self.result('accepted', stage=stage, target_id=target, completed=completed+1, total=total)
+            candidate = await self.put({'format': 'ms.director_review/v1', 'stage': stage, 'target_id': target,
+                'revision_stamp': revision, 'acceptance': acceptance, 'artifact_reference': artifact_ref,
+                'observation_reference': observation_ref})
+            review_id = self.id(target, 'review', revision)
+            await self.runs.publish_review(**self.identity, **self.fence, review_id=review_id, stage=stage,
+                target_id=target, revision_stamp=revision, candidate_reference=candidate)
+            return self.result('pending_review', stage=stage, target_id=target, review_id=review_id,
+                completed=completed, total=total)
+        return self.result('complete', stage=stage, completed=completed, total=total)
+
+
+async def _execute_claimed(persistence, *, context: dict, project_dir: Path) -> dict:
+    config = await load_executor_config(persistence, project_id=context['project_id'], user_id=context['user_id'],
+        reference=context['refs']['executor_config'], revision_stamp=context['revision_stamp'], plan=context['plan'])
+    from pipeline.directing.image_transport import ReplicateImageTransport
+    from pipeline.directing.video_transport import VideoTransportSuite
+    from pipeline.production.media_execution import PaidMediaExecution
+    reasoning = XaiResponsesTransport(api_key=os.environ.get('XAI_API_KEY', ''), timeout_seconds=300, maximum_response_bytes=8_000_000)
+    image = ReplicateImageTransport(api_key=os.environ.get('REPLICATE_API_TOKEN', ''))
+    video = VideoTransportSuite(xai_api_key=os.environ.get('XAI_API_KEY', ''),
+        replicate_api_key=os.environ.get('REPLICATE_API_TOKEN', ''))
+    try:
+        runtime = DirectorRuntime(persistence, context=context, config=config, project_dir=project_dir,
+            reasoning_transport=reasoning,
+            image_execution=PaidMediaExecution(persistence, transport=image, category='image', limits=media_limits(config)),
+            video_execution=PaidMediaExecution(persistence, transport=video, category='video', limits=media_limits(config)))
+        if context['operation'] == 'prepare':
+            from pipeline.directing.intent_authoring import prepare_claimed_production
+            return await prepare_claimed_production(runtime)
+        if context['operation'] == 'clips' and not runtime.context['refs'].get('clip_lane'):
+            from pipeline.directing.intent_authoring import prepare_claimed_production
+            preparation = await prepare_claimed_production(runtime)
+            if preparation['status'] != 'complete':
+                # This remains the owner's authorized video job while each
+                # reasoning request and checkpoint keeps its own durable ID.
+                return {**preparation, 'stage': 'clips'}
+            if not runtime.context['refs'].get('clip_lane'):
+                raise DirectorInputError('Video preparation did not persist a complete authored clip lane')
+        while True:
+            result = await runtime.execute_lane(context['operation'])
+            if result['status'] != 'accepted':
+                return result
+    finally:
+        await reasoning.aclose()
+        await image.aclose()
+        await video.aclose()
+
+
+async def run_claimed(persistence, *, project_dir: Path) -> dict:
+    recovery, binding, identity = await _recover_before_authoring(persistence, project_dir=project_dir)
+    context = None
+    try:
+        pending = [row for row in recovery['results'] if row['result']['status'] not in {'delivered','paid_response_recovered','provider_failed'}]
+        if pending:
+            artifact = await ProductionRuns(persistence).cloud.put(project_id=identity['project_id'], user_id=identity['user_id'],
+                content=canonical(recovery), media_type='application/json', role='manifest')
+            waiting = all(row['result']['status'] in {'awaiting_same_response','awaiting_same_artifact',
+                'awaiting_terminal_status','awaiting_wallet_settlement'} for row in pending)
+            return {'format': 'ms.director_runtime_result/v1', 'status': 'awaiting_provider' if waiting else 'needs_input',
+                'run_id': identity['run_id'], 'stage': binding['operation'], 'completed': 0, 'total': 0,
+                'diagnostic_reference': artifact.reference()}
+        context = await load_claimed_run(persistence, project_id=project_dir.name)
+        if context is None:
+            raise DirectorInputError('Director runtime requires an explicit current cloud worker claim')
+        return await _execute_claimed(persistence, context=context, project_dir=project_dir)
+    except Exception as exc:  # noqa: BLE001 - bare-except-ok: persists a redacted cloud diagnostic and needs_input
+        # Detailed model contract diagnostics remain private cloud artifacts;
+        # provider/HTTP exceptions expose only their redacted type here.
+        from pipeline.directing.video_routes import VideoProfileError
+        from pipeline.storyatom.contracts import HandoffContractError
+        message = str(exc)[:8000] if isinstance(exc, (DirectorInputError, HandoffContractError, VideoProfileError)) else type(exc).__name__
+        artifact = await ProductionRuns(persistence).cloud.put(project_id=identity['project_id'], user_id=identity['user_id'],
+            content=canonical({'format': 'ms.director_runtime_diagnostic/v1', 'run_id': identity['run_id'],
+                'stage': binding['operation'], 'revision_stamp': context['revision_stamp'] if context else None,
+                'paid_recovery': recovery,
+                'error_type': type(exc).__name__, 'message': message}), media_type='application/json', role='manifest')
+        return {'format': 'ms.director_runtime_result/v1', 'status': 'needs_input', 'run_id': identity['run_id'],
+            'stage': binding['operation'], 'completed': 0, 'total': 0, 'diagnostic_reference': artifact.reference()}
+
+
+async def _recover_before_authoring(persistence, *, project_dir: Path):
+    """Authenticate the actual claim before using env identity for GET recovery."""
+    from pipeline.directing.image_transport import ReplicateImageTransport
+    from pipeline.directing.video_transport import VideoTransportSuite
+    from pipeline.production.recovery import recover_paid_requests
+
+    binding = json.loads(os.environ.get('MORPHEUSWIRE_MS_DIRECTOR_CONTEXT', '{}'))
+    if binding.get('mode') != 'ms.director' or binding.get('operation') not in {'prepare','frames','clips'}:
+        raise DirectorInputError('Director recovery requires an explicit worker mode and operation')
+    identity = {'project_id': project_dir.name, 'user_id': str(UUID(os.environ.get('MORPHEUSWIRE_CURRENT_USER_ID', ''))),
+        'run_id': str(UUID(binding['run_id']))}
+    fence = {key: binding[key] for key in ('job_id','fence_token','fence_version')}
+    class Unavailable:
+        async def recover(self, *args, **kwargs):
+            raise PaidDirectorError('Original provider credentials unavailable for paid recovery')
+        retrieve = recover
+        fetch = recover
+    xai_key, image_key = os.environ.get('XAI_API_KEY', ''), os.environ.get('REPLICATE_API_TOKEN', '')
+    reasoning = XaiResponsesTransport(api_key=xai_key, timeout_seconds=60, maximum_response_bytes=8_000_000) if xai_key else Unavailable()
+    image = ReplicateImageTransport(api_key=image_key) if image_key else Unavailable()
+    video = VideoTransportSuite(xai_api_key=xai_key, replicate_api_key=image_key)
+    recovery = {'format': 'ms.paid_recovery/v1', 'run_id': identity['run_id'], 'results': [], 'next_cursor': None}
+    try:
+        while True:
+            page = await recover_paid_requests(persistence, **identity, **fence, project_dir=project_dir,
+                reasoning_transport=reasoning, image_transport=image, video_transport=video,
+                maximum_attempts=20, after_attempt_id=recovery['next_cursor'])
+            recovery['results'].extend(page['results'])
+            recovery['next_cursor'] = page['next_cursor']
+            if page['next_cursor'] is None:
+                break
+    finally:
+        for transport in (reasoning, image, video):
+            if hasattr(transport, 'aclose'):
+                await transport.aclose()
+    return recovery, binding, identity
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = argparse.ArgumentParser(description='Run one claimed cloud director lane')
+    args.add_argument('--project-dir', type=Path, required=True)
+    parsed = args.parse_args(argv)
+    from persistence.runtime import get_persistence_client
+    try:
+        result = asyncio.run(run_claimed(get_persistence_client(), project_dir=parsed.project_dir))
+    except Exception as exc:  # noqa: BLE001 - bare-except-ok: emits bounded failure protocol for durable worker journaling
+        # Raw SDK/provider payloads and signed URLs never go to worker stdout.
+        binding = json.loads(os.environ.get('MORPHEUSWIRE_MS_DIRECTOR_CONTEXT', '{}'))
+        result = {'format': 'ms.director_runtime_result/v1', 'status': 'needs_input',
+            'run_id': binding.get('run_id'), 'stage': binding.get('operation'), 'completed': 0, 'total': 0,
+            'error_type': type(exc).__name__}
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True), flush=True)
+    return 0 if result['status'] == 'complete' else 75
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -1,0 +1,43 @@
+{
+  "ok": true,
+  "story_atom_revision": "79244797e01b42a8b1505fc47d1050d29b401473",
+  "project_id": "ms-test-0d160d3630714dca",
+  "namespace": "ms-authoring-checkpoint-20260905",
+  "checks": {
+    "scratch_discarded": true,
+    "checkpoint_sha256": true,
+    "initially_blocked": true,
+    "restored_checkpoint_blocks_production": true,
+    "restored_graph_blocks_production": true,
+    "restored_package_blocks_production": true,
+    "runtime_graph_recovery_blocks_production": true,
+    "identical_revision_and_payload": true
+  },
+  "artifacts": [
+    {
+      "artifact_id": "954b4b08-661f-592c-ba46-6697686f3227",
+      "sha256": "3c3633c5052570379fa3fab34d38653d30f0c069785878350ad214d984f2390a",
+      "media_type": "application/vnd.sqlite3",
+      "durable_uri": "supabase://project-assets/ms-test-0d160d3630714dca/ms/ms-authoring-checkpoint-20260905/checkpoint/954b4b08-661f-592c-ba46-6697686f3227/3c3633c5052570379fa3fab34d38653d30f0c069785878350ad214d984f2390a"
+    },
+    {
+      "artifact_id": "28bcb1a6-88c0-5d02-bfd6-220faeba0604",
+      "sha256": "9b933a6b48b0e662a2bbc703f3504f641b6a38efb4eb286e4de80b519ac61158",
+      "media_type": "application/json",
+      "durable_uri": "supabase://project-assets/ms-test-0d160d3630714dca/ms/ms-authoring-checkpoint-20260905/graph/28bcb1a6-88c0-5d02-bfd6-220faeba0604/9b933a6b48b0e662a2bbc703f3504f641b6a38efb4eb286e4de80b519ac61158"
+    },
+    {
+      "artifact_id": "6b5da1c3-e12e-570c-9584-bb6f570bf8a0",
+      "sha256": "b94ac50df717de09a13b594cd9fc47883ad04767a5417d7fc3c08925ba0ff11c",
+      "media_type": "application/json",
+      "durable_uri": "supabase://project-assets/ms-test-0d160d3630714dca/ms/ms-authoring-checkpoint-20260905/package/6b5da1c3-e12e-570c-9584-bb6f570bf8a0/b94ac50df717de09a13b594cd9fc47883ad04767a5417d7fc3c08925ba0ff11c"
+    }
+  ],
+  "scope": "Real Supabase DB/Storage, synthetic authoring, pinned vendor and actual package planner",
+  "limitations": [
+    "No generation",
+    "No application restart or browser workflow",
+    "No full source-span coverage proof"
+  ],
+  "cleanup": "Exact isolated project and three artifacts retained; no unrelated records changed"
+}

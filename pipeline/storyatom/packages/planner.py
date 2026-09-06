@@ -263,6 +263,16 @@ def _plan_packages(
     include_parent_dependencies: bool = True,
 ) -> list[PlannedItem]:
     root = Path(project_dir)
+    # An incomplete authoring invocation is a whole-handoff blocker, not an
+    # optional variant or a clip gap that graph recovery may override. Check it
+    # before filters, existing-asset adoption, reference resolution or pricing.
+    if any(gap.get("kind") == "authoring_incomplete" for gap in registry.gaps()):
+        from pipeline.storyatom.packages.reader import PackageIncompleteError
+
+        raise PackageIncompleteError(
+            "authoring_incomplete: Story Atom must complete the unfinished "
+            "authoring subjects and publish a new package before paid production"
+        )
     production = state if state is not None else load_production_state(root)
     wanted = set(kinds) if kinds is not None else None
     all_records = list(registry.iter_records())

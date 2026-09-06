@@ -4,8 +4,10 @@
  * Clicking Surprise me must stay selected even if the store is rebound with
  * the create-default project row (`balanced`) — that is the live wizard bug.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import API from '../services/api';
+import { bridgeService } from '../services';
 
 import { OnboardingWizard } from './OnboardingWizard';
 import { useMorpheusStore } from '../store';
@@ -31,7 +33,8 @@ function onboardingProject(overrides: Partial<Project> = {}): Project {
   };
 }
 
-function goToCreativityStep() {
+async function goToCreativityStep() {
+  await waitFor(() => expect((screen.getByTestId('onboarding-idea') as HTMLTextAreaElement).disabled).toBe(false));
   fireEvent.change(screen.getByTestId('onboarding-idea'), {
     target: { value: 'A short film about a ferry kiosk.' },
   });
@@ -41,6 +44,8 @@ function goToCreativityStep() {
 
 describe('OnboardingWizard creative freedom', () => {
   beforeEach(() => {
+    vi.spyOn(bridgeService, 'isAvailable').mockReturnValue(true);
+    vi.spyOn(API.concept, 'get').mockResolvedValue({title:'', logline:'', synopsis:'', tone:'', genre:''});
     useMorpheusStore.setState({
       ...BASE_STATE,
       currentView: 'onboarding',
@@ -51,13 +56,14 @@ describe('OnboardingWizard creative freedom', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     cleanup();
     useMorpheusStore.setState(BASE_STATE, true);
   });
 
-  it('keeps Surprise me selected after a same-project balanced rebind', () => {
+  it('keeps Surprise me selected after a same-project balanced rebind', async () => {
     render(<OnboardingWizard />);
-    goToCreativityStep();
+    await goToCreativityStep();
 
     const surprise = screen.getByTestId('onboarding-creativity-creative');
     const balanced = screen.getByTestId('onboarding-creativity-balanced');
@@ -74,9 +80,9 @@ describe('OnboardingWizard creative freedom', () => {
     expect(useMorpheusStore.getState().creativityLevel).toBe('creative');
   });
 
-  it('lets Expand story be checked unless Stick to it is selected', () => {
+  it('lets Expand story be checked unless Stick to it is selected', async () => {
     render(<OnboardingWizard />);
-    goToCreativityStep();
+    await goToCreativityStep();
 
     const toggle = screen.getByTestId('onboarding-expand-story');
     const checkbox = toggle.querySelector('input') as HTMLInputElement;
@@ -89,9 +95,9 @@ describe('OnboardingWizard creative freedom', () => {
     expect((toggle.querySelector('input') as HTMLInputElement).disabled).toBe(true);
   });
 
-  it('keeps the typed frame budget and slider synchronized within 1–200', () => {
+  it('keeps the typed frame budget and slider synchronized within 1–200', async () => {
     render(<OnboardingWizard />);
-    goToCreativityStep();
+    await goToCreativityStep();
 
     const number = screen.getByTestId('onboarding-frame-budget-input') as HTMLInputElement;
     const slider = screen.getByTestId('onboarding-frame-budget-slider') as HTMLInputElement;
@@ -106,5 +112,21 @@ describe('OnboardingWizard creative freedom', () => {
     expect(number.value).toBe('200');
     fireEvent.change(number, { target: { value: '999' } });
     expect(number.value).toBe('200');
+  });
+
+  it('recovers the cloud source when the project description is empty', async () => {
+    vi.mocked(API.concept.get).mockResolvedValue({title:'', logline:'', synopsis:'', tone:'', genre:'', sourceText:'Mara places a brass key on the table.'});
+    render(<OnboardingWizard />);
+    await waitFor(() => expect((screen.getByTestId('onboarding-idea') as HTMLTextAreaElement).value).toBe('Mara places a brass key on the table.'));
+    expect(API.concept.get).toHaveBeenCalledWith('proj-wizard');
+    expect((screen.getByTestId('onboarding-next') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('blocks submission when cloud source recovery fails', async () => {
+    vi.mocked(API.concept.get).mockRejectedValue(new Error('cloud unavailable'));
+    render(<OnboardingWizard />);
+    await screen.findByText(/Could not load the saved source/);
+    expect((screen.getByTestId('onboarding-idea') as HTMLTextAreaElement).disabled).toBe(true);
+    expect((screen.getByTestId('onboarding-next') as HTMLButtonElement).disabled).toBe(true);
   });
 });

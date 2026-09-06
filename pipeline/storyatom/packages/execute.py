@@ -120,6 +120,8 @@ class ExecutionReport:
     notes: list[str] = field(default_factory=list)
     authoring_revision: str = ""
     execution_lane: str = ""
+    progress_clip_ids: list[str] = field(default_factory=list)
+    progress_completed_clip_ids: list[str] = field(default_factory=list)
 
 
 def _emit_clip_activity(report: ExecutionReport, item: PlannedItem) -> None:
@@ -137,8 +139,9 @@ def _emit_clip_activity(report: ExecutionReport, item: PlannedItem) -> None:
     number of clips already finished before this one -- so the UI derives
     "clip 3/7" while the third clip renders.
     """
-    planned = [row.identity for row in report.planned if row.kind == "clip"]
-    done = sum(1 for identity in planned if identity in report.completed)
+    planned = report.progress_clip_ids or [row.identity for row in report.planned if row.kind == "clip"]
+    completed = set(report.completed) | set(report.progress_completed_clip_ids)
+    done = sum(1 for identity in planned if identity in completed)
     emit_activity(
         kind="clip",
         id=item.identity,
@@ -2412,6 +2415,7 @@ async def execute_packages(
     expected_authoring_revision: str | None = None,
     current_authoring_revision: str | None = None,
     include_graph_references: bool = True,
+    progress_items: Sequence[PlannedItem] | None = None,
 ) -> ExecutionReport:
     root = Path(project_dir)
     expected = str(expected_authoring_revision or "").strip()
@@ -2456,6 +2460,15 @@ async def execute_packages(
         str(identity).strip() for identity in (force_only or ()) if str(identity).strip()
     }
     packages_by_id = _packages_by_id_from_registry(registry)
+    if progress_items is not None:
+        # Only the denominator observes blocked siblings. The paid `only`
+        # selection and execution plan remain a hard spending ceiling.
+        clips = [candidate for candidate in progress_items if candidate.kind == "clip"]
+        if any(candidate.identity not in registry.records for candidate in clips):
+            raise ValueError("Progress scope contains an item outside the current package registry")
+        report.progress_clip_ids = list(dict.fromkeys(candidate.identity for candidate in clips))
+        report.progress_completed_clip_ids = [candidate.identity for candidate in clips
+            if candidate.readiness == COMPLETE and not force]
 
     def _forced(item: PlannedItem) -> bool:
         # No force_only preserves the historical whole-scope force contract.

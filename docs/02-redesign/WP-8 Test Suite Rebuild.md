@@ -94,6 +94,13 @@ dict had dropped them). Structural diff of the two traces, 29 differences:
 A diagnostic correction that surfaces requirements the old reader hid, so
 the re-bless is intentional.
 
+The current canonical hash is now
+`2d93bbc7d15d9a6830b0de1fb00e43db375dd6a5c3e0bab29045b9b91d885649`.
+[[MS Package Smoke Baseline Audit]] records the 2026-09-05 structural proof:
+the prior `acc3ade8` authority fix keeps three generated roots from being
+overridden by upload aliases, and the fixture expectation now reflects those
+authored branches. Source story and package bytes remain unchanged.
+
 ## Behavior coverage
 
 1. **Gateway tenancy**: foreign project → 404; `archived_v5` → 410 and hidden

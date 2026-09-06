@@ -1,0 +1,52 @@
+{
+  "ok": true,
+  "story_atom_revision": "642f0ccc48fd6966440df1aebb7f36b4b0339479",
+  "project_id": "ms-test-11c5bc3445594e35",
+  "namespace": "ms-authoring-checkpoint-20260905",
+  "checks": {
+    "scratch_discarded": true,
+    "checkpoint_sha256": true,
+    "initially_blocked": true,
+    "restored_checkpoint_blocks_production": true,
+    "restored_graph_blocks_production": true,
+    "restored_package_blocks_production": true,
+    "runtime_graph_recovery_blocks_production": true,
+    "identical_revision_and_payload": true,
+    "valid_json_false_completion_still_blocked": true,
+    "rejected_output_retained_verbatim": true,
+    "recovery_keeps_refusal_reasons": true
+  },
+  "artifacts": [
+    {
+      "artifact_id": "add89983-3420-5ab0-80ca-b6b5b9cf9a24",
+      "sha256": "981f1f1f40cf262614050a1dee697953f66a553813d7cb18b2597e37a4684554",
+      "media_type": "application/vnd.sqlite3",
+      "durable_uri": "supabase://project-assets/ms-test-11c5bc3445594e35/ms/ms-authoring-checkpoint-20260905/checkpoint/add89983-3420-5ab0-80ca-b6b5b9cf9a24/981f1f1f40cf262614050a1dee697953f66a553813d7cb18b2597e37a4684554"
+    },
+    {
+      "artifact_id": "c0d3a842-aa0e-5fc8-9bf2-a7d6a5bc2a62",
+      "sha256": "ce352b7b07024de054c0dd1a9322737a01b36acd08c29032fbcc31a7cd31a95f",
+      "media_type": "application/json",
+      "durable_uri": "supabase://project-assets/ms-test-11c5bc3445594e35/ms/ms-authoring-checkpoint-20260905/graph/c0d3a842-aa0e-5fc8-9bf2-a7d6a5bc2a62/ce352b7b07024de054c0dd1a9322737a01b36acd08c29032fbcc31a7cd31a95f"
+    },
+    {
+      "artifact_id": "80b5bb75-43d1-5614-8068-0c027dc4076c",
+      "sha256": "f2bbd4865f1d098699b2a7d71bb0bd083048dc366e47616abf1e67d2a788293a",
+      "media_type": "application/json",
+      "durable_uri": "supabase://project-assets/ms-test-11c5bc3445594e35/ms/ms-authoring-checkpoint-20260905/package/80b5bb75-43d1-5614-8068-0c027dc4076c/f2bbd4865f1d098699b2a7d71bb0bd083048dc366e47616abf1e67d2a788293a"
+    },
+    {
+      "artifact_id": "6fe1b167-efb0-595d-a700-627d75b7096c",
+      "sha256": "794546766d190c3dcbe29b12fa554b001de72caca5f1eab8c0964097cd76e7c8",
+      "media_type": "application/json",
+      "durable_uri": "supabase://project-assets/ms-test-11c5bc3445594e35/ms/ms-authoring-checkpoint-20260905/observation/6fe1b167-efb0-595d-a700-627d75b7096c/794546766d190c3dcbe29b12fa554b001de72caca5f1eab8c0964097cd76e7c8"
+    }
+  ],
+  "scope": "Real Supabase DB/Storage, synthetic authoring, pinned vendor and actual package planner",
+  "limitations": [
+    "No generation",
+    "No application restart or browser workflow",
+    "No full source-span coverage proof"
+  ],
+  "cleanup": "Exact isolated project and four artifacts retained; no unrelated records changed"
+}

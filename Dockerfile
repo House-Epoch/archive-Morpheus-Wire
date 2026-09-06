@@ -85,6 +85,10 @@ RUN chmod +x /tmp/restore_story_atom.sh \
     && /tmp/restore_story_atom.sh \
     && rm -f /tmp/restore_story_atom.sh
 
+# Fail the image build if Docker filtering removed a required director leaf,
+# input contract or schema. Local-checkout success is not sufficient.
+RUN python -c "from pipeline.directing.prompts import verify_release; verify_release()"
+
 RUN chmod +x /app/bin/start-service.sh \
     && useradd --create-home --shell /bin/bash morpheuswire \
     && mkdir -p /tmp/morpheuswire/projects /tmp/morpheuswire/logs /tmp/morpheuswire/tmp \

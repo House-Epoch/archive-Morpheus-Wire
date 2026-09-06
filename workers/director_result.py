@@ -1,0 +1,130 @@
+"""Validate opt-in subprocess outcomes against cloud state before queue transition."""
+from __future__ import annotations
+
+import json
+import re
+
+from pipeline.production.runs import ProductionRunError, ProductionRuns
+
+
+def _claim_args(binding: dict, user_id: str, job: dict) -> dict:
+    return {'p_run_id': binding['run_id'], 'p_owner_user_id': user_id, 'p_job_id': job['id'],
+        'p_fence_token': job['project_fence_token'], 'p_fence_version': job['project_fence_version']}
+
+
+def terminal_claim(job: dict) -> dict:
+    return {'job_id': job['id'], 'fence_token': job['project_fence_token'],
+        'fence_version': job['project_fence_version']}
+
+
+def safe_result_journal(value: dict) -> dict:
+    """The pre-verification error journal never stores arbitrary subprocess text."""
+    result = {key: value[key] for key in ('format', 'status', 'run_id', 'stage', 'completed', 'total')}
+    error_type = value.get('error_type')
+    if isinstance(error_type, str) and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,127}', error_type):
+        result['error_type'] = error_type
+    if value.get('phase') == 'paid_recovery':
+        result['phase'] = 'paid_recovery'
+    return result
+
+
+async def stop_unsubmitted_director(persistence, *, binding: dict, user_id: str, job: dict) -> dict:
+    """Call only after the subprocess is gone, while this claim still owns its fence."""
+    return await persistence.rpc('morpheuswire_stop_unsubmitted_production', _claim_args(binding, user_id, job))
+
+
+async def reconcile_director_usage(persistence, *, binding: dict, user_id: str, project_id: str,
+                                   job_key: str, current_usage_id: str | None,
+                                   already_settled_ids: set[str] | None = None) -> set[str]:
+    from core.economy_settlement import settle_postpaid_usage_job
+    attempts = await persistence.select_rows('morpheuswire_production_attempts', filters={
+        'run_id': 'eq.' + binding['run_id'], 'usage_job_id': 'not.is.null'}, columns='usage_job_id')
+    usage_ids = {str(item['usage_job_id']) for item in attempts}
+    if current_usage_id:
+        usage_ids.add(current_usage_id)
+    for usage_id in sorted(usage_ids - (already_settled_ids or set())):
+        result = await settle_postpaid_usage_job(user_id, f'{project_id}:{job_key}', usage_job_id=usage_id)
+        if result is None:
+            raise RuntimeError('Director wallet reconciliation did not persist its settlement')
+    return usage_ids
+
+
+async def finish_director_usage(persistence, *, binding: dict, user_id: str, job: dict,
+                                usage_ids: set[str], status: str, keep_usage_id: str | None = None) -> None:
+    for usage_id in sorted(usage_ids - {keep_usage_id}):
+        # The RPC rechecks every attempt/wallet and fence. Unresolved paid
+        # attribution remains running even when the owner stopped the stage.
+        await persistence.rpc('morpheuswire_finish_production_usage', {
+            **_claim_args(binding, user_id, job), 'p_usage_job_id': usage_id, 'p_status': status})
+
+
+def parse_director_result(lines: list[str], *, run_id: str, operation: str, exit_code: int) -> dict:
+    values = []
+    for line in lines:
+        try:
+            value = json.loads(line)
+        except (ValueError, TypeError):
+            continue
+        if isinstance(value, dict) and value.get('format') == 'ms.director_runtime_result/v1':
+            values.append(value)
+    if len(values) != 1:
+        raise ProductionRunError('Director must emit one terminal result; no legacy completion fallback is permitted')
+    value = values[0]
+    if value.get('run_id') != run_id or value.get('stage') != operation:
+        raise ProductionRunError('Director result differs from the claimed run/stage')
+    if value.get('status') not in {'complete', 'pending_review', 'awaiting_provider', 'needs_input'}:
+        raise ProductionRunError('Unknown director terminal state')
+    if exit_code != (0 if value['status'] == 'complete' else 75):
+        raise ProductionRunError('Director exit status contradicts its terminal result')
+    if any(type(value.get(key)) is not int or value[key] < 0 for key in ('completed', 'total')) or value['completed'] > value['total']:
+        raise ProductionRunError('Director progress must be an explicit bounded count')
+    return value
+
+
+async def durable_progress(persistence, *, project_id: str, user_id: str, run_id: str, operation: str) -> dict:
+    runs = ProductionRuns(persistence)
+    row = await runs.get(project_id=project_id, user_id=user_id, run_id=run_id)
+    if operation == 'prepare':
+        return {'done': int(row['status'] == 'ready'), 'expected': 1}
+    table = 'morpheuswire_production_frame_slots' if operation == 'frames' else 'morpheuswire_production_clip_slots'
+    slots = await persistence.select_rows(table, filters={'run_id': 'eq.' + run_id}, columns='accepted_take_id')
+    return {'done': sum(bool(slot.get('accepted_take_id')) for slot in slots), 'expected': len(slots)}
+
+
+async def verify_director_result(persistence, *, project_id: str, user_id: str, binding: dict, value: dict) -> dict:
+    runs = ProductionRuns(persistence)
+    row = await runs.get(project_id=project_id, user_id=user_id, run_id=binding['run_id'])
+    budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id, run_id=binding['run_id'])
+    counts = await durable_progress(persistence, project_id=project_id, user_id=user_id,
+        run_id=binding['run_id'], operation=binding['operation'])
+    if value['status'] == 'complete':
+        if not counts['expected'] or counts['done'] != counts['expected']:
+            raise ProductionRunError('Director declared completion before every required cloud output was accepted')
+        if (value['completed'], value['total']) != (counts['done'], counts['expected']):
+            raise ProductionRunError('Director completion counts differ from durable acceptance')
+    elif value['status'] == 'pending_review':
+        reviews = await runs.reviews(project_id=project_id, user_id=user_id, run_id=binding['run_id'])
+        matching = [item for item in reviews if item['id'] == value.get('review_id')]
+        if (not matching or matching[0]['decision'] != 'pending'
+                or matching[0]['target_id'] != value.get('target_id')
+                or matching[0]['revision_stamp'] != budget['revision_stamp']):
+            raise ProductionRunError('Director wait has no exact pending owner review')
+    elif value['status'] == 'awaiting_provider':
+        attempts = await persistence.select_rows('morpheuswire_production_attempts', filters={
+            'run_id': 'eq.' + binding['run_id'], 'status': 'in.(submitting,submitted,reconcile_required)', 'limit': '1'})
+        if not attempts:
+            raise ProductionRunError('Provider wait has no durable submitted or uncertain attempt')
+    else:
+        rejected = []
+        if value.get('review_id'):
+            rejected = [item for item in await runs.reviews(project_id=project_id, user_id=user_id, run_id=binding['run_id'])
+                        if item['id'] == value['review_id'] and item['decision'] == 'rejected'
+                        and item['revision_stamp'] == budget['revision_stamp']]
+        if not value.get('diagnostic_reference') and not row['context']['prerequisites'] and not rejected:
+            raise ProductionRunError('Input wait must identify durable missing prerequisites or a diagnostic')
+    if value.get('diagnostic_reference'):
+        artifact, _ = await runs.cloud.read(project_id=project_id, user_id=user_id,
+            artifact_id=value['diagnostic_reference']['artifact_id'])
+        if artifact.reference() != value['diagnostic_reference']:
+            raise ProductionRunError('Director diagnostic differs from its cloud reference')
+    return counts

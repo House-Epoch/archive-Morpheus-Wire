@@ -23,6 +23,7 @@ import { CreditsBadge } from './CreditsBadge';
 import { ProjectSpendTracker } from './ProjectSpendTracker';
 import { ProgressButton } from './ProgressButton';
 import { GateCostEstimate } from './GateCostEstimate';
+import { ProductionRunModal } from './ProductionRunModal';
 import {
   isRetryCurrentRevisionExecution,
   isPipelineRecoveryWait,
@@ -142,6 +143,9 @@ function formatAccountTier(tier?: string | null): string {
 }
 
 export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding, onOpenNewsMore, onOpenProfile, onStartTour, onSignOut }: NavigationProps) {
+  const [directorEnabled, setDirectorEnabled] = useState(false);
+  const [directorReviewStage, setDirectorReviewStage] = useState<'frames' | 'clips' | 'look' | null>(null);
+  const [directorModalOpen, setDirectorModalOpen] = useState(false);
   const {
     currentView,
     setCurrentView,
@@ -321,6 +325,37 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     return () => observer.disconnect();
   }, [currentProject?.id, currentView]);
   const showProjectChrome = currentView === 'project' && Boolean(currentProject);
+  const directorProjectId = showProjectChrome ? currentProject?.id : undefined;
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    setDirectorEnabled(false);
+    setDirectorReviewStage(null);
+    setDirectorModalOpen(false);
+    if (!directorProjectId) return;
+    const projectId = directorProjectId;
+    const refresh = async () => {
+      try {
+        const mode = await API.productionRuns.mode(projectId);
+        if (!active) return;
+        setDirectorEnabled(mode.enabled);
+        if (!mode.enabled) return;
+        const current = await API.productionRuns.current(projectId);
+        if (!active) return;
+        setDirectorEnabled(current.enabled);
+        if (current.run) {
+          const full = await API.productionRuns.get(projectId, current.run.run_id);
+          if (active) setDirectorReviewStage(full.reviews.find(item => item.decision === 'pending' && item.current !== false)?.stage || null);
+        }
+        if (active && current.enabled) timer = setTimeout(() => void refresh(), 10000);
+      } catch {
+        // An older deployment has no director endpoint. Existing gates keep
+        // their behavior; a configured run still fails closed on the server.
+      }
+    };
+    void refresh();
+    return () => { active = false; if (timer) clearTimeout(timer); };
+  }, [directorProjectId]);
   const selectedFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -449,6 +484,10 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
 
   const handleContinue = async () => {
     if (!currentProject || !continueGate) {
+      return;
+    }
+    if (directorEnabled && (continueGate === 'script' || continueGate === 'timeline')) {
+      setDirectorModalOpen(true);
       return;
     }
     setContinueError(null);
@@ -605,6 +644,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     Boolean(continueGate) && finalFramesReady && !showExportAction && !isStagePaused;
 
   const handleProgressButtonClick = () => {
+    if (directorReviewStage) { setDirectorModalOpen(true); return; }
     // Belt and braces with ProgressButton's own lock: a keyboard activation
     // that lands in the same tick an upload starts must not slip through.
     if (uploadsInFlight.length > 0 && gateOpen) {
@@ -645,6 +685,16 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
 
   return (
     <nav className="navigation">
+      {directorModalOpen && currentProject ? <ProductionRunModal projectId={currentProject.id}
+        stage={directorReviewStage === 'look' ? 'frames' : directorReviewStage || (continueGate === 'timeline' ? 'clips' : 'frames')}
+        onClose={() => setDirectorModalOpen(false)} onChanged={() => {
+          void API.workspace.get(currentProject.id).then(hydrateWorkspace).catch(() => undefined);
+          void API.productionRuns.current(currentProject.id).then(async current => {
+            if (!current.run) return;
+            const full = await API.productionRuns.get(currentProject.id, current.run.run_id);
+            setDirectorReviewStage(full.reviews.find(item => item.decision === 'pending' && item.current !== false)?.stage || null);
+          }).catch(() => undefined);
+        }} /> : null}
       <div className="nav-side nav-side-left">
         {!showProjectChrome ? <button
           className={`nav-brand ${overlayOpen ? 'nav-exit-muted' : ''}`.trim()}
@@ -738,16 +788,16 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   // the real precondition (it is derived from a *_review
                   // status), and `continueDisabled` above already guards the
                   // click handler without consulting hasFailed.
-                  canApprove={gateOpen && !hasRevisionRetryAction}
+                  canApprove={Boolean(directorReviewStage) || (gateOpen && !hasRevisionRetryAction)}
                   uploadsPending={uploadsInFlight.length}
-                  continueGate={continueGate}
-                  hasFailed={hasFailed && (!isStagePaused || hasRevisionRetryAction)}
+                  continueGate={directorReviewStage ? (directorReviewStage === 'look' ? 'script' : directorReviewStage === 'frames' ? 'timeline' : 'video') : continueGate}
+                  hasFailed={!directorReviewStage && hasFailed && (!isStagePaused || hasRevisionRetryAction)}
                   forceRetry={hasRevisionRetryAction}
                   failureMessage={failureMessage}
                   isBusy={isContinuing || isRetrying || isTransportBusy}
                   isPaused={isStagePaused && !hasRevisionRetryAction}
                   disabled={
-                    hasRevisionRetryAction
+                    directorReviewStage ? isContinuing : hasRevisionRetryAction
                       ? isRetrying
                       : isStagePaused
                         ? isTransportBusy
@@ -891,6 +941,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     <Settings size={14} />
                     <span>Settings</span>
                   </button>
+                  {directorEnabled && currentProject ? <button type="button" className="nav-profile-row" role="menuitem" onClick={() => {
+                    setProfileOpen(false); setDirectorModalOpen(true);
+                  }}><Settings size={14} /><span>Production settings</span></button> : null}
                   {onOpenNewsMore ? (
                     <button
                       type="button"

@@ -17,8 +17,8 @@ from pipeline.project_runtime_config import (
     project_scopes_from_config,
     read_onboarding_config,
 )
-from web.workspace_assets import project_file_url as _project_file_url
 from pipeline.storyatom.production_state import load_production_state
+from web.workspace_assets import project_file_url as _project_file_url
 
 # ExportNode scopes with a final video assembly (music_video renders clips
 # but has no export variant in the beta).
@@ -109,7 +109,38 @@ def _output_item(
     }
 
 
+def build_production_workspace_output(project_id: str, project_dir: Path, projection: dict) -> dict[str, Any]:
+    """The active director run is the only media output authority."""
+    scopes = project_scopes_from_config(read_onboarding_config(project_dir))
+    rows = []
+    for item_id, form, kind, label, stage, endpoint in (
+            ('images-zip', 'images', 'archive', 'Frame images + prompts ZIP', 'frames', 'storyboard/images.zip'),
+            ('storyboard-pdf', 'images', 'document', 'Storyboard PDF', 'frames', 'storyboard/storyboard.pdf'),
+            ('film-final', 'video', 'video', 'Final film', 'clips', 'video/export.mp4'),
+            ('clips-zip', 'video', 'archive', 'Video clips ZIP', 'clips', 'video/clips.zip')):
+        complete = projection[stage + '_complete'] and not projection['stale']
+        missing = projection[stage + '_missing']
+        message = ('Every accepted ' + stage[:-1] + ' in the authored run order.' if complete else
+            'Waiting for current accepted ' + stage + (': ' + ', '.join(missing) if missing else ' and authored lane preparation.'))
+        rows.append(_output_item(item_id=item_id, form=form, scope='film' if stage == 'clips' else None,
+            kind=kind, label=label, description=message,
+            url=f'/api/projects/{project_id}/{endpoint}' if complete else None, count=len(projection[stage])))
+    return {'projectId': project_id, 'scopes': scopes, 'outputs': rows,
+        'productionRunId': projection['run_id'], 'revision': projection['revision_stamp']}
+
+
 def build_workspace_output(
+    project_id: str,
+    project_dir: Path,
+    snapshot: dict[str, Any],
+) -> dict[str, Any]:
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+    with story_atom_graph_read_scope():
+        return _build_workspace_output(project_id, project_dir, snapshot)
+
+
+def _build_workspace_output(
     project_id: str,
     project_dir: Path,
     snapshot: dict[str, Any],
@@ -136,11 +167,7 @@ def build_workspace_output(
 
     video_scopes = [scope for scope in scopes if scope in _VIDEO_EXPORT_SCOPES]
     clip_count = (
-        _production_picture_count(
-            production,
-            authored_cids={f"video_{unit.cid}" for unit in story_atom.frames()},
-            artifact_field="video_artifact_id",
-        )
+        0
         if story_atom_ready and video_scopes
         else sum(
             1 for frame in snapshot.get("timelineFrames") or [] if frame.get("videoUrl")
@@ -150,14 +177,22 @@ def build_workspace_output(
     )
     for scope in video_scopes:
         node = exports.get(f"export_{scope}") or {}
-        partial = bool(node.get("partial")) and node.get("status") == "degraded"
-        ordered_clip_count = len(node.get("ordered_clip_ids") or [])
-        omitted_clip_count = len(node.get("omitted_clip_ids") or [])
-        # Final film is assembled on download, same as clips ZIP. Availability
-        # is "clips exist", not "a stored export artifact sits in Storage".
+        plan_error = "Story Atom clip authority is unavailable."
+        complete = False
+        if story_atom_ready:
+            from pipeline.media.export import _plan_video_export
+
+            plan = _plan_video_export(story_atom, scope)
+            plan_error = plan.error
+            complete = not plan.error and bool(plan.rels) and not plan.partial
+            # V2 clips may consume several frame aliases. Count the logical
+            # package units the export uses, including missing/blocked siblings.
+            clip_count = max(clip_count, len(plan.logical_ids))
+        # This URL always means the full authored film. A previous preview
+        # stamp cannot authorize a silently shortened final download.
         url = (
             f"/api/projects/{project_id}/video/export.mp4?scope={scope}"
-            if clip_count
+            if complete
             else None
         )
         outputs.append(
@@ -170,11 +205,10 @@ def build_workspace_output(
                     "film": "Final film",
                     "short_story": "Short story film",
                     "trailer": "Trailer cut",
-                }[scope] if not partial else "Preview cut",
+                }[scope],
                 description=(
-                    f"Partial preview — {ordered_clip_count} rendered clips assembled in "
-                    f"authored order; {omitted_clip_count} authored clips remain omitted."
-                    if partial
+                    f"Waiting for the complete authored sequence: {plan_error}"
+                    if plan_error
                     else {
                         "film": "Full assembled program — every approved clip stitched in timeline order.",
                         "short_story": "Concise short-film assembly from the approved story timeline.",

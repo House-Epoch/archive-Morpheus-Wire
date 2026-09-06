@@ -1,0 +1,40 @@
+{
+  "ok": true,
+  "project_id": "ms-test-094741ab2cb849c8",
+  "namespace": "ms-director-media-20260905",
+  "checks": {
+    "identical_input_digest": true,
+    "identical_multimodal_transport": true,
+    "actual_cloud_pixels_attached": true,
+    "observation_paired_to_exact_image": true,
+    "full_image_representation": true
+  },
+  "input_digest": "3b6e858cdae2090158307c304622246a163c681759a4c68271ee56ca10711f66",
+  "transport_sha256": "68bb5346febc65d4f7700959aece681b40a3ea2f63a7f62c8b742a9703580711",
+  "artifacts": [
+    {
+      "artifact_id": "aeed398f-6667-5c0c-9381-a4d82284aa37",
+      "sha256": "6d3bbdfab208225411628a64b5a05a7ba4caffddcec25c1581440fa2dc8a870b",
+      "media_type": "image/png",
+      "durable_uri": "supabase://project-assets/ms-test-094741ab2cb849c8/ms/ms-director-media-20260905/frame/aeed398f-6667-5c0c-9381-a4d82284aa37/6d3bbdfab208225411628a64b5a05a7ba4caffddcec25c1581440fa2dc8a870b"
+    },
+    {
+      "artifact_id": "d59df58e-d3f9-578c-8839-377233d6b5fa",
+      "sha256": "d2e26e6d96aee89c3add3ac79118ec2b5f1d247d4cc6e768b6ca18fad3b086db",
+      "media_type": "application/json",
+      "durable_uri": "supabase://project-assets/ms-test-094741ab2cb849c8/ms/ms-director-media-20260905/observation/d59df58e-d3f9-578c-8839-377233d6b5fa/d2e26e6d96aee89c3add3ac79118ec2b5f1d247d4cc6e768b6ca18fad3b086db"
+    },
+    {
+      "artifact_id": "05d8a416-badc-5163-a516-327f7c333302",
+      "sha256": "87deede7cc3da5495edbf9d83d5e9a2f2a04183b3657684afdaf09dc9f08970d",
+      "media_type": "application/json",
+      "durable_uri": "supabase://project-assets/ms-test-094741ab2cb849c8/ms/ms-director-media-20260905/manifest/05d8a416-badc-5163-a516-327f7c333302/87deede7cc3da5495edbf9d83d5e9a2f2a04183b3657684afdaf09dc9f08970d"
+    }
+  ],
+  "scope": "Real Supabase DB/Storage and fresh-process multimodal input recovery",
+  "limitations": [
+    "Synthetic image and observation; no LLM or image provider invoked",
+    "Does not validate live acceptance, adaptive scheduling, browser generation or media quality"
+  ],
+  "cleanup": "Exact isolated project and three artifacts retained; no unrelated records changed"
+}

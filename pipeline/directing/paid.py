@@ -1,0 +1,457 @@
+"""Budgeted image-director invocation with exact cloud inputs and no POST retry.
+
+The worker supplies an approved production context and an operator-priced model
+route. This does not schedule frames, render images, debit wallet credits or
+approve a take. Unknown provider outcomes retain the existing attempt and hold.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import json
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import UUID
+
+import httpx
+
+from pipeline.directing.decision import validate_image_direction
+from pipeline.directing.media import (
+    DirectorMediaLimits,
+    PreparedImageDirector,
+    restore_image_director,
+)
+from pipeline.directing.prompts import DirectorInputError
+from pipeline.production.board import canonical, digest
+from pipeline.production.budget import ProductionBudget
+from pipeline.production.tariffs import TariffSnapshot, _integer
+from pipeline.storyatom.contracts import HandoffContractError
+
+_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,239}\Z')
+
+
+class PaidDirectorError(RuntimeError):
+    """Redacted execution error; never contains an API key, prompt or body."""
+
+
+class ProviderHTTPFailure(PaidDirectorError):
+    """Bounded diagnostic bytes are persisted privately, never in exception text."""
+    def __init__(self, status_code: int, body: bytes, *, truncated: bool, api_key: str):
+        super().__init__('Provider HTTP response requires reconciliation (status '+str(status_code)+')'
+                         + ('; byte limit exceeded' if truncated else ''))
+        self.status_code = status_code
+        self.evidence = {'format': 'morpheus.provider_http_failure/v1', 'status_code': status_code,
+            'body_sha256': hashlib.sha256(body).hexdigest(), 'body_truncated': truncated,
+            'body_base64': base64.b64encode(body.replace(api_key.encode(), b'[REDACTED_API_KEY]')).decode()}
+
+
+def _reject_nonfinite(value: str) -> None:
+    raise ValueError('Non-finite values are not JSON')
+
+
+class XaiResponsesTransport:
+    """One HTTP request per method call; GET recovers an existing response ID."""
+    def __init__(self, *, api_key: str, timeout_seconds: int, maximum_response_bytes: int,
+                 _transport: httpx.AsyncBaseTransport | None = None):
+        _integer(timeout_seconds, 'provider timeout', positive=True)
+        _integer(maximum_response_bytes, 'provider response byte limit', positive=True)
+        if not api_key or timeout_seconds > 3600:
+            raise PaidDirectorError('Explicit provider credentials and bounded timeout required')
+        self.maximum_response_bytes = maximum_response_bytes
+        self.timeout_seconds = timeout_seconds
+        self._api_key = api_key
+        self.client = httpx.AsyncClient(base_url='https://api.x.ai/v1/',
+            headers={'Authorization': 'Bearer '+api_key}, timeout=httpx.Timeout(timeout_seconds, connect=10),
+            transport=_transport or httpx.AsyncHTTPTransport(retries=0), follow_redirects=False)
+
+    async def _events(self, response: httpx.Response, on_identity: Callable[[str], Awaitable[None]]) -> dict:
+        """Persist a lifecycle response ID before consuming subsequent events.
+
+        Full terminal response objects remain untouched. Deltas never substitute
+        for a completed response or authoritative usage. Both total wire bytes
+        and individual unbroken lines fit within the explicit response limit.
+        """
+        wire, pending = bytearray(), bytearray()
+        data = []
+        identity = None
+
+        def invalid(truncated=False):
+            return ProviderHTTPFailure(response.status_code, bytes(wire), truncated=truncated, api_key=self._api_key)
+
+        async for chunk in response.aiter_bytes():
+            if len(wire)+len(chunk) > self.maximum_response_bytes:
+                wire.extend(chunk[:self.maximum_response_bytes-len(wire)])
+                raise invalid(True)
+            wire.extend(chunk)
+            pending.extend(chunk)
+            while b'\n' in pending:
+                line, _, rest = pending.partition(b'\n')
+                pending = bytearray(rest)
+                line = line.removesuffix(b'\r')
+                if line.startswith(b'data:'):
+                    data.append(line[5:].removeprefix(b' '))
+                elif not line and data:
+                    encoded = b'\n'.join(data)
+                    data = []
+                    try:
+                        event = json.loads(encoded, parse_constant=_reject_nonfinite)
+                    except ValueError:
+                        raise invalid() from None
+                    if not isinstance(event, dict) or event.get('type') == 'error':
+                        raise invalid()
+                    kind = event.get('type')
+                    if kind not in {'response.created', 'response.in_progress', 'response.done',
+                                    'response.completed', 'response.incomplete', 'response.failed'}:
+                        continue
+                    value = event.get('response')
+                    candidate = value.get('id') if isinstance(value, dict) else None
+                    if not isinstance(candidate, str) or not _ID.fullmatch(candidate) or identity is not None and candidate != identity:
+                        raise invalid()
+                    if identity is None:
+                        await on_identity(candidate)
+                        identity = candidate
+                    if kind in {'response.done', 'response.completed', 'response.incomplete', 'response.failed'}:
+                        return value
+        # Even after response.created, EOF/[DONE] is not completion. A durable
+        # receipt allows the worker to GET the same response on its next turn.
+        raise invalid()
+
+    async def _request(self, method: str, path: str, payload: dict | None = None,
+                       on_identity: Callable[[str], Awaitable[None]] | None = None) -> dict:
+        try:
+            async with asyncio.timeout(self.timeout_seconds), self.client.stream(method, path, json=payload) as response:
+                if response.status_code == 200 and response.headers.get('content-type', '').split(';')[0] == 'text/event-stream':
+                    if on_identity is None:
+                        raise PaidDirectorError('Streaming submission requires durable receipt persistence')
+                    return await self._events(response, on_identity)
+                content = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(content)+len(chunk) > self.maximum_response_bytes:
+                        content.extend(chunk[:self.maximum_response_bytes-len(content)])
+                        raise ProviderHTTPFailure(response.status_code, bytes(content), truncated=True, api_key=self._api_key)
+                    content.extend(chunk)
+                if response.status_code != 200:
+                    raise ProviderHTTPFailure(response.status_code, bytes(content), truncated=False, api_key=self._api_key)
+                try:
+                    value = json.loads(content, parse_constant=_reject_nonfinite)
+                except ValueError:
+                    raise ProviderHTTPFailure(response.status_code, bytes(content), truncated=False, api_key=self._api_key) from None
+        except (httpx.HTTPError, ValueError, TimeoutError) as exc:
+            failure = PaidDirectorError('Provider outcome unknown; no replacement request was submitted')
+            failure.transport_failure_type = type(exc).__name__
+            raise failure from None
+        if not isinstance(value, dict) or not _ID.fullmatch(value.get('id', '') if isinstance(value.get('id'), str) else ''):
+            raise ProviderHTTPFailure(response.status_code, bytes(content), truncated=False, api_key=self._api_key)
+        if on_identity is not None:
+            await on_identity(value['id'])
+        return value
+
+    async def submit(self, payload: dict, *, on_identity: Callable[[str], Awaitable[None]] | None = None) -> dict:
+        if payload.get('stream') and on_identity is None:
+            raise PaidDirectorError('Streaming submission requires durable receipt persistence')
+        return await self._request('POST', 'responses', payload, on_identity)
+
+    async def retrieve(self, response_id: str) -> dict:
+        if not isinstance(response_id, str) or not _ID.fullmatch(response_id):
+            raise PaidDirectorError('Provider response identity is invalid')
+        return await self._request('GET', 'responses/'+response_id)
+
+    async def aclose(self) -> None:
+        await self.client.aclose()
+
+
+@dataclass(frozen=True)
+class DirectorModelRoute:
+    """Operator capability snapshot; no model may fill in its own paid limits.
+
+    Reserve a whole documented model input window until an authoritative token
+    counter is integrated. Image tokens are included in that window. Output
+    includes reasoning; server tools and context truncation are disabled.
+    """
+    model: str
+    context_window_tokens: int
+    max_output_tokens: int
+    tariff: TariffSnapshot
+    stream: bool = True
+
+    def validate(self) -> None:
+        _integer(self.context_window_tokens, 'model context window', positive=True)
+        _integer(self.max_output_tokens, 'director output ceiling', positive=True)
+        if type(self.stream) is not bool:
+            raise PaidDirectorError('Explicit streaming mode required')
+        if (not isinstance(self.model, str) or not self.model.strip() or self.max_output_tokens > self.context_window_tokens
+                or self.tariff.provider != 'xai' or self.tariff.model != self.model or self.tariff.operation != 'responses'
+                or {m.name for m in self.tariff.meters} != {'input_tokens', 'output_tokens'}):
+            raise PaidDirectorError('A matching priced xAI model route with exact input/output bounds is required')
+        self.tariff.maximum_charge(self.maximum_quantities())
+
+    def maximum_quantities(self) -> dict:
+        return {'input_tokens': self.context_window_tokens, 'output_tokens': self.max_output_tokens}
+
+
+@dataclass(frozen=True)
+class DirectorRequest:
+    record: dict
+    payload: dict = field(repr=False)
+
+
+def request_for(prepared, input_reference: dict, route: DirectorModelRoute) -> DirectorRequest:
+    route.validate()
+    task = json.loads(prepared.assembled.task_json)
+    if task['CALL']['execution_mode'] != 'production':
+        raise DirectorInputError('Evaluation-only inputs cannot authorize a paid director call')
+    for image in prepared.attachments:
+        if image.artifact.media_type not in {'image/png', 'image/jpeg'} or len(image.content) > 20*1024*1024:
+            raise DirectorInputError('xAI image understanding requires PNG/JPEG inputs no larger than 20 MiB')
+        if image.width*image.height < 512:
+            raise DirectorInputError('xAI image understanding requires at least 512 pixels per attachment')
+    messages = prepared.messages()
+    content = []
+    for part in messages[1]['content']:
+        if part['type'] == 'text':
+            content.append({'type': 'input_text', 'text': part['text']})
+        else:
+            content.append({'type': 'input_image', 'image_url': part['image_url']['url'], 'detail': part['image_url']['detail']})
+    parameters = {'model': route.model, 'max_output_tokens': route.max_output_tokens, 'store': True,
+                  'truncation': 'disabled', 'tools': [], 'text': {'format': {'type': 'json_object'}}}
+    if route.stream:
+        parameters['stream'] = True
+    payload = {**parameters, 'input': [
+        {'role': 'system', 'content': messages[0]['content']}, {'role': 'user', 'content': content}]}
+    role = task['CALL']['agent_role']
+    suffix = ':director'
+    if role == 'image_director' and isinstance(prepared, PreparedImageDirector):
+        request_format, target = 'morpheus.paid_image_director/v1', task['TARGET_FRAME']['intent']['frame_id']
+    elif role == 'video_director':
+        from pipeline.directing.video_media import PreparedVideoDirector
+        if not isinstance(prepared, PreparedVideoDirector):
+            raise DirectorInputError('Video dispatch requires video-specific prepared evidence')
+        request_format, target = 'morpheus.paid_video_director/v2', task['TARGET_CLIP']['intent']['clip_id']
+    elif role == 'observer':
+        from pipeline.directing.observer import PreparedObservation
+        if not isinstance(prepared, PreparedObservation):
+            raise DirectorInputError('Observation dispatch requires exact prepared media evidence')
+        request_format, target, suffix = 'morpheus.paid_observer/v1', task['TARGET']['intent_id'], ':observer'
+    elif role == 'story_owner':
+        from pipeline.directing.intent_authoring import PreparedStoryOwner
+        if not isinstance(prepared, PreparedStoryOwner):
+            raise DirectorInputError('Owner dispatch requires a Story Atom prepared assignment')
+        request_format, target, suffix = 'morpheus.paid_story_owner/v1', task['OWNER_REQUEST']['request_id'], ':owner'
+    else:
+        raise DirectorInputError('Paid director input role/type mismatch')
+    record = {'format': request_format, 'provider': 'xai', 'endpoint': '/v1/responses',
+        'input_reference': dict(input_reference), 'input_digest': prepared.input_digest, 'parameters': parameters,
+        'context_window_tokens': route.context_window_tokens, 'revision_stamp': task['CALL']['context_manifest']['revision'],
+        'target_id': target+suffix, 'request_digest': digest(payload)}
+    if role == 'observer':
+        record['observation_evidence_reference'] = task['observation_evidence_reference']
+    return DirectorRequest(record, payload)
+
+
+class PaidImageDirector:
+    request_format = 'morpheus.paid_image_director/v1'
+    target_suffix = ':director'
+    ready_status = 'direction_ready'
+
+    def __init__(self, persistence, *, transport: XaiResponsesTransport, limits: DirectorMediaLimits,
+                 namespace: str = 'production'):
+        self.budget = ProductionBudget(persistence, namespace=namespace)
+        self.cloud, self.transport, self.limits = self.budget.artifacts, transport, limits
+
+    async def restore_input(self, *, project_id: str, user_id: str, input_reference: dict):
+        return await restore_image_director(cloud=self.cloud, project_id=project_id, user_id=user_id,
+            input_reference=input_reference, limits=self.limits)
+
+    async def validate_output(self, prepared, envelope: dict) -> None:
+        await validate_image_direction(prepared, envelope)
+
+    async def _provider_failure(self, project_id: str, user_id: str, ids: dict, attempt: dict,
+                                failure: ProviderHTTPFailure) -> dict:
+        diagnostic = await self.cloud.put(project_id=project_id, user_id=user_id, role='observation',
+            media_type='application/json', content=canonical({**failure.evidence,
+                'request_digest': attempt['request_digest'], 'provider_request_id': attempt.get('provider_request_id')}))
+        updated = await self.budget.record_diagnostic(**ids, request_digest=attempt['request_digest'],
+            diagnostic_manifest=diagnostic.reference())
+        return {'status': 'awaiting_same_response' if updated.get('provider_request_id') else 'operator_reconciliation',
+                'attempt': updated, 'http_status': failure.status_code,
+                'diagnostic_reference': diagnostic.reference()}
+
+    async def reserve(self, *, project_id: str, user_id: str, run_id: str, attempt_id: str,
+                      input_reference: dict, route: DirectorModelRoute, usage_job_id: str, repair: bool = False,
+                      purpose: str = 'normal') -> dict:
+        if not route.stream:
+            raise PaidDirectorError('New director attempts require streaming receipt persistence')
+        prepared = await self.restore_input(project_id=project_id, user_id=user_id, input_reference=input_reference)
+        request = request_for(prepared, input_reference, route)
+        manifest = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(request.record),
+            media_type='application/json', role='manifest')
+        return await self.budget.reserve_attempt(run_id=run_id, user_id=user_id, attempt_id=attempt_id,
+            target_id=request.record['target_id'], category='agent', repair=repair, purpose=purpose,
+            request_digest=request.record['request_digest'], tariff=route.tariff, maximum_quantities=route.maximum_quantities(),
+            revision_stamp=request.record['revision_stamp'], input_manifest=manifest.reference(), usage_job_id=usage_job_id)
+
+    async def _read(self, project_id: str, user_id: str, reference: dict, role: str) -> dict:
+        artifact, raw = await self.cloud.read(project_id=project_id, user_id=user_id,
+            artifact_id=reference.get('artifact_id'), maximum_bytes=self.limits.max_total_bytes)
+        if artifact.reference() != reference or artifact.role != role or artifact.media_type != 'application/json':
+            raise PaidDirectorError('Paid call manifest differs from its exact cloud identity')
+        return json.loads(raw)
+
+    async def _restore(self, project_id: str, user_id: str, attempt: dict) -> tuple[PreparedImageDirector, DirectorRequest]:
+        manifest = attempt.get('input_manifest')
+        if not manifest:
+            raise PaidDirectorError('Paid director attempt has no durable request input')
+        record = await self._read(project_id, user_id, manifest, 'manifest')
+        if (record.get('format') != self.request_format or record.get('provider') != 'xai'
+                or record.get('endpoint') != '/v1/responses' or record.get('request_digest') != attempt['request_digest']
+                or record.get('revision_stamp') != attempt['revision_stamp'] or record.get('target_id') != attempt['target_id']
+                or attempt['category'] != 'agent' or attempt['tariff_snapshot']['provider'] != 'xai'):
+            raise PaidDirectorError('Durable director request does not match its reservation')
+        # Reconstitute the operator tariff without inventing current prices.
+        from pipeline.production.tariffs import Meter
+        tariff = attempt['tariff_snapshot']
+        route = DirectorModelRoute(record['parameters']['model'], record['context_window_tokens'],
+            record['parameters']['max_output_tokens'], TariffSnapshot(
+                revision=tariff['revision'], provider=tariff['provider'], model=tariff['model'], operation=tariff['operation'],
+                recorded_at=tariff['recorded_at'], meters=tuple(Meter(row['name'], row['micro_usd_per_unit'], row['units_per_price']) for row in tariff['meters']),
+                fixed_micro_usd=tariff['fixed_micro_usd'], surcharge_basis_points=tariff['surcharge_basis_points'],
+                fees_and_taxes_included=tariff['fees_and_taxes_included'], additional_max_micro_usd=tariff['additional_max_micro_usd']),
+                stream=record['parameters'].get('stream', False))
+        if route.tariff.reservation_snapshot(route.maximum_quantities()) != tariff:
+            raise PaidDirectorError('Durable request bounds differ from the paid reservation')
+        prepared = await self.restore_input(project_id=project_id, user_id=user_id, input_reference=record['input_reference'])
+        request = request_for(prepared, record['input_reference'], route)
+        if request.record != record:
+            raise PaidDirectorError('Restored paid request changed; no provider call was submitted')
+        return prepared, request
+
+    async def execute(self, *, project_id: str, user_id: str, run_id: str, attempt_id: str,
+                      job_id: str, fence_token: str, fence_version: int) -> dict:
+        """Resume by durable IDs alone; each invocation makes at most one POST.
+
+        A known provider ID is retrieved; an already persisted response is read
+        only from Storage. Missing receipts return reconciliation without a POST.
+        Recover paid output before input revalidation: a missing prior image must
+        not prevent saving an already purchased response before provider expiry.
+        """
+        await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
+        ids = {'run_id': str(UUID(run_id)), 'user_id': str(UUID(user_id)), 'attempt_id': str(UUID(attempt_id))}
+        recovered = await self.budget.recover_attempt(**ids)
+        attempt = recovered['attempt']
+        if attempt['status'] != 'complete' and recovered['action'] in {'cancel_stale_reservation', 'operator_reconciliation', 'no_submission'}:
+            return {'status': recovered['action'], 'attempt': attempt}
+        if (attempt['category'] != 'agent' or not attempt['target_id'].endswith(self.target_suffix)
+                or attempt['tariff_snapshot']['provider'] != 'xai' or attempt['tariff_snapshot']['operation'] != 'responses'):
+            raise PaidDirectorError('Attempt does not belong to the image director provider route')
+        prepared = None
+        request_digest = attempt['request_digest']
+        if attempt.get('response_manifest'):
+            response = await self._read(project_id, user_id, attempt['response_manifest'], 'observation')
+        elif attempt.get('provider_request_id'):
+            try:
+                response = await self.transport.retrieve(attempt['provider_request_id'])
+            except ProviderHTTPFailure as failure:
+                return await self._provider_failure(project_id, user_id, ids, attempt, failure)
+            except PaidDirectorError as failure:
+                return {'status': 'awaiting_same_response', 'attempt': attempt,
+                        'transport_failure_type': getattr(failure, 'transport_failure_type', type(failure).__name__)}
+        else:
+            prepared, request = await self._restore(project_id, user_id, attempt)
+            begun = await self.budget.begin_submission(**ids, job_id=job_id, fence_token=fence_token,
+                fence_version=fence_version, request_digest=request_digest, require_input=True, require_usage=True)
+            if not begun['may_submit']:
+                return {'status': 'submission_already_started', 'attempt': begun['attempt']}
+
+            async def received_identity(response_id: str) -> None:
+                nonlocal attempt
+                receipt = {'provider': 'xai', 'model': attempt['tariff_snapshot']['model'], 'operation': 'responses', 'request_id': response_id,
+                    'response_digest': digest({'request_id': response_id, 'request_digest': request_digest})}
+                attempt = await self.budget.record_receipt(**ids, request_digest=request_digest,
+                    provider_request_id=response_id, receipt=receipt)
+
+            try:
+                response = await self.transport.submit(request.payload, on_identity=received_identity)
+            except ProviderHTTPFailure as failure:
+                return await self._provider_failure(project_id, user_id, ids, attempt, failure)
+            except PaidDirectorError as failure:
+                if attempt.get('provider_request_id'):
+                    return {'status': 'awaiting_same_response', 'attempt': attempt,
+                            'transport_failure_type': getattr(failure, 'transport_failure_type', type(failure).__name__)}
+                raise
+        if response.get('id') != attempt['provider_request_id']:
+            raise PaidDirectorError('Provider returned a different response identity')
+        if response.get('status') in {'queued', 'in_progress'}:
+            return {'status': 'awaiting_same_response', 'attempt': attempt}
+        # Preserve the exact paid response before interpretation, validation or
+        # settlement. Recovery never relies on this process retaining bytes.
+        raw_artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(response),
+            media_type='application/json', role='observation')
+        attempt = await self.budget.record_response(**ids, request_digest=request_digest,
+            provider_request_id=response['id'], response_manifest=raw_artifact.reference())
+        if response.get('status') not in {'completed', 'incomplete', 'failed', 'cancelled'}:
+            return {'status': 'awaiting_terminal_status', 'attempt': attempt}
+        usage = response.get('usage')
+        ticks = usage.get('cost_in_usd_ticks') if isinstance(usage, dict) else None
+        if type(ticks) is not int or ticks < 0:
+            return {'status': 'awaiting_actual_cost', 'attempt': attempt}
+        cost = _integer((ticks+9999)//10000, 'actual provider micro-USD')
+        # A paid malformed/empty/incomplete result is delivered evidence, not a
+        # ready direction. Its complete response and cost stay in cloud history.
+        envelope: Any = None
+        output = response.get('output')
+        if response.get('status') == 'completed' and isinstance(output, list):
+            texts = [part.get('text') for item in output if isinstance(item, dict)
+                     and item.get('type') == 'message' and item.get('role') == 'assistant' and isinstance(item.get('content'), list)
+                     for part in item['content'] if isinstance(part, dict) and part.get('type') == 'output_text']
+            if len(texts) == 1 and isinstance(texts[0], str):
+                try:
+                    envelope = json.loads(texts[0], parse_constant=_reject_nonfinite)
+                except ValueError:
+                    pass  # Raw paid response retained; this is not an implicit repair.
+        if not isinstance(envelope, dict):
+            envelope = {'format': 'morpheus.unusable_director_response/v1', 'response': raw_artifact.reference()}
+        result_artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(envelope),
+            media_type='application/json', role='observation')
+        failed = response['status'] in {'failed', 'cancelled'}
+        attempt = await self.budget.settle_attempt(**ids, actual_micro_usd=cost, actual_generated_ms=0,
+            outcome='provider_failed' if failed else 'delivered',
+            artifact_id=result_artifact.artifact_id, provider_usage=usage,
+            terminal_receipt={'request_id': response['id'], 'status': 'failed' if failed else 'succeeded',
+                'response_digest': raw_artifact.sha256, 'actual_micro_usd': cost, 'actual_generated_ms': 0})
+        if response.get('model') != attempt['tariff_snapshot']['model']:
+            return {'status': 'needs_input', 'attempt': attempt, 'output_reference': result_artifact.reference()}
+        try:
+            if prepared is None:
+                prepared, _ = await self._restore(project_id, user_id, attempt)
+            await self.validate_output(prepared, envelope)
+        except (HandoffContractError, DirectorInputError):
+            return {'status': 'needs_input', 'attempt': attempt, 'output_reference': result_artifact.reference()}
+        return {'status': self.ready_status,
+                'attempt': attempt, 'output_reference': result_artifact.reference()}
+
+
+class PaidVideoDirector(PaidImageDirector):
+    """The same durable paid-attempt lifecycle with a distinct v2 input/output.
+
+    Route selection stays inside the settled result artifact. Restoration never
+    downgrades the wrapper to the legacy image/video envelope.
+    """
+    request_format = 'morpheus.paid_video_director/v2'
+
+    def __init__(self, persistence, *, transport: XaiResponsesTransport, limits,
+                 namespace: str = 'production'):
+        limits.validate()
+        self.video_limits = limits
+        super().__init__(persistence, transport=transport, limits=limits.images, namespace=namespace)
+
+    async def restore_input(self, *, project_id: str, user_id: str, input_reference: dict):
+        from pipeline.directing.video_media import restore_video_director
+        return await restore_video_director(cloud=self.cloud, project_id=project_id, user_id=user_id,
+            input_reference=input_reference, limits=self.video_limits)
+
+    async def validate_output(self, prepared, envelope: dict) -> None:
+        from pipeline.directing.decision import validate_video_direction
+        await validate_video_direction(prepared, envelope)

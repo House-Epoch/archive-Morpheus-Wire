@@ -123,8 +123,12 @@ export function AdminConsoleWorkspace({
   onSignOut,
 }: AdminConsoleWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<ConsoleTabId>('overview');
-  const [teamId, setTeamId] = useState<string | null>(null);
-  const [teamError, setTeamError] = useState<string | null>(null);
+  const [teamResult, setTeamResult] = useState<{
+    token: string; id: string | null; error: string | null;
+  } | null>(null);
+  const teamLoading = Boolean(accessToken) && teamResult?.token !== accessToken;
+  const teamId = teamResult?.token === accessToken ? teamResult.id : null;
+  const teamError = teamResult?.token === accessToken ? teamResult.error : null;
   const [collapsedGroups, setCollapsedGroups] = useState<Set<ConsoleGroupDef['id']>>(() =>
     loadCollapsedGroups(),
   );
@@ -134,10 +138,11 @@ export function AdminConsoleWorkspace({
     let cancelled = false;
     listTeams({ accessToken })
       .then((teams) => {
-        if (!cancelled) setTeamId(teams[0]?.id ?? null);
+        if (!cancelled) setTeamResult({ token: accessToken, id: teams[0]?.id ?? null, error: null });
       })
       .catch((err) => {
-        if (!cancelled) setTeamError(err instanceof Error ? err.message : 'Failed to load team');
+        if (!cancelled) setTeamResult({ token: accessToken, id: null,
+          error: err instanceof Error ? err.message : 'Failed to load team' });
       });
     return () => {
       cancelled = true;
@@ -269,7 +274,7 @@ export function AdminConsoleWorkspace({
               {teamError}
             </div>
           )}
-          {!teamId && !teamError ? (
+          {teamLoading ? (
             <div className="admin-console-card">Loading team context…</div>
           ) : (
             <TabContent
@@ -331,8 +336,23 @@ function TabContent({
     return <ContentHub teamId={teamId} accessToken={accessToken} supportEmail={supportEmail} />;
   }
 
-  if (!teamId || !accessToken) {
-    return <div className="admin-console-card">Waiting for team context…</div>;
+  if (!accessToken) {
+    return <div className="admin-console-card">Sign in again to open admin tools.</div>;
+  }
+  if (tab === 'users_access') {
+    return <UsersWalletsHub teamId={teamId} accessToken={accessToken}
+      isSuperAdmin={viewer.isSuperAdmin} canSeeAdminOnly={canSeeAdminOnly}
+      canReviewTrials={viewer.canGrantTrialAccess || viewer.permissions.includes('advertising_trials')} />;
+  }
+  if (tab === 'health_it') {
+    return <LiveOpsHub accessToken={accessToken} supabaseClient={supabaseClient} />;
+  }
+  if (tab === 'analytics') {
+    return <ObservabilityHub accessToken={accessToken}
+      onNavigate={(destination) => onNavigate(mapLegacyDestination(destination))} />;
+  }
+  if (!teamId) {
+    return <div className="admin-console-card">No team is available for this account. Account-wide tools are available in Users &amp; Access and Health &amp; IT.</div>;
   }
 
   switch (tab) {
@@ -351,25 +371,6 @@ function TabContent({
           teamId={teamId}
           accessToken={accessToken}
           isSuperAdmin={viewer.isSuperAdmin}
-        />
-      );
-    case 'health_it':
-      return <LiveOpsHub accessToken={accessToken} supabaseClient={supabaseClient} />;
-    case 'analytics':
-      return (
-        <ObservabilityHub
-          accessToken={accessToken}
-          onNavigate={(destination) => onNavigate(mapLegacyDestination(destination))}
-        />
-      );
-    case 'users_access':
-      return (
-        <UsersWalletsHub
-          teamId={teamId}
-          accessToken={accessToken}
-          isSuperAdmin={viewer.isSuperAdmin}
-          canSeeAdminOnly={canSeeAdminOnly}
-          canReviewTrials={viewer.canGrantTrialAccess || viewer.permissions.includes('advertising_trials')}
         />
       );
     case 'costs_finance':

@@ -556,6 +556,13 @@ async def cancel_queue_job(
     if persistence is None:
         raise RuntimeError("Supabase persistence is required to cancel queued jobs.")
 
+    director = (job.get("payload") or {}).get("ms_director")
+    if isinstance(director, dict) and director.get("mode") == "ms.director":
+        await persistence.rpc("morpheuswire_request_production_stop", {
+            "p_run_id": director["run_id"], "p_owner_user_id": requester.get("id"),
+            "p_original_job_id": job["id"]})
+        return
+
     stop_state = queue_job_stop_phase_and_approvals(job) if invalidate else None
     if stop_state is not None:
         start_phase, clear_approvals = stop_state

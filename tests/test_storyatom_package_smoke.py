@@ -30,7 +30,10 @@ CANONICAL_FIXTURE = (
     / "orchid_confident_short_film_20260818"
 )
 EXPECTED_TRACE_HASH = "13fa1f8088aad20180010364fc02edcde5b49df8dc951327a964f3923781704f"
-EXPECTED_CURRENT_TRACE_HASH = "1fb83e8a045bd469c333378b7f2a9e90826aa25a4e1c6f544d8db53136eec4c9"
+# acc3ade8 made authored generation authoritative over mutable upload aliases:
+# three accidental supplied roots disappear; exact source/order/readiness do
+# not change. See MS Package Smoke Baseline Audit for the structural proof.
+EXPECTED_CURRENT_TRACE_HASH = "bab5748da3b6a6d63b5d7b9c597de056da48b7194256e1cd9a08b880ea814729"
 
 
 def test_orchid_package_trace_is_deterministic_and_media_free(
@@ -127,7 +130,7 @@ def test_orchid_package_trace_preserves_exact_package_order_and_authored_payload
     assert len({row["packageHash"] for row in rows}) == 149
 
 
-def test_current_orchid_trace_exercises_supplied_and_generated_branches() -> None:
+def test_current_orchid_trace_preserves_authored_generation_over_upload_aliases() -> None:
     state = json.loads(
         (LOSSY_FIXTURE / "smoke_production_state.json").read_text(encoding="utf-8")
     )
@@ -142,8 +145,7 @@ def test_current_orchid_trace_exercises_supplied_and_generated_branches() -> Non
     assert report["providerCalls"] == 0
     assert report["packages"]["declaredCount"] == 250
     assert report["packages"]["byEffectiveBranch"] == {
-        "gen_reference": 50,
-        "supplied_reference": 3,
+        "gen_reference": 53,
     }
     assert report["packages"]["byReadiness"] == {
         "ready_for_generation": 44,
@@ -154,21 +156,19 @@ def test_current_orchid_trace_exercises_supplied_and_generated_branches() -> Non
         "issueCount": 0,
         "issues": [],
     }
-    assert report["suppliedEntityKinds"] == ["cast", "location", "prop"]
+    assert report["suppliedEntityKinds"] == []
     supplied = {
         row["packageId"]: row["suppliedAsset"]
         for row in trace["packages"]
         if row["effectiveSelectedBranch"] == "supplied_reference"
     }
-    assert supplied == {
-        "pkg_cast_mei": "smoke_assets/cast_mei.supplied.txt",
-        "pkg_loc_alley": "smoke_assets/loc_alley.supplied.txt",
-        "pkg_prop_carriage": "smoke_assets/prop_carriage.supplied.txt",
-    }
+    assert supplied == {}
+    uploaded_roots = {"pkg_cast_mei", "pkg_loc_alley", "pkg_prop_carriage"}
+    assert len(uploaded_roots & {row["packageId"] for row in trace["packages"]}) == 3
     assert all(
-        row["authoredSelectedBranch"] == "gen_reference"
+        row["authoredSelectedBranch"] == row["effectiveSelectedBranch"] == "gen_reference"
         for row in trace["packages"]
-        if row["packageId"] in supplied
+        if row["packageId"] in uploaded_roots
     )
     packages = {row["packageId"]: row["authoredPackage"] for row in trace["packages"]}
     assert packages["pkg_cast_aqiao_state_aqiao_brushing"]["parent_package_id"] == (
@@ -226,6 +226,7 @@ def test_current_orchid_trace_fails_the_declared_short_film_handoff() -> None:
         "gap_count_mismatch",
         "drop_count_mismatch",
         "graph_handoff_incomplete",
+        "supplied_entity_kind_missing",
     }
     assert report["expectations"]["frameGuideObservation"] == {
         "guide": 24,
@@ -251,18 +252,16 @@ def test_canonical_frozen_graph_is_the_complete_media_free_smoke_source() -> Non
     )
     report = trace["report"]
 
-    # Re-blessed for PR #633 after a structural diff against the #626 hash
-    # (df8ea995…): frame_reference_ids now reads prop_state rows by key, so a
-    # frame that shows a prop in a mode requires the mode cell (+16 missing
-    # prop bindings in this media-free fixture, one per such frame) and two
-    # clips recover from the graph and report their real contract error
-    # instead of a leftover gap. Ids, readiness, coverage, drops and handoff
-    # are unchanged; see the WP-8 audit note.
-    assert report["traceHash"] == "fba5c4e3cdb12bc5ac42518f9b78554bce1f206833a0e6f0f9732279e07f960b"
+    # Structural diff against the PR #633 hash (fba5c4e3…): acc3ade8 removes
+    # three accidental supplied roots from explicitly generated packages
+    # (resolved 59→56, generated 28→31). The expectation now requires no
+    # supplied kinds. Source bytes, authored packages/order, readiness,
+    # coverage, missing bindings and handoff remain exact; see the audit.
+    assert report["traceHash"] == "2d93bbc7d15d9a6830b0de1fb00e43db375dd6a5c3e0bab29045b9b91d885649"
     assert report["providerCalls"] == 0
     # Asserted explicitly so a future shift names itself instead of only
     # showing up as an opaque hash mismatch.
-    assert report["bindings"]["resolvedCount"] == 59
+    assert report["bindings"]["resolvedCount"] == 56
     assert report["bindings"]["missingCount"] == 720
     assert report["bindings"]["missingByRole"]["place"] == 153
     assert {row["name"]: row["sha256"] for row in report["sourceFiles"]} == {
@@ -275,7 +274,8 @@ def test_canonical_frozen_graph_is_the_complete_media_free_smoke_source() -> Non
     assert report["drops"] == {}
     assert report["contractAudit"]["complete"] is True
     assert report["graphHandoffObservation"]["complete"] is True
-    assert report["suppliedEntityKinds"] == ["cast", "location", "prop"]
+    assert report["suppliedEntityKinds"] == []
+    assert report["packages"]["byEffectiveBranch"]["gen_reference"] == 31
     assert report["expectations"]["complete"] is True
     packages = {
         row["packageId"]: row["authoredPackage"]

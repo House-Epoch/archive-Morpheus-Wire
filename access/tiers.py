@@ -91,7 +91,7 @@ def resolve_viewer_capabilities(role: str, permissions: list[str]) -> dict[str, 
     can_use_full_pipeline_observability = (
         role == "super_admin" or "full_pipeline_observability" in resolved_permissions
     )
-    can_see_admin_panel = role in {"super_admin", "admin", "promoter"} and (
+    can_see_admin_panel = role in {"super_admin", "admin"} and (
         can_manage_members
         or can_manage_projects
         or can_review_requests

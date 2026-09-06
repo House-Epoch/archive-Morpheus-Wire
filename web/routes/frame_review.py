@@ -20,7 +20,6 @@ from pipeline.export_archives import (
     ExportArchiveError,
     StoryboardPanel,
     assemble_export_archive,
-    comic_page_entries,
     entity_reference_entries,
     frame_prompt_entry_name,
     frame_prompt_sidecar_text,
@@ -48,6 +47,8 @@ class FrameReviewRouteDependencies:
     ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
     project_file_url: Callable[[str | Path], str]
     log_exception: Callable[..., None]
+    production_output: Callable[[str], Awaitable[dict[str, Any] | None]] | None = None
+    production_export: Callable[[str, str, str | None], Awaitable[dict[str, Any] | None]] | None = None
 
 
 # Retained aliases: the zip assembly moved to pipeline/export_archives.py so
@@ -139,6 +140,19 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
     """
     router = APIRouter()
 
+    async def production_export(project_id: str, kind: str, scope: str | None = None):
+        if deps.production_export is None:
+            return None
+        try:
+            result = await deps.production_export(project_id, kind, scope)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)[:800]) from exc
+        if result is None:
+            return None
+        return FileResponse(result['path'], media_type=result['media_type'], filename=result['filename'],
+            background=BackgroundTask(_cleanup_temp_tree, result['directory']), headers={
+                'Cache-Control': 'no-store', 'X-Morpheus-Artifact-Id': result['artifact']['artifact_id']})
+
     def _snapshot_asset_reader(project_dir: Path):
         persistence = deps.get_assets_persistence()
 
@@ -155,10 +169,18 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
 
     @router.get("/api/projects/{project_id}/storyboard")
     async def get_project_storyboard(project_id: str) -> Any:
+        if deps.production_output:
+            projection = await deps.production_output(project_id)
+            if projection is not None:
+                from pipeline.production.output import apply_production_projection
+                return apply_production_projection({}, projection)['storyboardFrames']
         return deps.workspace_snapshot(project_id)["storyboardFrames"]
 
     @router.get("/api/projects/{project_id}/storyboard/images.zip")
     async def download_project_frame_images(project_id: str) -> FileResponse:
+        result = await production_export(project_id, 'images')
+        if result is not None:
+            return result
         project_dir = deps.assert_project(project_id)
         await deps.refresh_project_scaffold(project_id)
         snapshot = deps.workspace_snapshot(project_id)
@@ -245,6 +267,9 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         reading the story, and the zip's index is where missing renders are
         already accounted for.
         """
+        result = await production_export(project_id, 'storyboard')
+        if result is not None:
+            return result
         project_dir = deps.assert_project(project_id)
         await deps.refresh_project_scaffold(project_id)
         snapshot = deps.workspace_snapshot(project_id)
@@ -490,6 +515,9 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         project_id: str,
         scope: str | None = None,
     ) -> FileResponse:
+        result = await production_export(project_id, 'film', scope)
+        if result is not None:
+            return result
         from pipeline.ensemble.export_runtime import ExportRuntimeError
         from pipeline.media.export import write_ephemeral_video_export
         from pipeline.project_runtime_config import (
@@ -518,7 +546,10 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
                 dest_dir,
                 scope=chosen,
             )
-        except (ExportRuntimeError, RuntimeError) as exc:
+        except ExportRuntimeError as exc:
+            _cleanup_temp_tree(dest_dir)
+            raise HTTPException(status_code=409, detail=str(exc)[:800]) from exc
+        except RuntimeError as exc:
             _cleanup_temp_tree(dest_dir)
             raise HTTPException(status_code=404, detail=str(exc)[:800]) from exc
         snapshot = deps.workspace_snapshot(project_id)
@@ -533,6 +564,9 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
 
     @router.get("/api/projects/{project_id}/video/clips.zip")
     async def download_project_video_clips(project_id: str) -> FileResponse:
+        result = await production_export(project_id, 'clips')
+        if result is not None:
+            return result
         project_dir = deps.assert_project(project_id)
         await deps.refresh_project_scaffold(project_id)
         snapshot = deps.workspace_snapshot(project_id)

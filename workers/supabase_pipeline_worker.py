@@ -2981,6 +2981,14 @@ async def _heartbeat_claimed_job(
     )
 
 
+async def _journal_director_result(persistence, job: dict, *, project_id: str, job_key: str, value: dict) -> None:
+    from workers.director_result import safe_result_journal
+    job["payload"] = {**(job.get("payload") or {}), "ms_director_result": safe_result_journal(value)}
+    if not await _heartbeat_claimed_job(persistence, job, project_id=project_id, job_key=job_key,
+            payload=job["payload"]):
+        raise ProjectFenceOwnershipLost("Project fence lost before director result journal")
+
+
 async def _transition_claimed_job(
     persistence: Any,
     job: dict[str, Any],
@@ -7556,6 +7564,10 @@ async def run_claimed_job(job: dict) -> None:
     if not project_id or not job_key:
         return
 
+    if job_key == "production_stop":
+        await _run_director_stop_cleanup(persistence, job, project_id=project_id)
+        return
+
     # Pillar 1.3 — adopt the web-issued correlation_id (injected into
     # payload.correlation_id by server.py at dispatch time) so every log
     # line, every pipeline_events row, and the downstream pipeline/orchestrator.py
@@ -7589,6 +7601,30 @@ async def run_claimed_job(job: dict) -> None:
         await _run_claimed_job_with_usage(job, persistence, project_id, job_key, target_phase)
     finally:
         reset_correlation_id(correlation_tokens)
+
+
+async def _run_director_stop_cleanup(persistence, job: dict, *, project_id: str) -> None:
+    """Unpaid maintenance: no scratch, SDK/executor config, or new usage job."""
+    from workers.director_result import stop_unsubmitted_director, reconcile_director_usage, finish_director_usage, terminal_claim
+    payload = job.get("payload") or {}
+    request = payload.get("ms_director_stop") or {}
+    if request.get("format") != "ms.director_stop/v1":
+        raise ValueError("Production cleanup requires a durable owner Stop request")
+    user_id = str(job.get("owner_user_id") or "")
+    binding = {"run_id": request["run_id"]}
+    stopped = await stop_unsubmitted_director(persistence, binding=binding, user_id=user_id, job=job)
+    usage_ids = await reconcile_director_usage(persistence, binding=binding, user_id=user_id,
+        project_id=project_id, job_key=request["original_job_key"], current_usage_id=request.get("original_usage_job_id"))
+    # Cleanup creates no new usage attribution. Finish the original terminal
+    # rows while this maintenance fence is held, so a crash cannot publish a
+    # successful cleanup before those rows close. Replaying cleanup remains
+    # safe even when its original usage already ended.
+    await finish_director_usage(persistence, binding=binding, user_id=user_id, job=job, usage_ids=usage_ids, status="canceled")
+    await _transition_claimed_job(persistence, job, project_id=project_id, job_key="production_stop", status="complete",
+        progress=100, message="Stopped reservations reconciled; existing provider requests retain their original holds"
+            if stopped.get("unresolved_attempts") else "Stopped reservations reconciled",
+        active_phase=0, target_phase=0, cancel_requested=False,
+        payload={**payload, "ms_director_terminal_claim": terminal_claim(job)}, result=stopped)
 
 
 async def _run_claimed_job_with_usage(
@@ -8336,7 +8372,18 @@ async def _run_claimed_job_body(
     _usage_economy_hold_id = str(
         _claimed_queue_data.get("economy_hold_id") or ""
     ).strip()
-    if tracker is not None:
+    ms_resume_usage = str(_claimed_queue_data.get("ms_director_usage_job_id") or "").strip() if isinstance(_claimed_queue_data.get("ms_director"), dict) else ""
+    if tracker is not None and ms_resume_usage:
+        from core.usage_tracking import UsageJobHandle
+        rows = await persistence.select_rows("morpheuswire_usage_jobs", filters={
+            "id": "eq." + ms_resume_usage, "project_id": "eq." + project_id,
+            "user_id": "eq." + str(owner_user_id), "pipeline_job_id": "eq." + str(job.get("id") or ""),
+            "status": "eq.running", "limit": "1"})
+        if not rows:
+            raise RuntimeError("Director recovery requires its original live usage job")
+        usage_handle = UsageJobHandle(id=ms_resume_usage, project_id=project_id, user_id=owner_user_id,
+            team_id=resolved_team_id, job_type="pipeline_run", metadata=rows[0].get("metadata") or {})
+    if tracker is not None and usage_handle is None:
         try:
             usage_handle = await tracker.start_job(
                 project_id=project_id,
@@ -8462,7 +8509,8 @@ async def _run_claimed_job_body(
             project_id=project_id,
             job_key=job_key,
         )
-    prerequisite_issues = await _storyatom_job_prerequisite_issues(
+    ms_claim = isinstance((job.get("payload") or {}).get("ms_director"), dict)
+    prerequisite_issues = [] if ms_claim else await _storyatom_job_prerequisite_issues(
         persistence,
         project_id,
         job_key,
@@ -8503,7 +8551,7 @@ async def _run_claimed_job_body(
     # the earliest dirty phase (e.g. phase 4) even while the subprocess is
     # running a higher target phase (e.g. phase 6). That stale signature
     # freezes the stuck-progress watchdog and confuses the UI.
-    if job_key not in _MEDIA_STYLE_MUTATION_JOBS:
+    if not ms_claim and job_key not in _MEDIA_STYLE_MUTATION_JOBS:
         with suppress(Exception):
             if target_phase <= 3:
                 clear_pipeline_invalidations(project_dir, 1, 2, 3)
@@ -8961,6 +9009,9 @@ async def _run_claimed_job_body(
             )
             return
     env = dict(os.environ)
+    # A deployment environment cannot opt every project into a paid director.
+    # Only the durable queued run binding, validated below, may cross the fork.
+    env.pop("MORPHEUSWIRE_MS_DIRECTOR_CONTEXT", None)
     # All readers are on canonical names after C.1 step 3; the env_compat
     # layer was retired in step 5.
     env["MORPHEUSWIRE_APP_ROOT"] = str(APP_DIR)
@@ -9026,6 +9077,31 @@ async def _run_claimed_job_body(
         # attach media spend to this pipeline_run. The id itself must
         # travel: usage_jobs.run_id holds the job_key, not a join key.
         env["MORPHEUSWIRE_CURRENT_USAGE_JOB_ID"] = usage_handle.id
+    if isinstance(payload.get("ms_director"), dict):
+        from pipeline.production.runs import load_claimed_run
+        from core.economy_settlement import economy_enabled, get_economy_persistence
+        if not economy_enabled() or get_economy_persistence() is None:
+            raise RuntimeError("Director execution requires active wallet reconciliation")
+        if tracker is not None:
+            await tracker.drain_pending()
+        binding = {
+            **payload["ms_director"], "authoring_revision": expected_authoring_revision,
+            "job_id": str(job.get("id") or ""), "fence_token": fence_token,
+            "fence_version": fence_version,
+            "usage_job_id": str(usage_handle.id) if usage_handle is not None else "",
+            "only": payload.get("retryTargets") or payload.get("retry_targets") or None,
+            "force": bool(payload.get("forcePhase6Regeneration") or payload.get("force_phase6_regeneration")),
+        }
+        # Missing usage attribution, a stale owner/context, or an expired
+        # fence fails before process/provider dispatch. Root runtime reloads it
+        # again before use; no resumable state is carried only in this value.
+        validated = await load_claimed_run(persistence, project_id=project_id, user_id=owner_user_id, binding=binding)
+        binding.update(context_reference=validated["context_reference"], context_version=validated["context_version"])
+        payload["ms_director"] = {**payload["ms_director"], "context_reference": binding["context_reference"],
+            "context_version": binding["context_version"]}
+        env["MORPHEUSWIRE_MS_DIRECTOR_CONTEXT"] = json.dumps(binding, sort_keys=True)
+        payload["ms_director_usage_job_id"] = binding["usage_job_id"]
+        job["payload"] = {**(job.get("payload") or {}), "ms_director_usage_job_id": binding["usage_job_id"]}
     # Only the worker's database-validated consent decision crosses the process
     # boundary. Clear the legacy flag so a Railway/operator environment cannot
     # accidentally authorize raw content capture.
@@ -9111,14 +9187,14 @@ async def _run_claimed_job_body(
     # "Queued: …" message and looks like a free-slot hang.
     persistence_client = get_persistence_client()
     preflight_payload = dict(job.get("payload") or {})
-    preflight_payload["wait_reason"] = "sidecar_preflight"
+    preflight_payload["wait_reason"] = "production_claim_validation" if ms_claim else "sidecar_preflight"
     still_owned = await _heartbeat_claimed_job(
         persistence,
         job,
         project_id=project_id,
         job_key=job_key,
         progress=int(job.get("progress") or 0),
-        message="Waiting for local sidecar preflight (not a free-slot delay)…",
+        message="Production claim validated; preparing execution." if ms_claim else "Waiting for local sidecar preflight (not a free-slot delay)…",
         active_phase=target_phase,
         target_phase=target_phase,
         payload=preflight_payload,
@@ -9127,7 +9203,7 @@ async def _run_claimed_job_body(
         raise ProjectFenceOwnershipLost(
             f"project fence lost before sidecar preflight for {project_id}/{job_key}"
         )
-    preflight = await _wait_for_internal_sidecar(
+    preflight = SidecarPreflightResult(ready=True, wait_ms=0, attempts=0) if ms_claim else await _wait_for_internal_sidecar(
         sidecar_url,
         project_id=project_id,
         job_key=job_key,
@@ -9253,7 +9329,7 @@ async def _run_claimed_job_body(
                     impact_count=len(effective_retry_targets),
                 )
 
-    command = _build_pipeline_command(
+    command = [sys.executable, "-m", "pipeline.directing.runtime", "--project-dir", str(project_dir)] if ms_claim else _build_pipeline_command(
         project_id,
         target_phase,
         project_dir=project_dir,
@@ -9287,6 +9363,18 @@ async def _run_claimed_job_body(
             raise ProjectFenceOwnershipLost(
                 f"project fence lost before cancel sync for {project_id}/{job_key}"
             )
+        if isinstance(payload.get("ms_director"), dict):
+            from workers.director_result import stop_unsubmitted_director, reconcile_director_usage, finish_director_usage, terminal_claim
+            await stop_unsubmitted_director(persistence, binding=payload["ms_director"], user_id=owner_user_id, job=job)
+            usage_ids = await reconcile_director_usage(persistence, binding=payload["ms_director"], user_id=owner_user_id,
+                project_id=project_id, job_key=job_key, current_usage_id=str(usage_handle.id) if usage_handle else None)
+            await _transition_claimed_job(persistence, job, project_id=project_id, job_key=job_key,
+                status="error", progress=0, message="Stopped before director subprocess spawn",
+                active_phase=target_phase, target_phase=target_phase, cancel_requested=True,
+                payload={**payload, "cancel_requested": True, "ms_director_terminal_claim": terminal_claim(job)})
+            await finish_director_usage(persistence, binding=payload["ms_director"], user_id=owner_user_id,
+                job=job, usage_ids=usage_ids, status="canceled")
+            return
         async def _pre_spawn_cancel_heartbeat(snapshot: dict[str, int]) -> None:
             still_owned = await _heartbeat_claimed_job(
                 persistence,
@@ -9382,6 +9470,11 @@ async def _run_claimed_job_body(
     )
 
     progress_state = JobProgressState(target_phase=target_phase)
+    if ms_claim:
+        progress_state.carry_payload.update({"ms_director": payload["ms_director"],
+            "expected_authoring_revision": expected_authoring_revision,
+            "economy_hold_id": economy_hold_id})
+        progress_state.carry_payload["ms_director_usage_job_id"] = str(usage_handle.id)
     if retry_window_carry:
         progress_state.carry_payload.update(retry_window_carry)
     # Script/beat authoring (phase 5) may sit on one message for 10–30+ minutes.
@@ -9458,7 +9551,7 @@ async def _run_claimed_job_body(
             row_status=row_status,
             row_worker_name=row_worker,
         )
-        if usage_handle is not None and tracker is not None:
+        if usage_handle is not None and tracker is not None and not ms_claim:
             try:
                 await tracker.complete_job(
                     usage_handle,
@@ -9499,6 +9592,19 @@ async def _run_claimed_job_body(
             return
         pause_applied = True
         await terminate_process_tree(proc, grace_seconds=5)
+        if isinstance(payload.get("ms_director"), dict):
+            from workers.director_result import stop_unsubmitted_director, reconcile_director_usage, finish_director_usage, terminal_claim
+            await stop_unsubmitted_director(persistence, binding=payload["ms_director"], user_id=owner_user_id, job=job)
+            usage_ids = await reconcile_director_usage(persistence, binding=payload["ms_director"], user_id=owner_user_id,
+                project_id=project_id, job_key=job_key, current_usage_id=str(usage_handle.id) if usage_handle else None)
+            await _transition_claimed_job(persistence, job, project_id=project_id, job_key=job_key,
+                status="error", progress=100, message="Stopped by user", active_phase=target_phase,
+                target_phase=target_phase, cancel_requested=True,
+                payload={**progress_state.snapshot_payload(target_phase=target_phase, cancel_requested=True),
+                    "ms_director_terminal_claim": terminal_claim(job)})
+            await finish_director_usage(persistence, binding=payload["ms_director"], user_id=owner_user_id,
+                job=job, usage_ids=usage_ids, status="canceled")
+            return
         # Best-effort partial sync on user cancel so the user can see
         # what was done before they hit stop.
         async def _cancel_sync_heartbeat(snapshot: dict[str, int]) -> None:
@@ -9621,12 +9727,23 @@ async def _run_claimed_job_body(
                 await _abort_for_ownership_loss(current, source="mid_job_poll")
                 return
 
-            active_phase, progress, message = _project_manifest_progress(project_dir, target_phase)
+            if isinstance(payload.get("ms_director"), dict):
+                active_phase = target_phase
+                progress = min(99, int(100 * artifact_progress.get("done", 0) / max(1, artifact_progress.get("expected", 1))))
+                message = "Production preparation" if target_phase == 4 else "Accepting frames" if target_phase == 5 else "Accepting clips"
+            else:
+                active_phase, progress, message = _project_manifest_progress(project_dir, target_phase)
             payload = progress_state.snapshot_payload(target_phase=target_phase)
             probe_now = time.monotonic()
             if probe_now >= next_artifact_probe_at:
                 try:
-                    artifact_progress = _artifact_progress(project_dir, target_phase)
+                    if isinstance(payload.get("ms_director"), dict):
+                        from workers.director_result import durable_progress
+                        artifact_progress = await durable_progress(persistence, project_id=project_id,
+                            user_id=owner_user_id, run_id=payload["ms_director"]["run_id"],
+                            operation=payload["ms_director"]["operation"])
+                    else:
+                        artifact_progress = _artifact_progress(project_dir, target_phase)
                 except Exception as artifact_exc:  # pragma: no cover - defensive observability path
                     log_exception(
                         LOGGER,
@@ -9696,6 +9813,10 @@ async def _run_claimed_job_body(
                 with suppress(Exception):
                     await asyncio.gather(stdout_task, stderr_task)
                 if pause_applied:
+                    return
+                if isinstance(payload.get("ms_director"), dict) and job_has_user_stop(
+                        await _current_job_row(persistence, project_id, job_key)):
+                    await _apply_user_stop(source="stuck_watchdog")
                     return
                 if await _hold_if_user_stopped(
                     persistence,
@@ -9888,7 +10009,7 @@ async def _run_claimed_job_body(
                             "artifact_progress": artifact_progress,
                         },
                     )
-                if usage_handle is not None and tracker is not None:
+                if usage_handle is not None and tracker is not None and not ms_claim:
                     with suppress(Exception):
                         await tracker.complete_job(
                             usage_handle,
@@ -9945,7 +10066,7 @@ async def _run_claimed_job_body(
             now = time.monotonic()
             checkpoint_sync_requested = bool(progress_state.sync_requested and now >= next_sync_not_before)
             periodic_sync_due = now >= next_sync_not_before and now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS
-            if checkpoint_sync_requested or periodic_sync_due:
+            if not isinstance(payload.get("ms_director"), dict) and (checkpoint_sync_requested or periodic_sync_due):
                 checkpoint_paths: list[str] = []
                 try:
                     progress_state.sync_requested = False
@@ -10067,6 +10188,9 @@ async def _run_claimed_job_body(
         if pause_applied:
             return
         post_exit_row = await _current_job_row(persistence, project_id, job_key)
+        if isinstance(payload.get("ms_director"), dict) and job_has_user_stop(post_exit_row):
+            await _apply_user_stop(source="post_exit", row=post_exit_row)
+            return
         if await _hold_if_user_stopped(
             persistence,
             post_exit_row,
@@ -10100,6 +10224,68 @@ async def _run_claimed_job_body(
             return
 
         effective_returncode = int(proc.returncode or 0)
+        if isinstance(payload.get("ms_director"), dict) and effective_returncode not in (-15, -2):
+            from workers.director_result import parse_director_result, verify_director_result
+            ms_binding = payload["ms_director"]
+            ms_result = parse_director_result(stdout_tail, run_id=ms_binding["run_id"],
+                operation=ms_binding["operation"], exit_code=effective_returncode)
+            # Even a refused result belongs in the existing fenced error
+            # journal. Recovery can fail before a diagnostic artifact exists;
+            # retaining its redacted error_type avoids replacing it with only
+            # the verifier's generic missing-diagnostic exception.
+            try:
+                await _journal_director_result(persistence, job, project_id=project_id, job_key=job_key, value=ms_result)
+            except ProjectFenceOwnershipLost:
+                stopped = await _current_job_row(persistence, project_id, job_key)
+                if job_has_user_stop(stopped):
+                    await _apply_user_stop(source="result_journal", row=stopped)
+                    return
+                raise
+            counts = await verify_director_result(persistence, project_id=project_id, user_id=owner_user_id,
+                binding=ms_binding, value=ms_result)
+            ms_status = ms_result["status"]
+            ms_message = {"complete": "Every required production output is accepted.",
+                "pending_review": "Waiting for your review of the generated take.",
+                "awaiting_provider": "Waiting for the existing provider request; recovery will not submit it again.",
+                "needs_input": "Production needs the prerequisites shown in its review."}[ms_status]
+            if ms_status == "complete" and ms_binding["operation"] == "prepare":
+                ms_message = "Production inputs are ready. Review the rendering approval to continue."
+            # Paid director/observer usage belongs to the approved run even
+            # when execution parks for a review. Item-settled media rows are
+            # excluded by the standard wallet reconciliation function.
+            if economy_hold_id:
+                from core.economy_settlement import settle_job
+                await settle_job(economy_hold_id, f"{project_id}:{job_key}",
+                    usage_job_id=str(usage_handle.id) if usage_handle else None,
+                    expected_authoring_revision=expected_authoring_revision or None)
+            from workers.director_result import reconcile_director_usage, finish_director_usage, terminal_claim
+            usage_ids = await reconcile_director_usage(persistence, binding=ms_binding, user_id=owner_user_id,
+                project_id=project_id, job_key=job_key, current_usage_id=str(usage_handle.id) if usage_handle else None,
+                already_settled_ids={str(usage_handle.id)} if economy_hold_id and usage_handle else None)
+            final_payload = {**payload, "ms_director_result": ms_result, "artifactProgress": counts,
+                "ms_director_terminal_claim": terminal_claim(job),
+                "completedCount": counts["done"], "expectedCount": counts["expected"],
+                "failureClass": None if ms_status == "complete" else "human_input" if ms_status != "awaiting_provider" else "provider_wait",
+                "failureCause": None if ms_status == "complete" else "ms_director_" + ms_status,
+                "retryable": ms_status == "awaiting_provider", "requiresUserInput": ms_status in {"pending_review", "needs_input"}}
+            await _transition_claimed_job(persistence, job, project_id=project_id, job_key=job_key,
+                status="complete" if ms_status == "complete" else "queued" if ms_status == "awaiting_provider" else "error",
+                progress=100 if ms_status == "complete" else min(99, int(100 * counts["done"] / max(1, counts["expected"]))),
+                message=ms_message, active_phase=target_phase, target_phase=target_phase, payload=final_payload,
+                result=ms_result, cancel_requested=False,
+                next_eligible_at=(datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat() if ms_status == "awaiting_provider" else None)
+            # Closing usage before the durable queue transition strands a
+            # reclaimed job when that transition fails. Keep attribution live
+            # through settlement and the terminal CAS; provider waits remain
+            # live across every claim of this same pipeline job.
+            await finish_director_usage(persistence, binding=ms_binding, user_id=owner_user_id, job=job,
+                usage_ids=usage_ids, status="succeeded",
+                keep_usage_id=str(usage_handle.id) if usage_handle and ms_status == "awaiting_provider" else None)
+            await _append_worker_lifecycle_event(persistence, project_id=project_id, job_key=job_key,
+                target_phase=target_phase, event="ms_director_" + ms_status, stage=ms_binding["operation"],
+                message=ms_message, job=job, details={"run_id": ms_binding["run_id"], **counts,
+                    "review_id": ms_result.get("review_id")})
+            return
         if effective_returncode == 0 and job_key in {
             "atom_outline",
             "skeleton_generation",
@@ -10585,7 +10771,7 @@ async def _run_claimed_job_body(
                 # exactly what we want — a fresh claim by the next
                 # worker without dead-letter pressure.
             )
-            if usage_handle is not None and tracker is not None:
+            if usage_handle is not None and tracker is not None and not ms_claim:
                 try:
                     await tracker.complete_job(
                         usage_handle,
@@ -11870,7 +12056,7 @@ async def main() -> None:
                     message=str(exc),
                 )
                 return
-            if project_id and job_key and target_phase >= 6 and _is_transient_supabase_error(exc):
+            if project_id and job_key and (target_phase >= 6 or job_key == "production_stop") and _is_transient_supabase_error(exc):
                 payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
                 requeued = await _requeue_transient_supabase_job(
                     persistence,

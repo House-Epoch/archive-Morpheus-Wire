@@ -1,0 +1,52 @@
+{
+  "release": "ms.video-tools/2.0.0",
+  "status": "authored_structurally_checked_pending_runtime_and_media_evaluation",
+  "schema_version": "VideoToolDecision wrapper 2.0.0; inner handoff 1.0.0",
+  "files": [
+    {
+      "path": "INPUTS-AND-INSTALLATION.md",
+      "sha256": "62e4c66a6b9ffe9c49f97c2e586f1c22e3d940b80e779783adc2de0dc61937c2"
+    },
+    {
+      "path": "README.md",
+      "sha256": "8e2a94229db6ecde5fdbb098f1454c8631d5ad80e576d243b345e463be04a8b4"
+    },
+    {
+      "path": "SHARED-CONTRACT.md",
+      "sha256": "b4d44c2b9e187be8c0eaf7f40e07cfe0f0793f2323922cdfef4a72caf275d450"
+    },
+    {
+      "path": "agent_prompts/agents/video_director_agent/1_role.md",
+      "sha256": "78f9f5ecf867e9e6aa7879630bf4bd0a6f59cd05e7fb00750e74f700767a0ddc"
+    },
+    {
+      "path": "agent_prompts/agents/video_director_agent/2_emit.md",
+      "sha256": "8ba9d3d9405e10d9fff4b70ec90707121c539750d3c345134719086aa162d8f8"
+    },
+    {
+      "path": "agent_prompts/agents/video_director_agent/3_thinking.md",
+      "sha256": "50f030765ee8c486405abebf8d771443a9ffcce8390f90d2a0de9ae44148322c"
+    },
+    {
+      "path": "check_contract.py",
+      "sha256": "df41d24c7630023672901fada360815b14700a63ec42d37014f2a95fec6611b0"
+    },
+    {
+      "path": "example-ready.json",
+      "sha256": "ac9fb4d9ea11eba08244b2f94e9758693e7c927ce699322c2a1e96397f78db02"
+    },
+    {
+      "path": "validation-report.json",
+      "sha256": "85c3f23f8cc53a3159f37e50325e2934ce0c66bf68e3856fd91fccb94c76d8d9"
+    },
+    {
+      "path": "video-tool-decision.schema.json",
+      "sha256": "a9c80829d3feea574d5ea5a1caa3ea67032c83f3a7908b49fbb6752ff6599840"
+    }
+  ],
+  "validation": {
+    "passed": 14,
+    "total": 14,
+    "scope": "illustrative schema and selected route/board boundaries only"
+  }
+}

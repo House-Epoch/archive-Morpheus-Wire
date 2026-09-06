@@ -1,0 +1,26 @@
+{
+  "date": "2026-09-05",
+  "scope": "real Supabase Storage/DB; synthetic source bytes; zero generation",
+  "project_id": "ms-test-7f8e3aa0c61149fc",
+  "namespace": "ms-handoff-20260905",
+  "artifact_id": "25da1adc-3beb-5c00-b872-f2925d7e61d0",
+  "bucket": "project-assets",
+  "object_key": "ms-test-7f8e3aa0c61149fc/ms/ms-handoff-20260905/source/25da1adc-3beb-5c00-b872-f2925d7e61d0/969e5ce706e78f2a8c56ad10edf0adf7fd55bd65cf435968c563b2b7f860a41a",
+  "sha256": "969e5ce706e78f2a8c56ad10edf0adf7fd55bd65cf435968c563b2b7f860a41a",
+  "bytes": 59,
+  "fresh_client_recovery": true,
+  "missing_source_reported": true,
+  "other_user_service_denied": true,
+  "anonymous_rls_denied": true,
+  "initial_signed_access_http": 200,
+  "expired_signed_access_http": 400,
+  "renewed_signed_access_http": 200,
+  "renewed_bytes_match": true,
+  "limitations": [
+    "No browser workflow demonstrated",
+    "No application restart or second application instance demonstrated",
+    "No second authenticated user RLS test",
+    "No paid generation or cinematic evaluation"
+  ],
+  "cleanup": "Named isolated project and object retained for evidence. No unrelated data deleted."
+}

@@ -1,10 +1,37 @@
 ---
 aliases: [story atom runner, vendor subprocess, storyatom adapter]
 tags: [type/concept, area/pipeline, project/morpheus-wire, project/story-atom]
-updated: 2026-09-03
+updated: 2026-09-05
 source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · vendors/STORY_ATOM_REF · scripts/restore_story_atom.sh
 ---
 # Story Atom Runner
+
+The MS production integration pins upstream main merge
+`922733908295abfddccc1337b96aeb3da765567d` (Story Atom #101 and #102). It adds exact
+source/grid wrappers, canonical catalog projection, draft visual development,
+whole-source coverage and separate clip planning/performance contracts. The
+v2 video director wrapper preserves the shared inner handoff schema. These
+mechanical operations run through the pinned subprocess; they do not submit
+provider calls or approve generated media. See [[MS Director Integration Continuation]].
+
+Source preparation excludes unrelated legacy rendered products from canonical
+source claims, while requiring every dependency explicitly named by a canonical
+story record to be current. Reusing old W10 clocks also requires current timing.
+The proposal-only `propose_dialogue_extent_repairs` operation locates unique
+verbatim dialogue in the original source and emits exact coordinate changes and
+hash/version preconditions. Applying one still requires the normal owner apply
+path, a live cloud fence and a durable checkpoint; it does not clear staleness.
+
+The vendor also records unfinished/interrupted authorship in checkpoint and graph projections,
+returns exit 2 for failed authoring waves, blocks packages from incomplete
+authorship, and resolves runtime required context beyond the old three-hop
+cutoff. Morpheus rejects its `authoring_incomplete` gap before pricing or graph
+recovery. Deployment and live paid quality are recorded separately from these
+contract checks; see [[MS Handoff Takeover Audit]] for the earlier foundation evidence.
+This pin also treats refused authored writes and invalid completion flags as
+incomplete, with `blocking_problems` retained through cloud checkpoint and graph
+recovery. Successfully stored content's advisory quality findings remain advisory.
+See [[MS Authoring Refusal Proof]] for the latest cross-repository evidence.
 
 Story Atom is the only story model. It is a separate private repository,
 vendored as the git submodule `vendors/story_atom` and pinned by one file,
@@ -101,6 +128,15 @@ The media leaves that handlers read are `image_<picture>`, `sound_<picture>`,
 | other | crash; stderr excerpt persisted on the job row | classified, never "unknown" |
 
 ## Pin discipline
+
+The handoff feature's published vendor pin `ff7eb982` adds a durable preflight
+failure when a required authoring context ID is missing or out of scope, the
+working set exceeds its bound, or the required target disappears. The runner
+stops before the provider call and records exact missing IDs in its checkpoint.
+Graph recovery and manual packaging preserve the same `authoring_incomplete`
+blocker. No scene, cast, dialogue or other missing story content is invented.
+This pin remains on the draft integration branch pending the full release gate.
+See [[MS Authoring Refusal Proof]] for the hosted checkpoint evidence.
 
 - `vendors/STORY_ATOM_REF` is the single source of truth. The submodule gitlink
   must equal it (`tests/test_story_atom_vendor_pin.py`).

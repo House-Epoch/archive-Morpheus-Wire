@@ -6,6 +6,12 @@ depends_on: "nothing hard; cheaper once [[WP-2 Configuration and Schema Hygiene]
 ---
 # WP-10 Director Agents and Callsheet
 
+> [!important] MS handoff target supersedes this proposal
+> The 2026-09-05 handoff requires observed, accepted media before dependent
+> direction, with durable budget and acceptance transactions. This older
+> exploration is historical context. [[MS Handoff Takeover Audit]] distinguishes
+> the target from the implemented runtime and records open release gates.
+
 Exploration-grade handoff, written 2026-09-03 to be picked up cold. Every
 file and line below was read on `main @ f2b12379`; re-check lines before
 editing, the numbers drift.

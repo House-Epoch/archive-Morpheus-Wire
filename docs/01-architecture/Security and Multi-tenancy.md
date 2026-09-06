@@ -20,6 +20,13 @@ source: web/auth_middleware.py · web/gateway_app.py · persistence/client.py ·
   every mutating verb is rejected before it reaches project code.
 - Staff roles come from `access_grants` (`current_app_role()`); super admins
   from `SUPER_ADMIN_EMAILS`.
+- The Admin console is restricted to `admin` and `super_admin`. Non-admin
+  roles, including `promoter`, receive no console navigation capability and
+  are denied by the console API boundary. Custom permissions do not override
+  this role requirement. Direct console links return non-admin users to Studio.
+- An administrator without a team can use account-wide wallet and health
+  tools. Team-dependent pages report the missing team instead of waiting
+  indefinitely; this does not grant additional server permissions.
 
 ## Tenancy model
 

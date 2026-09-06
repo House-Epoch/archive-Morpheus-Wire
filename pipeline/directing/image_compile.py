@@ -1,0 +1,113 @@
+"""Lossless compilation for the explicitly selected single image profile."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+from copy import deepcopy
+
+from pipeline.directing.decision import validate_image_direction
+from pipeline.directing.media import PreparedImageDirector
+from pipeline.directing.prompts import DirectorInputError
+from pipeline.production.board import canonical, digest
+
+PROFILE_ID = 'replicate_nano_banana_2_lite_16x9_jpeg_v3'
+_RECOVERY_PNG_PROFILE = 'replicate_nano_banana_2_lite_16x9_png_v2'
+MODEL = 'google/nano-banana-2-lite'
+SCHEMA_SHA256 = '832b0107a2e08bd45027d1d437d58ae34d0983ab0ff138ac3837b3180264f3cd'
+SCHEMA_MODEL_VERSION = '8bd4298c0f1887a53a351a0b01d46c92ac8aceff14a16c743f958b291d5e5b40'
+MAX_REFERENCES = 14
+MAX_PROMPT_CHARACTERS = 30_000
+
+
+def compile_image_request(*, prompt: str, references: list[dict], operation: str,
+                          base_artifact_id: str | None, revision: dict) -> dict:
+    return _compile_image_request(prompt=prompt, references=references, operation=operation,
+        base_artifact_id=base_artifact_id, revision=revision, request_profile_id=PROFILE_ID)
+
+
+def _compile_image_request(*, prompt, references, operation, base_artifact_id, revision, request_profile_id):
+    if request_profile_id not in {PROFILE_ID, _RECOVERY_PNG_PROFILE}:
+        raise DirectorInputError('Image profile is not installed for exact request recovery')
+    if operation not in {'generate', 'edit'}:
+        raise DirectorInputError('Only generate/edit submit an image request; reuse preserves its existing artifact')
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > MAX_PROMPT_CHARACTERS:
+        raise DirectorInputError('Image prompt exceeds its exact profile; request an authored rewrite without trimming')
+    if len(references) > MAX_REFERENCES:
+        raise DirectorInputError('Image profile reference limit exceeded; no images were dropped or packed')
+    ids = [item.get('artifact_id') for item in references]
+    if len(set(ids)) != len(ids) or any(not isinstance(item, str) or not item for item in ids):
+        raise DirectorInputError('Image references require unique exact artifact identities')
+    if operation == 'edit' and (not ids or ids[0] != base_artifact_id):
+        raise DirectorInputError('Edit requires the exact base as the first selected image')
+    if operation == 'generate' and base_artifact_id is not None:
+        raise DirectorInputError('Generate cannot silently become an edit')
+    for item in references:
+        media_type = item.get('media_type')
+        prefix = 'data:' + str(media_type) + ';base64,'
+        if media_type not in {'image/png', 'image/jpeg', 'image/webp'} or not item.get('uri', '').startswith(prefix):
+            raise DirectorInputError('Image profile requires the exact full reference pixels')
+        try:
+            raw = base64.b64decode(item['uri'][len(prefix):], validate=True)
+        except ValueError:
+            raise DirectorInputError('Invalid reference pixel encoding') from None
+        if hashlib.sha256(raw).hexdigest() != item.get('sha256'):
+            raise DirectorInputError('Image reference pixels differ from their authorized hash')
+    payload = {'input': {'prompt': prompt, 'image_input': [item['uri'] for item in references],
+        'aspect_ratio': '16:9', 'output_format': 'jpg' if request_profile_id == PROFILE_ID else 'png'}}
+    value = {'format': 'ms.compiled-image/1.0.0', 'request_profile_id': request_profile_id,
+        'provider': 'replicate', 'model': MODEL, 'endpoint': '/v1/models/' + MODEL + '/predictions',
+        'schema_sha256': SCHEMA_SHA256, 'schema_model_version': SCHEMA_MODEL_VERSION,
+        'operation': operation, 'base_artifact_id': base_artifact_id, 'revision': deepcopy(revision),
+        'references': deepcopy(references), 'payload': payload}
+    return {**value, 'request_digest': digest(value)}
+
+
+def validate_compiled_image_request(value: dict, *, for_submission: bool = False) -> dict:
+    if for_submission and value.get('request_profile_id') != PROFILE_ID:
+        raise DirectorInputError('Previous image profile is recovery-only after its paid format mismatch')
+    try:
+        expected = _compile_image_request(prompt=value['payload']['input']['prompt'], references=value['references'],
+            operation=value['operation'], base_artifact_id=value['base_artifact_id'], revision=value['revision'],
+            request_profile_id=value['request_profile_id'])
+    except (KeyError, TypeError):
+        raise DirectorInputError('Malformed compiled image request') from None
+    if canonical(expected) != canonical(value):
+        raise DirectorInputError('Compiled image request differs from its exact finite profile')
+    return expected
+
+
+async def compile_image_direction(prepared: PreparedImageDirector, envelope: dict) -> dict:
+    direction = await validate_image_direction(prepared, envelope)
+    task = json.loads(prepared.assembled.task_json)
+    if direction['operation'] == 'reuse':
+        raise DirectorInputError('Reuse must retain the exact accepted image without paid rendering')
+    catalog, look = task['CATALOG'].get('snapshot'), task['LOOK'].get('snapshot')
+    if not isinstance(catalog, dict) or not isinstance(look, dict) or look.get('snapshot_id') != direction['look_snapshot_id']:
+        raise DirectorInputError('Image rendering requires the canonical catalog and exact approved look')
+    actual = {image.artifact.artifact_id: image for image in prepared.attachments}
+    variants = {variant['variant_id']: (entry, variant) for entry in catalog['entries'] for variant in entry['variants']}
+    subjects = []
+    for identity in direction['visible_variant_ids']:
+        if identity not in variants:
+            raise DirectorInputError('Visible variant is absent from the canonical catalog')
+        entry, variant = variants[identity]
+        subjects.append({'variant_id': identity, 'entity_id': entry['entity_id'], 'display_name': entry['display_name'],
+            'description': entry['description'], 'component_ids': variant['component_ids'],
+            'identity_locks': variant['identity_locks']})
+    references, visual_map = [], []
+    for index, binding in enumerate(direction['references'], 1):
+        image = actual[binding['artifact_id']]
+        references.append({**image.artifact.reference(), 'role': binding['role'],
+            'uri': 'data:' + image.artifact.media_type + ';base64,' + base64.b64encode(image.content).decode()})
+        visual_map.append({'input_index': index, **binding, 'source_ids': list(image.source_ids)})
+    # Input order is itself part of the approved decision. The compiler cannot
+    # reorder references to make an invalid edit fit the provider.
+    intent = task['TARGET_FRAME']['intent']
+    prompt = json.dumps({'operation': direction['operation'], 'base_artifact_id': direction['base_artifact_id'],
+        'shot': direction['shot'], 'visible_subjects': subjects, 'visual_inputs_in_order': visual_map,
+        'preserve': direction['preserve'], 'change': direction['change'], 'approved_look': look['values'],
+        'authored_intent': {key: intent[key] for key in ('narrative_purpose', 'required_actions', 'constraints',
+            'offscreen_entity_ids', 'story_time', 'dialogue_ids')}}, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    return compile_image_request(prompt=prompt, references=references, operation=direction['operation'],
+        base_artifact_id=direction['base_artifact_id'], revision=direction['revision'])

@@ -1,0 +1,240 @@
+{
+  "ok": false,
+  "actual_provider_cost": "unresolved",
+  "aggregate_held_micro_usd": 7794912,
+  "reports": [
+    {
+      "at": "2026-09-05T15:22:30.251530+00:00",
+      "project_id": "ms-test-57d6bb81e5a34842",
+      "schema": "ms_frame_probe_0b257be847f748fcacc51af080dc163e",
+      "scope": "One real xAI director invocation on an intentionally incomplete synthetic context; cloud accounting and recovery",
+      "authorized_max_micro_usd": 3000000,
+      "checks": {},
+      "limitations": [
+        "No image render, full frame direction, quality acceptance, wallet debit, browser or worker deployment proof"
+      ],
+      "input_reference": {
+        "artifact_id": "26b7811d-298a-5580-953f-c5a64d7ea194",
+        "sha256": "41fc93341e2c7afc03ce8cc7d7ffc2e65ca41a939953bc8821ef6ce8ac21435f",
+        "media_type": "application/json",
+        "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/manifest/26b7811d-298a-5580-953f-c5a64d7ea194/41fc93341e2c7afc03ce8cc7d7ffc2e65ca41a939953bc8821ef6ce8ac21435f"
+      },
+      "priced_capability_reference": {
+        "artifact_id": "37acfb1a-1aef-5337-af5b-af204a064d31",
+        "sha256": "fee2ea96b58d491ca6e9778651443aaef637018f87454a84d0cf4e2f3f477a48",
+        "media_type": "application/json",
+        "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/manifest/37acfb1a-1aef-5337-af5b-af204a064d31/fee2ea96b58d491ca6e9778651443aaef637018f87454a84d0cf4e2f3f477a48"
+      },
+      "run_id": "09434535-14a1-4cf7-a28d-b4c82f7a54d3",
+      "attempt_id": "629b898f-c651-4201-a142-f7a74beda975",
+      "usage_job_id": "c70e4d6b-2eae-4e04-bea7-33f4648a934f",
+      "migration_sha256": {
+        "20260905120000_ms_production_budget.sql": "b8f4e49f2dd97d911f8ee9cc0620721255e94882c8ed4864e42fdb13cd86be19",
+        "20260905140000_ms_frame_acceptance.sql": "3f4c32b11a9c890f55ee1a244d1e0ad27fd0f7a99e8a58415e6ea3f8e157f793",
+        "20260905150000_ms_attempt_manifests.sql": "ca668d6c130d108785b5263e2dcdce49a42a268ed1b70733cc52116725b56fe5",
+        "20260905151000_ms_director_usage.sql": "0f2cae79efa20134b4104c66d0c94e34aa99d0c7b099c44088130977ae69686f"
+      },
+      "recovery_control_reference": {
+        "artifact_id": "4909eee4-6805-5b96-b376-5fe73c3bbc7c",
+        "sha256": "cef932ad71ff5e6f36071a690c1945cad1ad8f29a7544abec7457b88c61ed689",
+        "media_type": "application/json",
+        "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/manifest/4909eee4-6805-5b96-b376-5fe73c3bbc7c/cef932ad71ff5e6f36071a690c1945cad1ad8f29a7544abec7457b88c61ed689"
+      },
+      "error_type": "PaidDirectorError",
+      "error_location": [
+        {
+          "file": "ms_live_director_canary.py",
+          "line": 122
+        },
+        {
+          "file": "paid.py",
+          "line": 221
+        },
+        {
+          "file": "paid.py",
+          "line": 71
+        },
+        {
+          "file": "paid.py",
+          "line": 57
+        }
+      ],
+      "sql_state": "retained_for_audit_and_recovery",
+      "cloud_archive_reference": {
+        "artifact_id": "d624cf66-686c-5c2a-9c07-530ae59f4573",
+        "sha256": "8f4f8ec4803bd0dab7a16490f44cef733821abe9df4e79c15151a07ffe8bc150",
+        "media_type": "application/json",
+        "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/manifest/d624cf66-686c-5c2a-9c07-530ae59f4573/8f4f8ec4803bd0dab7a16490f44cef733821abe9df4e79c15151a07ffe8bc150"
+      },
+      "ok": false
+    },
+    {
+      "at": "2026-09-05T15:35:21.671445+00:00",
+      "project_id": "ms-test-57d6bb81e5a34842",
+      "schema": "ms_frame_probe_16268356c0b84fc3b7ed03b8e7adb630",
+      "scope": "One real xAI director invocation on an intentionally incomplete synthetic context; cloud accounting and recovery",
+      "authorized_max_micro_usd": 3000000,
+      "checks": {},
+      "limitations": [
+        "No image render, full frame direction, quality acceptance, wallet debit, browser or worker deployment proof"
+      ],
+      "prior_committed_or_held_micro_usd": 2598304,
+      "aggregate_max_micro_usd": 6000000,
+      "input_reference": {
+        "artifact_id": "26b7811d-298a-5580-953f-c5a64d7ea194",
+        "sha256": "41fc93341e2c7afc03ce8cc7d7ffc2e65ca41a939953bc8821ef6ce8ac21435f",
+        "media_type": "application/json",
+        "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/manifest/26b7811d-298a-5580-953f-c5a64d7ea194/41fc93341e2c7afc03ce8cc7d7ffc2e65ca41a939953bc8821ef6ce8ac21435f"
+      },
+      "priced_capability_reference": {
+        "artifact_id": "5d6e0ee4-c60c-50ff-9614-d754664b8a17",
+        "sha256": "d780c0a0f4cada7af35797a332d6fd7b3209d9d8f66ea41f0b704058b3b99da1",
+        "media_type": "application/json",
+        "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/manifest/5d6e0ee4-c60c-50ff-9614-d754664b8a17/d780c0a0f4cada7af35797a332d6fd7b3209d9d8f66ea41f0b704058b3b99da1"
+      },
+      "run_id": "d9293a5f-2f7f-4cb1-bfac-2057e0b54df4",
+      "attempt_id": "dd4b4f3d-791e-4d74-8503-6f137d3b0a68",
+      "usage_job_id": "dc5eadc9-1778-4bea-9357-875d1ce785f2",
+      "migration_sha256": {
+        "20260905120000_ms_production_budget.sql": "b8f4e49f2dd97d911f8ee9cc0620721255e94882c8ed4864e42fdb13cd86be19",
+        "20260905140000_ms_frame_acceptance.sql": "3f4c32b11a9c890f55ee1a244d1e0ad27fd0f7a99e8a58415e6ea3f8e157f793",
+        "20260905150000_ms_attempt_manifests.sql": "ca668d6c130d108785b5263e2dcdce49a42a268ed1b70733cc52116725b56fe5",
+        "20260905151000_ms_director_usage.sql": "0f2cae79efa20134b4104c66d0c94e34aa99d0c7b099c44088130977ae69686f",
+        "20260905151500_ms_attempt_diagnostics.sql": "c410a129df24c6988ce962b376a54d455fee3dd19dba8d21e3ca127141351f33"
+      },
+      "recovery_control_reference": {
+        "artifact_id": "172ed55b-ceb4-545c-b048-8f22f1a35691",
+        "sha256": "f4653f33bae58ece141780f46ab6e8db7ab12668ccda5e31abfa9e411d024e63",
+        "media_type": "application/json",
+        "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/manifest/172ed55b-ceb4-545c-b048-8f22f1a35691/f4653f33bae58ece141780f46ab6e8db7ab12668ccda5e31abfa9e411d024e63"
+      },
+      "director_status": "operator_reconciliation",
+      "attempt_status": "submitting",
+      "http_status": 400,
+      "diagnostic_reference": {
+        "artifact_id": "1d728981-b6fe-5ef9-8007-b0d92e245f4b",
+        "sha256": "2cb7615a592e20e6a49a7387d706337ff456765b3648fbb939e5cc08d654e1b0",
+        "media_type": "application/json",
+        "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/observation/1d728981-b6fe-5ef9-8007-b0d92e245f4b/2cb7615a592e20e6a49a7387d706337ff456765b3648fbb939e5cc08d654e1b0"
+      },
+      "error_type": "ValueError",
+      "error_location": [
+        {
+          "file": "ms_live_director_canary.py",
+          "line": 144
+        }
+      ],
+      "sql_state": "retained_for_audit_and_recovery",
+      "cloud_archive_reference": {
+        "artifact_id": "5a321dee-c031-5c20-8159-b16de19376f9",
+        "sha256": "e24098c5e912ade68c310a88ba7a5089d0e016360157694ab8b9f2673ca6fa91",
+        "media_type": "application/json",
+        "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/manifest/5a321dee-c031-5c20-8159-b16de19376f9/e24098c5e912ade68c310a88ba7a5089d0e016360157694ab8b9f2673ca6fa91"
+      },
+      "ok": false
+    },
+    {
+      "at": "2026-09-05T15:39:22.502617+00:00",
+      "project_id": "ms-test-57d6bb81e5a34842",
+      "schema": "ms_frame_probe_4cfe3114c0d3495ea1b3283df2c9039f",
+      "scope": "One real xAI director invocation on an intentionally incomplete synthetic context; cloud accounting and recovery",
+      "authorized_max_micro_usd": 3000000,
+      "checks": {},
+      "limitations": [
+        "No image render, full frame direction, quality acceptance, wallet debit, browser or worker deployment proof"
+      ],
+      "prior_committed_or_held_micro_usd": 5196608,
+      "aggregate_max_micro_usd": 9000000,
+      "input_reference": {
+        "artifact_id": "c9305029-1cbf-573e-8199-a148776352f1",
+        "sha256": "a4d903d2fa051fe299c44be77408129f7cc460cdb981970050be1ef6e32ade39",
+        "media_type": "application/json",
+        "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/manifest/c9305029-1cbf-573e-8199-a148776352f1/a4d903d2fa051fe299c44be77408129f7cc460cdb981970050be1ef6e32ade39"
+      },
+      "priced_capability_reference": {
+        "artifact_id": "185f013a-a2f4-5b59-a7c0-e6c249aaa1b3",
+        "sha256": "fd2888560c435fd51653993cf39efe5bda3426b7a4f544afcee3edd5c6ff3b6a",
+        "media_type": "application/json",
+        "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/manifest/185f013a-a2f4-5b59-a7c0-e6c249aaa1b3/fd2888560c435fd51653993cf39efe5bda3426b7a4f544afcee3edd5c6ff3b6a"
+      },
+      "run_id": "b2ac7f2a-fdf2-46a9-801e-bb94c776ba18",
+      "attempt_id": "7e167ecb-45b5-4edb-baa7-c8943f466f8c",
+      "usage_job_id": "a55703d6-1204-40ba-994a-03ad15ed4ca0",
+      "migration_sha256": {
+        "20260905120000_ms_production_budget.sql": "b8f4e49f2dd97d911f8ee9cc0620721255e94882c8ed4864e42fdb13cd86be19",
+        "20260905140000_ms_frame_acceptance.sql": "3f4c32b11a9c890f55ee1a244d1e0ad27fd0f7a99e8a58415e6ea3f8e157f793",
+        "20260905150000_ms_attempt_manifests.sql": "ca668d6c130d108785b5263e2dcdce49a42a268ed1b70733cc52116725b56fe5",
+        "20260905151000_ms_director_usage.sql": "0f2cae79efa20134b4104c66d0c94e34aa99d0c7b099c44088130977ae69686f",
+        "20260905151500_ms_attempt_diagnostics.sql": "c410a129df24c6988ce962b376a54d455fee3dd19dba8d21e3ca127141351f33"
+      },
+      "recovery_control_reference": {
+        "artifact_id": "caf3999b-b93d-57fb-bbbb-f5362f839239",
+        "sha256": "b5009796f8f8a92413cc041089153093650af48c6fa937d34b5d7d416ff1ec9e",
+        "media_type": "application/json",
+        "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/manifest/caf3999b-b93d-57fb-bbbb-f5362f839239/b5009796f8f8a92413cc041089153093650af48c6fa937d34b5d7d416ff1ec9e"
+      },
+      "error_type": "PaidDirectorError",
+      "error_location": [
+        {
+          "file": "ms_live_director_canary.py",
+          "line": 140
+        },
+        {
+          "file": "paid.py",
+          "line": 258
+        },
+        {
+          "file": "paid.py",
+          "line": 89
+        },
+        {
+          "file": "paid.py",
+          "line": 83
+        }
+      ],
+      "sql_state": "retained_for_audit_and_recovery",
+      "cloud_archive_reference": {
+        "artifact_id": "0cdda8f6-1893-5f1e-b4d4-40fcd20ad725",
+        "sha256": "2693b4d0a967c3b97890a41ce09b4dd96e76e51476be7ac8780bbe0eb6c4c368",
+        "media_type": "application/json",
+        "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/manifest/0cdda8f6-1893-5f1e-b4d4-40fcd20ad725/2693b4d0a967c3b97890a41ce09b4dd96e76e51476be7ac8780bbe0eb6c4c368"
+      },
+      "ok": false
+    }
+  ],
+  "reconciliation_replay": {
+    "at": "2026-09-05T15:54:00.003627+00:00",
+    "project_id": "ms-test-57d6bb81e5a34842",
+    "recovery": [
+      {
+        "attempt_id": "629b898f-c651-4201-a142-f7a74beda975",
+        "process_id": 36308,
+        "status": "operator_reconciliation",
+        "provider_http_disabled": true,
+        "held_micro_usd": 2598304
+      },
+      {
+        "attempt_id": "dd4b4f3d-791e-4d74-8503-6f137d3b0a68",
+        "process_id": 32228,
+        "status": "operator_reconciliation",
+        "provider_http_disabled": true,
+        "held_micro_usd": 2598304
+      },
+      {
+        "attempt_id": "7e167ecb-45b5-4edb-baa7-c8943f466f8c",
+        "process_id": 19348,
+        "status": "operator_reconciliation",
+        "provider_http_disabled": true,
+        "held_micro_usd": 2598304
+      }
+    ],
+    "aggregate_held_micro_usd": 7794912,
+    "ok": true,
+    "cloud_reference": {
+      "artifact_id": "bc40b0b5-639b-577c-a008-eb6eb9962ea2",
+      "sha256": "ecb71b92d4f93fbcf46ea49cbae791fa1a65ac7a4028fa0d0a41703b8f80369a",
+      "media_type": "application/json",
+      "durable_uri": "supabase://project-assets/ms-test-57d6bb81e5a34842/ms/ms-paid-director-20260905/manifest/bc40b0b5-639b-577c-a008-eb6eb9962ea2/ecb71b92d4f93fbcf46ea49cbae791fa1a65ac7a4028fa0d0a41703b8f80369a"
+    }
+  }
+}
