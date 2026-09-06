@@ -206,10 +206,25 @@ class PaidObserver(PaidImageDirector):
                 or observation['context_manifest_id'] != task['CALL']['context_manifest']['context_manifest_id']):
             raise DirectorInputError('Observer result differs from its exact target/context/coverage')
         timestamps = {row['timestamp_ms'] for row in task['EVIDENCE'].get('samples', [])}
+        # The observer compares the generated take with the exact visual
+        # context it received. Those original pixels are legitimate comparison
+        # evidence; mentioning an artifact in prose is not evidence of seeing it.
+        supplied_images = {image.artifact.artifact_id for image in prepared.attachments}
+        target_id = target['artifact']['artifact_id']
+        target_evidence = False
         for row in observation['evidence']:
-            if row['artifact_id'] != target['artifact']['artifact_id']:
-                raise DirectorInputError('Observer cited media outside its target')
+            if row['artifact_id'] != target_id:
+                if row['artifact_id'] not in supplied_images:
+                    raise DirectorInputError('Observer cited media outside its supplied images')
+                if row['timestamp_ms'] is not None:
+                    raise DirectorInputError('Observer assigned a video time to a supplied still image')
+                continue
+            target_evidence = True
             if target['modality'] == 'sampled_video' and row['timestamp_ms'] not in timestamps:
                 raise DirectorInputError('Observer cited a time absent from its actual samples')
+            if target['modality'] == 'still' and row['timestamp_ms'] is not None:
+                raise DirectorInputError('Observer assigned a video time to its still target')
+        if not target_evidence:
+            raise DirectorInputError('Observer must cite evidence from its generated target')
         if target['modality'] == 'sampled_video' and (not observation['uncertainties'] or observation['recommendation'] == 'accept'):
             raise DirectorInputError('Limited temporal evidence requires visible uncertainty and review')

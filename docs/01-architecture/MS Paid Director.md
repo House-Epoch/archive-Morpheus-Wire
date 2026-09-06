@@ -121,6 +121,20 @@ the living workflow proof; installing the SQL alone authorizes no replacement.
 
 ## Evidence and limits
 
+The observer may cite its generated target and the exact full images attached
+to its preserved paid request. Source-image citations have no video timestamp;
+target video citations remain limited to the supplied sample times. A result
+must contain target evidence, and prose-only or unknown image identities are
+rejected. Reference comparisons do not turn sampled video into full temporal
+or audio review, or make a repair recommendation an acceptance.
+
+The first Brass Key observer response exposed an overly narrow target-only
+validator: it correctly cited three supplied cast state plates, but the worker
+stopped before publishing owner review. The fixed validator accepts the same
+checksummed response under the unchanged original input; read-only cloud
+revalidation passed without provider calls or writes. Native owner-review
+recovery after deployment remains a separate acceptance gate.
+
 The initial isolated service evidence remains useful at its original scope:
 
 - 60 focused director, media, prompt, acceptance and tariff Python tests passed;
