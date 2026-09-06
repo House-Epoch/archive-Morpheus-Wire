@@ -370,7 +370,10 @@ describe('Navigation production recovery', () => {
     enableDirectorDiagnostic();
     render(<Navigation />);
     const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
-    await waitFor(() => expect(button.title).toBe('Review production recovery options before continuing.'));
+    await waitFor(() => expect(button.title).toBe('Review production issue'));
+    expect(button.getAttribute('aria-label')).toBe('Review production issue');
+    expect(button.textContent).toContain('review');
+    expect(button.textContent).not.toContain('retry');
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
     expect(screen.getByRole('dialog', { name: 'Production recovery' }).textContent).toBe('project_1');

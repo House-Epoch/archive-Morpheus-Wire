@@ -1,0 +1,53 @@
+---
+tags: [type/report, project/morpheus-wire, area/production]
+updated: 2026-09-06
+---
+# MS Saved Request Recovery Display
+
+The first Brass Key frame reached the provider and its wallet recorded the
+saved result, but production settlement stopped on missing usage attribution.
+The native header said “Try again” and its modal offered “Approve rendering”
+without explaining the retained request. The underlying attribution and
+archive recovery repair is a separate change; this display does not repair
+accounting or submit work by itself.
+
+The run GET projects “Resume saved work” only from an exact owned
+`ms.paid_recovery/v1` diagnostic, one matching unfinished media request with a
+provider ID, its original wallet identity, and its immutable request manifest
+index. The historical `SupabaseRequestError` classification and the narrow
+`database_transaction_retry` settlement classification remain eligible for
+same-request recovery. Every unfinished attempt must be accounted for;
+previously replaced planning holds are excluded only through their exact
+durable replacement mapping. Their outstanding costs remain unchanged.
+
+The projection reads at most 101 attempt metadata rows, one wallet record and
+one request artifact index. It does not download the embedded renderer images,
+read a Story Atom graph, fetch a provider, grant a stage or mutate state. An
+index match establishes the saved request identity, not generated-output
+quality or verified media bytes. The worker rechecks complete original bytes,
+paid identity and the live claim during recovery.
+
+The explicit resume uses the existing authorized stage. It retrieves the same
+saved request without buying a replacement for that request. Subsequent work
+still follows the owner's existing approval, review policy and numerical
+budget. This is not a promise that an automatically continuing lane can never
+perform later authorized work.
+
+Unknown, ambiguous or incomplete evidence keeps the action blocked. The
+header opens “Review production issue,” and the modal has no generic rendering
+approval fallback. A failed full-state GET also has no mutation footer.
+Existing classified source, contract and capacity explanations remain visible;
+database messages are restricted to the runtime's two exact public messages.
+Raw database/provider bodies are not exposed. Active Pause/Stop, pending take
+reviews, explicit paused transport and separately authorized replacements keep
+their existing behavior.
+
+Validation uses cloud-index doubles, authenticated API doubles, modal/header
+behavior tests and the Studio TypeScript/Vite build. These checks do not prove
+hosted settlement, generated-story quality or native browser behavior. Native
+DB-connected verification and the same-request continuation remain deployment
+checks owned by the live workflow operator. No provider or production write
+was performed for this display change.
+
+Related: [[Reliability Contract]] · [[MS Paid Media and Output]] ·
+[[MS Production Workflow Proof]]

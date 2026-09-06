@@ -699,6 +699,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const directorCompleted = directorIdlePlan && directorReadyPlan?.stage === null;
   const directorReviewLabel = directorReviewAction
     ? `Review the production ${directorReviewAction === 'look' ? 'look' : directorReviewAction === 'frames' ? 'frame' : 'clip'}`
+    : directorNeedsInputAction ? 'Review production issue'
     : directorReadyAction ? 'Review production plan' : null;
 
   const handleProgressButtonClick = () => {
@@ -868,12 +869,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   // the real precondition (it is derived from a *_review
                   // status), and `continueDisabled` above already guards the
                   // click handler without consulting hasFailed.
-                  canApprove={Boolean(directorReviewAction) || directorReadyAction || (gateOpen && !hasRevisionRetryAction)}
+                  canApprove={Boolean(directorReviewAction) || directorNeedsInputAction || directorReadyAction || (gateOpen && !hasRevisionRetryAction)}
                   reviewLabel={directorReviewLabel}
                   uploadsPending={uploadsInFlight.length}
                   continueGate={directorReviewAction ? (directorReviewAction === 'look' ? 'script' : directorReviewAction === 'frames' ? 'timeline' : 'video') : continueGate}
-                  hasFailed={!directorReviewAction && !directorReadyAction && !directorCompleted && (directorNeedsInputAction || (hasFailed && (!isStagePaused || hasRevisionRetryAction)))}
-                  forceRetry={hasRevisionRetryAction || directorNeedsInputAction}
+                  hasFailed={!directorReviewAction && !directorNeedsInputAction && !directorReadyAction && !directorCompleted && hasFailed && (!isStagePaused || hasRevisionRetryAction)}
+                  forceRetry={hasRevisionRetryAction && !directorNeedsInputAction}
                   failureMessage={failureMessage}
                   isBusy={isContinuing || isRetrying || isTransportBusy}
                   isPaused={isStagePaused && !hasRevisionRetryAction}

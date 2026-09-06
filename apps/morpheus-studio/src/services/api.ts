@@ -2038,6 +2038,9 @@ export interface ProductionBootstrap {
 export interface ProductionDiagnostic {
   job_id: string; message: string; error_type?: string; reference?: Record<string, string>;
   replacement?: { attempt_id: string; stage: 'prepare' | 'frames' | 'clips' };
+  resolution?: { action: 'operator_attention' }
+    | { action: 'resume_saved_work'; stage: 'frames' | 'clips'; attempt_ids: string[] }
+    | { action: 'resume_authorized_replacement'; stage: 'prepare' | 'frames' | 'clips' };
 }
 
 /** All mutations require an explicit owner action; reads never start work. */
