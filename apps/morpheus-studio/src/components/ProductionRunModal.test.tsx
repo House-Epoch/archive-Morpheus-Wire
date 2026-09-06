@@ -19,6 +19,56 @@ beforeEach(() => { vi.spyOn(API.productionRuns, 'current').mockResolvedValue({ e
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('production approval behavior', () => {
+  it.each([
+    ['frames', 'look', true],
+    ['clips', 'look', true],
+    ['frames', 'clips', true],
+    ['clips', 'frames', true],
+    ['frames', 'frames', false],
+    ['clips', 'clips', false],
+  ] as const)('ignores rejected %s-stage history from %s (current=%s)', async (stage, reviewStage, current) => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [
+      { ...candidate, stage: reviewStage, current, decision: 'rejected' },
+    ] });
+    const approve = vi.spyOn(API.productionRuns, 'approveStage').mockResolvedValue({ status: 'queued' });
+    const decide = vi.spyOn(API.productionRuns, 'review');
+    render(<ProductionRunModal projectId="project-1" stage={stage} onClose={vi.fn()} onChanged={vi.fn()} />);
+    const button = await screen.findByRole('button', { name: 'Approve rendering' });
+    expect(screen.queryByRole('button', { name: 'Retry rejected take' })).toBeNull();
+    expect(screen.queryByText(/A take was rejected/)).toBeNull();
+    fireEvent.click(button);
+    await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('project-1', run, stage));
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it.each(['frames', 'clips'] as const)('preserves the current rejected %s take retry', async stage => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [
+      { ...candidate, stage, current: true, decision: 'rejected' },
+    ] });
+    const approve = vi.spyOn(API.productionRuns, 'approveStage').mockResolvedValue({ status: 'queued' });
+    render(<ProductionRunModal projectId="project-1" stage={stage} onClose={vi.fn()} onChanged={vi.fn()} />);
+    const button = await screen.findByRole('button', { name: 'Retry rejected take' });
+    expect(screen.getByText(/A take was rejected/)).toBeVisible();
+    fireEvent.click(button);
+    await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('project-1', run, stage));
+  });
+
+  it('keeps preparation separate after a rejected visual draft', async () => {
+    const preparing = { ...run, status: 'pending_preparation' as const };
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run: preparing });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run: preparing, budget: {}, reviews: [
+      { ...candidate, stage: 'look', current: true, decision: 'rejected' },
+    ] });
+    const approve = vi.spyOn(API.productionRuns, 'approveStage').mockResolvedValue({ status: 'queued' });
+    show();
+    const button = await screen.findByRole('button', { name: 'Approve preparation' });
+    expect(screen.queryByText(/A take was rejected/)).toBeNull();
+    fireEvent.click(button);
+    await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('project-1', preparing, 'prepare'));
+  });
+
   it('requires separate liability acknowledgment and authorizes one replacement before queueing', async () => {
     vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
     vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {

@@ -72,7 +72,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const runId = useRef(crypto.randomUUID());
   const requestInFlight = useRef(false);
   const review = reviews.find(item => item.decision === 'pending' && item.current !== false);
-  const rejected = reviews.some(item => item.decision === 'rejected' && item.current !== false);
+  const rejected = reviews.some(item => item.stage === stage && item.decision === 'rejected' && item.current !== false);
 
   async function reload() {
     const result = await API.productionRuns.current(projectId);
