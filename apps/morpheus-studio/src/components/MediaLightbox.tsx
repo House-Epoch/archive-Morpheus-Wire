@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useOverlayLock } from '../hooks/useOverlayLock';
+import { resolveLightboxMediaUrl } from '../services/api';
 
 /**
  * Full-screen media viewer modal — used by Frames, Cast, Location,
@@ -19,6 +20,8 @@ export interface LightboxItem {
   id: string;
   name: string;
   imageUrl?: string | null;
+  /** Original API reference, never reconstructed from a transformed signed URL. */
+  sourceImageUrl?: string | null;
   /** Optional subtitle line (e.g. "Cast — Mei (hair_untied)"). */
   subtitle?: string;
 }
@@ -83,6 +86,20 @@ function MediaLightboxContent({ items, startIndex, onClose }: Omit<MediaLightbox
   }, [goPrev, goNext, onClose]);
 
   const item = items[clampIndex(index, items.length)];
+  const [resolvedSource, setResolvedSource] = useState<{ source: string; url: string } | null>(null);
+  useEffect(() => {
+    let active = true;
+    const source = item.sourceImageUrl;
+    if (source) {
+      void resolveLightboxMediaUrl(source).then((url) => {
+        if (active && url) setResolvedSource({ source, url });
+      }).catch(() => {
+        // Keep the available preview if its original cannot currently be signed.
+      });
+    }
+    return () => { active = false; };
+  }, [item.sourceImageUrl]);
+  const viewerImageUrl = resolvedSource && resolvedSource.source === item.sourceImageUrl ? resolvedSource.url : item.imageUrl;
 
   return (
     <div
@@ -190,9 +207,9 @@ function MediaLightboxContent({ items, startIndex, onClose }: Omit<MediaLightbox
           gap: 12,
         }}
       >
-        {item.imageUrl ? (
+        {viewerImageUrl ? (
           <img
-            src={item.imageUrl}
+            src={viewerImageUrl}
             alt={item.name}
             draggable={false}
             style={{

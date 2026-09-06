@@ -572,6 +572,8 @@ export interface Entity {
   description: string;
   storySummary?: string;
   imageUrl?: string;
+  /** Exact API source before preview sizing; resolve only for the open viewer. */
+  sourceImageUrl?: string;
   thumbnailUrl?: string;
   status: 'pending' | 'generating' | 'complete' | 'error' | 'ready' | 'skipped';
   /** Cast/prop declared state variants surfaced so the UI can show
@@ -631,6 +633,8 @@ export interface StoryboardFrame {
   dialogueIds?: string[];
   shotType: string;
   imageUrl?: string;
+  /** Exact API source before preview sizing; resolve only for the open viewer. */
+  sourceImageUrl?: string;
   thumbnailUrl?: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
   /**

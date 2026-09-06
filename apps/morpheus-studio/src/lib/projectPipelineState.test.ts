@@ -14,6 +14,15 @@ function project(
 }
 
 describe('projectPipelineAttention', () => {
+  it('shows a parked MS review as Ready for review despite its recoverable error row', () => {
+    expect(projectPipelineAttention(project('generating_assets', {
+      key: 'production_prepare', status: 'error', progress: 0,
+      message: 'This step stopped before it finished.',
+      execution: { state: 'awaiting_user_gate', action: 'review_gate', retryable: false,
+        reasonCode: 'ms_director_pending_review', displayMessage: 'Review the generated production draft to continue.' },
+    }))).toEqual({ tone: 'waiting', label: 'Ready for review',
+      detail: 'Review the generated production draft to continue.' });
+  });
   it('surfaces a failed latest job while a card remains in a generating status', () => {
     expect(projectPipelineAttention(project('generating_frames', {
       key: 'frame_generation:5',

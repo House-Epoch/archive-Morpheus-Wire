@@ -614,13 +614,17 @@ export const useMorpheusStore = create<MorpheusState>()(
       updateEntity: (id, updates) =>
         set((state) => ({
           entities: state.entities.map((e) =>
-            e.id === id ? { ...e, ...updates } : e
+            e.id === id ? { ...e, ...updates,
+              sourceImageUrl: 'imageUrl' in updates
+                ? updates.sourceImageUrl || updates.imageUrl
+                : 'sourceImageUrl' in updates ? updates.sourceImageUrl : e.sourceImageUrl,
+            } : e
           ),
         })),
       uploadEntityImage: (id, imageUrl) =>
         set((state) => ({
           entities: state.entities.map((e) =>
-            e.id === id ? { ...e, imageUrl, status: 'complete' } : e
+            e.id === id ? { ...e, imageUrl, sourceImageUrl: imageUrl, status: 'complete' } : e
           ),
         })),
 
@@ -675,7 +679,7 @@ export const useMorpheusStore = create<MorpheusState>()(
         set((state) => ({
           storyboardFrames: state.storyboardFrames.map((frame) =>
             frame.id === id
-              ? { ...frame, imageUrl, thumbnailUrl: nextThumbnail, status: 'complete' }
+              ? { ...frame, imageUrl, sourceImageUrl: imageUrl, thumbnailUrl: nextThumbnail, status: 'complete' }
               : frame
           ),
           timelineFrames: state.timelineFrames.map((frame) =>

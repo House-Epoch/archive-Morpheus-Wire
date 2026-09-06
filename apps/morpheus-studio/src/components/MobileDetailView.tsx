@@ -4,6 +4,7 @@ import { useLongPress } from '../hooks/useLongPress';
 import { Users, MapPin, Package, MessageSquare, Upload } from 'lucide-react';
 import type { TabType, Entity, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
+import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { OutlineReview } from './OutlineReview';
 import { OutputTab } from './OutputTab';
 import { ScriptReviewSurface } from './ScriptReviewSurface';
@@ -113,6 +114,7 @@ function EntityFocusCard({
   entity,
   isHighlighted,
   onFocus,
+  onPreview,
   icon: Icon,
   aspectRatio,
   eager = false,
@@ -120,18 +122,29 @@ function EntityFocusCard({
   entity: Entity;
   isHighlighted: boolean;
   onFocus: (item: FocusTarget) => void;
+  onPreview: () => void;
   icon: React.ElementType;
   aspectRatio: string;
   eager?: boolean;
 }) {
   const { handlers, isPressing } = useLongPress({
     onLongPress: () => onFocus({ type: 'entity', id: entity.id, name: entity.name }),
+    onClick: entity.imageUrl || entity.thumbnailUrl ? onPreview : undefined,
     ms: 600,
   });
 
   return (
     <div
       {...handlers}
+      role={entity.imageUrl || entity.thumbnailUrl ? 'button' : undefined}
+      tabIndex={entity.imageUrl || entity.thumbnailUrl ? 0 : undefined}
+      aria-label={`Preview ${entity.name}`}
+      onKeyDown={(event) => {
+        if ((event.key === 'Enter' || event.key === ' ') && (entity.imageUrl || entity.thumbnailUrl)) {
+          event.preventDefault();
+          onPreview();
+        }
+      }}
       style={{
         position: 'relative',
         borderRadius: '10px',
@@ -177,21 +190,33 @@ function StoryboardFocusCard({
   frame,
   isHighlighted,
   onFocus,
+  onPreview,
   eager = false,
 }: {
   frame: StoryboardFrame;
   isHighlighted: boolean;
   onFocus: (item: FocusTarget) => void;
+  onPreview: () => void;
   eager?: boolean;
 }) {
   const { handlers, isPressing } = useLongPress({
     onLongPress: () => onFocus({ type: 'storyboard', id: frame.id, name: `Frame ${frame.sequence}` }),
+    onClick: frame.imageUrl || frame.thumbnailUrl ? onPreview : undefined,
     ms: 600,
   });
 
   return (
     <div
       {...handlers}
+      role={frame.imageUrl || frame.thumbnailUrl ? 'button' : undefined}
+      tabIndex={frame.imageUrl || frame.thumbnailUrl ? 0 : undefined}
+      aria-label={`Preview Frame ${frame.sequence}`}
+      onKeyDown={(event) => {
+        if ((event.key === 'Enter' || event.key === ' ') && (frame.imageUrl || frame.thumbnailUrl)) {
+          event.preventDefault();
+          onPreview();
+        }
+      }}
       style={{
         position: 'relative',
         borderRadius: '10px',
@@ -240,6 +265,18 @@ export function MobileDetailView() {
   } = useMorpheusStore();
 
   const [activeTabState, setActiveTabState] = useState<TabType>('outline');
+  const [lightbox, setLightbox] = useState<{
+    projectId: string; items: LightboxItem[]; index: number;
+  } | null>(null);
+  const previewImages = (items: LightboxItem[], id: string) => {
+    const available = items.filter((item) => Boolean(item.imageUrl));
+    const index = available.findIndex((item) => item.id === id);
+    if (currentProject && index >= 0) setLightbox({ projectId: currentProject.id, items: available, index });
+  };
+  const previewEntity = (items: Entity[], id: string) => previewImages(items.map((entity) => ({
+    id: entity.id, name: entity.name, imageUrl: entity.imageUrl || entity.thumbnailUrl,
+    sourceImageUrl: entity.sourceImageUrl,
+  })), id);
   // Mirror the desktop DetailPanel: at the reference-upload checkpoint,
   // green-highlight the Cast / Locations / Props tabs and surface a compact
   // "Upload references (optional)" nudge.
@@ -305,6 +342,7 @@ export function MobileDetailView() {
                   entity={member}
                   isHighlighted={highlightedItem?.id === member.id}
                   onFocus={handleLongPress}
+                  onPreview={() => previewEntity(cast, member.id)}
                   icon={Users}
                   aspectRatio="3/4"
                   eager={index < MOBILE_CARD_PRELOAD_LIMIT}
@@ -324,6 +362,7 @@ export function MobileDetailView() {
                   entity={location}
                   isHighlighted={highlightedItem?.id === location.id}
                   onFocus={handleLongPress}
+                  onPreview={() => previewEntity(locations, location.id)}
                   icon={MapPin}
                   aspectRatio="16/10"
                   eager={index < MOBILE_CARD_PRELOAD_LIMIT}
@@ -343,6 +382,11 @@ export function MobileDetailView() {
                   frame={frame}
                   isHighlighted={highlightedItem?.id === frame.id}
                   onFocus={handleLongPress}
+                  onPreview={() => previewImages(storyboardFrames.map((item) => ({
+                    id: item.id, name: `Frame ${item.sequence}`, imageUrl: item.imageUrl || item.thumbnailUrl,
+                    sourceImageUrl: item.sourceImageUrl,
+                    subtitle: item.description,
+                  })), frame.id)}
                   eager={index < MOBILE_CARD_PRELOAD_LIMIT}
                 />
               ))}
@@ -381,6 +425,7 @@ export function MobileDetailView() {
                   entity={prop}
                   isHighlighted={highlightedItem?.id === prop.id}
                   onFocus={handleLongPress}
+                  onPreview={() => previewEntity(props, prop.id)}
                   icon={Package}
                   aspectRatio="1/1"
                   eager={index < MOBILE_CARD_PRELOAD_LIMIT}
@@ -476,7 +521,21 @@ export function MobileDetailView() {
                   }}
                 >
                   {page.imageUrl ? (
-                    <div style={{ aspectRatio: '3/4' }}>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Preview Comic page ${page.number}`}
+                      onClick={() => previewImages(comicPages.map((item) => ({
+                        id: item.id, name: `Comic page ${item.number}`, imageUrl: item.imageUrl || item.thumbnailUrl,
+                      })), page.id)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          event.currentTarget.click();
+                        }
+                      }}
+                      style={{ aspectRatio: '3/4' }}
+                    >
                       <OverflowMediaImage
                         src={page.thumbnailUrl || page.imageUrl}
                         alt={`Comic page ${page.number}`}
@@ -620,6 +679,12 @@ export function MobileDetailView() {
 
       {/* Content */}
       <div className="mobile-view-body">{renderContent()}</div>
+      <MediaLightbox
+        items={lightbox?.items || []}
+        startIndex={lightbox?.index || 0}
+        isOpen={Boolean(lightbox && lightbox.projectId === currentProject?.id)}
+        onClose={() => setLightbox(null)}
+      />
     </div>
   );
 }
