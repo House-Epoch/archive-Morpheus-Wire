@@ -123,10 +123,15 @@ def _source_context(projected_graph, source_text, source_grid, runtime):
         runtime['scope'] = candidates[0].scope
     view = scoped(store, runtime['scope'])
     nodes = view.nodes()
+    # Replacement production is authored from story records. Older renderer
+    # products remain inspectable history, including their stale flags, but do
+    # not supply canonical source claims or new outgoing source requirements.
+    story_nodes = [node for node in nodes if not node.cid.startswith(('frame_', 'image_', 'video_', 'media_'))]
+    story_ids = {node.cid for node in story_nodes}
     require(nodes and not view.unfinished_authoring_calls(scope=runtime['scope']), 'AUTHORING_INCOMPLETE', '/projected_graph', 'finish existing authoring calls first')
-    require(not any(node.stale for node in nodes), 'STALE_SOURCE', '/projected_graph', 'required authored records are stale')
+    require(not any(node.stale for node in story_nodes), 'STALE_SOURCE', '/projected_graph', 'required authored records are stale')
     require(len({node.cid for node in nodes}) == len(nodes), 'AMBIGUOUS_SOURCE', '/projected_graph', 'scoped source handles must be unique')
-    _check_source(nodes, source_text, source_grid)
+    _check_source(story_nodes, source_text, source_grid)
     by_id = {node.cid: node for node in nodes}
     for node in nodes:
         if not node.cid.startswith('spk_'):
@@ -140,17 +145,21 @@ def _source_context(projected_graph, source_text, source_grid, runtime):
             and node.fields.get('speaker_id', node.fields.get('speaker')) == parent.fields.get('speaker_id', parent.fields.get('speaker')),
             'SOURCE_SPEECH_MISMATCH', '/nodes/' + node.cid,
             'speech tag must retain exact words from its authored parent')
-    story_nodes = [node for node in nodes if not node.cid.startswith(('frame_', 'image_', 'video_', 'media_'))]
     known = {node.cid for node in nodes}
     required = {node.cid for node in story_nodes}
     for node in story_nodes:
         required.update(_explicit_ids(node.fields))
     for edge in projected_graph.get('edges', []):
         require(isinstance(edge, dict), 'SOURCE_EDGE_INVALID', '/edges', 'authored graph edge must be an object')
-        if edge.get('from_cid') in known:
+        if edge.get('from_cid') in story_ids:
             require(isinstance(edge.get('to_cid'), str) and bool(edge['to_cid']), 'SOURCE_EDGE_INVALID', '/edges', 'authored edge endpoint must resolve')
             required.add(edge['to_cid'])
     require(not required - known, 'SOURCE_CLOSURE_MISSING', '/required_ids', 'missing exact authored objects: ' + ','.join(sorted(required-known)))
+    # A derived record becomes an actual input when a canonical source names
+    # it. Ignore unrelated history, but never claim this required input current
+    # merely because its namespace normally belongs to renderer products.
+    require(not any(node.stale and node.cid in required for node in nodes),
+            'STALE_SOURCE', '/required_ids', 'a required source dependency is stale')
     require(any(node.cid.startswith('chr_') for node in story_nodes), 'CHRONOLOGY_REQUIRED', '/projected_graph', 'complete scoped chronology required')
     return nodes, sorted(required)
 
@@ -250,10 +259,11 @@ def _clip_assignments(nodes, runtime):
     result, flattened, spoken = [], [], []
     for allocation in assignment['scene_allocations']:
         scene = allocation['scene_id']
-        plans = [node.fields for node in nodes if node.cid.startswith('video_')
+        plans = [node for node in nodes if node.cid.startswith('video_')
             and node.fields.get('video_clip_plan_v2', {}).get('container_id') == scene]
         require(len(plans) == 1, 'CLIP_PLANNER_REQUIRED', '/video_clip_plan_v2', 'one current authored W10 clip plan per scene required')
-        fields = plans[0]
+        require(not plans[0].stale, 'STALE_VIDEO_CLOCK', '/video_clip_plan_v2', 'repair the old clip timing through its owner before reusing it')
+        fields = plans[0].fields
         planner, acting, motion = (fields.get(key) for key in ('video_clip_plan_v2', 'video_acting_plan_v2', 'video_motion_plan_v2'))
         require(isinstance(acting, dict) and isinstance(motion, dict) and not acting.get('findings')
             and acting.get('container_id') == scene and motion.get('container_id') == scene,

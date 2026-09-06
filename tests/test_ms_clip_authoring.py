@@ -2,7 +2,7 @@ import json
 import unittest
 from copy import deepcopy
 
-from storyatom.contracts import digest
+from storyatom.contracts import ContractError, digest
 from storyatom.contracts.clip_authoring import (
     accept_clip_authoring,
     prepare_clip_authoring,
@@ -55,6 +55,11 @@ class ClipAuthoringTests(unittest.TestCase):
         prepared = self.prepared()
         self.assertEqual(prepared['task']['existing_clocks'][0]['original_frame_ids'], ['frame_obsolete_1'])
         self.assertEqual(self.accept(self.plan())['status'], 'accepted')
+
+    def test_replacement_clip_authoring_cannot_reuse_stale_clock(self):
+        self.args['projected_graph']['nodes'][-1]['stale'] = True
+        with self.assertRaisesRegex(ContractError, 'STALE_VIDEO_CLOCK'):
+            self.prepared()
 
     def test_clock_or_spoken_ownership_change_is_rejected(self):
         plan = self.plan()

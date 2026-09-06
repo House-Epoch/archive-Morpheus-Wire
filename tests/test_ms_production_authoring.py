@@ -133,6 +133,56 @@ class ProductionAuthoringTests(unittest.TestCase):
         with self.assertRaisesRegex(ContractError, 'STALE_SOURCE'):
             self.prepared()
 
+    def test_derived_history_cannot_add_source_claims_or_stale_source_blockers(self):
+        graph = self.args['projected_graph']
+        derived_ids = [prefix + 'legacy' for prefix in ('frame_', 'image_', 'video_', 'media_')]
+        graph['nodes'].extend({'cid': cid, 'scope': 'full-feature', 'stale': True,
+            'stale_reason': 'Old production is superseded', 'fields': {'extent': [413, 414],
+                'presence': ['xtr_undefined_legacy']}} for cid in derived_ids)
+        graph['edges'] = [{'from_cid': cid, 'to_cid': 'xtr_undefined_legacy', 'type': 'includes_background'} for cid in derived_ids]
+        guard = next(row for row in graph['nodes'] if row['cid'] == 'cast_guard')
+        guard.update(locked=['wardrobe'], fields={'wardrobe': 'Keep the authored cream apron.'})
+        original = deepcopy(graph)
+        prepared = self.prepared()
+        required = prepared['task']['context_manifest']['required_ids']
+        self.assertNotIn('xtr_undefined_legacy', required)
+        self.assertTrue(set(derived_ids).isdisjoint(required))
+        self.assertEqual(graph, original)
+        sources = {row['object_id']: row for row in prepared['task']['authored_sources']}
+        self.assertTrue(all(sources[cid]['stale'] for cid in derived_ids))
+        self.assertEqual(sources['cast_guard']['locked'], ['wardrobe'])
+        self.assertEqual(sources['cast_guard']['fields']['wardrobe'], 'Keep the authored cream apron.')
+        self.assertEqual(len(prepared['task']['complete_chronology_ids']), 11)
+
+    def test_every_canonical_story_edge_and_stale_record_remains_required(self):
+        for cid in ('chr_0001', 'cast_guard', 'prop_key', 'scene_01', 'dlg_0001'):
+            with self.subTest(cid=cid):
+                self.setUp()
+                self.args['projected_graph']['edges'] = [{'from_cid': cid, 'to_cid': 'xtr_missing', 'type': 'cites'}]
+                with self.assertRaisesRegex(ContractError, 'SOURCE_CLOSURE_MISSING'):
+                    self.prepared()
+                self.args['projected_graph']['edges'] = []
+                next(row for row in self.args['projected_graph']['nodes'] if row['cid'] == cid)['stale'] = True
+                with self.assertRaisesRegex(ContractError, 'STALE_SOURCE'):
+                    self.prepared()
+
+    def test_canonical_reference_to_existing_derived_record_is_not_erased(self):
+        self.args['projected_graph']['edges'] = [{'from_cid': 'chr_0001', 'to_cid': 'frame_old_0', 'type': 'cites'}]
+        self.assertIn('frame_old_0', self.prepared()['task']['context_manifest']['required_ids'])
+
+    def test_stale_derived_record_required_by_canonical_source_still_blocks(self):
+        for mechanism in ('edge', 'field'):
+            with self.subTest(mechanism=mechanism):
+                self.setUp()
+                graph = self.args['projected_graph']
+                if mechanism == 'edge':
+                    graph['edges'] = [{'from_cid': 'chr_0001', 'to_cid': 'frame_old_0', 'type': 'cites'}]
+                else:
+                    next(row for row in graph['nodes'] if row['cid'] == 'chr_0001')['fields']['reference'] = 'frame_old_0'
+                next(row for row in graph['nodes'] if row['cid'] == 'frame_old_0')['stale'] = True
+                with self.assertRaisesRegex(ContractError, 'STALE_SOURCE at /required_ids'):
+                    self.prepared()
+
     def test_extra_scene_allocation_and_unknown_variant_rejected(self):
         response = self.response()
         response['result']['frame_intents'][0]['scene_id'] = 'scene_unknown'
@@ -236,6 +286,12 @@ class ProductionAuthoringTests(unittest.TestCase):
         plans['video_acting_plan_v2']['dialogue_ownership'][0]['end_s'] = 2.1
         plans['video_clip_plan_v2']['clips'][-1]['frames'][0]['frame_id'] = 'frame_old_5'
         with self.assertRaisesRegex(ContractError, 'CLIP_PARTITION'):
+            self.prepared()
+
+    def test_legacy_clip_assignment_cannot_reuse_stale_clock(self):
+        self.clips()
+        self.args['projected_graph']['nodes'][-1]['stale'] = True
+        with self.assertRaisesRegex(ContractError, 'STALE_VIDEO_CLOCK'):
             self.prepared()
 
     def test_omitted_delivered_dialogue_cannot_disappear_from_coverage(self):

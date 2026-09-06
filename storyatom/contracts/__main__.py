@@ -46,6 +46,9 @@ def main() -> int:
         elif operation == "production_source":
             from .production_authoring import production_source
             result = production_source(**request["context"])
+        elif operation == "propose_dialogue_extent_repairs":
+            from .source_repair import propose_dialogue_extent_repairs
+            result = propose_dialogue_extent_repairs(**request["context"])
         elif operation == "production_catalog_sources":
             from .visual_authoring import production_catalog_sources
             result = production_catalog_sources(**request["context"])

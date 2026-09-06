@@ -56,6 +56,7 @@ def _clocks(nodes):
         planner = node.fields.get('video_clip_plan_v2')
         if not planner:
             continue
+        require(not node.stale, 'STALE_VIDEO_CLOCK', '/video_clip_plan_v2', 'repair the old clip timing through its owner before reusing it')
         acting = node.fields.get('video_acting_plan_v2')
         require(isinstance(acting, dict) and isinstance(acting.get('dialogue_ownership'), list)
             and not acting.get('findings'), 'VIDEO_PERFORMANCE_REQUIRED', '/video_acting_plan_v2', 'existing clocks need complete authored timing before replanning')
