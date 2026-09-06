@@ -85,6 +85,8 @@ class DirectorRuntime:
             'frames': PaidImageDirector(persistence, transport=reasoning_transport, limits=self.limits.images),
             'clips': PaidVideoDirector(persistence, transport=reasoning_transport, limits=self.limits)}
         self.observer = PaidObserver(persistence, transport=reasoning_transport, limits=self.limits)
+        from pipeline.production.machine_reviews import MachineTakeReviews
+        self.machine_reviews = MachineTakeReviews(persistence, limits=self.limits)
         self.renderers = {'frames': image_execution, 'clips': video_execution}
         self.identity = {key: context[key] for key in ('project_id', 'user_id', 'run_id')}
         self.fence = {key: context[key] for key in ('job_id', 'fence_token', 'fence_version')}
@@ -141,6 +143,12 @@ class DirectorRuntime:
     async def _restore_clip_director_input(self, attempt_id: str, target_id: str):
         request = await self._stored_request(attempt_id, category='agent', target_id=target_id + ':director')
         return await self.directors['clips'].restore_input(
+            project_id=self.identity['project_id'], user_id=self.identity['user_id'],
+            input_reference=request['input_reference'])
+
+    async def _restore_frame_director_input(self, attempt_id: str, target_id: str):
+        request = await self._stored_request(attempt_id, category='agent', target_id=target_id + ':director')
+        return await self.directors['frames'].restore_input(
             project_id=self.identity['project_id'], user_id=self.identity['user_id'],
             input_reference=request['input_reference'])
 
@@ -203,7 +211,9 @@ class DirectorRuntime:
         return {'repair': bool(self.repair), 'purpose': purpose}
 
     async def _ensure_observer_affordability(self, **identities) -> dict:
-        from pipeline.production.observer_affordability import ensure_observer_affordability
+        from pipeline.production.observer_affordability import (
+            ensure_observer_affordability,
+        )
 
         return await ensure_observer_affordability(self, **identities)
 
@@ -241,6 +251,9 @@ class DirectorRuntime:
                         completed=sum(bool(slot.get('accepted_take_id')) for slot in state['slots']), total=len(state['slots']))
                 self.repair = {**row, 'candidate': candidate}
                 return None
+            if (row['decision'] == 'pending' and stage == 'frames'
+                    and self.context.get('review_policy') == 'automatic_clear'):
+                return await self._machine_frame_review(row, candidate, state)
             if row['decision'] != 'approved':
                 return self.result('pending_review' if row['decision'] == 'pending' else 'needs_input', stage=stage,
                     target_id=row['target_id'], review_id=row['id'],
@@ -254,6 +267,31 @@ class DirectorRuntime:
             await service.commit(**self.identity, **self.fence, **acceptance,
                 review_mode='human', review_reason=row['reason'])
             return None
+        return None
+
+    async def _machine_frame_review(self, row: dict, candidate: dict, state: dict) -> dict | None:
+        """Consume existing paid observation without any provider execution."""
+        acceptance = dict(candidate['acceptance'])
+        if set(acceptance) & (set(self.identity) | set(self.fence)
+                | {'review_mode', 'review_reason', 'machine_verdict_reference'}):
+            raise DirectorInputError('Stored candidate cannot set identity, fence or review authority')
+        verdict = await self.machine_reviews.frame(**self.identity, **self.fence,
+            candidate_reference=row['candidate_reference'])
+        value = verdict['verdict']
+        if value['decision'] == 'accept':
+            await self.board.commit(**self.identity, **self.fence, **acceptance,
+                review_mode='automatic', review_reason=value['reason'],
+                machine_verdict_reference=verdict['verdict_reference'])
+            self.repair = None
+            return None
+        if not self.context['plan']['repair_hold_micro_usd']:
+            return self.result('needs_input', stage='frames', target_id=row['target_id'],
+                completed=sum(bool(slot.get('accepted_take_id')) for slot in state['slots']), total=len(state['slots']),
+                diagnostic_reference=verdict['verdict_reference'],
+                reason='Blocking differences remain and the approved plan has no repair allowance; the paid take and observation are retained.')
+        self.repair = {'id': verdict['id'], 'actor': 'machine', 'candidate': candidate,
+            'target_id': row['target_id'], 'reason': value['reason'],
+            'verdict_reference': verdict['verdict_reference']}
         return None
 
     async def _catalog_inputs(self, catalog: dict, intent: dict) -> list[ImageSelection]:
@@ -281,6 +319,7 @@ class DirectorRuntime:
         look = await self.read(look_ref, 'look')
         selected = await self._catalog_inputs(catalog, intent)
         observations, observation_refs, sample_refs, board_refs = [], [], [], []
+        boards = {}
         continuity = {'previous_clip_artifact_id': None, 'previous_observation_id': None}
         prior_ids = []
         if slot_index:
@@ -298,6 +337,17 @@ class DirectorRuntime:
                 sample_refs.append(record['observation_evidence'])
                 continuity = {'previous_clip_artifact_id': record['artifact']['artifact_id'],
                               'previous_observation_id': observation['observation_id']}
+        if stage == 'frames' and self.context.get('review_policy') == 'automatic_clear':
+            from pipeline.directing.rolling_frame_board import (
+                prepare_rolling_frame_board,
+            )
+            rolling = await prepare_rolling_frame_board(self, intent, state, slot_index)
+            selected.extend(rolling['selections'])
+            observations.extend(rolling['observations'])
+            observation_refs.extend(rolling['observation_references'])
+            prior_ids.extend(rolling['prior_accepted_artifact_ids'])
+            boards = {'rolling_scene': rolling['scene_storyboard'],
+                'context_reference': rolling['context_reference']}
         if stage == 'clips':
             frame_state = await self.board.snapshot(**self.identity)
             if frame_state['revision_stamp'] != revision:
@@ -327,7 +377,21 @@ class DirectorRuntime:
                 sample_refs.append(rejected['acceptance']['observation_evidence_reference'])
             continuity['rejected_take'] = {'artifact': rejected['artifact_reference'], 'accepted': False,
                 'observation': observation, 'owner_review_reason': self.repair['reason']}
+            if self.repair.get('actor') == 'machine':
+                # Model feedback is never labeled as an owner's review action.
+                feedback = continuity['rejected_take']
+                feedback['machine_review_reason'] = feedback.pop('owner_review_reason')
+                feedback['machine_verdict_reference'] = self.repair['verdict_reference']
         selected = _merge_image_selections(selected)
+        exact_observations = {}
+        for reference, observation in zip(observation_refs, observations, strict=True):
+            previous = exact_observations.get(reference['artifact_id'])
+            if previous is not None and previous != (reference, observation):
+                raise DirectorInputError('One observation identity maps to different rolling context evidence')
+            exact_observations[reference['artifact_id']] = (reference, observation)
+        observation_refs = [row[0] for row in exact_observations.values()]
+        observations = [row[1] for row in exact_observations.values()]
+        prior_ids = list(dict.fromkeys(prior_ids))
         target = intent['frame_id' if stage == 'frames' else 'clip_id']
         source, graph = await self.read(refs['source'], 'source'), await self.read(refs['graph'], 'graph')
         runtime_context = {'project_id': self.identity['project_id'], 'revision_stamp': revision,
@@ -348,13 +412,14 @@ class DirectorRuntime:
             'context_manifest': projection['context_manifest']},
             'PROJECT': {'project_id': self.identity['project_id'], 'production_run_id': self.context['run_id']},
             'STORY_SLICE': projection['story_slice'], 'CATALOG': {'reference': refs['catalog'], 'snapshot': catalog},
-            'LOOK': {'reference': look_ref, 'snapshot': look}, 'CONTINUITY': continuity, 'MEDIA': {}, 'BOARDS': {},
+            'LOOK': {'reference': look_ref, 'snapshot': look}, 'CONTINUITY': continuity, 'MEDIA': {}, 'BOARDS': boards,
             'EXECUTION': {'operation_options': self._image_options() if stage == 'frames' else video_operation_options(evidence={
                 row['request_profile_id']: {'account_access': True, 'budget_authorized': True, 'transport_canary_passed': True,
                     'capability_revision': self.config['capability_revision'], 'tariff_revision': self.config['tariff_revision'],
                     'schema_sha256': row.get('schema_sha256')}
                 for row in self.config['videos']})},
-            'USER_NOTES': {'retake_request': self.repair['reason']} if self.repair else {},
+            'USER_NOTES': ({'retake_request': self.repair['reason']}
+                if self.repair and self.repair.get('actor') != 'machine' else {}),
             'TARGET_FRAME' if stage == 'frames' else 'TARGET_CLIP': {'intent': intent, 'intent_sha256': digest(intent), 'pinned_references': None}}
         if stage == 'clips':
             from pipeline.directing.renderer_projection import POLICY
@@ -415,6 +480,8 @@ class DirectorRuntime:
             prepared = (
                 await self._restore_clip_director_input(director_id, target)
                 if stage == 'clips' and director_exists
+                else await self._restore_frame_director_input(director_id, target)
+                if stage == 'frames' and director_exists
                 else await self._prepare_target(stage, intents[target], state, index))
             if stage == 'frames':
                 if director_needs_capacity:
@@ -564,6 +631,13 @@ class DirectorRuntime:
             review_id = self.id(target, 'review', revision)
             await self.runs.publish_review(**self.identity, **self.fence, review_id=review_id, stage=stage,
                 target_id=target, revision_stamp=revision, candidate_reference=candidate)
+            if stage == 'frames' and self.context['review_policy'] == 'automatic_clear':
+                row = {'id': review_id, 'stage': stage, 'target_id': target, 'candidate_reference': candidate}
+                pending = await self._machine_frame_review(row, await self.read(candidate, 'manifest'), state)
+                if pending:
+                    return pending
+                return self.result('repair_ready' if self.repair else 'accepted', stage=stage,
+                    target_id=target, completed=completed if self.repair else completed+1, total=total)
             return self.result('pending_review', stage=stage, target_id=target, review_id=review_id,
                 completed=completed, total=total)
         return self.result('complete', stage=stage, completed=completed, total=total)
@@ -606,7 +680,13 @@ async def _execute_with_usage(persistence, *, context: dict, project_dir: Path) 
             video_execution=PaidMediaExecution(persistence, transport=video, category='video', limits=media_limits(config)))
         if context['operation'] == 'prepare':
             from pipeline.directing.intent_authoring import prepare_claimed_production
-            return await prepare_claimed_production(runtime)
+            result = await prepare_claimed_production(runtime)
+            if result['status'] == 'complete':
+                from pipeline.production.automatic_continuation import (
+                    request_continuation,
+                )
+                await request_continuation(runtime, stage='prepare')
+            return result
         if context['operation'] == 'clips' and not runtime.context['refs'].get('clip_lane'):
             from pipeline.directing.intent_authoring import prepare_claimed_production
             preparation = await prepare_claimed_production(runtime)
@@ -618,7 +698,12 @@ async def _execute_with_usage(persistence, *, context: dict, project_dir: Path) 
                 raise DirectorInputError('Video preparation did not persist a complete authored clip lane')
         while True:
             result = await runtime.execute_lane(context['operation'])
-            if result['status'] != 'accepted':
+            if result['status'] not in {'accepted', 'repair_ready'}:
+                if result['status'] == 'complete':
+                    from pipeline.production.automatic_continuation import (
+                        request_continuation,
+                    )
+                    await request_continuation(runtime, stage=context['operation'])
                 return result
     finally:
         await reasoning.aclose()

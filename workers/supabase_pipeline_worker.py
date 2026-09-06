@@ -10323,6 +10323,15 @@ async def _run_claimed_job_body(
             await finish_director_usage(persistence, binding=ms_binding, user_id=owner_user_id, job=job,
                 usage_ids=usage_ids, status="succeeded",
                 keep_usage_id=str(usage_handle.id) if usage_handle and ms_waiting else None)
+            if ms_status == "complete":
+                # The runtime saved only an intent. Admission must follow both
+                # the durable terminal CAS and real usage/wallet settlement.
+                # A crash here is recovered by the same bounded cloud sweep.
+                from pipeline.production.automatic_continuation import (
+                    advance_after_completion,
+                )
+                await advance_after_completion(persistence,
+                    worker_revision=_normalise_revision(WORKER_BUILD_REVISION))
             await _append_worker_lifecycle_event(persistence, project_id=project_id, job_key=job_key,
                 target_phase=target_phase, event="ms_director_" + ms_status, stage=ms_binding["operation"],
                 message=ms_message, job=job, details={"run_id": ms_binding["run_id"], **counts,
@@ -12448,6 +12457,14 @@ async def main() -> None:
                     await _with_transient_supabase_retry(
                         lambda: persistence.rpc('morpheuswire_reconcile_stopped_av_audits', {}),
                         operation_name='reconcile_stopped_av_audits',
+                    )
+                    from pipeline.production.automatic_continuation import (
+                        advance_ready_continuations,
+                    )
+                    await _with_transient_supabase_retry(
+                        lambda: advance_ready_continuations(persistence,
+                            worker_revision=_normalise_revision(WORKER_BUILD_REVISION)),
+                        operation_name='advance_automatic_continuations',
                     )
                 job = await _with_transient_supabase_retry(
                     lambda: persistence.claim_pipeline_job(

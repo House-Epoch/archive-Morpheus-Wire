@@ -67,7 +67,10 @@ def coverage_constraints(
     catalog: dict,
     catalog_reference: dict,
     plan: dict,
+    rolling_scene_history: bool = False,
 ) -> dict:
+    if type(rolling_scene_history) is not bool:
+        raise DirectorInputError('Rolling scene capacity requires an explicit policy')
     maximum = config["limits"]["images"]["max_images"]
     if type(maximum) is not int or maximum < 1:
         raise DirectorInputError("The exact frozen executor image limit is required")
@@ -89,8 +92,8 @@ def coverage_constraints(
                     "approved_artifacts": [item.reference for item in selections],
                 }
             )
-    return {
-        "format": "ms.coverage_observer_constraints/v1",
+    result = {
+        "format": "ms.coverage_observer_constraints/v2" if rolling_scene_history else "ms.coverage_observer_constraints/v1",
         "executor_reference": executor_reference,
         "executor_sha256": digest(config),
         "catalog_reference": catalog_reference,
@@ -104,12 +107,20 @@ def coverage_constraints(
         "unknown_future_pixels_assumed_distinct": True,
         "optional_references_require_explicit_owner_selection": True,
     }
+    if rolling_scene_history:
+        result['rolling_scene_history'] = {
+            'all_prior_accepted_scene_originals': True,
+            'analysis_board_when_scene_history_nonempty': 1,
+            'global_predecessor_when_outside_current_scene': 1,
+            'originals_are_never_replaced_by_board': True,
+        }
+    return result
 
 
 def coverage_capacity(coverage: dict, catalog: dict, constraints: dict) -> dict:
     if constraints.get(
         "format"
-    ) != "ms.coverage_observer_constraints/v1" or constraints[
+    ) not in {"ms.coverage_observer_constraints/v1", "ms.coverage_observer_constraints/v2"} or constraints[
         "catalog_sha256"
     ] != digest(catalog):
         raise DirectorInputError(
@@ -136,7 +147,20 @@ def coverage_capacity(coverage: dict, catalog: dict, constraints: dict) -> dict:
             catalog, {**intent, "eligible_variant_ids": intent["required_variant_ids"]}
         )
         previous = constraints["previous_accepted_after_first_slot"] if index else 0
-        initial = len(selected) + previous + constraints["generated_still"]
+        rolling = constraints['format'] == 'ms.coverage_observer_constraints/v2'
+        scene_count = sum(item['scene_id'] == intent['scene_id'] for item in coverage['frame_intents'][:index])
+        board = 0
+        if rolling:
+            if constraints.get('rolling_scene_history') != {
+                'all_prior_accepted_scene_originals': True,
+                'analysis_board_when_scene_history_nonempty': 1,
+                'global_predecessor_when_outside_current_scene': 1,
+                'originals_are_never_replaced_by_board': True,
+            }:
+                raise DirectorInputError('Exact full rolling scene capacity contract required')
+            previous = scene_count + int(index > 0 and coverage['frame_intents'][index-1]['scene_id'] != intent['scene_id'])
+            board = int(scene_count > 0)
+        initial = len(selected) + previous + board + constraints["generated_still"]
         repair = initial + constraints["latest_rejected_still_when_retakes_authorized"]
         row = {
             "frame_id": intent["frame_id"],
@@ -153,6 +177,8 @@ def coverage_capacity(coverage: dict, catalog: dict, constraints: dict) -> dict:
             "initial_fits": initial <= maximum,
             "repair_fits": repair <= maximum,
         }
+        if rolling:
+            row.update(accepted_original_images=previous, rolling_analysis_board_images=board)
         frames.append(row)
         if repair > maximum:
             issues.append(
@@ -191,6 +217,7 @@ async def frozen_coverage_capacity(read, context: dict) -> dict | None:
         catalog=catalog,
         catalog_reference=refs["catalog"],
         plan=context["plan"],
+        rolling_scene_history=context.get('review_policy') == 'automatic_clear',
     )
     return coverage_capacity(coverage, catalog, constraints)
 

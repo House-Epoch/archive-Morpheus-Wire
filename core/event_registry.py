@@ -363,6 +363,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_job_error_mark_failed",
     "worker_job_exception",
     "worker_director_outcome",
+    "worker_automatic_continuation_deferred",
     "worker_job_failed",
     "worker_job_failed_event_emit_failed",
     "worker_job_failure_cleared_event_failed",

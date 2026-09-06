@@ -168,7 +168,8 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
         catalog = await _read_json(cloud, project_id, user_id, constraints['catalog_reference'], 'catalog', limits.max_total_bytes)
         expected_constraints = coverage_constraints(
             config=config, executor_reference=reference, catalog=catalog,
-            catalog_reference=constraints['catalog_reference'], plan=runtime['budget_plan'])
+            catalog_reference=constraints['catalog_reference'], plan=runtime['budget_plan'],
+            rolling_scene_history=constraints.get('format') == 'ms.coverage_observer_constraints/v2')
         if catalog != runtime['catalog'] or constraints != expected_constraints:
             raise DirectorInputError('Coverage observer constraints differ from exact frozen input evidence')
         instruction += (
@@ -180,6 +181,11 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
             'dialogue, look and permissions. Never remove a required reference, omit source coverage or assume '
             'a later observer can silently drop context. Report impossible required-only bounds explicitly.'
         )
+        if constraints.get('format') == 'ms.coverage_observer_constraints/v2':
+            instruction += (' For each frame count every earlier accepted original in its scene, plus one analysis '
+                'storyboard when that scene history is nonempty. Also count the immediately previous global frame '
+                'if it is outside the current scene. The storyboard never replaces any original image. Count the '
+                'new generated still and authorized retake image as additional distinct unknown images.')
     task = {'CALL': {'agent_role': 'story_owner', 'execution_mode': 'production',
         'context_manifest': prepared['task']['context_manifest'], 'prompt_release': RELEASE},
         'PROJECT': {'project_id': project_id}, 'OWNER_REQUEST': prepared,
@@ -407,7 +413,8 @@ async def prepare_claimed_production(runtime):
         from pipeline.directing.coverage_capacity import coverage_constraints
         owner_runtime['coverage_observer_constraints'] = coverage_constraints(
             config=runtime.config, executor_reference=refs['executor_config'], catalog=catalog,
-            catalog_reference=refs['catalog'], plan=runtime.context['plan'])
+            catalog_reference=refs['catalog'], plan=runtime.context['plan'],
+            rolling_scene_history=runtime.context.get('review_policy') == 'automatic_clear')
     if phase == 'visuals':
         from pipeline.directing.visual_preparation import visual_owner_references
         owner_runtime['bible_id'] = 'bible_' + runtime.id(target, 'bible', revision)

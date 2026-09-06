@@ -39,6 +39,39 @@ def constraints(value, maximum=14):
     )
 
 
+def test_automatic_rolling_capacity_counts_all_originals_board_and_independent_retake():
+    value = captured()
+    frozen = constraints(value, 32)
+    before = deepcopy(frozen)
+    rolling = coverage_constraints(config={'limits': {'images': {'max_images': 32}}},
+        executor_reference=value['context']['refs']['executor_config'], catalog=value['catalog'],
+        catalog_reference=value['catalog_reference'], plan=value['budget_plan'], rolling_scene_history=True)
+    assert rolling['format'] == 'ms.coverage_observer_constraints/v2'
+    report = coverage_capacity(value['coverage'], value['catalog'], rolling)
+    assert [row['accepted_original_images'] for row in report['frames']] == [0,1,2,3,4,5]
+    assert [row['rolling_analysis_board_images'] for row in report['frames']] == [0,1,1,1,1,1]
+    assert [row['repair_observation_images'] for row in report['frames']] == [13,13,14,15,13,21]
+    assert not report['blocked']
+    assert frozen == before and frozen['format'] == 'ms.coverage_observer_constraints/v1'
+    assert coverage_capacity(value['coverage'], value['catalog'], frozen)['frames'][-1]['repair_observation_images'] == 16
+    rolling['maximum_images'] = 20
+    assert coverage_capacity(value['coverage'], value['catalog'], rolling)['blocked']
+
+
+def test_rolling_context_keeps_cross_scene_immediate_predecessor_in_addition_to_current_scene_history():
+    value = captured()
+    coverage = deepcopy(value['coverage'])
+    # Re-enter the first scene after an intervening scene: both old scene
+    # originals and the immediate global predecessor remain relevant.
+    coverage['frame_intents'][2]['scene_id'] = 'scene_other'
+    rolling = coverage_constraints(config={'limits': {'images': {'max_images': 32}}},
+        executor_reference=value['context']['refs']['executor_config'], catalog=value['catalog'],
+        catalog_reference=value['catalog_reference'], plan=value['budget_plan'], rolling_scene_history=True)
+    rows = coverage_capacity(coverage, value['catalog'], rolling)['frames']
+    assert (rows[2]['accepted_original_images'], rows[2]['rolling_analysis_board_images']) == (1,0)
+    assert (rows[3]['accepted_original_images'], rows[3]['rolling_analysis_board_images']) == (3,1)
+
+
 @pytest.mark.asyncio
 async def test_real_six_frame_eleven_moment_plan_retains_complete_canonical_coverage():
     value = captured()
