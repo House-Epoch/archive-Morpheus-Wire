@@ -821,7 +821,9 @@ export const MEDIA_PREVIEW_TRANSFORM: MediaTransformOptions = {
 export const MEDIA_ENTITY_PREVIEW_TRANSFORM: MediaTransformOptions = {
   width: 640,
   height: 640,
-  resize: 'cover',
+  // Reference inspection must retain the complete plate, including its edges.
+  // Cards still use their separate cropped thumbnail transform.
+  resize: 'contain',
   quality: 80,
   format: 'webp',
 };

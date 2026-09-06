@@ -1863,7 +1863,7 @@ export function DetailPanel() {
     const item: LightboxItem = {
       id: `${entity.id}:main`,
       name: entity.name,
-      imageUrl: baseUrl,
+      imageUrl: primaryUrl || entity.imageUrl || baseUrl,
       subtitle: showingTourFallback ? 'Main location tour grid' : 'Main location reference',
     };
     return (
