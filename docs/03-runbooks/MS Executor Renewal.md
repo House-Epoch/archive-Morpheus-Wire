@@ -165,6 +165,12 @@ its holds. If the previous unchanged release is still valid, an operator may
 select it again while resolving rollout problems; an expired or known-invalid
 release must remain unavailable for new work.
 
+The narrow [[MS Executor Resource Amendment]] is a separate explicit operation
+for an idle run before media begins. It may increase only the local director
+image-context count through 32, retaining the exact original expiry, protocol,
+financial authority and historical paid requests. It cannot renew evidence,
+change provider profiles or release unresolved holds.
+
 The September 5 canary worker claims were released after evidence publication.
 The reasoning run is closed with zero holds. The media run remains in
 `billing_discrepancy`, with $0.772 committed and $1.2336 of unresolved Seedance
