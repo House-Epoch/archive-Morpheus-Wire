@@ -33,8 +33,8 @@ def compiled(**overrides):
 
 def test_catalog_records_entire_suite_but_cannot_claim_access_or_quality():
     options = video_operation_options()
-    assert len(options) == 9
-    assert len({o['route_id'] for o in options}) == 9
+    assert len(options) == 11
+    assert len({o['route_id'] for o in options}) == 11
     assert {o['capability']['model_id'] for o in options if 'seedance' in o['route_id']} == {'bytedance/seedance-2.5'}
     assert all(not o['enabled'] and o['exclusion_reasons'] for o in options)
     assert all(o['evidence']['transport_canary'] == 'unverified' for o in options)
@@ -47,7 +47,8 @@ def test_caller_evidence_does_not_enable_an_unknown_schema():
         for o in video_operation_options()}
     options = video_operation_options(evidence=evidence)
     assert [o['request_profile_id'] for o in options if o['enabled']] == [
-        'xai_i2v_480p_native_v2', 'xai_r2v_480p_native_v2']
+        'xai_i2v_480p_native_v2', 'xai_r2v_480p_native_v2',
+        'xai_i2v_1080p_native_v3', 'xai_r2v_720p_native_v3']
 
 
 def test_opening_request_preserves_shape_without_stretch_or_extra_inputs():

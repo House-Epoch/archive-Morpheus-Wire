@@ -11,6 +11,7 @@ import json
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -34,7 +35,7 @@ class VideoEvidenceLimits:
             raise DirectorInputError('Explicit positive video evidence limits required')
 
 
-def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits) -> tuple[dict, list[bytes]]:
+def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits, *, include_frame_rate=False, full_stream_decode=False) -> tuple[dict, list[bytes]]:
     with TemporaryDirectory(prefix='morpheus-video-evidence-') as scratch:
         source = Path(scratch)/'source.mp4'
         source.write_bytes(raw)
@@ -50,7 +51,7 @@ def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits
             return result.stdout
 
         probe = json.loads(run(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file,pipe',
-            '-show_entries', 'format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=attached_pic',
+            '-show_entries', 'format=duration,format_name:stream=index,codec_type,width,height,avg_frame_rate:stream_disposition=attached_pic',
             '-of', 'json', str(source)]))
         try:
             duration_ms = round(float(probe['format']['duration'])*1000)
@@ -68,6 +69,12 @@ def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits
             raise DirectorInputError('Source is not a supported bounded single-stream MP4')
         if any(timestamp >= duration_ms for timestamp in timestamps):
             raise DirectorInputError('Requested sample lies outside measured source duration')
+        if full_stream_decode:
+            # Decode every packet in the sole motion track and every audio
+            # track. ffprobe alone can report a valid header for corrupt media.
+            run(['ffmpeg', '-v', 'error', '-xerror', '-nostdin', '-protocol_whitelist', 'file,pipe',
+                '-i', str(source), '-map', '0:'+str(videos[0]['index']), '-map', '0:a?',
+                '-f', 'null', '-'])
         samples = []
         for timestamp in timestamps:
             png = run(['ffmpeg', '-v', 'error', '-nostdin', '-protocol_whitelist', 'file,pipe',
@@ -77,7 +84,14 @@ def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits
                 raise DirectorInputError('Decoded sample exceeds its image bound or is absent')
             _dimensions(png, 'image/png', limits.images.max_pixels)
             samples.append(png)
+        try:
+            rate = Fraction(videos[0].get('avg_frame_rate', '0/1'))
+            frame_rate = f'{rate.numerator}/{rate.denominator}' if rate > 0 else None
+        except (ValueError, ZeroDivisionError):
+            frame_rate = None
         return {'duration_ms': duration_ms, 'width': videos[0]['width'], 'height': videos[0]['height'],
+                **({'frame_rate': frame_rate} if include_frame_rate else {}),
+                **({'full_stream_decode_passed': True} if full_stream_decode else {}),
                 'has_audio_stream': any(stream.get('codec_type') == 'audio' for stream in streams)}, samples
 
 

@@ -48,7 +48,7 @@ class XaiVideoTransport:
         return value
 
     async def submit(self, compiled, *, on_identity):
-        request = validate_compiled_video_request(compiled)
+        request = validate_compiled_video_request(compiled, for_submission=True)
         if request['profile']['provider'] != 'xai':
             raise PaidDirectorError('Selected video profile does not belong to xAI')
         value = await self._request('POST', request['endpoint'], request['payload'])
@@ -104,7 +104,7 @@ class ReplicateVideoTransport(XaiVideoTransport):
             raise ProviderHTTPFailure(200, json.dumps(value).encode(), truncated=False, api_key=self.key)
 
     async def submit(self, compiled, *, on_identity):
-        request = validate_compiled_video_request(compiled)
+        request = validate_compiled_video_request(compiled, for_submission=True)
         if request['profile']['provider'] != 'replicate':
             raise PaidDirectorError('Selected video profile does not belong to Replicate')
         value = await self._request('POST', request['endpoint'], request['payload'])

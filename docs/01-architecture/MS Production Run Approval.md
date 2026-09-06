@@ -4,7 +4,7 @@ updated: 2026-09-05
 ---
 # MS Production Run Approval
 
-The opt-in director path has a Studio entry point, an authenticated run API and a claimed-worker entry point. `MORPHEUSWIRE_MS_DIRECTOR_ENABLED` exposes the existing profile menu's Production settings and directs frame/video approvals into that surface. It is disabled by default. Enabling it requires the new Supabase migrations and a verified server executor registry; unavailable persistence fails closed. This is working-tree implementation, not a claim of deployment or generated-video quality.
+The opt-in director path has a Studio entry point, an authenticated run API and a claimed-worker entry point. `MORPHEUSWIRE_MS_DIRECTOR_ENABLED` exposes the existing profile menu's Production settings and directs frame/video approvals into that surface. It is disabled by default. Enabling it requires the new Supabase migrations and a verified server executor registry; unavailable persistence fails closed. [[MS Production Workflow Proof]] records the installed release and its live evidence; installation alone does not establish generated-video quality.
 
 ## Owner approval
 
@@ -13,6 +13,8 @@ The opt-in director path has a Studio entry point, an authenticated run API and 
 `POST /production-runs` requires an explicit numerical BudgetPlan: micro-USD total and repair reserve, image/video/agent attempt ceilings, generated/delivered duration caps, per-target attempt ceilings, contract repair and coverage replan caps, and exact scene frame allocations. The request binds the current authored revision and medium. Future coverage/catalog/look/board IDs are assigned identities, never claims that those outputs already exist. Budget and run creation are atomic in Supabase.
 
 Visual framing permission preserves story, identities, dialogue and outcomes and authorizes no omitted chronology. A separate unchecked clip timing permission adds `target_duration_ms` only after the owner explicitly authorizes duration allocation within the numerical video caps. Server executor evidence and the exact owner consent artifact are created by the authenticated API; a browser cannot substitute them through artifact attachment.
+
+The preparation instruction is the exact reason in that validated consent artifact. New visual, coverage, clip-planning and performance calls include it in their immutable owner context as a creative brief within the approved policies. It cannot expand story changes, spending or acceptance authority. Restoring older paid inputs preserves their original prompt bytes when no brief was included.
 
 The displayed USD budget measures provider costs. Studio explains that the account's credit pricing determines the wallet charge, and shows the stored limits, committed costs and reservations before stage approval.
 

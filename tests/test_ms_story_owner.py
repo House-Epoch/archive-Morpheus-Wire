@@ -47,8 +47,11 @@ async def inputs(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_cloud_owner_restoration_retains_complete_source_and_metered_route(monkeypatch):
+@pytest.mark.parametrize('brief', [None, 'Keep the blue coat and round blue key tag. Preserve “I will be here.”'])
+async def test_cloud_owner_restoration_retains_complete_source_and_metered_route(monkeypatch, brief):
     db, cloud, runtime, sdk = await inputs(monkeypatch)
+    if brief is not None:
+        runtime['owner_preparation_instruction'] = brief
     prepared = await owner.prepare_story_owner(cloud=cloud, project_id='test-project', user_id=db.user,
         runtime_context=runtime, limits=LIMITS)
     ref = (await cloud.put(project_id='test-project', user_id=db.user, role='manifest',
@@ -61,6 +64,13 @@ async def test_cloud_owner_restoration_retains_complete_source_and_metered_route
     assert request.record['target_id'] == 'owner_coverage_1:owner'
     assert request.payload['stream'] is True and request.payload['truncation'] == 'disabled'
     assert request.payload['input'][1]['content'][0]['text'] == prepared.assembled.task_json
+    task_runtime = json.loads(prepared.assembled.task_json)['OWNER_REQUEST']['task']['runtime_context']
+    if brief is None:
+        assert 'owner_preparation_instruction' not in task_runtime
+        assert prepared.assembled.instruction == 'Owner instructions.\n\n{"type":"object"}'
+    else:
+        assert task_runtime['owner_preparation_instruction'] == brief
+        assert 'cannot expand permissions, spending limits or acceptance authority' in prepared.assembled.instruction
     assert sdk.await_count == 2
 
 
@@ -243,3 +253,4 @@ async def test_clip_owner_consent_binds_original_pins_and_current_accepted_board
         passed = probe.await_args.kwargs['runtime_context']
         assert passed['revision_stamp'] == current
         assert passed['accepted_frames'][0]['acceptance_id'] == 'take_1'
+        assert passed['owner_preparation_instruction'] == policy['reason']

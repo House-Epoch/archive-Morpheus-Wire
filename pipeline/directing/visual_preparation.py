@@ -4,9 +4,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 from copy import deepcopy
 from pathlib import PurePosixPath
+from uuid import UUID
 
+from persistence.assets.core import _storage_safe_object_path, guess_asset_kind
 from pipeline.directing.media import _dimensions
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.storyatom.contracts import contract_call
@@ -20,11 +23,46 @@ async def _attach(runtime, refs):
 async def _legacy_bytes(runtime, row, maximum_bytes):
     """Hydrate the indexed cloud version, never a previous worker's scratch."""
     project = runtime.identity['project_id']
+    await runtime.cloud.authorize(project, runtime.identity['user_id'])
+    logical = row.get('logical_path')
     if (row.get('project_id') != project or row.get('storage_bucket') != runtime.client.settings.asset_bucket
-            or not row.get('storage_object_path', '').startswith(project + '/')
             or type(row.get('byte_size')) is not int or not 0 < row['byte_size'] <= maximum_bytes
-            or not isinstance(row.get('checksum_sha256'), str)):
+            or not isinstance(row.get('checksum_sha256'), str)
+            or not re.fullmatch(r'[a-f0-9]{64}', row['checksum_sha256'])
+            or not isinstance(logical, str) or not logical or '\\' in logical or ':' in logical
+            or any(part in {'', '.', '..'} for part in logical.split('/'))):
         raise DirectorInputError('Existing reference must have a bounded, checksummed project cloud identity')
+    kind = guess_asset_kind(logical)
+    if row.get('asset_kind') != kind or not (kind in {'cast_asset', 'location_asset', 'prop_asset'}
+            or logical == 'graph/production_state.json'):
+        raise DirectorInputError('Existing reference differs from its canonical media family')
+    # Use the uploader's exact normalization, not a generic prefix allowance:
+    # repeated underscores and Unicode project names have normalized keys.
+    expected_keys = {_storage_safe_object_path(f'{project}/{logical}')}
+    if kind in {'cast_asset', 'location_asset', 'prop_asset'}:
+        expected_keys.add(_storage_safe_object_path(
+            f"{project}/.objects/{kind}/{row['checksum_sha256']}{PurePosixPath(logical).suffix.lower()}"))
+    if row.get('storage_object_path') not in expected_keys:
+        raise DirectorInputError('Existing reference key differs from the canonical cloud writer')
+    try:
+        asset_id = str(UUID(row['id']))
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise DirectorInputError('Existing reference requires its exact indexed asset identity') from exc
+    indexed = await runtime.client.select_rows('morpheuswire_project_assets', filters={
+        'id': 'eq.' + asset_id, 'project_id': 'eq.' + project, 'logical_path': 'eq.' + logical, 'limit': '2'})
+    fields = ('id', 'project_id', 'logical_path', 'asset_kind', 'storage_bucket', 'storage_object_path',
+        'checksum_sha256', 'byte_size', 'content_type', 'metadata')
+    if len(indexed) != 1 or any(indexed[0].get(key) != row.get(key) for key in fields):
+        raise DirectorInputError('Existing reference differs from its current project-owned cloud index')
+    metadata = row.get('metadata') or {}
+    if (not isinstance(metadata, dict) or metadata.get('project_id', project) != project
+            or metadata.get('owner_user_id', runtime.identity['user_id']) != runtime.identity['user_id']):
+        raise DirectorInputError('Existing reference metadata belongs to another project or owner')
+    collisions = await runtime.client.select_rows('morpheuswire_project_assets', filters={
+        'storage_bucket': 'eq.' + row['storage_bucket'], 'storage_object_path': 'eq.' + row['storage_object_path'],
+        'project_id': 'neq.' + project, 'limit': '1'})
+    if collisions:
+        raise DirectorInputError('Normalized cloud reference key is shared with another project')
     raw = await runtime.client.download_storage_object(row['storage_bucket'], row['storage_object_path'])
     if len(raw) != row['byte_size'] or hashlib.sha256(raw).hexdigest() != row['checksum_sha256']:
         raise DirectorInputError('Existing cloud reference changed before its immutable import')

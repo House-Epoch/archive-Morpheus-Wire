@@ -1,4 +1,6 @@
 """Intercepted provider/cloud lifecycle; not live DB recovery or media quality."""
+import base64
+import hashlib
 from copy import deepcopy
 from io import BytesIO
 from uuid import uuid4
@@ -17,16 +19,17 @@ from tests.test_ms_cloud_artifacts import StorageDouble
 from tests.test_ms_director_media import fixture, pixels
 
 
-async def setup(monkeypatch, tmp_path, category='image', provider='xai'):
+async def setup(monkeypatch, tmp_path, category='image', provider='xai', profile_id=None):
     db = StorageDouble()
     db.wallets, db.events, db.settlements = {}, [], []
     run_id, attempt_id, job_id, fence_token = (str(uuid4()) for _ in range(4))
     revision = fixture('context')['revision']
+    frame=pixels('blue',(1376,768))
     compiled = (compile_image_request(prompt='An empty quiet room.', references=[], operation='generate',
         base_artifact_id=None, revision=revision) if category == 'image' else compile_video_request(
-        request_profile_id='seedance_i2v_v2' if provider == 'replicate' else 'xai_i2v_480p_native_v2', prompt='The curtain stirs.',
-        references=[{'artifact_id': 'frame_1', 'role': 'opening_anchor', 'sha256': 'a'*64,
-            'media_type': 'image/png', 'uri': 'https://storage.example/frame.png'}],
+        request_profile_id=profile_id or ('seedance_i2v_v2' if provider == 'replicate' else 'xai_i2v_480p_native_v2'), prompt='The curtain stirs.',
+        references=[{'artifact_id': 'frame_1', 'role': 'opening_anchor', 'sha256': hashlib.sha256(frame).hexdigest(),
+            'media_type': 'image/png', 'uri': 'data:image/png;base64,'+base64.b64encode(frame).decode()}],
         selected_frame_ids=['frame_1'], target_duration_ms=4000, expected_artifact_ids=['frame_1'],
         branch_revision=revision, visual_input_mode='single_frame'))
     tariff = TariffSnapshot('test-tariff', 'replicate' if category == 'image' else provider,
@@ -310,3 +313,31 @@ async def test_unknown_fee_allowance_never_becomes_actual_charge(monkeypatch, tm
     result = await service.execute(**options)
     assert result['status'] == 'awaiting_actual_cost' and result['output_reference']
     assert not db.settlements
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('changed','warning'),[({},None),({'height':720},'provider_output_resolution_below_profile'),
+    ({'frame_rate':'30/1'},'provider_output_frame_rate_outside_profile'),({'has_audio_stream':False},'provider_output_audio_stream_missing'),
+    ({'width':3840,'height':2160},'provider_output_geometry_outside_profile'),
+    ({'full_stream_decode_passed':False},'provider_output_full_stream_decode_failed')])
+async def test_quality_output_guard_settles_exact_invoice_and_preserves_diagnostic_on_replay(monkeypatch,tmp_path,changed,warning):
+    db,service,options,transport,request,_=await setup(monkeypatch,tmp_path,'video',profile_id='xai_i2v_1080p_native_v3')
+    assert service.request_facts(request)['generated_ms']==4042
+    measured={'duration_ms':4042,'width':1920,'height':1088,'frame_rate':'24/1','has_audio_stream':True,'full_stream_decode_passed':True,**changed}
+    async def inspect(raw,*,include_frame_rate=False):
+        assert include_frame_rate is True
+        return {'media_type':'video/mp4','role':'clip','generated_ms':4042,'measured_media':measured}
+    service.inspect_output=inspect
+    original=transport.recover
+    async def recover(identity):
+        return {**await original(identity),'usage':{'cost_in_usd_ticks':30_000_000}}
+    transport.recover=recover
+    assert (await service.execute(**options))['status']=='awaiting_same_response'
+    result=await service.execute(**options)
+    assert result['attempt']['actual_generated_ms']==4042 and result['attempt']['actual_micro_usd']==3000
+    assert db.settlements[0]['actual_cost_usd']==0.003  # invoice, not bound or guessed zero
+    assert result['status']==('delivered_with_warnings' if warning else 'delivered')
+    assert (warning in [row['code'] for row in result['contract_warnings']]) if warning else not result['contract_warnings']
+    replay=await service.execute(**options)
+    assert replay['status']==result['status'] and replay['contract_warnings']==result['contract_warnings']
+    assert db.events.count('POST')==1 and len(db.settlements)==1

@@ -33,11 +33,18 @@ from pipeline.storyatom.adapter import (
     SubprocessStoryAtomEngine,
     current_authoring_revision,
 )
-from scripts.ms_provider_canary import CEILING, MEDIA_CASES, OPENING, validate_spec
+from scripts.ms_provider_canary import (
+    CEILING,
+    MEDIA_CASES,
+    OPENING,
+    QUALITY_CASES,
+    validate_spec,
+)
 
 
 async def prepare(args):
-    ceiling = 3_000_000 if args.reasoning_only else CEILING
+    quality = bool(getattr(args, 'quality_video_only', False))
+    ceiling = 3_000_000 if args.reasoning_only or quality else CEILING
     run = str(UUID(args.run_id))
     project = 'ms-canary-' + UUID(run).hex[:16]
     origin, worker, job_key = 'ms-provider-canary-' + run, 'ms-canary-' + run, 'production_prepare'
@@ -94,9 +101,10 @@ async def prepare(args):
         plan = {'schema_version': '1.0.0', 'frame_mode': 'exact', 'requested_frames': 2, 'lower_frames': 2,
             'reserve_slots': 0, 'scene_allocations': [{'scene_id': 'scene_canary', 'minimum': 2, 'target': 2, 'maximum': 2}],
             'budget_revision': stamp['budget_revision'], 'tariff_revision': price_revision,
-            'authorized_micro_usd': ceiling, 'repair_hold_micro_usd': 0, 'image_attempt_cap': 0 if args.reasoning_only else 2,
-            'video_attempt_cap': 0 if args.reasoning_only else 5, 'agent_call_cap': 1, 'generated_video_ms_cap': 0 if args.reasoning_only else 20_000,
-            'delivered_video_ms_cap': 0 if args.reasoning_only else 20_000, 'per_image_attempt_cap': 1, 'per_clip_attempt_cap': 1,
+            'authorized_micro_usd': ceiling, 'repair_hold_micro_usd': 0, 'image_attempt_cap': 0 if args.reasoning_only or quality else 2,
+            'video_attempt_cap': 0 if args.reasoning_only else 2 if quality else 5, 'agent_call_cap': 0 if quality else 1,
+            'generated_video_ms_cap': 0 if args.reasoning_only else 8084 if quality else 20_000,
+            'delivered_video_ms_cap': 0 if args.reasoning_only else 8084 if quality else 20_000, 'per_image_attempt_cap': 1, 'per_clip_attempt_cap': 1,
             'contract_repair_call_cap': 0, 'semantic_replan_cap': 0, 'upper_frames': 2}
         await ProductionRuns(client).create(project_id=project, user_id=user, run_id=run, authoring_revision=revision,
             plan=plan, revision_stamp=stamp, review_policy='human_every_frame', refs={})
@@ -114,6 +122,7 @@ async def prepare(args):
                 'https://docs.x.ai/developers/models/grok-imagine-video-1.5',
                 'https://docs.x.ai/developers/rest-api-reference/inference/models'],
             'image_micro_usd': 34000, 'xai_480p_micro_usd_per_second': 80000,
+            **({'xai_1080p_micro_usd_per_second': 250000, 'xai_720p_micro_usd_per_second': 140000} if quality else {}),
             'xai_micro_usd_per_input_image': 10000, 'seedance_non_video_480p_micro_usd_per_second': 102800,
             'reasoning': evidence['observations']['reasoning_model']['model'], 'transport_canary_passed': False}
         price_ref = await cloud.put(project_id=project, user_id=user, content=canonical(pricing),
@@ -130,6 +139,38 @@ async def prepare(args):
             'reasoning': price('xai', 'grok-4.6', 'responses', [('input_tokens', 4), ('output_tokens', 12)],
                 additional_max_micro_usd=500_000),
         }
+        if quality:
+            tariffs.update({name: price('xai', 'grok-imagine-video-1.5', operation,
+                [('generated_ms', amount, 1000), ('input_images', 10000)], fees_and_taxes_included=True)
+                for name, amount, operation in [('xai_1080p', 250000, 'image_to_video'), ('xai_720p', 140000, 'reference_to_video')]})
+        source_refs = []
+        if quality:
+            from pipeline.production.media_contract import require_clean_media_contract
+            for source_id in (args.opening_artifact, args.closing_artifact):
+                previous, pixels = await cloud.read(project_id=args.opening_project, user_id=user,
+                    artifact_id=source_id, maximum_bytes=20_000_000)
+                if previous.media_type != 'image/jpeg' or previous.role != 'frame':
+                    raise ValueError('Quality canary must reuse the verified original JPEG frames')
+                proofs = await client.select_rows('morpheuswire_media_contract_checks', filters={
+                    'output_reference->>artifact_id': 'eq.'+source_id, 'limit': '2'})
+                if len(proofs) != 1:
+                    raise ValueError('Exact existing clean paid frame proof required')
+                paid = await client.select_rows('morpheuswire_production_attempts', filters={
+                    'id': 'eq.'+proofs[0]['attempt_id'], 'run_id': 'eq.'+proofs[0]['run_id'],
+                    'status': 'eq.complete', 'outcome': 'eq.delivered', 'artifact_id': 'eq.'+source_id, 'limit': '1'})
+                if len(paid) != 1 or paid[0].get('actual_micro_usd') is None:
+                    raise ValueError('Original image must be actually settled before canary reuse')
+                await require_clean_media_contract(client, cloud, project_id=args.opening_project, user_id=user,
+                    run_id=proofs[0]['run_id'], attempt_id=proofs[0]['attempt_id'], output_reference=previous.reference())
+                copied = await cloud.put(project_id=project, user_id=user, content=pixels, media_type=previous.media_type, role='frame')
+                if copied.sha256 != previous.sha256:
+                    raise ValueError('Cross-project canary pixels changed')
+                source_refs.append(copied.reference())
+                provenance = await cloud.put(project_id=project, user_id=user, content=canonical({
+                    'format': 'ms.canary_source_copy/v1', 'source_project_id': args.opening_project,
+                    'source_reference': previous.reference(), 'copied_reference': copied.reference(),
+                    'source_attempt_id': proofs[0]['attempt_id'], 'human_accepted': False}), media_type='application/json', role='manifest')
+                report.setdefault('source_copy_proofs', []).append(provenance.reference())
         reasoning_input = None
         if args.reasoning_only:
             from scripts.ms_canary_reasoning_input import prepare as prepare_reasoning
@@ -144,14 +185,15 @@ async def prepare(args):
                 revision=stamp, plan=plan, opening_reference=opening.reference(), limits=LIMITS)
         spec = validate_spec({'format': 'ms.provider_canary/v1', 'project_id': project, 'user_id': user, 'run_id': run,
             'authorized_micro_usd': ceiling, 'new_calls_expires_at': (datetime.now(timezone.utc)+timedelta(hours=6)).isoformat(),
-            'evidence_references': [evidence_ref.reference(), price_ref.reference()], 'tariffs': tariffs,
-            'cases': ['reasoning'] if args.reasoning_only else list(MEDIA_CASES),
-            'reasoning_input_reference': reasoning_input, 'image_request_profile_id': PROFILE_ID})
+            'evidence_references': [evidence_ref.reference(), price_ref.reference(), *report.get('source_copy_proofs', [])], 'tariffs': tariffs,
+            'cases': ['reasoning'] if args.reasoning_only else list(QUALITY_CASES) if quality else list(MEDIA_CASES),
+            'reasoning_input_reference': reasoning_input, 'image_request_profile_id': PROFILE_ID,
+            **({'source_image_references': source_refs} if quality else {})})
         control = await cloud.put(project_id=project, user_id=user, content=canonical(spec), media_type='application/json', role='manifest')
         report['control_reference'] = control.reference()
-        for stage in (() if args.reasoning_only else ('frames', 'clips')):
+        for stage in (() if args.reasoning_only else ('clips',) if quality else ('frames', 'clips')):
             await create_media_execution_authorization(project_dir=Path(project), stage=stage, actor_id=user,
-                estimated_max_usd=30.0, idempotency_key=run+':'+stage, authoring_revision=revision, persistence=client,
+                estimated_max_usd=ceiling/1_000_000, idempotency_key=run+':'+stage, authoring_revision=revision, persistence=client,
                 metadata={'mode': 'ms.director', 'production_run_id': run, 'budget_revision': stamp['budget_revision'],
                     'operator_canary_control': control.reference()})
         queued = await client.update_pipeline_job(project_id=project, job_key=job_key, status='queued', progress=0,
@@ -186,9 +228,12 @@ if __name__ == '__main__':
     parser.add_argument('--run-id', required=True)
     parser.add_argument('--evidence', type=Path, required=True)
     parser.add_argument('--report', type=Path, required=True)
-    parser.add_argument('--reasoning-only', action='store_true')
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument('--reasoning-only', action='store_true')
+    scope.add_argument('--quality-video-only', action='store_true')
     parser.add_argument('--opening-project')
     parser.add_argument('--opening-artifact')
+    parser.add_argument('--closing-artifact')
     args = parser.parse_args()
     try:
         result = asyncio.run(prepare(args))

@@ -1176,7 +1176,7 @@ class VideoClipHandler(BaseHandler):
         )
 
         t0 = time.monotonic()
-        request = validate_compiled_video_request(inp.selected_profile_request or {})
+        request = validate_compiled_video_request(inp.selected_profile_request or {}, for_submission=not inp.recover_request_id)
         profile = get_video_profile(request['request_profile_id'])
         if inp.authorized_request_digest != request['request_digest']:
             raise ValueError('Selected video request lacks its exact durable spend authorization')

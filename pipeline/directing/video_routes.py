@@ -16,6 +16,8 @@ from dataclasses import asdict, dataclass
 from typing import Any
 from urllib.parse import urlparse
 
+_QUALITY_PROFILES = {'xai_i2v_1080p_native_v3', 'xai_r2v_720p_native_v3'}
+
 
 class VideoProfileError(ValueError):
     """A selected request cannot execute without an explicit input correction."""
@@ -55,6 +57,14 @@ _PROFILES = (
     VideoRouteProfile('xai.reference_to_video.v2', 'xai_r2v_480p_native_v2', 'xai',
         'grok-imagine-video-1.5', 'reference_to_video', '/videos/generations', 'reference_images',
         _REF_ROLES, 7, 1000, 15000, '480p', '16:9', 'native', 4096,
+        ('reference_set', 'storyboard'), _XAI_DOCS + 'reference-to-video'),
+    VideoRouteProfile('xai.image_to_video.1080p.v3', 'xai_i2v_1080p_native_v3', 'xai',
+        'grok-imagine-video-1.5', 'image_to_video', '/videos/generations', 'image',
+        ('opening_anchor',), 1, 1000, 15000, '1080p', 'inherit', 'native', 4096,
+        ('single_frame',), _XAI_DOCS + 'image-to-video'),
+    VideoRouteProfile('xai.reference_to_video.720p.v3', 'xai_r2v_720p_native_v3', 'xai',
+        'grok-imagine-video-1.5', 'reference_to_video', '/videos/generations', 'reference_images',
+        _REF_ROLES, 7, 1000, 15000, '720p', '16:9', 'native', 4096,
         ('reference_set', 'storyboard'), _XAI_DOCS + 'reference-to-video'),
     VideoRouteProfile('xai.edit_video.v2', 'xai_edit_inherit_v2', 'xai',
         'grok-imagine-video', 'edit_video', '/videos/edits', 'video', ('previous_clip',),
@@ -170,7 +180,8 @@ def video_operation_options(*, evidence: Mapping[str, Mapping[str, Any]] | None 
                 'max_bytes': None, 'max_duration_ms': 8700 if profile.operation == 'edit_video' else None,
                 'allowed_combinations': [profile.api_field]}]),
             'output_contract': {'resolution': profile.resolution, 'aspect_ratio': profile.aspect_ratio,
-                'fps': None, 'returned_timeline': 'source_plus_extension' if profile.operation == 'extend' else 'new_clip'},
+                'fps': '24/1' if profile.request_profile_id in _QUALITY_PROFILES else None,
+                'returned_timeline': 'source_plus_extension' if profile.operation == 'extend' else 'new_clip'},
             'timing_profile': {'id': profile.request_profile_id + '.timing',
                 'duration_unit': 'milliseconds', 'requires_explicit_delivery_range': profile.operation == 'extend'},
             'prompt_contract': {'length_unit': 'unicode_characters', 'maximum': profile.prompt_max_characters,
@@ -199,7 +210,8 @@ def compile_video_request(*, request_profile_id: str, prompt: str,
         target_duration_ms: int, expected_artifact_ids: Sequence[str],
         branch_revision: Mapping[str, Any], visual_input_mode: str,
         source_duration_ms: int | None = None, delivered_start_ms: int = 0,
-        delivered_end_ms: int | None = None, include_output_timing_policy: bool = True) -> dict:
+        delivered_end_ms: int | None = None, include_output_timing_policy: bool = True,
+        include_output_geometry_policy: bool = True) -> dict:
     """Compile exact already-hydrated inputs. Does not authorize or submit.
 
     URLs must identify bytes whose cloud artifact/hash the preparation service
@@ -284,17 +296,29 @@ def compile_video_request(*, request_profile_id: str, prompt: str,
             'generated_duration_ms': target_duration_ms, 'returned_duration_ms': target_duration_ms,
             'delivered_start_ms': delivered_start_ms, 'delivered_end_ms': end_ms},
         **({'schema_sha256': _SEEDANCE_SCHEMA_SHA256} if profile.provider == 'replicate' else {})}
-    if include_output_timing_policy and profile.request_profile_id in {'xai_i2v_480p_native_v2', 'xai_r2v_480p_native_v2'}:
+    quality_profile = profile.request_profile_id in _QUALITY_PROFILES
+    if quality_profile and not include_output_timing_policy:
+        raise VideoProfileError('Quality profiles require their explicit measured output timing bound')
+    if include_output_timing_policy and (quality_profile or profile.request_profile_id in {'xai_i2v_480p_native_v2', 'xai_r2v_480p_native_v2'}):
         request['output_timing_policy'] = {'policy_id': 'xai_24fps_full_output_v1',
             'minimum_returned_duration_ms': target_duration_ms,
             'maximum_returned_duration_ms': target_duration_ms+42,
-            'delivery': 'entire_measured_output', 'evidence': 'ms_real_wallet_canary_20260905'}
+            'delivery': 'entire_measured_output',
+            'evidence': 'operator_quality_canary_bound_20260905' if quality_profile else 'ms_real_wallet_canary_20260905'}
+    if quality_profile:
+        # These are explicit acceptance requirements for a new finite profile,
+        # not claims that every provider response is guaranteed to meet them.
+        request['output_quality_policy'] = {'minimum_short_edge_pixels': int(profile.resolution[:-1]),
+            'frame_rate': '24/1', 'requires_audio_stream': True,
+            'on_mismatch': 'retain_settle_and_require_operator_review'}
+        if include_output_geometry_policy:
+            request['output_geometry_policy'] = _output_geometry(profile, refs)
     request = json.loads(_canonical(request))
     request['request_digest'] = hashlib.sha256(_canonical(request).encode('utf-8')).hexdigest()
     return request
 
 
-def validate_compiled_video_request(request: Mapping[str, Any]) -> dict:
+def validate_compiled_video_request(request: Mapping[str, Any], *, for_submission=False) -> dict:
     """Recompile at dispatch, rejecting modified profile, payload and provenance."""
     try:
         timing = request['timing']
@@ -304,12 +328,39 @@ def validate_compiled_video_request(request: Mapping[str, Any]) -> dict:
             expected_artifact_ids=[ref['artifact_id'] for ref in request['references']],
             branch_revision=request['branch_revision'], visual_input_mode=request['visual_input_mode'],
             source_duration_ms=timing['source_duration_ms'], delivered_start_ms=timing['delivered_start_ms'],
-            delivered_end_ms=timing['delivered_end_ms'], include_output_timing_policy='output_timing_policy' in request)
+            delivered_end_ms=timing['delivered_end_ms'], include_output_timing_policy='output_timing_policy' in request,
+            include_output_geometry_policy='output_geometry_policy' in request)
     except (KeyError, TypeError) as exc:
         raise VideoProfileError('Malformed compiled renderer request') from exc
     if _canonical(compiled) != _canonical(request):
         raise VideoProfileError('Compiled renderer request or digest was modified')
+    if for_submission and request['request_profile_id'] in _QUALITY_PROFILES and 'output_geometry_policy' not in request:
+        raise VideoProfileError('Quality submissions require the source-bound geometry and full-decode contract; old requests are recovery-only')
     return compiled
+
+
+def _output_geometry(profile: VideoRouteProfile, refs: list[dict]) -> dict:
+    if profile.operation == 'reference_to_video':
+        return {'policy_id': 'xai_fixed_720p_16x9_v1', 'expected_width': 1280,
+            'expected_height': 720, 'max_axis_error_pixels': 0, 'alignment_pixels': 1,
+            'full_stream_decode_required': True}
+    from pipeline.directing.media import _dimensions
+
+    ref = refs[0]
+    if not ref['uri'].startswith('data:'):
+        raise VideoProfileError('Source-bound quality geometry requires exact hydrated image bytes')
+    width, height = _dimensions(base64.b64decode(ref['uri'].split(',', 1)[1], validate=True), ref['media_type'], 40_000_000)
+    # An explicit local acceptance bound, not a provider-wide rounding promise.
+    # The real 1376x768 source returned 1920x1088 (ideal 1935x1080).
+    return {'policy_id': 'xai_inherited_1080p_operator_bound_v1',
+        'source_artifact_id': ref['artifact_id'], 'source_sha256': ref['sha256'],
+        'source_width': width, 'source_height': height,
+        'expected_width': round(width * 1080 / min(width, height)),
+        'expected_height': round(height * 1080 / min(width, height)),
+        'max_axis_error_pixels': 16, 'alignment_pixels': 16,
+        'allowed_unaligned_axis_pixels': [1080],
+        'basis': 'operator_acceptance_bound_20260905_not_provider_guarantee',
+        'full_stream_decode_required': True}
 
 
 def measured_video_timing(request: Mapping[str, Any], duration_ms: int) -> dict:
@@ -324,3 +375,31 @@ def measured_video_timing(request: Mapping[str, Any], duration_ms: int) -> dict:
         timing.update(returned_duration_ms=duration_ms, generated_duration_ms=duration_ms,
             delivered_end_ms=duration_ms)
     return timing
+
+
+def video_quality_warnings(request: Mapping[str, Any], measured: Mapping[str, Any]) -> list[dict]:
+    """A paid high-resolution result cannot silently become a lower-quality take."""
+    policy = request.get('output_quality_policy')
+    if not policy:
+        return []
+    warnings = []
+    if min(measured.get('width', 0), measured.get('height', 0)) < policy['minimum_short_edge_pixels']:
+        warnings.append({'code': 'provider_output_resolution_below_profile',
+            'width': measured.get('width'), 'height': measured.get('height'), 'policy': dict(policy)})
+    if measured.get('frame_rate') != policy['frame_rate']:
+        warnings.append({'code': 'provider_output_frame_rate_outside_profile',
+            'actual_frame_rate': measured.get('frame_rate'), 'required_frame_rate': policy['frame_rate']})
+    if policy['requires_audio_stream'] and measured.get('has_audio_stream') is not True:
+        warnings.append({'code': 'provider_output_audio_stream_missing'})
+    geometry = request.get('output_geometry_policy')
+    if geometry:
+        width, height = measured.get('width', 0), measured.get('height', 0)
+        if (abs(width-geometry['expected_width']) > geometry['max_axis_error_pixels']
+                or abs(height-geometry['expected_height']) > geometry['max_axis_error_pixels']
+                or any(axis % geometry['alignment_pixels'] and axis not in geometry.get('allowed_unaligned_axis_pixels', [])
+                    for axis in (width, height))):
+            warnings.append({'code': 'provider_output_geometry_outside_profile',
+                'width': width, 'height': height, 'policy': dict(geometry)})
+        if measured.get('full_stream_decode_passed') is not True:
+            warnings.append({'code': 'provider_output_full_stream_decode_failed'})
+    return warnings

@@ -4,7 +4,7 @@ updated: 2026-09-05
 ---
 # MS Video Renderer Profiles
 
-`pipeline/directing/video_routes.py` exposes nine finite renderer profiles for
+`pipeline/directing/video_routes.py` exposes eleven finite renderer profiles for
 `ms.video-tools/2.0.0`. The director selects registered IDs; the compiler never
 accepts arbitrary endpoints or provider settings. The catalog defaults every
 option to ineligible until the execution service supplies durable account,
@@ -15,6 +15,8 @@ does not count as a successful paid canary or media-quality evaluation.
 | --- | --- | --- |
 | `xai_i2v_480p_native_v2` | Grok 1.5, one clean `image`, 480p, native audio; inherit input aspect | Implemented; runtime evidence required |
 | `xai_r2v_480p_native_v2` | Grok 1.5, ordered `reference_images`, 480p, 16:9, native audio | Implemented; runtime evidence required |
+| `xai_i2v_1080p_native_v3` | Grok 1.5, one clean opening image, inherited source aspect, native audio | Implemented with source-bound geometry, 24 fps and full-stream decode requirements; registry selection required |
+| `xai_r2v_720p_native_v3` | Grok 1.5, ordered references, exact 1280×720, native audio | Implemented with exact geometry, 24 fps and full-stream decode requirements; registry selection required |
 | `xai_edit_inherit_v2` | `/videos/edits`, Grok video, source `video`; inherit source format | Disabled: source audio and finishing contract unverified |
 | `xai_extend_inherit_v2` | `/videos/extensions`, Grok video, source `video` | Disabled: exact source limits, audio and legacy dialogue mapping unverified |
 | `seedance_i2v_v2` | Seedance 2.5, one `input.image`, 480p, 16:9, native audio | Implemented; exact schema and runtime evidence required |
@@ -28,6 +30,7 @@ Primary sources checked on 2026-09-05:
 - [xAI image-to-video](https://docs.x.ai/developers/model-capabilities/video/image-to-video): native `image: {url}` on `/videos/generations`; opening image conditioning.
 - [xAI reference-to-video](https://docs.x.ai/developers/model-capabilities/video/reference-to-video): native `reference_images: [{url}]`, at most seven images; no first-frame lock or native ordered panel timing. Maximum 15 seconds, 720p.
 - [xAI generation](https://docs.x.ai/developers/model-capabilities/video/generation): 1–15 seconds; overriding opening-image aspect stretches the input, so the opening profile omits aspect. Native audio is the default. A silent option requires its own approved profile.
+- [Grok video 1.5 pricing](https://docs.x.ai/developers/models/grok-imagine-video-1.5): $0.08 per output second at 480p, $0.14 at 720p, $0.25 at 1080p, plus $0.01 per input image. Image-to-video supports 1080p; reference-to-video is capped at 720p.
 - [xAI editing](https://docs.x.ai/developers/model-capabilities/video/editing) and [REST endpoints](https://docs.x.ai/developers/rest-api-reference/inference/videos): edits use `/videos/edits`; source duration and aspect are inherited, resolution capped at 720p.
 - [xAI extension](https://docs.x.ai/developers/model-capabilities/video/extension): request duration describes new material; returned video contains source plus continuation. The inner direction's target duration must retain generation-duration semantics. Delivery must begin after the source and dialogue offsets require an explicit mechanical transform.
 - [Seedance schema](https://replicate.com/bytedance/seedance-2.5/api/schema): the native browser rendered the full current schema after static and authenticated API retrieval had returned HTTP 403. The captured schema SHA-256 is `fb6db78b297b61a8871f10117b687b418271d43bee3b59b4b6756522a399f4db`. First-frame/last-frame inputs exclude reference media; a last frame requires a first frame. Reference images have a 30-image limit and documented `[Image1]`, `[Image2]` aliases. The full model also describes up to ten reference videos and ten reference audios, with 30-second aggregate limits; those modalities do not belong to the installed image-reference profile.
@@ -61,6 +64,33 @@ expiry checks. A known schema change invalidates the older evidence. The raw
 prediction retains any provider `version` and metrics supplied in the response.
 No canary, account eligibility, larger prompt limit or generated quality was
 inferred from the public documentation.
+
+The separate real-wallet quality canaries requested four seconds and settled
+actual xAI invoices of $1.01 for 1080p opening conditioning and $0.58 for two
+720p references. Both returned 4042 ms at 24 fps with audio. The opening source
+was 1376×768 and the returned raster was **1920×1088**, not an exact 1920×1080
+claim; the reference output was exactly 1280×720. Cloud rereads and fresh-scratch
+full FFmpeg decoding verified both complete motion and audio streams. Decoding
+audio does not establish correct dialogue or artistic quality.
+
+New quality requests pin a separate local output geometry policy into their
+digest. The opening policy scales the exact source dimensions to a nominal
+1080-pixel short edge and permits an explicitly operator-approved 16-pixel
+error per axis, with nominal 1080 or 16-aligned raster dimensions. This bounds
+the observed padding; it is not a provider-wide rounding promise. The reference
+policy requires exactly 1280×720. Both require 24/1 FPS, an audio stream and
+full-stream decoding. Wrong geometry, FPS, absent audio or corrupt packets
+produce durable contract warnings while retaining bought bytes and settling
+only observed costs. A warning cannot be accepted as a clean take.
+
+The original quality canary requests preceded the stricter geometry guard.
+Their paid envelopes and verdicts remain immutable and recovery-only; no
+replacement request was submitted. `scripts/ms_quality_canary_audit.py` creates
+a separate prospective contract and audit against those exact bought bytes,
+proving the provider payload is unchanged. Existing 480p request and sample
+manifests retain their original shape. See [[MS Executor Renewal]] for registry
+status and exact cloud evidence. A two-reference canary establishes transport
+for two inputs; it does not establish fidelity for seven references.
 
 The xAI reference-to-video page is internally inconsistent about special image
 aliases: its examples number images from `<IMAGE_1>`, while its reference-audio
