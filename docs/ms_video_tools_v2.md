@@ -7,6 +7,10 @@ to `handoff-v1.schema.json`; loading the wrapper checks that equivalence.
 
 The JSON subprocess supports these additional operations:
 
+- `propose_dialogue_extent_repairs`: read-only exact-coordinate proposals for
+  existing uniquely matched dialogue. See [source repair](source_extent_repair.md)
+  for complete input, evidence and the separate fenced owner-apply workflow.
+
 - `validate` with type `VideoToolDecision`: exact outer/inner shape and existing
   semantic checks.
 - `video_direction`: validate the complete wrapper against `context` containing
