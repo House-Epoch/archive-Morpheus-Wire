@@ -37,6 +37,8 @@ from pipeline.storyatom.adapter import (
     current_authoring_revision,
 )
 from scripts.ms_provider_canary import (
+    ADAPTIVE_CASES,
+    ADAPTIVE_MOTION,
     CEILING,
     MEDIA_CASES,
     NEUTRAL_CASES,
@@ -51,7 +53,8 @@ async def prepare(args):
     if not args.reasoning_only and not per_item_media_billing_enabled():
         raise ValueError('Real per-item billing mode must be enabled before creating a media canary')
     quality = bool(getattr(args, 'quality_video_only', False))
-    neutral = bool(getattr(args, 'neutral_seedance_only', False))
+    adaptive = bool(getattr(args, 'adaptive_seedance_only', False))
+    neutral = bool(getattr(args, 'neutral_seedance_only', False)) or adaptive
     ceiling = 750_000 if neutral else 3_000_000 if args.reasoning_only or quality else CEILING
     run = str(UUID(args.run_id))
     project = 'ms-canary-' + UUID(run).hex[:16]
@@ -91,7 +94,7 @@ async def prepare(args):
             scratch = Path(directory)/project
             source = scratch/'source_files'/'canary.txt'
             source.parent.mkdir(parents=True)
-            source.write_text(NEUTRAL_MOTION if neutral else OPENING + '\nThe archivist picks up the brass key and looks at it.\n', encoding='utf-8')
+            source.write_text(ADAPTIVE_MOTION if adaptive else NEUTRAL_MOTION if neutral else OPENING + '\nThe archivist picks up the brass key and looks at it.\n', encoding='utf-8')
             (scratch/'onboarding_config.json').write_bytes(canonical({'projectId': project,
                 'projectName': 'MS provider canary', 'scope': 'short-film', 'creativeFreedom': 'strict'}))
             engine = SubprocessStoryAtomEngine()
@@ -111,8 +114,8 @@ async def prepare(args):
             'budget_revision': stamp['budget_revision'], 'tariff_revision': price_revision,
             'authorized_micro_usd': ceiling, 'repair_hold_micro_usd': 0, 'image_attempt_cap': 0 if args.reasoning_only or quality or neutral else 2,
             'video_attempt_cap': 0 if args.reasoning_only else 1 if neutral else 2 if quality else 5, 'agent_call_cap': 0 if quality or neutral else 1,
-            'generated_video_ms_cap': 0 if args.reasoning_only else 4000 if neutral else 8084 if quality else 20_000,
-            'delivered_video_ms_cap': 0 if args.reasoning_only else 4000 if neutral else 8084 if quality else 20_000, 'per_image_attempt_cap': 1, 'per_clip_attempt_cap': 1,
+            'generated_video_ms_cap': 0 if args.reasoning_only else 4064 if adaptive else 4000 if neutral else 8084 if quality else 20_000,
+            'delivered_video_ms_cap': 0 if args.reasoning_only else 4064 if adaptive else 4000 if neutral else 8084 if quality else 20_000, 'per_image_attempt_cap': 1, 'per_clip_attempt_cap': 1,
             'contract_repair_call_cap': 0, 'semantic_replan_cap': 0, 'upper_frames': 2}
         await ProductionRuns(client).create(project_id=project, user_id=user, run_id=run, authoring_revision=revision,
             plan=plan, revision_stamp=stamp, review_policy='human_every_frame', refs={})
@@ -158,11 +161,28 @@ async def prepare(args):
             from pipeline.directing.visual_preparation import _legacy_bytes
 
             rows = await client.select_rows('morpheuswire_project_assets', filters={
-                'id': 'eq.'+args.opening_artifact, 'project_id': 'eq.'+args.opening_project, 'asset_kind': 'eq.prop_asset', 'limit': '2'})
+                'id': 'eq.'+args.opening_artifact, 'project_id': 'eq.'+args.opening_project,
+                'asset_kind': 'eq.location_asset' if adaptive else 'eq.prop_asset', 'limit': '2'})
             if len(rows) != 1 or rows[0]['content_type'] not in {'image/png', 'image/jpeg'}:
                 raise ValueError('One exact existing project-owned product plate required')
             runtime = SimpleNamespace(client=client, cloud=cloud, identity={'project_id': args.opening_project, 'user_id': user})
             pixels = await _legacy_bytes(runtime, rows[0], 20_000_000)
+            if adaptive:
+                from pipeline.directing.media import _dimensions
+
+                width, height = _dimensions(pixels, rows[0]['content_type'], 40_000_000)
+                if not 1.7 <= width / height <= 1.85 or '/primary/' not in rows[0]['logical_path']:
+                    raise ValueError('Adaptive canary requires one clean wide primary location plate')
+                state_rows = await client.select_rows('morpheuswire_project_assets', filters={
+                    'project_id': 'eq.'+args.opening_project, 'logical_path': 'eq.graph/production_state.json', 'limit': '2'})
+                if len(state_rows) != 1:
+                    raise ValueError('Exact current location ledger required')
+                state = json.loads(await _legacy_bytes(runtime, state_rows[0], 20_000_000))
+                matches = [value for value in state.get('artifacts', {}).values()
+                    if value.get('status') == 'complete' and value.get('image_artifact_id') == rows[0]['logical_path']
+                    and value.get('artifact_content_hash') == rows[0]['checksum_sha256']]
+                if not matches:
+                    raise ValueError('Selected location plate is not current in its owned ledger')
             copied = await cloud.put(project_id=project, user_id=user, content=pixels, media_type=rows[0]['content_type'], role='frame')
             if copied.sha256 != rows[0]['checksum_sha256']:
                 raise ValueError('Existing product plate pixels changed')
@@ -170,7 +190,8 @@ async def prepare(args):
             provenance = await cloud.put(project_id=project, user_id=user, content=canonical({
                 'format': 'ms.canary_source_copy/v1', 'source_project_id': args.opening_project,
                 'source_asset': rows[0], 'copied_reference': copied.reference(), 'human_accepted': False,
-                'scope': 'Independent neutral product availability probe; not a retry or evasion of earlier rejected human inputs.'}),
+                'scope': 'Independent adaptive empty-room availability probe; no prior acceptance claim.' if adaptive else
+                    'Independent neutral product availability probe; not a retry or evasion of earlier rejected human inputs.'}),
                 media_type='application/json', role='manifest')
             report['source_copy_proofs'] = [provenance.reference()]
         if quality:
@@ -215,7 +236,7 @@ async def prepare(args):
         spec = validate_spec({'format': 'ms.provider_canary/v1', 'project_id': project, 'user_id': user, 'run_id': run,
             'authorized_micro_usd': ceiling, 'new_calls_expires_at': (datetime.now(timezone.utc)+timedelta(hours=6)).isoformat(),
             'evidence_references': [evidence_ref.reference(), price_ref.reference(), *report.get('source_copy_proofs', [])], 'tariffs': tariffs,
-            'cases': ['reasoning'] if args.reasoning_only else list(NEUTRAL_CASES) if neutral else list(QUALITY_CASES) if quality else list(MEDIA_CASES),
+            'cases': ['reasoning'] if args.reasoning_only else list(ADAPTIVE_CASES) if adaptive else list(NEUTRAL_CASES) if neutral else list(QUALITY_CASES) if quality else list(MEDIA_CASES),
             'reasoning_input_reference': reasoning_input, 'image_request_profile_id': PROFILE_ID,
             **({'source_image_references': source_refs} if quality or neutral else {})})
         control = await cloud.put(project_id=project, user_id=user, content=canonical(spec), media_type='application/json', role='manifest')
@@ -263,6 +284,7 @@ if __name__ == '__main__':
     scope.add_argument('--reasoning-only', action='store_true')
     scope.add_argument('--quality-video-only', action='store_true')
     scope.add_argument('--neutral-seedance-only', action='store_true')
+    scope.add_argument('--adaptive-seedance-only', action='store_true')
     parser.add_argument('--opening-project')
     parser.add_argument('--opening-artifact')
     parser.add_argument('--closing-artifact')

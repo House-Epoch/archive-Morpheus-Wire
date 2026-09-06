@@ -46,11 +46,13 @@ MEDIA_CASES = ('image_opening', 'image_closing', 'xai_opening', 'xai_references'
 JPEG_CASES = ('image_opening', 'image_opening_jpeg', *MEDIA_CASES[1:])
 QUALITY_CASES = ('xai_1080p_opening', 'xai_720p_references')
 NEUTRAL_CASES = ('seedance_neutral_opening',)
+ADAPTIVE_CASES = ('seedance_adaptive_opening',)
 PROFILES = {'xai_opening': 'xai_i2v_480p_native_v2', 'xai_references': 'xai_r2v_480p_native_v2',
     'xai_1080p_opening': 'xai_i2v_1080p_native_v3', 'xai_720p_references': 'xai_r2v_720p_native_v3',
     'seedance_opening': 'seedance_i2v_v2', 'seedance_anchors': 'seedance_anchors_v2',
     'seedance_references': 'seedance_references_v2'}
 PROFILES['seedance_neutral_opening'] = 'seedance_i2v_v2'
+PROFILES['seedance_adaptive_opening'] = 'seedance_i2v_adaptive_480p_v3'
 LIMITS = DirectorMediaLimits(14, 20_000_000, 100_000_000, 40_000_000)
 OPENING = ('Cinematic still, 16:9. A fictional adult woman archivist, about forty, short dark curly hair, '
     'ochre work jacket, stands at a walnut desk in a quiet archive. Her right hand rests beside one large '
@@ -68,6 +70,9 @@ MOTION = ('One continuous four-second medium shot with a locked camera. The adul
 NEUTRAL_MOTION = ('One continuous four-second product shot of the brass key and round blue tag from the opening image '
     'resting on the wooden surface. Keep the key, tag, surface and lighting consistent. The camera slowly moves '
     'closer by a small amount. Quiet room ambience. No people, hands, speech, music, text overlays or cuts.')
+ADAPTIVE_MOTION = ('One continuous four-second shot of the empty harbor counter interior from the opening image. '
+    'Preserve the counter, windows, lamps, furnishings and lighting. The camera moves slowly closer by a small amount. '
+    'Quiet interior room ambience. No people, hands, speech, music, text overlays or cuts.')
 
 
 def case_id(run_id: str, case: str) -> str:
@@ -78,7 +83,7 @@ def validate_spec(value: dict) -> dict:
     required = {'format', 'project_id', 'user_id', 'run_id', 'authorized_micro_usd',
         'new_calls_expires_at', 'evidence_references', 'tariffs', 'cases', 'reasoning_input_reference'}
     quality = value.get('cases') == list(QUALITY_CASES)
-    neutral = value.get('cases') == list(NEUTRAL_CASES)
+    neutral = value.get('cases') in (list(NEUTRAL_CASES), list(ADAPTIVE_CASES))
     shapes = (required | {'image_request_profile_id', 'source_image_references'},) if quality or neutral else (required, required | {'image_request_profile_id'})
     if set(value) not in shapes or value['format'] != 'ms.provider_canary/v1':
         raise ValueError('Exact immutable operator canary control required')
@@ -86,7 +91,7 @@ def validate_spec(value: dict) -> dict:
     UUID(value['run_id'])
     if (type(value['authorized_micro_usd']) is not int or not 0 < value['authorized_micro_usd'] <= CEILING
             or not value['evidence_references'] or value['cases'] not in [list(suite) + (
-                ['reasoning'] if value['reasoning_input_reference'] else []) for suite in (MEDIA_CASES, JPEG_CASES, QUALITY_CASES, NEUTRAL_CASES, ())]):
+                ['reasoning'] if value['reasoning_input_reference'] else []) for suite in (MEDIA_CASES, JPEG_CASES, QUALITY_CASES, NEUTRAL_CASES, ADAPTIVE_CASES, ())]):
         raise ValueError('Canary requires the exact finite suite, durable evidence and at most thirty dollars')
     if set(value['tariffs']) != {'image', 'xai', 'seedance', 'reasoning'} | ({'xai_1080p', 'xai_720p'} if quality else set()):
         raise ValueError('Every canary provider requires an explicit current tariff')
@@ -106,7 +111,7 @@ def validate_spec(value: dict) -> dict:
 
 
 def compile_case(case: str, *, references: list[dict], revision: dict) -> tuple[str, dict]:
-    if case not in (*JPEG_CASES, *QUALITY_CASES, *NEUTRAL_CASES):
+    if case not in (*JPEG_CASES, *QUALITY_CASES, *NEUTRAL_CASES, *ADAPTIVE_CASES):
         raise ValueError('Unknown canary case')
     if case.startswith('image_'):
         edit = case == 'image_closing'
@@ -121,7 +126,7 @@ def compile_case(case: str, *, references: list[dict], revision: dict) -> tuple[
     roles = (['opening_anchor'] if expected == 1 else ['opening_anchor', 'closing_anchor']
         if case == 'seedance_anchors' else ['action_beat', 'action_beat'])
     refs = [{**ref, 'role': role} for ref, role in zip(references, roles, strict=True)]
-    prompt = NEUTRAL_MOTION if case in NEUTRAL_CASES else MOTION
+    prompt = ADAPTIVE_MOTION if case in ADAPTIVE_CASES else NEUTRAL_MOTION if case in NEUTRAL_CASES else MOTION
     if case == 'seedance_anchors':
         prompt += ' Start exactly at the opening image; finish at the last-frame image.'
     elif case == 'seedance_references':
@@ -306,14 +311,14 @@ async def execute_case(client, *, spec: dict, case: str, binding: dict) -> dict:
                 artifact, raw = await cloud.read(project_id=identity['project_id'], user_id=identity['user_id'],
                     artifact_id=report['output_reference']['artifact_id'], maximum_bytes=100_000_000)
                 report['checks']['rehydrated_output_after_scratch_discard'] = artifact.reference() == report['output_reference'] and bool(raw)
-                if case in QUALITY_CASES:
+                if case in (*QUALITY_CASES, *ADAPTIVE_CASES):
                     from pipeline.directing.video_routes import (
                         measured_video_timing,
                         video_quality_warnings,
                     )
                     # Re-decode cloud bytes in fresh disposable scratch after
                     # settlement; no quality verdict relies on a retained file.
-                    observed = await service.inspect_output(raw, include_frame_rate=True)
+                    observed = await service.inspect_output(raw, include_frame_rate=True, include_track_timing=case in ADAPTIVE_CASES)
                     request = await read_json(cloud, identity, result['attempt']['input_manifest'])
                     measured_video_timing(request, observed['generated_ms'])
                     if video_quality_warnings(request, observed['measured_media']):
@@ -332,6 +337,8 @@ async def execute_case(client, *, spec: dict, case: str, binding: dict) -> dict:
     report['aggregate_committed_micro_usd'] = final_budget['committed_micro_usd']
     report['aggregate_held_micro_usd'] = final_budget['held_micro_usd']
     report['budget_state'] = final_budget['state']
+    if final_budget['state'] == 'billing_discrepancy':
+        report['transport_canary_passed'] = False
     archived = await cloud.put(project_id=identity['project_id'], user_id=identity['user_id'],
         role='manifest', media_type='application/json', content=canonical(report))
     return {**report, 'report_reference': archived.reference()}
@@ -371,7 +378,7 @@ if __name__ == '__main__':
     parser.add_argument('--project-id')
     parser.add_argument('--user-id')
     parser.add_argument('--control-artifact-id')
-    parser.add_argument('--case', choices=(*JPEG_CASES, *QUALITY_CASES, *NEUTRAL_CASES, 'reasoning'))
+    parser.add_argument('--case', choices=(*JPEG_CASES, *QUALITY_CASES, *NEUTRAL_CASES, *ADAPTIVE_CASES, 'reasoning'))
     parser.add_argument('--claim', type=Path)
     args = parser.parse_args()
     try:

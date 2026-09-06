@@ -33,8 +33,8 @@ def compiled(**overrides):
 
 def test_catalog_records_entire_suite_but_cannot_claim_access_or_quality():
     options = video_operation_options()
-    assert len(options) == 11
-    assert len({o['route_id'] for o in options}) == 11
+    assert len(options) == 12
+    assert len({o['route_id'] for o in options}) == 12
     assert {o['capability']['model_id'] for o in options if 'seedance' in o['route_id']} == {'bytedance/seedance-2.5'}
     assert all(not o['enabled'] and o['exclusion_reasons'] for o in options)
     assert all(o['evidence']['transport_canary'] == 'unverified' for o in options)
@@ -172,15 +172,17 @@ def test_seedance_reference_profile_preserves_all_thirty_images_and_one_based_al
 
 
 def test_seedance_runtime_needs_exact_schema_revision_and_all_current_account_proofs():
-    request = compiled(request_profile_id='seedance_i2v_v2')
+    from tests.test_ms_seedance_adaptive import adaptive_request
+    request = adaptive_request()
+    profile_id = request['request_profile_id']
     proof = {'account_access': True, 'budget_authorized': True, 'transport_canary_passed': True,
         'tariff_revision': 'synthetic', 'capability_revision': 'synthetic', 'schema_sha256': request['schema_sha256']}
-    options = video_operation_options(evidence={'seedance_i2v_v2': proof})
-    assert [row['request_profile_id'] for row in options if row['enabled']] == ['seedance_i2v_v2']
+    options = video_operation_options(evidence={profile_id: proof, 'seedance_i2v_v2': proof})
+    assert [row['request_profile_id'] for row in options if row['enabled']] == [profile_id]
     changed = {**proof, 'schema_sha256': '0'*64}
-    assert not any(row['enabled'] for row in video_operation_options(evidence={'seedance_i2v_v2': changed}))
+    assert not any(row['enabled'] for row in video_operation_options(evidence={profile_id: changed}))
     changed = {**proof, 'transport_canary_passed': False}
-    assert not any(row['enabled'] for row in video_operation_options(evidence={'seedance_i2v_v2': changed}))
+    assert not any(row['enabled'] for row in video_operation_options(evidence={profile_id: changed}))
 
 
 def handler_input(tmp_path, request, receipt_callback, **overrides):
@@ -194,8 +196,9 @@ def handler_input(tmp_path, request, receipt_callback, **overrides):
 
 @pytest.mark.asyncio
 async def test_seedance_selected_handler_retains_id_and_recovers_without_style_fallback(monkeypatch, tmp_path):
+    from tests.test_ms_seedance_adaptive import adaptive_request
     events = []
-    request = compiled(request_profile_id='seedance_i2v_v2')
+    request = adaptive_request()
     class Transport:
         def __init__(self, *, api_key):
             assert api_key == 'synthetic-key'

@@ -35,7 +35,7 @@ class VideoEvidenceLimits:
             raise DirectorInputError('Explicit positive video evidence limits required')
 
 
-def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits, *, include_frame_rate=False, full_stream_decode=False) -> tuple[dict, list[bytes]]:
+def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits, *, include_frame_rate=False, full_stream_decode=False, include_track_timing=False) -> tuple[dict, list[bytes]]:
     with TemporaryDirectory(prefix='morpheus-video-evidence-') as scratch:
         source = Path(scratch)/'source.mp4'
         source.write_bytes(raw)
@@ -51,7 +51,7 @@ def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits
             return result.stdout
 
         probe = json.loads(run(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file,pipe',
-            '-show_entries', 'format=duration,format_name:stream=index,codec_type,width,height,avg_frame_rate:stream_disposition=attached_pic',
+            '-show_entries', 'format=duration,format_name:stream=index,codec_type,width,height,avg_frame_rate,duration_ts,time_base,nb_frames:stream_disposition=attached_pic',
             '-of', 'json', str(source)]))
         try:
             duration_ms = round(float(probe['format']['duration'])*1000)
@@ -89,8 +89,24 @@ def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits
             frame_rate = f'{rate.numerator}/{rate.denominator}' if rate > 0 else None
         except (ValueError, ZeroDivisionError):
             frame_rate = None
+        track_timing = {}
+        if include_track_timing:
+            def milliseconds(stream):
+                try:
+                    return round(int(stream['duration_ts']) * Fraction(stream['time_base']) * 1000)
+                except (KeyError, TypeError, ValueError, ZeroDivisionError):
+                    return None
+            audios = [stream for stream in streams if stream.get('codec_type') == 'audio']
+            try:
+                frame_count = int(videos[0]['nb_frames'])
+            except (KeyError, TypeError, ValueError):
+                frame_count = None
+            track_timing = {'motion_duration_ms': milliseconds(videos[0]),
+                'audio_duration_ms': milliseconds(audios[0]) if len(audios) == 1 else None,
+                'audio_stream_count': len(audios), 'motion_frame_count': frame_count}
         return {'duration_ms': duration_ms, 'width': videos[0]['width'], 'height': videos[0]['height'],
                 **({'frame_rate': frame_rate} if include_frame_rate else {}),
+                **track_timing,
                 **({'full_stream_decode_passed': True} if full_stream_decode else {}),
                 'has_audio_stream': any(stream.get('codec_type') == 'audio' for stream in streams)}, samples
 

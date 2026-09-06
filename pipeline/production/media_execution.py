@@ -62,7 +62,10 @@ class PaidMediaExecution:
         generated_ms = request.get('output_timing_policy', {}).get('maximum_returned_duration_ms', requested_ms)
         return {'provider': profile['provider'], 'model': profile['model'], 'operation': profile['operation'],
             'revision': request['branch_revision'], 'generated_ms': generated_ms,
-            'quantities': {'generated_ms': generated_ms, 'input_images': len(request['references'])}, 'stage': 'clips'}
+            'quantities': {'generated_ms': generated_ms,
+                'input_images': len(request['references'])}, 'stage': 'clips',
+            **({'billing_quantity_policy': request['billing_quantity_policy'],
+                'output_timing_policy': request['output_timing_policy']} if request.get('billing_quantity_policy') else {})}
 
     async def reserve(self, *, project_id: str, user_id: str, run_id: str, attempt_id: str,
             target_id: str, compiled: dict, tariff: TariffSnapshot, maximum_quantities: dict | None = None,
@@ -181,7 +184,7 @@ class PaidMediaExecution:
             return output[0]
         return None
 
-    async def inspect_output(self, raw, *, include_frame_rate=False):
+    async def inspect_output(self, raw, *, include_frame_rate=False, include_track_timing=False):
         if self.category == 'image':
             def inspect():
                 try:
@@ -194,11 +197,12 @@ class PaidMediaExecution:
                 width, height = _dimensions(raw, media_type, self.limits.images.max_pixels)
                 return {'media_type': media_type, 'role': 'frame', 'generated_ms': 0, 'width': width, 'height': height}
             return await asyncio.to_thread(inspect)
-        measured, _ = await asyncio.to_thread(_decode, raw, (), self.limits, include_frame_rate=include_frame_rate)
+        measured, _ = await asyncio.to_thread(_decode, raw, (), self.limits,
+            include_frame_rate=include_frame_rate, include_track_timing=include_track_timing)
         if include_frame_rate:
             try:
                 measured, _ = await asyncio.to_thread(_decode, raw, (), self.limits,
-                    include_frame_rate=True, full_stream_decode=True)
+                    include_frame_rate=True, full_stream_decode=True, include_track_timing=include_track_timing)
             except DirectorInputError:
                 # Retain a valid measured header and actual invoice for money
                 # reconciliation, but never accept corrupt or undecodable media.
@@ -208,12 +212,38 @@ class PaidMediaExecution:
     def _observed_cost(self, *, response, facts, tariff, observed):
         usage = response.get('usage')
         ticks = usage.get('cost_in_usd_ticks') if isinstance(usage, dict) else None
-        if type(ticks) is int and ticks >= 0:
+        if facts['provider'] == 'xai' and type(ticks) is int and ticks >= 0:
             return _integer((ticks + 9999)//10000, 'actual provider micro-USD'), 'provider_invoice'
         if not tariff.fees_and_taxes_included or tariff.additional_max_micro_usd not in {None, 0}:
             return None, 'unobserved_fees_or_invoice'
         quantities = {'output_images': 1} if self.category == 'image' else {
             'generated_ms': observed['generated_ms'], 'input_images': facts['quantities']['input_images']}
+        if self.category == 'video' and facts['provider'] == 'replicate' and facts['model'] == 'bytedance/seedance-2.5':
+            # Replicate's current billingConfig explicitly names this metric.
+            # AAC/container padding is delivered media, never billable seconds.
+            metrics, submitted = response.get('metrics') or {}, response.get('input') or {}
+            if not isinstance(metrics, dict) or not isinstance(submitted, dict):
+                return None, 'unobserved_seedance_billable_metric'
+            try:
+                seconds = Decimal(str(metrics['video_output_duration_seconds']))
+            except (KeyError, InvalidOperation):
+                return None, 'unobserved_seedance_billable_metric'
+            if (not seconds.is_finite() or seconds <= 0 or seconds * 1000 != int(seconds * 1000)
+                    or metrics.get('model_variant') != 'non_video_in' or metrics.get('resolution_target') != '480p'
+                    or submitted.get('resolution') != '480p' or submitted.get('reference_videos')
+                    or seconds != submitted.get('duration')):
+                return None, 'seedance_billing_metric_or_tier_mismatch'
+            policy = facts.get('billing_quantity_policy')
+            if policy and seconds > policy['maximum_metric_quantity']:
+                return None, 'seedance_billing_metric_exceeds_authorized_quantity'
+            measured = observed.get('measured_media') or {}
+            if policy and (measured.get('full_stream_decode_passed') is not True
+                    or measured.get('frame_rate') != '24/1'
+                    or type(measured.get('motion_duration_ms')) is not int
+                    or not int(seconds*1000) <= measured['motion_duration_ms'] <= int(seconds*1000)+42):
+                return None, 'seedance_billing_metric_requires_decoded_motion_evidence'
+            quantities['generated_ms'] = int(seconds * 1000)
+            return tariff.maximum_charge(quantities), 'observed_units_at_authorized_fee_inclusive_tariff'
         if self.category == 'video' and facts['provider'] == 'xai':
             # Reconcile the billed provider interval with independent decode.
             try:
@@ -223,6 +253,37 @@ class PaidMediaExecution:
             if not provider_ms.is_finite() or provider_ms != observed['generated_ms']:
                 return None, 'provider_duration_differs_from_measured_output'
         return tariff.maximum_charge(quantities), 'observed_units_at_authorized_fee_inclusive_tariff'
+
+    async def _settled_seedance_cost(self, *, project_id, user_id, attempt, request, artifact, response_reference):
+        """Finish an interrupted historical settlement at its already-paid amount.
+
+        The named-metric correction is append-only after the original budget and
+        usage settle; it must not change an already-debited wallet mid-recovery.
+        """
+        if (request.get('billing_quantity_policy') or request.get('profile', {}).get('model') != 'bytedance/seedance-2.5'
+                or not attempt.get('media_wallet')):
+            return None
+        rows = await self.client.select_rows('morpheuswire_media_item_charges', filters={
+            'id': 'eq.'+attempt['media_wallet']['item_charge_id'], 'project_id': 'eq.'+project_id,
+            'user_id': 'eq.'+user_id, 'limit': '2'})
+        if len(rows) != 1 or rows[0]['status'] != 'settled':
+            return None
+        row, metadata = rows[0], rows[0].get('metadata') or {}
+        if (row.get('provider_request_id') != attempt['provider_request_id']
+                or row.get('input_hash') != attempt['request_digest']
+                or row.get('artifact_content_hash') != artifact.sha256
+                or metadata.get('production_attempt_id') != attempt['id']
+                or metadata.get('cloud_artifact') != artifact.reference()
+                or metadata.get('response_reference') != response_reference
+                or metadata.get('cost_basis') != 'observed_units_at_authorized_fee_inclusive_tariff'):
+            raise PaidDirectorError('Historical settled Seedance wallet requires exact paid artifact and response evidence')
+        try:
+            amount = Decimal(str(row['actual_cost_usd'])) * 1_000_000
+        except (KeyError, InvalidOperation):
+            raise PaidDirectorError('Historical settled Seedance wallet amount is unavailable') from None
+        if not amount.is_finite() or amount < 0 or amount != int(amount):
+            raise PaidDirectorError('Historical settled Seedance wallet amount is not exact micro-USD')
+        return int(amount), metadata['cost_basis']
 
     async def execute(self, *, project_id: str, user_id: str, run_id: str, attempt_id: str,
             project_dir: Path | str, stage: str, job_id: str, fence_token: str, fence_version: int) -> dict:
@@ -322,7 +383,9 @@ class PaidMediaExecution:
         common = {'attempt': attempt, 'output_reference': artifact.reference(), 'response_reference': raw_response.reference()}
         try:
             request, facts, tariff = await self._restore(project_id, user_id, attempt)
-            observed = await self.inspect_output(raw, include_frame_rate=True) if request.get('output_quality_policy') else await self.inspect_output(raw)
+            observed = (await self.inspect_output(raw, include_frame_rate=True, include_track_timing=True)
+                if request.get('billing_quantity_policy') else await self.inspect_output(raw, include_frame_rate=True)
+                if request.get('output_quality_policy') else await self.inspect_output(raw))
         except (ValueError, PaidDirectorError) as exc:
             return {'status': 'delivered_with_warnings', **common, 'reason': type(exc).__name__}
         if response.get('model') != facts['model']:
@@ -362,7 +425,9 @@ class PaidMediaExecution:
         await record_media_contract(self.client, run_id=run_id, user_id=user_id, attempt_id=attempt_id,
             request_digest=attempt['request_digest'], output_reference=artifact.reference(),
             diagnostic_reference=diagnostic.reference(), contract_warnings=warnings, namespace=self.cloud.namespace)
-        cost, cost_basis = self._observed_cost(response=response, facts=facts, tariff=tariff, observed=observed)
+        settled_cost = await self._settled_seedance_cost(project_id=project_id, user_id=user_id, attempt=attempt,
+            request=request, artifact=artifact, response_reference=raw_response.reference())
+        cost, cost_basis = settled_cost or self._observed_cost(response=response, facts=facts, tariff=tariff, observed=observed)
         if cost is None:
             return {'status': 'awaiting_actual_cost', **common, 'reason': cost_basis}
         try:
