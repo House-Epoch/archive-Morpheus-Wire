@@ -37,6 +37,12 @@ def ids_in(node: Any, *, withhold: tuple[str, ...] = (), keys: bool = True) -> s
         for key, value in node.fields.items()
         if str(key) not in held and not canon.is_audit_field(str(key))
     }
+    # Canon's open-valued authored_by tag identifies the writer, not a story
+    # object. Writers such as prop_agent and scene_agent overlap CID prefixes.
+    # Keep other tag values and every actual story field in the closure.
+    if isinstance(fields.get('tags'), dict):
+        fields['tags'] = {key: value for key, value in fields['tags'].items()
+                          if key != 'authored_by'}
     texts = (text for _, text in iter_strings(fields)) if keys else _values(fields)
     found = {cid for text in texts for _, _, cid in canon.find_cids(text)}
     found.update(cid for _, _, cid in canon.find_cids(node.body or ""))
