@@ -4,6 +4,29 @@ updated: 2026-09-06
 ---
 # MS Autonomous Production Verification
 
+Latest automated release checks: 1,022 Python media tests, 444 PostgreSQL
+contract tests, and 591 Studio tests pass. TypeScript and the production Vite
+build pass. These are automated checks, not a substitute for the live evidence
+below.
+
+At 21:35:42 UTC the Paper Boat first frame was machine-accepted, verdict
+`80500f74-a7ef-5257-b3c7-4e6c80b5071a`, acceptance
+`b580e631-a44d-5be0-a68c-b25ffad3f862`. The actor is machine and the reviewer is
+null. Two warning differences (ripple origin and soft daylight) and four
+uncertainties were retained without a pause. The project browser was closed.
+The next director request `058e3b2a-e6bb-5434-bc5b-9de742dfee57` contains the exact
+accepted JPEG `efad567a-a28f-5135-80d7-f788974348b1`, observation
+`d1b5e516-f0a5-5ba6-96b7-380140464f89`, and rebuilt scene storyboard
+`89dc7136-2b3f-54da-b0c4-caa43454ddb6`. Its hash-verified cloud input artifact is
+`0d877150-41d2-5cda-80b5-d3e4b24cf6c0`.
+
+Native Studio on `9344b6431960` showed the actual first image, “Preparing next
+shot”, the retained differences/uncertainties, and “Machine-managed result”.
+Only stop/close controls were offered; no media approval was required. Browser
+warning/error logs were empty. The screenshot and exact cloud audit are saved
+under the central `20260906-autonomous` log directory. The tab was closed again
+after inspection. Clips and final assembly remain to be proven live.
+
 Implementation: [[MS Autonomous Sequential Production]]. Release branch:
 `codex/autonomous-sequential-media`, based on `d4c2b248` from current main.
 
