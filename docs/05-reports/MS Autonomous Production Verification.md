@@ -9,6 +9,24 @@ contract tests, and 591 Studio tests pass. TypeScript and the production Vite
 build pass. These are automated checks, not a substitute for the live evidence
 below.
 
+All four Paper Boat frames were machine-accepted by 22:00:41 UTC. Native
+Studio showed three accepted images and the remaining story intent while the
+last frame was running. Mobile progress and upload-form contrast were checked
+at 390x844; cancel left production running. No browser warnings/errors appeared.
+
+The frame job then completed and settled, but video did not queue. Inspecting
+the actual deployed `morpheuswire_advance_pending_automatic_continuations`
+revealed its inherited selector only included prepare/frames. The exact saved
+frame-to-clip intent is `d80e7030-0d88-5c9f-964c-d325b3204e67`;
+usage `8832d239-788f-4b88-b8dd-c76b9e7a5a8a` is succeeded and the fence released.
+Additive migration `20260907055000_ms_clip_continuation_sweep.sql` changes only
+that selector to include clips. All 60 automatic-policy PostgreSQL tests pass;
+clip acceptance fixtures now use the batch sweep instead of bypassing it with
+direct dispatch. The new regression checks settlement ordering and exactly-once
+video admission. The migration preserves the current function's guards and ACLs.
+Immediately before deployment, the real queue had no running/queued/canceling
+jobs and Paper Boat had no unsettled attempts or holds.
+
 At 21:35:42 UTC the Paper Boat first frame was machine-accepted, verdict
 `80500f74-a7ef-5257-b3c7-4e6c80b5071a`, acceptance
 `b580e631-a44d-5be0-a68c-b25ffad3f862`. The actor is machine and the reviewer is

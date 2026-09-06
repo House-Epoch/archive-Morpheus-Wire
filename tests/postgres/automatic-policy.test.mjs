@@ -65,7 +65,8 @@ before(async()=>{
     '20260907045000_ms_automatic_production_policy.sql',
     '20260907050000_ms_autonomous_sequential_media.sql',
     '20260907051000_ms_automatic_continuation_job_schema.sql',
-    '20260907054000_ms_automatic_job_revision_binding.sql']) {
+    '20260907054000_ms_automatic_job_revision_binding.sql',
+    '20260907055000_ms_clip_continuation_sweep.sql']) {
     try {await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));}
     catch(error) {throw new Error(file+': '+error.message,{cause:error});}
   }
@@ -78,7 +79,9 @@ async function clipMachine({avAuthorized=true}={}) {
   const continuation=await rpc('request_automatic_continuation',[f.run,owner,'frames',f.job,f.fence,1]);
   await finish(f);
   await db.query("update morpheuswire_pipeline_jobs set payload=jsonb_set(payload,'{ms_director_result,stage}','\"frames\"') where id=$1",[f.job]);
-  const queued=await rpc('advance_automatic_continuation',[continuation.id,build]);
+  const sweep=await rpc('advance_pending_automatic_continuations',[build,100]);
+  const queued=sweep.results.find(result=>result.intent_id===continuation.id);
+  assert.ok(queued,'the worker cold sweep must select the saved clip continuation');
   assert.equal(queued.status,'queued');
   assert.deepEqual((await rpc('advance_automatic_continuation',[continuation.id,build])).dispatch,queued.dispatch);
   const claim=await running(f,'video_generation');
@@ -487,6 +490,18 @@ test('a cold worker batch advances durable pending work after scratch/process lo
   const first=await rpc('advance_pending_automatic_continuations',[build,20]);
   assert.equal(first.results.find(r=>r.intent_id===f.intent.id)?.status,'queued');
   assert.equal((await rpc('advance_pending_automatic_continuations',[build,20])).results.some(r=>r.intent_id===f.intent.id),false);
+});
+test('clip sweep waits for settled frame usage then dispatches exactly once without a browser',async()=>{
+  const f=await machine();await rpc('record_machine_take_verdict',f.args);await accept(f);
+  const intent=await rpc('request_automatic_continuation',[f.run,owner,'frames',f.job,f.fence,1]);
+  await finish(f,{usage:false});
+  await db.query("update morpheuswire_pipeline_jobs set payload=jsonb_set(payload,'{ms_director_result,stage}','\"frames\"') where id=$1",[f.job]);
+  assert.equal((await rpc('advance_pending_automatic_continuations',[build,100])).results.some(r=>r.intent_id===intent.id),false);
+  await db.query("update morpheuswire_usage_jobs set status='succeeded',completed_at=now() where id=$1",[f.usage]);
+  assert.equal((await rpc('advance_pending_automatic_continuations',[build,100])).results.find(r=>r.intent_id===intent.id)?.status,'queued');
+  assert.equal((await rpc('advance_pending_automatic_continuations',[build,100])).results.some(r=>r.intent_id===intent.id),false);
+  const jobs=(await db.query("select * from morpheuswire_pipeline_jobs where project_id=$1 and job_key='video_generation'",[f.project])).rows;
+  assert.equal(jobs.length,1);assert.equal(jobs[0].payload.ms_director.operation,'clips');
 });
 for (const reused of [false,true]) test(`automatic queue binds the worker's required revision (reused=${reused})`,async()=>{
   const f=await preparedIntent();await finish(f);
