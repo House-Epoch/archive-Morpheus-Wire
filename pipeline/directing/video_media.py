@@ -62,6 +62,9 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
     limits.validate()
     value = json.loads(_json(task))
     assemble('video_director', value)
+    if 'renderer_projection' in value['EXECUTION']:
+        from pipeline.directing.renderer_projection import validate_policy
+        validate_policy(value['EXECUTION']['renderer_projection'])
     if value['CALL']['prompt_release'] != 'ms.video-tools/2.0.0' or value['PROJECT'].get('project_id') != project_id:
         raise DirectorInputError('Video preparation requires v2 and the exact authorized project')
     context, intent = value['CALL']['context_manifest'], value['TARGET_CLIP'].get('intent')

@@ -219,11 +219,19 @@ async def compile_video_direction(prepared: PreparedVideoDirector, decision: dic
         'visual_inputs_in_order': visual_map, 'creative_direction': {key: direction[key] for key in (
             'start_condition', 'end_condition', 'camera_motion', 'performance', 'preserve', 'change', 'transition')},
         **_fixed(task, direction, selected_variants)}
-    compiled = compile_video_request(request_profile_id=selection['request_profile_id'], prompt=_json(body),
+    projection, prompt = None, _json(body)
+    if 'renderer_projection' in task['EXECUTION']:
+        from pipeline.directing.renderer_projection import project_renderer_body
+        from pipeline.production.board import digest
+        projection, prompt = project_renderer_body(
+            task, body, input_digest=prepared.input_digest,
+            decision_digest=digest(decision), references=references)
+    compiled = compile_video_request(request_profile_id=selection['request_profile_id'], prompt=prompt,
         references=references, selected_frame_ids=direction['selected_frame_ids'],
         target_duration_ms=direction['target_duration_ms'],
         expected_artifact_ids=[row['artifact_id'] for row in direction['references']],
-        branch_revision=direction['revision'], visual_input_mode=selection['visual_input_mode'])
+        branch_revision=direction['revision'], visual_input_mode=selection['visual_input_mode'],
+        renderer_projection=projection)
     if compiled['route_id'] != selection['route_id']:
         raise DirectorInputError('Compiled renderer differs from the exact selected route')
     return compiled

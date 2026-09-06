@@ -233,6 +233,7 @@ describe('production approval behavior', () => {
     const stage = vi.spyOn(API.productionRuns, 'approveStage');
     show();
     expect(await screen.findByText('Renderer capacity needs attention')).toBeVisible();
+    expect(screen.getByText(/This is a minimum bound\. The complete clip prompt must also fit\./)).toBeVisible();
     expect(screen.getByText(issue)).toBeVisible();
     expect(screen.queryByText('Visual preparation needs repair')).toBeNull();
     expect(screen.getByRole('dialog').querySelector('script, img')).toBeNull();

@@ -141,6 +141,23 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
                             'Return the complete replacement draft, preserving required visual meaning and unresolved choices.')
     elif 'visual_renderer_repair_diagnostics' in runtime:
         raise DirectorInputError('Visual renderer repair requires its exact frozen renderer constraints')
+    if 'renderer_authoring_constraints' in runtime:
+        from pipeline.directing.renderer_projection import clip_authoring_constraints
+        if not clip_owner:
+            raise DirectorInputError('Clip renderer authoring constraints belong only to clip owners')
+        constraints = runtime['renderer_authoring_constraints']
+        reference = constraints['executor_reference']
+        config = await _read_json(cloud, project_id, user_id, reference, 'manifest', limits.max_total_bytes)
+        if constraints != clip_authoring_constraints(config, reference, runtime):
+            raise DirectorInputError('Clip renderer authoring constraints differ from the exact frozen input')
+        instruction += (
+            '\n\nUse renderer_authoring_constraints for the complete per-clip renderer budget. '
+            'Its remaining allowance excludes required visual-input bindings and clip content. Preserve every assigned '
+            'canonical moment, exact utterance, speaker, clock, lock and visual requirement. Author concise per-clip '
+            'actions and facts; do not retell the whole story or repeat unchanged global look values in every clip. '
+            'The full approved look is already included by the renderer. Report incompatible limits explicitly; '
+            'never omit facts, truncate source text, alter dialogue timing or invent permissions to fit.'
+        )
     task = {'CALL': {'agent_role': 'story_owner', 'execution_mode': 'production',
         'context_manifest': prepared['task']['context_manifest'], 'prompt_release': RELEASE},
         'PROJECT': {'project_id': project_id}, 'OWNER_REQUEST': prepared,
@@ -378,6 +395,7 @@ async def prepare_claimed_production(runtime):
             if runtime.repair.get('renderer_capacity', {}).get('blocked'):
                 owner_runtime['visual_renderer_repair_diagnostics'] = runtime.repair['renderer_capacity']
     if phase in {'clip_planning', 'clip_performance'}:
+        from pipeline.directing.renderer_projection import clip_authoring_constraints
         from pipeline.directing.video_routes import video_operation_options
         owner_runtime.update(coverage_plan=coverage, accepted_frames=assignment['accepted_frames'],
             clip_policy=assignment['clip_policy'], plan_id='clip_plan_' + runtime.id('clips', 'plan', revision),
@@ -390,6 +408,8 @@ async def prepare_claimed_production(runtime):
             for row in runtime.config['videos']})
         if phase == 'clip_performance':
             owner_runtime['clip_plan'] = await runtime.read(refs['clip_plan'], 'intent')
+        owner_runtime['renderer_authoring_constraints'] = clip_authoring_constraints(
+            runtime.config, refs['executor_config'], owner_runtime)
     prepared = await prepare_story_owner(cloud=runtime.cloud, project_id=runtime.identity['project_id'],
         user_id=runtime.identity['user_id'], runtime_context=owner_runtime, limits=runtime.limits.images)
     input_ref = await runtime.put(prepared.record())
