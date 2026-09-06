@@ -58,7 +58,9 @@ Canonical source validation excludes legacy `frame_`, `image_`, `video_` and
 `media_` records from source extent/staleness checks and outgoing source-edge
 closure. Their original records and stale flags remain inspectable history.
 Every canonical story edge still requires its exact endpoint; stale canonical
-story records still block. An operation explicitly consuming an older video
+story records still block. A derived record explicitly required by a canonical
+field or edge must also be current; unrelated derived history does not block.
+An operation explicitly consuming an older video
 clock checks that clock separately and refuses stale timing.
 
 With only the two proposed coordinate fixes applied to an in-memory copy of the
@@ -68,8 +70,8 @@ from legacy frame rendering no longer becomes a canonical source requirement.
 The original graph and source remain unchanged; this does not bypass staleness
 that a subsequent real owner apply may create on canonical dependents.
 
-Validation: all `test_ms_*.py` tests plus source-repair tests pass: 121 tests and
-30 subtests. Cases include the exact original 22-row source, ambiguity, missing
+Validation: all `test_ms_*.py` tests plus source-repair tests pass: 122 tests and
+32 subtests. Cases include the exact original 22-row source, ambiguity, missing
 dialogue, scope, source hashes, locks, Unicode byte offsets, the JSON CLI,
 derived history and required canonical edges/staleness. Ruff is clean for all
 changed Python files. The full unrelated repository suite was not rerun here.

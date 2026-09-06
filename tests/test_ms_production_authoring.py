@@ -170,6 +170,19 @@ class ProductionAuthoringTests(unittest.TestCase):
         self.args['projected_graph']['edges'] = [{'from_cid': 'chr_0001', 'to_cid': 'frame_old_0', 'type': 'cites'}]
         self.assertIn('frame_old_0', self.prepared()['task']['context_manifest']['required_ids'])
 
+    def test_stale_derived_record_required_by_canonical_source_still_blocks(self):
+        for mechanism in ('edge', 'field'):
+            with self.subTest(mechanism=mechanism):
+                self.setUp()
+                graph = self.args['projected_graph']
+                if mechanism == 'edge':
+                    graph['edges'] = [{'from_cid': 'chr_0001', 'to_cid': 'frame_old_0', 'type': 'cites'}]
+                else:
+                    next(row for row in graph['nodes'] if row['cid'] == 'chr_0001')['fields']['reference'] = 'frame_old_0'
+                next(row for row in graph['nodes'] if row['cid'] == 'frame_old_0')['stale'] = True
+                with self.assertRaisesRegex(ContractError, 'STALE_SOURCE at /required_ids'):
+                    self.prepared()
+
     def test_extra_scene_allocation_and_unknown_variant_rejected(self):
         response = self.response()
         response['result']['frame_intents'][0]['scene_id'] = 'scene_unknown'

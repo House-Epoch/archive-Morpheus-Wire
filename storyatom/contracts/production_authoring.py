@@ -155,6 +155,11 @@ def _source_context(projected_graph, source_text, source_grid, runtime):
             require(isinstance(edge.get('to_cid'), str) and bool(edge['to_cid']), 'SOURCE_EDGE_INVALID', '/edges', 'authored edge endpoint must resolve')
             required.add(edge['to_cid'])
     require(not required - known, 'SOURCE_CLOSURE_MISSING', '/required_ids', 'missing exact authored objects: ' + ','.join(sorted(required-known)))
+    # A derived record becomes an actual input when a canonical source names
+    # it. Ignore unrelated history, but never claim this required input current
+    # merely because its namespace normally belongs to renderer products.
+    require(not any(node.stale and node.cid in required for node in nodes),
+            'STALE_SOURCE', '/required_ids', 'a required source dependency is stale')
     require(any(node.cid.startswith('chr_') for node in story_nodes), 'CHRONOLOGY_REQUIRED', '/projected_graph', 'complete scoped chronology required')
     return nodes, sorted(required)
 
