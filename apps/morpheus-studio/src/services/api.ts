@@ -1987,7 +1987,7 @@ export interface ProductionRun {
   context: {
     format: 'ms.director_runtime/v1'; mode: 'ms.director'; project_id: string;
     authoring_revision: string; revision_stamp: Record<string, string>;
-    review_policy: 'human_every_frame' | 'automatic_clear_after_scene_opening';
+    review_policy: 'human_every_frame' | 'automatic_clear_after_scene_opening' | 'automatic_clear';
     refs: Record<string, unknown>; prerequisites: string[];
   };
 }
@@ -2075,6 +2075,11 @@ export const ProductionRunsAPI = {
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/stages`, {
       method: 'POST', body: JSON.stringify({ stage, authorize: true,
         expected_version: run.version, authoring_revision: run.context.authoring_revision }),
+    }),
+  continueAutomatically: (projectId: string, run: ProductionRun, amendmentId: string, reason: string): Promise<Record<string, unknown>> =>
+    fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/automatic-policy`, {
+      method: 'POST', body: JSON.stringify({ expected_version: run.version, amendment_id: amendmentId,
+        review_policy: 'automatic_clear', reason }),
     }),
   authorizeReplacement: (projectId: string, run: ProductionRun, attemptId: string, reason: string): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/replacements`, {

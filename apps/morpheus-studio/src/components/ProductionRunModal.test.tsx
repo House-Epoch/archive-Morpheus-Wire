@@ -215,7 +215,7 @@ describe('production approval behavior', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('captures exact numeric consent, scene scope and framing permission without starting a stage', async () => {
+  it('defaults to one automatic budget authority without a separate browser stage submission', async () => {
     vi.spyOn(API.productionRuns, 'bootstrap').mockResolvedValue({ authoring_revision: 'revision-1',
       scenes: [{ scene_id: 'scene-1', title: 'Opening', scope: 'short-film' }], scopes: ['short-film'],
       prerequisites: [], tariff_revision: 'tariff-1', capability_revision: 'cap-1' });
@@ -226,6 +226,8 @@ describe('production approval behavior', () => {
     const stage = vi.spyOn(API.productionRuns, 'approveStage');
     show();
     await screen.findByLabelText('Provider cost budget (USD)');
+    expect(screen.getByLabelText('Review policy')).toHaveValue('automatic_clear');
+    expect(screen.getByText(/One budget approval starts preparation/)).toBeVisible();
     const values: Record<string, string> = {
       'Provider cost budget (USD)': '10.000001', 'Budget reserved for repairs (USD)': '2',
       'Maximum image attempts': '8', 'Maximum video attempts': '4', 'Maximum planning, direction and observation calls': '30',
@@ -239,10 +241,40 @@ describe('production approval behavior', () => {
     fireEvent.change(screen.getByLabelText('Preparation instruction'), { target: { value: 'Frame the existing story clearly.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Authorize production budget' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    expect(create.mock.calls[0][1]).toMatchObject({ authorize_framing: true, authorize_clip_timing: false, scope: 'short-film',
+    expect(create.mock.calls[0][1]).toMatchObject({ review_policy: 'automatic_clear', authorize_framing: true, authorize_clip_timing: false, scope: 'short-film',
       plan: { authorized_micro_usd: 10000001, frame_mode: 'exact', requested_frames: 1,
         scene_allocations: [{ scene_id: 'scene-1', minimum: 1, target: 1, maximum: 1 }] } });
     expect(stage).not.toHaveBeenCalled();
+  });
+
+  it('offers one audited current-budget amendment without rewriting approval amounts or separately queueing', async () => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [candidate] });
+    let resolve!: (value: Record<string, unknown>) => void;
+    const amend = vi.spyOn(API.productionRuns, 'continueAutomatically').mockImplementation(() => new Promise(done => { resolve = done; }));
+    const stage = vi.spyOn(API.productionRuns, 'approveStage');
+    const create = vi.spyOn(API.productionRuns, 'create');
+    const close = vi.fn();
+    render(<ProductionRunModal projectId="project-1" stage="frames" onClose={close} onChanged={vi.fn()} />);
+    const button = await screen.findByRole('button', { name: 'Continue automatically within this budget' });
+    fireEvent.click(button); fireEvent.click(button);
+    expect(button).toBeDisabled();
+    await waitFor(() => expect(amend).toHaveBeenCalledOnce());
+    expect(amend.mock.calls[0].slice(0, 2)).toEqual(['project-1', run]);
+    expect(amend.mock.calls[0][3]).toContain('existing limits');
+    expect(stage).not.toHaveBeenCalled(); expect(create).not.toHaveBeenCalled();
+    resolve({ resulting_version: 3 });
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  });
+
+  it('shows automatic production without adding another ordinary rendering approval', async () => {
+    const automatic: ProductionRun = { ...run, context: { ...run.context, review_policy: 'automatic_clear' } };
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run: automatic });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run: automatic, budget: {}, reviews: [] });
+    show();
+    await screen.findByText('Automatic production is governed by the stored budget.');
+    expect(screen.queryByRole('button', { name: /Approve rendering|Approve preparation|Continue automatically within this budget/ })).toBeNull();
+    expect(screen.getByText(/You can inspect results or intervene/)).toBeVisible();
   });
 
   it('requires actual preview and explicit review, then submits the exact take only once', async () => {

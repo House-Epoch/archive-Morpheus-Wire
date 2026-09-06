@@ -157,6 +157,7 @@ function formatAccountTier(tier?: string | null): string {
 export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding, onOpenNewsMore, onOpenProfile, onStartTour, onSignOut }: NavigationProps) {
   const [directorEnabled, setDirectorEnabled] = useState(false);
   const [directorReviewStage, setDirectorReviewStage] = useState<'frames' | 'clips' | 'look' | null>(null);
+  const [directorAutomatic, setDirectorAutomatic] = useState(false);
   const [directorNeedsInputProject, setDirectorNeedsInputProject] = useState<string | null>(null);
   const [directorReadyPlan, setDirectorReadyPlan] = useState<{
     projectId: string; jobKey: string | null; stage: 'frames' | 'clips' | null;
@@ -346,6 +347,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     setDirectorEnabled(false);
+    setDirectorAutomatic(false);
     setDirectorReviewStage(null);
     setDirectorNeedsInputProject(null);
     setDirectorReadyPlan(null);
@@ -369,6 +371,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
         if (current.enabled && current.run) {
           const full = await API.productionRuns.get(projectId, current.run.run_id);
           if (active) {
+            setDirectorAutomatic(full.run.context.review_policy === 'automatic_clear');
             setDirectorReviewStage((full.reviews || []).find(item => item.decision === 'pending' && item.current !== false)?.stage || null);
             // The owned run endpoint exposes a diagnostic only for its latest
             // needs_input result. Reviewing it must precede a new stage grant.
@@ -698,7 +701,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const directorReadyAction = directorIdlePlan && Boolean(directorReadyPlan?.stage);
   const directorCompleted = directorIdlePlan && directorReadyPlan?.stage === null;
   const directorReviewLabel = directorReviewAction
-    ? `Review the production ${directorReviewAction === 'look' ? 'look' : directorReviewAction === 'frames' ? 'frame' : 'clip'}`
+    ? `${directorAutomatic ? 'View' : 'Review'} the production ${directorReviewAction === 'look' ? 'look' : directorReviewAction === 'frames' ? 'frame' : 'clip'}`
     : directorNeedsInputAction ? 'Review production issue'
     : directorReadyAction ? 'Review production plan' : null;
 
@@ -768,6 +771,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
             }
             const full = await API.productionRuns.get(currentProject.id, current.run.run_id);
             if (useMorpheusStore.getState().currentProject?.id !== currentProject.id) return;
+            setDirectorAutomatic(full.run.context.review_policy === 'automatic_clear');
             setDirectorReviewStage((full.reviews || []).find(item => item.decision === 'pending' && item.current !== false)?.stage || null);
             setDirectorNeedsInputProject(full.run.run_id === current.run.run_id
               && full.run.status !== 'closed' && full.run.context.mode === 'ms.director'
