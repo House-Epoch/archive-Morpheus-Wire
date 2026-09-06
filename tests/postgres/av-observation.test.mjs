@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomUUID,createHash} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
+import {uuid_ossp} from '@electric-sql/pglite/contrib/uuid_ossp';
 
 let db, previousDirectorDefinitions;
 const owner=randomUUID(),other=randomUUID(),job=randomUUID(),fence=randomUUID();
@@ -86,8 +87,9 @@ function settlement(args,paid,cost) {
 }
 
 before(async()=>{
-  db=await PGlite.create();
+  db=await PGlite.create({extensions:{uuid_ossp}});
   await db.exec(`create role anon; create role authenticated; create role service_role;
+    create schema extensions; create extension "uuid-ossp" with schema extensions;
     create schema auth; create table auth.users(id uuid primary key);
     create table user_projects(id text primary key,owner_user_id uuid);
     create table morpheuswire_pipeline_jobs(id uuid primary key);
