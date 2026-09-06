@@ -134,6 +134,7 @@ async def test_envelope_blocks_new_or_reserved_frame_spend_and_preserves_recover
     runtime._attempt_exists = AsyncMock(return_value=status != 'new')
     runtime._attempt_is_reserved = AsyncMock(return_value=status == 'reserved')
     runtime._prepare_target = AsyncMock(side_effect=RuntimeError('Historical recovery reached'))
+    runtime._restore_frame_director_input = AsyncMock(side_effect=RuntimeError('Historical recovery reached'))
     runtime.put = AsyncMock()
     runtime.directors = {'frames': SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock())}
     if status == 'accepted':

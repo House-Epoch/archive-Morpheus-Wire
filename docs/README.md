@@ -40,6 +40,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[MS Production Run Approval]] — explicit Studio budget/review approval, durable bootstrap and claimed director worker routing.
 - [[MS Video Renderer Profiles]] — exact finite renderer choices, supported visual inputs and unresolved provider capabilities.
 - [[MS Paid Media and Output]] — durable wallet execution, paid recovery, clip acceptance and current accepted exports.
+- [[MS Autonomous Sequential Production]] — worker-owned frame/video evaluation, continuation and final cloud assembly.
 - [[MS Saved Request Recovery Display]] — exact saved-request actions, classified explanations and blocked unknown errors.
 - [[MS Worker Outcomes]] — safe structured runtime outcomes and owned diagnostic IDs in worker logs.
 - [[Data Model]] — Supabase tables, RPCs, RLS, buckets.

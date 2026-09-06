@@ -10,6 +10,8 @@ OBSERVER_CAPACITY_CODES = frozenset(
         "production_observer_funding_required",
         "production_observer_call_capacity_required",
         "production_observer_purpose_capacity_required",
+        "production_av_observation_funding_required",
+        "production_av_observation_call_capacity_required",
     }
 )
 APPLICATION_CODES = frozenset(

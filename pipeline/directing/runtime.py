@@ -251,9 +251,9 @@ class DirectorRuntime:
                         completed=sum(bool(slot.get('accepted_take_id')) for slot in state['slots']), total=len(state['slots']))
                 self.repair = {**row, 'candidate': candidate}
                 return None
-            if (row['decision'] == 'pending' and stage == 'frames'
+            if (row['decision'] == 'pending' and stage in {'frames', 'clips'}
                     and self.context.get('review_policy') == 'automatic_clear'):
-                return await self._machine_frame_review(row, candidate, state)
+                return await self._machine_take_review(stage, row, candidate, state)
             if row['decision'] != 'approved':
                 return self.result('pending_review' if row['decision'] == 'pending' else 'needs_input', stage=stage,
                     target_id=row['target_id'], review_id=row['id'],
@@ -269,30 +269,74 @@ class DirectorRuntime:
             return None
         return None
 
-    async def _machine_frame_review(self, row: dict, candidate: dict, state: dict) -> dict | None:
-        """Consume existing paid observation without any provider execution."""
+    async def _machine_take_review(self, stage: str, row: dict, candidate: dict, state: dict) -> dict | None:
+        """Consume saved evidence; complete missing clip observation without rerendering."""
+        if stage == 'clips':
+            evidence = await self.read(candidate['acceptance']['observation_evidence_reference'], 'manifest')
+            if not evidence.get('av_observation'):
+                upgraded = await self._complete_clip_observation(row, candidate, evidence, state)
+                if 'status' in upgraded:
+                    return upgraded
+                row, candidate = upgraded['row'], upgraded['candidate']
         acceptance = dict(candidate['acceptance'])
         if set(acceptance) & (set(self.identity) | set(self.fence)
                 | {'review_mode', 'review_reason', 'machine_verdict_reference'}):
             raise DirectorInputError('Stored candidate cannot set identity, fence or review authority')
-        verdict = await self.machine_reviews.frame(**self.identity, **self.fence,
+        evaluator = self.machine_reviews.frame if stage == 'frames' else self.machine_reviews.clip
+        verdict = await evaluator(**self.identity, **self.fence,
             candidate_reference=row['candidate_reference'])
         value = verdict['verdict']
         if value['decision'] == 'accept':
-            await self.board.commit(**self.identity, **self.fence, **acceptance,
+            service = self.board if stage == 'frames' else self.clips
+            await service.commit(**self.identity, **self.fence, **acceptance,
                 review_mode='automatic', review_reason=value['reason'],
                 machine_verdict_reference=verdict['verdict_reference'])
             self.repair = None
             return None
-        if not self.context['plan']['repair_hold_micro_usd']:
-            return self.result('needs_input', stage='frames', target_id=row['target_id'],
+        if value['decision'] == 'blocked' or not self.context['plan']['repair_hold_micro_usd']:
+            diagnostic = await self.put({'format': 'ms.machine_take_blocked/v1',
+                'stage': stage, 'target_id': row['target_id'], 'actor': 'machine',
+                'reason': value['reason'], 'verdict_reference': verdict['verdict_reference']})
+            return self.result('needs_input', stage=stage, target_id=row['target_id'],
                 completed=sum(bool(slot.get('accepted_take_id')) for slot in state['slots']), total=len(state['slots']),
-                diagnostic_reference=verdict['verdict_reference'],
-                reason='Blocking differences remain and the approved plan has no repair allowance; the paid take and observation are retained.')
+                diagnostic_reference=diagnostic, reason=value['reason'])
         self.repair = {'id': verdict['id'], 'actor': 'machine', 'candidate': candidate,
             'target_id': row['target_id'], 'reason': value['reason'],
             'verdict_reference': verdict['verdict_reference']}
         return None
+
+    async def _complete_clip_observation(self, row, candidate, evidence, state):
+        """Add a separately paid observation; preserve original video and request manifests."""
+        from pipeline.production.autonomous_av import observe_clip
+        target = candidate['target_id']
+        completed = sum(bool(slot.get('accepted_take_id')) for slot in state['slots'])
+        acceptance = dict(candidate['acceptance'])
+        av = await observe_clip(self, artifact_reference=candidate['artifact_reference'],
+            input_reference=acceptance['input_reference'], request_reference=acceptance['request_reference'])
+        if av['status'] != 'ready':
+            return await self._pending(av, 'clips', target, completed, len(state['slots']))
+        reference = await self.put({**evidence, 'av_observation': av})
+        observer_id = str(uuid5(UUID(self.identity['run_id']), 'complete-av-observer:'+row['candidate_reference']['artifact_id']))
+        if not await self._attempt_exists(observer_id):
+            prepared = await prepare_observer(cloud=self.cloud, project_id=self.identity['project_id'],
+                user_id=self.identity['user_id'], director_input_reference=acceptance['input_reference'],
+                artifact_reference=candidate['artifact_reference'], observation_id='observation_'+observer_id,
+                limits=self.limits, observation_evidence_reference=reference)
+            await self.observer.reserve(**self.identity, attempt_id=observer_id,
+                input_reference=await self.put(prepared.record()), route=director_route(self.config),
+                usage_job_id=self.context['usage_job_id'], repair=False, purpose='normal')
+        result = await self.observer.execute(**self.identity, **self.fence, attempt_id=observer_id)
+        if result['status'] != 'observation_ready':
+            return await self._pending(result, 'clips', target, completed, len(state['slots']))
+        acceptance.update(observer_attempt_id=observer_id, observation_reference=result['output_reference'],
+            observation_evidence_reference=reference,
+            acceptance_id=str(uuid5(UUID(acceptance['acceptance_id']), 'full-av-evidence')))
+        upgraded = {**candidate, 'acceptance': acceptance, 'observation_reference': result['output_reference']}
+        candidate_ref = await self.put(upgraded)
+        review_id = str(uuid5(UUID(row['id']), 'full-av-evidence'))
+        await self.runs.publish_review(**self.identity, **self.fence, review_id=review_id, stage='clips',
+            target_id=target, revision_stamp=candidate['revision_stamp'], candidate_reference=candidate_ref)
+        return {'row': {**row, 'id': review_id, 'candidate_reference': candidate_ref}, 'candidate': upgraded}
 
     async def _catalog_inputs(self, catalog: dict, intent: dict) -> list[ImageSelection]:
         from pipeline.directing.coverage_capacity import catalog_selections
@@ -352,6 +396,18 @@ class DirectorRuntime:
             frame_state = await self.board.snapshot(**self.identity)
             if frame_state['revision_stamp'] != revision:
                 raise DirectorInputError('Frame acceptance board changed during video preparation')
+            if self.context.get('review_policy') == 'automatic_clear':
+                budget = await self.runs.budget.snapshot(**self.identity)
+                if budget['revision_stamp'] != revision:
+                    raise DirectorInputError('Timing budget changed during video preparation')
+                delivered = sum(slot['acceptance']['record']['delivery']['end_ms']
+                    - slot['acceptance']['record']['delivery']['start_ms'] for slot in state['slots']
+                    if slot.get('accepted_take_id'))
+                continuity['remaining_timing_budget'] = {
+                    'delivered_ms': max(0, budget['plan']['delivered_video_ms_cap']-delivered),
+                    'generated_ms': max(0, budget['plan']['generated_video_ms_cap']
+                        - budget['counters']['generated_video_ms_cap']),
+                    'remaining_clip_ids': [slot['clip_id'] for slot in state['slots'] if not slot.get('accepted_take_id')]}
             accepted = {slot['frame_id']: slot for slot in frame_state['slots'] if slot.get('accepted_take_id')}
             # Eligible frame context is complete; selecting a route may use a
             # subset, but a profile limit cannot silently remove director input.
@@ -444,7 +500,8 @@ class DirectorRuntime:
                 await check_runtime_coverage_capacity(self)
             args = {'coverage_reference': refs['coverage']} if stage == 'frames' else {'intent_reference': refs['clip_lane']}
             await service.register(**self.identity, **self.fence, revision_stamp=state['revision_stamp'],
-                review_policy=self.context['review_policy'], **args)
+                review_policy=(self.context['review_policy'] if stage == 'frames'
+                    or self.context['review_policy'] == 'automatic_clear' else 'human_every_clip'), **args)
             state = await service.snapshot(**self.identity)
         target_key = 'frame_id' if stage == 'frames' else 'clip_id'
         selected_ids = self.context.get('only')
@@ -570,6 +627,10 @@ class DirectorRuntime:
                             'reason': 'database_transaction_retry', 'database_code': exc.database_code})
                         return self.result('awaiting_reservation', stage=stage, target_id=target,
                             completed=completed, total=total, diagnostic_reference=reference)
+                if stage == 'clips' and self.context.get('review_policy') == 'automatic_clear' and media_needs_capacity:
+                    await self.client.rpc('morpheuswire_require_production_av_capacity', {
+                        'p_run_id': self.identity['run_id'], 'p_owner_user_id': self.identity['user_id'],
+                        'p_media_attempt_id': media_id, **{'p_'+key: value for key, value in self.fence.items()}})
                 rendered = await renderer.execute(**self.identity, **self.fence, attempt_id=media_id,
                     project_dir=self.project_dir, stage=stage)
                 if rendered['status'] != 'delivered':
@@ -577,8 +638,8 @@ class DirectorRuntime:
                 artifact_ref = rendered['output_reference']
             evidence_ref = None
             if stage == 'clips':
-                # Explicit sample timestamps and honest limitations. Complete
-                # video/audio review is a separate owner action below.
+                # Sparse visual evidence retains its limits; autonomous clips
+                # also require a separate complete video/audio observation.
                 timestamps = video_observer_sample_timestamps(direction['target_duration_ms'])
                 sampled = await derive_video_samples(cloud=self.cloud, project_id=self.identity['project_id'],
                     user_id=self.identity['user_id'], reference=artifact_ref, clip_id=target,
@@ -589,6 +650,13 @@ class DirectorRuntime:
                 # the requested creative duration remains unchanged.
                 delivery_timing = measured_video_timing(
                     compiled, sampled['evidence']['measured_media']['duration_ms'])
+                if self.context.get('review_policy') == 'automatic_clear':
+                    from pipeline.production.autonomous_av import observe_clip
+                    av = await observe_clip(self, artifact_reference=artifact_ref, input_reference=input_ref,
+                        request_reference=request_ref)
+                    if av['status'] != 'ready':
+                        return await self._pending(av, stage, target, completed, total)
+                    evidence_ref = await self.put({**sampled['evidence'], 'av_observation': av})
             observation_input = await prepare_observer(cloud=self.cloud, project_id=self.identity['project_id'],
                 user_id=self.identity['user_id'], director_input_reference=input_ref, artifact_reference=artifact_ref,
                 observation_id='observation_' + observer_id, limits=self.limits, observation_evidence_reference=evidence_ref)
@@ -631,9 +699,9 @@ class DirectorRuntime:
             review_id = self.id(target, 'review', revision)
             await self.runs.publish_review(**self.identity, **self.fence, review_id=review_id, stage=stage,
                 target_id=target, revision_stamp=revision, candidate_reference=candidate)
-            if stage == 'frames' and self.context['review_policy'] == 'automatic_clear':
+            if stage in {'frames', 'clips'} and self.context.get('review_policy') == 'automatic_clear':
                 row = {'id': review_id, 'stage': stage, 'target_id': target, 'candidate_reference': candidate}
-                pending = await self._machine_frame_review(row, await self.read(candidate, 'manifest'), state)
+                pending = await self._machine_take_review(stage, row, await self.read(candidate, 'manifest'), state)
                 if pending:
                     return pending
                 return self.result('repair_ready' if self.repair else 'accepted', stage=stage,
@@ -673,11 +741,15 @@ async def _execute_with_usage(persistence, *, context: dict, project_dir: Path) 
     image = ReplicateImageTransport(api_key=os.environ.get('REPLICATE_API_TOKEN', ''))
     video = VideoTransportSuite(xai_api_key=os.environ.get('XAI_API_KEY', ''),
         replicate_api_key=os.environ.get('REPLICATE_API_TOKEN', ''))
+    from pipeline.directing.av_transport import ReplicateAVTransport
+    from pipeline.production.autonomous_av import ProductionAVObservation
+    av = ReplicateAVTransport(api_key=os.environ.get('REPLICATE_API_TOKEN', ''))
     try:
         runtime = DirectorRuntime(persistence, context=context, config=config, project_dir=project_dir,
             reasoning_transport=reasoning,
             image_execution=PaidMediaExecution(persistence, transport=image, category='image', limits=media_limits(config)),
             video_execution=PaidMediaExecution(persistence, transport=video, category='video', limits=media_limits(config)))
+        runtime.av_observer = ProductionAVObservation(persistence, transport=av)
         if context['operation'] == 'prepare':
             from pipeline.directing.intent_authoring import prepare_claimed_production
             result = await prepare_claimed_production(runtime)
@@ -700,6 +772,9 @@ async def _execute_with_usage(persistence, *, context: dict, project_dir: Path) 
             result = await runtime.execute_lane(context['operation'])
             if result['status'] not in {'accepted', 'repair_ready'}:
                 if result['status'] == 'complete':
+                    if context['operation'] == 'clips' and runtime.context.get('review_policy') == 'automatic_clear':
+                        from pipeline.production.autonomous_output import assemble
+                        result['assembly_reference'] = await assemble(runtime)
                     from pipeline.production.automatic_continuation import (
                         request_continuation,
                     )
@@ -709,6 +784,7 @@ async def _execute_with_usage(persistence, *, context: dict, project_dir: Path) 
         await reasoning.aclose()
         await image.aclose()
         await video.aclose()
+        await av.aclose()
 
 
 def _safe_failure_details(exc: Exception) -> dict:
@@ -737,8 +813,10 @@ def _cloud_failure_message(exc: Exception) -> str:
             details = cause.response.json()
         except ValueError:
             details = None
-        if (isinstance(details, dict) and details.get('code') == 'P0001'
-                and details.get('message') == 'production_run_purpose_limit'):
+        code = details.get('message') if isinstance(details, dict) and details.get('code') == 'P0001' else None
+        if code in {'production_av_observation_funding_required', 'production_av_observation_call_capacity_required'}:
+            return 'The remaining authorized budget or observation call allowance cannot cover full video/audio evaluation. No new clip was submitted.'
+        if code == 'production_run_purpose_limit':
             return ('This production plan has used its approved response-repair or creative-replan call allowance. '
                 'No new request was submitted. Review the existing results and approve a revised plan before requesting another repair.')
     return ('Morpheus could not complete a cloud-state operation. '
@@ -750,7 +828,8 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
     context = None
     try:
         pending = [row for row in recovery['results'] if row['result']['status'] not in {
-            'delivered','paid_response_recovered','provider_failed','operator_replaced_pending_reconciliation'}]
+            'delivered','paid_response_recovered','provider_failed','operator_replaced_pending_reconciliation',
+            'quality_report_ready','report_with_warnings'}]
         if pending:
             artifact = await ProductionRuns(persistence).cloud.put(project_id=identity['project_id'], user_id=identity['user_id'],
                 content=canonical(recovery), media_type='application/json', role='manifest')
@@ -771,10 +850,14 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
         from persistence.client import SupabaseRequestError
         from pipeline.directing.video_routes import VideoProfileError
         from pipeline.storyatom.contracts import HandoffContractError
+        from pipeline.directing.av_profiles import AVAuditError
+        from pipeline.production.clips import ClipAcceptanceError
+        from pipeline.production.output import ProductionOutputError
         if isinstance(exc, SupabaseRequestError):
             message = _cloud_failure_message(exc)
         else:
-            message = str(exc)[:8000] if isinstance(exc, (DirectorInputError, HandoffContractError, VideoProfileError)) else type(exc).__name__
+            message = str(exc)[:8000] if isinstance(exc, (DirectorInputError, HandoffContractError, VideoProfileError,
+                AVAuditError, ClipAcceptanceError, ProductionOutputError)) else type(exc).__name__
         artifact = await ProductionRuns(persistence).cloud.put(project_id=identity['project_id'], user_id=identity['user_id'],
             content=canonical({'format': 'ms.director_runtime_diagnostic/v1', 'run_id': identity['run_id'],
                 'stage': binding['operation'], 'revision_stamp': context['revision_stamp'] if context else None,
@@ -807,18 +890,20 @@ async def _recover_before_authoring(persistence, *, project_dir: Path):
     reasoning = XaiResponsesTransport(api_key=xai_key, timeout_seconds=60, maximum_response_bytes=8_000_000) if xai_key else Unavailable()
     image = ReplicateImageTransport(api_key=image_key) if image_key else Unavailable()
     video = VideoTransportSuite(xai_api_key=xai_key, replicate_api_key=image_key)
+    from pipeline.directing.av_transport import ReplicateAVTransport
+    av = ReplicateAVTransport(api_key=image_key) if image_key else Unavailable()
     recovery = {'format': 'ms.paid_recovery/v1', 'run_id': identity['run_id'], 'results': [], 'next_cursor': None}
     try:
         while True:
             page = await recover_paid_requests(persistence, **identity, **fence, project_dir=project_dir,
-                reasoning_transport=reasoning, image_transport=image, video_transport=video,
+                reasoning_transport=reasoning, image_transport=image, video_transport=video, av_transport=av,
                 maximum_attempts=20, after_attempt_id=recovery['next_cursor'], include_replaced=False)
             recovery['results'].extend(page['results'])
             recovery['next_cursor'] = page['next_cursor']
             if page['next_cursor'] is None:
                 break
     finally:
-        for transport in (reasoning, image, video):
+        for transport in (reasoning, image, video, av):
             if hasattr(transport, 'aclose'):
                 await transport.aclose()
     return recovery, binding, identity

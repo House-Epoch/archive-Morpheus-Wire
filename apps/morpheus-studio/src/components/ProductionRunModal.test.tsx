@@ -226,7 +226,7 @@ describe('production approval behavior', () => {
     const stage = vi.spyOn(API.productionRuns, 'approveStage');
     show();
     await screen.findByLabelText('Provider cost budget (USD)');
-    expect(screen.getByLabelText('Review policy')).toHaveValue('automatic_clear');
+    expect(screen.queryByLabelText('Review policy')).not.toBeInTheDocument();
     expect(screen.getByText(/One budget approval starts preparation/)).toBeVisible();
     const values: Record<string, string> = {
       'Provider cost budget (USD)': '10.000001', 'Budget reserved for repairs (USD)': '2',

@@ -211,7 +211,7 @@ class ProductionRuns:
         return missing
 
     async def create(self, *, project_id: str, user_id: str, run_id: str, authoring_revision: str,
-                     plan: dict, revision_stamp: dict, review_policy: str, refs: dict | None = None) -> dict:
+                     plan: dict, revision_stamp: dict, review_policy: str = 'automatic_clear', refs: dict | None = None) -> dict:
         await self.cloud.authorize(project_id, user_id)
         run_id = str(UUID(run_id))
         if not authoring_revision or review_policy not in POLICIES:
@@ -421,6 +421,8 @@ class ProductionRuns:
                 if row['id'] == review_id]
         if not rows:
             raise FileNotFoundError('Review unavailable')
+        if run['context'].get('review_policy') == 'automatic_clear' and rows[0]['stage'] in {'frames', 'clips'}:
+            raise ProductionRunError('This candidate is machine-managed; the worker owns its decision and continuation')
         if rows[0]['stage'] == 'look' and decision == 'approved':
             budget = await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
             visual = await self.look_review(project_id=project_id, user_id=user_id, row=rows[0],

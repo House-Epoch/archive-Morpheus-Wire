@@ -1,0 +1,51 @@
+---
+tags: [type/report, area/media, project/morpheus-wire]
+updated: 2026-09-06
+---
+# MS Autonomous Production Verification
+
+Implementation: [[MS Autonomous Sequential Production]]. Release branch:
+`codex/autonomous-sequential-media`, based on `d4c2b248` from current main.
+
+## Automated evidence
+
+- Entire PostgreSQL contract suite: 432 passed, including 57 automatic-policy
+  tests executing the additive migration. The new cases cover clip machine
+  acceptance, retained differences, exact provider/usage/frame/delivery binding,
+  stale human decisions, bounded repairs, frame-to-video continuation,
+  production AV reservation replay and fenced submission.
+- Initial expanded Python media suite: 1,001 passed, nine failures. Four
+  failures reproduced on main (gateway projection fixtures omitted
+  `media_status`; historical recovery fixtures expected new input preparation).
+  Those fixtures were corrected. The other failures were updated test doubles
+  for the newly required AV service, consolidated budget projection and
+  historical policy routing. Focused reruns and final release results follow.
+- Full frontend suite initially had 579 passes and one obsolete expectation
+  for the removed review-policy selector; its corrected component suite passes.
+- TypeScript build passes. ESLint has zero errors and one existing
+  `TimelineBar.tsx` hook dependency warning.
+- Production AV cold replay test passes with one intercepted POST, one settled
+  usage identity and retained malformed-response evidence. Recovery works after
+  authorization closes; new submission does not.
+- Worker assembly test uses actual FFmpeg, persists four export kinds, discards
+  temporary directories and re-reads their exact cloud manifests. The focused
+  output/runtime suite passes 26 tests.
+
+These tests use synthetic provider and cloud adapters or an isolated local
+Postgres engine. They do not attest hosted visual quality, real provider
+understanding, charges or browser-closed cloud execution.
+
+## Hosted release evidence
+
+Pending deployment and live verification. No generation or policy transition
+has been performed as of this pre-release report. The Brass Key run is
+`b1c71e04-fd7f-4c5b-95e7-7bec27800e82`; its pre-transition version is 6,
+policy `human_every_frame`, committed cost 3,115,536 microUSD and held cost
+2,598,304 microUSD. The authorized maximum is 40,000,000 microUSD including
+10,000,000 microUSD repair allowance. Its existing image count is one.
+
+The release must record migration application, identical web/worker revisions,
+post-deploy probe, native Studio verification, the exact policy amendment,
+first-frame reuse, updated second-frame storyboard context, machine clip
+evaluation, browser-closed continuation and final export. Do not interpret
+this pre-release section as a live-generation claim.

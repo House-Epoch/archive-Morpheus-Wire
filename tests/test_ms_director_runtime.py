@@ -126,6 +126,8 @@ async def test_video_approval_authors_missing_clip_lane_before_rendering(monkeyp
     monkeypatch.setattr(runtime_module, 'XaiResponsesTransport', Transport)
     monkeypatch.setattr('pipeline.directing.image_transport.ReplicateImageTransport', Transport)
     monkeypatch.setattr('pipeline.directing.video_transport.VideoTransportSuite', Transport)
+    monkeypatch.setattr('pipeline.directing.av_transport.ReplicateAVTransport', Transport)
+    monkeypatch.setattr('pipeline.production.autonomous_av.ProductionAVObservation', lambda *args, **kwargs: None)
     monkeypatch.setattr('pipeline.production.media_execution.PaidMediaExecution', lambda *args, **kwargs: None)
     monkeypatch.setattr('pipeline.directing.intent_authoring.prepare_claimed_production', prepare)
     result = await runtime_module._execute_claimed(None, context=context, project_dir=tmp_path)

@@ -30,7 +30,7 @@ class RunRequest(StrictRequest):
     authoring_revision: str = Field(min_length=1, max_length=220)
     plan: dict[str, Any]
     revision_stamp: dict[str, Any]
-    review_policy: Literal['human_every_frame', 'automatic_clear_after_scene_opening', 'automatic_clear'] = 'automatic_clear'
+    review_policy: Literal['automatic_clear'] = 'automatic_clear'
     refs: dict[str, Any] = Field(default_factory=dict)
     authorize_framing: Literal[True]
     authorize_clip_timing: bool = False
@@ -297,6 +297,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             budget = await runs.budget.snapshot(project_id=project_id, user_id=actor, run_id=str(run_id))
             reviews = await runs.reviews(project_id=project_id, user_id=actor, run_id=str(run_id))
             for item in reviews:
+                item['machine_managed'] = row['context'].get('review_policy') == 'automatic_clear'
                 item['current'] = item['revision_stamp'] == budget['revision_stamp']
                 if item['stage'] == 'look' and row['context'].get('refs', {}).get('visual_bible'):
                     # The approved context supersedes the draft, without
@@ -304,8 +305,11 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                     item['current'] = False
             # Poll metadata without downloading review media or running image preflights.
             # The full read still authenticates and enriches the exact displayed candidate.
-            for item in ([] if summary_only else reviews):
-                if item['decision'] != 'pending' or not item['current']:
+            display_reviews = list(reversed(reviews)) if row['context'].get('review_policy') == 'automatic_clear' else reviews
+            for item in ([] if summary_only else display_reviews):
+                if not item['machine_managed'] and (item['decision'] != 'pending' or not item['current']):
+                    continue
+                if item['machine_managed'] and item['stage'] == 'look':
                     continue
                 candidate = await runs._json(project_id, actor, item['candidate_reference'], 'manifest')
                 if item['stage'] == 'look':
@@ -357,6 +361,13 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                             runs, project_id=project_id, user_id=actor,
                             run=row, job=jobs[0], result=result, detail=detail),
                     }
+                    if (row['context'].get('review_policy') == 'automatic_clear'
+                            and detail.get('format') == 'ms.machine_take_blocked/v1'
+                            and detail.get('actor') == 'machine' and detail.get('stage') == result.get('stage')):
+                        verdict = await runs._json(project_id, actor, detail['verdict_reference'], 'observation')
+                        if (verdict.get('run_id') == str(run_id) and verdict.get('decision') == 'blocked'
+                                and verdict.get('target_id') == detail.get('target_id')):
+                            diagnostic['message'] = verdict['reason']
                     target = storage_replacement_target(detail)
                     if target and result.get('stage') in {'prepare', 'frames', 'clips'}:
                         from pipeline.production.replacements import (
@@ -373,7 +384,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                             diagnostic['resolution'] = {'action': 'resume_authorized_replacement', 'stage': result['stage']}
             next_stage = None
             if (row['status'] == 'ready' and not diagnostic
-                    and not any(item['decision'] == 'pending' and item['current'] for item in reviews)
+                    and not any(item['decision'] == 'pending' and item['current'] and not item['machine_managed'] for item in reviews)
                     and (latest_job is None or latest_job['status'] == 'complete')):
                 # Every slot is required. These are the current accepted-take
                 # pointers, not historical images or the last operation name.
@@ -387,8 +398,11 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                     if not clips or any(not slot.get('accepted_take_id') for slot in clips):
                         next_stage = 'clips'
             capacity = None if summary_only else await runs.coverage_capacity(project_id=project_id, user_id=actor, row=row)
+            from pipeline.production.execution_state import execution_state
+            execution = await execution_state(runs.client, run=row, budget=budget, jobs=jobs,
+                reviews=reviews, diagnostic=diagnostic)
             return {'run': row, 'budget': budget, 'reviews': reviews, 'diagnostic': diagnostic,
-                    'latest_job': latest_job, 'next_stage': next_stage, 'coverage_capacity': capacity}
+                    'latest_job': latest_job, 'next_stage': next_stage, 'coverage_capacity': capacity, 'execution': execution}
         except HTTPException:
             raise
         except Exception as exc:

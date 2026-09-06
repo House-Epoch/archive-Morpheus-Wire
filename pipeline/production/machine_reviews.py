@@ -20,14 +20,19 @@ POLICY = 'automatic_clear'
 
 
 def frame_verdict(*, project_id, user_id, run_id, candidate_reference, candidate, observation):
+    return take_verdict(stage='frames', project_id=project_id, user_id=user_id, run_id=run_id,
+        candidate_reference=candidate_reference, candidate=candidate, observation=observation)
+
+
+def take_verdict(*, stage, project_id, user_id, run_id, candidate_reference, candidate, observation, blocked_reason=None):
     """Decision policy only; exact SDK/cloud/paid provenance is checked below."""
     acceptance = candidate['acceptance']
-    if (candidate.get('format') != 'ms.director_review/v1' or candidate.get('stage') != 'frames'
-            or candidate.get('target_id') != acceptance.get('frame_id')
+    if (stage not in {'frames', 'clips'} or candidate.get('format') != 'ms.director_review/v1' or candidate.get('stage') != stage
+            or candidate.get('target_id') != acceptance.get('frame_id' if stage == 'frames' else 'clip_id')
             or candidate.get('revision_stamp') != acceptance.get('expected_revision_stamp')
             or candidate.get('artifact_reference') != acceptance.get('artifact_reference')
             or candidate.get('observation_reference') != acceptance.get('observation_reference')
-            or observation.get('modality') != 'still'
+            or observation.get('modality') != ('still' if stage == 'frames' else 'sampled_video')
             or observation.get('intent_id') != candidate['target_id']
             or observation.get('artifact_id') != candidate['artifact_reference']['artifact_id']):
         raise DirectorInputError('Machine review requires the exact current frame candidate and observation')
@@ -35,9 +40,11 @@ def frame_verdict(*, project_id, user_id, run_id, candidate_reference, candidate
     decision = 'repair' if blocking else 'accept'
     reason = ('Blocking story, continuity or visual-contract differences require a bounded repair from the saved observation.'
               if blocking else 'No blocking differences were observed; retain the exact nonblocking details for subsequent direction.')
+    if blocking and blocked_reason:
+        decision, reason = 'blocked', blocked_reason
     return {'format': FORMAT, 'verdict_id': str(uuid5(UUID(run_id), 'machine-take:' + digest(candidate_reference))),
         'run_id': run_id, 'owner_user_id': user_id, 'project_id': project_id,
-        'stage': 'frames', 'target_id': candidate['target_id'], 'revision_stamp': candidate['revision_stamp'],
+        'stage': stage, 'target_id': candidate['target_id'], 'revision_stamp': candidate['revision_stamp'],
         'candidate_reference': candidate_reference, 'observation_reference': candidate['observation_reference'],
         'observer_attempt_id': str(UUID(acceptance['observer_attempt_id'])), 'policy': POLICY,
         'decision': decision, 'actor': 'machine', 'reviewer_user_id': None, 'reason': reason,
@@ -61,6 +68,14 @@ class MachineTakeReviews:
 
     async def frame(self, *, project_id, user_id, run_id, candidate_reference,
                     job_id, fence_token, fence_version):
+        return await self.take(stage='frames', project_id=project_id, user_id=user_id, run_id=run_id,
+            candidate_reference=candidate_reference, job_id=job_id, fence_token=fence_token, fence_version=fence_version)
+
+    async def clip(self, **kwargs):
+        return await self.take(stage='clips', **kwargs)
+
+    async def take(self, *, stage, project_id, user_id, run_id, candidate_reference,
+                   job_id, fence_token, fence_version):
         candidate, candidate_text = await self._document(project_id, user_id, candidate_reference, 'manifest')
         acceptance = candidate['acceptance']
         observation, observation_text = await self._document(project_id, user_id,
@@ -79,8 +94,29 @@ class MachineTakeReviews:
                 or task['TARGET']['artifact'] != candidate['artifact_reference']):
             raise DirectorInputError('Machine observer inspected a different direction or artifact')
         await self.observer.validate_output(prepared, observation)
-        verdict = frame_verdict(project_id=project_id, user_id=user_id, run_id=run_id,
-            candidate_reference=candidate_reference, candidate=candidate, observation=observation)
+        if stage == 'clips':
+            from pipeline.production.autonomous_av import validate_clip_av
+            evidence, _ = await self._document(project_id, user_id,
+                acceptance['observation_evidence_reference'], 'manifest')
+            if task.get('observation_evidence_reference') != acceptance['observation_evidence_reference']:
+                raise DirectorInputError('Clip observer inspected different video/audio evidence')
+            await validate_clip_av(self.client, self.cloud, project_id=project_id, user_id=user_id,
+                run_id=run_id, source=candidate['artifact_reference'], proof=evidence['av_observation'],
+                input_reference=acceptance['input_reference'], request_reference=acceptance['request_reference'])
+        blocked_reason = None
+        if any(item['severity'] == 'blocking' for item in observation['differences']):
+            prior = await self.client.select_rows('morpheuswire_machine_take_verdicts', filters={
+                'id': 'eq.'+str(uuid5(UUID(run_id), 'machine-take:'+digest(candidate_reference))),
+                'run_id': 'eq.'+str(UUID(run_id)), 'limit': '1'})
+            if prior:
+                # A later reservation cannot rewrite this immutable decision.
+                if prior[0]['candidate_reference'] != candidate_reference or prior[0]['observation'] != observation:
+                    raise DirectorInputError('Machine verdict history differs from the exact paid evidence')
+                return prior[0]
+            blocked_reason = await self.client.rpc('morpheuswire_machine_repair_block_reason', {
+                **ProductionBudget._ids(run_id, user_id), 'p_stage': stage, 'p_target_id': candidate['target_id']})
+        verdict = take_verdict(stage=stage, project_id=project_id, user_id=user_id, run_id=run_id,
+            candidate_reference=candidate_reference, candidate=candidate, observation=observation, blocked_reason=blocked_reason)
         stored = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(verdict),
             media_type='application/json', role='observation')
         row = await self.client.rpc('morpheuswire_record_machine_take_verdict', {

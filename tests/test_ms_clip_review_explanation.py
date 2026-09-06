@@ -58,7 +58,7 @@ def clip_review(request, monkeypatch):
     service._json = MethodType(ProductionRuns._json, service)
     service.client.create_signed_url = AsyncMock(return_value='https://storage.example/exact-clip.mp4')
     service.client.select_rows = AsyncMock(return_value=[])
-    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': revision}))
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': revision, 'plan': {}}))
     service.reviews = AsyncMock(return_value=[review])
     # The v2 SDK is covered in its own suite; this route test isolates exact
     # cloud identity and the authenticated API projection from subprocess setup.

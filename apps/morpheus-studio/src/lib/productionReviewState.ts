@@ -18,10 +18,10 @@ export function productionReviewIdentity(review: ProductionReview | undefined): 
 
 export function productionStateIdentity(value: {
   run: ProductionRun; budget: Record<string, unknown>; reviews: ProductionReview[];
-  diagnostic?: ProductionDiagnostic | null; latest_job?: unknown; next_stage?: unknown;
+  diagnostic?: ProductionDiagnostic | null; latest_job?: unknown; next_stage?: unknown; execution?: unknown;
 }): string {
   return stable({ run: value.run, budget: value.budget, diagnostic: value.diagnostic ?? null,
-    latest_job: value.latest_job ?? null, next_stage: value.next_stage,
+    latest_job: value.latest_job ?? null, next_stage: value.next_stage, execution: value.execution,
     reviews: value.reviews.map(review => ({ identity: productionReviewIdentity(review), current: review.current,
       decision: review.decision, reviewer: review.reviewer_user_id, reason: review.reason })) });
 }

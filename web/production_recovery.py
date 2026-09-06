@@ -29,6 +29,7 @@ _REASONS = {
     ("awaiting_wallet_settlement", "database_transaction_retry"),
 }
 _SAFE_CLOUD_MESSAGES = {
+    'The remaining authorized budget or observation call allowance cannot cover full video/audio evaluation. No new clip was submitted.',
     (
         "This production plan has used its approved response-repair or creative-replan call allowance. "
         "No new request was submitted. Review the existing results and approve a revised plan before requesting another repair."
@@ -56,6 +57,9 @@ def _operator_message(detail: dict, *, run_id: str, stage: str) -> str:
         "DirectorInputError",
         "HandoffContractError",
         "VideoProfileError",
+        "AVAuditError",
+        "ClipAcceptanceError",
+        "ProductionOutputError",
     }:
         # run_claimed explicitly keeps these source/contract/capacity messages;
         # transport and database exceptions cannot enter this category.

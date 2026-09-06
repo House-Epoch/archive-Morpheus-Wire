@@ -45,6 +45,11 @@ function evidenceText(value: unknown): string {
   return JSON.stringify(value);
 }
 
+function visibleReview(reviews: ProductionReview[]): ProductionReview | undefined {
+  return [...reviews].reverse().find(item => item.machine_managed && item.stage !== 'look')
+    || reviews.find(item => item.decision === 'pending' && item.current !== false);
+}
+
 export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Props) {
   useOverlayLock('production-run', true);
   const [run, setRun] = useState<ProductionRun | null>(null);
@@ -52,11 +57,12 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const [reviews, setReviews] = useState<ProductionReview[]>([]);
   const [diagnostic, setDiagnostic] = useState<ProductionDiagnostic | null>(null);
   const [budget, setBudget] = useState<Record<string, unknown> | null>(null);
+  const [execution, setExecution] = useState<Awaited<ReturnType<typeof API.productionRuns.get>>['execution']>();
   const [endingPlan, setEndingPlan] = useState(false);
   const [endReason, setEndReason] = useState('');
   const [caps, setCaps] = useState<Record<string, string>>({});
   const [allocations, setAllocations] = useState<Record<string, { minimum: string; target: string; maximum: string }>>({});
-  const [policy, setPolicy] = useState<ProductionRun['context']['review_policy']>('automatic_clear');
+  const policy = 'automatic_clear' as const;
   const [automaticReason, setAutomaticReason] = useState('Continue sequentially within the current budget and creative instructions. Retain nonblocking observations for the next shot; repair only blocking problems within the existing limits.');
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [replacementReason, setReplacementReason] = useState('');
@@ -87,7 +93,9 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const readyMedia = useRef<Record<string, string>>({});
   const video = useRef<HTMLVideoElement | null>(null);
   const playback = useRef<{ identity: string; time: number; playing: boolean } | null>(null);
-  const review = reviews.find(item => item.decision === 'pending' && item.current !== false);
+  const review = visibleReview(reviews);
+  const automatic = run?.context.review_policy === 'automatic_clear';
+  const humanReview = Boolean(review && !automatic && !review.machine_managed);
   const reviewIdentity = productionReviewIdentity(review);
   const reason = reviewNotes[reviewIdentity] || '';
   const setReason = (value: string) => setReviewNotes(old => ({ ...old, [reviewIdentity]: value }));
@@ -118,9 +126,8 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           if (changed || renewAccess || expiredSoon) {
             const full = await API.productionRuns.get(projectId, result.run.run_id);
             if (generation !== loadGeneration.current) return;
-            const next = full.reviews.find(item => item.decision === 'pending' && item.current !== false);
-            if (video.current && productionReviewIdentity(next) === productionReviewIdentity(previous?.reviews
-              .find(item => item.decision === 'pending' && item.current !== false))) {
+            const next = visibleReview(full.reviews);
+            if (video.current && productionReviewIdentity(next) === productionReviewIdentity(visibleReview(previous?.reviews || []))) {
               playback.current = { identity: productionReviewIdentity(next), time: video.current.currentTime,
                 playing: !video.current.paused };
             }
@@ -128,6 +135,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
             snapshot.current = full;
             accessRefreshedAt.current = Date.now();
             setRun(full.run); setReviews(full.reviews); setBudget(full.budget); setDiagnostic(full.diagnostic || null);
+            setExecution(full.execution);
           }
         } else if (!background || snapshot.current) {
           snapshot.current = null; latestReview.current = undefined;
@@ -245,12 +253,11 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
       plan: { schema_version: '1.0.0', budget_revision: budgetRevision, frame_mode: lower === upper ? 'exact' : 'banded',
         requested_frames: target, lower_frames: lower, upper_frames: upper, reserve_slots: 0,
         scene_allocations: scenes, tariff_revision: bootstrap.tariff_revision, ...values } });
-    if (policy === 'automatic_clear') onClose();
-    else await reload();
+    await reload();
   }
 
   async function decide(decision: 'approved' | 'rejected') {
-    if (!review || !run || !inspected || !readyForDecision || inspectedIdentity.current !== reviewIdentity || !mediaReadyFor(reviewIdentity)) return;
+    if (!humanReview || !review || !run || !inspected || !readyForDecision || inspectedIdentity.current !== reviewIdentity || !mediaReadyFor(reviewIdentity)) return;
     // A focus/poll response may be in flight, but a decision always performs
     // its own fresh owned read and retains the exact displayed candidate.
     await loadInFlight.current;
@@ -261,7 +268,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
     const fresh = await API.productionRuns.get(projectId, run.run_id, true);
     const pending = fresh.reviews.find(item => item.id === review.id && item.decision === 'pending' && item.current !== false);
     if (!pending || productionReviewIdentity(pending) !== reviewIdentity || fresh.run.version !== run.version
-      || fresh.run.status === 'closed') {
+      || fresh.run.status === 'closed' || fresh.run.context.review_policy === 'automatic_clear' || pending.machine_managed) {
       setInspected(false); inspectedIdentity.current = '';
       await reload(); throw new Error('This review changed. Your draft notes are retained for the original review; inspect the current result before deciding.');
     }
@@ -292,10 +299,16 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const modal = <div className="edit-media-modal-backdrop" data-testid="production-run-modal">
     <div className="edit-media-modal" role="dialog" aria-modal="true" aria-labelledby="production-run-title">
       <div className="edit-media-modal-header">
-        <span className="edit-media-modal-title" id="production-run-title">{endingPlan ? 'End production plan' : review?.stage === 'look' ? 'Review visual bible' : review ? 'Review generated take' : run ? 'Production approval' : 'Production budget'}</span>
+        <span className="edit-media-modal-title" id="production-run-title">{endingPlan ? 'End production plan' : automatic ? 'Production progress' : review?.stage === 'look' ? 'Review visual bible' : review ? 'Review generated take' : run ? 'Production approval' : 'Production budget'}</span>
         <button type="button" className="edit-media-modal-close" onClick={onClose} disabled={busy} aria-label="Close"><X size={14} /></button>
       </div>
       <div className="edit-media-modal-body" style={{ overflowY: 'auto' }}>
+        {automatic && execution ? <p role="status">{execution.message}</p> : null}
+        {automatic && budget ? <p>Spent ${(Number(budget.committed_micro_usd || 0) / 1_000_000).toFixed(6)}.
+          Reserved ${(Number(budget.held_micro_usd || 0) / 1_000_000).toFixed(6)}. You can close this view; production continues on the worker.</p> : null}
+        {automatic && execution && ['queued', 'preparing', 'generating', 'examining', 'repairing', 'directing', 'continuing'].includes(execution.status)
+          ? <button type="button" className="edit-media-modal-cancel" disabled={busy || !stateReady}
+              onClick={() => void act(async () => { await API.workers.cancelAll(projectId); await reload(); })}>Stop production</button> : null}
         {loading ? <p>Loading current production state…</p> : null}
         {error ? <div role="alert" className="edit-media-modal-error">{error}</div> : null}
         {refreshError ? <div role="alert" className="edit-media-modal-error">{refreshError}</div> : null}
@@ -369,9 +382,9 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           <p>{review.observation?.summary}</p>
           {!!review.observation?.differences?.length && <div><strong>Observed differences</strong><ul>{review.observation.differences.map((item, i) => <li key={i}>{evidenceText(item)}</li>)}</ul></div>}
           {!!review.observation?.uncertainties?.length && <div><strong>Uncertain or unobserved</strong><ul>{review.observation.uncertainties.map((item, i) => <li key={i}>{evidenceText(item)}</li>)}</ul></div>}
-          <label><input type="checkbox" checked={inspected} disabled={!readyForDecision || busy || !stateReady} onChange={event => { setInspected(event.target.checked); inspectedIdentity.current = event.target.checked ? reviewIdentity : ''; }} />
+          {humanReview ? <><label><input type="checkbox" checked={inspected} disabled={!readyForDecision || busy || !stateReady} onChange={event => { setInspected(event.target.checked); inspectedIdentity.current = event.target.checked ? reviewIdentity : ''; }} />
             {review.stage === 'look' ? 'I reviewed every visual choice, lock and shown reference image. Missing references remain unapproved.' : review.stage === 'clips' ? 'I watched the full clip, checked its audio and reviewed these uncertainties.' : 'I inspected this exact image and reviewed these uncertainties.'}</label>
-          <label>Review reason<textarea className="edit-media-modal-prompt" value={reason} maxLength={8000} disabled={busy} onChange={event => setReason(event.target.value)} /></label>
+          <label>Review reason<textarea className="edit-media-modal-prompt" value={reason} maxLength={8000} disabled={busy} onChange={event => setReason(event.target.value)} /></label></> : <p>Machine-managed result. Observations inform the next shot automatically.</p>}
         </> : !loading && run ? <>
           <p>{run.context.review_policy === 'automatic_clear'
             ? 'Production continues automatically within the stored budget and creative instructions. You can inspect results or intervene at any time.'
@@ -407,11 +420,6 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
             <label key={key}>{key}<input className="edit-media-modal-prompt" style={{ minHeight: 0 }} inputMode="numeric" aria-label={`${scene.title} ${key}`}
               value={allocations[scene.scene_id]?.[key] || ''} disabled={busy} onChange={event => setAllocations(old => ({ ...old,
                 [scene.scene_id]: { ...old[scene.scene_id], [key]: event.target.value } }))} /></label>)}</fieldset>)}
-          <label>Review policy<select className="edit-media-modal-prompt" style={{ minHeight: 0 }} value={policy} disabled={busy} onChange={event => setPolicy(event.target.value as typeof policy)}>
-            <option value="automatic_clear">Continue automatically within budget</option>
-            <option value="human_every_frame">Review every frame</option>
-            <option value="automatic_clear_after_scene_opening">Review scene openings; continue automatically only on clear frames</option>
-          </select></label>
           <label><input type="checkbox" checked={framingApproved} disabled={busy} onChange={event => setFramingApproved(event.target.checked)} />
             Allow visual framing, camera choices, references and performance within these limits. Preserve the authored story, identities, dialogue and outcomes; omit no story moments.</label>
           <label><input type="checkbox" checked={clipTimingApproved} disabled={busy} onChange={event => setClipTimingApproved(event.target.checked)} />
@@ -435,7 +443,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
         {!stateReady ? null : endingPlan && run ? <button type="button" className="edit-media-modal-apply" disabled={busy || !endReason.trim()}
           onClick={() => void act(async () => { await API.productionRuns.close(projectId, run, endReason.trim());
             runId.current = crypto.randomUUID(); setCaps({}); setFramingApproved(false); setClipTimingApproved(false); setAuthoringReason('');
-            setEndingPlan(false); setEndReason(''); await reload(); })}>End plan and prepare a new budget</button> : review ? <>
+            setEndingPlan(false); setEndReason(''); await reload(); })}>End plan and prepare a new budget</button> : humanReview && review ? <>
           <button type="button" className="edit-media-modal-cancel" disabled={busy || !inspected || !readyForDecision || !reason.trim()} onClick={() => void act(() => decide('rejected'))}>{review.stage === 'look' ? 'Request visual changes' : 'Reject take'}</button>
           <button type="button" className="edit-media-modal-apply" disabled={busy || !inspected || !readyForDecision || !reason.trim() || unresolvedLook || invalidLook || rendererBlocked} onClick={() => void act(() => decide('approved'))}>{review.stage === 'look' ? 'Approve visual bible' : 'Approve take and continue'}</button>
         </> : run && diagnostic?.replacement ? <button type="button" className="edit-media-modal-apply"

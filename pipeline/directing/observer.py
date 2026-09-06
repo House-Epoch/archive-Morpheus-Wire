@@ -137,6 +137,14 @@ async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: s
                 or not evidence.get('samples') or not evidence.get('limitations')):
             raise DirectorInputError('Video observer temporal evidence does not match its exact take')
         selected = [(row['artifact'], (identity,), (), 'video_sample') for row in evidence['samples']]
+        if evidence.get('av_observation'):
+            from pipeline.production.autonomous_av import validate_clip_av
+            report = await validate_clip_av(cloud.client, cloud, project_id=project_id,
+                user_id=user_id, run_id=director_task['PROJECT']['production_run_id'],
+                source=artifact_reference, proof=evidence['av_observation'], input_reference=director_input_reference)
+            from pipeline.production.board import canonical
+            evidence = {**evidence, 'full_av_report': report,
+                'full_av_report_canonical': canonical(report).decode()}
         modality = 'sampled_video'
     else:
         if observation_evidence_reference is not None:
@@ -170,6 +178,12 @@ async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: s
     schema = json.loads((ROOT/'vendors/story_atom/storyatom/contracts/handoff-v1.schema.json').read_text(encoding='utf-8'))
     output_schema = {'$ref': '#/$defs/ArtifactObservation', '$defs': schema['$defs']}
     instruction = (SPEC/'prompts/OBSERVER.md').read_text(encoding='utf-8')+'\n\n'+_json(output_schema)
+    if evidence.get('full_av_report'):
+        instruction += ('\nCompare the full_av_report timestamped visual findings and audible dialogue with the authored '
+            'story and selected delivery interval. Report blocking identity, story, missing dialogue, or technical '
+            'violations as blocking differences. Retain minor compatible deviations and provider coverage limitations '
+            'as nonblocking findings. This is indirect full-source audiovisual evidence, not direct listening by you; '
+            'do not claim complete per-frame attention or remove sampled-video uncertainties.')
     task = {'CALL': {'agent_role': 'observer', 'execution_mode': director_task['CALL']['execution_mode'],
         'prompt_release': RELEASE, 'context_manifest': director_task['CALL']['context_manifest']},
         'TARGET': {'intent_id': identity, 'intent': intent, 'artifact': artifact_reference,
