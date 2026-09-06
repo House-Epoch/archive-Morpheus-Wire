@@ -55,6 +55,110 @@ before a first POST. Changed or unavailable metadata leaves the request unsubmit
 
 ## Operator integration
 
+The recognized queue operation is `operator_av_audit`. The operator CLI
+`python -m scripts.ms_av_operator` defaults to read-only inspection and requires
+explicit `--project-id`, `--user-id`, and `--artifact-id`. The artifact is an owned
+immutable selection, or an existing audit control for read-only recovery status.
+`--dispatch --worker-revision DEPLOYED_REVISION` explicitly enqueues the selected
+pair. There is no CLI provider execution or FFmpeg preparation. The Railway worker
+performs those steps in disposable scratch, using the existing project fence and
+two-second heartbeat. Local execution of the worker entrypoint is refused.
+
+Dispatch reads the original candidate, complete director context and ordered
+references, settled media attempt, clean media-contract proof and original wallet
+settlement. It then atomically creates an isolated owned audit project and queue
+row, bound to the exact selection hash. Repeating that selection returns the same
+dispatch and never resets the queue. Another selection cannot reuse the audit run
+or project identity. No provider budget is reserved by the developer-side command.
+
+For a parked error with both original attempts already submitted, pass the owned
+audit control to `--resume --resume-request-id EXACT_UUID --reason REASON`. Reuse
+that UUID if the dispatch response is uncertain. This atomic operation records the
+reason and prior result, and requeues the same job only when each attempt has a
+known provider ID or stored terminal response. It refuses active claims, extra
+attempts, unsubmitted slots without Stop proof, and unidentified POST holds. Replaying a
+resume cannot reset a live job. Completed responses and wallet finalization can
+recover entirely from Storage without a provider credential; a known ID awaiting
+GET still needs that account's credential. Neither action replaces attempts or
+returns unknown charges to the budget.
+
+Stop permanently removes first-POST authority for that audit. The generic queue
+cancel records an immutable stop marker immediately. Once the current fence is
+inactive, the capable worker's bounded sweep records each exact slot, cancels
+only reservations with no submission/receipt facts, and requeues the same job for
+recovery. A missing slot has explicit `never_reserved` evidence; it does not get
+a fabricated attempt or provider usage. A generic Retry cannot restore POST
+authority. Explicit resume of a stopped job may retrieve known paid IDs, with
+the canceled slots remaining canceled.
+
+Normal completion requires both real reports and both real usage rows. After
+Stop, wallet completion may use only the real known-cost rows if every other
+slot has durable never-submitted cancellation proof. Such an output is labeled
+`partial`, or `canceled` with zero provider spend if neither call began. It never
+claims a completed two-provider inspection. Unknown/submitting requests keep
+their holds and cannot qualify as canceled or zero cost. The existing atomic
+incremental wallet charge remains keyed to the original usage job, including a
+crash after its debit. Explicit known-result resume archives the prior queue
+claim count before resetting that transport counter; paid attempt counts and
+cost history remain unchanged.
+
+The selection is `ms.operator_av_selection/v1`, with these required fields:
+`source_project_id`, `user_id`, `source_run_id`, `clip_id`, `media_attempt_id`,
+`source_reference`, `candidate_reference`, `director_input_reference`,
+`direction_reference`, `compiled_request_reference`, complete ordered
+`image_references`, distinct `audit_project_id` and `audit_run_id`, `reason`,
+`recorded_at`, `expires_at`, `maximum_micro_usd:6000000`,
+`operator_authorized:true`, and `automatic_acceptance:false`. References are
+four-field immutable cloud references. The source must be an actual clean produced
+clip explicitly selected by the operator; a pending review is not human acceptance.
+The helper neither invents a selection nor turns a document's flag into permission.
+
+The complete context uses `ms.operator_av_semantic_context/v1`. Its compiled
+request view replaces only the original binary image URI fields in the renderer
+payload and ordered references with exact hash-bound visual-input indices. All
+prompt text, catalog records, authored sources, reference roles, profile, geometry
+and timing remain exact. The original compiled JSON bytes are copied separately
+to immutable Storage; the context records the original/copy references and exact
+replacement paths. This projection is an audit view, never a renderer request.
+Raw compiled input has an explicit32MB worker resource bound; the existing4MB
+complete paid-request limit still fails closed before a reservation. No text or
+image is truncated to fit either bound.
+
+A read-only cloud check measured the existing two-image720p canary request at
+694,185bytes and its projected view at6,156bytes. An offline actual compiled3
+fixture with the full source catalog and a valid synthetic1376×768PNG measured
+8,505,899bytes before projection and39,119bytes afterward, with exact semantic
+equality. These are size/copy checks, not new provider quality evidence.
+Authenticated metadata on2026-09-06 still explicitly limits Replicate's Gemini
+wrapper to ten images of at most7MB each; its schema/version matches the frozen
+evidence. Google's direct API has a different image-count contract. This adapter
+does not borrow that limit or omit references when a source clip needs eleven.
+
+Queue safety requires migration `20260907010000_ms_av_worker.sql` **before** the
+new worker build starts. It adds a capability-aware claim function preserving the
+existing claim, lease and revision-rescue rules. Old callers use the unchanged
+three-argument API, which passes no capabilities and cannot claim AV jobs even
+with a null origin. Updated workers advertise `operator_av_audit/v1` and handle
+the operation before ordinary authoring hydration and generic usage creation.
+No custom-origin race or local sidecar is used. Rollback workers leave AV jobs
+queued; they do not reinterpret them as an authoring stage.
+
+The claimed worker copies full source media and each original context artifact
+byte-for-byte, retaining original-to-copy hashes. It prepares full PCM and stores
+an immutable control reference under its live fence before either paid attempt.
+Stable attempt and usage IDs derive from the audit run. Recovery starts from the
+stored control and copied inputs, so changing or removing the original authoring
+inputs cannot cause a new POST. Known provider IDs use GET; unknown outcomes remain
+held. Polling is bounded; unresolved accounting stops with an operator diagnostic.
+
+Wallet completion independently rereads both exact authorization, attempt, usage,
+raw receipt and report records. Named receipt metrics must reproduce the two
+settled costs, and their sum must match the run with no unknown hold. Only then
+does the existing idempotent postpaid wallet function debit the exact usage job.
+The worker verifies the ledger and stores its completion before releasing the
+queue claim. Reports with parsing/semantic warnings retain their warnings and
+never become acceptance authority.
+
 1. Use an owned isolated project, a real public production budget, a real
    `morpheuswire_pipeline_jobs` claim and its matching running usage job. The
    budget's actual user/project/job binding is checked again in SQL at submission.
@@ -140,6 +244,14 @@ replacement reservation migration, which must land before running that composed
 suite. Existing xAI director function definitions remain byte-identical across
 230000. These checks are not a hosted concurrency proof or a paid canary.
 The operator service is not connected to automatic production or acceptance.
+The recognized-worker addition passes 247 affected Python tests and 35 actual
+PostgreSQL-engine tests. These cover legacy-claim exclusion,
+idempotent dispatch, exact fence recovery, source copying, missing usage,
+contradictory costs, an unknown POST, a crash after wallet debit, exact Stop
+cancellation proofs, partial wallet replay, and full semantic-context copying. These are
+synthetic PostgreSQL-engine and intercepted transport tests, not live deployment,
+provider quality, hosted contention or actual wallet proof. The worker migration
+is proposed and has not been applied by this change.
 Migration230000 and the subsequent run-purpose guard233000 were applied to public
 production in that order at06:10:47UTC on2026-09-06. Hosted rollback and installed
 postchecks confirmed the function/ACL composition and unchanged existing run,
