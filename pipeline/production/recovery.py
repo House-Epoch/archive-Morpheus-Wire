@@ -113,7 +113,8 @@ async def recover_paid_requests(persistence, *, project_id: str, user_id: str, r
             else:
                 raise PaidDirectorError('No installed recovery adapter for this paid category')
         except Exception as exc:  # noqa: BLE001 - bare-except-ok: return redacted failure and recover independent durable receipts
-            result = {'status': 'awaiting_reconciliation', 'reason': type(exc).__name__}
+            from core.production_outcomes import exception_fields
+            result = {'status': 'awaiting_reconciliation', 'reason': type(exc).__name__, **exception_fields(exc)}
         results.append({'attempt_id': attempt['id'], 'target_id': attempt['target_id'],
             'category': attempt['category'], 'result': result})
     return {'format': 'ms.paid_recovery/v1', 'run_id': run_id, 'results': results,

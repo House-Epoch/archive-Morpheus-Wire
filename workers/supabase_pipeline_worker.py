@@ -2989,6 +2989,39 @@ async def _journal_director_result(persistence, job: dict, *, project_id: str, j
         raise ProjectFenceOwnershipLost("Project fence lost before director result journal")
 
 
+def _parse_director_outcome(lines, *, binding, exit_code):
+    from core.production_outcomes import worker_outcome
+    from workers.director_result import parse_director_result
+    try:
+        return parse_director_result(
+            lines, run_id=binding["run_id"],
+            operation=binding["operation"], exit_code=exit_code)
+    except Exception:  # bare-except-ok: log fixed protocol failure, preserve the exception
+        log_event(
+            LOGGER, logging.ERROR, "worker_director_outcome",
+            **worker_outcome(binding, fault_code="result_protocol_invalid"))
+        raise
+
+
+async def _verify_director_outcome(persistence, *, project_id, user_id, binding, value):
+    from core.production_outcomes import worker_outcome
+    from workers.director_result import verify_director_result
+    outcome = {}
+    try:
+        counts = await verify_director_result(
+            persistence, project_id=project_id, user_id=user_id,
+            binding=binding, value=value, outcome=outcome)
+    except Exception:  # bare-except-ok: log fixed verification failure, preserve the exception
+        log_event(
+            LOGGER, logging.ERROR, "worker_director_outcome",
+            **worker_outcome(binding, fault_code="result_verification_failed"))
+        raise
+    log_event(
+        LOGGER, logging.ERROR if outcome["outcome_class"] == "fault" else logging.INFO,
+        "worker_director_outcome", **outcome)
+    return counts
+
+
 async def _transition_claimed_job(
     persistence: Any,
     job: dict[str, Any],
@@ -5618,6 +5651,7 @@ async def _stream_subprocess_output(
     progress_state: JobProgressState | None = None,
     tail_buffer: list[str] | None = None,
     tail_limit: int = 40,
+    private_director: bool = False,
 ) -> None:
     if stream is None:
         return
@@ -5628,7 +5662,7 @@ async def _stream_subprocess_output(
         text = line.decode(errors="ignore").rstrip()
         if not text:
             continue
-        if progress_state is not None:
+        if progress_state is not None and not private_director:
             cleaned = _LABEL_PREFIX_RE.sub("", _ANSI_RE.sub("", text))
             marker = _parse_marker(cleaned)
             if marker is not None:
@@ -9522,6 +9556,7 @@ async def _run_claimed_job_body(
             # errors routinely exceeds the generic 40-line diagnostic tail.
             # Keep enough bounded stdout to retain the complete report.
             tail_limit=256,
+            private_director=isinstance(payload.get("ms_director"), dict),
         )
     )
     stderr_task = asyncio.create_task(
@@ -9533,6 +9568,7 @@ async def _run_claimed_job_body(
             job_key=job_key,
             progress_state=progress_state,
             tail_buffer=stderr_tail,
+            private_director=isinstance(payload.get("ms_director"), dict),
         )
     )
     wait_task = asyncio.create_task(proc.wait())
@@ -10230,10 +10266,8 @@ async def _run_claimed_job_body(
 
         effective_returncode = int(proc.returncode or 0)
         if isinstance(payload.get("ms_director"), dict) and effective_returncode not in (-15, -2):
-            from workers.director_result import parse_director_result, verify_director_result
             ms_binding = payload["ms_director"]
-            ms_result = parse_director_result(stdout_tail, run_id=ms_binding["run_id"],
-                operation=ms_binding["operation"], exit_code=effective_returncode)
+            ms_result = _parse_director_outcome(stdout_tail, binding=ms_binding, exit_code=effective_returncode)
             # Even a refused result belongs in the existing fenced error
             # journal. Recovery can fail before a diagnostic artifact exists;
             # retaining its redacted error_type avoids replacing it with only
@@ -10246,7 +10280,8 @@ async def _run_claimed_job_body(
                     await _apply_user_stop(source="result_journal", row=stopped)
                     return
                 raise
-            counts = await verify_director_result(persistence, project_id=project_id, user_id=owner_user_id,
+            counts = await _verify_director_outcome(
+                persistence, project_id=project_id, user_id=owner_user_id,
                 binding=ms_binding, value=ms_result)
             ms_status = ms_result["status"]
             ms_message = {"complete": "Every required production output is accepted.",

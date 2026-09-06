@@ -549,13 +549,17 @@ class PaidImageDirector:
             terminal_receipt={'request_id': response['id'], 'status': 'failed' if failed else 'succeeded',
                 'response_digest': raw_artifact.sha256, 'actual_micro_usd': cost, 'actual_generated_ms': 0})
         if response.get('model') != attempt['tariff_snapshot']['model']:
-            return {'status': 'needs_input', 'attempt': attempt, 'output_reference': result_artifact.reference()}
+            return {'status': 'needs_input', 'reason': 'provider_model_mismatch',
+                    'attempt': attempt, 'output_reference': result_artifact.reference()}
         try:
             if prepared is None:
                 prepared, _ = await self._restore(project_id, user_id, attempt)
             await self.validate_output(prepared, envelope)
         except (HandoffContractError, DirectorInputError):
-            return {'status': 'needs_input', 'attempt': attempt, 'output_reference': result_artifact.reference()}
+            reason = ('observation_validation_failed' if self.ready_status == 'observation_ready'
+                      else 'paid_response_validation_failed')
+            return {'status': 'needs_input', 'reason': reason,
+                    'attempt': attempt, 'output_reference': result_artifact.reference()}
         return {'status': self.ready_status,
                 'attempt': attempt, 'output_reference': result_artifact.reference()}
 
