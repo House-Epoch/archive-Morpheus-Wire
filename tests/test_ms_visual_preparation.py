@@ -141,7 +141,7 @@ async def test_cloud_catalog_import_respects_explicit_reference_clear(monkeypatc
     plate_path = module._exact_reference_paths(entry, variant)[0]
     ledger = {'schema': 'morpheus.production_state/v1', 'artifacts': {variant['variant_id']: ledger_row}}
     rows = []
-    for path, content, mime, kind in [('graph/production_state.json', canonical(ledger), 'application/json', 'graph'),
+    for path, content, mime, kind in [('graph/production_state.json', canonical(ledger), 'application/json', 'graph_artifact'),
                                       (plate_path, pixels('blue', (64, 48)), 'image/png', 'cast_asset')]:
         key = 'test-project/' + path
         runtime.client.objects['project-assets/' + key] = content
@@ -149,7 +149,16 @@ async def test_cloud_catalog_import_respects_explicit_reference_clear(monkeypatc
                      'storage_bucket': 'project-assets', 'storage_object_path': key,
                      'checksum_sha256': hashlib.sha256(content).hexdigest(), 'byte_size': len(content),
                      'content_type': mime, 'asset_kind': kind})
+        runtime.client.rows[rows[-1]['id']] = rows[-1]
     runtime.client.list_project_assets = AsyncMock(return_value=rows)
+    original_select = runtime.client.select_rows
+
+    async def select_rows(table, *, filters, columns=None):
+        if table == 'morpheuswire_project_assets' and 'storage_object_path' in filters:
+            return []
+        return await original_select(table, filters=filters, columns=columns)
+
+    runtime.client.select_rows = select_rows
     original_contract = module.contract_call
 
     async def contracts(request):
@@ -166,3 +175,77 @@ async def test_cloud_catalog_import_respects_explicit_reference_clear(monkeypatc
     assert len(sources['imports']) == expected_imports
     assert len(imported_variant['assets']) == expected_imports
     assert imported_variant['availability'] == 'reference_pending'
+
+
+def legacy_runtime(*, immutable=True, logical='cast/composites/cast_clerk_ref.png'):
+    import hashlib
+    from pathlib import PurePosixPath
+
+    from persistence.assets.core import _storage_safe_object_path, guess_asset_kind
+
+    project, owner = 'the_brass_key__test', str(uuid4())
+    content = b'Exact cloud bytes; no image renderer is involved in this ownership test.'
+    sha, kind = hashlib.sha256(content).hexdigest(), guess_asset_kind(logical)
+    key = _storage_safe_object_path(f'{project}/.objects/{kind}/{sha}{PurePosixPath(logical).suffix}') if immutable else _storage_safe_object_path(f'{project}/{logical}')
+    row = {'id': str(uuid4()), 'project_id': project, 'logical_path': logical, 'asset_kind': kind,
+        'storage_bucket': 'project-assets', 'storage_object_path': key, 'checksum_sha256': sha,
+        'content_type': 'application/json' if logical.endswith('.json') else 'image/png', 'byte_size': len(content),
+        'metadata': {'project_id': project, 'owner_user_id': owner}}
+    rows = [deepcopy(row)]
+
+    async def select(table, *, filters, columns=None):
+        if table == 'user_projects':
+            return [{'id': project}] if filters['id'] == 'eq.'+project and filters['owner_user_id'] == 'eq.'+owner else []
+        return [deepcopy(item) for item in rows if all(
+            str(item.get(key)) == value[3:] if value.startswith('eq.') else str(item.get(key)) != value[4:]
+            for key, value in filters.items() if key != 'limit')]
+
+    client = SimpleNamespace(enabled=True, settings=SimpleNamespace(asset_bucket='project-assets'), select_rows=AsyncMock(side_effect=select),
+        download_storage_object=AsyncMock(return_value=content))
+    runtime = SimpleNamespace(identity={'project_id': project, 'user_id': owner}, client=client,
+        cloud=CloudArtifacts(client, namespace='test-visual'))
+    return runtime, row, rows, content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('immutable,logical', [(True, 'cast/composites/cast_clerk_ref.png'),
+    (False, 'cast/composites/cast_clerk_ref.png'), (False, 'graph/production_state.json')])
+async def test_legacy_import_uses_exact_writer_key_and_current_owned_index(immutable, logical):
+    runtime, row, _, content = legacy_runtime(immutable=immutable, logical=logical)
+    assert row['storage_object_path'].startswith('the_brass_key_test/')
+    assert not row['storage_object_path'].startswith(runtime.identity['project_id']+'/')
+    assert await module._legacy_bytes(runtime, row, 1000) == content
+    runtime.client.download_storage_object.assert_awaited_once_with(row['storage_bucket'], row['storage_object_path'])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('defect', ['foreign_row', 'foreign_owner', 'index_changed', 'foreign_metadata', 'collision', 'wrong_key', 'traversal', 'bad_checksum'])
+async def test_legacy_import_refuses_foreign_colliding_and_changed_bindings_before_download(defect):
+    runtime, row, rows, _ = legacy_runtime()
+    if defect == 'foreign_row':
+        row['project_id'] = 'the_brass_key_test'
+    elif defect == 'foreign_owner':
+        runtime.identity['user_id'] = str(uuid4())
+    elif defect == 'index_changed':
+        rows[0]['checksum_sha256'] = 'b'*64
+    elif defect == 'foreign_metadata':
+        row['metadata']['project_id'] = rows[0]['metadata']['project_id'] = 'the_brass_key_test'
+    elif defect == 'collision':
+        rows.append({**deepcopy(row), 'id': str(uuid4()), 'project_id': 'the_brass_key_test'})
+    elif defect == 'wrong_key':
+        row['storage_object_path'] = 'the_brass_key_test/unrelated.png'
+    elif defect == 'traversal':
+        row['logical_path'] = 'cast/../private.png'
+    elif defect == 'bad_checksum':
+        row['checksum_sha256'] = '../unrelated'
+    with pytest.raises((DirectorInputError, PermissionError)):
+        await module._legacy_bytes(runtime, row, 1000)
+    runtime.client.download_storage_object.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_legacy_import_still_rejects_changed_downloaded_bytes():
+    runtime, row, _, _ = legacy_runtime()
+    runtime.client.download_storage_object.return_value = b'changed'
+    with pytest.raises(DirectorInputError, match='changed before'):
+        await module._legacy_bytes(runtime, row, 1000)
