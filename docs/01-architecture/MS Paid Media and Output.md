@@ -282,3 +282,5 @@ Storage and the real item-reservation adapter. They verify original usage across
 same-job retries and opaque provider uncertainty. The broader interruption chain
 through observation and accepted next-context construction is a separate test
 surface; these checks do not claim new live frames or owner acceptance.
+
+Transient reservation SQLSTATE `55P03`/`40001` now produces a distinct `awaiting_reservation` worker outcome. The cloud diagnostic binds the attempted identity, saved request, run, revision and original current fence. The worker verifies that the attempt is absent or still unsubmitted and unpaid, then requeues the same job after 60 seconds. Submitted, paid, changed or stale claims cannot use this path; no provider request is implied by a reservation wait.

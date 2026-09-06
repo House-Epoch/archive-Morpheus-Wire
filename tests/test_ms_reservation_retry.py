@@ -1,7 +1,6 @@
 """Temporary database admission waits survive cloud restore and worker verification."""
-from copy import deepcopy
 import json
-from types import SimpleNamespace
+from copy import deepcopy
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -53,8 +52,16 @@ async def verify_emitted_reservation_retry(monkeypatch, runtime, result, stored,
         operation=binding['operation'], exit_code=75)
     job = {'id': runtime.fence['job_id'], 'project_fence_token': runtime.fence['fence_token'],
         'project_fence_version': runtime.fence['fence_version']}
-    assert await director_result.verify_director_result(db, project_id='test-project', user_id=db.user,
+    from workers import supabase_pipeline_worker as worker
+    events = []
+    monkeypatch.setattr(worker, 'log_event', lambda *args, **kwargs: events.append((args, kwargs)))
+    assert await worker._verify_director_outcome(db, project_id='test-project', user_id=db.user,
         binding=binding, value=parsed, job=job) == {'done': 0, 'expected': 1}
+    assert len(events) == 1
+    assert events[0][1]['outcome_class'] == 'controlled_pending'
+    assert events[0][1]['error_code'] == 'cloud_transaction_retry'
+    assert events[0][1]['location'] == 'media_reservation'
+    assert events[0][1]['database_code'] == diagnostic['database_code']
     db.rpc.assert_awaited_once_with('morpheuswire_validate_paid_recovery_claim', {
         'p_run_id': binding['run_id'], 'p_owner_user_id': db.user, 'p_job_id': job['id'],
         'p_fence_token': job['project_fence_token'], 'p_fence_version': job['project_fence_version']})
@@ -92,8 +99,8 @@ async def test_exact_cloud_retry_refuses_paid_or_stale_claims(monkeypatch, fault
         attempts=[attempt], corrupt=fault == 'corrupt')
     value['diagnostic_reference'] = reference
     if fault == 'stale_claim': db.rpc.side_effect = ValueError('current claim has been superseded')
-    kwargs = dict(project_id='test-project', user_id=db.user, binding=binding, value=value,
-        job=None if fault == 'missing_claim' else job)
+    kwargs = {'project_id': 'test-project', 'user_id': db.user, 'binding': binding, 'value': value,
+        'job': None if fault == 'missing_claim' else job}
     if fault:
         with pytest.raises((ValueError, RuntimeError)):
             await director_result.verify_director_result(db, **kwargs)
