@@ -1,0 +1,195 @@
+"""Real local FFmpeg, synthetic cloud authority; no provider or live export."""
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from pipeline.ensemble.export_policy import MS_NATIVE_SOURCE_POLICY
+from pipeline.ensemble.export_runtime import (
+    ExportRuntimeError,
+    _probe,
+    export_ordered_clips,
+)
+
+
+def command(args):
+    result = subprocess.run(args, capture_output=True, check=False)
+    assert result.returncode == 0, result.stderr.decode(errors='replace')[-1000:]
+    return result.stdout
+
+
+def tools():
+    ffmpeg, ffprobe = shutil.which('ffmpeg'), shutil.which('ffprobe')
+    if not ffmpeg or not ffprobe:
+        pytest.skip('FFmpeg is required')
+    return ffmpeg, ffprobe
+
+
+def clip(path, *, width=1920, height=1088, tone=440, stripes=True, seconds=1, audio_seconds=None):
+    ffmpeg, _ = tools()
+    pattern = (f"nullsrc=s={width}x{height}:r=24,geq=lum='if(mod(X,2),235,16)':cb=128:cr=128"
+               if stripes else f'color=c=blue:s={width}x{height}:r=24')
+    command([ffmpeg, '-v', 'error', '-y', '-f', 'lavfi', '-i', pattern, '-f', 'lavfi',
+        '-t', str(audio_seconds or seconds), '-i', f'sine=frequency={tone}:sample_rate=48000',
+        '-t', str(seconds), '-c:v', 'libx264',
+        '-crf', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(path)])
+
+
+def contract(path, *, identity='clip'):
+    _, ffprobe = tools()
+    probe = _probe(path, ffprobe)
+    from fractions import Fraction
+    video = next(s for s in probe['streams'] if s['codec_type'] == 'video'
+                 and not s.get('disposition', {}).get('attached_pic'))
+    audio = next(s for s in probe['streams'] if s['codec_type'] == 'audio')
+    duration = round(float(probe['format']['duration']) * 1000)
+    return {'id': identity, 'delivery': {'start_ms': 0, 'end_ms': duration}, 'measured_media': {
+        'duration_ms': duration, 'width': video['width'], 'height': video['height'],
+        'frame_rate': '24/1', 'motion_frame_count': int(video['nb_frames']),
+        'motion_duration_ms': round(int(video['duration_ts']) * Fraction(video['time_base']) * 1000),
+        'audio_duration_ms': round(int(audio['duration_ts']) * Fraction(audio['time_base']) * 1000),
+        'audio_stream_count': 1, 'has_audio_stream': True}}
+
+
+def export(directory, paths, **kwargs):
+    return export_ordered_clips(directory, project_id='native-test', ordered_clip_paths=paths,
+        export_policy=MS_NATIVE_SOURCE_POLICY, source_contracts=[contract(p, identity=str(i))
+            for i, p in enumerate(paths)], **kwargs)
+
+
+def test_native_master_keeps_1088_detail_order_audio_and_24fps(tmp_path):
+    high, low = tmp_path/'high.mp4', tmp_path/'low.mp4'
+    clip(high)
+    clip(low, width=1280, height=720, tone=880, stripes=False)
+    result = export(tmp_path, [high, low])
+    final = tmp_path/result.artifact_id
+    assert result.resolution == '1920x1088'
+    assert abs(result.duration_seconds-2) < .1
+    policy = result.export_policy
+    assert policy['frame_rate'] == '24/1'
+    assert policy['sources'][0]['transform'] == {'source_width': 1920, 'source_height': 1088,
+        'scaled_width': 1920, 'scaled_height': 1088, 'pad_left': 0, 'pad_top': 0, 'crop': None}
+    assert policy['sources'][1]['transform']['scaled_width'] == 1920
+    assert policy['sources'][1]['transform']['scaled_height'] == 1080
+    assert policy['sources'][1]['transform']['pad_top'] == 4
+    ffmpeg, ffprobe = tools()
+    video = next(s for s in _probe(final, ffprobe)['streams'] if s['codec_type'] == 'video')
+    assert video['nb_frames'] == '48'
+    # Alternating one-pixel columns cannot survive a720p intermediate. Inspect
+    # the native output's original high-frequency region, not just its header.
+    raw = command([ffmpeg, '-v', 'error', '-ss', '0.2', '-i', str(final), '-frames:v', '1',
+        '-vf', 'crop=256:16:832:536', '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'])
+    image = np.frombuffer(raw, dtype=np.uint8).reshape(16, 256).astype(float)
+    assert abs(image[:, 0::2].mean()-image[:, 1::2].mean()) > 150
+    second = command([ffmpeg, '-v', 'error', '-ss', '1.2', '-i', str(final), '-frames:v', '1',
+        '-vf', 'crop=2:2:960:540', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'])
+    assert np.frombuffer(second, dtype=np.uint8).reshape(-1, 3)[:, 2].mean() > 200
+    for start, tone in ((.2, 440), (1.2, 880)):
+        pcm = command([ffmpeg, '-v', 'error', '-ss', str(start), '-i', str(final), '-t', '0.4',
+            '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', 'pipe:1'])
+        samples = np.frombuffer(pcm, dtype='<f4')
+        peak = np.argmax(np.abs(np.fft.rfft(samples))) * 48000 / len(samples)
+        assert abs(peak-tone) < 5
+
+
+def test_old_720_cache_is_not_reused_for_native_policy(tmp_path):
+    source = tmp_path/'high.mp4'
+    clip(source)
+    old = export_ordered_clips(tmp_path, project_id='native-test', ordered_clip_paths=[source])
+    assert old.resolution == '1280x720'
+    native = export(tmp_path, [source])
+    assert not native.reused and native.resolution == '1920x1088'
+    assert native.content_hash != old.content_hash
+    assert export(tmp_path, [source]).reused
+
+
+def test_native_tracks_preserve_all97_frames_and_short_audio(tmp_path):
+    path = tmp_path/'fractional.mp4'
+    clip(path, width=1280, height=720, seconds=97/24, audio_seconds=2)
+    accepted = contract(path)
+    assert accepted['measured_media']['motion_frame_count'] == 97
+    assert accepted['measured_media']['duration_ms'] == 4042
+    result = export(tmp_path, [path])
+    final = _probe(tmp_path/result.artifact_id, tools()[1])
+    assert next(s for s in final['streams'] if s['codec_type'] == 'video')['nb_frames'] == '97'
+    assert abs(result.duration_seconds-97/24) < .05
+
+
+def test_native_preflight_selects_motion_not_leading_cover_and_checks_acceptance(tmp_path):
+    from copy import deepcopy
+
+    from pipeline.ensemble.export_policy import native_source_plan
+
+    path = tmp_path/'source.mp4'
+    clip(path, width=1280, height=720)
+    probe = _probe(path, tools()[1])
+    for stream in probe['streams']:
+        stream['index'] += 1
+    probe['streams'].insert(0, {'index': 0, 'codec_type': 'video', 'width': 320, 'height': 180,
+                               'disposition': {'attached_pic': 1}})
+    accepted = contract(path)
+    plan = native_source_plan([probe], [accepted])
+    assert plan['sources'][0]['motion_stream_index'] == 1
+    assert plan['width'] == 1280
+    high_probe, high_contract = deepcopy(probe), deepcopy(accepted)
+    high_probe['streams'][1].update(width=1920, height=1088)
+    high_contract['measured_media'].update(width=1920, height=1088)
+    small_probe, small_contract = deepcopy(probe), deepcopy(accepted)
+    small_probe['streams'][1].update(width=1376, height=768)
+    small_contract['measured_media'].update(width=1376, height=768)
+    mixed = native_source_plan([high_probe, small_probe], [high_contract, small_contract])
+    assert mixed['sources'][1]['transform']['scaled_height'] == 1070
+    assert mixed['sources'][1]['transform']['pad_top'] == 8  # Exact yuv420 chroma placement, not9.
+    wrong = deepcopy(accepted)
+    wrong['measured_media']['width'] = 1920
+    with pytest.raises(ExportRuntimeError, match='exact accepted'):
+        native_source_plan([probe], [wrong])
+    wrong = deepcopy(accepted)
+    wrong['delivery']['end_ms'] -= 42
+    with pytest.raises(ExportRuntimeError, match='exact accepted'):
+        native_source_plan([probe], [wrong])
+
+
+@pytest.mark.asyncio
+async def test_cloud_export_retains_old_bytes_and_rehydrates_native_master(tmp_path):
+    from tests.test_ms_production_output import setup
+    db, service, identity, put = await setup()
+    sources = []
+    for index in range(2):
+        path = tmp_path/f'source{index}.mp4'
+        await asyncio.to_thread(clip, path, width=1920 if index == 0 else 1280,
+            height=1088 if index == 0 else 720, stripes=index == 0)
+        record = db.snapshot['clips'][index]['acceptance']['record']
+        record.update(contract(path))
+        record['artifact'] = await put(path.read_bytes(), 'clip', 'video/mp4')
+        sources.append(path)
+    old_export = await asyncio.to_thread(export_ordered_clips, tmp_path, project_id=identity['project_id'],
+        ordered_clip_paths=sources, variant='ms_final', output_dir=tmp_path/'first')
+    old_raw = (tmp_path/'first'/Path(old_export.artifact_id).name).read_bytes()
+    assert old_export.resolution == '1280x720'
+    old = await put(old_raw, 'export', 'video/mp4')
+    for path in sources:
+        path.unlink()
+    projection = await service.current(**identity)
+    result = await service.export(**identity, projection=projection, kind='film', destination=tmp_path/'first')
+    _, manifest_raw = await service.cloud.read(**identity, artifact_id=result['manifest']['artifact_id'])
+    manifest = json.loads(manifest_raw)
+    assert manifest['resolution'] == '1920x1088'
+    assert result['artifact']['sha256'] != old['sha256']
+    assert manifest['export_policy']['format'] == MS_NATIVE_SOURCE_POLICY
+    assert [s['accepted_source']['artifact'] for s in manifest['export_policy']['sources']] == [
+        row['artifact'] for row in projection['clips']]
+    shutil.rmtree(tmp_path/'first')
+    assert (await service.cloud.read(**identity, artifact_id=old['artifact_id']))[1] == old_raw
+    recovered = await service.export(**identity, projection=await service.current(**identity),
+        kind='film', destination=tmp_path/'fresh')
+    _, recovered_raw = await service.cloud.read(**identity, artifact_id=recovered['artifact']['artifact_id'])
+    assert recovered_raw == recovered['path'].read_bytes()
+    assert next(s for s in _probe(recovered['path'], tools()[1])['streams']
+                if s['codec_type'] == 'video')['height'] == 1088

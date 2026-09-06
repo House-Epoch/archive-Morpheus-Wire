@@ -166,6 +166,7 @@ class ProductionOutput:
         destination = Path(destination)
         await asyncio.to_thread(destination.mkdir, parents=True, exist_ok=True)
         rows = projection[stage]
+        export_metadata = {}
         content_by_id = {}
         for row in rows:
             artifact, raw = await self.cloud.read(**identity, artifact_id=row['artifact']['artifact_id'],
@@ -206,6 +207,7 @@ class ProductionOutput:
         else:
             if scope not in {None, 'film', 'short_story'}:
                 raise ProductionOutputError('A trailer requires its own authored accepted clip lane')
+            from pipeline.ensemble.export_policy import MS_NATIVE_SOURCE_POLICY
             from pipeline.ensemble.export_runtime import export_ordered_clips
             paths = []
             for row in rows:
@@ -213,7 +215,12 @@ class ProductionOutput:
                 await asyncio.to_thread(source.write_bytes, content_by_id[row['id']])
                 paths.append(source)
             result = await asyncio.to_thread(export_ordered_clips, destination, project_id=project_id,
-                ordered_clip_paths=paths, variant='ms_final', output_dir=destination)
+                ordered_clip_paths=paths, variant='ms_final', output_dir=destination,
+                export_policy=MS_NATIVE_SOURCE_POLICY,
+                source_contracts=[{key: row[key] for key in
+                    ('id', 'acceptance_id', 'artifact', 'delivery', 'measured_media')} for row in rows])
+            export_metadata = {'export_policy': result.export_policy, 'resolution': result.resolution,
+                'duration_seconds': result.duration_seconds}
             path, mime = destination / Path(result.artifact_id).name, 'video/mp4'
             expected = sum(row['delivery']['end_ms']-row['delivery']['start_ms'] for row in rows)
             if abs(round(result.duration_seconds*1000)-expected) > max(100, len(rows)*42):
@@ -224,6 +231,7 @@ class ProductionOutput:
         manifest = await self.cloud.put(**identity, content=canonical({'format': 'ms.production_export/v1',
             'run_id': projection['run_id'], 'revision_stamp': projection['revision_stamp'], 'kind': kind,
             'scope': scope, 'input_fingerprint': projection['fingerprint'], 'artifact': artifact.reference(),
+            **export_metadata,
             'inputs': [{key: row[key] for key in ('id','acceptance_id','artifact')} for row in rows]}),
             media_type='application/json', role='manifest', source_request_id=projection['run_id'])
         await self.require_current(**identity, projection=projection)

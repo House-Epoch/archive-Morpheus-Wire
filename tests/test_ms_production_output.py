@@ -221,6 +221,8 @@ async def test_real_ffmpeg_film_uses_accepted_complete_order_and_persists_cloud_
         record = db.snapshot['clips'][index]['acceptance']['record']
         record['artifact'] = await put(source.read_bytes(), 'clip', 'video/mp4')
         record['delivery']['end_ms'] = record['measured_media']['duration_ms'] = 1000
+        record['measured_media'].update(width=64, height=48, frame_rate='24/1', motion_frame_count=24,
+            motion_duration_ms=1000, audio_duration_ms=1000, audio_stream_count=1, has_audio_stream=True)
         source.unlink()
     projection = await service.current(**identity)
     result = await service.export(**identity, projection=projection, kind='film', destination=tmp_path/'film')
