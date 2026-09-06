@@ -147,12 +147,39 @@ original liability remains independently recoverable. A mapping alone neither
 submits a request nor changes accounting. Automatic run recovery may pass the
 mapped liability while continuing the distinct authorized request.
 
-The new optional reasoning image transport signs the original immutable cloud
+The new reasoning image transport signs the original immutable cloud
 objects, preserves their full ordered manifests and all text context, and
 retains the exact signed request for recovery. It never renews URLs on replay.
-A new POST requires sufficient remaining URL validity. Real fourteen-image
-stored-response proof is required before activating this transport for new
-production requests; passing adapter tests alone does not establish that proof.
+A new POST requires sufficient remaining URL validity. The real fourteen-image
+stored-response proof passed at $0.360760, including exact complete assistant
+messages and usage from same-ID GET and fresh-process cloud recovery. Both raw
+responses remain retained; GET omits the streamed reasoning item and normalizes
+metadata. [[MS Reasoning Cloud Image Transport]] records the complete evidence
+and the distinction from public-wallet or story acceptance proof.
+
+The follow-up release activates this transport only for new Grok 4.6 attempts.
+Original request transport, model, tariff, output limits and usage attribution
+remain immutable. A separately authorized lineage stays authoritative even if
+the original request later settles, and a proven pre-POST Stop keeps descendant
+reservations within the repair caps. The production reasoning total deadline is
+3,600 seconds, with a further 300-second URL-validity margin; same-ID recovery
+has its separate 60-second HTTP deadline. These changes do not reclassify the
+original provider storage-size error as a timeout.
+
+Both additive migrations, `210000` for append-only cost corrections and `220000`
+for replacement authorization, were applied in order. Hosted rollback checks,
+exact real-row financial comparisons, concurrent-work guards and service-only
+ACL checks passed. The original Brass Key attempt, usage identity and $2.598304
+hold remained unchanged, with zero replacement mappings at the postcheck.
+
+The combined MS suite passed 410 tests, Studio passed 496 tests plus its build
+and lint, and 16 actual PostgreSQL-engine checks passed. Subsequent activation,
+GET-only, route-conflict and lineage regressions passed separately. The 28
+vendor-pin checks match Story Atom main at `922733908295abfddccc1337b96aeb3da765567d`.
+GitHub Actions could not start because of the account billing/spending block;
+the user authorized admin merge. Matching production revisions, the complete
+live deployment probe and native replacement action are still required after
+the follow-up merge.
 
 The continuing run must record its reviewed visual bible and plates,
 complete canonical coverage, ordered frame
