@@ -65,8 +65,11 @@ before a first POST. Changed or unavailable metadata leaves the request unsubmit
    temporal samples. Inputs exceeding the finite limits stop before reservation.
 3. Call `prepare_av_inputs` with `CloudArtifacts`, the project/owner, exact source
    reference, context reference and ordered image references. It verifies every
-   motion/audio packet, records all source frame timestamps, and persists the
-   complete derived PCM and evidence to Supabase. Scratch is removed before return.
+   motion/audio packet, records all source frame timestamps and frame durations,
+   and requires the final motion endpoint to cover the container duration within
+   one millisecond of timestamp rounding. A short picture track accompanied by
+   longer audio is rejected before reservation. Complete derived PCM and evidence
+   are persisted to Supabase; scratch is removed before return.
 4. Persist the exact primary evidence JSON and an `ms.operator_av_approval/v1`
    manifest in the same project. The approval includes source reference,
    `[gemini31_av_24fps_v1, whisper_diarization_120s_v1]`, maximum6000000 micro-USD,
