@@ -57,6 +57,8 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const [allocations, setAllocations] = useState<Record<string, { minimum: string; target: string; maximum: string }>>({});
   const [policy, setPolicy] = useState<ProductionRun['context']['review_policy']>('human_every_frame');
   const [reason, setReason] = useState('');
+  const [replacementReason, setReplacementReason] = useState('');
+  const [replacementApproved, setReplacementApproved] = useState(false);
   const [framingApproved, setFramingApproved] = useState(false);
   const [clipTimingApproved, setClipTimingApproved] = useState(false);
   const [authoringReason, setAuthoringReason] = useState('');
@@ -241,6 +243,13 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           </> : null}
           {diagnostic ? <div role="alert"><strong>Production needs attention</strong><p>{diagnostic.message.replaceAll('_', ' ')}</p>
             <p>Reference: {diagnostic.reference?.artifact_id || diagnostic.job_id}</p></div> : null}
+          {diagnostic?.replacement ? <>
+            <label>Replacement request reason<textarea className="edit-media-modal-prompt" value={replacementReason}
+              maxLength={8000} disabled={busy} onChange={event => setReplacementReason(event.target.value)} /></label>
+            <label><input type="checkbox" checked={replacementApproved} disabled={busy}
+              onChange={event => setReplacementApproved(event.target.checked)} />
+              I authorize a separate request within this budget. The earlier request remains reserved until its cost is known.</label>
+          </> : null}
           {run.context.prerequisites.length ? <div><strong>Preparation still required</strong><ul>{run.context.prerequisites.map(item => <li key={item}>{item.replaceAll('_', ' ')}</li>)}</ul></div> : <p>The exact authored inputs are ready.</p>}
           {rejected ? <p>A take was rejected. Retrying uses your review feedback within the existing repair budget and attempt limits.</p> : null}
         </> : !loading && bootstrap ? <>
@@ -279,7 +288,16 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
             setEndingPlan(false); setEndReason(''); await reload(); })}>End plan and prepare a new budget</button> : review ? <>
           <button type="button" className="edit-media-modal-cancel" disabled={busy || !inspected || !reason.trim()} onClick={() => void act(() => decide('rejected'))}>{review.stage === 'look' ? 'Request visual changes' : 'Reject take'}</button>
           <button type="button" className="edit-media-modal-apply" disabled={busy || !inspected || !reason.trim() || unresolvedLook} onClick={() => void act(() => decide('approved'))}>{review.stage === 'look' ? 'Approve visual bible' : 'Approve take and continue'}</button>
-        </> : run ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
+        </> : run && diagnostic?.replacement ? <button type="button" className="edit-media-modal-apply"
+          disabled={busy || loading || !replacementApproved || !replacementReason.trim()}
+          onClick={() => void act(async () => {
+            const replacement = diagnostic.replacement!;
+            await API.productionRuns.authorizeReplacement(projectId, run, replacement.attempt_id, replacementReason.trim());
+            try { await API.productionRuns.approveStage(projectId, run, replacement.stage); }
+            catch (err) { await reload(); throw err; }
+            onClose();
+          })}>{busy ? 'Saving…' : 'Authorize replacement and continue'}</button>
+        : run ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
           onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, run.status === 'pending_preparation' ? 'prepare' : stage); onClose(); })}>
           {busy ? 'Saving…' : run.status === 'pending_preparation' ? 'Approve preparation' : rejected ? 'Retry rejected take' : 'Approve rendering'}</button>
           : <button type="button" className="edit-media-modal-apply" disabled={busy || loading || !bootstrap || blockers.length > 0 || !scope || !framingApproved || !authoringReason.trim() || CAPS.some(([key]) => !caps[key])}

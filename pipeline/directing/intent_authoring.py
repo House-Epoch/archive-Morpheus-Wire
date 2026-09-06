@@ -339,8 +339,9 @@ async def prepare_claimed_production(runtime):
         user_id=runtime.identity['user_id'], runtime_context=owner_runtime, limits=runtime.limits.images)
     input_ref = await runtime.put(prepared.record())
     await owner.reserve(**runtime.identity, attempt_id=attempt_id, input_reference=input_ref,
-        route=director_route(runtime.config), usage_job_id=runtime.context['usage_job_id'], repair=bool(getattr(runtime, 'repair', None)),
-        purpose='semantic_replan' if getattr(runtime, 'repair', None) else 'normal')
+        route=director_route(runtime.config), usage_job_id=runtime.context['usage_job_id'],
+        **runtime.reasoning_reservation_options(attempt_id,
+            purpose='semantic_replan' if getattr(runtime, 'repair', None) else 'normal'))
     paid = await owner.execute(**runtime.identity, **runtime.fence, attempt_id=attempt_id)
     return await _finish_owner(runtime, owner, paid, phase, target)
 

@@ -17,6 +17,8 @@ from typing import Any
 from urllib.parse import urlparse
 
 _QUALITY_PROFILES = {'xai_i2v_1080p_native_v3', 'xai_r2v_720p_native_v3'}
+SEEDANCE_ADAPTIVE_PROFILE = 'seedance_i2v_adaptive_480p_v3'
+_RETIRED_PROFILES = {'seedance_i2v_v2': 'opening_frame_requires_adaptive_aspect_ratio'}
 
 
 class VideoProfileError(ValueError):
@@ -50,6 +52,10 @@ _SEEDANCE_DOCS = 'https://replicate.com/bytedance/seedance-2.5/api/schema'
 _SEEDANCE_SCHEMA_SHA256 = 'fb6db78b297b61a8871f10117b687b418271d43bee3b59b4b6756522a399f4db'
 _REF_ROLES = ('identity', 'state', 'place', 'look', 'previous_frame', 'action_beat', 'storyboard')
 _PROFILES = (
+    VideoRouteProfile('seedance.image_to_video.adaptive.480p.v3', SEEDANCE_ADAPTIVE_PROFILE, 'replicate',
+        'bytedance/seedance-2.5', 'image_to_video', '/models/bytedance/seedance-2.5/predictions',
+        'image', ('opening_anchor',), 1, 4000, 30000, '480p', 'adaptive', 'native', 2000,
+        ('single_frame',), _SEEDANCE_DOCS),
     VideoRouteProfile('xai.image_to_video.v2', 'xai_i2v_480p_native_v2', 'xai',
         'grok-imagine-video-1.5', 'image_to_video', '/videos/generations', 'image',
         ('opening_anchor',), 1, 1000, 15000, '480p', 'inherit', 'native', 4096,
@@ -139,6 +145,8 @@ def video_operation_options(*, evidence: Mapping[str, Mapping[str, Any]] | None 
     for profile in _PROFILES:
         fact = dict((evidence or {}).get(profile.request_profile_id, {}))
         reasons = list(profile.exclusion_reasons)
+        if profile.request_profile_id in _RETIRED_PROFILES:
+            reasons.append(_RETIRED_PROFILES[profile.request_profile_id])
         for name in ('account_access', 'budget_authorized', 'transport_canary_passed'):
             if fact.get(name) is not True:
                 reasons.append(f'{name}_unverified')
@@ -180,7 +188,7 @@ def video_operation_options(*, evidence: Mapping[str, Mapping[str, Any]] | None 
                 'max_bytes': None, 'max_duration_ms': 8700 if profile.operation == 'edit_video' else None,
                 'allowed_combinations': [profile.api_field]}]),
             'output_contract': {'resolution': profile.resolution, 'aspect_ratio': profile.aspect_ratio,
-                'fps': '24/1' if profile.request_profile_id in _QUALITY_PROFILES else None,
+                'fps': '24/1' if profile.request_profile_id in _QUALITY_PROFILES | {SEEDANCE_ADAPTIVE_PROFILE} else None,
                 'returned_timeline': 'source_plus_extension' if profile.operation == 'extend' else 'new_clip'},
             'timing_profile': {'id': profile.request_profile_id + '.timing',
                 'duration_unit': 'milliseconds', 'requires_explicit_delivery_range': profile.operation == 'extend'},
@@ -297,6 +305,30 @@ def compile_video_request(*, request_profile_id: str, prompt: str,
             'delivered_start_ms': delivered_start_ms, 'delivered_end_ms': end_ms},
         **({'schema_sha256': _SEEDANCE_SCHEMA_SHA256} if profile.provider == 'replicate' else {})}
     quality_profile = profile.request_profile_id in _QUALITY_PROFILES
+    adaptive_profile = profile.request_profile_id == SEEDANCE_ADAPTIVE_PROFILE
+    if adaptive_profile:
+        if not include_output_timing_policy or not include_output_geometry_policy:
+            raise VideoProfileError('Adaptive profile requires its complete timing, geometry and billing contract')
+        request['output_timing_policy'] = {'policy_id': 'seedance_24fps_aac_operator_bound_v1',
+            'minimum_returned_duration_ms': target_duration_ms,
+            'maximum_returned_duration_ms': target_duration_ms+64,
+            'minimum_motion_duration_ms': target_duration_ms,
+            'maximum_motion_duration_ms': target_duration_ms+42,
+            'delivery': 'entire_measured_output',
+            'evidence': 'explicit_operator_acceptance_bound_not_provider_guarantee_20260906'}
+        request['output_quality_policy'] = {'minimum_short_edge_pixels': 480,
+            'frame_rate': '24/1', 'requires_audio_stream': True, 'requires_track_timing': True,
+            'on_mismatch': 'retain_settle_and_require_operator_review'}
+        request['output_geometry_policy'] = _seedance_geometry(refs)
+        request['billing_quantity_policy'] = {'policy_id': 'replicate_seedance_named_output_seconds_v1',
+            'metric_path': 'metrics.video_output_duration_seconds',
+            'model_variant': 'non_video_in', 'resolution_target': '480p',
+            'meter': 'generated_ms', 'metric_to_meter_multiplier': 1000,
+            'maximum_metric_quantity': target_duration_ms // 1000,
+            'reservation_uses_full_media_upper_bound': True,
+            'basis': 'replicate_public_billingConfig_current_tiers_20260906',
+            'billing_config_sha256': '4d0df17803a6ba52ab467569b6c63ace20282c7baf1e7aa119ec8dac5e19d869',
+            'media_duration_is_billing_quantity': False}
     if quality_profile and not include_output_timing_policy:
         raise VideoProfileError('Quality profiles require their explicit measured output timing bound')
     if include_output_timing_policy and (quality_profile or profile.request_profile_id in {'xai_i2v_480p_native_v2', 'xai_r2v_480p_native_v2'}):
@@ -334,9 +366,31 @@ def validate_compiled_video_request(request: Mapping[str, Any], *, for_submissio
         raise VideoProfileError('Malformed compiled renderer request') from exc
     if _canonical(compiled) != _canonical(request):
         raise VideoProfileError('Compiled renderer request or digest was modified')
+    if for_submission and request['request_profile_id'] in _RETIRED_PROFILES:
+        raise VideoProfileError('Retired renderer profile is recovery-only: ' + _RETIRED_PROFILES[request['request_profile_id']])
     if for_submission and request['request_profile_id'] in _QUALITY_PROFILES and 'output_geometry_policy' not in request:
         raise VideoProfileError('Quality submissions require the source-bound geometry and full-decode contract; old requests are recovery-only')
     return compiled
+
+
+def _seedance_geometry(refs: list[dict]) -> dict:
+    from pipeline.directing.media import _dimensions
+
+    ref = refs[0]
+    if not ref['uri'].startswith('data:'):
+        raise VideoProfileError('Adaptive geometry requires exact hydrated opening-image bytes')
+    width, height = _dimensions(base64.b64decode(ref['uri'].split(',', 1)[1], validate=True), ref['media_type'], 40_000_000)
+    # This finite candidate is a local requirement for the authorized wide
+    # canary. The upstream 2.5 docs do not publish an exact output raster map.
+    if not 1.7 <= width / height <= 1.85:
+        raise VideoProfileError('Adaptive 480p candidate currently requires a wide 16:9 source')
+    return {'policy_id': 'seedance_adaptive_wide_operator_candidate_v1',
+        'source_artifact_id': ref['artifact_id'], 'source_sha256': ref['sha256'],
+        'source_width': width, 'source_height': height,
+        'expected_width': 864, 'expected_height': 480,
+        'max_axis_error_pixels': 0, 'alignment_pixels': 1,
+        'basis': 'provisional_operator_raster_requirement_not_provider_guarantee',
+        'full_stream_decode_required': True}
 
 
 def _output_geometry(profile: VideoRouteProfile, refs: list[dict]) -> dict:
@@ -391,6 +445,15 @@ def video_quality_warnings(request: Mapping[str, Any], measured: Mapping[str, An
             'actual_frame_rate': measured.get('frame_rate'), 'required_frame_rate': policy['frame_rate']})
     if policy['requires_audio_stream'] and measured.get('has_audio_stream') is not True:
         warnings.append({'code': 'provider_output_audio_stream_missing'})
+    if policy.get('requires_track_timing'):
+        timing = request['output_timing_policy']
+        motion, audio = measured.get('motion_duration_ms'), measured.get('audio_duration_ms')
+        if (type(motion) is not int or not timing['minimum_motion_duration_ms'] <= motion <= timing['maximum_motion_duration_ms']
+                or type(audio) is not int or not timing['minimum_returned_duration_ms'] <= audio <= timing['maximum_returned_duration_ms']
+                or measured.get('audio_stream_count') != 1):
+            warnings.append({'code': 'provider_output_track_timing_outside_profile',
+                'motion_duration_ms': motion, 'audio_duration_ms': audio,
+                'audio_stream_count': measured.get('audio_stream_count'), 'policy': dict(timing)})
     geometry = request.get('output_geometry_policy')
     if geometry:
         width, height = measured.get('width', 0), measured.get('height', 0)

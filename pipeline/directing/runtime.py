@@ -80,6 +80,7 @@ class DirectorRuntime:
         self.identity = {key: context[key] for key in ('project_id', 'user_id', 'run_id')}
         self.fence = {key: context[key] for key in ('job_id', 'fence_token', 'fence_version')}
         self.repair = None
+        self.replacement_attempt_ids = set()
 
     def id(self, target: str, purpose: str, revision: dict) -> str:
         return str(uuid5(UUID(self.context['run_id']), digest({'target': target, 'purpose': purpose, 'revision': revision,
@@ -103,20 +104,37 @@ class DirectorRuntime:
         return bool(rows)
 
     async def attempt_id(self, target: str, purpose: str, revision: dict) -> str:
-        """Resume one logical request, replacing only a proven pre-POST Stop.
+        """Resume the authorized request lineage from durable records.
 
         Each replacement is derived from its immutable canceled predecessor.
         Concurrent/replacement workers select the same next ID; submitted,
-        uncertain, failed or ordinary canceled attempts never acquire a retry.
+        uncertain, failed or ordinary canceled attempts require an explicit
+        replacement authorization. Later settlement never rewrites that choice.
         The current cloud claim still authorizes every reservation/submission.
         """
         original = candidate = self.id(target, purpose, revision)
+        seen = set()
         for _ in range(128):
+            if candidate in seen:
+                raise DirectorInputError('Replacement authorization contains a cycle')
+            seen.add(candidate)
             rows = await self.client.select_rows('morpheuswire_production_attempts', filters={
                 'id': 'eq.' + candidate, 'run_id': 'eq.' + self.context['run_id'], 'limit': '1'})
             if not rows:
                 return candidate
             row = rows[0]
+            if row.get('category') == 'agent':
+                from pipeline.production.replacements import ReasoningReplacements
+                replacement = await ReasoningReplacements(self.client).for_original(
+                    **self.identity, attempt_id=candidate)
+                if replacement:
+                    if replacement['revision_stamp'] != revision or replacement['original_attempt_id'] != candidate:
+                        raise DirectorInputError('Replacement authorization differs from the exact paid request revision')
+                    candidate = str(UUID(replacement['replacement_attempt_id']))
+                    if not hasattr(self, 'replacement_attempt_ids'):
+                        self.replacement_attempt_ids = set()
+                    self.replacement_attempt_ids.add(candidate)
+                    continue
             stopped = row.get('stopped_before_submission') or {}
             if (row.get('status') != 'canceled' or stopped.get('format') != 'ms.owner_stop_before_submission/v1'
                     or stopped.get('reason') != 'owner_stop'):
@@ -132,8 +150,16 @@ class DirectorRuntime:
                 UUID(stopped['fence_token'])
             except (KeyError, TypeError, ValueError, AttributeError) as exc:
                 raise DirectorInputError('Stopped attempt lacks the original authenticated worker fence') from exc
+            replacement_lineage = candidate in getattr(self, 'replacement_attempt_ids', set())
             candidate = str(uuid5(UUID(original), 'resume-after-owner-stop:' + candidate))
+            if replacement_lineage:
+                self.replacement_attempt_ids.add(candidate)
         raise DirectorInputError('Too many pre-submission Stop records; inspect this logical request before resuming')
+
+    def reasoning_reservation_options(self, attempt_id: str, *, purpose: str = 'normal') -> dict:
+        if attempt_id in getattr(self, 'replacement_attempt_ids', set()):
+            return {'repair': True, 'purpose': 'contract_repair'}
+        return {'repair': bool(self.repair), 'purpose': purpose}
 
     async def _pending(self, paid: dict, stage: str, target: str, completed: int, total: int) -> dict:
         reason = paid['status']
@@ -141,6 +167,7 @@ class DirectorRuntime:
             'awaiting_same_artifact', 'submission_already_started', 'awaiting_wallet_settlement'} else 'needs_input'
         reference = await self.put({'format': 'ms.director_pending/v1', 'target_id': target,
             'reason': reason, 'attempt_id': paid.get('attempt', {}).get('id'),
+            'provider_reason': paid.get('reason'),
             'output_reference': paid.get('output_reference'), 'diagnostic_reference': paid.get('diagnostic_reference')})
         return self.result(status, stage=stage, target_id=target, completed=completed, total=total,
             diagnostic_reference=reference)
@@ -350,7 +377,8 @@ class DirectorRuntime:
             director_id = await self.attempt_id(target, 'director', revision)
             if not await self._attempt_exists(director_id):
                 await director.reserve(**self.identity, attempt_id=director_id, input_reference=input_ref,
-                    route=director_route(self.config), usage_job_id=self.context['usage_job_id'], repair=bool(self.repair))
+                    route=director_route(self.config), usage_job_id=self.context['usage_job_id'],
+                    **self.reasoning_reservation_options(director_id))
             directed = await director.execute(**self.identity, **self.fence, attempt_id=director_id)
             if directed['status'] != 'direction_ready':
                 return await self._pending(directed, stage, target, completed, total)
@@ -408,7 +436,8 @@ class DirectorRuntime:
             observer_ref = await self.put(observation_input.record())
             if not await self._attempt_exists(observer_id):
                 await self.observer.reserve(**self.identity, attempt_id=observer_id, input_reference=observer_ref,
-                    route=director_route(self.config), usage_job_id=self.context['usage_job_id'], repair=bool(self.repair))
+                    route=director_route(self.config), usage_job_id=self.context['usage_job_id'],
+                    **self.reasoning_reservation_options(observer_id))
             observed = await self.observer.execute(**self.identity, **self.fence, attempt_id=observer_id)
             if observed['status'] != 'observation_ready':
                 return await self._pending(observed, stage, target, completed, total)
@@ -454,7 +483,10 @@ async def _execute_claimed(persistence, *, context: dict, project_dir: Path) -> 
     from pipeline.directing.image_transport import ReplicateImageTransport
     from pipeline.directing.video_transport import VideoTransportSuite
     from pipeline.production.media_execution import PaidMediaExecution
-    reasoning = XaiResponsesTransport(api_key=os.environ.get('XAI_API_KEY', ''), timeout_seconds=300, maximum_response_bytes=8_000_000)
+    # Complete source/reference reasoning can approach the old five-minute
+    # limit. Keep a finite one-hour total deadline inside the worker watchdog;
+    # image URL validity covers this interval plus a five-minute margin.
+    reasoning = XaiResponsesTransport(api_key=os.environ.get('XAI_API_KEY', ''), timeout_seconds=3600, maximum_response_bytes=8_000_000)
     image = ReplicateImageTransport(api_key=os.environ.get('REPLICATE_API_TOKEN', ''))
     video = VideoTransportSuite(xai_api_key=os.environ.get('XAI_API_KEY', ''),
         replicate_api_key=os.environ.get('REPLICATE_API_TOKEN', ''))
@@ -505,7 +537,8 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
     recovery, binding, identity = await _recover_before_authoring(persistence, project_dir=project_dir)
     context = None
     try:
-        pending = [row for row in recovery['results'] if row['result']['status'] not in {'delivered','paid_response_recovered','provider_failed'}]
+        pending = [row for row in recovery['results'] if row['result']['status'] not in {
+            'delivered','paid_response_recovered','provider_failed','operator_replaced_pending_reconciliation'}]
         if pending:
             artifact = await ProductionRuns(persistence).cloud.put(project_id=identity['project_id'], user_id=identity['user_id'],
                 content=canonical(recovery), media_type='application/json', role='manifest')
@@ -560,7 +593,7 @@ async def _recover_before_authoring(persistence, *, project_dir: Path):
         while True:
             page = await recover_paid_requests(persistence, **identity, **fence, project_dir=project_dir,
                 reasoning_transport=reasoning, image_transport=image, video_transport=video,
-                maximum_attempts=20, after_attempt_id=recovery['next_cursor'])
+                maximum_attempts=20, after_attempt_id=recovery['next_cursor'], include_replaced=False)
             recovery['results'].extend(page['results'])
             recovery['next_cursor'] = page['next_cursor']
             if page['next_cursor'] is None:

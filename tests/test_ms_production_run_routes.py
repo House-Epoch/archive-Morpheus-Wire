@@ -1,5 +1,5 @@
-from pathlib import Path
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -138,7 +138,7 @@ def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness,
 
 
 def test_paid_stage_cannot_start_without_wallet_reconciliation(harness, monkeypatch):
-    client, service, spawn, run_id, _ = harness
+    client, _service, spawn, run_id, _ = harness
     monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
     monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: False)
@@ -160,3 +160,65 @@ def test_owner_can_close_stale_authored_plan_without_scheduling_or_deleting(harn
     response = client.post(f'/api/projects/test-project/production-runs/{run_id}/close',
         json={'expected_version': 2, 'reason': 'Use updated references'})
     assert response.status_code == 409 and 'reconciled' in response.json()['detail']
+
+
+def test_replacement_authorization_requires_acknowledgment_owner_and_current_source(harness, monkeypatch):
+    client, service, spawn, run_id, deps = harness
+    authorize = AsyncMock(return_value={'authorization_id': str(uuid4())})
+    monkeypatch.setattr('pipeline.production.replacements.ReasoningReplacements',
+                        lambda persistence: SimpleNamespace(authorize=authorize))
+    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
+    attempt_id = str(uuid4())
+    url = f'/api/projects/test-project/production-runs/{run_id}/replacements'
+    body = {'expected_version': 2, 'attempt_id': attempt_id,
+            'reason': 'The original charge stays reserved; authorize a separate stored request.',
+            'acknowledge_uncertain_charge': False}
+    assert client.post(url, json=body).status_code == 422
+    authorize.assert_not_awaited()
+    body['acknowledge_uncertain_charge'] = True
+    deps.current_authoring_revision.return_value = 'new-source'
+    assert client.post(url, json=body).status_code == 409
+    authorize.assert_not_awaited()
+    deps.current_authoring_revision.return_value = 'revision-1'
+    assert client.post(url, json=body).status_code == 200
+    assert authorize.await_args.kwargs == {'project_id': 'test-project',
+        'user_id': deps.current_actor_id(), 'run_id': run_id, 'expected_version': 2,
+        'attempt_id': attempt_id, 'reason': body['reason']}
+    service.get.assert_awaited_with(project_id='test-project', user_id=deps.current_actor_id(), run_id=run_id)
+    spawn.assert_not_awaited()
+    service.client.create_media_execution_authorization.assert_not_awaited()
+
+
+def test_replacement_authorization_never_runs_in_local_verification_or_after_conflict(harness, monkeypatch):
+    client, service, spawn, run_id, _ = harness
+    authorize = AsyncMock(side_effect=ValueError('Production context changed'))
+    monkeypatch.setattr('pipeline.production.replacements.ReasoningReplacements',
+                        lambda persistence: SimpleNamespace(authorize=authorize))
+    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: True)
+    url = f'/api/projects/test-project/production-runs/{run_id}/replacements'
+    body = {'expected_version': 1, 'attempt_id': str(uuid4()), 'reason': 'Replacement within repair cap',
+            'acknowledge_uncertain_charge': True}
+    assert client.post(url, json=body).status_code == 403
+    authorize.assert_not_awaited()
+    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
+    assert client.post(url, json=body).status_code == 409
+    spawn.assert_not_awaited()
+    service.client.create_media_execution_authorization.assert_not_awaited()
+
+
+@pytest.mark.parametrize(('code', 'message'), [
+    ('active_work', 'active project work'), ('revision_conflict', 'Production context changed'),
+    ('capacity_unavailable', 'repair attempt limits'), ('identity_conflict', 'already exists'),
+])
+def test_replacement_rpc_conflicts_offer_a_safe_action_without_exposing_database_details(harness, monkeypatch, code, message):
+    client, _, spawn, run_id, _ = harness
+    authorize = AsyncMock(side_effect=RuntimeError('reasoning_replacement_' + code + ' private details'))
+    monkeypatch.setattr('pipeline.production.replacements.ReasoningReplacements',
+                        lambda persistence: SimpleNamespace(authorize=authorize))
+    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/replacements', json={
+        'expected_version': 2, 'attempt_id': str(uuid4()), 'reason': 'Proceed within the existing repair cap',
+        'acknowledge_uncertain_charge': True})
+    assert response.status_code == 409 and message in response.json()['detail']
+    assert 'private details' not in response.text
+    spawn.assert_not_awaited()

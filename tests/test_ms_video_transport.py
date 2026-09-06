@@ -10,6 +10,7 @@ from pipeline.directing.video_transport import (
     VideoTransportSuite,
     XaiVideoTransport,
 )
+from tests.test_ms_seedance_adaptive import adaptive_request
 from tests.test_ms_video_routes import compiled
 
 
@@ -46,7 +47,7 @@ async def test_one_post_identity_then_get_and_credential_free_media_download():
 @pytest.mark.asyncio
 async def test_seedance_named_prediction_preserves_receipt_version_and_never_reposts():
     events = []
-    request = compiled(request_profile_id='seedance_i2v_v2')
+    request = adaptive_request()
     body = {'id': 'seedance-one', 'model': 'bytedance/seedance-2.5', 'version': 'synthetic-version',
         'status': 'starting', 'output': None}
     async def intercepted(req):
@@ -106,7 +107,7 @@ async def test_seedance_valid_id_precedes_model_validation_and_all_recovery_is_g
     transport = ReplicateVideoTransport(api_key='test-secret', _transport=httpx.MockTransport(handle))
     try:
         with pytest.raises(ProviderHTTPFailure):
-            await transport.submit(compiled(request_profile_id='seedance_i2v_v2'), on_identity=save)
+            await transport.submit(adaptive_request(), on_identity=save)
         assert events == ['POST', 'paid-wrong-model']
         with pytest.raises(ProviderHTTPFailure):
             await transport.recover('paid-wrong-model')

@@ -51,7 +51,7 @@ def test_executor_rejects_missing_proof_expired_evidence_and_unimplemented_profi
 def test_seedance_executor_expires_when_installed_schema_hash_changes():
     value = config_fixture()
     row = value['videos'][0]
-    row['request_profile_id'] = 'seedance_i2v_v2'
+    row['request_profile_id'] = 'seedance_i2v_adaptive_480p_v3'
     row['tariff'].update(provider='replicate', model='bytedance/seedance-2.5')
     with pytest.raises(DirectorInputError, match='unimplemented video adapter'):
         validate_config(value)

@@ -45,7 +45,8 @@ async def recover_paid_requests(persistence, *, project_id: str, user_id: str, r
         project_dir, job_id: str, fence_token: str, fence_version: int,
         reasoning_transport, image_transport, video_transport,
         maximum_attempts: int = 20, after_attempt_id: str | None = None,
-        namespace: str = 'production', limits: VideoEvidenceLimits | None = None) -> dict:
+        namespace: str = 'production', limits: VideoEvidenceLimits | None = None,
+        include_replaced: bool = True) -> dict:
     """One bounded page, stable UUID cursor; terminal pages can be resumed.
 
     Credential transports are injected independently of new-work executor
@@ -71,6 +72,13 @@ async def recover_paid_requests(persistence, *, project_id: str, user_id: str, r
     if after_attempt_id:
         filters['id'] = 'gt.'+str(UUID(after_attempt_id))
     attempts = await persistence.select_rows('morpheuswire_production_attempts', filters=filters)
+    if type(include_replaced) is not bool:
+        raise PaidDirectorError('Explicit replacement recovery mode required')
+    replacements = {}
+    if not include_replaced:
+        from pipeline.production.replacements import ReasoningReplacements
+        mappings = await ReasoningReplacements(persistence).list_for_run(**identity)
+        replacements = {row['original_attempt_id']: row for row in mappings}
     limits = limits or VideoEvidenceLimits(DirectorMediaLimits(14,20_000_000,100_000_000,40_000_000))
     limits.validate()
     results = []
@@ -79,6 +87,16 @@ async def recover_paid_requests(persistence, *, project_id: str, user_id: str, r
         if attempt['run_id'] != identity['run_id'] or not attempt.get('provider_request_id'):
             raise PaidDirectorError('Recovery result did not preserve the exact original paid identity')
         args = {**identity, **fence, 'attempt_id': attempt['id']}
+        replacement = replacements.get(attempt['id'])
+        if replacement:
+            if attempt['category'] != 'agent' or replacement['revision_stamp'] != attempt['revision_stamp']:
+                raise PaidDirectorError('Replacement mapping differs from its original paid liability')
+            results.append({'attempt_id': attempt['id'], 'target_id': attempt['target_id'], 'category': attempt['category'],
+                'result': {'status': 'operator_replaced_pending_reconciliation',
+                    'authorization_id': replacement['authorization_id'],
+                    'replacement_attempt_id': replacement['replacement_attempt_id'],
+                    'retained_maximum_micro_usd': attempt['maximum_micro_usd']}})
+            continue
         try:
             if attempt['category'] in {'image','video'}:
                 category = attempt['category']

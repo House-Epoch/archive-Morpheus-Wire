@@ -1,0 +1,107 @@
+"""Cloud proof service boundary; the guarded SQL is separately executed in PGlite."""
+import hashlib
+import json
+from copy import deepcopy
+from uuid import uuid4
+
+import pytest
+
+from pipeline.production.artifacts import ArtifactError
+from pipeline.production.board import canonical
+from pipeline.production.replacements import ReasoningReplacements
+from pipeline.production.runs import ProductionRunError
+from tests.test_ms_cloud_artifacts import StorageDouble
+from tests.test_ms_reasoning_storage_failure import DIGEST, RESPONSE, evidence
+
+
+async def setup():
+    db = StorageDouble()
+    db.run = {'run_id': str(uuid4()), 'project_id': 'test-project', 'owner_user_id': db.user,
+              'status': 'pending_preparation', 'version': 3}
+    revision = {'board_revision': 'board-one', 'budget_revision': 'budget-one'}
+    db.budget = {'id': db.run['run_id'], 'project_id': 'test-project', 'owner_user_id': db.user,
+                 'state': 'authorized', 'revision_stamp': revision, 'held_micro_usd': 2598304}
+    db.attempt = {'id': str(uuid4()), 'run_id': db.run['run_id'], 'category': 'agent', 'status': 'submitted',
+                  'revision_stamp': revision, 'request_digest': DIGEST, 'provider_request_id': RESPONSE,
+                  'usage_job_id': str(uuid4()), 'maximum_micro_usd': 2598304, 'target_id': 'visual-owner:owner'}
+    db.mappings, db.calls = [], []
+    original_select = db.select_rows
+
+    async def select(table, *, filters, columns=None):
+        if table == 'morpheuswire_production_runs':
+            return [deepcopy(db.run)] if all(filters[key] == 'eq.' + db.run[key]
+                for key in ('run_id', 'project_id', 'owner_user_id')) else []
+        if table == 'morpheuswire_production_budgets':
+            assert filters['owner_user_id'] == 'eq.' + db.user
+            return [deepcopy(db.budget)]
+        if table == 'morpheuswire_production_attempts':
+            return [deepcopy(db.attempt)] if filters['id'] == 'eq.' + db.attempt['id'] else []
+        if table == 'morpheuswire_reasoning_replacements':
+            assert filters['owner_user_id'] == 'eq.' + db.user
+            assert filters['run_id'] == 'eq.' + db.run['run_id']
+            return deepcopy(db.mappings)
+        return await original_select(table, filters=filters, columns=columns)
+
+    db.select_rows = select
+
+    async def rpc(name, args):
+        assert name == 'morpheuswire_authorize_reasoning_replacement'
+        db.calls.append(deepcopy(args))
+        proof = json.loads(args['p_proof_canonical'])
+        assert hashlib.sha256(args['p_proof_canonical'].encode()).hexdigest() == args['p_proof_reference']['sha256']
+        assert hashlib.sha256(args['p_diagnostic_canonical'].encode()).hexdigest() == proof['diagnostic_reference']['sha256']
+        row = {key:proof[key] for key in proof if key != 'format'}
+        row.update(proof_reference=args['p_proof_reference'], created_at='2026-09-06T00:00:00Z')
+        db.mappings.append(row)
+        return deepcopy(row)
+
+    db.rpc = rpc
+    service = ReasoningReplacements(db, namespace='test-replacements')
+    artifact = await service.cloud.put(project_id='test-project', user_id=db.user, role='observation',
+                                        media_type='application/json', content=canonical(evidence()))
+    db.attempt['diagnostic_manifests'] = [artifact.reference()]
+    options = {'project_id': 'test-project', 'user_id': db.user, 'run_id': db.run['run_id'],
+               'expected_version': 3, 'attempt_id': db.attempt['id'], 'reason': 'Keep original debt; authorize one separate repair.'}
+    return db, service, options
+
+
+@pytest.mark.asyncio
+async def test_exact_cloud_authorization_survives_service_discard_without_reservation_or_rewrite():
+    db, service, options = await setup()
+    original = deepcopy(db.attempt), deepcopy(db.budget)
+    result = await service.authorize(**options)
+    assert result['original_attempt_id'] == db.attempt['id']
+    assert result['replacement_attempt_id'] != result['original_attempt_id']
+    assert result['original_maximum_micro_usd'] == 2598304
+    del service
+    recovered = ReasoningReplacements(db, namespace='test-replacements')
+    assert await recovered.authorize(**options) == result
+    assert len(db.calls) == 1 and (db.attempt, db.budget) == original
+    assert await recovered.for_original(**{key:options[key] for key in ('project_id','user_id','run_id','attempt_id')}) == result
+    with pytest.raises(ProductionRunError, match='immutable'):
+        await recovered.authorize(**{**options, 'reason': 'Rewrite the decision'})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', ['owner', 'attempt', 'version', 'closed', 'board', 'settled', 'missing_diagnostic', 'corrupt'])
+async def test_service_rejects_foreign_stale_settled_or_unverifiable_inputs_before_authorization(change):
+    db, service, options = await setup()
+    if change == 'owner':
+        options['user_id'] = str(uuid4())
+    elif change == 'attempt':
+        options['attempt_id'] = str(uuid4())
+    elif change == 'version':
+        options['expected_version'] = 2
+    elif change == 'closed':
+        db.run['status'] = 'closed'
+    elif change == 'board':
+        db.attempt['revision_stamp'] = {**db.attempt['revision_stamp'], 'board_revision': 'old-board'}
+    elif change == 'settled':
+        db.attempt['actual_micro_usd'] = 123
+    elif change == 'missing_diagnostic':
+        db.attempt['diagnostic_manifests'] = []
+    else:
+        db.corrupt = True
+    with pytest.raises((PermissionError, ProductionRunError, ArtifactError)):
+        await service.authorize(**options)
+    assert not db.calls and not db.mappings

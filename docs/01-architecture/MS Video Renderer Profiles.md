@@ -4,7 +4,7 @@ updated: 2026-09-05
 ---
 # MS Video Renderer Profiles
 
-`pipeline/directing/video_routes.py` exposes eleven finite renderer profiles for
+`pipeline/directing/video_routes.py` exposes twelve finite renderer profiles for
 `ms.video-tools/2.0.0`. The director selects registered IDs; the compiler never
 accepts arbitrary endpoints or provider settings. The catalog defaults every
 option to ineligible until the execution service supplies durable account,
@@ -19,7 +19,8 @@ does not count as a successful paid canary or media-quality evaluation.
 | `xai_r2v_720p_native_v3` | Grok 1.5, ordered references, exact 1280×720, native audio | Implemented with exact geometry, 24 fps and full-stream decode requirements; registry selection required |
 | `xai_edit_inherit_v2` | `/videos/edits`, Grok video, source `video`; inherit source format | Disabled: source audio and finishing contract unverified |
 | `xai_extend_inherit_v2` | `/videos/extensions`, Grok video, source `video` | Disabled: exact source limits, audio and legacy dialogue mapping unverified |
-| `seedance_i2v_v2` | Seedance 2.5, one `input.image`, 480p, 16:9, native audio | Implemented; exact schema and runtime evidence required |
+| `seedance_i2v_v2` | Historical Seedance 2.5 opening input with fixed 16:9 | Retired for new submissions: current first-frame schema requires adaptive; immutable paid requests still restore for GET recovery |
+| `seedance_i2v_adaptive_480p_v3` | One original wide opening image, adaptive aspect, 480p, native audio | Candidate only; explicit source-bound raster, full decode, 24 fps, track timing and named billing metric checks; absent from active registry |
 | `seedance_anchors_v2` | `input.image` then `input.last_frame_image`, 480p, adaptive aspect, native audio | Implemented; exact schema and runtime evidence required |
 | `seedance_references_v2` | Up to 30 ordered `input.reference_images`, 480p, 16:9, native audio | Implemented for image references; exact schema and runtime evidence required |
 | `seedance_edit_v2` | Source-video editing through reference videos | Disabled: source audio, editing and delivered-timeline contract unverified |
@@ -51,6 +52,34 @@ The conservative local xAI prompt ceiling is 4096 Unicode characters. Seedance
 retains the handoff's conservative 2000-character ceiling: the newly rendered
 schema has no `maxLength`, which does not prove that larger prompts are accepted.
 The prompt must fit whole; no tail is removed or moved into image pixels.
+
+The 2026-09-06 adaptive Seedance candidate preserves the original PNG/JPEG
+opening bytes. Its local requirement is a wide source (ratio 1.7–1.85) producing
+864×480, 24 fps, one audio stream, complete decode, motion from the requested
+duration through +42 ms, and full container/audio through +64 ms. These are
+explicit operator acceptance limits, not a claimed provider raster or padding
+guarantee. Upstream [Seedance 2.5 documentation](https://docs.byteplus.com/en/docs/Byteplus_LAS/video_gen_enhanced)
+states that adaptive mode chooses the closest aspect to the first image, but
+does not establish an exact 2.5 raster table. The candidate remains ineligible
+until its actual output and billing are audited.
+
+Replicate's current public `billingConfig` explicitly prices
+`video_output_duration_seconds`, selected by `non_video_in` and `480p`.
+The candidate binds that policy and the configuration SHA
+`4d0df17803a6ba52ab467569b6c63ace20282c7baf1e7aa119ec8dac5e19d869`.
+Its reservation conservatively prices the full media upper bound, while actual
+settlement uses the exact receipt metric after independent motion decode.
+AAC/container padding is preserved in the delivery interval and never silently
+substituted for the provider's billed seconds. Missing metrics, mismatched tiers
+or missing decoded motion retain a reconciliation hold. This is a provider
+tariff calculation, not an invoice claim. Historical settled rows are unchanged;
+the separate [[MS Seedance Provider Cost Correction]] proposes an append-only
+correction for the earlier neutral canary.
+
+The authorized adaptive canary later returned 856×478 with a shorter audio
+track and correctly failed these provisional v3 limits. Exact paid evidence,
+cleanup and a separate area-based contract proposal are recorded in
+[[MS Seedance Adaptive Canary]]. No Seedance profile was enabled.
 
 Seedance's documented official endpoint names a mutable provider model. A later
 authenticated model GET on 2026-09-05 succeeded and identified current schema

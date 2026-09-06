@@ -5,6 +5,7 @@ import json
 import os
 from datetime import datetime, timezone
 
+from pipeline.directing.cloud_images import CloudImageURLPolicy
 from pipeline.directing.image_compile import MODEL, PROFILE_ID, SCHEMA_SHA256
 from pipeline.directing.media import DirectorMediaLimits
 from pipeline.directing.paid import DirectorModelRoute
@@ -34,7 +35,8 @@ def media_limits(config: dict) -> VideoEvidenceLimits:
 def director_route(config: dict) -> DirectorModelRoute:
     settings = config['director']
     result = DirectorModelRoute(model=settings['model'], context_window_tokens=settings['context_window_tokens'],
-        max_output_tokens=settings['max_output_tokens'], tariff=tariff(settings['tariff']), stream=True)
+        max_output_tokens=settings['max_output_tokens'], tariff=tariff(settings['tariff']), stream=True,
+        image_transport=CloudImageURLPolicy(**settings['image_transport']) if 'image_transport' in settings else None)
     result.validate()
     return result
 

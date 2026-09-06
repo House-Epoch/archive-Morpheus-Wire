@@ -48,6 +48,32 @@ class CloseRequest(StrictRequest):
     reason: str = Field(min_length=1, max_length=8000)
 
 
+class ReplacementRequest(CloseRequest):
+    attempt_id: UUID
+    acknowledge_uncertain_charge: Literal[True]
+
+
+def storage_replacement_target(detail: dict) -> str | None:
+    """Expose an action only for the worker's exact classified failure."""
+    if not isinstance(detail, dict):
+        return None
+    candidates = []
+    if detail.get('format') == 'ms.director_pending/v1' and detail.get('provider_reason') == 'provider_storage_limit':
+        candidates.append(detail.get('attempt_id'))
+    recovery = detail if detail.get('format') == 'ms.paid_recovery/v1' else detail.get('paid_recovery', {})
+    results = recovery.get('results', []) if isinstance(recovery, dict) else []
+    for row in results if isinstance(results, list) else []:
+        result = row.get('result') if isinstance(row, dict) else None
+        if isinstance(result, dict) and result.get('reason') == 'provider_storage_limit':
+            candidates.append(row.get('attempt_id'))
+    for candidate in candidates:
+        try:
+            return str(UUID(candidate))
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return None
+
+
 class StageRequest(StrictRequest):
     authoring_revision: str = Field(min_length=1)
     expected_version: int = Field(ge=1)
@@ -132,7 +158,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
 
     def problem(exc: Exception) -> HTTPException:
         # RPC conflict labels contain no private payload. Convert only known
-        # close blockers into a concrete owner action; keep other DB errors private.
+        # owner-action blockers into a concrete action; keep other DB errors private.
         database_message = str(exc)
         try:
             body = exc.response.json()
@@ -145,6 +171,10 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             ('production_close_unsettled_usage', 'Existing provider requests or wallet charges must be reconciled before ending this plan.'),
             ('production_context_revision_conflict', 'Production context changed; refresh before continuing.'),
             ('production_close_identity_conflict', 'This plan was already ended with a different request.'),
+            ('reasoning_replacement_active_work', 'Wait for active project work to stop before authorizing a replacement.'),
+            ('reasoning_replacement_revision_conflict', 'Production context changed; refresh before authorizing a replacement.'),
+            ('reasoning_replacement_capacity_unavailable', 'The existing budget or repair attempt limits do not allow another request.'),
+            ('reasoning_replacement_identity_conflict', 'A replacement decision already exists; refresh its current state.'),
         ):
             if code in database_message:
                 return HTTPException(409, message)
@@ -280,6 +310,18 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                     detail = await runs._json(project_id, actor, reference, 'manifest') if reference else {}
                     diagnostic = {'job_id': jobs[0]['id'], 'message': detail.get('message') or detail.get('reason') or jobs[0]['message'],
                         'error_type': detail.get('error_type'), 'reference': reference}
+                    target = storage_replacement_target(detail)
+                    if target and result.get('stage') in {'prepare', 'frames', 'clips'}:
+                        from pipeline.production.replacements import (
+                            ReasoningReplacements,
+                        )
+                        authorized = await ReasoningReplacements(runs.client).for_original(
+                            project_id=project_id, user_id=actor, run_id=str(run_id), attempt_id=target)
+                        diagnostic['message'] = ('The provider could not store this planning response. Its cost remains unknown and reserved. '
+                            + ('A separate replacement is authorized; resume the stage to continue.' if authorized else
+                               'You may authorize a separate request within the existing repair budget.'))
+                        if not authorized:
+                            diagnostic['replacement'] = {'attempt_id': target, 'stage': result['stage']}
             return {'run': row, 'budget': budget, 'reviews': reviews, 'diagnostic': diagnostic}
         except HTTPException:
             raise
@@ -349,6 +391,23 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                               'budget_revision': row['context']['revision_stamp']['budget_revision']})
             return await deps.spawn_pipeline_phase_job(job_key, phase, expected_authoring_revision=req.authoring_revision,
                 production_run_id=str(run_id), display_name='Production preparation' if req.stage == 'prepare' else None)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise problem(exc) from exc
+
+    @router.post('/api/projects/{project_id}/production-runs/{run_id}/replacements')
+    async def replacement(project_id: str, run_id: UUID, req: ReplacementRequest) -> dict:
+        try:
+            from pipeline.production.replacements import ReasoningReplacements
+            runs, actor = service(project_id)
+            row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
+            await current_revision(project_id, row['context']['authoring_revision'])
+            from core.local_execution import local_generation_disabled
+            if local_generation_disabled():
+                raise HTTPException(403, 'Generation is disabled in this local verification session')
+            return await ReasoningReplacements(runs.client).authorize(project_id=project_id, user_id=actor,
+                run_id=str(run_id), expected_version=req.expected_version, attempt_id=str(req.attempt_id), reason=req.reason)
         except HTTPException:
             raise
         except Exception as exc:

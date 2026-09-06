@@ -1,8 +1,8 @@
 ---
 aliases: [media layer, handlers, renderer, spend gate]
 tags: [type/concept, area/media, project/morpheus-wire]
-updated: 2026-09-04
-source: pipeline/media/* · pipeline/storyatom/packages/* · pipeline/handlers/* · pipeline/ensemble/spend.py
+updated: 2026-09-06
+source: pipeline/media/* · pipeline/storyatom/packages/* · pipeline/handlers/* · pipeline/ensemble/spend.py · pipeline/directing/* · pipeline/production/*
 ---
 # Media Layer
 
@@ -13,6 +13,8 @@ Story Atom's package. What Morpheus may do, per unit and between renders, is
 turn the authored leaf plus the media that already exists into the render
 instruction actually sent, with the leaf untouched and both texts stamped
 ([[ADR-009 Director agents steer prompts on the Morpheus side]]; see the director layer below).
+
+The packaged-media/reference path is:
 
 ```text
 generation_packages.<scope>.json  (Story Atom)
@@ -26,7 +28,6 @@ pipeline/ensemble/spend.py  ──▶ MediaSpendPlan (item count, provider, wors
         ▼
 pipeline/media/{reference_workflow,workflow,restyle,export}.py  ──▶ packages/execute.py
         │  one provider call per item, billed per item as it lands
-        │  director layer (WP-10, flag-gated): corrected prompt + prior-frame picks per unit, leaf untouched
         ▼
 pipeline/handlers/{cast_image,location_grid,frame,video_clip,restyle_image,xai_image}.py
         │  Replicate / xAI transports, model routes, circuit breaker
@@ -42,6 +43,14 @@ project's durable files, builds the plan, authorizes it, renders, stamps, and
 syncs. `_render` is private and takes an already-authorized plan as a required
 argument, so no ordering a caller can choose reaches a provider without one.
 
+An active opt-in MS production run uses a separate claimed entry point:
+`python -m pipeline.directing.runtime --project-dir …`. Studio authorizes the
+numerical budget and each preparation/frame/clip stage; the worker re-reads
+the exact run and live Supabase fence before starting disposable scratch.
+Those jobs do not fall through to the packaged-media command. Accepted cloud
+frame/clip records feed the existing Studio and export surfaces, with no legacy
+output substituted for missing current acceptances. See [[MS Production Run Approval]].
+
 ## Leaf → handler binding
 
 | Handler | Reads | Writes |
@@ -49,9 +58,9 @@ argument, so no ordering a caller can choose reaches a provider without one.
 | `cast_image` | cast identity + age/state leaves; uploaded base still is identity truth; states **edit** the base plate (outfit preset) | `cast/…` plates → `image_artifact_id` on the cast/age/state cid |
 | `location_grid` | location + sublocation leaves | multi-view grids and split cells → location cids |
 | prop plates | prop identity + mode leaves; an **uploaded prop plate is the object itself** — frames bind it directly (`resolver._prop_artifact_pointer`, WP-11 O9) and the mode grid edits it; a generated prop binds its mode cell | `props/…` plates and grids → prop / mode cids |
-| `frame` | `image_<picture>.prompt` (from the second frame on, the frame director's corrected prompt derived from it), inputs: location still, cast state plates, prior frames the director names | `frames/composed/<frame>.png` → picture cid |
+| `frame` | `image_<picture>.prompt`; resolved location still, cast state plates and sequential frame references | `frames/composed/<frame>.png` → picture cid |
 | `frame` (pages) | page layout leaves (comic) | `pages/<page>.png` → page cid |
-| `video_clip` | `video_<picture>.video_prompt` (else `.prompt`), movements/durations; for video v2 the prose is assembled by Morpheus from the motion and acting fields, and the clip director may rewrite that assembly under validation | `clips/<picture>.mp4` → video cid |
+| `video_clip` | `video_<picture>.video_prompt` (else `.prompt`), movements/durations; for video v2 Morpheus assembles prose from the motion and acting fields | `clips/<picture>.mp4` → video cid |
 | `restyle_image` | media style change | re-stamped plates and frames |
 | export | production state | `exports/*.mp4 | .pdf | .zip` → `export_<scope>` |
 
@@ -59,33 +68,38 @@ Sound (`sound_<picture>.prompt`) is packaged but unmapped; it is WP-9.
 
 ## Director layer ([[ADR-009 Director agents steer prompts on the Morpheus side]])
 
-> [!todo] Designed, not built. Specification and seams: [[WP-10 Director Agents and Callsheet]].
+[[WP-10 Director Agents and Callsheet]] records the earlier advisory proposal.
+The implemented MS production contract uses source-owner preparation, image
+and video directors, observers and ordered take acceptance under a whole-run
+budget. Its model route and prices come from the verified server executor
+registry. [[MS Production Workflow Proof]] records the merged deployment and
+actual native request; accepted full-story quality remains unfinished.
 
-Between `packages/execute.py` resolving an item and the handler receiving
-its payload, two flag-gated Grok 4.3 calls may run, one per unit, inside the
-item's spend lease:
+Every logical frame, including the opening and reuse, receives exact typed
+intent, approved references and available accepted-predecessor evidence. Its
+paid director chooses generate/edit/reuse and explains the visual inputs.
+Missing required context or an unusable paid response prevents new rendering;
+there is no automatic fallback to the original prompt. The next dependent
+frame waits for durable observation and acceptance.
 
-- **`frame_director_agent`** — the first frame of a project renders exactly
-  as authored. For every later frame it reads the authored prompt, the frame
-  that just rendered, the scene's `chr_` events, the frame's position in the
-  scene's timing and a callsheet of every rendered frame, and returns a
-  corrected, more specialized prompt for that frame plus zero to four prior
-  frames to ship through the stamped `previous` reference bucket.
-- **`clip_director_agent`** — reads the previous clip's last frame and what
-  was submitted for it, the opening still and the motion, acting and event
-  fields, and returns one prompt under the 4096-character cap.
+The video director receives the installed finite renderer profiles and their
+input contracts, chooses a rendering tool and explains how its selected visual
+inputs should be used. Metered clip planning/performance preparation precedes
+rendering when the lane is absent. A sampled video observer cannot manufacture
+full clip/audio inspection or human approval. See [[MS Video Renderer Profiles]],
+[[MS Paid Director]] and [[MS Paid Media and Output]].
 
-A mechanical validator accepts a director's prompt only if the authored
-cast, prop and location ids, the shot line, every quoted dialogue line and
-every timing marker survive; otherwise the authored prompt ships. The leaf
-in Story Atom is never edited and stays the staleness source. Authored and
-submitted prompts are stamped side by side in production state. The
-directors are advisory and fail-open: never a failed job, never a second
-render, never a regeneration. The callsheet is an LLM input under
-`reports/` and is never a provider input (labelled images have been
-reproduced in renders).
+Story Atom remains the only authoring model. Owner-approved framing/timing
+policy constrains its typed preparation, and exact source, intent, direction,
+request, response and acceptance references stay in Supabase. Annotated
+analysis boards retain their role and cannot be relabeled as clean provider
+references or accepted predecessors.
 
 ## Providers and routes (`pipeline/handlers/models.py`)
+
+This table describes the legacy handler defaults. Active MS production uses
+the verified executor registry and the explicit renderer choice described in
+[[MS Video Renderer Profiles]]; it does not infer its video route from style.
 
 | Unit | Model | Fallback |
 |---|---|---|
@@ -120,7 +134,11 @@ deliberately disabled (`route.upscale` unset).
    The output carries `provider_url` and `prediction_id` so a download is
    retried, never the render.
 
-> [!danger] Rule 8 is violated today ([[2026-09-04 Production Audit]] D-16 … D-20, D-23; fix: [[WP-12 Production Readiness]] Part H)
+> [!warning] Historical legacy findings ([[2026-09-04 Production Audit]] D-16 … D-20, D-23; fix: [[WP-12 Production Readiness]] Part H)
+> The following locations describe that audited revision. The current MS paid
+> lifecycle persists provider identity, response, artifact and cost evidence
+> and prevents warning-bearing media from acceptance; see [[MS Paid Media and Output]].
+> This historical list does not establish that every legacy path is repaired.
 > `pipeline/storyatom/packages/execute.py:2525-2560` releases the lease and
 > pops the stamp on any post-provider failure including `CancelledError`;
 > the overflow-window failure at `:2302` raises after the primary clip was
@@ -147,8 +165,11 @@ deliberately disabled (`route.upscale` unset).
 Whisper dialogue checks and continuity validators annotate the delivered item
 (`status = complete_with_dialogue_verification_warning`, `dialogue_warning`)
 and offer a per-item re-roll. They never fail a job or hold a project at
-`generating_*`. The director layer is the same class on the way in: it may
-change the prompt before a render, never the outcome after it.
+`generating_*` in that legacy flow. MS production separately tracks purchased
+delivery and accepted output. It retains and accounts for paid artifacts even
+when observation is uncertain, a contract check fails or the owner rejects the
+take. Those outcomes can pause acceptance and the next dependent frame/clip;
+they cannot erase the purchased result or silently submit a replacement.
 
 ## Concurrency
 
@@ -156,5 +177,8 @@ Reference, frame and page renders fan out with `MORPHEUSWIRE_REFERENCE_CONCURREN
 `_FRAME_CONCURRENCY`, `_PAGE_CONCURRENCY`; provider breakers
 (`core/circuit_breaker.py`) are per process, modulated by the shared
 `worker_health_signals` table. Uploads run with `MORPHEUSWIRE_SYNC_CONCURRENCY`.
+MS production advances dependent frames/clips through ordered cloud lanes;
+parallel upload or provider capacity never authorizes reading an unaccepted
+predecessor.
 
 Related: [[Story Atom Runner]] · [[Storage and CDN]] · [[Financial Reconciliation]] · [[Reliability Contract]] · [[ADR-009 Director agents steer prompts on the Morpheus side]] · [[WP-10 Director Agents and Callsheet]]

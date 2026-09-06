@@ -27,7 +27,7 @@ async def setup(monkeypatch, tmp_path, category='image', provider='xai', profile
     frame=pixels('blue',(1376,768))
     compiled = (compile_image_request(prompt='An empty quiet room.', references=[], operation='generate',
         base_artifact_id=None, revision=revision) if category == 'image' else compile_video_request(
-        request_profile_id=profile_id or ('seedance_i2v_v2' if provider == 'replicate' else 'xai_i2v_480p_native_v2'), prompt='The curtain stirs.',
+        request_profile_id=profile_id or ('seedance_i2v_adaptive_480p_v3' if provider == 'replicate' else 'xai_i2v_480p_native_v2'), prompt='The curtain stirs.',
         references=[{'artifact_id': 'frame_1', 'role': 'opening_anchor', 'sha256': hashlib.sha256(frame).hexdigest(),
             'media_type': 'image/png', 'uri': 'data:image/png;base64,'+base64.b64encode(frame).decode()}],
         selected_frame_ids=['frame_1'], target_duration_ms=4000, expected_artifact_ids=['frame_1'],
@@ -52,7 +52,9 @@ async def setup(monkeypatch, tmp_path, category='image', provider='xai', profile
             if provider == 'replicate':
                 return {'id': identity, 'model': 'bytedance/seedance-2.5', 'status': 'succeeded',
                     'version': 'synthetic-provider-version', 'output': 'https://replicate.delivery/video.mp4',
-                    'metrics': {'predict_time': 70}}
+                    'input': {'duration':4,'resolution':'480p'},
+                    'metrics': {'predict_time': 70,'video_output_duration_seconds':4,
+                        'model_variant':'non_video_in','resolution_target':'480p'}}
             return {'id': identity, 'model': 'grok-imagine-video-1.5', 'status': 'done',
                 'video': {'url': 'https://vidgen.x.ai/video.mp4', 'duration': 4}}
         async def fetch(self, url):
@@ -150,7 +152,13 @@ async def setup(monkeypatch, tmp_path, category='image', provider='xai', profile
     monkeypatch.setattr('pipeline.production.media_execution.reserve_media_item', reserve_wallet)
     monkeypatch.setattr('pipeline.media.billing.get_persistence_client', lambda: db)
     if category == 'video':
-        async def inspect(raw):
+        async def inspect(raw, *, include_frame_rate=False, include_track_timing=False):
+            if provider == 'replicate':
+                assert include_frame_rate and include_track_timing
+                return {'media_type':'video/mp4','role':'clip','generated_ms':4064,'measured_media':{
+                    'width':864,'height':480,'duration_ms':4064,'frame_rate':'24/1','motion_duration_ms':4042,
+                    'audio_duration_ms':4064,'audio_stream_count':1,'motion_frame_count':97,
+                    'has_audio_stream':True,'full_stream_decode_passed':True}}
             return {'media_type': 'video/mp4', 'role': 'clip', 'generated_ms': 4000}
         service.inspect_output = inspect
     options = {'project_id': 'test-project', 'user_id': db.user, 'run_id': run_id, 'attempt_id': attempt_id,
@@ -221,7 +229,7 @@ async def test_same_request_recovery_persists_response_and_artifact_before_exact
 
 
 @pytest.mark.asyncio
-async def test_seedance_paid_recovery_selects_saved_provider_and_prices_measured_output_not_compute_time(monkeypatch, tmp_path):
+async def test_seedance_paid_recovery_prices_named_billed_seconds_without_losing_aac_delivery(monkeypatch, tmp_path):
     db, service, options, transport, *_ = await setup(monkeypatch, tmp_path, 'video', 'replicate')
     selected = []
     class Suite:
@@ -235,8 +243,8 @@ async def test_seedance_paid_recovery_selects_saved_provider_and_prices_measured
     result = await service.execute(**options)
     assert result['status'] == 'delivered'
     assert selected == ['replicate', 'replicate'] and db.events.count('POST') == 1
-    # Synthetic output decode is four seconds; provider compute time is seventy.
-    assert result['attempt']['actual_generated_ms'] == 4000
+    # Provider explicitly bills four seconds; the full delivered AAC is 4064ms.
+    assert result['attempt']['actual_generated_ms'] == 4064
     assert db.settlements[0]['actual_cost_usd'] == 0.004003
     response = await service._read('test-project', db.user, result['response_reference'], 'observation')
     assert response['version'] == 'synthetic-provider-version' and response['metrics']['predict_time'] == 70
