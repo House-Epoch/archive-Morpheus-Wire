@@ -373,3 +373,6 @@ existing clip request that forbids the amendment. All generation remains idle.
 
 After 20260907057000, the advisor count returned to 73 with no added or removed
 finding identities relative to the pre-replan baseline.
+
+The broader media suite completed: 1,033 tests passed in 383.42 seconds. The two
+additional worker-routing assertions also pass in the 50-test focused follow-up.
