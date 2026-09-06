@@ -22,7 +22,7 @@ from pipeline.storyatom.contracts import contract_call
 TABLE = 'morpheuswire_production_runs'
 ENV = 'MORPHEUSWIRE_MS_DIRECTOR_CONTEXT'
 MAX_JSON_BYTES = 16 * 1024 * 1024
-POLICIES = {'human_every_frame', 'automatic_clear_after_scene_opening'}
+POLICIES = {'human_every_frame', 'automatic_clear_after_scene_opening', 'automatic_clear'}
 JOBS = {'production_prepare': 'prepare', 'frame_generation': 'frames', 'video_generation': 'clips'}
 
 
@@ -231,6 +231,12 @@ class ProductionRuns:
             'review_policy': review_policy, 'refs': refs, 'prerequisites': missing}
         artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(context),
             media_type='application/json', role='manifest', source_request_id=run_id)
+        if review_policy == 'automatic_clear':
+            from pipeline.production.automatic_policy import cloud_dispatch_revision
+            return await self.client.rpc('morpheuswire_create_automatic_run', {
+                'p_run_id': run_id, 'p_project_id': project_id, 'p_owner_user_id': str(UUID(user_id)),
+                'p_plan': plan, 'p_context_canonical': canonical(context).decode(),
+                'p_context_reference': artifact.reference(), 'p_worker_revision': cloud_dispatch_revision()})
         return await self.client.rpc('morpheuswire_create_production_run', {
             'p_run_id': run_id, 'p_project_id': project_id, 'p_owner_user_id': str(UUID(user_id)),
             'p_plan': plan, 'p_context': context, 'p_context_reference': artifact.reference()})

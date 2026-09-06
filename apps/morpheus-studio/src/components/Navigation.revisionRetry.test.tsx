@@ -366,6 +366,19 @@ describe('Navigation production recovery', () => {
     expect(screen.queryByRole('dialog', { name: 'Production recovery' })).toBeNull();
   });
 
+  it('offers optional viewing for an automatic candidate without authorizing or retrying work', async () => {
+    enableDirectorDiagnostic();
+    const run = { ...directorRun, context: { ...directorRun.context, review_policy: 'automatic_clear' as const } };
+    vi.mocked(API.productionRuns.get).mockResolvedValue({ run, budget: {}, reviews: [{
+      id: 'review_1', stage: 'look', decision: 'pending', current: true,
+    }] } as Awaited<ReturnType<typeof API.productionRuns.get>>);
+    render(<Navigation />);
+    fireEvent.click(await screen.findByRole('button', { name: 'View the production look' }));
+    expect(screen.getByRole('dialog', { name: 'Production recovery' })).toBeTruthy();
+    expect(API.workers.retry).not.toHaveBeenCalled();
+    expect(API.workflow.approve).not.toHaveBeenCalled();
+  });
+
   it('opens the exact current needs-input run instead of retrying or approving a paid stage', async () => {
     enableDirectorDiagnostic();
     render(<Navigation />);

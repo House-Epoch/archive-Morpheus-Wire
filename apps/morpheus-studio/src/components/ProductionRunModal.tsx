@@ -56,7 +56,8 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const [endReason, setEndReason] = useState('');
   const [caps, setCaps] = useState<Record<string, string>>({});
   const [allocations, setAllocations] = useState<Record<string, { minimum: string; target: string; maximum: string }>>({});
-  const [policy, setPolicy] = useState<ProductionRun['context']['review_policy']>('human_every_frame');
+  const [policy, setPolicy] = useState<ProductionRun['context']['review_policy']>('automatic_clear');
+  const [automaticReason, setAutomaticReason] = useState('Continue sequentially within the current budget and creative instructions. Retain nonblocking observations for the next shot; repair only blocking problems within the existing limits.');
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [replacementReason, setReplacementReason] = useState('');
   const [replacementApproved, setReplacementApproved] = useState(false);
@@ -74,6 +75,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const [refreshError, setRefreshError] = useState('');
   const [mediaErrors, setMediaErrors] = useState<Record<string, string>>({});
   const runId = useRef(crypto.randomUUID());
+  const policyAmendmentId = useRef(crypto.randomUUID());
   const requestInFlight = useRef(false);
   const snapshot = useRef<Awaited<ReturnType<typeof API.productionRuns.get>> | null>(null);
   const loadInFlight = useRef<Promise<void> | null>(null);
@@ -243,7 +245,8 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
       plan: { schema_version: '1.0.0', budget_revision: budgetRevision, frame_mode: lower === upper ? 'exact' : 'banded',
         requested_frames: target, lower_frames: lower, upper_frames: upper, reserve_slots: 0,
         scene_allocations: scenes, tariff_revision: bootstrap.tariff_revision, ...values } });
-    await reload();
+    if (policy === 'automatic_clear') onClose();
+    else await reload();
   }
 
   async function decide(decision: 'approved' | 'rejected') {
@@ -370,7 +373,9 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
             {review.stage === 'look' ? 'I reviewed every visual choice, lock and shown reference image. Missing references remain unapproved.' : review.stage === 'clips' ? 'I watched the full clip, checked its audio and reviewed these uncertainties.' : 'I inspected this exact image and reviewed these uncertainties.'}</label>
           <label>Review reason<textarea className="edit-media-modal-prompt" value={reason} maxLength={8000} disabled={busy} onChange={event => setReason(event.target.value)} /></label>
         </> : !loading && run ? <>
-          <p>The authorized budget is stored. Preparation and rendering each require a separate approval.</p>
+          <p>{run.context.review_policy === 'automatic_clear'
+            ? 'Production continues automatically within the stored budget and creative instructions. You can inspect results or intervene at any time.'
+            : 'The authorized budget is stored. Preparation and rendering each require a separate approval.'}</p>
           {approvedPlan ? <>
             <p>Provider costs committed: ${(Number(budget?.committed_micro_usd || 0) / 1_000_000).toFixed(6)}. Reserved for existing attempts: ${(Number(budget?.held_micro_usd || 0) / 1_000_000).toFixed(6)}.</p>
             <ul>{CAPS.map(([key, label, unit]) => <li key={key}>{label}: {approvedPlan[key] / (unit === 'usd' ? 1_000_000 : unit === 'seconds' ? 1000 : 1)}</li>)}</ul>
@@ -387,7 +392,9 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           {run.context.prerequisites.length ? <div><strong>Preparation still required</strong><ul>{run.context.prerequisites.map(item => <li key={item}>{item.replaceAll('_', ' ')}</li>)}</ul></div> : !diagnostic && stateReady ? <p>The exact authored inputs are ready.</p> : null}
           {rejected && !diagnostic ? <p>A take was rejected. Retrying uses your review feedback within the existing repair budget and attempt limits.</p> : null}
         </> : !loading && bootstrap ? <>
-          <p>Set the maximum spend and attempts for this production. Authorizing these limits saves the run; preparation starts only when you approve it next.</p>
+          <p>{policy === 'automatic_clear'
+            ? 'Set the maximum spend and attempts. One budget approval starts preparation, then sequential direction, generation and observation. Nonblocking observations inform the next shot; blocking problems receive bounded repairs.'
+            : 'Set the maximum spend and attempts for this production. Authorizing these limits saves the run; preparation starts only when you approve it next.'}</p>
           <p>These USD limits cover provider costs. Your account's credit pricing determines the wallet charge.</p>
           {blockers.length ? <div role="status"><strong>Setup required</strong><ul>{blockers.map(item => <li key={item}>{item.replaceAll('_', ' ')}</li>)}</ul></div> : null}
           {CAPS.map(([key, label, unit]) => <label key={key}>{label}<input className="edit-media-modal-prompt" style={{ minHeight: 0 }} inputMode={unit === 'usd' || unit === 'seconds' ? 'decimal' : 'numeric'}
@@ -401,6 +408,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
               value={allocations[scene.scene_id]?.[key] || ''} disabled={busy} onChange={event => setAllocations(old => ({ ...old,
                 [scene.scene_id]: { ...old[scene.scene_id], [key]: event.target.value } }))} /></label>)}</fieldset>)}
           <label>Review policy<select className="edit-media-modal-prompt" style={{ minHeight: 0 }} value={policy} disabled={busy} onChange={event => setPolicy(event.target.value as typeof policy)}>
+            <option value="automatic_clear">Continue automatically within budget</option>
             <option value="human_every_frame">Review every frame</option>
             <option value="automatic_clear_after_scene_opening">Review scene openings; continue automatically only on clear frames</option>
           </select></label>
@@ -413,6 +421,14 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
         </> : null}
         {run && !loading && !endingPlan ? <button type="button" className="edit-media-modal-cancel" disabled={busy || !stateReady}
           onClick={() => { setEndingPlan(true); setError(''); }}>End production plan</button> : null}
+        {run && run.context.review_policy !== 'automatic_clear' && !loading && !endingPlan ? <>
+          <p>Continue this existing plan automatically with its current spend limits, source and saved results. Existing provider reservations remain accounted for.</p>
+          <label>Automatic production instruction<textarea className="edit-media-modal-prompt" value={automaticReason} maxLength={8000}
+            disabled={busy} onChange={event => setAutomaticReason(event.target.value)} /></label>
+          <button type="button" className="edit-media-modal-cancel" disabled={busy || !stateReady || !automaticReason.trim()}
+            onClick={() => void act(async () => { await API.productionRuns.continueAutomatically(projectId, run,
+              policyAmendmentId.current, automaticReason.trim()); onClose(); })}>Continue automatically within this budget</button>
+        </> : null}
       </div>
       <div className="edit-media-modal-footer">
         <button type="button" className="edit-media-modal-cancel" onClick={onClose} disabled={busy}>Close</button>
@@ -434,6 +450,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
         : run && diagnostic ? recovery ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
           onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, recovery.stage); onClose(); })}>
           {busy ? 'Resuming…' : recovery.action === 'resume_saved_work' ? 'Resume saved work' : 'Resume authorized replacement'}</button> : null
+        : run?.context.review_policy === 'automatic_clear' ? <span role="status">Automatic production is governed by the stored budget.</span>
         : run ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
           onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, run.status === 'pending_preparation' ? 'prepare' : stage); onClose(); })}>
           {busy ? 'Saving…' : run.status === 'pending_preparation' ? 'Approve preparation' : rejected ? 'Retry rejected take' : 'Approve rendering'}</button>
