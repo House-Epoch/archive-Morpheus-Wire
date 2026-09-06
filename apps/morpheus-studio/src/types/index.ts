@@ -618,7 +618,7 @@ export interface Prop extends Entity {
   significance?: string;
 }
 
-export type ProductionMediaStatus = 'planned' | 'generated' | 'awaiting_review'
+export type ProductionMediaStatus = 'planned' | 'generated' | 'examining' | 'awaiting_review'
   | 'repair_requested' | 'approval_recorded' | 'accepted';
 
 export interface StoryboardFrame {

@@ -37,6 +37,18 @@ understanding, charges or browser-closed cloud execution.
 
 ## Hosted release evidence
 
+The exact migration from commit `b1e92034` was applied successfully to the
+Morpheus Supabase project on 2026-09-06. Its migration-history version was
+aligned to the repository version `20260907050000` after the connector assigned
+an execution timestamp. Anonymous execution is denied and worker execution is
+granted for the new AV reservation RPC. Security advisors report no findings
+for the new functions. Brass Key remains version 6 with its prior policy.
+
+GitHub Actions did not start because GitHub reported account billing/spending
+restrictions. The owner explicitly instructed that Actions be ignored. Local
+and hosted checks remain required; no Actions pass is claimed. The full
+frontend suite now passes all 580 tests and the production build passes.
+
 Pending deployment and live verification. No generation or policy transition
 has been performed as of this pre-release report. The Brass Key run is
 `b1c71e04-fd7f-4c5b-95e7-7bec27800e82`; its pre-transition version is 6,
