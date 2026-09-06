@@ -54,6 +54,38 @@ async def test_fresh_runtime_follows_only_authorized_replacement_and_counts_it_a
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('original_status', ['submitted', 'complete', 'failed'])
+async def test_reconciled_original_cannot_revert_authorized_lineage_or_lose_repair_cap_after_stop(monkeypatch, original_status):
+    from pipeline.production import replacements
+    identity = {'project_id': 'test-project', 'user_id': str(uuid4()), 'run_id': str(uuid4())}
+    revision = {'board_revision': 'current-board'}
+    runtime = DirectorRuntime.__new__(DirectorRuntime)
+    runtime.identity, runtime.context, runtime.repair = identity, identity, None
+    original_id = runtime.id('authoring_visuals', 'owner', revision)
+    replacement_id = str(uuid4())
+    original = {'id': original_id, 'category': 'agent', 'status': original_status}
+    replacement = {'id': replacement_id, 'category': 'agent', 'status': 'submitted'}
+    async def select(table, *, filters):
+        return [deepcopy(row) for row in [original, replacement] if filters['id'] == 'eq.' + row['id']]
+    async def lookup(**kwargs):
+        if kwargs['attempt_id'] == original_id:
+            return {'original_attempt_id': original_id, 'replacement_attempt_id': replacement_id, 'revision_stamp': revision}
+        return None
+    runtime.client = SimpleNamespace(select_rows=select)
+    monkeypatch.setattr(replacements, 'ReasoningReplacements',
+                        lambda _: SimpleNamespace(for_original=lookup))
+    assert await runtime.attempt_id('authoring_visuals', 'owner', revision) == replacement_id
+    replacement.update(status='canceled', cancel_requested=True,
+        stopped_before_submission={'format': 'ms.owner_stop_before_submission/v1', 'reason': 'owner_stop',
+            'fence_version': 1, 'stopped_at': '2026-09-06T00:00:00Z',
+            'job_id': str(uuid4()), 'fence_token': str(uuid4())})
+    resumed = await runtime.attempt_id('authoring_visuals', 'owner', revision)
+    assert resumed not in {original_id, replacement_id}
+    assert await runtime.attempt_id('authoring_visuals', 'owner', revision) == resumed
+    assert runtime.reasoning_reservation_options(resumed) == {'repair': True, 'purpose': 'contract_repair'}
+
+
+@pytest.mark.asyncio
 async def test_automatic_recovery_preserves_replaced_debt_without_blocking_distinct_request(monkeypatch, tmp_path):
     from pipeline.production import recovery, replacements
     identity = {'project_id': 'test-project', 'user_id': str(uuid4()), 'run_id': str(uuid4())}

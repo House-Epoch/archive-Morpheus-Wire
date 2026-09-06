@@ -104,11 +104,12 @@ class DirectorRuntime:
         return bool(rows)
 
     async def attempt_id(self, target: str, purpose: str, revision: dict) -> str:
-        """Resume one logical request, replacing only a proven pre-POST Stop.
+        """Resume the authorized request lineage from durable records.
 
         Each replacement is derived from its immutable canceled predecessor.
         Concurrent/replacement workers select the same next ID; submitted,
-        uncertain, failed or ordinary canceled attempts never acquire a retry.
+        uncertain, failed or ordinary canceled attempts require an explicit
+        replacement authorization. Later settlement never rewrites that choice.
         The current cloud claim still authorizes every reservation/submission.
         """
         original = candidate = self.id(target, purpose, revision)
@@ -122,7 +123,7 @@ class DirectorRuntime:
             if not rows:
                 return candidate
             row = rows[0]
-            if row.get('category') == 'agent' and row.get('status') in {'submitting', 'submitted', 'reconcile_required'}:
+            if row.get('category') == 'agent':
                 from pipeline.production.replacements import ReasoningReplacements
                 replacement = await ReasoningReplacements(self.client).for_original(
                     **self.identity, attempt_id=candidate)
@@ -149,7 +150,10 @@ class DirectorRuntime:
                 UUID(stopped['fence_token'])
             except (KeyError, TypeError, ValueError, AttributeError) as exc:
                 raise DirectorInputError('Stopped attempt lacks the original authenticated worker fence') from exc
+            replacement_lineage = candidate in getattr(self, 'replacement_attempt_ids', set())
             candidate = str(uuid5(UUID(original), 'resume-after-owner-stop:' + candidate))
+            if replacement_lineage:
+                self.replacement_attempt_ids.add(candidate)
         raise DirectorInputError('Too many pre-submission Stop records; inspect this logical request before resuming')
 
     def reasoning_reservation_options(self, attempt_id: str, *, purpose: str = 'normal') -> dict:
