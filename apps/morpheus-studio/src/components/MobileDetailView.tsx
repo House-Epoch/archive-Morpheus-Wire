@@ -685,7 +685,11 @@ export function MobileDetailView() {
         </div>
       ) : null}
 
-      {referenceUploadOpen && referenceUploadWindow && currentProject ? <MobileReferenceUpload
+      {!referenceUploadWindow && !isObserver && someReferenceUploadTargetPopulated
+        && REFERENCE_UPLOAD_TAB_IDS.has(visibleActiveTab) ? <button type="button" className="detail-tab"
+          onClick={() => setReferenceUploadOpen(true)}>Upload references</button> : null}
+
+      {referenceUploadOpen && !isObserver && currentProject ? <MobileReferenceUpload
         projectId={currentProject.id} entities={entities.filter(item => ['cast', 'location', 'prop'].includes(item.type))}
         onClose={() => setReferenceUploadOpen(false)} /> : null}
 
