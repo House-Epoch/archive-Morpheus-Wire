@@ -304,7 +304,11 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             jobs = await runs.client.select_rows('morpheuswire_pipeline_jobs', filters={
                 'project_id': 'eq.' + project_id, 'owner_user_id': 'eq.' + actor,
                 'payload->ms_director->>run_id': 'eq.' + str(run_id), 'order': 'updated_at.desc', 'limit': '1'},
-                columns='id,status,message,payload')
+                columns='id,job_key,status,message,payload')
+            # Explicitly distinguish a run with no dispatch from an older API
+            # that did not report queue state. This read never grants a stage.
+            latest_job = ({'id': jobs[0]['id'], 'job_key': jobs[0]['job_key'],
+                           'status': jobs[0]['status'], 'run_id': str(run_id)} if jobs else None)
             diagnostic = None
             if jobs:
                 result = (jobs[0].get('payload') or {}).get('ms_director_result') or {}
@@ -325,7 +329,23 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                                'You may authorize a separate request within the existing repair budget.'))
                         if not authorized:
                             diagnostic['replacement'] = {'attempt_id': target, 'stage': result['stage']}
-            return {'run': row, 'budget': budget, 'reviews': reviews, 'diagnostic': diagnostic}
+            next_stage = None
+            if (row['status'] == 'ready' and not diagnostic
+                    and not any(item['decision'] == 'pending' and item['current'] for item in reviews)
+                    and (latest_job is None or latest_job['status'] == 'complete')):
+                # Every slot is required. These are the current accepted-take
+                # pointers, not historical images or the last operation name.
+                frames = await runs.client.select_rows('morpheuswire_production_frame_slots',
+                    filters={'run_id': 'eq.' + str(run_id)}, columns='accepted_take_id')
+                if not frames or any(not slot.get('accepted_take_id') for slot in frames):
+                    next_stage = 'frames'
+                else:
+                    clips = await runs.client.select_rows('morpheuswire_production_clip_slots',
+                        filters={'run_id': 'eq.' + str(run_id)}, columns='accepted_take_id')
+                    if not clips or any(not slot.get('accepted_take_id') for slot in clips):
+                        next_stage = 'clips'
+            return {'run': row, 'budget': budget, 'reviews': reviews, 'diagnostic': diagnostic,
+                    'latest_job': latest_job, 'next_stage': next_stage}
         except HTTPException:
             raise
         except Exception as exc:

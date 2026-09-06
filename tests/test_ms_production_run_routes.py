@@ -124,6 +124,56 @@ def test_look_get_returns_exact_semantic_preflight_and_never_starts_work(harness
     spawn.assert_not_awaited()
 
 
+@pytest.mark.parametrize('status', [None, 'complete', 'queued', 'running', 'error', 'cancelled'])
+def test_get_reports_latest_owned_run_job_without_granting_work(harness, status):
+    client, service, spawn, run_id, deps = harness
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}, 'plan': {}}))
+    service.reviews = AsyncMock(return_value=[])
+    job_id = str(uuid4())
+    job = {'id': job_id, 'job_key': 'production_prepare', 'status': status,
+           'message': 'Private failure text must not enter the queue summary',
+           'payload': {'ms_director': {'run_id': run_id}, 'fence_token': 'private'}}
+    service.client.select_rows = AsyncMock(side_effect=lambda table, **kwargs:
+        [job] if table == 'morpheuswire_pipeline_jobs' and status else [])
+    response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
+    assert response.status_code == 200
+    assert response.json()['latest_job'] == ({'id': job_id, 'job_key': 'production_prepare',
+                                             'status': status, 'run_id': run_id} if status else None)
+    assert response.json()['next_stage'] == ('frames' if status in {None, 'complete'} else None)
+    service.client.select_rows.assert_any_await('morpheuswire_pipeline_jobs', filters={
+        'project_id': 'eq.test-project', 'owner_user_id': 'eq.' + deps.current_actor_id(),
+        'payload->ms_director->>run_id': 'eq.' + run_id, 'order': 'updated_at.desc', 'limit': '1'},
+        columns='id,job_key,status,message,payload')
+    spawn.assert_not_awaited()
+    service.dispatch.assert_not_awaited()
+    service.client.create_media_execution_authorization.assert_not_awaited()
+
+
+@pytest.mark.parametrize('frames,clips,expected', [
+    ([], [], 'frames'),
+    ([None, 'frame-take'], ['clip-take'], 'frames'),
+    (['frame-take'], [], 'clips'),
+    (['frame-take'], ['clip-take', None], 'clips'),
+    (['frame-take'], ['clip-take'], None),
+])
+def test_next_stage_follows_owned_current_acceptances_not_last_job_name(harness, frames, clips, expected):
+    client, service, spawn, run_id, _ = harness
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}, 'plan': {}}))
+    service.reviews = AsyncMock(return_value=[])
+    rows = {'morpheuswire_pipeline_jobs': [{'id': str(uuid4()), 'job_key': 'production_prepare',
+            'status': 'complete', 'payload': {}}],
+        'morpheuswire_production_frame_slots': [{'accepted_take_id': value} for value in frames],
+        'morpheuswire_production_clip_slots': [{'accepted_take_id': value} for value in clips]}
+    service.client.select_rows = AsyncMock(side_effect=lambda table, **kwargs: rows[table])
+    response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
+    assert response.status_code == 200 and response.json()['next_stage'] == expected
+    for call in service.client.select_rows.await_args_list[1:]:
+        assert call.kwargs == {'filters': {'run_id': 'eq.' + run_id}, 'columns': 'accepted_take_id'}
+    spawn.assert_not_awaited()
+    service.dispatch.assert_not_awaited()
+    service.client.create_media_execution_authorization.assert_not_awaited()
+
+
 def test_browser_cannot_mint_executor_evidence_or_supply_worker_fence(harness):
     client, service, _, run_id, _ = harness
     path = f'/api/projects/test-project/production-runs/{run_id}/artifacts'

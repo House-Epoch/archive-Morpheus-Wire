@@ -154,7 +154,15 @@ export function ProgressButton({
     subProgress: detailWorker?.subProgress ?? null,
     currentActivity: detailWorker?.currentActivity ?? null,
   });
-  const preparation = execution?.jobKey === 'production_prepare';
+  // The shell may retain a higher-priority failure from another operation.
+  // Name the actual transport worker without changing that failure's actions.
+  const displayedJobKey = detailWorker
+    ? detailWorker.execution?.jobKey || detailWorker.id
+    : execution?.jobKey;
+  const preparation = displayedJobKey === 'production_prepare';
+  const preparationRunning = detailWorker
+    ? detailWorker.status === 'running'
+    : execution?.state === 'generating';
   const waveLabel = preparation ? 'preparing' : state.wave;
 
   const scriptWaitMinutes: ScriptWaitMinutes = scriptWaitMinutesForProjectSize({
@@ -284,7 +292,7 @@ export function ProgressButton({
   const progressStatusText = detailSummary
     ? `${detailSummary} · ${fillPct}%`
     : state.indeterminate
-      ? preparation && execution?.state === 'generating'
+      ? preparation && preparationRunning
         ? 'preparation is running'
         : 'waiting to start'
       : `${fillPct}%`;
