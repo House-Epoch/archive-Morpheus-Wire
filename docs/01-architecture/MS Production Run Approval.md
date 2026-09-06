@@ -4,7 +4,7 @@ updated: 2026-09-05
 ---
 # MS Production Run Approval
 
-The opt-in director path has a Studio entry point, an authenticated run API and a claimed-worker entry point. `MORPHEUSWIRE_MS_DIRECTOR_ENABLED` exposes the existing profile menu's Production settings and directs frame/video approvals into that surface. It is disabled by default. Enabling it requires the new Supabase migrations and a verified server executor registry; unavailable persistence fails closed. This is working-tree implementation, not a claim of deployment or generated-video quality.
+The opt-in director path has a Studio entry point, an authenticated run API and a claimed-worker entry point. `MORPHEUSWIRE_MS_DIRECTOR_ENABLED` exposes the existing profile menu's Production settings and directs frame/video approvals into that surface. It is disabled by default. Enabling it requires the new Supabase migrations and a verified server executor registry; unavailable persistence fails closed. [[MS Production Workflow Proof]] records the installed release and its live evidence; installation alone does not establish generated-video quality.
 
 ## Owner approval
 

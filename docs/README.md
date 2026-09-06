@@ -73,6 +73,8 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 
 ## Reports
 
+- [[MS Production Workflow Proof]] — installed main revisions, native Studio evidence, real provider results and remaining generated-story acceptance.
+
 - [[MS Package Smoke Baseline Audit]] — isolated main-branch reproduction and
   structural proof for corrected frozen reference expectations and trace hashes.
 - [[MS Deployment Readiness Instructions]] — runtime defaults, rollout flags,
