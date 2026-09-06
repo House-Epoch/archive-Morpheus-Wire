@@ -1104,7 +1104,7 @@ async def _current_directory_production_runs(project_ids, owner_user_id, *, deps
     try:
         rows = await asyncio.wait_for(deps.supabase_rest_select('morpheuswire_production_runs', params={
             'project_id': 'in.('+','.join(safe)+')', 'owner_user_id': 'eq.'+owner_user_id,
-            'status': 'neq.closed', 'select': 'run_id,project_id,owner_user_id,status,context',
+            'status': 'neq.closed', 'select': 'run_id,project_id,owner_user_id,status',
             'limit': str(len(safe))}), timeout=_LIST_PIPELINE_JOB_LOOKUP_TIMEOUT_SECONDS)
     except Exception as exc:  # bare-except-ok: translate failed cloud authority to explicit HTTP503
         deps.gateway_log(logging.WARNING, 'bridge_list_projects_production_runs_lookup_failed',
