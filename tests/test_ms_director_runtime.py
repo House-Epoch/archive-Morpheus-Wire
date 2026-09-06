@@ -290,14 +290,15 @@ async def test_impossible_locked_video_prompt_stops_before_any_paid_reservation(
     runtime.read = AsyncMock(return_value={'clip_intents': [{'clip_id': 'clip-1'}]})
     runtime._prepare_target = AsyncMock(return_value=object())
     runtime.put = AsyncMock(side_effect=AssertionError('No paid director input should be dispatched'))
-    runtime.attempt_id = AsyncMock(side_effect=AssertionError('No attempt should start'))
+    runtime.attempt_id = AsyncMock(return_value='unreserved-director-id')
+    runtime._attempt_exists = AsyncMock(return_value=False)
     def impossible(prepared):
         raise VideoProfileError('Required immutable renderer content exceeds every eligible profile')
     monkeypatch.setattr(runtime_module, 'preflight_video_renderer', impossible)
     with pytest.raises(VideoProfileError, match='immutable renderer content'):
         await runtime.execute_lane('clips')
     runtime.put.assert_not_awaited()
-    runtime.attempt_id.assert_not_awaited()
+    runtime._attempt_exists.assert_awaited_once_with('unreserved-director-id')
 
 
 @pytest.mark.asyncio

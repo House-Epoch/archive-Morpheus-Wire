@@ -65,6 +65,20 @@ promoted. An explicit rejection uses bounded `contract_repair` and carries exact
 capacity evidence plus the owner's reason. Existing paid frame attempts and
 accepted frames follow their previous recovery/read paths.
 
+Observer slot estimates likewise apply before new director spending and before
+a new render following an already purchased direction. Existing paid output uses
+its actual, complete observer input and artifact-identity deduplication. A
+historical static clip may have three timestamps pointing to one identical
+decoded image; its valid 13-image observation must not be blocked by a new
+15-slot worst-case estimate. The regression rehydrates exact observer inputs
+after discarding the video file and publishes review without reserving again.
+
+Malformed completed visual-owner output retains its original settled response
+and diagnostic. Output arrays, message objects, content arrays and text values
+are checked with the paid director's same rules; anything lacking exactly one
+assistant output-text string returns through the existing pending path instead
+of raising during traversal or publishing a look review.
+
 Focused backend validation uses the genuine published SDK with disposable cloud
 storage doubles. It covers exact draft/diagnostic binding, retained raw response,
 paid-result review publication, wrong model refusal, repair purpose, historical

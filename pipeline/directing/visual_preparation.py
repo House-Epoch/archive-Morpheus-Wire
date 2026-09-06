@@ -193,8 +193,10 @@ async def consume_visual_review(runtime):
     checked = await preflight_visual_bible(bible)
     capacity = visual_renderer_capacity(bible, await frozen_renderer_constraints(runtime.read, runtime.context))
     if repairing:
-        runtime.repair = {**row, 'candidate': candidate, 'look_preflight': checked, 'renderer_capacity': capacity,
-            'purpose': 'semantic_replan' if checked['valid'] and not capacity['blocked'] else 'contract_repair'}
+        runtime.repair = {
+            **row, 'candidate': candidate, 'look_preflight': checked, 'renderer_capacity': capacity,
+            'purpose': 'semantic_replan' if checked['valid'] and not capacity['blocked'] else 'contract_repair',
+        }
         return None
     if not checked['valid']:
         raise DirectorInputError('Request visual changes to repair conflicting look rules before approval')

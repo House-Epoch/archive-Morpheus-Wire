@@ -375,28 +375,25 @@ class DirectorRuntime:
             if selected_ids is not None and target not in selected_ids:
                 raise DirectorInputError('The next required authored target is outside this authorized retry scope: ' + target)
             revision = state['revision_stamp']
-            director_id, director_exists = None, None
-            if stage == 'frames':
-                director_id = await self.attempt_id(target, 'director', revision)
-                director_exists = await self._attempt_exists(director_id)
-                if not director_exists:
-                    from pipeline.directing.visual_capacity import (
-                        check_runtime_look_capacity,
-                    )
-                    await check_runtime_look_capacity(self)
+            director_id = await self.attempt_id(target, 'director', revision)
+            director_exists = await self._attempt_exists(director_id)
+            if stage == 'frames' and not director_exists:
+                from pipeline.directing.visual_capacity import (
+                    check_runtime_look_capacity,
+                )
+                await check_runtime_look_capacity(self)
             prepared = await self._prepare_target(stage, intents[target], state, index)
             if stage == 'frames':
-                preflight_still_observer_capacity(prepared, limits=self.limits)
+                if not director_exists:
+                    preflight_still_observer_capacity(prepared, limits=self.limits)
             else:
                 # Locked facts cannot be shortened by another paid director
                 # call. Refuse impossible renderer floors before reserving it.
                 preflight_video_renderer(prepared)
-                preflight_video_observer_capacity(prepared, limits=self.limits)
+                if not director_exists:
+                    preflight_video_observer_capacity(prepared, limits=self.limits)
             input_ref = await self.put(prepared.record())
             director = self.directors[stage]
-            if director_id is None:
-                director_id = await self.attempt_id(target, 'director', revision)
-                director_exists = await self._attempt_exists(director_id)
             if not director_exists:
                 await director.reserve(**self.identity, attempt_id=director_id, input_reference=input_ref,
                     route=director_route(self.config), usage_job_id=self.context['usage_job_id'],
@@ -429,6 +426,18 @@ class DirectorRuntime:
                 renderer = self.renderers[stage]
                 media_id = await self.attempt_id(target, 'render', revision)
                 if not await self._attempt_exists(media_id):
+                    if director_exists:
+                        # Recover purchased direction first. A new render must
+                        # still leave capacity for its unknown output; existing
+                        # paid output instead uses actual observer deduplication.
+                        if stage == 'frames':
+                            from pipeline.directing.visual_capacity import (
+                                check_runtime_look_capacity,
+                            )
+                            await check_runtime_look_capacity(self)
+                            preflight_still_observer_capacity(prepared, limits=self.limits)
+                        else:
+                            preflight_video_observer_capacity(prepared, limits=self.limits)
                     await renderer.reserve(**self.identity, attempt_id=media_id, target_id=target, compiled=compiled,
                         tariff=tariff(settings['tariff']), maximum_quantities=maximum, repair=bool(self.repair))
                 rendered = await renderer.execute(**self.identity, **self.fence, attempt_id=media_id,

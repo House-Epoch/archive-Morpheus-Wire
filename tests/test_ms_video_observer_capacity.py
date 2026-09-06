@@ -111,8 +111,8 @@ async def test_video_capacity_preflight_before_input_persistence_or_any_paid_res
         with pytest.raises(DirectorInputError, match='before generation'):
             await runtime.execute_lane('clips')
         runtime.put.assert_not_awaited()
-        runtime.attempt_id.assert_not_awaited()
-        runtime._attempt_exists.assert_not_awaited()
+        runtime.attempt_id.assert_awaited_once_with('target-1', 'director', {'board_revision': 'board-1'})
+        runtime._attempt_exists.assert_awaited_once_with(runtime.attempt_id.return_value)
         runtime.directors['clips'].reserve.assert_not_awaited()
         runtime.directors['clips'].execute.assert_not_awaited()
     else:
