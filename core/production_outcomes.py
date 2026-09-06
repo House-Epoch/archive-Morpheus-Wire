@@ -35,6 +35,16 @@ PAID_STATES = {
     "operator_reconciliation": ("paid_request_reconciliation_required", "needs_input"),
     "awaiting_reconciliation": ("paid_recovery_failed", "fault"),
 }
+PAID_REASONS = {
+    "observation_validation_failed": ("observation_validation_failed", "needs_input"),
+    "paid_response_validation_failed": (
+        "paid_response_validation_failed",
+        "needs_input",
+    ),
+    "provider_model_mismatch": ("provider_model_mismatch", "fault"),
+    "provider_storage_limit": ("provider_response_storage_limit", "needs_input"),
+    "database_transaction_retry": ("cloud_transaction_retry", "controlled_pending"),
+}
 DONE_STATES = frozenset(
     {
         "delivered",
@@ -170,6 +180,8 @@ def worker_outcome(
             if isinstance(reason, str)
             else ("paid_recovery_failed", "fault")
         )
+        if _allowed(diagnostic.get("provider_reason"), PAID_REASONS):
+            code, kind = PAID_REASONS[diagnostic["provider_reason"]]
         location = "paid_request"
     if isinstance(diagnostic, dict) and diagnostic.get("run_id") == value.get("run_id"):
         if (
@@ -200,8 +212,8 @@ def worker_outcome(
                     )
                     if paid.get("status") == "awaiting_reconciliation":
                         item = _failure(paid)
-                    elif paid.get("reason") == "database_transaction_retry":
-                        item = ("cloud_transaction_retry", "controlled_pending")
+                    elif _allowed(paid.get("reason"), PAID_REASONS):
+                        item = PAID_REASONS[paid["reason"]]
                     failures.append((*item, paid.get("database_code")))
                 if failures:
                     code, kind, state = max(

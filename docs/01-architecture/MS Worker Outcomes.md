@@ -39,13 +39,20 @@ never become log fields. Existing diagnostics that only record
 not invented. Protocol and verification failures publish fixed codes without an
 unverified artifact ID.
 
+A settled observer response that fails validation records
+`observation_validation_failed`; other reasoning responses use
+`paid_response_validation_failed`. A mismatched provider model records
+`provider_model_mismatch`. These fixed reasons flow through the existing private
+pending diagnostic. Original response/output bytes and settlement remain intact;
+classification never approves an invalid output or starts a replacement request.
+
 Operational stdout continues to fingerprint arbitrary subprocess text. In MS
 director mode, arbitrary progress-marker labels are also kept private; they
 cannot bypass redaction through debug events. The safe structured outcome gives
 operators the result without emitting prompts, URLs, provider bodies, fence
 tokens, source text or complete diagnostic documents.
 
-Validation on the isolated implementation: 71 focused checks passed, including
+Validation on the isolated implementation: 106 focused checks passed, including
 the actual child-process pipe, worker stream reader, typed parser, cloud-reference
 verifier and structured logger; injected private text remains absent. Cloud
 authority is represented by test doubles in these checks. This is not a hosted
