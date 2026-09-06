@@ -9144,37 +9144,33 @@ button.nav-project-spend:hover {
   }
 }
 
-/* "Upload references (optional)" nudge — one thin line between the tab
-   strip and the content during the reference-upload checkpoint. It carries
-   no controls: the pulsing green tabs above are the affordance, so this is
-   a status strip, sized like one. Phase-scoped (clears when the project
-   advances). */
+/* Optional reference ingredients precede the existing spending gate. The
+   controls wrap in narrow panels and clear when the project advances. */
 .reference-upload-nudge {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin: 8px 14px 0;
-  padding: 0 10px;
-  height: 24px;
+  padding: 6px 10px;
+  min-height: 24px;
   border: 1px solid rgba(59, 212, 160, 0.3);
   border-radius: 6px;
   background: rgba(59, 212, 160, 0.08);
   color: var(--text-secondary);
   font-size: 11px;
-  line-height: 1;
-  white-space: nowrap;
-  overflow: hidden;
+  line-height: 1.4;
 }
 .reference-upload-nudge svg {
   flex: 0 0 auto;
   color: var(--success);
 }
-/* Narrow panels clip the tail rather than wrapping to a second line — the
-   first clause carries the instruction. */
 .reference-upload-nudge span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: 1 1 180px;
+}
+.reference-upload-nudge button {
+  white-space: normal;
 }
 
 /* Contextual launcher for the timeline media-tools tour, tinted so it

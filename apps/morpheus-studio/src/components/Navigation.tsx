@@ -700,7 +700,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       && (worker.id !== 'video_generation' || worker.id === directorReadyPlan?.jobKey));
   const directorReadyAction = directorIdlePlan && Boolean(directorReadyPlan?.stage);
   const directorCompleted = directorIdlePlan && directorReadyPlan?.stage === null;
-  const directorReviewLabel = directorReviewAction
+  const autonomousProgressView = directorAutomatic && (hasInflightWorker || (directorNeedsInputAction && directorReviewAction !== 'look')
+    || directorReviewAction === 'frames' || directorReviewAction === 'clips');
+  const directorReviewLabel = autonomousProgressView ? 'View autonomous production progress' : directorReviewAction
     ? `${directorAutomatic ? 'View' : 'Review'} the production ${directorReviewAction === 'look' ? 'look' : directorReviewAction === 'frames' ? 'frame' : 'clip'}`
     : directorNeedsInputAction ? 'Review production issue'
     : directorReadyAction ? 'Review production plan' : null;
@@ -876,7 +878,8 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   // click handler without consulting hasFailed.
                   canApprove={Boolean(directorReviewAction) || directorNeedsInputAction || directorReadyAction || (gateOpen && !hasRevisionRetryAction)}
                   reviewLabel={directorReviewLabel}
-                  ariaLabel={directorAutomatic && hasInflightWorker ? 'View autonomous production progress' : undefined}
+                  progressView={autonomousProgressView}
+                  ariaLabel={autonomousProgressView ? 'View autonomous production progress' : undefined}
                   uploadsPending={uploadsInFlight.length}
                   continueGate={directorReviewAction ? (directorReviewAction === 'look' ? 'script' : directorReviewAction === 'frames' ? 'timeline' : 'video') : continueGate}
                   hasFailed={!directorReviewAction && !directorNeedsInputAction && !directorReadyAction && !directorCompleted && hasFailed && (!isStagePaused || hasRevisionRetryAction)}
