@@ -7,9 +7,5 @@
   "drop_count": 0,
   "contract_audit_complete": true,
   "graph_handoff_complete": true,
-  "required_supplied_entity_kinds": [
-    "cast",
-    "prop",
-    "location"
-  ]
+  "required_supplied_entity_kinds": []
 }

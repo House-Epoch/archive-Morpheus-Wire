@@ -11,6 +11,25 @@ from fastapi.testclient import TestClient
 from web.routes import production_runs as routes
 
 
+@pytest.mark.asyncio
+async def test_unavailable_graph_bootstrap_keeps_complete_blocked_response(monkeypatch, tmp_path):
+    from web import sidecar_app
+
+    monkeypatch.setattr(sidecar_app, '_production_run_authoring_revision', AsyncMock(return_value='revision-1'))
+    monkeypatch.setattr(sidecar_app, '_assert_project', lambda _: tmp_path)
+    monkeypatch.setattr(sidecar_app, 'get_persistence_bundle', lambda _: None)
+    monkeypatch.setattr(sidecar_app, 'current_request_user_ctx', lambda: {'id': 'owner-1'})
+    monkeypatch.setattr('pipeline.directing.executor_config.executor_bootstrap', AsyncMock(return_value={
+        'available': False, 'prerequisites': ['server_executor_configuration']}))
+    monkeypatch.setattr('pipeline.storyatom.graph_handle.open_story_atom_graph',
+                        lambda _: SimpleNamespace(ready=False))
+
+    result = await sidecar_app._production_run_bootstrap('project-1')
+
+    assert result == {'available': False, 'authoring_revision': 'revision-1', 'scenes': [], 'scopes': [],
+                      'prerequisites': ['server_executor_configuration', 'authored_story']}
+
+
 @pytest.fixture
 def harness(monkeypatch):
     monkeypatch.setenv('MORPHEUSWIRE_MS_DIRECTOR_ENABLED', '1')

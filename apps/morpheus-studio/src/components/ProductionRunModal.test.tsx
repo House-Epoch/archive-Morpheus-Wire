@@ -19,6 +19,17 @@ beforeEach(() => { vi.spyOn(API.productionRuns, 'current').mockResolvedValue({ e
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('production approval behavior', () => {
+  it('keeps the older unavailable-story bootstrap response blocked without crashing', async () => {
+    vi.spyOn(API.productionRuns, 'bootstrap').mockResolvedValue({ authoring_revision: 'revision-1',
+      scenes: [], prerequisites: ['authored_story'] } as Awaited<ReturnType<typeof API.productionRuns.bootstrap>>);
+    const create = vi.spyOn(API.productionRuns, 'create');
+    show();
+    expect(await screen.findByText('authored story')).toBeVisible();
+    expect(screen.getByText('production setup response incomplete')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Authorize production budget' })).toBeDisabled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('shows missing server setup and cannot authorize or execute', async () => {
     vi.spyOn(API.productionRuns, 'bootstrap').mockResolvedValue({ authoring_revision: 'revision-1', scenes: [], scopes: [],
       prerequisites: ['server_executor_configuration'] });

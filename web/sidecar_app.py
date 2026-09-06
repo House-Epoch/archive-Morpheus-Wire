@@ -5986,7 +5986,8 @@ async def _production_run_bootstrap(project_id: str) -> dict:
         with story_atom_graph_read_scope():
             graph = open_story_atom_graph(project_dir)
             if not graph.ready:
-                return {"authoring_revision": revision, "scenes": [], "prerequisites": ["authored_story"]}
+                return {**settings, "authoring_revision": revision, "scenes": [], "scopes": [],
+                        "prerequisites": list(settings.get("prerequisites") or []) + ["authored_story"]}
             scopes = sorted({node['scope'] for node in graph.graph.get('nodes', [])
                              if isinstance(node.get('scope'), str) and node['scope']})
             scenes = [{"scene_id": node["cid"], "title": str(node.get("title") or node.get("name") or node["cid"]),

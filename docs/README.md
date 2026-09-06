@@ -71,6 +71,11 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 
 ## Reports
 
+- [[MS Package Smoke Baseline Audit]] — isolated main-branch reproduction and
+  structural proof for corrected frozen reference expectations and trace hashes.
+- [[MS Deployment Readiness Instructions]] — runtime defaults, rollout flags,
+  required live probe and bootstrap version-skew evidence.
+
 - [[MS Handoff Takeover Audit]] - independent cross-repository audit, tested
   authoring/context fixes, cloud checkpoint evidence and remaining release gates.
 

@@ -92,13 +92,11 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     assert len(references.completed) == 164
     assert references.failed == []
     assert references.blocked_ids == []
-    # Exactly three supplied bases materialize without a provider request.
-    # 16 prop modes collapse to eight all-mode composites; 96 location
-    # cells collapse to sixteen authored-family grids. Three supplied bases
-    # materialize without provider work.
-    # Seven base references are supplied by the fixture, so only 66 calls
-    # cross the provider boundary; supplied media is adopted, never re-billed.
-    assert len(provider_calls) == 66
+    # 16 prop modes collapse to eight all-mode composites; 96 location cells
+    # collapse to sixteen authored-family grids. Authored generated roots stay
+    # generated despite mutable upload aliases (acc3ade8), adding the three
+    # base requests previously misclassified as supplied: 66 -> 69.
+    assert len(provider_calls) == 69
     assert sum(name == "location_grid" for name, _payload in provider_calls) == 16
 
     durable = load_production_state(project)
@@ -108,10 +106,10 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
         "pkg_loc_carriage",
     ):
         row = durable["artifacts"][package_id]
-        assert row["reference_contract_type"] == "supplied_reference"
-        assert row["source_mode"] == "supplied"
-        assert row["source_asset_id"].startswith("smoke_assets/")
-        assert row["provider_request_id"] == ""
+        assert row["reference_contract_type"] == "gen_reference"
+        assert row.get("source_mode") != "supplied"
+        assert row["provider"] == "recording-fake"
+        assert row["provider_request_id"]
         assert (project / row["image_artifact_id"]).is_file()
 
     generated = durable["artifacts"]["pkg_cast_mei"]
@@ -227,9 +225,8 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     assert fallback["exists"] is True
     missing_state_path.write_bytes(missing_state_bytes)
 
-    # Replacing one supplied source invalidates only its package tree. The base
-    # rematerializes without a provider call; the state derivative edits the
-    # rematerialized age plate, and dependent frames become stale by fingerprint.
+    # Replacing an upload alias cannot invalidate a package whose authored
+    # source is generation, nor its already generated descendants or frames.
     replacement = project / "smoke_assets" / "cast_aqiao.supplied.txt"
     replacement.write_bytes(b"replacement-cast-aqiao")
     replaced_plan = {
@@ -241,7 +238,7 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
             state=load_production_state(project),
         )
     }
-    assert replaced_plan["pkg_cast_aqiao"].readiness == STALE
+    assert replaced_plan["pkg_cast_aqiao"].readiness == COMPLETE
     assert replaced_plan["pkg_cast_mei"].readiness == COMPLETE
     replacement_call_start = len(provider_calls)
     replacement_report = await execute_packages(
@@ -255,14 +252,11 @@ async def test_frozen_graph_rehearses_references_restart_frames_and_failures(
     )
     assert replacement_report.failed == []
     replacement_calls = provider_calls[replacement_call_start:]
-    assert len(replacement_calls) == 1
-    assert replacement_calls[0][0] == "cast_image"
-    assert all(payload.base_image is not None for _name, payload in replacement_calls)
+    assert replacement_calls == []
     post_replacement_frames = plan_packages(
         project,
         registry,
         kinds={"frame"},
         state=load_production_state(project),
     )
-    assert any(row.readiness == STALE for row in post_replacement_frames)
-    assert any(row.readiness == COMPLETE for row in post_replacement_frames)
+    assert all(row.readiness == COMPLETE for row in post_replacement_frames)

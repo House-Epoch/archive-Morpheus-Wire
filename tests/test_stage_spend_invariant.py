@@ -380,3 +380,25 @@ def test_completed_cast_does_not_hide_missing_base_packages(tmp_path: Path) -> N
         classify_stage_spend(None, "references", project_dir=project_dir)
 
 
+def test_partial_cast_handoff_preserves_exact_extra_and_crowd_reference_lineage(tmp_path: Path) -> None:
+    """The non-package exception owns extras/crowds, never base prop/place rows."""
+    project_dir = _project(
+        tmp_path,
+        scope="film",
+        nodes=_cast_nodes() + [
+            {"cid": "xtr_vendor", "fields": {"name": "Vendor", "appearance": "apron"}},
+            {"cid": "age_vendor_adult", "fields": {"cast_id": "xtr_vendor", "band": "adult"}},
+            {"cid": "state_vendor_apron", "fields": {
+                "cast_id": "xtr_vendor", "age_id": "age_vendor_adult", "name": "working", "appearance": "apron"}},
+            {"cid": "crd_customers", "fields": {"name": "Customers", "appearance": "market regulars"}},
+        ],
+        packages=[_cast_package("cast_bowen")],
+    )
+
+    verdict = classify_stage_spend(None, "references", project_dir=project_dir)
+
+    assert verdict.verdict == PRICE
+    assert {"reference:cast:xtr_vendor", "reference:cast_state:state_vendor_apron",
+            "reference:crowd:crd_customers"} <= set(verdict.items)
+
+

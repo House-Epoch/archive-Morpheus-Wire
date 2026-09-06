@@ -85,9 +85,16 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
     } else {
       setReviews([]); setDiagnostic(null); setBudget(null);
       const draft = await API.productionRuns.bootstrap(projectId);
-      setBootstrap(draft);
-      setScope(draft.scopes.length === 1 ? draft.scopes[0] : '');
-      setAllocations(Object.fromEntries(draft.scenes.map(scene => [scene.scene_id, { minimum: '1', target: '1', maximum: '1' }])));
+      // Older or blocked sidecar responses may omit scope fields. Keep
+      // that response blocked without putting a partial shape into render state.
+      const complete = Array.isArray(draft.scopes) && Array.isArray(draft.scenes) && Array.isArray(draft.prerequisites);
+      const safeDraft = { ...draft, scopes: Array.isArray(draft.scopes) ? draft.scopes : [],
+        scenes: Array.isArray(draft.scenes) ? draft.scenes : [],
+        prerequisites: [...(Array.isArray(draft.prerequisites) ? draft.prerequisites : []),
+          ...(complete ? [] : ['production_setup_response_incomplete'])] };
+      setBootstrap(safeDraft);
+      setScope(safeDraft.scopes.length === 1 ? safeDraft.scopes[0] : '');
+      setAllocations(Object.fromEntries(safeDraft.scenes.map(scene => [scene.scene_id, { minimum: '1', target: '1', maximum: '1' }])));
     }
   }
 

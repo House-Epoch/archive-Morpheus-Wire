@@ -68,7 +68,17 @@ def test_smoke_studio_walks_real_gates_without_provider_or_billing(
         if (row.get("package") or {}).get("effectiveSelectedBranch")
         == "supplied_reference"
     ]
-    assert supplied_base_costs == [0.0, 0.0, 0.0]
+    # Frozen packages author generation. Mutable upload aliases must not turn
+    # those roots into free supplied operations (acc3ade8 authority contract).
+    assert supplied_base_costs == []
+    generated_roots = {
+        row["unitId"]
+        for operation in first["operations"]
+        for row in operation["units"]
+        if (row.get("package") or {}).get("effectiveSelectedBranch")
+        == "gen_reference"
+    }
+    assert {"pkg_cast_aqiao", "pkg_loc_carriage", "pkg_prop_bronze_mirror"} <= generated_roots
     assert (tmp_path / "first" / "reference_build.packages.jsonl").is_file()
     assert (tmp_path / "first" / "cost_ledger.jsonl").read_bytes() == (
         tmp_path / "second" / "cost_ledger.jsonl"
