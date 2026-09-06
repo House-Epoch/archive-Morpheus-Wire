@@ -706,6 +706,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     : directorReadyAction ? 'Review production plan' : null;
 
   const handleProgressButtonClick = () => {
+    if (directorAutomatic && directorEnabled && hasInflightWorker) { setDirectorModalOpen(true); return; }
     if (directorCompleted) return;
     if (directorReviewAction || directorNeedsInputAction || directorReadyAction) { setDirectorModalOpen(true); return; }
     // Belt and braces with ProgressButton's own lock: a keyboard activation
@@ -883,7 +884,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   isBusy={isContinuing || isRetrying || isTransportBusy}
                   isPaused={isStagePaused && !hasRevisionRetryAction}
                   disabled={
-                    directorCompleted ? true : directorReviewAction || directorNeedsInputAction || directorReadyAction ? isContinuing : hasRevisionRetryAction
+                    directorAutomatic && hasInflightWorker ? false : directorCompleted ? true : directorReviewAction || directorNeedsInputAction || directorReadyAction ? isContinuing : hasRevisionRetryAction
                       ? isRetrying
                       : isStagePaused
                         ? isTransportBusy
@@ -903,7 +904,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   title={
                     // Names the entity being uploaded, which the button's own
                     // generic lock copy cannot; ProgressButton prefers this.
-                    directorCompleted
+                    directorAutomatic && hasInflightWorker
+                      ? 'View autonomous production progress'
+                      : directorCompleted
                       ? 'All required clips are accepted. Export from the Video workspace.'
                       : directorReviewLabel
                       ? directorReviewLabel

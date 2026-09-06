@@ -82,7 +82,7 @@ def projection(accepted=False):
         'id': 'accepted_frame', 'scene_id': 'scene_1', 'sequence': 1,
         'intent': {'narrative_purpose': 'The current accepted frame.'},
         'prompt': 'Exact current prompt', 'preview_url': 'https://storage.example/current.png',
-        'accepted': True}] if accepted else [], 'clips': [], 'clips_complete': False}
+        'accepted': True, 'media_status': 'accepted'}] if accepted else [], 'clips': [], 'clips_complete': False}
 
 
 @pytest.mark.parametrize('stage', ['pending_preparation', 'accepted', 'no_active_run'])

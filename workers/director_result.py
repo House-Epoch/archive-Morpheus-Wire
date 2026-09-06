@@ -103,7 +103,15 @@ async def verify_director_result(persistence, *, project_id: str, user_id: str, 
             raise ProductionRunError('Director declared completion before every required cloud output was accepted')
         if (value['completed'], value['total']) != (counts['done'], counts['expected']):
             raise ProductionRunError('Director completion counts differ from durable acceptance')
+        if binding['operation'] == 'clips' and row['context'].get('review_policy') == 'automatic_clear':
+            if not value.get('assembly_reference'):
+                raise ProductionRunError('Automatic video completion requires durable final assembly')
+            from pipeline.production.autonomous_output import verify
+            await verify(persistence, runs, project_id=project_id, user_id=user_id,
+                run_id=binding['run_id'], reference=value['assembly_reference'])
     elif value['status'] == 'pending_review':
+        if row['context'].get('review_policy') == 'automatic_clear' and binding['operation'] in {'frames', 'clips'}:
+            raise ProductionRunError('Autonomous media cannot wait for a human decision')
         reviews = await runs.reviews(project_id=project_id, user_id=user_id, run_id=binding['run_id'])
         matching = [item for item in reviews if item['id'] == value.get('review_id')]
         if (not matching or matching[0]['decision'] != 'pending'

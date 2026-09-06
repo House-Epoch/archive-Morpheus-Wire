@@ -208,13 +208,15 @@ def test_next_stage_follows_owned_current_acceptances_not_last_job_name(harness,
     service.reviews = AsyncMock(return_value=[])
     rows = {'morpheuswire_pipeline_jobs': [{'id': str(uuid4()), 'job_key': 'production_prepare',
             'status': 'complete', 'payload': {}}],
-        'morpheuswire_production_frame_slots': [{'accepted_take_id': value} for value in frames],
-        'morpheuswire_production_clip_slots': [{'accepted_take_id': value} for value in clips]}
+        'morpheuswire_production_frame_slots': [{'frame_id': f'frame-{i}', 'accepted_take_id': value} for i, value in enumerate(frames)],
+        'morpheuswire_production_clip_slots': [{'clip_id': f'clip-{i}', 'accepted_take_id': value} for i, value in enumerate(clips)]}
     service.client.select_rows = AsyncMock(side_effect=lambda table, **kwargs: rows[table])
     response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
     assert response.status_code == 200 and response.json()['next_stage'] == expected
     for call in service.client.select_rows.await_args_list[1:]:
-        assert call.kwargs == {'filters': {'run_id': 'eq.' + run_id}, 'columns': 'accepted_take_id'}
+        assert call.kwargs['filters']['run_id'] == 'eq.' + run_id
+        assert 'accepted_take_id' in call.kwargs['columns']
+    assert response.json()['execution']['lanes']['frames']['accepted'] == sum(bool(value) for value in frames)
     spawn.assert_not_awaited()
     service.dispatch.assert_not_awaited()
     service.client.create_media_execution_authorization.assert_not_awaited()
@@ -239,6 +241,12 @@ def test_disabled_rollout_reads_mode_without_new_schema_calls(harness, monkeypat
 @pytest.mark.parametrize('timing', [False, True])
 def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness, monkeypatch, timing):
     client, service, spawn, run_id, deps = harness
+    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
+    monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
+    monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
+    monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
+    monkeypatch.setattr('pipeline.production.automatic_policy.cloud_dispatch_revision', lambda: '1234567abcde')
+    monkeypatch.setattr('core.economy.economy_preflight_gate', AsyncMock(return_value=SimpleNamespace(allowed=True, audit_only=False)))
     deps.bootstrap.return_value = {'prerequisites': [], 'scenes': [{'scene_id': 'scene-1', 'scope': 'short-film'}],
         'scopes': ['short-film'], 'tariff_revision': 'tariff-1', 'capability_revision': 'capability-1'}
     monkeypatch.setattr('pipeline.directing.executor_config.persist_server_config', AsyncMock(return_value={'artifact_id': 'server-config'}))
@@ -246,8 +254,8 @@ def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness,
     body = {'mode': 'ms.director', 'run_id': run_id, 'authoring_revision': 'revision-1',
         'revision_stamp': {'story_revision': 'revision-1', 'budget_revision': 'budget-1', 'branch_id': 'branch-1',
                            'capability_revision': 'capability-1'},
-        'plan': {'tariff_revision': 'tariff-1', 'scene_allocations': [{'scene_id': 'scene-1'}]},
-        'review_policy': 'human_every_frame', 'authorize_framing': True, 'authorize_clip_timing': timing,
+        'plan': {'tariff_revision': 'tariff-1', 'scene_allocations': [{'scene_id': 'scene-1'}], 'authorized_micro_usd': 40000000},
+        'review_policy': 'automatic_clear', 'authorize_framing': True, 'authorize_clip_timing': timing,
         'scope': 'short-film', 'authoring_reason': 'Frame existing story; approved duration allocation only if selected.'}
     assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 200
     consent = json.loads(service.cloud.put.await_args.kwargs['content'])
@@ -429,6 +437,8 @@ def test_get_projects_exact_saved_recovery_or_safe_operator_action_without_raw_e
         **args['result'], 'status': 'needs_input', 'diagnostic_reference': ref}}}
     original_select = service.client.select_rows
     async def select(table, **kwargs):
+        if table in {'morpheuswire_production_frame_slots', 'morpheuswire_production_clip_slots'}:
+            return []
         if table == 'morpheuswire_pipeline_jobs':
             assert kwargs['filters']['owner_user_id'] == 'eq.' + args['user_id']
             assert kwargs['filters']['payload->ms_director->>run_id'] == 'eq.' + run_id

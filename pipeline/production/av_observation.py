@@ -31,6 +31,7 @@ from pipeline.production.budget import ProductionBudget
 
 
 class PaidAVObservation:
+    reservation_rpc = 'morpheuswire_reserve_av_observation'
     def __init__(self, persistence, *, transport, namespace='production'):
         self.client, self.transport = persistence, transport
         self.cloud = CloudArtifacts(persistence, namespace=namespace)
@@ -119,7 +120,7 @@ class PaidAVObservation:
         if len(canonical(request)) > 4_000_000:
             raise AVAuditError('Complete audit request exceeds its durable restore byte bound; no context was truncated')
         artifact = await self._put(project_id, user_id, request, role='manifest')
-        result = await self.client.rpc('morpheuswire_reserve_av_observation', {
+        result = await self.client.rpc(self.reservation_rpc, {
             **self.budget._ids(run_id, user_id, attempt_id),
             'p_target_id': source['source_reference']['artifact_id']+spec['suffix'],
             'p_request_digest': request['request_digest'], 'p_tariff_snapshot': snapshot_tariff,

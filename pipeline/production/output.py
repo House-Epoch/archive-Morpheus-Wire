@@ -106,8 +106,9 @@ class ProductionOutput:
                 raise ProductionOutputError('Generated preview differs from its immutable cloud artifact')
             row.update(preview_artifact=artifact.reference(), preview_attempt_id=attempt['id'] if attempt else None,
                 review_id=review['id'] if review else None,
-                media_status={'pending': 'awaiting_review', 'rejected': 'repair_requested',
-                    'approved': 'approval_recorded'}[review['decision']] if review else 'generated',
+                media_status=('examining' if output.get('machine_managed') else
+                    {'pending': 'awaiting_review', 'rejected': 'repair_requested',
+                     'approved': 'approval_recorded'}[review['decision']]) if review else 'generated',
                 preview_url=await self.client.create_signed_url(artifact.bucket, artifact.object_key, expires_in=300))
 
     async def current(self, *, project_id: str, user_id: str, authoring_revision: str | None = None,
@@ -133,6 +134,7 @@ class ProductionOutput:
         if lane and lane.get('format') != 'morpheus.clip_lane/v1':
             raise ProductionOutputError('Output clip authority is not an authored lane')
         output = {'format': 'ms.production_output/v1', 'project_id': project_id, 'run_id': run['run_id'],
+            'machine_managed': context.get('review_policy') == 'automatic_clear',
             'revision_stamp': snapshot['revision_stamp'], 'authoring_revision': context['authoring_revision'],
             'fingerprint': digest(snapshot), 'stale': stale, 'frames': [], 'clips': [],
             'prerequisites': context.get('prerequisites', [])}

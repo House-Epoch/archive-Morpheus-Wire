@@ -10289,9 +10289,9 @@ async def _run_claimed_job_body(
                 "pending_review": "Waiting for your review of the generated take.",
                 "awaiting_provider": "Waiting for the existing provider request; recovery will not submit it again.",
                 "awaiting_reservation": "Waiting to retry the production reservation after a temporary database conflict.",
-                "needs_input": "Production needs the prerequisites shown in its review."}[ms_status]
+                "needs_input": "Production is blocked. See its saved diagnostic and recovery options."}[ms_status]
             if ms_status == "complete" and ms_binding["operation"] == "prepare":
-                ms_message = "Production inputs are ready. Review the rendering approval to continue."
+                ms_message = "Production inputs are ready."
             # Paid director/observer usage belongs to the approved run even
             # when execution parks for a review. Item-settled media rows are
             # excluded by the standard wallet reconciliation function.

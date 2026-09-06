@@ -2003,6 +2003,8 @@ export interface ProductionVideoDecision {
 }
 
 export interface ProductionReview {
+  machine_managed?: boolean;
+  machine_decision?: 'accept' | 'repair' | 'blocked';
   current?: boolean;
   id: string; run_id: string; stage: 'frames' | 'clips' | 'look'; target_id: string;
   revision_stamp: Record<string, string>; candidate_reference: Record<string, string>;
@@ -2043,6 +2045,15 @@ export interface ProductionDiagnostic {
     | { action: 'resume_authorized_replacement'; stage: 'prepare' | 'frames' | 'clips' };
 }
 
+export interface ProductionExecution {
+  automatic: boolean;
+  stage: 'prepare' | 'frames' | 'clips';
+  status: 'preparing' | 'queued' | 'generating' | 'examining' | 'repairing' | 'directing' | 'assembling' | 'continuing' | 'completed' | 'stopped' | 'blocked' | 'pending_review';
+  message: string;
+  requires_user_action: boolean;
+  lanes: Record<'frames' | 'clips', { accepted: number; total: number; next_target: string | null }>;
+}
+
 /** All mutations require an explicit owner action; reads never start work. */
 export const ProductionRunsAPI = {
   mode: (projectId: string): Promise<{ enabled: boolean }> => fetchApi(`/api/projects/${projectId}/production-mode`),
@@ -2053,7 +2064,7 @@ export const ProductionRunsAPI = {
   create: (projectId: string, value: {
     mode: 'ms.director'; run_id: string; authoring_revision: string;
     plan: Record<string, unknown>; revision_stamp: Record<string, string>;
-    review_policy: ProductionRun['context']['review_policy']; refs?: Record<string, unknown>;
+    review_policy: 'automatic_clear'; refs?: Record<string, unknown>;
     authorize_framing: true; authorize_clip_timing: boolean; authoring_reason: string; scope: string;
   }): Promise<ProductionRun> => fetchApi(`/api/projects/${projectId}/production-runs`, {
     method: 'POST', body: JSON.stringify(value),
@@ -2062,6 +2073,7 @@ export const ProductionRunsAPI = {
     run: ProductionRun; budget: Record<string, unknown>; reviews: ProductionReview[]; diagnostic?: ProductionDiagnostic | null;
     latest_job?: { id: string; job_key: string; status: string; run_id: string } | null;
     next_stage?: 'frames' | 'clips' | null;
+    execution?: ProductionExecution;
   }> => fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}${summaryOnly ? "?summary_only=true" : ""}`),
   attach: (projectId: string, runId: string, expectedVersion: number, refs: Record<string, unknown>): Promise<ProductionRun> =>
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}/artifacts`, {

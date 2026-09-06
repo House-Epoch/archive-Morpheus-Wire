@@ -46,7 +46,7 @@ async def recover_paid_requests(persistence, *, project_id: str, user_id: str, r
         reasoning_transport, image_transport, video_transport,
         maximum_attempts: int = 20, after_attempt_id: str | None = None,
         namespace: str = 'production', limits: VideoEvidenceLimits | None = None,
-        include_replaced: bool = True) -> dict:
+        include_replaced: bool = True, av_transport=None) -> dict:
     """One bounded page, stable UUID cursor; terminal pages can be resumed.
 
     Credential transports are injected independently of new-work executor
@@ -104,6 +104,11 @@ async def recover_paid_requests(persistence, *, project_id: str, user_id: str, r
                     transport=image_transport if category == 'image' else video_transport)
                 result = await service.execute(**args, project_dir=project_dir,
                     stage='frames' if category == 'image' else 'clips')
+            elif attempt['category'] == 'agent' and attempt['target_id'].endswith(':av_audit'):
+                from pipeline.production.autonomous_av import ProductionAVObservation
+                service = ProductionAVObservation(persistence, transport=av_transport, namespace=namespace)
+                # The recovery page contains only requests with saved provider IDs.
+                result = await service.execute(**args)
             elif attempt['category'] == 'agent':
                 suffix = next((suffix for suffix in (':director',':observer',':owner')
                     if attempt['target_id'].endswith(suffix)), '')

@@ -1,7 +1,7 @@
 """Cloud clip acceptance with ordered predecessors and explicit delivery ranges.
 
-Limited frame samples cannot authorize automatic video/audio acceptance. Human
-mode represents a separate authenticated review action, never model output.
+Limited frame samples cannot authorize automatic video/audio acceptance. Machine
+mode requires exact settled full AV evidence; historical human mode stays separate.
 All durable truth and paid-attempt provenance live in Supabase transactions.
 """
 from __future__ import annotations
@@ -69,12 +69,12 @@ class ClipAcceptance(ProductionBoard):
             observation_evidence_reference: dict, director_attempt_id: str, video_attempt_id: str,
             observer_attempt_id: str, delivered_start_ms: int, delivered_end_ms: int,
             review_mode: str, review_reason: str,
-            job_id: str, fence_token: str, fence_version: int) -> dict:
+            job_id: str, fence_token: str, fence_version: int,
+            machine_verdict_reference: dict | None = None) -> dict:
         """Commit current evidence or replay the same already-durable decision.
 
-        Automatic acceptance is intentionally unavailable for today's sampled
-        observer input. It needs a separately implemented full video and audio
-        observation transport, not a bool supplied by a model or caller.
+        Automatic acceptance requires sampled continuity evidence and the
+        exact settled full video/audio report, bound by a machine verdict.
         """
         values = json.loads(canonical([expected_revision_stamp, input_reference, direction_reference,
             request_reference, artifact_reference, observation_reference, observation_evidence_reference]))
@@ -97,6 +97,8 @@ class ClipAcceptance(ProductionBoard):
             'delivery': {'start_ms': delivered_start_ms, 'end_ms': delivered_end_ms},
             'review': {'mode': review_mode, 'reason': review_reason,
                 'reviewer_user_id': str(UUID(user_id)) if review_mode == 'human' else None}}
+        if machine_verdict_reference is not None:
+            base['review'].update(actor='machine', machine_verdict_reference=machine_verdict_reference)
 
         async def commit_record(record):
             try:
@@ -212,7 +214,38 @@ class ClipAcceptance(ProductionBoard):
         if any(row['severity'] == 'blocking' for row in observation['differences']):
             raise ClipAcceptanceError('Blocking differences require repair or an authored revision; paid clip retained')
         if review_mode == 'automatic':
-            raise ClipAcceptanceError('Automatic clip acceptance requires a verified full-video and audio observer; samples are insufficient')
+            if state['lane'].get('review_policy') != 'automatic_clear' or machine_verdict_reference is None:
+                raise ClipAcceptanceError('Automatic clip acceptance requires full-video and audio evidence and an exact machine verdict')
+            verdict = await self._json(project_id, user_id, machine_verdict_reference, 'observation')
+            if (verdict.get('format') != 'ms.machine_take_verdict/v1' or verdict.get('run_id') != run_id
+                    or verdict.get('owner_user_id') != user_id or verdict.get('project_id') != project_id
+                    or verdict.get('stage') != 'clips' or verdict.get('target_id') != clip_id
+                    or verdict.get('revision_stamp') != expected_revision_stamp or verdict.get('policy') != 'automatic_clear'
+                    or verdict.get('decision') != 'accept' or verdict.get('actor') != 'machine'
+                    or verdict.get('reviewer_user_id') is not None
+                    or verdict.get('observation_reference') != observation_reference
+                    or verdict.get('observer_attempt_id') != observer_attempt_id
+                    or verdict.get('retained_differences') != observation['differences']
+                    or verdict.get('retained_uncertainties') != observation['uncertainties']):
+                raise ClipAcceptanceError('Machine verdict differs from this exact clip observation')
+            candidate = await self._json(project_id, user_id, verdict['candidate_reference'], 'manifest')
+            binding = candidate.get('acceptance', {})
+            if any(binding.get(key) != value for key, value in {
+                    'clip_id': clip_id, 'expected_revision_stamp': expected_revision_stamp,
+                    'artifact_reference': artifact_reference, 'request_reference': request_reference,
+                    'input_reference': input_reference, 'direction_reference': direction_reference,
+                    'observation_reference': observation_reference,
+                    'observation_evidence_reference': observation_evidence_reference,
+                    'director_attempt_id': director_attempt_id, 'video_attempt_id': video_attempt_id,
+                    'observer_attempt_id': observer_attempt_id, 'delivered_start_ms': delivered_start_ms,
+                    'delivered_end_ms': delivered_end_ms}.items()):
+                raise ClipAcceptanceError('Machine verdict candidate differs from the exact clip acceptance')
+            from pipeline.production.autonomous_av import validate_clip_av
+            await validate_clip_av(self.client, self.cloud, project_id=project_id, user_id=user_id,
+                run_id=run_id, source=artifact_reference, proof=evidence['av_observation'],
+                input_reference=input_reference, request_reference=request_reference)
+        elif machine_verdict_reference is not None:
+            raise ClipAcceptanceError('A human decision cannot carry machine authority')
         attempt_inputs = {}
         for kind, attempt_id, field, expected in (
                 ('director', director_attempt_id, 'input_reference', input_reference),
@@ -232,4 +265,6 @@ class ClipAcceptance(ProductionBoard):
             'frame_takes': frame_takes, 'timing': timing, 'measured_media': measured,
             **attempt_inputs, 'observation_coverage': {'representation': 'temporal_samples', 'audio_inspected': False,
                 'limitations': evidence['limitations']}}
+        if review_mode == 'automatic':
+            record['observation_coverage']['full_av_observation'] = evidence['av_observation']
         return await commit_record(record)

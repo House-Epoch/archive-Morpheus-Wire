@@ -17,7 +17,7 @@ const plan={budget_revision:'budget',tariff_revision:'tariff',authorized_micro_u
   scene_allocations:[{scene_id:'scene-1',upper_frames:6}]};
 const rpc=async(name,args)=>(await db.query(`select public.morpheuswire_${name}(${args.map((_,i)=>'$'+(i+1)).join(',')}) value`,args)).rows[0].value;
 async function asset(project,value,role='manifest',mime='application/json') {
-  const bytes=typeof value==='string'?value:encoded(value),id=randomUUID(),key=project+'/ms/production/'+id;
+  const bytes=typeof value==='string'?value:encoded(value),id=randomUUID(),key=project+'/ms/production/'+role+'/'+id+'/'+sha(bytes);
   const identity=project+':'+role+':'+mime+':'+sha(bytes);
   if(assets.has(identity))return assets.get(identity);
   await db.query(`insert into morpheuswire_project_assets(id,project_id,asset_kind,checksum_sha256,byte_size,storage_bucket,
@@ -60,13 +60,160 @@ before(async()=>{
   for(const file of ['20260905120000_ms_production_budget.sql','20260905140000_ms_frame_acceptance.sql',
     '20260905150000_ms_attempt_manifests.sql','20260905151000_ms_director_usage.sql','20260905151500_ms_attempt_diagnostics.sql','20260905160000_ms_clip_acceptance.sql',
     '20260905170000_ms_production_runs.sql','20260905190000_ms_media_contract_acceptance.sql',
-    '20260907045000_ms_automatic_production_policy.sql']) {
+    '20260906230000_ms_av_observation_usage.sql',
+    '20260907045000_ms_automatic_production_policy.sql',
+    '20260907050000_ms_autonomous_sequential_media.sql']) {
     try {await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));}
     catch(error) {throw new Error(file+': '+error.message,{cause:error});}
   }
   await db.exec('set role service_role');
 });
 after(async()=>{await db?.close();});
+async function clipMachine({avAuthorized=true}={}) {
+  const f=await machine();await rpc('record_machine_take_verdict',f.args);const frame=await accept(f);
+  const revision=frame.current_revision_stamp;
+  const continuation=await rpc('request_automatic_continuation',[f.run,owner,'frames',f.job,f.fence,1]);
+  await finish(f);
+  await db.query("update morpheuswire_pipeline_jobs set payload=jsonb_set(payload,'{ms_director_result,stage}','\"frames\"') where id=$1",[f.job]);
+  const queued=await rpc('advance_automatic_continuation',[continuation.id,build]);
+  assert.equal(queued.status,'queued');
+  assert.deepEqual((await rpc('advance_automatic_continuation',[continuation.id,build])).dispatch,queued.dispatch);
+  const claim=await running(f,'video_generation');
+  const intent=await asset(f.project,{clip:'authored'},'intent');
+  await rpc('register_clip_lane',[f.run,owner,revision,intent,[{clip_id:'clip-1',scene_id:'scene-1',required_frame_ids:['frame-1'],intent_sha256:'a'.repeat(64)}],
+    'automatic_clear',claim.job,claim.fence,1]);
+  const source=await asset(f.project,'paid-mp4','clip','video/mp4'),input=await asset(f.project,{clipDirector:'exact'});
+  const direction=await asset(f.project,{direction:'exact'},'observation'),request=await asset(f.project,{renderer:'original'});
+  const videoId=randomUUID(),directorId=randomUUID(),observerId=randomUUID(),avId=randomUUID(),acceptanceId=randomUUID();
+  const response=await asset(f.project,{id:'original-av-provider'},'observation');
+  const report={format:'ms.operator_av_report/v1',request_profile_id:'gemini31_av_24fps_v1',
+    source_reference:source,contract_warnings:[],findings:{source_sha256:source.sha256,dialogue:[],uncertainties:['Provider attention unknown']},
+    request_digest:'d'.repeat(64),provider_request_id:'original-av-provider',provider_response_reference:response};
+  const reportRef=await asset(f.project,report,'observation');
+  const avProof={attempt_id:avId,report_reference:reportRef};
+  const evidence={source,format:'morpheus.video_samples/v1',clip_id:'clip-1',av_observation:avProof,
+    full_av_report:report,full_av_report_canonical:encoded(report)};
+  const evidenceRef=await asset(f.project,evidence);
+  const observation={observation_id:'clip-observation',artifact_id:source.artifact_id,intent_id:'clip-1',
+    modality:'sampled_video',context_manifest_id:'clip-context',differences:[{severity:'minor',description:'Compatible camera drift'}],
+    uncertainties:['Provider attention unknown'],evidence:[{artifact_id:source.artifact_id}],recommendation:'review'};
+  const observationRef=await asset(f.project,observation,'observation');
+  const observerInput={format:'morpheus.observer_input/v1',task_json:encoded({director_input_reference:input,
+    observation_evidence_reference:evidenceRef,EVIDENCE:evidence,TARGET:{artifact:source,intent_id:'clip-1',observation_id:'clip-observation'},
+    CALL:{context_manifest:{context_manifest_id:'clip-context'}}})};
+  const observerInputRef=await asset(f.project,observerInput);
+  const observerRequest={format:'morpheus.paid_observer/v1',input_reference:observerInputRef,
+    request_digest:'c'.repeat(64),target_id:'clip-1:observer',revision_stamp:revision};
+  const observerRequestRef=await asset(f.project,observerRequest);
+  const directorRequest=await asset(f.project,{input_reference:input});
+  for(const [id,target,category,artifact,manifest,hash,provider] of [
+    [videoId,'clip-1','video',source,request,'b'.repeat(64),'original-video-provider'],
+    [directorId,'clip-1:director','agent',direction,directorRequest,'c'.repeat(64),'original-director'],
+    [observerId,'clip-1:observer','agent',observationRef,observerRequestRef,'c'.repeat(64),'original-observer'],
+    [avId,source.artifact_id+':av_audit','agent',reportRef,request,'d'.repeat(64),'original-av-provider']]) {
+    await db.query(`insert into morpheuswire_production_attempts(id,run_id,target_id,category,repair,request_digest,tariff_snapshot,
+      revision_stamp,maximum_micro_usd,generated_ms,status,outcome,actual_micro_usd,artifact_id,usage_job_id,input_manifest,response_manifest,terminal_receipt,provider_request_id)
+      values($1,$2,$3,$4,false,$5,'{}',$6,1,0,'complete','delivered',1,$7,$8,$9,$10,$11,$12)`,
+      [id,f.run,target,category,hash,revision,artifact.artifact_id,claim.usage,manifest,response,{response_digest:response.sha256},provider]);
+    if(category==='agent')await db.query('insert into morpheuswire_token_usage(id,usage_job_id,project_id,user_id,metadata) values($1,$2,$3,$4,$5)',
+      [id,claim.usage,f.project,owner,{production_attempt_id:id}]);
+  }
+  if(avAuthorized) await db.query('insert into morpheuswire_av_observation_authorizations(attempt_id,run_id,request_profile_id,approval_reference,approval) values($1,$2,$3,$4,$5)',
+    [avId,f.run,'gemini31_av_24fps_v1',request,{format:'ms.production_av_authorization/v1',source_reference:source,
+      director_input_reference:input,request_reference:request,revision_stamp:revision}]);
+  const diagnostic=await asset(f.project,{warnings:[]},'observation');
+  await db.query('update morpheuswire_production_attempts set diagnostic_manifests=$2 where id=$1',[videoId,[diagnostic]]);
+  await rpc('record_media_contract',[f.run,owner,videoId,'b'.repeat(64),source,diagnostic,[]]);
+  const acceptance={acceptance_id:acceptanceId,clip_id:'clip-1',expected_revision_stamp:revision,board_revision:'board-clip',
+    predecessor_take_id:null,input_reference:input,direction_reference:direction,request_reference:request,
+    artifact_reference:source,observation_reference:observationRef,observation_evidence_reference:evidenceRef,
+    video_attempt_id:videoId,director_attempt_id:directorId,observer_attempt_id:observerId,delivered_start_ms:0,delivered_end_ms:5000};
+  const candidate={format:'ms.director_review/v1',stage:'clips',target_id:'clip-1',revision_stamp:revision,
+    artifact_reference:source,observation_reference:observationRef,acceptance};
+  const candidateRef=await asset(f.project,candidate);
+  const verdict={...f.verdict,verdict_id:randomUUID(),stage:'clips',target_id:'clip-1',revision_stamp:revision,
+    candidate_reference:candidateRef,observation_reference:observationRef,observer_attempt_id:observerId,
+    retained_differences:observation.differences,retained_uncertainties:observation.uncertainties};
+  const verdictRef=await asset(f.project,verdict,'observation');
+  const args=[f.run,owner,verdict.verdict_id,'clips','clip-1',revision,candidateRef,encoded(candidate),encoded(observation),
+    encoded(observerRequest),encoded(observerInput),verdictRef,encoded(verdict),claim.job,claim.fence,1];
+  const record={format:'morpheus.clip_acceptance/v1',intent_sha256:'a'.repeat(64),operation:'image_to_video',request_digest:'b'.repeat(64),
+    artifact:source,input,direction,request,observation:observationRef,observation_evidence:evidenceRef,
+    director_request:directorRequest,observer_request:observerRequestRef,director_attempt_id:directorId,
+    observer_attempt_id:observerId,video_attempt_id:videoId,delivery:{start_ms:0,end_ms:5000},
+    timing:{generated_duration_ms:5000,target_duration_ms:5000,returned_duration_ms:5000,delivered_start_ms:0,delivered_end_ms:5000},measured_media:{duration_ms:5000},
+    frame_takes:[{frame_id:'frame-1',acceptance_id:frame.acceptance.id,artifact:f.record.artifact}],
+    review:{mode:'automatic',actor:'machine',reason:verdict.reason,reviewer_user_id:null,machine_verdict_reference:verdictRef}};
+  return {...f,...claim,revision,acceptanceId,args,record,avId,observerId,candidateRef,continuation};
+}
+const acceptClip=f=>rpc('commit_clip_acceptance',[f.run,owner,f.acceptanceId,'clip-1',f.revision,'board-clip',null,f.record,f.job,f.fence,1]);
+
+test('production AV reserves once under the run budget and begins only under the current fence',async()=>{
+  const f=await clipMachine({avAuthorized:false});
+  await db.query("update morpheuswire_production_budgets set plan=jsonb_set(plan,'{authorized_micro_usd}','20000000') where id=$1",[f.run]);
+  const evidence=await asset(f.project,{primary:'synthetic indexed evidence'});
+  evidence.sha256='dbde872d3b914f4604d1fc7d80f34526de64683c1960796b61fab92926d052c8';
+  const evidenceKey=f.project+'/ms/production/manifest/'+evidence.artifact_id+'/'+evidence.sha256;
+  evidence.durable_uri='supabase://assets/'+evidenceKey;
+  await db.query('update morpheuswire_project_assets set checksum_sha256=$2,storage_object_path=$3 where id=$1',[evidence.artifact_id,evidence.sha256,evidenceKey]);
+  const authority={format:'ms.production_av_authorization/v1',project_id:f.project,owner_user_id:owner,run_id:f.run,
+    source_reference:f.record.artifact,director_input_reference:f.record.input,request_reference:f.record.request,
+    request_profile_ids:['gemini31_av_24fps_v1'],actor:'machine',policy:'automatic_clear',reviewer_user_id:null,
+    evidence_sha256:evidence.sha256,evidence_reference:evidence,automatic_acceptance:false,revision_stamp:f.revision,
+    recorded_at:'2026-09-06T00:00:00Z'};
+  const authorityRef=await asset(f.project,authority),attempt=randomUUID();
+  const price={revision:'tariff',provider:'replicate',model:'google/gemini-3.1-pro',operation:'av_observation',
+    recorded_at:authority.recorded_at,fixed_micro_usd:0,surcharge_basis_points:0,fees_and_taxes_included:false,
+    additional_max_micro_usd:426048,maximum_micro_usd:5800000,meters:[
+      {name:'input_tokens',micro_usd_per_unit:4,units_per_price:1,maximum_quantity:1048576},
+      {name:'output_tokens',micro_usd_per_unit:18,units_per_price:1,maximum_quantity:65536}]};
+  const args=[f.run,owner,attempt,f.record.artifact.artifact_id+':av_audit','d'.repeat(64),price,f.revision,
+    f.record.request,f.usage,authorityRef,encoded(authority)];
+  const first=await rpc('reserve_production_av_observation',args),before=await business(f);
+  assert.equal(first.status,'reserved');
+  assert.deepEqual(await rpc('reserve_production_av_observation',args),first);
+  assert.deepEqual(await business(f),before);
+  await assert.rejects(rpc('begin_av_observation',[f.run,owner,attempt,f.job,randomUUID(),1,'d'.repeat(64)]),/fence/);
+  const begun=await rpc('begin_av_observation',[f.run,owner,attempt,f.job,f.fence,1,'d'.repeat(64)]);
+  assert.equal(begun.may_submit,true);
+  assert.equal((await rpc('begin_av_observation',[f.run,owner,attempt,f.job,f.fence,1,'d'.repeat(64)])).may_submit,false);
+});
+test('frames dispatch video after settlement, and a machine clip commits once with retained discrepancies',async()=>{
+  const f=await clipMachine();const before=await business(f);
+  await rpc('record_machine_take_verdict',f.args);
+  const first=await acceptClip(f),again=await acceptClip(f);
+  assert.equal(again.replayed,true);assert.deepEqual(first.acceptance,again.acceptance);
+  assert.equal(first.acceptance.record.review.reviewer_user_id,null);
+  assert.deepEqual((await business(f)).attempts,before.attempts);
+});
+for(const failure of ['missing_verdict','unsettled_av','changed_audio_source','human_actor','wrong_frames','wrong_interval'])test('machine clip rejects '+failure,async()=>{
+  const f=await clipMachine();
+  if(failure==='unsettled_av')await db.query("update morpheuswire_production_attempts set status='submitted' where id=$1",[f.avId]);
+  if(failure==='changed_audio_source')await db.query("update morpheuswire_production_attempts set provider_request_id='different' where id=$1",[f.avId]);
+  if(['unsettled_av','changed_audio_source'].includes(failure)) {
+    await assert.rejects(rpc('record_machine_take_verdict',f.args),/machine_full_av/);return;
+  }
+  if(failure!=='missing_verdict')await rpc('record_machine_take_verdict',f.args);
+  if(failure==='human_actor')f.record.review={mode:'human',reason:'stale browser',reviewer_user_id:owner};
+  if(failure==='wrong_frames')f.record.frame_takes[0].acceptance_id=randomUUID();
+  if(failure==='wrong_interval')f.record.delivery.end_ms=4000;
+  await assert.rejects(acceptClip(f),/machine|production_clip/);
+});
+test('stale browser cannot record a human review on an autonomous candidate',async()=>{
+  const f=await machine(),id=randomUUID();
+  await rpc('publish_production_review',[f.run,owner,id,'frames','frame-1',stamp,f.args[6],f.job,f.fence,1]);
+  await assert.rejects(rpc('decide_production_review',[f.run,owner,id,stamp,'approved','Stale browser']),/production_machine_managed/);
+});
+test('exhausted repair limits produce a durable blocked verdict instead of another attempt',async()=>{
+  const f=await machine({blocking:true});
+  await db.query("update morpheuswire_production_budgets set counters=jsonb_set(counters,'{image_attempt_cap}','18') where id=$1",[f.run]);
+  const reason=await rpc('machine_repair_block_reason',[f.run,owner,'frames','frame-1']);
+  assert.match(reason,/image_attempt_cap exhausted/);
+  const verdict={...f.verdict,decision:'blocked',reason},args=[...f.args];
+  args[11]=await asset(f.project,verdict,'observation');args[12]=encoded(verdict);
+  assert.equal((await rpc('record_machine_take_verdict',args)).verdict.decision,'blocked');
+  await assert.rejects(accept(f),/machine_accept_verdict_required/);
+});
 
 async function fixture({automatic=false,ready=false}={}) {
   const project='auto-'+randomUUID(),run=randomUUID();
@@ -303,7 +450,9 @@ async function running(f,key='production_prepare') {
   await db.query(`update morpheuswire_pipeline_jobs set status='running',project_fence_token=$2,project_fence_version=1,
     payload=payload||jsonb_build_object('ms_director_usage_job_id',$3::text) where id=$1`,[job.id,fence,usage]);
   await db.query(`insert into morpheuswire_usage_jobs(id,project_id,user_id,pipeline_job_id,status) values($1,$2,$3,$4,'running')`,[usage,f.project,owner,job.id]);
-  await db.query(`insert into morpheuswire_project_execution_fences values($1,'held',$2,1,$3,now()+interval '1 hour')`,[f.project,fence,job.id]);
+  await db.query(`insert into morpheuswire_project_execution_fences values($1,'held',$2,1,$3,now()+interval '1 hour')
+    on conflict(project_id) do update set status='held',lease_token=excluded.lease_token,owner_job_id=excluded.owner_job_id,
+      fence_version=1,expires_at=excluded.expires_at`,[f.project,fence,job.id]);
   return {job:job.id,usage,fence};
 }
 async function preparedIntent() {

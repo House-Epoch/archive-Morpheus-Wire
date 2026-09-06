@@ -153,6 +153,7 @@ async def test_automatic_board_accepts_retained_warnings_but_never_blocking_or_u
 async def test_saved_pending_frame_automatic_path_has_no_paid_dispatch_and_stable_repair_identity(decision):
     runtime, row, _, state = setup_runtime()
     runtime.context['review_policy'] = 'automatic_clear'
+    runtime.put = AsyncMock(return_value={'artifact_id': 'blocked-diagnostic'})
     verdict_id = str(uuid4())
     runtime.machine_reviews = type('Reviews', (), {'frame': AsyncMock(return_value={
         'id': verdict_id, 'verdict': {'decision': decision, 'reason': 'Exact saved machine evidence'},

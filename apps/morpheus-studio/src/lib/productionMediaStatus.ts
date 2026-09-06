@@ -5,6 +5,7 @@ export function productionMediaLabel(status?: ProductionMediaStatus): string {
     planned: 'Planned',
     generated: 'Generated',
     awaiting_review: 'Awaiting review',
+    examining: 'Examining generated result',
     repair_requested: 'Repair requested',
     approval_recorded: 'Approval recorded',
     accepted: 'Accepted',

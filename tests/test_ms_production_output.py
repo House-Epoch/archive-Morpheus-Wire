@@ -165,6 +165,18 @@ async def test_generated_originals_are_visible_but_not_accepted_or_exportable(tm
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('stage', ['frames', 'clips'])
+async def test_automatic_candidate_gallery_never_labels_a_human_review(stage):
+    db, service, identity, put = await setup()
+    await generated_candidate(db, put, stage=stage, review='pending')
+    context = {**db.snapshot['run']['context'], 'review_policy': 'automatic_clear'}
+    db.snapshot['run'].update(context=context, context_reference=await put(context))
+    projection = await service.current(**identity)
+    assert projection[stage][0]['media_status'] == 'examining'
+    assert not projection[stage][0]['accepted']
+
+
+@pytest.mark.asyncio
 async def test_reused_candidate_preview_needs_no_renderer_and_remains_immutable():
     db, service, identity, put = await setup()
     expected = await generated_candidate(db, put, media_attempt=False)
