@@ -2048,7 +2048,7 @@ export interface ProductionDiagnostic {
 export interface ProductionExecution {
   automatic: boolean;
   stage: 'prepare' | 'frames' | 'clips';
-  status: 'preparing' | 'queued' | 'generating' | 'examining' | 'repairing' | 'directing' | 'assembling' | 'continuing' | 'completed' | 'stopped' | 'blocked' | 'pending_review';
+  status: 'preparing' | 'queued' | 'generating' | 'examining' | 'repairing' | 'recovering' | 'directing' | 'assembling' | 'continuing' | 'completed' | 'stopped' | 'blocked' | 'pending_review';
   message: string;
   requires_user_action: boolean;
   lanes: Record<'frames' | 'clips', { accepted: number; total: number; next_target: string | null }>;

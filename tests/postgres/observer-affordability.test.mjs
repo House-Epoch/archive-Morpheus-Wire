@@ -58,7 +58,8 @@ before(async()=>{
   for(const file of ['20260905184000_ms_owner_stop.sql','20260905200000_ms_reasoning_request_families.sql',
     '20260906220000_ms_reasoning_replacements.sql','20260906221000_ms_reasoning_replacement_reservation.sql',
     '20260906233000_ms_run_reasoning_purpose_caps.sql','20260907041000_ms_original_media_usage_lineage.sql',
-    '20260907042000_ms_media_creation_usage.sql','20260907043000_ms_observer_affordability.sql']) await migration(file);
+    '20260907042000_ms_media_creation_usage.sql','20260907043000_ms_observer_affordability.sql',
+    '20260907053000_ms_observer_replacement_commitment.sql']) await migration(file);
   await db.exec('set role service_role');
 });
 after(async()=>{await db.close();});
@@ -318,3 +319,47 @@ test('earmark creates no fake request, usage event, outbox dispatch or wallet ch
   assert.deepEqual(await counts(),before);assert.deepEqual((await facts(f)).attempts,[]);
 });
 
+
+async function replacementCommitment() {
+  const f=await fresh({overrides:{repair_hold_micro_usd:500000}});
+  const allocation=await rpc('ensure_observer_commitment',f.ensure);
+  await rpc('reserve_director_request',reasoning(f)); await beginDirector(f);
+  await rpc('record_production_receipt',[f.run,owner,f.director,sha,f.director,
+    {provider:'xai',model:'grok-test',operation:'responses',request_id:f.director,response_digest:sha}]);
+  const replacement=randomUUID();
+  await db.exec('reset role');
+  await db.query("insert into morpheuswire_production_runs(run_id,project_id,owner_user_id,context,context_reference,status) values($1,$2,$3,'{}',$4,'ready')",[f.run,f.project,owner,f.input]);
+  await db.query(`insert into morpheuswire_reasoning_replacements(authorization_id,run_id,project_id,owner_user_id,
+    original_attempt_id,replacement_attempt_id,context_version,revision_stamp,target_id,original_request_digest,
+    original_provider_request_id,original_usage_job_id,original_maximum_micro_usd,reason,proof_reference,diagnostic_reference)
+    values($1,$2,$3,$4,$5,$6,1,$7,$8,$9,'original-response',$10,10000,'Synthetic prior operator authorization',$11,$11)`,
+    [randomUUID(),f.run,f.project,owner,f.director,replacement,revision,f.target+':director',sha,f.usage,f.input]);
+  await db.exec('set role service_role');
+  const args=[...f.ensure];args[4]=replacement;args[14]=true;args[15]='contract_repair';
+  return {f,allocation,args};
+}
+test('authorized replacement transfers only unspent observer funding and keeps every paid fact',async()=>{
+  const {f,allocation,args}=await replacementCommitment(),before=await facts(f);
+  const result=await rpc('ensure_observer_commitment',args),after=await facts(f);
+  assert.notEqual(result.id,allocation.id);assert.equal(result.director_attempt_id,args[4]);
+  assert.equal(after.budget.held_micro_usd,before.budget.held_micro_usd);
+  assert.deepEqual(after.budget.counters,before.budget.counters);assert.deepEqual(after.attempts,before.attempts);
+  assert.equal(after.allocations.find(a=>a.id===allocation.id).cancellation.reason,'authorized_director_replacement');
+  assert.deepEqual(await rpc('ensure_observer_commitment',args),result);
+});
+test('replacement cannot move observation funding once media is reserved',async()=>{
+  const {f,args}=await replacementCommitment();await rpc('reserve_media_request',media(f));const before=await facts(f);
+  await assert.rejects(rpc('ensure_observer_commitment',args),/observer_commitment_conflict/);
+  assert.deepEqual(await facts(f),before);
+});
+test('replacement funding failure rolls back cancellation of its prior allocation',async()=>{
+  const {f,args}=await replacementCommitment();
+  await db.query("update morpheuswire_production_budgets set plan=jsonb_set(plan,'{agent_call_cap}','2') where id=$1",[f.run]);
+  const before=await facts(f);await assert.rejects(rpc('ensure_observer_commitment',args),/observer_call_capacity_required/);
+  assert.deepEqual(await facts(f),before);
+});
+test('an unapproved replacement cannot take over an observer allocation',async()=>{
+  const {f,args}=await replacementCommitment();args[4]=randomUUID();const before=await facts(f);
+  await assert.rejects(rpc('ensure_observer_commitment',args),/observer_commitment_conflict/);
+  assert.deepEqual(await facts(f),before);
+});

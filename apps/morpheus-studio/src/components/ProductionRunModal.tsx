@@ -41,6 +41,9 @@ function evidenceText(value: unknown): string {
   if (value && typeof value === 'object') {
     const row = value as Record<string, unknown>;
     for (const key of ['description', 'summary', 'detail', 'reason']) if (typeof row[key] === 'string') return row[key];
+    if (typeof row.observed === 'string') {
+      return `${row.severity === 'blocking' ? 'Needs repair: ' : ''}${row.observed}${typeof row.expected === 'string' ? ` Intended: ${row.expected}` : ''}`;
+    }
   }
   return JSON.stringify(value);
 }
@@ -305,8 +308,11 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
       <div className="edit-media-modal-body" style={{ overflowY: 'auto' }}>
         {automatic && execution ? <p role="status">{execution.message}</p> : null}
         {automatic && budget ? <p>Spent ${(Number(budget.committed_micro_usd || 0) / 1_000_000).toFixed(6)}.
-          Reserved ${(Number(budget.held_micro_usd || 0) / 1_000_000).toFixed(6)}. You can close this view; production continues on the worker.</p> : null}
-        {automatic && execution && ['queued', 'preparing', 'generating', 'examining', 'repairing', 'directing', 'continuing'].includes(execution.status)
+          Reserved ${(Number(budget.held_micro_usd || 0) / 1_000_000).toFixed(6)}.
+          {execution?.status === 'blocked' ? ' Production is blocked; your saved results and reservations are retained.'
+            : execution?.status === 'completed' || execution?.status === 'stopped' ? ''
+              : ' You can close this view; production continues on the worker.'}</p> : null}
+        {automatic && execution && ['queued', 'preparing', 'generating', 'examining', 'repairing', 'directing', 'continuing', 'recovering', 'assembling'].includes(execution.status)
           ? <button type="button" className="edit-media-modal-cancel" disabled={busy || !stateReady}
               onClick={() => void act(async () => { await API.workers.cancelAll(projectId); await reload(); })}>Stop production</button> : null}
         {loading ? <p>Loading current production state…</p> : null}
@@ -387,7 +393,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           <label>Review reason<textarea className="edit-media-modal-prompt" value={reason} maxLength={8000} disabled={busy} onChange={event => setReason(event.target.value)} /></label></> : <p>Machine-managed result. Observations inform the next shot automatically.</p>}
         </> : !loading && run ? <>
           <p>{run.context.review_policy === 'automatic_clear'
-            ? 'Production continues automatically within the stored budget and creative instructions. You can inspect results or intervene at any time.'
+            ? 'Automatic production follows the stored budget and creative instructions. You can inspect results or intervene at any time.'
             : 'The authorized budget is stored. Preparation and rendering each require a separate approval.'}</p>
           {approvedPlan ? <>
             <p>Provider costs committed: ${(Number(budget?.committed_micro_usd || 0) / 1_000_000).toFixed(6)}. Reserved for existing attempts: ${(Number(budget?.held_micro_usd || 0) / 1_000_000).toFixed(6)}.</p>

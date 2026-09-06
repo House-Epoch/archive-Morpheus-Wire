@@ -58,6 +58,7 @@ export interface ProgressButtonProps {
   sceneCount?: number | null;
   beatBudget?: number | string | null;
   title?: string;
+  ariaLabel?: string;
   onClick?: () => void;
   className?: string;
   'data-testid'?: string;
@@ -98,6 +99,7 @@ export function ProgressButton({
   sceneCount = null,
   beatBudget = null,
   title,
+  ariaLabel,
   onClick,
   className = '',
   'data-testid': testId = 'workflow-progress-button',
@@ -338,6 +340,7 @@ export function ProgressButton({
         state.transport === 'playing' ? true : state.transport === 'paused' ? false : undefined
       }
       aria-label={
+        ariaLabel ||
         (uploadLocked ? uploadLockTitle : '') ||
         (reviewLabel && state.mode === 'approve' ? reviewLabel : '') ||
         (isRevisionRetry

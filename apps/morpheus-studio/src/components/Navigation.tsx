@@ -876,6 +876,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   // click handler without consulting hasFailed.
                   canApprove={Boolean(directorReviewAction) || directorNeedsInputAction || directorReadyAction || (gateOpen && !hasRevisionRetryAction)}
                   reviewLabel={directorReviewLabel}
+                  ariaLabel={directorAutomatic && hasInflightWorker ? 'View autonomous production progress' : undefined}
                   uploadsPending={uploadsInFlight.length}
                   continueGate={directorReviewAction ? (directorReviewAction === 'look' ? 'script' : directorReviewAction === 'frames' ? 'timeline' : 'video') : continueGate}
                   hasFailed={!directorReviewAction && !directorNeedsInputAction && !directorReadyAction && !directorCompleted && hasFailed && (!isStagePaused || hasRevisionRetryAction)}
