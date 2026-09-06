@@ -135,6 +135,72 @@ function enableDirectorDiagnostic(run = directorRun) {
 }
 
 describe('Navigation production recovery', () => {
+  it.each(['queued', 'running', 'paused'] as const)(
+    'names the active %s preparation while retaining a legacy video failure and the same transport',
+    async (status) => {
+      enableDirectorDiagnostic();
+      const legacyVideo: WorkerStatus = {
+        id: 'video_generation', name: 'Film render', status: 'error', progress: 100,
+        execution: { state: 'failed', jobKey: 'video_generation', reasonCode: 'pipeline_fail',
+          displayMessage: 'This step stopped before it finished.', action: 'retry', retryable: true,
+          resolutionAction: 'wait_story_atom' },
+      };
+      const active: WorkerStatus = { ...directorWorker, status, targetPhase: 4, execution: {
+        state: status === 'running' ? 'generating' : status,
+        jobKey: 'production_prepare', action: status === 'paused' ? 'resume' : 'wait',
+        retryable: status === 'paused',
+      } };
+      useMorpheusStore.setState({ workers: [legacyVideo, active], executionState: legacyVideo.execution! });
+      render(<Navigation />);
+      await waitFor(() => expect(API.productionRuns.get).toHaveBeenCalled());
+      const button = screen.getByTestId('workflow-continue-button');
+      expect(button.getAttribute('aria-label')).toBe(status === 'paused'
+        ? 'preparing paused at 0 percent — resume'
+        : `preparing in progress, ${status === 'running' ? 'preparation is running' : 'waiting to start'} — pause`);
+      expect(button.getAttribute('data-execution-state')).toBe('failed');
+      expect(useMorpheusStore.getState().workers[0].execution?.reasonCode).toBe('pipeline_fail');
+      fireEvent.click(button);
+      if (status === 'paused') {
+        await waitFor(() => expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'production_prepare'));
+        expect(API.workers.cancelAll).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() => expect(API.workers.cancelAll).toHaveBeenCalledWith('project_1'));
+        expect(API.workers.retry).not.toHaveBeenCalled();
+      }
+      expect(API.workflow.approve).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog', { name: 'Production recovery' })).toBeNull();
+    },
+  );
+
+  it('uses the exact active worker ID when a partial worker DTO omits execution', async () => {
+    enableDirectorDiagnostic();
+    useMorpheusStore.setState({ workers: [{ ...directorWorker, status: 'running', execution: undefined }],
+      executionState: { state: 'failed', jobKey: 'video_generation', action: 'retry', retryable: true } });
+    render(<Navigation />);
+    await waitFor(() => expect(API.productionRuns.get).toHaveBeenCalled());
+    expect(screen.getByTestId('workflow-continue-button').getAttribute('aria-label'))
+      .toBe('preparing in progress, preparation is running — pause');
+  });
+
+  it('keeps an explicit revision retry ahead of paused preparation transport', async () => {
+    enableDirectorDiagnostic();
+    const explicitRetry: WorkerStatus = { id: 'video_generation', name: 'Film render', status: 'error', progress: 0, execution: {
+      state: 'replanning', jobKey: 'video_generation', retryable: true,
+      action: 'retry', resolutionAction: 'retry_current_revision',
+    } };
+    const paused: WorkerStatus = { ...directorWorker, status: 'paused', execution: {
+      state: 'paused', jobKey: 'production_prepare', action: 'resume', retryable: true,
+    } };
+    useMorpheusStore.setState({ workers: [explicitRetry, paused], executionState: explicitRetry.execution! });
+    render(<Navigation />);
+    await waitFor(() => expect(API.productionRuns.get).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('workflow-continue-button'));
+    await waitFor(() => expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'video_generation'));
+    expect(API.workers.retry).not.toHaveBeenCalledWith('project_1', 'production_prepare');
+    expect(API.workers.cancelAll).not.toHaveBeenCalled();
+    expect(API.workflow.approve).not.toHaveBeenCalled();
+  });
+
   it('labels a pending look as review and opens its modal without approving or retrying', async () => {
     enableDirectorDiagnostic();
     vi.mocked(API.productionRuns.get).mockResolvedValue({ run: directorRun, budget: {}, reviews: [{

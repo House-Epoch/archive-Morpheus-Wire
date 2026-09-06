@@ -685,6 +685,14 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       void handleRetry();
       return;
     }
+    // A paused preparation is the exact operation named by Resume. Retained
+    // failures from the prior video pipeline cannot change that job target.
+    if (!hasInflightWorker && pausedWorker?.id === 'production_prepare'
+      && (!pausedWorker.execution?.jobKey || pausedWorker.execution.jobKey === pausedWorker.id)
+      && failedWorker?.id !== pausedWorker.id) {
+      void handleTransportToggle();
+      return;
+    }
     // A non-blocking failure must not hijack an open gate. Retry still wins
     // when the gate is shut -- that is the genuine recovery path.
     if (hasFailed && !gateOpen) {
