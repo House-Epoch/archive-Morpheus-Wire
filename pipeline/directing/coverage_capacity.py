@@ -1,0 +1,237 @@
+"""Complete still-plan reference bounds; never remove an authored reference."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+
+from pipeline.directing.media import ImageSelection
+from pipeline.directing.prompts import DirectorInputError
+from pipeline.production.board import digest
+
+
+def catalog_selections(catalog: dict, intent: dict) -> list[ImageSelection]:
+    """The runtime's exact approved variant expansion, shared with preflight."""
+    wanted = set(intent["eligible_variant_ids"])
+    required = set(intent["required_variant_ids"])
+    merged = {}
+    for entry in catalog["entries"]:
+        for variant in entry["variants"]:
+            if variant["variant_id"] not in wanted:
+                continue
+            usable = [
+                asset
+                for asset in variant["assets"]
+                if asset["approval"] == "approved"
+                and asset["look_revision"] == catalog["look_revision"]
+                and asset["role"] in {"identity", "state", "place", "look"}
+            ]
+            if variant["variant_id"] in required and (
+                variant["availability"] != "ready" or not usable
+            ):
+                raise DirectorInputError(
+                    "Required variant lacks current approved cloud reference: "
+                    + variant["variant_id"]
+                )
+            for asset in usable:
+                ref = asset["artifact"]
+                row = merged.setdefault(
+                    ref["artifact_id"], {"reference": ref, "ids": [], "roles": []}
+                )
+                if row["reference"] != ref:
+                    raise DirectorInputError(
+                        "Catalog maps one artifact identity to different bytes"
+                    )
+                row["ids"] = list(
+                    dict.fromkeys(
+                        [
+                            *row["ids"],
+                            entry["entity_id"],
+                            variant["variant_id"],
+                            *variant["component_ids"],
+                        ]
+                    )
+                )
+                row["roles"] = list(dict.fromkeys([*row["roles"], asset["role"]]))
+    return [
+        ImageSelection(
+            deepcopy(row["reference"]), tuple(row["ids"]), tuple(row["roles"])
+        )
+        for row in merged.values()
+    ]
+
+
+def coverage_constraints(
+    *,
+    config: dict,
+    executor_reference: dict,
+    catalog: dict,
+    catalog_reference: dict,
+    plan: dict,
+) -> dict:
+    maximum = config["limits"]["images"]["max_images"]
+    if type(maximum) is not int or maximum < 1:
+        raise DirectorInputError("The exact frozen executor image limit is required")
+    retakes = plan["per_image_attempt_cap"] > 1 and plan["repair_hold_micro_usd"] > 0
+    variants = []
+    for entry in catalog["entries"]:
+        for variant in entry["variants"]:
+            selections = catalog_selections(
+                catalog,
+                {
+                    "eligible_variant_ids": [variant["variant_id"]],
+                    "required_variant_ids": [],
+                },
+            )
+            variants.append(
+                {
+                    "variant_id": variant["variant_id"],
+                    "availability": variant["availability"],
+                    "approved_artifacts": [item.reference for item in selections],
+                }
+            )
+    return {
+        "format": "ms.coverage_observer_constraints/v1",
+        "executor_reference": executor_reference,
+        "executor_sha256": digest(config),
+        "catalog_reference": catalog_reference,
+        "catalog_sha256": digest(catalog),
+        "budget_plan_sha256": digest(plan),
+        "maximum_images": maximum,
+        "catalog_variants": variants,
+        "previous_accepted_after_first_slot": 1,
+        "generated_still": 1,
+        "latest_rejected_still_when_retakes_authorized": 1 if retakes else 0,
+        "unknown_future_pixels_assumed_distinct": True,
+        "optional_references_require_explicit_owner_selection": True,
+    }
+
+
+def coverage_capacity(coverage: dict, catalog: dict, constraints: dict) -> dict:
+    if constraints.get(
+        "format"
+    ) != "ms.coverage_observer_constraints/v1" or constraints[
+        "catalog_sha256"
+    ] != digest(catalog):
+        raise DirectorInputError(
+            "Coverage capacity requires exact frozen catalog constraints"
+        )
+    known = {
+        variant["variant_id"]
+        for entry in catalog["entries"]
+        for variant in entry["variants"]
+    }
+    frames, issues = [], []
+    maximum = constraints["maximum_images"]
+    for index, intent in enumerate(coverage["frame_intents"]):
+        required, eligible = (
+            set(intent["required_variant_ids"]),
+            set(intent["eligible_variant_ids"]),
+        )
+        if not required <= eligible or not eligible <= known:
+            raise DirectorInputError(
+                "Coverage references must retain all required canonical variants"
+            )
+        selected = catalog_selections(catalog, intent)
+        required_selected = catalog_selections(
+            catalog, {**intent, "eligible_variant_ids": intent["required_variant_ids"]}
+        )
+        previous = constraints["previous_accepted_after_first_slot"] if index else 0
+        initial = len(selected) + previous + constraints["generated_still"]
+        repair = initial + constraints["latest_rejected_still_when_retakes_authorized"]
+        row = {
+            "frame_id": intent["frame_id"],
+            "slot_index": index,
+            "required_variant_ids": intent["required_variant_ids"],
+            "eligible_variant_ids": intent["eligible_variant_ids"],
+            "catalog_artifacts": [item.reference for item in selected],
+            "required_catalog_artifacts": [
+                item.reference for item in required_selected
+            ],
+            "initial_observation_images": initial,
+            "repair_observation_images": repair,
+            "maximum_images": maximum,
+            "initial_fits": initial <= maximum,
+            "repair_fits": repair <= maximum,
+        }
+        frames.append(row)
+        if repair > maximum:
+            issues.append(
+                {
+                    "code": "COVERAGE_OBSERVER_CAPACITY",
+                    "frame_id": intent["frame_id"],
+                    "pointer": f"/frame_intents/{index}/eligible_variant_ids",
+                    "message": f"Frame {intent['frame_id']} needs {initial} image slots initially and {repair} with authorized retake evidence; "
+                    f"the complete observer limit is {maximum}. Ask the source owner to narrow optional eligible references while "
+                    "preserving every required variant and story constraint. No reference was removed.",
+                }
+            )
+    return {
+        "format": "ms.coverage_observer_capacity/v1",
+        "coverage_sha256": digest(coverage),
+        "constraints_sha256": digest(constraints),
+        "constraints": constraints,
+        "frames": frames,
+        "blocked": bool(issues),
+        "issues": issues,
+        "automatic_replan": False,
+    }
+
+
+async def frozen_coverage_capacity(read, context: dict) -> dict | None:
+    """Read exact cloud inputs; this evidence never changes the selected IDs."""
+    refs = context["refs"]
+    if not all(refs.get(key) for key in ("coverage", "catalog", "executor_config")):
+        return None
+    coverage = await read(refs["coverage"], "intent")
+    catalog = await read(refs["catalog"], "catalog")
+    config = await read(refs["executor_config"], "manifest")
+    constraints = coverage_constraints(
+        config=config,
+        executor_reference=refs["executor_config"],
+        catalog=catalog,
+        catalog_reference=refs["catalog"],
+        plan=context["plan"],
+    )
+    return coverage_capacity(coverage, catalog, constraints)
+
+
+async def check_runtime_coverage_capacity(runtime) -> None:
+    evidence = await frozen_coverage_capacity(runtime.read, runtime.context)
+    if evidence and evidence["blocked"]:
+        raise DirectorInputError(
+            "; ".join(issue["message"] for issue in evidence["issues"])
+        )
+
+
+def validate_optional_reference_revision(
+    previous: dict, revised: dict, *, revision: str
+) -> None:
+    """The only authorized semantic change is an ordered optional-ID narrowing."""
+    before, after = deepcopy(previous), deepcopy(revised)
+    if after.get("coverage_revision") != revision or after.get(
+        "parent_revision"
+    ) != before.get("coverage_revision"):
+        raise DirectorInputError(
+            "Coverage repair requires its exact assigned revision and parent"
+        )
+    after["coverage_revision"], after["parent_revision"] = (
+        before["coverage_revision"],
+        before["parent_revision"],
+    )
+    if len(after["frame_intents"]) != len(before["frame_intents"]):
+        raise DirectorInputError("Coverage repair cannot change authored frame slots")
+    changed = False
+    for old, new in zip(before["frame_intents"], after["frame_intents"], strict=True):
+        eligible = new["eligible_variant_ids"]
+        if not set(old["required_variant_ids"]) <= set(eligible) or eligible != [
+            item for item in old["eligible_variant_ids"] if item in eligible
+        ]:
+            raise DirectorInputError(
+                "Coverage repair may only narrow optional references in their original order"
+            )
+        changed |= old["eligible_variant_ids"] != eligible
+        new["eligible_variant_ids"] = old["eligible_variant_ids"]
+    if before != after or not changed:
+        raise DirectorInputError(
+            "Coverage repair must preserve every non-eligibility field and explicitly narrow optional references"
+        )

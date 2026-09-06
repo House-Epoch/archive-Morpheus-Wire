@@ -100,6 +100,7 @@ media/__pycache__/
 !/tests/fixtures/progress_safety/
 # Read-only canonical source catalog for bounded renderer projection tests.
 !/tests/fixtures/ms_video/
+!/tests/fixtures/ms_coverage/
 
 # Debug-run logs (test38 harness + playwright install helper)
 .test38-*.log
