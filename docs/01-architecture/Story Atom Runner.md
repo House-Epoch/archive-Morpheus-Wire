@@ -1,18 +1,26 @@
 ---
 aliases: [story atom runner, vendor subprocess, storyatom adapter]
 tags: [type/concept, area/pipeline, project/morpheus-wire, project/story-atom]
-updated: 2026-09-03
+updated: 2026-09-05
 source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · vendors/STORY_ATOM_REF · scripts/restore_story_atom.sh
 ---
 # Story Atom Runner
 
 The MS production integration pins upstream main merge
-`d13daa02f260ebea901b4931e94c7d993b538b11` (Story Atom #101). It adds exact
+`922733908295abfddccc1337b96aeb3da765567d` (Story Atom #101 and #102). It adds exact
 source/grid wrappers, canonical catalog projection, draft visual development,
 whole-source coverage and separate clip planning/performance contracts. The
 v2 video director wrapper preserves the shared inner handoff schema. These
 mechanical operations run through the pinned subprocess; they do not submit
 provider calls or approve generated media. See [[MS Director Integration Continuation]].
+
+Source preparation excludes unrelated legacy rendered products from canonical
+source claims, while requiring every dependency explicitly named by a canonical
+story record to be current. Reusing old W10 clocks also requires current timing.
+The proposal-only `propose_dialogue_extent_repairs` operation locates unique
+verbatim dialogue in the original source and emits exact coordinate changes and
+hash/version preconditions. Applying one still requires the normal owner apply
+path, a live cloud fence and a durable checkpoint; it does not clear staleness.
 
 The vendor also records unfinished/interrupted authorship in checkpoint and graph projections,
 returns exit 2 for failed authoring waves, blocks packages from incomplete
