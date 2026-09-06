@@ -158,13 +158,16 @@ class PaidMediaExecution:
         wallet = rows[0]
         if wallet.get('status') != 'settled' or wallet.get('usage_job_id') is not None:
             return
-        # This is the original paid job, never the current recovery job's usage.
-        originals = await self.client.select_rows('morpheuswire_pipeline_jobs', filters={
-            'id': 'eq.' + str(UUID(attempt['job_id'])), 'project_id': 'eq.' + project_id,
-            'owner_user_id': 'eq.' + user_id, 'limit': '1'})
-        usage = (originals[0].get('payload') or {}).get('ms_director_usage_job_id') if originals else None
-        if not usage:
-            raise PaidDirectorError('Original paid pipeline job has no durable usage attribution')
+        # A terminal retry can reuse job_id while replacing the queue payload.
+        # PostgreSQL resolves and later rechecks the unique original lifetime.
+        resolved = await self.client.rpc('morpheuswire_resolve_original_media_usage',
+            ProductionBudget._ids(run_id, user_id, attempt['id']))
+        expected = {'format': 'ms.original_media_usage/v1', 'run_id': run_id, 'attempt_id': attempt['id'],
+            'project_id': project_id, 'owner_user_id': user_id, 'original_job_id': attempt['job_id']}
+        if (not isinstance(resolved, dict) or any(resolved.get(key) != value for key, value in expected.items())
+                or not resolved.get('usage_job_id')):
+            raise PaidDirectorError('Original media usage resolution differs from the exact paid identity')
+        usage = str(UUID(resolved['usage_job_id']))
         await self.client.rpc('morpheuswire_attribute_settled_media_usage', {
             **ProductionBudget._ids(run_id, user_id, attempt['id']), 'p_original_job_id': str(UUID(attempt['job_id'])),
             'p_usage_job_id': str(UUID(usage)), 'p_request_digest': attempt['request_digest'],

@@ -75,26 +75,31 @@ async def test_opaque_settlement_errors_remain_operator_errors(monkeypatch, tmp_
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('lock_conflict', [False, True])
-async def test_missing_usage_uses_original_job_not_recovery_job_and_keeps_wallet_charge(monkeypatch, tmp_path, lock_conflict):
+@pytest.mark.parametrize('reused_job', [False, True])
+async def test_missing_usage_uses_original_job_not_recovery_job_and_keeps_wallet_charge(monkeypatch, tmp_path, lock_conflict, reused_job):
     db, service, args, transport, original = await interrupted(monkeypatch, tmp_path, SupabaseRequestError('old failure'))
     with pytest.raises(SupabaseRequestError):
         await service.execute(**args)
     old_job, old_usage, new_job = str(uuid4()), str(uuid4()), str(uuid4())
+    if reused_job:
+        new_job = old_job
     db.attempt.update(job_id=old_job, usage_job_id=None)
     wallet = next(iter(db.wallets.values()))
     wallet['usage_job_id'] = None
     select = db.select_rows
     async def rows(table, *, filters, columns=None):
         if table == 'morpheuswire_pipeline_jobs':
-            assert filters['id'] == 'eq.'+old_job
-            assert filters['owner_user_id'] == 'eq.'+db.user
-            return [{'id':old_job, 'payload':{'ms_director_usage_job_id':old_usage}}]
+            pytest.fail('Current queue payload cannot resolve original paid usage')
         return await select(table, filters=filters, columns=columns)
     db.select_rows = rows
     repairs = []
     lock_pending = lock_conflict
     async def repair(name, values):
         nonlocal lock_pending
+        if name == 'morpheuswire_resolve_original_media_usage':
+            assert values == {'p_run_id':args['run_id'], 'p_owner_user_id':db.user, 'p_attempt_id':args['attempt_id']}
+            return {'format':'ms.original_media_usage/v1','run_id':args['run_id'],'attempt_id':args['attempt_id'],
+                'project_id':args['project_id'],'owner_user_id':db.user,'original_job_id':old_job,'usage_job_id':old_usage}
         if name == 'morpheuswire_attribute_settled_media_usage':
             if lock_pending:
                 lock_pending = False
@@ -166,3 +171,29 @@ async def test_http_boundary_preserves_database_code_after_final_attempt(monkeyp
         assert caught.value.database_code == '55P03' and caught.value.status_code == status
     finally:
         await client.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('bad_key', ['format', 'run_id', 'attempt_id', 'project_id', 'owner_user_id', 'original_job_id', 'usage_job_id'])
+async def test_original_usage_resolver_mismatch_never_reaches_attribution_or_provider(monkeypatch, tmp_path, bad_key):
+    db, service, args, transport, original = await interrupted(monkeypatch, tmp_path, SupabaseRequestError('old failure'))
+    with pytest.raises(SupabaseRequestError):
+        await service.execute(**args)
+    old_job = str(uuid4())
+    db.attempt.update(job_id=old_job, usage_job_id=None)
+    next(iter(db.wallets.values()))['usage_job_id'] = None
+    async def resolved(name, values):
+        if name == 'morpheuswire_resolve_original_media_usage':
+            result = {'format':'ms.original_media_usage/v1','run_id':args['run_id'],'attempt_id':args['attempt_id'],
+                'project_id':args['project_id'],'owner_user_id':db.user,'original_job_id':old_job,'usage_job_id':str(uuid4())}
+            result[bad_key] = 'wrong'
+            return result
+        assert name != 'morpheuswire_attribute_settled_media_usage'
+        return await original(name, values)
+    db.rpc = resolved
+    async def forbidden(*args, **kwargs): pytest.fail('Only saved cloud output may be recovered')
+    transport.submit = transport.recover = transport.fetch = forbidden
+    from pipeline.directing.paid import PaidDirectorError
+    with pytest.raises((ValueError, PaidDirectorError)):
+        await service.execute(**args)
+    assert db.attempt['status'] == 'submitted' and len(db.settlements) == 1

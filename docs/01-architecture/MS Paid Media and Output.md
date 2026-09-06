@@ -233,3 +233,25 @@ check made no business RPC, provider call or Storage write. Central evidence is
 `20260906-media-usage-hosted-rollback.json`; implementation evidence is
 `20260906-ms-media-usage-repair.log` (76 Python checks) and
 `20260906-media-attribution-postgres.log` (24 PostgreSQL checks).
+
+An actual Resume reused the pipeline-job UUID and replaced its payload usage ID.
+Additive `20260907041000_ms_original_media_usage_lineage.sql` is therefore also
+required: attribution resolves the original usage from its recorded execution
+lifetime, not the current queue payload. The owner, project, pipeline-job ID,
+`pipeline_run` type and frame/video stage must match. Exactly one execution may
+intersect the closed interval from reservation to the exact indexed response
+archive, and that execution must cover the whole interval. Missing timestamps,
+overlap, a foreign response index or a request crossing executions fail closed.
+The response's hash, URI, production namespace and observation role are checked.
+New journal entries retain the original usage snapshot; existing entries remain
+unchanged. Provider submission, settlement and claim functions retain their
+existing definitions and permissions.
+
+The historical regression uses three usage lifetimes on one queue job and its
+newest payload, then restores the saved cloud output without provider methods.
+It attributes only the original lifetime, preserves the one existing wallet
+charge, and settles the held budget once. Focused backend and PostgreSQL evidence
+is recorded in `20260906-ms-original-usage-lineage.log` and
+`20260906-media-usage-lineage-postgres.log`. The separate hosted read/DDL rollback
+proof is `20260906-usage-lineage-hosted-rollback.json`; deployment and native
+recovery remain separate from these implementation checks.
