@@ -87,10 +87,10 @@ def check_latency(base: str, samples: int, budget_ms: float) -> dict:
     return {"ok": ok, "budget_ms": budget_ms, "samples": samples, "routes": rows}
 
 
-def check_stalls(lines: int, service: str) -> dict:
+def check_stalls(lines: int, service: str, environment: str = "production") -> dict:
     try:
         result = subprocess.run(
-            ["railway", "logs", "-n", str(lines), "--service", service],
+            ["railway", "logs", "-n", str(lines), "--service", service, "--environment", environment],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             shell=os.name == "nt", timeout=180,
         )
@@ -118,6 +118,8 @@ def check_stalls(lines: int, service: str) -> dict:
     gateway = sum(count for key, count in by_service.items() if key.startswith("web-gateway/"))
     return {
         "ok": gateway == 0 and not any(key.startswith("?/") for key in by_service),
+        "environment": environment,
+        "service": service,
         "lines_scanned": len(raw.splitlines()),
         "stall_events": len(events),
         "by_service_and_diagnosis": dict(by_service),
@@ -171,6 +173,7 @@ def main() -> int:
     parser.add_argument("--budget-ms", type=float, default=1500.0)
     parser.add_argument("--lines", type=int, default=2000, help="railway log lines to scan")
     parser.add_argument("--service", default="web")
+    parser.add_argument("--environment", default="production", help="Railway environment for matching deployment logs; never inherit a dev link")
     parser.add_argument("--skip-stalls", action="store_true")
     parser.add_argument("--skip-smoke", action="store_true")
     args = parser.parse_args()
@@ -179,7 +182,7 @@ def main() -> int:
     report["latency"] = check_latency(args.base, args.samples, args.budget_ms)
     print(json.dumps({"latency": report["latency"]}, indent=1), flush=True)
     if not args.skip_stalls:
-        report["stalls"] = check_stalls(args.lines, args.service)
+        report["stalls"] = check_stalls(args.lines, args.service, args.environment)
         print(json.dumps({"stalls": report["stalls"]}, indent=1), flush=True)
     if not args.skip_smoke:
         report["smoke"] = check_smoke(args.base)
