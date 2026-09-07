@@ -918,6 +918,13 @@ def _write_nodes(
             problems.append(f"{spec.name}: duplicate node {cid} in one response; later write refused")
             continue
         seen.add(cid)
+        identity_problems = _body_reference_problems(spec, item, store=store, scope=scope)
+        if identity_problems:
+            problems.extend(
+                f"{spec.name}: {cid} — {problem}; node refused"
+                for problem in identity_problems
+            )
+            continue
         edge_problem = _required_node_edge_problem(spec, item)
         if edge_problem:
             problems.append(f"{spec.name}: {cid} — {edge_problem}; node refused")
@@ -960,6 +967,37 @@ def _write_nodes(
             problems=problems,
         )
     return written, edges
+
+
+def _body_reference_problems(
+    spec: AgentSpec, item: dict[str, Any], *, store: Store, scope: str | None,
+) -> list[str]:
+    """Validate authored identity slots at their owner, without guessing aliases.
+
+    Raw paid responses remain in the call journal. Invalid pointers must not
+    become canonical speech tags or faction members consumed by later waves.
+    """
+    refs: list[tuple[str, Any]] = []
+    if spec.name == "dialogue_agent":
+        if "speaker" in item:
+            refs.append(("speaker", item["speaker"]))
+        addressees = item.get("addressee", [])
+        if not isinstance(addressees, list):
+            return ["addressee must be an array of canonical body IDs"]
+        refs.extend((f"addressee[{index}]", value) for index, value in enumerate(addressees))
+    elif spec.name == "faction_agent":
+        members = item.get("members", [])
+        if not isinstance(members, list):
+            return ["members must be an array of canonical body references"]
+        refs.extend((f"members[{index}].id", value.get("id") if isinstance(value, dict) else None)
+                    for index, value in enumerate(members))
+    problems = []
+    for path, cid in refs:
+        if (not isinstance(cid, str) or not cid.startswith(("cast_", "xtr_", "crd_"))
+                or store.node(cid, scope=scope) is None):
+            problems.append(f"{path}: unresolved canonical body ID {cid!r}; "
+                            "the author must use an exact declared identity")
+    return problems
 
 
 def _required_node_edge_problem(spec: AgentSpec, item: dict[str, Any]) -> str:
