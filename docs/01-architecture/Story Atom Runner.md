@@ -239,3 +239,19 @@ nodes. Alongside the existing script-shape check, this permits packaging alone
 without paying for completed authorship again. Legacy, incomplete or changed
 checkpoints cannot use this shortcut. Packaging must still succeed before the
 stage reports success; the ledger is not substituted for the final artifact.
+
+### Exact historical identity recovery
+
+`scripts/ms_identity_repair.py` inspects an explicit missing/canonical body-ID
+pair against the declared character label and original source. Application uses
+the pinned Story Atom SDK under the project fence, corrects only exact dialogue,
+speech-tag and faction reference slots, and publishes immutable before/after
+checkpoints and a machine audit through the existing version-checked repair RPC.
+It does not rename characters, mint cast nodes, rewrite dialogue or alter paid
+request manifests. Scratch is discarded and the published cloud bytes are
+rehydrated. Replaying the repair ID verifies the receipt rather than editing again.
+
+Orchid video repair `04f7fe63-5302-4b1a-906f-2e737225053f` corrected
+`cast_sister_wan` to the declared `xtr_sister_wan`. Live proof artifact
+`07f58005-34ab-5cac-9056-39d48b1db015` records the 17 exact changes and retained
+unfinished-call history. This proves checkpoint recovery, not final video export.
