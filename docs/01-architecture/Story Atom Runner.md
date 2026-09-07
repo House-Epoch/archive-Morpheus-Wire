@@ -224,3 +224,18 @@ The Morpheus CLI preserves vendor exit codes 2, 75 and 124 so the worker retains
 authoring, revision and watchdog failure classes. Usage harvesting still runs
 on failure. Historical graph correction and subsequent full live exports require
 separate evidence; these checks alone do not prove production completion.
+
+### Packaging recovery after complete script authorship (2026-09-07)
+
+Orchid’s Gambit comic completed 10 pages and 50 panels before wiki rendering
+failed on a 26-event legend taller than a physical PDF page. Vendor
+`95658988d151f9cec3e9007417183e439658d633` permits that legend's tint wrapper to
+split, sizes its table to the padded width, and retains every event row.
+
+Stage-three recovery checks the actual hydrated checkpoint's latest authoring
+ledger for the exact scope: the container author and every current container's
+interior author must be complete, with no unfinished shared calls or stale
+nodes. Alongside the existing script-shape check, this permits packaging alone
+without paying for completed authorship again. Legacy, incomplete or changed
+checkpoints cannot use this shortcut. Packaging must still succeed before the
+stage reports success; the ledger is not substituted for the final artifact.
