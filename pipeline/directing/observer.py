@@ -242,6 +242,8 @@ class PaidObserver(PaidImageDirector):
                 or observation['context_manifest_id'] != task['CALL']['context_manifest']['context_manifest_id']):
             raise DirectorInputError('Observer result differs from its exact target/context/coverage')
         timestamps = {row['timestamp_ms'] for row in task['EVIDENCE'].get('samples', [])}
+        samples = {row['artifact']['artifact_id']: row['timestamp_ms']
+                   for row in task['EVIDENCE'].get('samples', []) if 'artifact' in row}
         # The observer compares the generated take with the exact visual
         # context it received. Those original pixels are legitimate comparison
         # evidence; mentioning an artifact in prose is not evidence of seeing it.
@@ -252,11 +254,16 @@ class PaidObserver(PaidImageDirector):
             if row['artifact_id'] != target_id:
                 if row['artifact_id'] not in supplied_images:
                     raise DirectorInputError('Observer cited media outside its supplied images')
+                if row['artifact_id'] in samples:
+                    if row['timestamp_ms'] not in {None, samples[row['artifact_id']]}:
+                        raise DirectorInputError('Observer sample citation differs from its decoded source time')
+                    target_evidence = True
+                    continue
                 if row['timestamp_ms'] is not None:
                     raise DirectorInputError('Observer assigned a video time to a supplied still image')
                 continue
             target_evidence = True
-            if target['modality'] == 'sampled_video' and row['timestamp_ms'] not in timestamps:
+            if target['modality'] == 'sampled_video' and row['timestamp_ms'] is not None and row['timestamp_ms'] not in timestamps:
                 raise DirectorInputError('Observer cited a time absent from its actual samples')
             if target['modality'] == 'still' and row['timestamp_ms'] is not None:
                 raise DirectorInputError('Observer assigned a video time to its still target')

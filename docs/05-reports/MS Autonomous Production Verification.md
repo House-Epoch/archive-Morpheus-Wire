@@ -635,3 +635,25 @@ rollback, replay, no allocation bypass, Stop before/after submission, and AV
 redemption with unchanged holds and counters. The complete Python MS suite passed
 1,061 tests on the report-normalization implementation. No new video is claimed
 for this change; live recovery and acceptance remain outstanding.
+
+## Exact decoded-sample citations (2026-09-07 03:36 UTC)
+
+Regular clip observer 23c56bc0-980f-5965-82b7-1145e50d9a71 settled at
+$0.228806. Its original output 82f4f013-8637-59ee-85f9-11b6366a371e has
+four warning differences, zero blocking differences and six uncertainties.
+Validation wrongly rejected timestamps attached to the actual decoded sample
+artifact IDs, treating those frames as unrelated still references. The measured
+whole-source evidence also correctly used a null timestamp.
+
+The validator now binds each supplied sample image to its exact decoded source
+time. Unseen images and incorrect times remain rejected; ordinary reference
+stills cannot acquire video timestamps. Whole-source evidence may remain untimed.
+Sampled evidence still requires uncertainty and cannot itself approve a take.
+Machine acceptance separately evaluates the settled observation and full AV proof.
+
+49 focused Python tests passed. The actual SHA-verified saved input
+(df7e3c90-feb7-59a9-a6a4-290a6e0048cc) and unchanged saved output passed the
+real validator locally, with zero provider calls. This is replay validation,
+not yet a live acceptance transaction. Run spending is $6.081914, held $0.
+The 37ea4f5d live deployment probe passed: three authenticated smokes,
+zero stalls among 292 log entries, all gateway p95 measurements within budget.
