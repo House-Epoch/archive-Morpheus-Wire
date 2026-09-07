@@ -491,3 +491,26 @@ Historical requests and settled accounting are unchanged.
 465 PostgreSQL contract tests passed, including eight new rewrite cases; eight
 focused Python cases passed. These synthetic tests prove reservation behavior,
 not generated-video quality. Live video proof remains outstanding.
+
+
+### Complete prompt produced live; void RPC response correction
+
+On 78c6b654, the worker recovered the original direction and completed rewrite
+b07e832b-0953-51fd-9264-e93d0e117c05 once (provider
+3bc5861b-fd97-9156-9991-57c129179f18, settled $0.193880). Its durable input
+d7d77a83-010c-5de4-99c0-ddfc6153dcae contains the complete-prompt instruction,
+all four eligible 4,096-character caps, and five actual visual attachments.
+The saved renderer request 7482a61a-ad35-5476-a45d-82f135a3ad28 selects
+xai_i2v_1080p_native_v3 and contains the director's 1,620-character prompt.
+The four accepted frames remain unchanged.
+
+Before provider submission, the successful void AV-capacity RPC returned an
+empty body, exposing JSONDecodeError in the generic RPC client. A separate
+read-only live assert_production_artifact call confirmed HTTP 204 with zero
+response bytes. The client now returns None for 204 while preserving decoding
+errors for malformed HTTP 200 responses. 94 persistence tests pass, two skip;
+17 focused persistence/director tests pass. Clip attempt
+81a25eb3-35ba-5abc-870c-4155628ba707 remains reserved with no provider ID.
+Production committed $4.905622 and held $3.368804; no clip was purchased.
+The 78c6b654 full probe passed three live smoke tests, p95 931 ms, and zero
+stalls in 145 log lines. Live rendered/observed video proof remains outstanding.

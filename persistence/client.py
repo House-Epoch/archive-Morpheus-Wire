@@ -645,7 +645,11 @@ class SupabaseClient:
             headers=self._headers({"content-type": "application/json"}),
             json=payload or {},
         )
-        return response.json()
+        # PostgREST returns HTTP 204 for successful PostgreSQL void functions.
+        # An empty successful validation has no JSON value to decode.
+        if response.status_code == 204:
+            return None
+        return await self._decode_json(response)
 
 
 __all__ = ["SupabaseClient", "SupabaseRequestError", "SupabaseSettings"]
