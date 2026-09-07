@@ -190,3 +190,17 @@ Related: [[Worker and Job Lifecycle]] · [[Media Layer]] · [[Vendor Pin Bump]]
 
 
 Automatic visual development uses a separate prompt when the trusted runtime supplies automatic_clear. Compatible choices are resolved within the current owner instruction; remaining nonblocking uncertainty is retained in the decision summary. The model still emits a draft, and backend validation and machine evidence own promotion. Historical owner instructions remain byte-compatible for saved request recovery.
+
+### Complete director-authored video prompt
+
+New autonomous video requests carry ms.director_renderer_prompt_policy/v1.
+The director receives the exact offered profile character caps and writes the
+complete renderer text in selection.visual_guidance. No compiler-authored prose
+is appended. The existing typed direction, canonical sources, approved look,
+selected bindings and paid decision are retained alongside the request for
+validation and audiovisual observation. Compiled request v4 records this
+contract; historical v2/v3 requests keep their original instruction and prompt.
+A bounded paid rewrite is recovery for an invalid direction, not the normal
+prompt-authoring mechanism. Exact speech and technical constraints are checked
+before submission; observed identity, story and media quality still determine
+machine acceptance.

@@ -150,6 +150,15 @@ def _fixed(task, direction, variant_ids):
 
 def video_renderer_capacity(task: dict) -> dict:
     """Measure immutable content while leaving the director its real allowance."""
+    if 'director_renderer_prompt' in task['EXECUTION']:
+        from pipeline.directing.director_renderer_prompt import validate_policy
+        validate_policy(task['EXECUTION']['director_renderer_prompt'])
+        return {'format': 'ms.renderer_prompt_preflight/v2', 'mode': 'director_authored',
+            'compiler_appended_characters': 0, 'profiles': [
+                {'request_profile_id': option['request_profile_id'],
+                 'maximum_characters': get_video_profile(option['request_profile_id']).prompt_max_characters}
+                for option in task['EXECUTION']['operation_options']
+                if option.get('enabled') and option.get('eligibility') == 'eligible']}
     intent = task['TARGET_CLIP']['intent']
     design = {**intent['base_design'], 'look_snapshot_id': intent['look_snapshot_id']}
     creative = {key: value for key, value in design.items() if key in
@@ -174,6 +183,8 @@ def video_renderer_capacity(task: dict) -> dict:
 def preflight_video_renderer(prepared: PreparedVideoDirector) -> dict:
     """Reject impossible immutable floors; final compilation checks all content."""
     result = video_renderer_capacity(json.loads(prepared.assembled.task_json))
+    if result.get('mode') == 'director_authored':
+        return result
     options = result['profiles']
     if options and not any(row['fits_immutable_floor'] for row in options):
         count = options[0]['immutable_floor_characters']
@@ -223,7 +234,11 @@ async def compile_video_direction(prepared: PreparedVideoDirector, decision: dic
             'start_condition', 'end_condition', 'camera_motion', 'performance', 'preserve', 'change', 'transition')},
         **_fixed(task, direction, selected_variants)}
     projection, prompt = None, _json(body)
-    if 'renderer_projection' in task['EXECUTION']:
+    if 'director_renderer_prompt' in task['EXECUTION']:
+        from pipeline.directing.director_renderer_prompt import project_director_prompt
+        projection, prompt = project_director_prompt(task, body, input_digest=prepared.input_digest,
+            decision=decision, references=references)
+    elif 'renderer_projection' in task['EXECUTION']:
         from pipeline.directing.renderer_projection import project_renderer_body
         from pipeline.production.board import digest
         projection, prompt = project_renderer_body(

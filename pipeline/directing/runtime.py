@@ -502,10 +502,12 @@ class DirectorRuntime:
             'TARGET_FRAME' if stage == 'frames' else 'TARGET_CLIP': {'intent': intent, 'intent_sha256': digest(intent), 'pinned_references': None}}
         if stage == 'clips':
             from pipeline.directing.renderer_projection import POLICY
+            from pipeline.directing.director_renderer_prompt import POLICY as DIRECTOR_PROMPT_POLICY
             task['EXECUTION']['renderer_projection'] = dict(POLICY)
+            task['EXECUTION']['director_renderer_prompt'] = dict(DIRECTOR_PROMPT_POLICY)
             task['EXECUTION']['renderer_capacity'] = {**video_renderer_capacity(task),
-                'instruction': 'The remaining character allowance must cover visual bindings and editable direction. '
-                    'Use concise choices. Complete compilation must fit; no content may be truncated.'}
+                'instruction': 'Write the entire provider prompt in selection.visual_guidance within the selected cap. '
+                    'The compiler adds no prose. Preserve required meaning; no content may be truncated.'}
         args = {'cloud': self.cloud, 'project_id': self.identity['project_id'], 'user_id': self.identity['user_id'],
             'task': task, 'selections': selected, 'required_visual_artifact_ids': [row.reference['artifact_id'] for row in selected],
             'observation_references': observation_refs}

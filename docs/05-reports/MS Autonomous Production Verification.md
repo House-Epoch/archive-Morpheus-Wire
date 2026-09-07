@@ -440,3 +440,32 @@ A stale landing chunk during deployment auto-reloaded successfully; recorded
 console errors are retained and are not represented as an error-free session.
 The owner's native session was restored and Paper Boat's first accepted frame
 is visibly rendered. Autonomous video acceptance remains unproven.
+
+## Director owns the complete provider prompt
+
+Following the user's correction, new video director inputs carry the explicit
+ms.director_renderer_prompt_policy/v1 instruction amendment. The existing typed
+VideoToolDecision remains intact; selection.visual_guidance now contains the
+entire provider-ready prompt. Each eligible provider's real character maximum
+is in the director context. The compiler sends that string exactly, appending
+zero characters. It preserves canonical intent, approved look, references,
+source identities, exact original decision and provenance in a separate durable
+record, ms.director_renderer_bindings/v1, inside compiled-video/4.0.0. Technical,
+identity, dialogue, artifact and machine-observation acceptance checks remain.
+Semantic compliance still requires observation of actual generated media; a
+length-valid prompt alone is not proof of story fidelity.
+
+Historical v2/v3 requests and instructions remain recoverable unchanged. New
+bounded rewrite inputs also use the complete-prompt instruction. The live
+rewrite exposed an incorrect budget field name before any new reservation;
+this is corrected to the actual contract_repair_call_cap field. Original paid
+direction, $4.711742 production charges and $2.598304 observer hold are intact.
+
+115 focused tests passed: complete prompt byte equality, Unicode limit,
+required exact speech, tamper rejection, historical projection compatibility,
+AV context, paid recovery and runtime sequencing. The 811349c7 deployment probe
+passed three live smoke cases, worst gateway p95 770 ms and zero stalls in
+183 log lines. Native frame-grid/viewer checks confirm the Accepted label is
+removed; loaded prop pixels measure 320x320 and the location gallery contains
+its source image and six orbital references. Live generated video remains
+outstanding; these are not claims of completed media production.

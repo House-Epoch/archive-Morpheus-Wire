@@ -13,7 +13,7 @@ from pipeline.directing.video_routes import VideoProfileError
 
 async def compile_with_repairs(runtime, prepared, directed, *, target, revision, route, allow_new=True):
     director = runtime.directors['clips']
-    for index in range(runtime.context['plan']['contract_repair_cap'] + 1):
+    for index in range(runtime.context['plan']['contract_repair_call_cap'] + 1):
         decision = await runtime.read(directed['output_reference'], 'observation')
         try:
             compiled = await compile_video_direction(prepared, decision)
@@ -23,7 +23,7 @@ async def compile_with_repairs(runtime, prepared, directed, *, target, revision,
             if (runtime.context.get('review_policy') != 'automatic_clear'
                     or not str(exc).startswith('Prompt has ')):
                 raise
-            if index == runtime.context['plan']['contract_repair_cap']:
+            if index == runtime.context['plan']['contract_repair_call_cap']:
                 raise DirectorInputError('Clip director exhausted its authorized prompt repair allowance') from exc
             # Exact predecessor identity makes every restart walk the same paid
             # chain. No existing request/input/output is modified or repurchased.
@@ -36,15 +36,18 @@ async def compile_with_repairs(runtime, prepared, directed, *, target, revision,
                     raise DirectorInputError('Purchased clip requires its original durable director repair') from exc
                 task = json.loads(prepared.assembled.task_json)
                 task['CALL']['decision_id'] = 'direction_' + attempt_id
+                from pipeline.directing.director_renderer_prompt import POLICY
+                from pipeline.directing.video_compile import video_renderer_capacity
+                task['EXECUTION']['director_renderer_prompt'] = dict(POLICY)
+                task['EXECUTION']['renderer_capacity'] = video_renderer_capacity(task)
                 task['EXECUTION']['compiler_feedback'] = {
                     'format': 'ms.renderer_prompt_repair/v1', 'actor': 'machine',
                     'previous_attempt_id': predecessor,
                     'previous_decision_reference': directed['output_reference'],
                     'previous_decision': decision, 'measurement': str(exc),
-                    'instruction': 'Rewrite your editable direction and reference explanations concisely. '
+                    'instruction': 'Write the entire provider-ready prompt in selection.visual_guidance. '
                         'Preserve all required facts, identity, dialogue, look, timing and bindings. '
-                        'Do not repeat fixed authored content in creative direction. The full compiled prompt '
-                        'must fit the measured provider limit, including visual binding overhead. '
+                        'The compiler appends no prose or metadata. The complete prompt must fit the selected limit. '
                         'Do not remove a story requirement or claim an unmeasured character count.'}
                 prepared = await prepare_video_director(cloud=runtime.cloud, **{
                     key: runtime.identity[key] for key in ('project_id', 'user_id')}, task=task,

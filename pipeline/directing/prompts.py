@@ -102,6 +102,9 @@ def assemble(role: str, task: dict) -> AssembledDirector:
         paths = [VIDEO_SPEC / "SHARED-CONTRACT.md", *(
             VIDEO_SPEC / f"agent_prompts/agents/{agent}/{leaf}.md" for leaf in ("1_role", "3_thinking", "2_emit"))]
     instruction = "\n\n".join(path.read_text(encoding="utf-8") for path in paths)
+    if role == 'video_director':
+        from pipeline.directing.director_renderer_prompt import instruction_for
+        instruction += instruction_for(task)
     # Task data is a separate transport message, never interpolated into the
     # trusted instruction. Actual attachments are added by the media caller.
     task_json = json.dumps(task, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
