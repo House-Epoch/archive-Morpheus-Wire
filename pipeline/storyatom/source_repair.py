@@ -37,6 +37,19 @@ GRAPH_DIGEST = '1c261e7be5c402ec72b9651a7743937bafa65d5fe889d0fa4e4b954d20b9bf40
 GRAPH_SHA = '85023ce1738603859816942c3ffb70a574992d4a04f8a66cb606c1c9bdac6cd6'
 CHANGES = [('dlg_0001', [413, 413], [13, 13]), ('dlg_0002', [415, 416], [15, 16])]
 MAX_BYTES = 32_000_000
+MAX_CHECKPOINT_BYTES = 128_000_000
+
+
+def repair_byte_limit(role: str) -> int:
+    # SQLite contains historical versions and audit rows as well as current
+    # story data. Its growth budget is distinct from a source/JSON document.
+    return MAX_CHECKPOINT_BYTES if role == 'checkpoint' else MAX_BYTES
+
+
+def repair_content(value, role: str) -> bytes:
+    raw = value if isinstance(value, bytes) else canonical(value)
+    require(0 < len(raw) <= repair_byte_limit(role), 'Repair artifact byte limit: ' + role)
+    return raw
 
 _INSPECT = '''
 import json,sys
@@ -92,7 +105,8 @@ def pointer(row):
 
 
 async def read_asset(client, row):
-    require(0 < row['byte_size'] <= MAX_BYTES, 'Source checkpoint byte limit')
+    role = 'checkpoint' if row.get('logical_path', '').endswith('/store.db') else 'manifest'
+    require(0 < row['byte_size'] <= repair_byte_limit(role), 'Source checkpoint byte limit')
     raw = await client.download_storage_object(row['storage_bucket'], row['storage_object_path'])
     require(len(raw) == row['byte_size'] and hashlib.sha256(raw).hexdigest() == row['checksum_sha256'], 'Exact cloud asset bytes required')
     return raw
@@ -214,7 +228,7 @@ async def verify_published(client, cloud, record):
 
     async def exact(reference, role):
         artifact, raw = await cloud.read(project_id=PROJECT, user_id=OWNER,
-            artifact_id=reference['artifact_id'], maximum_bytes=MAX_BYTES)
+            artifact_id=reference['artifact_id'], maximum_bytes=repair_byte_limit(role))
         require(artifact.reference() == reference and artifact.role == role, 'Exact repair evidence unavailable')
         return raw
 
@@ -331,7 +345,7 @@ async def run_repair(client, *, repair_id: str, apply: bool = False):
 
     async def put(value, role='manifest', media_type='application/json'):
         await heartbeat()
-        return (await cloud.put(project_id=PROJECT, user_id=OWNER, content=value if isinstance(value, bytes) else canonical(value),
+        return (await cloud.put(project_id=PROJECT, user_id=OWNER, content=repair_content(value, role),
             role=role, media_type=media_type)).reference()
 
     async def keep_alive():
