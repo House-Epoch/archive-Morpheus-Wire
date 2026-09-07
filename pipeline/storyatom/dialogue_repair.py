@@ -37,13 +37,13 @@ with Store(Path(r['store']),r['sandbox']) as s:
   assert n.fields.get('mode') in ('quoted','thought','written','sung') and v['evidence'].strip()
   assert 'line' not in n.locked and 'extent' not in n.locked, 'Locked source claim requires its owner'
   try:
-   _check_source([n],text,grid)
+   _check_source([n],text,grid,require_verbatim_text=True)
   except ContractError as exc:
    assert exc.code in ('SOURCE_DIALOGUE_MISMATCH','SOURCE_EXTENT_BOUNDS')
   else:
    raise AssertionError('Recovery must target an invalid source claim')
   revised=deepcopy(n); revised.fields['line']=v['line']; revised.fields['extent']=v['extent']
-  _check_source([revised],text,grid)
+  _check_source([revised],text,grid,require_verbatim_text=True)
   children=[child for child in s.nodes(prefix='spk_') if child.fields.get('parent')==n.cid]
   assert len(chunk_spoken_text(v['line']))>=len(children), 'A shrinking speech schedule requires explicit retirement and rescheduling'
   changes.append({'cid':n.cid,'scope':n.scope,'snapshot':asdict(n),'review':v})
@@ -84,6 +84,6 @@ with Store(Path(r['store']),r['sandbox']) as s:
   assert original_ids <= {n['cid'] for n in after['nodes']}, 'Recovery must not remove historical nodes'
   assert [dict(row) for row in s._select('SELECT * FROM authoring_calls ORDER BY sequence', [])]==history, 'Paid authoring history changed'
   for change in changes:
-   _check_source([s.node(change['cid'],scope=change['scope'])],text,grid)
+   _check_source([s.node(change['cid'],scope=change['scope'])],text,grid,require_verbatim_text=True)
   print(json.dumps({'graph':after,'audit':audit,'stale':[n.cid for n in s.nodes() if n.stale],'authoring_revision':current_authoring_revision(s)}))
 '''
