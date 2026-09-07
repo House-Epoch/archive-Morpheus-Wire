@@ -252,6 +252,14 @@ def test_disabled_rollout_reads_mode_without_new_schema_calls(harness, monkeypat
     service.current.assert_not_awaited()
 
 
+@pytest.mark.parametrize('scopes,enabled', [(['comic'], False), (['film'], True), (['trailer'], True)])
+def test_production_mode_routes_comics_to_page_packages(harness, monkeypatch, scopes, enabled):
+    client, service, *_ = harness
+    monkeypatch.setattr('pipeline.project_runtime_config.read_project_scopes', lambda _: scopes)
+    assert client.get('/api/projects/test-project/production-mode').json() == {'enabled': enabled}
+    service.current.assert_not_awaited()
+
+
 @pytest.mark.parametrize('timing', [False, True])
 def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness, monkeypatch, timing):
     client, service, spawn, run_id, deps = harness
