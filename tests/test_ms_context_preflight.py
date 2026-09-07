@@ -12,6 +12,21 @@ from test_wave_runner import RunnerTestCase, answer
 
 
 class TestContextPreflight(RunnerTestCase):
+    def test_later_scene_failure_is_found_before_any_sibling_is_submitted(self):
+        self.seed_cast('ren')
+        for index in range(1, 5):
+            self.store.write_node(cid=f'scene_{index:04d}', type='scene', wave='4',
+                authored_by='scene_agent', run='run1', scope=self.policy.scope.name,
+                fields={'required': ['cast_missing' if index == 4 else 'cast_ren']})
+        runner = self.runner(lambda n, user: answer())
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'cast_missing'):
+            self.run_async(runner.run_agent(AGENTS['beat_agent']))
+        self.assertEqual(self.client.attempts, 0)
+        calls = self.store.unfinished_authoring_calls()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]['target'], 'scene_0004')
+        self.assertIn('provider_submitted=false', calls[0]['blocking_problems'][0])
+
     def seed_scene(self, *, missing='evt_required'):
         self.store.write_node(cid='scene_0001', type='scene', wave='4', authored_by='scene_agent',
             run='run1', scope=self.policy.scope.name, fields={'events': ['chr_0001'], 'required': [missing]})

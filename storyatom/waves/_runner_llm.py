@@ -620,6 +620,18 @@ class WaveRunner:
             self._emit("agent.done", wave=spec.wave, agent=spec.name, calls=0, writes=0)
             return report
 
+        # Check every independent target before buying the priming call. A
+        # missing identity in a later scene must not cancel already-submitted
+        # sibling calls. This only resolves current graph context; prompts are
+        # still built immediately before their own submission below. Chained
+        # calls require the preceding output and retain their per-call check.
+        if spec.wave in WORKING_SET_WAVES and not spec.runs_chained:
+            for target in targets:
+                try:
+                    self._slice(spec, target)
+                except ContractError as exc:
+                    self._context_failure(ctx, target, exc)
+
         # The priming call, alone. The fan-out opens only once it returns —
         # including for the roster shape, where the roster call is what declares
         # the entities the rest fan out over, so there is nothing to open until
@@ -753,6 +765,21 @@ class WaveRunner:
             "record that the answer went past it."
         )
 
+    def _context_failure(self, ctx: _Context, target: str | None, exc: ContractError) -> None:
+        if exc.code not in {'INCOMPLETE_CONTEXT', 'CONTEXT_OVERFLOW'}:
+            raise exc
+        problem = 'context_preflight: provider_submitted=false; ' + str(exc)
+        self.store.record_authoring_preflight_failure(
+            run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
+            scope=ctx.scope, target=target, problem=problem,
+        )
+        ctx.report.problems.append(problem)
+        self._emit('call.blocked', wave=ctx.spec.wave, agent=ctx.spec.name,
+                   target=target, code=exc.code, provider_submitted=False)
+        raise AuthoringWaveFailed(
+            f'authoring_incomplete: {ctx.spec.name}:{target or "main"}: {problem}'
+        ) from exc
+
     async def _call(
         self,
         ctx: _Context,
@@ -793,19 +820,7 @@ class WaveRunner:
                     try:
                         payload = self._payload(ctx.spec, target, ask)
                     except ContractError as exc:
-                        if exc.code not in {'INCOMPLETE_CONTEXT', 'CONTEXT_OVERFLOW'}:
-                            raise
-                        problem = 'context_preflight: provider_submitted=false; '+str(exc)
-                        self.store.record_authoring_preflight_failure(
-                            run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
-                            scope=ctx.scope, target=target, problem=problem,
-                        )
-                        ctx.report.problems.append(problem)
-                        self._emit('call.blocked', wave=ctx.spec.wave, agent=ctx.spec.name,
-                            target=target, code=exc.code, provider_submitted=False)
-                        raise AuthoringWaveFailed(
-                            f'authoring_incomplete: {ctx.spec.name}:{target or "main"}: {problem}'
-                        ) from exc
+                        self._context_failure(ctx, target, exc)
                     authoring_call = self.store.begin_authoring_call(
                         run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
                         scope=ctx.scope, target=target,
