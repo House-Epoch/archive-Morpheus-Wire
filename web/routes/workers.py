@@ -21,6 +21,29 @@ _FAILED_MEDIA_MESSAGE_RE = re.compile(
 )
 
 
+def _completed_script_has_unfinished_calls(project_dir: Path, job: dict[str, Any]) -> bool:
+    """Recover historical false completion through normal retry accounting.
+
+    This does not authorize reauthoring a completed story. Only an explicit
+    unfinished picture-authoring call in the owned cloud-hydrated checkpoint
+    can make the existing script job eligible.
+    """
+    if job.get('status') != 'complete' or job.get('job_key') != 'script_generation':
+        return False
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+    from pipeline.storyatom.adapter import project_scope
+    with story_atom_graph_read_scope():
+        graph = open_story_atom_graph(project_dir)
+        scope = project_scope(project_dir)
+        return graph.ready and any(
+            row.get('scope') == scope and str(row.get('wave')) in {'6', '7', '8'}
+            and row.get('status') in {'started', 'incomplete', 'failed'}
+            for row in graph.graph.get('unfinished_authoring_calls', [])
+            if isinstance(row, dict)
+        )
+
+
 # Payload keys /clear-failure deliberately removes. These are ALSO passed to
 # `update_pipeline_job(payload_drop_keys=...)`: most of them live in the
 # persistence preserve list, and that pass re-fills any key merely ABSENT from
@@ -1136,6 +1159,13 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                     failed_job["payload"] = finalize_payload
                     if job.get("target_phase") is not None:
                         failed_job["target_phase"] = job.get("target_phase")
+                if failed_job is None and await asyncio.to_thread(
+                    _completed_script_has_unfinished_calls, project_dir, job
+                ):
+                    # Keep the actual prior completion record. The existing
+                    # retry path below still authorizes spend and checks the
+                    # current authoring revision before fenced queue dispatch.
+                    failed_job = dict(job)
                 if failed_job is None:
                     raise HTTPException(
                         status_code=409,
