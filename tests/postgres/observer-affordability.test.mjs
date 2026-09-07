@@ -60,12 +60,16 @@ before(async()=>{
     '20260906233000_ms_run_reasoning_purpose_caps.sql','20260907041000_ms_original_media_usage_lineage.sql',
     '20260907042000_ms_media_creation_usage.sql','20260907043000_ms_observer_affordability.sql',
     '20260907053000_ms_observer_replacement_commitment.sql','20260907058000_ms_clip_director_rewrite_commitment.sql']) await migration(file);
+  await migration('20260906230000_ms_av_observation_usage.sql');
+  await db.exec("create unique index mw_production_av_source_once on morpheuswire_av_observation_authorizations(run_id,request_profile_id) where approval->>'format'='ms.production_av_authorization/v1'");
+  await migration('20260907060000_ms_av_input_failure_recovery.sql');
+  await migration('20260907063000_ms_full_av_commitment.sql');
   await db.exec('set role service_role');
 });
 after(async()=>{await db.close();});
 
 async function rewriteFixture() {
-  const f=await fresh({category:'video',overrides:{repair_hold_micro_usd:500000}});
+  const f=await fresh({category:'video',overrides:{authorized_micro_usd:7000000,repair_hold_micro_usd:500000}});
   const allocation=await rpc('ensure_observer_commitment',f.ensure);
   await rpc('reserve_director_request',reasoning(f));await beginDirector(f);
   const provider=randomUUID();
@@ -79,6 +83,7 @@ async function rewriteFixture() {
     {input_tokens:100,output_tokens:10,cost_in_usd_ticks:10000000}]);
   await db.query(`insert into morpheuswire_production_runs(run_id,project_id,owner_user_id,context,context_reference,status)
     values($1,$2,$3,$4,$5,'ready')`,[f.run,f.project,owner,{review_policy:'automatic_clear',authoring_revision:'story-v1'},f.input]);
+  await rpc('ensure_observer_commitment',f.ensure);
   await db.exec('reset role');
   const successor=(await db.query("select extensions.uuid_generate_v5($1,'renderer-prompt-repair/v1') id",[f.director])).rows[0].id;
   await db.exec('set role service_role');
@@ -169,6 +174,92 @@ async function facts(f) {
     (select coalesce(jsonb_agg(to_jsonb(c) order by c.id),'[]') from morpheuswire_observer_commitments c where c.run_id=b.id) allocations
     from morpheuswire_production_budgets b where b.id=$1`,[f.run])).rows[0];
 }
+async function automaticVideo(overrides={}) {
+  const f=await fresh({category:'video',overrides:{authorized_micro_usd:7000000,...overrides}});
+  await db.query(`insert into morpheuswire_production_runs(run_id,project_id,owner_user_id,context,context_reference,status)
+    values($1,$2,$3,$4,$5,'ready')`,[f.run,f.project,owner,{review_policy:'automatic_clear'},f.input]);
+  return f;
+}
+
+test('automatic video earmarks full AV money and its call before direction, with idempotent replay',async()=>{
+  const f=await automaticVideo(),first=await rpc('ensure_observer_commitment',f.ensure),before=await facts(f);
+  assert.equal(before.budget.held_micro_usd,5810000);assert.equal(before.budget.counters.agent_call_cap,2);
+  assert.equal(before.attempts.length,0);
+  assert.deepEqual(await rpc('ensure_observer_commitment',f.ensure),first);assert.deepEqual(await facts(f),before);
+  await rpc('reserve_director_request',reasoning(f));await rpc('reserve_media_request',media(f));
+});
+
+for(const [name,overrides] of [['total money',{authorized_micro_usd:5819999}],
+    ['normal partition',{authorized_micro_usd:7000000,repair_hold_micro_usd:1180001}],
+    ['agent calls',{agent_call_cap:2}]])
+test('full AV '+name+' failure rolls back every earmark before a paid request',async()=>{
+  const f=await automaticVideo(overrides),before=await facts(f);
+  await assert.rejects(rpc('ensure_observer_commitment',f.ensure),/observer_funding_required|observer_call_capacity_required/);
+  assert.deepEqual(await facts(f),before);
+  assert.equal((await db.query('select count(*) n from morpheuswire_av_commitments where run_id=$1',[f.run])).rows[0].n,0);
+});
+
+test('automatic video cannot bypass the full AV earmark at reservation',async()=>{
+  const f=await automaticVideo(),before=await facts(f);
+  await assert.rejects(rpc('reserve_media_request',media(f)),/observer_funding_required|observer_commitment_required/);
+  assert.deepEqual(await facts(f),before);
+});
+
+test('Stop releases unsubmitted full AV hold once and retains both holds after video POST',async()=>{
+  const unpaid=await automaticVideo();await rpc('ensure_observer_commitment',unpaid.ensure);
+  await stop(unpaid);const stopped=await facts(unpaid);
+  assert.equal(stopped.budget.held_micro_usd,0);assert.equal(stopped.budget.counters.agent_call_cap,0);
+  await stop(unpaid);assert.deepEqual(await facts(unpaid),stopped);
+  const paid=await automaticVideo();await rpc('ensure_observer_commitment',paid.ensure);
+  await rpc('reserve_media_request',media(paid));await walletFor(paid);
+  await rpc('begin_media_request',[paid.run,owner,paid.media,paid.job,paid.fence,1,sha]);
+  const before=await facts(paid);await stop(paid);assert.deepEqual((await facts(paid)).budget,before.budget);
+  assert.equal((await db.query('select state from morpheuswire_av_commitments where media_attempt_id=$1',[paid.media])).rows[0].state,'held');
+});
+
+test('full AV private helper and direct DML cannot allocate or release budget',async()=>{
+  assert.equal((await db.query("select has_function_privilege('service_role','morpheuswire_ensure_full_av_commitment(uuid)','execute') allowed")).rows[0].allowed,false);
+  assert.equal((await db.query("select has_table_privilege('service_role','morpheuswire_av_commitments','insert,update,delete') allowed")).rows[0].allowed,false);
+});
+
+test('full AV redemption exchanges its hold atomically, rolls back failure, and replays without growth',async()=>{
+  const f=await automaticVideo();await rpc('ensure_observer_commitment',f.ensure);
+  await rpc('reserve_media_request',media(f));await walletFor(f);
+  await rpc('begin_media_request',[f.run,owner,f.media,f.job,f.fence,1,sha]);
+  async function document(value,role='manifest',mime='application/json',checksum=null) {
+    const ref=await asset(f.project),body=JSON.stringify(value),digest=checksum||createHash('sha256').update(body).digest('hex');
+    const path=f.project+'/ms/production/'+role+'/'+ref.artifact_id+'/'+digest;
+    await db.query('update morpheuswire_project_assets set checksum_sha256=$2,storage_object_path=$3,content_type=$4,metadata=$5,byte_size=$6 where id=$1',
+      [ref.artifact_id,digest,path,mime,{role,namespace:'production'},Buffer.byteLength(body)]);
+    return {artifact_id:ref.artifact_id,sha256:digest,media_type:mime,durable_uri:'supabase://assets/'+path};
+  }
+  const source=await document({},'clip','video/mp4');
+  // Synthetic settled source: this test exercises the AV allocation transaction,
+  // not provider output or the already separately tested media settlement RPC.
+  await db.query("update morpheuswire_production_attempts set status='complete',outcome='delivered',actual_micro_usd=0,artifact_id=$2,provider_request_id=$3 where id=$1",
+    [f.media,source.artifact_id,randomUUID()]);
+  const evidenceSHA='dbde872d3b914f4604d1fc7d80f34526de64683c1960796b61fab92926d052c8';
+  const evidence=await document({},'manifest','application/json',evidenceSHA);
+  const authority={format:'ms.production_av_authorization/v1',project_id:f.project,owner_user_id:owner,run_id:f.run,
+    source_reference:source,request_reference:f.input,director_input_reference:f.input,
+    request_profile_ids:['gemini31_av_24fps_v1'],actor:'machine',policy:'automatic_clear',reviewer_user_id:null,
+    automatic_acceptance:false,evidence_sha256:evidenceSHA,evidence_reference:evidence,revision_stamp:revision,recorded_at:'2026-09-07'};
+  const approval=await document(authority),audit=randomUUID();
+  const price={revision:'tariff-v1',recorded_at:'2026-09-07',provider:'replicate',model:'google/gemini-3.1-pro',operation:'av_observation',
+    fixed_micro_usd:0,surcharge_basis_points:0,fees_and_taxes_included:false,additional_max_micro_usd:426048,maximum_micro_usd:5800000,
+    meters:[{name:'input_tokens',micro_usd_per_unit:4,units_per_price:1,maximum_quantity:1048576},
+      {name:'output_tokens',micro_usd_per_unit:18,units_per_price:1,maximum_quantity:65536}]};
+  const args=[f.run,owner,audit,source.artifact_id+':av_audit',sha,price,revision,f.input,f.usage,approval,JSON.stringify(authority)];
+  const before=await facts(f),bad=[...args];bad[4]='wrong';
+  await assert.rejects(rpc('reserve_production_av_observation',bad),/production_|constraint/);
+  assert.deepEqual(await facts(f),before);
+  assert.equal((await db.query('select state from morpheuswire_av_commitments where media_attempt_id=$1',[f.media])).rows[0].state,'held');
+  const reserved=await rpc('reserve_production_av_observation',args),after=await facts(f);
+  assert.equal(after.budget.held_micro_usd,before.budget.held_micro_usd);
+  assert.deepEqual(after.budget.counters,before.budget.counters);
+  assert.equal((await db.query('select state from morpheuswire_av_commitments where media_attempt_id=$1',[f.media])).rows[0].state,'redeemed');
+  assert.deepEqual(await rpc('reserve_production_av_observation',args),reserved);assert.deepEqual(await facts(f),after);
+});
 async function stop(f) {
   await db.query('update morpheuswire_pipeline_jobs set cancel_requested=true where id=$1',[f.job]);
   return rpc('stop_unsubmitted_production',[f.run,owner,f.job,f.fence,1]);
