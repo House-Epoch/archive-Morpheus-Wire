@@ -30,7 +30,7 @@ Agent: `states_agent`.
 | `cause` | yes | prose **plus** `chr_` ids that produced the change |
 | `applies[]` | yes | `chr_` ids covered -- one lane; wardrobe bases non-overlapping per cast/chr |
 | `lane` | yes | `lane_` id of those applies |
-| `carried[]` | yes | `prop_` ids on person (may be empty) |
+| `carried[]` | yes | exact declared `prop_` ids on person (may be empty); never invent an ID for an undeclared source object |
 | `first_shown` | cond | first source evidence coord; omit when cultural/factional with no page desc |
 | `edges[]` | yes | `belongs_to` cast; `cites` culture/faction when used; `applies_over` each `applies[]` chr |
 
