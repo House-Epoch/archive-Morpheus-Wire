@@ -386,7 +386,8 @@ async def test_clip_review_uses_full_cloud_measured_delivery_and_rejects_excess(
     runtime.put = put
     runtime.cloud, runtime.limits, runtime.project_dir = object(), object(), tmp_path
     director = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
-        'status': 'direction_ready', 'output_reference': {'artifact_id': 'direction'}}))
+        'status': 'direction_ready', 'attempt': {'id': '11111111-1111-4111-8111-111111111111'},
+        'output_reference': {'artifact_id': 'direction'}}))
     renderer = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
         'status': 'delivered', 'output_reference': {'artifact_id': 'paid-video'}}))
     if reservation_code:
@@ -428,6 +429,7 @@ async def test_clip_review_uses_full_cloud_measured_delivery_and_rejects_excess(
         candidate = stored[-1]
         assert candidate['acceptance']['delivered_start_ms'] == 0
         assert candidate['acceptance']['delivered_end_ms'] == measured_ms
+        assert candidate['acceptance']['director_attempt_id'] == '11111111-1111-4111-8111-111111111111'
         assert request['payload']['duration'] == 4
         assert renderer.reserve.await_args.kwargs['maximum_quantities']['generated_ms'] == 4042
     runtime.clips.commit.assert_not_awaited()

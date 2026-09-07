@@ -287,6 +287,7 @@ async def test_historical_identical_samples_restore_and_publish_exact_review_wit
     )
     runtime.directors["clips"].execute.return_value = {
         "status": "direction_ready",
+        "attempt": {"id": "director"},
         "output_reference": decision_ref,
     }
     runtime.renderers["clips"].execute.return_value = {

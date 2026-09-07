@@ -48,8 +48,10 @@ async def test_machine_clip_retains_warnings_and_exact_delivery_and_rejects_chan
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('decision', ['accept', 'repair', 'blocked'])
-async def test_saved_clip_worker_routes_machine_evidence_without_a_browser_or_renderer(decision):
+async def test_saved_clip_worker_routes_machine_evidence_without_a_browser_or_renderer(decision, monkeypatch):
     runtime, row, candidate, state = setup_runtime()
+    # This fixture isolates routing; exact paid candidate recovery has separate tests.
+    monkeypatch.setattr('pipeline.directing.clip_candidate_lineage.recover', AsyncMock(return_value=(row, candidate)))
     runtime.context['review_policy'] = 'automatic_clear'
     row.update(stage='clips', target_id='clip-1')
     candidate.update(stage='clips', target_id='clip-1')

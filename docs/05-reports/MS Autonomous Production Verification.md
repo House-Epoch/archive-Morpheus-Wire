@@ -657,3 +657,25 @@ real validator locally, with zero provider calls. This is replay validation,
 not yet a live acceptance transaction. Run spending is $6.081914, held $0.
 The 37ea4f5d live deployment probe passed: three authenticated smokes,
 zero stalls among 292 log entries, all gateway p95 measurements within budget.
+
+## Paid prompt-rewrite candidate lineage (2026-09-07 03:49 UTC)
+
+Machine verdict f6e58c10-ceca-50ea-b443-130b3201f012 accepted the original
+clip's observation with all four warnings and six uncertainties retained.
+Final commit correctly refused the candidate because its director_attempt_id
+still named c02adf68-9a7a-57b4-9a30-57819b858217 while its input/output came
+from paid rewrite b07e832b-0953-51fd-9264-e93d0e117c05. No charge changed.
+
+New candidates now use the actual returned paid director ID. Existing candidates
+recover through a new immutable candidate and review record only after checking
+the exact settled output, original input, revision and registered rewrite chain.
+Original candidates/verdicts remain audit facts; video, observations, provider
+requests, and usage stay unchanged. Machine evaluation runs on the corrected
+candidate before ordinary exact acceptance validation.
+
+Migration 20260907064000_ms_reserved_av_capacity.sql also makes the existing
+pre-submit check recognize the already-held full AV allocation instead of
+counting its maximum and call twice. Owner, media identity and current fence
+checks still execute first. 84 focused Python and 480 PostgreSQL tests passed.
+The 4f61363b live probe passed all three signed-in smokes and found zero gateway
+stalls among 175 entries. Live final commit remains outstanding at this checkpoint.
