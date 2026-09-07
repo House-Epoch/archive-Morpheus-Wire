@@ -3,6 +3,38 @@ from pathlib import Path
 import sqlite3
 
 
+def source_repair_frontier(sandbox: Path, waves: tuple[str, ...], scope: str | None = None) -> tuple[str, ...] | None:
+    """Resume the exact suffix invalidated by an audited dialogue repair.
+
+    Never use this shortcut to skip an unfinished paid prefix. Older checkpoint
+    schemas simply cannot establish this recovery authority.
+    """
+    if not (sandbox/'store.db').is_file():
+        return None
+    try:
+        con = _readonly_checkpoint(sandbox/'store.db')
+        try:
+            stale = con.execute('''SELECT wave FROM nodes WHERE project=? AND is_current=1
+                AND stale<>0 AND stale_reason LIKE 'Dialogue source claim restored;%'
+                AND (? IS NULL OR scope IS NULL OR scope=?)''', (sandbox.name, scope, scope)).fetchall()
+            affected = {str(row[0]) for row in stale} & set(waves)
+            if not affected:
+                return None
+            first = min(waves.index(wave) for wave in affected)
+            calls = con.execute('''SELECT c.wave,c.status FROM authoring_calls c WHERE c.project=?
+                AND (? IS NULL OR c.scope='' OR c.scope=?) AND c.sequence=(
+                  SELECT MAX(n.sequence) FROM authoring_calls n WHERE n.project=c.project
+                    AND n.agent=c.agent AND n.scope=c.scope AND n.target=c.target)''',
+                (sandbox.name, scope, scope)).fetchall()
+            if not calls or any(status != 'complete' for wave,status in calls if wave in waves[:first]):
+                return None
+            return waves[first:]
+        finally:
+            con.close()
+    except sqlite3.DatabaseError:
+        return None
+
+
 def _readonly_checkpoint(path: Path):
     # Windows hydrated scratch uses the extended-path prefix. It is a filesystem
     # prefix, not a URI authority; sqlite rejects file://%3F/... .

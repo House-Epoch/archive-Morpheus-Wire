@@ -328,3 +328,11 @@ The live Orchid video retry (correlation `1dd5412e26744d48bd745ed739b96b49`) was
 Automated validation: 65 gate, worker-route and worker-bridge tests pass on Python 3.12. No migration. Live generation and exports remain unproven; deployment and recovery verification follow.
 
 The next worker attempt (3052bbb0e17543f4bcf23b19409eb21d) exposed the matching worker prerequisite cycle: references_complete was false even though the current checkpoint had already completed every stage-three authoring call and started later waves. The worker now admits that exact authoring-tail recovery using the same checkpoint/package evidence as stage-three reuse. Initial authoring still requires references, stale or incomplete authorship cannot use this path, and active/failed reference producers remain blocking. Reference readiness is never marked complete by this recovery. 100 checkpoint/worker tests pass; live rerun pending.
+
+### 2026-09-07 dialogue source recovery — preparation, not export proof
+
+Live run d49bbce5-5cb6-41cd-823a-f1620399ba2c is blocked before media spending by SOURCE_DIALOGUE_MISMATCH (diagnostic bd5e1d36-036d-5242-bfb8-ca0e5341a69e). A census of cloud checkpoint 04dad6d9551ea6816683b0c15c7bd05b614b36521fad7b6d811eff6b8acc6e9e found 161 invalid dialogue source claims. Repairs use the existing multiple-span format, preserve identity and original source, restore omitted words and punctuation, and exclude narrator attribution from quoted speech. The unchanged source contract validates every proposed repaired line.
+
+A disposable rehearsal hydrated from Supabase applied those exact proposals, rebuilt selected speech chunks and preserved all prior authoring-call rows. It produced 1,717 nodes (seven additional mechanical speech chunks) and correctly marked 217 downstream records stale. This rehearsal made no live checkpoint mutation and bought no media. Live publication, renewed authoring, video render/export, and comic proof remain outstanding.
+
+PR746 (f81fd41f) deployed the earlier producer admission fix. Required live post-deploy probe passed 3/3 signed-in smoke tests; detailed latency and event-loop evidence is in the central 20260907-orchid-proof log directory. This validates deployment health, not generation/export.

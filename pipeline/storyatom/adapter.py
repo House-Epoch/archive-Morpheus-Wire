@@ -413,7 +413,7 @@ def _outline_artifacts_present(sandbox_dir: Path | str) -> bool:
     return (root / "store.db").is_file() or (root / "graph" / "project_graph.json").is_file()
 
 
-def stage1_complete(sandbox_dir: Path | str) -> bool:
+def stage1_complete(sandbox_dir: Path | str, scope: str | None = None) -> bool:
     """True when the outline CID contract is present, not merely a graph file.
 
     File existence is not graphing-done. The outline owes chronology, cast,
@@ -422,6 +422,9 @@ def stage1_complete(sandbox_dir: Path | str) -> bool:
     from pipeline.storyatom.readiness import inspect_sandbox
 
     root = Path(sandbox_dir)
+    from pipeline.storyatom.authoring_checkpoint import source_repair_frontier
+    if source_repair_frontier(root, STAGE1_WAVES, scope):
+        return False
     outline = inspect_sandbox(root).outline
     if outline.complete:
         return True
@@ -1378,7 +1381,7 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
     root = Path(project_dir).resolve(); engine = engine or SubprocessStoryAtomEngine(); config = read_onboarding_config(root)
     project_id = storyatom_project_id(root, config); sandbox = sandbox_root(root); sandbox_dir = sandbox / project_id
     scope = project_scope(root, config); budget = project_frame_budget_int(root, config)
-    if intake_complete(sandbox_dir) and stage1_complete(sandbox_dir):
+    if intake_complete(sandbox_dir) and stage1_complete(sandbox_dir, scope):
         _clear_retry_checkpoint(sandbox_dir)
         logger.info(
             "storyatom_stage1_resume_from_complete_checkpoint project_id=%s sandbox=%s",
@@ -1410,7 +1413,8 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         if not intake_result.ok:
             return intake_result
     wave_plan = stage1_waves_for_config(scope, config)
-    waves = _checkpointed_waves(sandbox_dir, wave_plan)
+    from pipeline.storyatom.authoring_checkpoint import source_repair_frontier
+    waves = source_repair_frontier(sandbox_dir, tuple(wave_plan), scope) or _checkpointed_waves(sandbox_dir, wave_plan)
     _write_execution_frontier(
         sandbox_dir,
         project_id=project_id,
@@ -1448,14 +1452,14 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         else:
             if not export.ok:
                 logger.warning("storyatom graph export after stage 1 failed (translate may be empty): %s", export.stderr_tail or export.stdout_tail)
-        if _outline_artifacts_present(sandbox_dir) and not stage1_complete(sandbox_dir):
+        if _outline_artifacts_present(sandbox_dir) and not stage1_complete(sandbox_dir, scope):
             try:
                 from pipeline.storyatom.v15_graph import refresh_project_graph_if_store_ahead
 
                 refresh_project_graph_if_store_ahead(sandbox_dir)
             except Exception:
                 logger.warning("stage1_store_projection_refresh_failed sandbox=%s", sandbox_dir, exc_info=True)
-        if _outline_artifacts_present(sandbox_dir) and not stage1_complete(sandbox_dir):
+        if _outline_artifacts_present(sandbox_dir) and not stage1_complete(sandbox_dir, scope):
             from pipeline.storyatom.readiness import inspect_sandbox
 
             missing = ", ".join(inspect_sandbox(sandbox_dir).outline.missing) or "outline nodes"
