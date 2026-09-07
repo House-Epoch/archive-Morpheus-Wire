@@ -310,3 +310,7 @@ The operator recovery accepts exact, reviewed source extents and node versions, 
 Vendor `0f95506d1347cf02a3bfb5cb2b338c9c8814211c` resets status to the first requested wave and updates phase/progress at wave start. A retry previously cleared its old error while retaining phase 8 and 100 percent, so an active wave-3 recovery looked like completed scripting. The source is corrected at the status writer; Studio does not clamp or conceal the old value.
 
 Validation: 9 CLI diagnostic tests passed. Full CLI comparison has two identical pre-existing failures on unchanged main (42 passed) and the change (43 passed). Deployment must wait for the live paid authoring job to reach a safe boundary.
+
+## Failed-primer barrier (2026-09-07)
+
+Vendor `b44b164674c3b104b06c4e68cb8e5256c035dfa7` propagates a priming call's failure to waiting agents before they create authoring records or submit requests. The live chronology timeout exposed a teardown race that released three siblings immediately before cancelling them. Six focused tests pass; the broad wave suite has the same 14 baseline failures (125 passing baseline, 126 change, 9 subtests each).
