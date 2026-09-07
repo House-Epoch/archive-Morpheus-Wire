@@ -1181,10 +1181,12 @@ class WaveRunner:
         allocation, quota, or cap.
         """
         if spec.fanout == FANOUT_PER_SOURCE_CHUNK and target:
-            return self._dialogue_source_slice(target)
+            return self._identity_working_set() + "\n\n" + self._dialogue_source_slice(target)
         if spec.name == "states_agent" and target:
             return self._states_working_set(target)
         if not target:
+            if spec.name == "faction_agent":
+                return self._identity_working_set()
             if spec.name == "presence_agent":
                 return self._presence_working_set()
             if spec.name == "chrono_agent":
@@ -1257,6 +1259,19 @@ class WaveRunner:
                 self.grid.slice(lo, hi),
             ]
         )
+
+    def _identity_working_set(self) -> str:
+        """Keep the complete canonical body roster beside identity-bearing asks."""
+        lines = [
+            "## EXACT BODY IDENTITIES",
+            "Copy these stored IDs byte-for-byte in speaker, addressee and member "
+            "references. cast_, xtr_ and crd_ are distinct identities, not "
+            "interchangeable prefixes. Never promote or re-slug a reference.",
+        ]
+        for prefix in ("cast_", "xtr_", "crd_"):
+            for node in registry(self.store, prefix, scope=self.policy.scope.name):
+                lines.extend(self._node_lines(node))
+        return "\n".join(lines)
 
     def _presence_working_set(self) -> str:
         """Repeat the exact roster and scoped index next to presence's ask.
