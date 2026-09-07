@@ -58,6 +58,15 @@ async def compile_with_repairs(runtime, prepared, directed, *, target, revision,
                     video_sample_references=prepared.video_sample_references,
                     board_provenance_references=prepared.board_provenance_references)
                 reference = await runtime.put(prepared.record())
+                from pipeline.production.board import canonical
+                await runtime.client.rpc('morpheuswire_bind_clip_director_rewrite', {
+                    'p_run_id': runtime.identity['run_id'],
+                    'p_owner_user_id': runtime.identity['user_id'],
+                    'p_predecessor_id': predecessor, 'p_attempt_id': attempt_id,
+                    'p_input_reference': reference,
+                    'p_input_canonical': canonical(prepared.record()).decode('utf-8'),
+                    **{'p_' + key: value for key, value in runtime.fence.items()},
+                })
                 await director.reserve(**runtime.identity, attempt_id=attempt_id,
                     input_reference=reference, route=route, usage_job_id=runtime.context['usage_job_id'],
                     repair=True, purpose='contract_repair')

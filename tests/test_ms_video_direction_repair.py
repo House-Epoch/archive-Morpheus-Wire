@@ -19,6 +19,7 @@ async def test_overflow_rewrite_is_paid_once_then_restored_from_cloud(monkeypatc
     runtime = SimpleNamespace(identity={'project_id': 'project', 'user_id': 'owner', 'run_id': 'run'},
         context={'plan': {'contract_repair_call_cap': 2}, 'review_policy': 'automatic_clear', 'usage_job_id': 'usage'},
         fence={'job_id': 'job', 'fence_token': 'fence', 'fence_version': 1}, cloud=object(), limits=object(),
+        client=SimpleNamespace(rpc=AsyncMock()),
         directors={'clips': director}, read=AsyncMock(return_value=decision), put=AsyncMock(return_value={'artifact_id': 'input'}),
         _attempt_exists=AsyncMock(return_value=False), _restore_clip_director_input=AsyncMock(return_value=prepared))
     prepare = AsyncMock(return_value=prepared)
@@ -33,10 +34,13 @@ async def test_overflow_rewrite_is_paid_once_then_restored_from_cloud(monkeypatc
     assert director.reserve.await_args.kwargs['attempt_id'] == successor
     assert director.reserve.await_args.kwargs['purpose'] == 'contract_repair'
     assert director.reserve.await_args.kwargs['repair'] is True
+    assert runtime.client.rpc.await_args.args[0] == 'morpheuswire_bind_clip_director_rewrite'
+    assert runtime.client.rpc.await_args.args[1]['p_predecessor_id'] == original
     runtime._attempt_exists.return_value = True
     compiler.side_effect = [VideoProfileError('Prompt has 4590 Unicode characters; profile permits 4096.'), {'exact': True}]
     await module.compile_with_repairs(runtime, prepared, paid, target='clip', revision={}, route='route', allow_new=False)
     assert director.reserve.await_count == 1
+    assert runtime.client.rpc.await_count == 1
     runtime._restore_clip_director_input.assert_awaited_once_with(successor, 'clip')
 
 
