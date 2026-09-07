@@ -1470,6 +1470,21 @@ def run_atom_outline(project_dir: Path | str, engine: StoryAtomEngine | None = N
     return run_stage1(project_dir, engine)
 
 
+def script_tail_resume_ready(project_dir: Path | str) -> bool:
+    """Exact durable evidence that a retry no longer needs stage-three inputs."""
+    from pipeline.storyatom.authoring_checkpoint import stage3_authorship_complete, later_authorship_started
+
+    root = Path(project_dir).resolve()
+    config = read_onboarding_config(root)
+    sandbox = sandbox_root(root) / storyatom_project_id(root, config)
+    scope = project_scope(root, config)
+    return bool(
+        stage3_authorship_complete(sandbox, scope)
+        and _stage3_package_complete(sandbox, scope)
+        and later_authorship_started(sandbox, scope)
+    )
+
+
 def run_stage3(project_dir: Path | str, engine: StoryAtomEngine | None = None) -> StoryAtomRunResult:
     root = Path(project_dir).resolve(); engine = engine or SubprocessStoryAtomEngine(); config = read_onboarding_config(root)
     project_id = storyatom_project_id(root, config); sandbox = sandbox_root(root); sandbox_dir = sandbox / project_id
