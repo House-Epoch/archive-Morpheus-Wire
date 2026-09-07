@@ -95,7 +95,7 @@ before(async()=>{
     create table morpheuswire_pipeline_jobs(id uuid primary key);
     create table morpheuswire_usage_jobs(id uuid primary key,project_id text,user_id uuid,team_id uuid,pipeline_job_id uuid,status text);
     create table morpheuswire_token_usage(id uuid primary key,usage_job_id uuid,project_id text,team_id uuid,user_id uuid,
-      provider text,model text,request_kind text,request_id text,input_tokens integer,output_tokens integer,
+      provider text,model text,request_kind text check(request_kind in ('chat','responses','completion','image','video','embedding','audio','rerank','other')),request_id text,input_tokens integer,output_tokens integer,
       cached_input_tokens integer,reasoning_tokens integer,provider_cost_ticks bigint,provider_reported_cost_usd numeric(16,10),
       estimated_cost_usd numeric(16,10),rate_card_estimate_usd numeric(16,10),billing_item_id uuid,metadata jsonb);
     create table morpheuswire_project_assets(id uuid primary key,project_id text,asset_kind text,checksum_sha256 text,
@@ -117,6 +117,10 @@ before(async()=>{
     await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));
   previousDirectorDefinitions=await definitions();
   await db.exec(await readFile(new URL('../../supabase/migrations/20260906230000_ms_av_observation_usage.sql',import.meta.url),'utf8'));
+  // Current additive recovery functions, including the real usage-category constraint above.
+  await db.exec('alter table morpheuswire_av_observation_authorizations add column predecessor_attempt_id uuid');
+  const alignment=await readFile(new URL('../../supabase/migrations/20260907061000_ms_av_usage_schema_alignment.sql',import.meta.url),'utf8');
+  await db.exec(alignment.slice(alignment.indexOf('CREATE OR REPLACE FUNCTION public.morpheuswire_settle_av_observation'),alignment.lastIndexOf('commit;')));
   await db.exec('set role service_role');
 });
 after(async()=>{if(db)await db.close();});

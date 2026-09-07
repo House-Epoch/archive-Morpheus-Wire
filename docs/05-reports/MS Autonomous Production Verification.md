@@ -569,3 +569,26 @@ and [Gemini input schema](https://replicate.com/google/gemini-3.1-pro/api/schema
 autonomous-policy database cases including the added repair-limit check. Live
 retry, completed audiovisual observation and automatic clip acceptance remain
 outstanding at this checkpoint.
+
+## Live usage-schema correction (2026-09-07 03:05 UTC)
+
+Revision ab908f18 passed the full post-deploy probe: three signed-in smoke
+checks, zero gateway stalls in 160 scanned log entries. The complete MS Python
+suite passed 1,055 tests. Recovery correlation bb5174e793dd4751ba88fad1afd19170
+then stopped with SQLSTATE 23514 before changing the existing AV hold.
+The live token-usage constraint permits generic request categories, while the
+AV settlement functions incorrectly inserted av_observation/audio_observation.
+The prior synthetic table omitted this constraint and therefore missed the bug.
+
+Additive migration 20260907061000_ms_av_usage_schema_alignment.sql is based
+on the live function definitions. AV accounting uses other; audio accounting
+uses audio. Immutable tariff and evidence metadata retain the precise operation.
+The successful-settlement guard now admits production-authorized repaired
+observations, including the recorded predecessor for contract repairs. Human
+operator audit grants retain their original nonrepair requirement. Accounting,
+terminal evidence, and reservation functions are otherwise unchanged.
+
+The two relevant PostgreSQL fixtures now enforce the live category constraint.
+The failed-input test also completes and replays successful successor settlement.
+All 472 PostgreSQL tests passed. No live examination success or complete film
+is claimed at this checkpoint.
