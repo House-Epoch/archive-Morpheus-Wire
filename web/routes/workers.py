@@ -44,6 +44,20 @@ def _completed_script_has_unfinished_calls(project_dir: Path, job: dict[str, Any
         )
 
 
+def _completed_outline_has_source_repair(project_dir: Path, job: dict[str, Any]) -> bool:
+    """A fenced source correction invalidates its downstream authoring suffix."""
+    if job.get('status') != 'complete' or job.get('job_key') != 'atom_outline':
+        return False
+    from pipeline.storyatom.adapter import (
+        sandbox_root, storyatom_project_id, read_onboarding_config, project_scope, stage1_waves_for_config,
+    )
+    from pipeline.storyatom.authoring_checkpoint import source_repair_frontier
+    config = read_onboarding_config(project_dir)
+    scope = project_scope(project_dir, config)
+    sandbox = sandbox_root(project_dir) / storyatom_project_id(project_dir, config)
+    return bool(source_repair_frontier(sandbox, stage1_waves_for_config(scope, config), scope))
+
+
 # Payload keys /clear-failure deliberately removes. These are ALSO passed to
 # `update_pipeline_job(payload_drop_keys=...)`: most of them live in the
 # persistence preserve list, and that pass re-fills any key merely ABSENT from
@@ -1165,6 +1179,10 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                     # Keep the actual prior completion record. The existing
                     # retry path below still authorizes spend and checks the
                     # current authoring revision before fenced queue dispatch.
+                    failed_job = dict(job)
+                if failed_job is None and await asyncio.to_thread(
+                    _completed_outline_has_source_repair, project_dir, job
+                ):
                     failed_job = dict(job)
                 if failed_job is None:
                     raise HTTPException(

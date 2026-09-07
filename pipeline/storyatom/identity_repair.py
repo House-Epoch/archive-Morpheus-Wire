@@ -168,18 +168,19 @@ with Store(Path(r['store']),r['sandbox']) as s:
 '''
 
 
-async def checkpoint_sdk(path, sandbox, *, missing, correct, label, apply=False, proposal=None, repair_id='', declaration=None, stale_reviews=None):
+async def checkpoint_sdk(path, sandbox, *, missing, correct, label, apply=False, proposal=None, repair_id='', declaration=None, stale_reviews=None, dialogue_reviews=None):
     require(story_atom_installed_ref() == STORY_ATOM_PINNED_REF, 'Pinned Story Atom required')
     env = {key: value for key, value in os.environ.items() if key in {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP'}}
     env['PYTHONUTF8'] = '1'
-    require(not (declaration and stale_reviews), 'Recovery operations must be separate')
-    proc = await asyncio.create_subprocess_exec(sys.executable, '-c', _REVIEW_SDK if stale_reviews else _PROP_SDK if declaration else _SDK,
+    require(sum(bool(v) for v in (declaration, stale_reviews, dialogue_reviews)) <= 1, 'Recovery operations must be separate')
+    from pipeline.storyatom.dialogue_repair import DIALOGUE_SDK
+    proc = await asyncio.create_subprocess_exec(sys.executable, '-c', DIALOGUE_SDK if dialogue_reviews else _REVIEW_SDK if stale_reviews else _PROP_SDK if declaration else _SDK,
         cwd=str(vendors_root()/'story_atom'), env=env, stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:
         out, error = await asyncio.wait_for(proc.communicate(canonical({
             'store':str(path), 'sandbox':sandbox, 'missing':missing, 'correct':correct,
-            'label':label, 'apply':apply, 'proposal':proposal, 'repair_id':repair_id, 'declaration':declaration, 'stale_reviews':stale_reviews})), 60)
+            'label':label, 'apply':apply, 'proposal':proposal, 'repair_id':repair_id, 'declaration':declaration, 'stale_reviews':stale_reviews, 'dialogue_reviews':dialogue_reviews})), 60)
     finally:
         if proc.returncode is None:
             proc.kill()
@@ -188,7 +189,7 @@ async def checkpoint_sdk(path, sandbox, *, missing, correct, label, apply=False,
     return json.loads(out)
 
 
-async def recover_identity(client, *, project_id, owner_user_id, repair_id, missing, correct, label, apply=False, declaration=None, stale_reviews=None):
+async def recover_identity(client, *, project_id, owner_user_id, repair_id, missing, correct, label, apply=False, declaration=None, stale_reviews=None, dialogue_reviews=None):
     repair_id = str(UUID(repair_id))
     cloud = CloudArtifacts(client, namespace='body-repair-'+repair_id)
     await cloud.authorize(project_id, owner_user_id)
@@ -233,6 +234,10 @@ async def recover_identity(client, *, project_id, owner_user_id, repair_id, miss
         if stale_reviews:
             require([c.get('review') for c in proof['proposal']['changes']]==stale_reviews,
                     'Dependency reviews differ from the durable receipt')
+        if dialogue_reviews:
+            require(proof['actor']=='machine:dialogue_source_recovery'
+                    and [c.get('review') for c in proof['proposal']['changes']]==dialogue_reviews,
+                    'Dialogue reviews differ from the durable receipt')
         # Never apply the SDK edits a second time, even after a lost response.
         with temporary_scratch('body-repair-receipt-') as scratch:
             _, _, rows, _ = await hydrate_source(client, Path(scratch), project_id=project_id)
@@ -298,7 +303,7 @@ async def recover_identity(client, *, project_id, owner_user_id, repair_id, miss
                 and any(declaration['source_quote'] in item['text'] for item in files),
                 'Prop recovery requires exact original-source evidence, not invented description')
         original = (project/base/'store.db').read_bytes()
-        result = await checkpoint_sdk(project/base/'store.db',base.name,missing=missing,correct=correct,label=label, declaration=declaration, stale_reviews=stale_reviews)
+        result = await checkpoint_sdk(project/base/'store.db',base.name,missing=missing,correct=correct,label=label, declaration=declaration, stale_reviews=stale_reviews, dialogue_reviews=dialogue_reviews)
         return project,base,rows,inputs,original,result,{'grid':grid,'files':files}
 
     try:
@@ -320,7 +325,7 @@ async def recover_identity(client, *, project_id, owner_user_id, repair_id, miss
                     'before_graph':await put(await read_asset(client,rows[1]),'graph'),
                     'before_store_projection':await put(fresh['graph'],'graph'),'source':await put(source,'source')}
             result = await checkpoint_sdk(project/base/'store.db',base.name,missing=missing,correct=correct,label=label,
-                                           apply=True,proposal=proposal,repair_id=repair_id, declaration=declaration, stale_reviews=stale_reviews)
+                                           apply=True,proposal=proposal,repair_id=repair_id, declaration=declaration, stale_reviews=stale_reviews, dialogue_reviews=dialogue_reviews)
             refs['after_checkpoint'] = await put((project/base/'store.db').read_bytes(),'checkpoint','application/vnd.sqlite3')
             refs['after_graph'] = await put(result['graph'],'graph')
             proof_ref = await put({'format':'ms.canonical_body_repair_proof/v1','repair_id':repair_id,

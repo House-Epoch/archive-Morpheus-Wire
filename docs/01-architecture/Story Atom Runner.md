@@ -298,3 +298,9 @@ deterministic UUID and checksum even when an old tree sync damaged the index.
 Vendor `79fc0fd17c53381b6177725750e1129f78224e6c` checks verbatim dialogue against the original source grid before canonical writes. Quoted, thought, written and sung claims use the same strict source check as production preparation. The owner prompt requires original punctuation and separate segments for interrupted quotations. This prevents downstream authoring from consuming new false source claims; existing invalid claims require a separate audited source-owner recovery.
 
 Validation: 29 focused tests and 7 subtests pass. The broad wave-runner comparison has the same 14 failures on unchanged upstream main and the change. This is producer validation evidence, not live media generation or export proof.
+
+## Audited dialogue recovery and speech dependencies (2026-09-07)
+
+Vendor `e8e5c0cb6220d215ca6a2df6d8f9ac8e480b00f8` records idempotent speech-to-source dependency edges and supports rebuilding only selected dialogue parents. Previously a speech chunk's field-only parent pointer was invisible to staleness propagation.
+
+The operator recovery accepts exact, reviewed source extents and node versions, uses the existing strict source contract, and publishes through the existing fenced source-repair transaction. It retains source bytes and all prior authoring-call rows, records machine edits explicitly, restores mechanical speech chunks, and invalidates downstream authored content. A complete outline with those audited invalidations can use the normal authorized retry route; its execution starts at the invalidated suffix instead of replaying the completed source prefix. No database migration is required.
