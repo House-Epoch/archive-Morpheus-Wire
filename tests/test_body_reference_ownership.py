@@ -5,6 +5,18 @@ from test_wave_runner import RunnerTestCase, answer
 
 
 class TestBodyReferenceOwnership(RunnerTestCase):
+    def test_carried_prop_must_be_declared_before_state_write(self):
+        from storyatom.agents.runner import _body_reference_problems
+        spec = AGENTS['states_agent']
+        problems = _body_reference_problems(spec, {'carried':['prop_fan']}, store=self.store, scope='feature-length')
+        self.assertIn('carried[0]', problems[0])
+        self.store.write_node(cid='prop_fan', type='prop', wave='2', authored_by='prop_agent',
+                              run='run1', fields={'name':'folded fan'})
+        self.assertEqual(_body_reference_problems(spec, {'carried':['prop_fan']},
+                         store=self.store, scope='feature-length'), [])
+        self.assertEqual(_body_reference_problems(spec, {'carried':[]},
+                         store=self.store, scope='feature-length'), [])
+
     def setUp(self):
         super().setUp()
         self.seed_cast('mei')

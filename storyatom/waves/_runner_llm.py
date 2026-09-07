@@ -1577,6 +1577,9 @@ class WaveRunner:
         lines.append("Required featured cast/event wardrobe pairs:")
         for event in events:
             lines.append(f"  {event.cid} + {cast_id}")
+        lines.append("Exact declared props for carried[]; copy IDs, never invent an undeclared prop reference:")
+        for node in registry(self.store, "prop_", scope=scope):
+            lines.extend(self._node_lines(node))
         return "\n".join(lines).rstrip()
 
     def _beat_allowance_lines(self, spec: AgentSpec) -> list[str]:
