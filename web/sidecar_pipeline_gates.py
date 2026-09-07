@@ -34,6 +34,11 @@ def should_route_frames_through_references(
     readiness_live_0822_1753. Once references or script is already
     approved, keep the requested stills job.
     """
+    # Phase 5 is also used by script authoring. That operation creates the
+    # package whose readiness is being inspected; routing it to paid reference
+    # rendering creates a cycle when the package records unfinished authorship.
+    if requested_job_name != "frame_generation":
+        return False
     if references_downstream_ready or retry_targets:
         return False
     if requested_job_name == "frame_generation" and (

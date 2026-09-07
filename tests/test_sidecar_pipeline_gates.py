@@ -189,6 +189,13 @@ def test_morpheus_does_not_start_blank_or_unsubmitted_project(
     ) is None
 
 
+def test_script_authoring_does_not_become_paid_reference_rendering() -> None:
+    assert should_route_frames_through_references(
+        requested_job_name="script_generation",
+        references_downstream_ready=False,
+    ) is False
+
+
 def test_script_approved_stills_do_not_remap_to_references() -> None:
     assert should_route_frames_through_references(
         requested_job_name="frame_generation",

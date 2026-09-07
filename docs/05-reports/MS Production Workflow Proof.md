@@ -320,3 +320,9 @@ complete canonical coverage, ordered frame
 acceptances, director renderer/input explanations, full clip/audio review,
 cloud resume evidence and accepted export. Until those results are recorded,
 the entire generated-story workflow is not claimed complete.
+
+## 2026-09-07 authoring retry routing
+
+The live Orchid video retry (correlation `1dd5412e26744d48bd745ed739b96b49`) was remapped from script_generation to reference_build because both use phase 5. Its incomplete authoring package then prevented reference pricing, creating a recovery cycle. Reference prerequisite routing now applies only to frame_generation; script_generation retains its authoring-only bridge operation and existing revision, queue and accounting fences. The unspent production plan 769edbb8-b504-40cd-afa0-3b832181f214 was closed through Studio at version 3 before recovery.
+
+Automated validation: 65 gate, worker-route and worker-bridge tests pass on Python 3.12. No migration. Live generation and exports remain unproven; deployment and recovery verification follow.
