@@ -771,6 +771,29 @@ class Store:
                         flagged.append(row["cid"])
         return flagged
 
+    def review_stale(self, reviewed: Node, *, author: str, run: str,
+                     evidence: str) -> None:
+        """Record a review of an exact stale snapshot without rewriting authorship.
+
+        The caller supplies its review evidence; this store enforces that the
+        scoped node, content and stale reason still match what was reviewed.
+        Original author, paid run, version and locks are retained.
+        """
+        if not evidence.strip() or not author.strip() or not run.strip():
+            raise ValueError("Stale review requires evidence, actor and run")
+        with self._lock, self._conn:
+            current = self.node(reviewed.cid, scope=reviewed.scope)
+            if current != reviewed or not reviewed.stale:
+                raise ValueError("Reviewed stale snapshot changed")
+            cur = self._conn.cursor()
+            cur.execute("UPDATE nodes SET stale=0, stale_reason='' WHERE guid=? AND is_current=1",
+                        (reviewed.guid,))
+            self._patch(cur, reviewed.cid, "stale",
+                        (True, reviewed.stale_reason),
+                        {"stale": False, "scope": reviewed.scope,
+                         "version": reviewed.version, "evidence": evidence},
+                        author=author, run=run, kind="stale_review", at=_now())
+
     # ---- tags -----------------------------------------------------------
 
     def _write_tags(self, cur: sqlite3.Cursor, cid: str, tags: dict[str, str] | None) -> None:
