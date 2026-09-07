@@ -137,7 +137,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         if not result.ok:
             print(json.dumps(payload, indent=2))
-            return 1
+            # Preserve the vendor's terminal-class contract across this wrapper.
+            # Collapsing authoring (2), revision (75), or watchdog (124) into 1
+            # made the worker report an unknown failure and lose recovery intent.
+            return result.returncode if result.returncode in {2, 75, 124} else 1
 
         sandbox_dir = result.sandbox_dir
         graph_candidates = [
