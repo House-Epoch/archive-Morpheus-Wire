@@ -19,7 +19,7 @@ load_dotenv(WORKSPACE_ROOT / ".env")
 # cheap where it is constrained — and config says which model is currently
 # serving that tier. Retiring grok-4.3 for its successor is then one env var
 # rather than an edit to twenty-eight agent specs.
-MODEL_TIERS: tuple[str, ...] = ("grok-4.3", "deepseek-v4", "openai-sol")
+MODEL_TIERS: tuple[str, ...] = ("grok-4.3", "deepseek-v4", "openai-sol", "openai-astra")
 
 # Waves where stopping to look is worth the interruption (Architecture v1.5 §4).
 # Advisory only — nothing here turns a gate on; the run config does.
@@ -224,6 +224,7 @@ class Config:
             "grok-4.3": self.xai_model,
             "deepseek-v4": self.deepseek_model,
             "openai-sol": self.openai_model,
+            "openai-astra": "gpt-6-astra",
         }
 
     def model_for(self, tier: str) -> str:
@@ -261,11 +262,11 @@ class Config:
                 base_url=self.deepseek_base_url,
                 max_output_tokens=self.deepseek_max_output_tokens,
             )
-        if tier == "openai-sol":
+        if tier in ("openai-sol", "openai-astra"):
             return ProviderSettings(
                 tier=tier,
                 provider="openai",
-                model=self.openai_model,
+                model="gpt-6-astra" if tier == "openai-astra" else self.openai_model,
                 api_key=self.openai_api,
                 api_key_env="OPENAI_API",
                 base_url=self.openai_base_url,
