@@ -14,6 +14,36 @@ from web.sidecar_ui_jobs import running_cancellable_jobs
 from web.sidecar_worker_payloads import WORKER_HEALTH_TABLE
 
 
+def test_completed_script_recovery_requires_scoped_unfinished_picture_calls(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from pipeline.storyatom import graph_handle, adapter
+    from web.routes.workers import _completed_script_has_unfinished_calls
+    graph = SimpleNamespace(ready=True, graph={'unfinished_authoring_calls': []})
+    monkeypatch.setattr(graph_handle, 'open_story_atom_graph', lambda _: graph)
+    monkeypatch.setattr(adapter, 'project_scope', lambda _: 'feature-length')
+    job = {'job_key':'script_generation','status':'complete'}
+    assert not _completed_script_has_unfinished_calls(tmp_path,job)
+    for wave, scope, expected in [('7','comic',False),('5','feature-length',False),('7','feature-length',True)]:
+        graph.graph['unfinished_authoring_calls']=[{'wave':wave,'scope':scope,'status':'incomplete'}]
+        assert _completed_script_has_unfinished_calls(tmp_path,job) is expected
+    assert not _completed_script_has_unfinished_calls(tmp_path,dict(job,job_key='frame_generation'))
+    graph.ready=False
+    assert not _completed_script_has_unfinished_calls(tmp_path,job)
+
+
+def test_completed_script_with_verified_gap_uses_existing_retry_dispatch(tmp_path, monkeypatch):
+    from web.routes import workers
+    monkeypatch.setattr(workers,'_completed_script_has_unfinished_calls',lambda *_: True)
+    row={'job_key':'script_generation','status':'complete','target_phase':5,'payload':{}}
+    calls=[]
+    client=_client_for(tmp_path/'project',jobs_persistence=FakeJobsPersistence(row),calls=calls)
+    response=client.post('/api/projects/project/workers/script_generation/retry')
+    assert response.status_code==200, response.text
+    assert len([c for c in calls if c[0]=='spawn'])==1
+    assert next(c[1][:2] for c in calls if c[0]=='spawn')==('script_generation',5)
+    assert row['status']=='complete'
+
+
 class FakeEventsPersistence:
     def __init__(
         self,
