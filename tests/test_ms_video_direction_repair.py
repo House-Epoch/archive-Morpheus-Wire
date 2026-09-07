@@ -1,0 +1,74 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import UUID, uuid5
+import pytest
+from pipeline.directing import video_direction_repair as module
+from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.video_routes import VideoProfileError
+from tests.test_ms_video_media import compiler_input
+
+
+@pytest.mark.asyncio
+async def test_overflow_rewrite_is_paid_once_then_restored_from_cloud(monkeypatch):
+    prepared, decision = await compiler_input(monkeypatch)
+    original = '11111111-1111-4111-8111-111111111111'
+    successor = str(uuid5(UUID(original), 'renderer-prompt-repair/v1'))
+    paid = {'status': 'direction_ready', 'attempt': {'id': original}, 'output_reference': {'artifact_id': 'original'}}
+    repaired = {'status': 'direction_ready', 'attempt': {'id': successor}, 'output_reference': {'artifact_id': 'shortened'}}
+    director = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value=repaired))
+    runtime = SimpleNamespace(identity={'project_id': 'project', 'user_id': 'owner', 'run_id': 'run'},
+        context={'plan': {'contract_repair_cap': 2}, 'review_policy': 'automatic_clear', 'usage_job_id': 'usage'},
+        fence={'job_id': 'job', 'fence_token': 'fence', 'fence_version': 1}, cloud=object(), limits=object(),
+        directors={'clips': director}, read=AsyncMock(return_value=decision), put=AsyncMock(return_value={'artifact_id': 'input'}),
+        _attempt_exists=AsyncMock(return_value=False), _restore_clip_director_input=AsyncMock(return_value=prepared))
+    prepare = AsyncMock(return_value=prepared)
+    monkeypatch.setattr(module, 'prepare_video_director', prepare)
+    compiler = AsyncMock(side_effect=[VideoProfileError('Prompt has 4590 Unicode characters; profile permits 4096.'), {'exact': True}])
+    monkeypatch.setattr(module, 'compile_video_direction', compiler)
+    result = await module.compile_with_repairs(runtime, prepared, paid, target='clip', revision={}, route='route')
+    assert result['compiled'] == {'exact': True}
+    feedback = prepare.await_args.kwargs['task']['EXECUTION']['compiler_feedback']
+    assert feedback['actor'] == 'machine' and feedback['previous_decision'] == decision
+    assert feedback['previous_decision_reference'] == paid['output_reference']
+    assert director.reserve.await_args.kwargs['attempt_id'] == successor
+    assert director.reserve.await_args.kwargs['purpose'] == 'contract_repair'
+    assert director.reserve.await_args.kwargs['repair'] is True
+    runtime._attempt_exists.return_value = True
+    compiler.side_effect = [VideoProfileError('Prompt has 4590 Unicode characters; profile permits 4096.'), {'exact': True}]
+    await module.compile_with_repairs(runtime, prepared, paid, target='clip', revision={}, route='route', allow_new=False)
+    assert director.reserve.await_count == 1
+    runtime._restore_clip_director_input.assert_awaited_once_with(successor, 'clip')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('policy,cap,allow_new,message', [
+    ('automatic_clear', 0, True, 'exhausted'),
+    ('automatic_clear', 2, False, 'original durable'),
+    ('human_every_clip', 2, True, 'Prompt has'),
+])
+async def test_repair_never_bypasses_budget_existing_media_or_historical_policy(monkeypatch, policy, cap, allow_new, message):
+    compiler = AsyncMock(side_effect=VideoProfileError('Prompt has 5000 Unicode characters; profile permits 4096.'))
+    monkeypatch.setattr(module, 'compile_video_direction', compiler)
+    director = SimpleNamespace(reserve=AsyncMock())
+    runtime = SimpleNamespace(context={'plan': {'contract_repair_cap': cap}, 'review_policy': policy},
+        directors={'clips': director}, read=AsyncMock(return_value={}), _attempt_exists=AsyncMock(return_value=False))
+    paid = {'attempt': {'id': '11111111-1111-4111-8111-111111111111'}, 'output_reference': {}}
+    with pytest.raises((DirectorInputError, VideoProfileError), match=message):
+        await module.compile_with_repairs(runtime, object(), paid, target='clip', revision={}, route='route', allow_new=allow_new)
+    director.reserve.assert_not_awaited()
+
+@pytest.mark.asyncio
+async def test_submitted_rewrite_yields_to_worker_continuation_without_repurchase(monkeypatch):
+    original = '11111111-1111-4111-8111-111111111111'
+    successor = str(uuid5(UUID(original), 'renderer-prompt-repair/v1'))
+    director = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
+        'status': 'awaiting_same_response', 'attempt': {'id': successor}}))
+    runtime = SimpleNamespace(identity={}, fence={}, context={'plan': {'contract_repair_cap': 2}, 'review_policy': 'automatic_clear'},
+        directors={'clips': director}, read=AsyncMock(return_value={}), _attempt_exists=AsyncMock(return_value=True),
+        _restore_clip_director_input=AsyncMock(return_value=object()))
+    monkeypatch.setattr(module, 'compile_video_direction', AsyncMock(side_effect=VideoProfileError('Prompt has 5000 Unicode characters.')))
+    result = await module.compile_with_repairs(runtime, object(), {'attempt': {'id': original}, 'output_reference': {}},
+        target='clip', revision={}, route='route')
+    assert result['status'] == 'pending'
+    assert result['directed']['status'] == 'awaiting_same_response'
+    director.reserve.assert_not_awaited()
