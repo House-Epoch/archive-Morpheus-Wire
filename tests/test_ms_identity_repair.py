@@ -79,3 +79,30 @@ def test_explicit_prop_declaration_preserves_all_existing_nodes_and_call_history
     assert prop['authored_by'] == 'machine:source_prop_recovery'
     assert prop['fields']['description'] == 'folded fan'
     assert after['graph']['unfinished_authoring_calls'] == before['graph']['unfinished_authoring_calls']
+
+
+def test_dependency_review_is_exact_and_preserves_paid_history(checkpoint):
+    script = '''
+import sys,json,hashlib
+from dataclasses import asdict
+from pathlib import Path
+from storyatom.store.db import Store
+with Store(Path(sys.argv[1]),'story') as s:
+ s.write_node(cid='chr_0001',type='chr',wave='3',authored_by='chrono_agent',run='paid',fields={'participants':['xtr_wan'],'line':'Sister Wan speaks.'})
+ s.flag_stale([('chr_0001','Canonical identity binding corrected; review needed')],author='machine:repair',run='original-repair')
+ n=s.node('chr_0001')
+ print(hashlib.sha256(json.dumps(asdict(n),sort_keys=True,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode()).hexdigest())
+'''
+    hashed = subprocess.check_output([sys.executable,'-c',script,str(checkpoint)],cwd=vendors_root()/'story_atom',text=True).strip()
+    reviews = [{'cid':'chr_0001','scope':None,'snapshot_digest':hashed,'repair_id':'original-repair',
+                'evidence':'The event already names xtr_wan; correcting the upstream speaker handle does not change the event.'}]
+    before = call(checkpoint, stale_reviews=reviews)
+    invalid = [dict(reviews[0], repair_id='unrelated')]
+    with pytest.raises(ValueError, match='another repair'):
+        call(checkpoint, stale_reviews=invalid)
+    after = call(checkpoint, stale_reviews=reviews, apply=True, proposal=before['proposal'], repair_id='review')
+    assert after['graph']['unfinished_authoring_calls'] == before['graph']['unfinished_authoring_calls']
+    assert after['audit'][0]['author'] == 'machine:canonical_dependency_review'
+    assert after['audit'][0]['kind'] == 'stale_review'
+    with pytest.raises(ValueError, match='snapshot changed'):
+        call(checkpoint, stale_reviews=reviews)

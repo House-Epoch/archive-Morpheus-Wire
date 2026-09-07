@@ -16,9 +16,13 @@ async def main():
         parser.add_argument('--' + name, required=True)
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--declaration-json', type=Path, help='Reviewed source-backed prop declaration JSON')
+    parser.add_argument('--stale-reviews-json', type=Path, help='Exact dependency snapshots and review evidence')
     args = parser.parse_args()
     values = vars(args)
     declaration_path = values.pop('declaration_json')
+    reviews_path = values.pop('stale_reviews_json')
+    if reviews_path:
+        values['stale_reviews'] = json.loads(reviews_path.read_text(encoding='utf-8-sig'))
     if declaration_path:
         values['declaration'] = json.loads(declaration_path.read_text(encoding='utf-8-sig'))
     client = get_persistence_client()

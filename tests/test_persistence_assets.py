@@ -259,6 +259,9 @@ def test_sync_project_tree_ensures_project_once_for_all_assets(
     project_dir.mkdir()
     (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
     (project_dir / "onboarding_config.json").write_text("{}", encoding="utf-8")
+    immutable = project_dir / 'ms' / 'repair' / 'manifest' / 'receipt'
+    immutable.parent.mkdir(parents=True)
+    immutable.write_text('{"immutable":true}', encoding='utf-8')
     client = _client()
     ensure_calls: list[tuple[Path, bool]] = []
     asset_calls: list[tuple[str, bool]] = []
@@ -289,6 +292,14 @@ def test_sync_project_tree_ensures_project_once_for_all_assets(
         ("onboarding_config.json", True),
         ("project_manifest.json", True),
     ]
+
+
+def test_direct_workspace_sync_refuses_production_artifact_before_any_io(tmp_path):
+    client = _client()
+    for rel in ('ms/repair/manifest/receipt', 'ms\\repair\\manifest\\receipt'):
+        assert not should_persist_rel_path(rel)
+        with pytest.raises(ValueError, match='CloudArtifacts'):
+            asyncio.run(client.ensure_asset_synced(tmp_path/'project', rel))
 
 
 def test_sync_project_tree_propagates_heartbeat_failure_and_cancels_uploads(

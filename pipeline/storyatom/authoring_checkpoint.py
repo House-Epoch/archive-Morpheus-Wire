@@ -3,6 +3,15 @@ from pathlib import Path
 import sqlite3
 
 
+def _readonly_checkpoint(path: Path):
+    # Windows hydrated scratch uses the extended-path prefix. It is a filesystem
+    # prefix, not a URI authority; sqlite rejects file://%3F/... .
+    absolute = str(path.resolve())
+    if absolute.startswith('\\\\?\\'):
+        absolute = absolute[4:]
+    return sqlite3.connect(Path(absolute).as_uri()+'?mode=ro', uri=True)
+
+
 def stage3_authorship_complete(sandbox: Path, scope: str) -> bool:
     """Never infer a complete fan-out from the presence of a single output.
 
@@ -23,7 +32,7 @@ def stage3_authorship_complete(sandbox: Path, scope: str) -> bool:
         if stream.read(16) != b'SQLite format 3\x00':
             return False
     first, second, prefix = plans[scope]
-    con = sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)
+    con = _readonly_checkpoint(path)
     con.row_factory = sqlite3.Row
     try:
         if not con.execute("select 1 from sqlite_master where type='table' and name='authoring_calls'").fetchone():
@@ -58,7 +67,7 @@ def stage3_authorship_complete(sandbox: Path, scope: str) -> bool:
 
 def later_authorship_started(sandbox: Path, scope: str) -> bool:
     """A later-wave failure does not invalidate complete stage-three authorship."""
-    con = sqlite3.connect((sandbox/'store.db').resolve().as_uri()+'?mode=ro', uri=True)
+    con = _readonly_checkpoint(sandbox/'store.db')
     try:
         return bool(con.execute("SELECT 1 FROM authoring_calls WHERE project=? AND scope=? AND wave IN ('6','7','8','9','10','11') LIMIT 1",
                                 (sandbox.name,scope)).fetchone())
@@ -70,7 +79,7 @@ def frame_authorship_complete(sandbox: Path, scope: str) -> bool:
     """Require a complete frame-owner result for every current authored scene."""
     if scope != 'feature-length' or not stage3_authorship_complete(sandbox, scope):
         return False
-    con = sqlite3.connect((sandbox/'store.db').resolve().as_uri()+'?mode=ro', uri=True)
+    con = _readonly_checkpoint(sandbox/'store.db')
     con.row_factory = sqlite3.Row
     try:
         scenes = {r['cid'] for r in con.execute("SELECT cid FROM nodes WHERE project=? AND scope=? AND is_current=1 AND authored_by='scene_agent'",
