@@ -418,3 +418,25 @@ passed login, gateway latency (worst p95 796 ms), and zero stalls in 454 lines,
 but failed workspace checks because the dedicated test account owns only an
 unfinished onboarding project. This is not a passing deployment probe. Video
 rendering and final export remain unproven.
+
+PR 723 deployed 52144ce2982b. The fenced lane amendment committed the exact
+second paid owner response at 23:54:22 UTC with actor machine, advancing run
+version 7 to 8; original lane and context remain in append-only history.
+First clip director c02adf68-9a7a-57b4-9a30-57819b858217 settled $0.184986.
+Its complete renderer prompt measured 4,590 characters against the 4,096 limit,
+so no video was purchased. Production spent $4.711742; the $2.598304 observer
+commitment remains reserved. The new bounded director rewrite preserves the
+original response and derives each repair identity from its paid predecessor.
+It uses the existing contract-repair cap and budget, resumes submitted rewrites,
+and cannot purchase another rewrite after media has already been bought.
+
+Verification: 64 focused tests passed plus the submitted-rewrite continuation
+regression (5 module tests total). Full live post_deploy_probe.py passed all
+three smoke cases using the dedicated account and the real Blue Cup workspace;
+worst gateway p95 was 830 ms and zero stalls appeared in 635 log lines. Native
+browser created Blue Cup and opened its actual workspace. Its outline is real,
+but reference/media generation has not been authorized in that smoke project.
+A stale landing chunk during deployment auto-reloaded successfully; recorded
+console errors are retained and are not represented as an error-free session.
+The owner's native session was restored and Paper Boat's first accepted frame
+is visibly rendered. Autonomous video acceptance remains unproven.

@@ -601,6 +601,18 @@ class DirectorRuntime:
                 return await self._pending(directed, stage, target, completed, total)
             decision_ref = directed['output_reference']
             decision = await self.read(decision_ref, 'observation')
+            repaired_compiled = None
+            if stage == 'clips' and self.context.get('review_policy') == 'automatic_clear':
+                from pipeline.directing.video_direction_repair import compile_with_repairs
+                result = await compile_with_repairs(self, prepared, directed, target=target,
+                    revision=revision, route=director_route(self.config),
+                    allow_new=not await self._attempt_exists(prospective_media_id))
+                if result['status'] == 'pending':
+                    return await self._pending(result['directed'], stage, target, completed, total)
+                prepared, directed, decision = result['prepared'], result['directed'], result['decision']
+                decision_ref = directed['output_reference']
+                input_ref = await self.put(prepared.record())
+                repaired_compiled = result['compiled']
             direction = decision['result'] if stage == 'frames' else decision['envelope']['result']
             media_id = None
             request_ref = None
@@ -621,8 +633,8 @@ class DirectorRuntime:
                     compiled = validate_compiled_video_request(await self._stored_request(
                         media_id, category='video', target_id=target))
                 else:
-                    compiled = await (compile_image_direction(prepared, decision) if stage == 'frames'
-                                      else compile_video_direction(prepared, decision))
+                    compiled = repaired_compiled or await (compile_image_direction(prepared, decision) if stage == 'frames'
+                                                          else compile_video_direction(prepared, decision))
                 request_ref = await self.put(compiled)
                 settings = self.config['image'] if stage == 'frames' else next(
                     row for row in self.config['videos'] if row['request_profile_id'] == compiled['request_profile_id'])
