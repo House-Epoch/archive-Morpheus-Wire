@@ -1478,7 +1478,16 @@ def run_stage3(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         raise StoryAtomStageError(f"stage 3 requires the intaken story-atom sandbox at {sandbox_dir}; run stage 1 first")
     if not store_checkpoint_complete(sandbox_dir):
         raise StoryAtomStageError(f"stage 3 ({', '.join(waves)}) requires Story Atom's authored store.db checkpoint at {sandbox_dir}; graph/project_graph.json is a read projection and cannot resume waves; run stage 1 first")
-    result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config))
+    from pipeline.storyatom.authoring_checkpoint import stage3_authorship_complete
+
+    if stage3_authorship_complete(sandbox_dir, scope) and _stage3_package_complete(sandbox_dir, scope):
+        # A PDF/package failure is not permission to buy completed authorship
+        # again. The exact whole fan-out ledger must be complete, not just one
+        # page/beat visible in an older graph projection.
+        result = StoryAtomRunResult(ok=True, returncode=0, phases=(), sandbox_dir=sandbox_dir,
+            project_id=project_id, stdout_tail='Recovered complete stage-three authorship; packaging only')
+    else:
+        result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config))
     if result.ok:
         try:
             export = engine.package(sandbox_root=sandbox, project_id=project_id)
