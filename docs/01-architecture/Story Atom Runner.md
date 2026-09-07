@@ -292,3 +292,9 @@ uploads reject that namespace. Otherwise a hydrated receipt could be synced as
 a mutable file, replacing its storage key and provenance. Historical repair
 proofs can be validated against their fenced receipt's exact immutable URI,
 deterministic UUID and checksum even when an old tree sync damaged the index.
+
+## Dialogue source admission (2026-09-07)
+
+Vendor `79fc0fd17c53381b6177725750e1129f78224e6c` checks verbatim dialogue against the original source grid before canonical writes. Quoted, thought, written and sung claims use the same strict source check as production preparation. The owner prompt requires original punctuation and separate segments for interrupted quotations. This prevents downstream authoring from consuming new false source claims; existing invalid claims require a separate audited source-owner recovery.
+
+Validation: 29 focused tests and 7 subtests pass. The broad wave-runner comparison has the same 14 failures on unchanged upstream main and the change. This is producer validation evidence, not live media generation or export proof.
