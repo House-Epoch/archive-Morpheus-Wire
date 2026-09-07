@@ -336,3 +336,11 @@ Live run d49bbce5-5cb6-41cd-823a-f1620399ba2c is blocked before media spending b
 A disposable rehearsal hydrated from Supabase applied those exact proposals, rebuilt selected speech chunks and preserved all prior authoring-call rows. It produced 1,717 nodes (seven additional mechanical speech chunks) and correctly marked 217 downstream records stale. This rehearsal made no live checkpoint mutation and bought no media. Live publication, renewed authoring, video render/export, and comic proof remain outstanding.
 
 PR746 (f81fd41f) deployed the earlier producer admission fix. Required live post-deploy probe passed 3/3 signed-in smoke tests; detailed latency and event-loop evidence is in the central 20260907-orchid-proof log directory. This validates deployment health, not generation/export.
+
+### Live source recovery and size-contract correction
+
+Repair 54b80df4-790d-436e-b1fc-d441e3e5e6f9 published the exact reviewed dialogue repair. The first post-publication rehydrate stopped because its SQLite audit history grew to 32,739,328 bytes, above the legacy 32,000,000-byte document cap. The immutable receipt prevented replay. Recovery now distinguishes bounded SQLite checkpoints (128 MB) from source/JSON documents (32 MB), and validates the same bound before publishing artifacts and when rehydrating them.
+
+The same repair resumed as verified_existing with scratch_discarded=true, using proof artifact 445c6c94-1c2d-53de-aee5-b10ce75f8ae2 (SHA bec3c5b0b9a62084c63b662be73fe8b203fc2a52f701b0ecdb3afc0df724ab08). Checkpoint SHA is 7a0af87c7f04fd461708618a154fc7934eb02401e3ba78eb0c400caf29646a9f. Both old video plans are closed and unspent. This is live cloud repair/recovery evidence, not a completed video or comic export.
+
+Validation: 36 repair tests passed, including matching write/read limits, unchanged source-document limits, and refusing oversized checkpoints before download or publication.

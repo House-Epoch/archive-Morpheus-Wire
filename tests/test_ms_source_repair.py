@@ -12,6 +12,31 @@ import pytest
 from pipeline.storyatom import source_repair as repair
 from tests.test_ms_cloud_artifacts import StorageDouble
 
+
+@pytest.mark.asyncio
+async def test_checkpoint_growth_has_the_same_bounded_write_and_rehydrate_contract(monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(repair, 'MAX_BYTES', 16)
+    monkeypatch.setattr(repair, 'MAX_CHECKPOINT_BYTES', 64)
+    content = b'a' * 32
+    downloaded = []
+    async def download(bucket, key):
+        downloaded.append(key)
+        return content
+    client = SimpleNamespace(download_storage_object=download)
+    row = dict(logical_path='story_atom/story/store.db', byte_size=32,
+        checksum_sha256=hashlib.sha256(content).hexdigest(), storage_bucket='assets', storage_object_path='checkpoint')
+    assert repair.repair_content(content, 'checkpoint') == await repair.read_asset(client, row)
+    with pytest.raises(ValueError, match='byte limit'):
+        repair.repair_content(content, 'source')
+    with pytest.raises(ValueError, match='byte limit'):
+        await repair.read_asset(client, dict(row, logical_path='story_atom/story/source/grid.json'))
+    with pytest.raises(ValueError, match='byte limit'):
+        repair.repair_content(b'a' * 65, 'checkpoint')
+    with pytest.raises(ValueError, match='byte limit'):
+        await repair.read_asset(client, dict(row, byte_size=65))
+    assert downloaded == ['checkpoint']
+
 TEXT = '''THE BRASS KEY
 A short cinematic sequence. Preserve all dialogue verbatim and keep visible identities, wardrobe, geography, and the key continuous.
 

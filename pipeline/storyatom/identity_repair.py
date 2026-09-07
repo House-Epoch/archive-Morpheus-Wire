@@ -21,6 +21,7 @@ from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.board import canonical, digest
 from pipeline.storyatom.source_repair import (
     MAX_BYTES, claim_operator, hydrate_source, pointer, read_asset, require, temporary_scratch,
+    repair_byte_limit, repair_content,
 )
 
 
@@ -224,7 +225,7 @@ async def recover_identity(client, *, project_id, owner_user_id, repair_id, miss
         require(record['project_id'] == project_id and record['owner_user_id'] == owner_user_id,
                 'Repair receipt belongs to another owner or project')
         _, raw = await cloud.read(project_id=project_id, user_id=owner_user_id,
-                                  artifact_id=record['proof_reference']['artifact_id'])
+                                  artifact_id=record['proof_reference']['artifact_id'], maximum_bytes=MAX_BYTES)
         proof = json.loads(raw)
         require(proof['format'] == 'ms.canonical_body_repair_proof/v1'
                 and proof['proposal']['missing_id'] == missing
@@ -243,7 +244,8 @@ async def recover_identity(client, *, project_id, owner_user_id, repair_id, miss
             _, _, rows, _ = await hydrate_source(client, Path(scratch), project_id=project_id)
             for row, key in zip(rows, ('after_checkpoint', 'after_graph'), strict=True):
                 artifact, _ = await cloud.read(project_id=project_id, user_id=owner_user_id,
-                    artifact_id=proof['references'][key]['artifact_id'])
+                    artifact_id=proof['references'][key]['artifact_id'],
+                    maximum_bytes=repair_byte_limit('checkpoint' if key == 'after_checkpoint' else 'graph'))
                 require(row['checksum_sha256'] == artifact.sha256,
                         'Project advanced after repair; inspect the receipt without replaying changes')
         previous = await client.get_pipeline_job(project_id, 'source_extent_repair_' + repair_id)
@@ -285,7 +287,7 @@ async def recover_identity(client, *, project_id, owner_user_id, repair_id, miss
     async def put(value, role='manifest', media_type='application/json'):
         await heartbeat()
         return (await cloud.put(project_id=project_id,user_id=owner_user_id,
-            content=value if isinstance(value,bytes) else canonical(value),role=role,media_type=media_type)).reference()
+            content=repair_content(value,role),role=role,media_type=media_type)).reference()
 
     async def keep_alive():
         while True:
