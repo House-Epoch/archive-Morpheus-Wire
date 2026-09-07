@@ -918,6 +918,10 @@ def _write_nodes(
             problems.append(f"{spec.name}: duplicate node {cid} in one response; later write refused")
             continue
         seen.add(cid)
+        source_problem = _dialogue_source_problem(spec, item, store=store)
+        if source_problem:
+            problems.append(f"{spec.name}: {cid} — {source_problem}; node refused")
+            continue
         identity_problems = _body_reference_problems(spec, item, store=store, scope=scope)
         if identity_problems:
             problems.extend(
@@ -967,6 +971,28 @@ def _write_nodes(
             problems=problems,
         )
     return written, edges
+
+
+def _dialogue_source_problem(spec: AgentSpec, item: dict[str, Any], *, store: Store) -> str:
+    """Refuse false verbatim claims at extraction, before dependent authors run."""
+    if spec.name != "dialogue_agent" or item.get("mode") not in {"quoted", "thought", "written", "sung"}:
+        return ""
+    from types import SimpleNamespace
+    from storyatom.contracts.production_authoring import _check_source
+
+    sandbox = Path(store.path).parent
+    paths = [path for path in (sandbox / "source/grid.json", sandbox / "source/source_grid.json") if path.is_file()]
+    if len(paths) != 1:
+        return "one original source grid is required to validate verbatim dialogue"
+    if item.get("extent") is None:
+        return "verbatim dialogue requires its exact source extent"
+    try:
+        grid = json.loads(paths[0].read_text(encoding="utf-8"))
+        text = "\n".join(row["text"] for row in grid["rows"])
+        _check_source([SimpleNamespace(cid=item["cid"], fields=item)], text, grid)
+    except Exception as exc:
+        return f"{exc}; copy the original words and punctuation from the cited span; split interrupted quotations into exact source segments"
+    return ""
 
 
 def _body_reference_problems(
