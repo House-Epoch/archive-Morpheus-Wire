@@ -37,6 +37,14 @@ Envelope also carries `coverage`: `{last_row_examined, source_last_row, silent[]
 
 `indirect`/`implied` `line` is never spoken dialogue.
 
+Every performable `line` is checked against its exact original source extent
+before it can be stored. Preserve words and punctuation; do not shorten a
+sentence, replace a comma with a period, or copy narration into quoted speech.
+When attribution interrupts a quotation, emit separate consecutive segments
+from either side. Each segment must occur verbatim within its own cited rows.
+Whitespace from source line wrapping may be joined. Keep source formatting
+inside a segment rather than silently changing the claimed source text.
+
 ## A worked answer — `dialogue_agent`
 
 ```json
