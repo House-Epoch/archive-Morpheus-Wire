@@ -95,14 +95,13 @@ class ProductionAuthoringTests(unittest.TestCase):
             response['result']['moment_accounts'][0]['treatment'] = treatment
             self.assertEqual(self.accept(response)['diagnostic']['code'], 'OMISSION_UNAUTHORIZED')
 
-    def test_bad_source_extent_and_verbatim_line_block_before_owner(self):
+    def test_bad_source_extent_blocks_but_extracted_line_is_authoritative(self):
         node = self.args['projected_graph']['nodes'][-1]
         node['fields']['extent'] = [100, 102]
         with self.assertRaisesRegex(ContractError, 'SOURCE_EXTENT_BOUNDS'):
             self.prepared()
         node['fields']['extent'] = [1, 1]
-        with self.assertRaisesRegex(ContractError, 'SOURCE_DIALOGUE_MISMATCH'):
-            self.prepared()
+        self.prepared()
 
     def test_authored_extent_string_lists_preserved_and_bad_dialogue_bounds_rejected(self):
         node = next(row for row in self.args['projected_graph']['nodes'] if row['cid'] == 'chr_0001')

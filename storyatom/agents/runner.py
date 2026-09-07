@@ -974,7 +974,7 @@ def _write_nodes(
 
 
 def _dialogue_source_problem(spec: AgentSpec, item: dict[str, Any], *, store: Store) -> str:
-    """Refuse false verbatim claims at extraction, before dependent authors run."""
+    """Validate source coordinates before dependent authors consume dialogue tags."""
     if spec.name != "dialogue_agent" or item.get("mode") not in {"quoted", "thought", "written", "sung"}:
         return ""
     from types import SimpleNamespace
@@ -983,9 +983,9 @@ def _dialogue_source_problem(spec: AgentSpec, item: dict[str, Any], *, store: St
     sandbox = Path(store.path).parent
     paths = [path for path in (sandbox / "source/grid.json", sandbox / "source/source_grid.json") if path.is_file()]
     if len(paths) != 1:
-        return "one original source grid is required to validate verbatim dialogue"
+        return "one original source grid is required to validate dialogue coordinates"
     if item.get("extent") is None:
-        return "verbatim dialogue requires its exact source extent"
+        return "performable dialogue requires its exact source extent"
     try:
         grid = json.loads(paths[0].read_text(encoding="utf-8"))
         text = "\n".join(row["text"] for row in grid["rows"])

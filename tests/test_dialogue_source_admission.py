@@ -9,7 +9,7 @@ from storyatom.store.db import Store
 from storyatom.waves.spec import AGENTS
 
 class DialogueSourceAdmission(unittest.TestCase):
-    def test_invalid_source_claim_is_refused_before_canonical_write(self):
+    def test_invalid_coordinates_are_refused_before_canonical_write(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             (root/'source').mkdir()
@@ -18,16 +18,20 @@ class DialogueSourceAdmission(unittest.TestCase):
             (root/'source/grid.json').write_text(json.dumps(grid.to_dict()),encoding='utf-8')
             with Store(root/'store.db','story') as store:
                 spec=AGENTS['dialogue_agent']
-                for line,extent in [('Invented words.',[1,1]),('Wait here,',[2,2]),('Wait here. I will return.',[1,1])]:
+                for line,extent in [('Wait here,',[0,1]),('Wait here,',[2,1]),('Wait here,',[100,100])]:
                     node={'cid':'dlg_0001','mode':'quoted','line':line,'extent':extent}
                     problems=[]
                     written,_=_write_nodes(spec,{'nodes':[node]},store=store,run='test',scope=None,freedom=None,problems=problems,advisories=[])
                     self.assertEqual(written,[])
                     self.assertIsNone(store.node('dlg_0001'))
-                    self.assertTrue(any('SOURCE_DIALOGUE_MISMATCH' in p for p in problems))
-                for index,line in enumerate(['Wait here,','I will return.'],1):
+                    self.assertTrue(any('SOURCE_EXTENT_BOUNDS' in p for p in problems))
+                for index,line in enumerate(['Wait here,','I will return.','Wait here, I will return.'],1):
                     node={'cid':f'dlg_{index:04}','mode':'quoted','line':line,'extent':[1,1]}
                     self.assertEqual(_dialogue_source_problem(spec,node,store=store),'')
+                    problems=[]
+                    _write_nodes(spec,{'nodes':[node]},store=store,run='test',scope=None,freedom=None,problems=problems,advisories=[])
+                    self.assertEqual(problems,[])
+                    self.assertEqual(store.node(node['cid']).fields['line'],line)
 
     def test_missing_grid_and_extent_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
