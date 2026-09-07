@@ -56,6 +56,19 @@ class SpeechTagChunkingTests(unittest.TestCase):
 
 
 class SpeechTagAssemblyTests(unittest.TestCase):
+    def test_selected_rebuild_keeps_unrelated_paid_chunks_unchanged(self):
+        for cid in ('dlg_0001', 'dlg_0002'):
+            self.store.write_node(cid=cid, type='dlg', wave='2.5',
+                authored_by='dialogue_agent', run='paid',
+                fields={'line':'Wait here.', 'speaker':'cast_mara', 'mode':'quoted'})
+        assemble_speech_tags(self.store)
+        untouched = self.store.node('spk_dlg_0002_0001')
+        self.store.patch_field('dlg_0001', 'line', 'Come here.', author='agent:dialogue_agent', run='repair')
+        result = assemble_speech_tags(self.store, parent_ids=frozenset({'dlg_0001'}))
+        self.assertEqual(result['parents_processed'], 1)
+        self.assertEqual(self.store.node('spk_dlg_0001_0001').fields['text'], 'Come here.')
+        self.assertEqual(self.store.node('spk_dlg_0002_0001'), untouched)
+
     def test_source_dependency_is_idempotent_and_reaches_scoped_chronology(self):
         from storyatom.store.stale import mark_stale
         self.store.write_node(cid='dlg_0001', type='dlg', wave='2.5',
