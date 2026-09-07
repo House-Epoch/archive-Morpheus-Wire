@@ -1521,11 +1521,13 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         raise StoryAtomStageError(f"stage 4 requires stage-3 atoms for scope {scope!r} at {sandbox_dir} (film: beats; comic: pages/panels; trailer: cuts); run stage 3 first")
     if not waves:
         return StoryAtomRunResult(ok=True, returncode=0, phases=(), sandbox_dir=sandbox_dir, project_id=project_id, stdout_tail=f"scope {scope!r} has an empty stage-4 wave plan; nothing to run")
-    if stage4_complete(sandbox_dir, scope) and _stage4_handoff_complete(sandbox_dir, scope):
+    from pipeline.storyatom.authoring_checkpoint import has_unfinished_authorship
+    authorship_ready = not has_unfinished_authorship(sandbox_dir, scope)
+    if authorship_ready and stage4_complete(sandbox_dir, scope) and _stage4_handoff_complete(sandbox_dir, scope):
         logger.info("storyatom stage 4 already authored every picture and its image leaf for scope %r; skipping waves %s so the render can run", scope, ",".join(str(wave) for wave in waves))
         return StoryAtomRunResult(ok=True, returncode=0, phases=(), sandbox_dir=sandbox_dir, project_id=project_id,
             stdout_tail="stage 4 already complete: every picture carries an image_ leaf; skipped waves 6-8 so the frame render can run")
-    if stage4_complete(sandbox_dir, scope):
+    if authorship_ready and stage4_complete(sandbox_dir, scope):
         logger.info(
             "storyatom stage 4 authored pictures but handoff is incomplete; repackaging without rerunning waves"
         )
@@ -1540,6 +1542,8 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
     if '6' in waves and frame_authorship_complete(sandbox_dir, scope):
         waves = tuple(wave for wave in waves if wave != '6')
     result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config))
+    if result.ok and has_unfinished_authorship(sandbox_dir, scope):
+        raise StoryAtomStageError('Picture authoring returned success with unfinished authoring calls')
     if result.ok:
         try:
             export = engine.package(sandbox_root=sandbox, project_id=project_id)
