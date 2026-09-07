@@ -10,6 +10,11 @@ never an owner's approval. Historical human policies and review reads remain.
 Stale human review writes against automatic frame or clip candidates fail in
 both the API and the database.
 
+The scene-based director applies to film and trailer scopes. Comic-primary
+projects use Story Atom's page-package production route; the project mode
+endpoint must not send them into a director that requires authored scenes.
+Existing production-run audit reads remain available for historical records.
+
 The worker recovers existing paid identities before preparing current work.
 For each unfinished target it reads the durable accepted board, builds the
 director's current context, generates one result, stores and settles it,

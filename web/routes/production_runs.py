@@ -216,10 +216,15 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
 
     @router.get('/api/projects/{project_id}/production-mode')
     async def mode(project_id: str) -> dict:
-        deps.assert_project(project_id)
+        project_dir = deps.assert_project(project_id)
         if not deps.current_actor_id():
             raise HTTPException(401, 'Authentication required')
-        return {'enabled': production_director_enabled()}
+        from pipeline.project_runtime_config import read_project_scopes
+        # The sequential director consumes scenes/frames/clips. Comic pages
+        # use the page-package renderer and must retain that production route.
+        import asyncio
+        scopes = await asyncio.to_thread(read_project_scopes, project_dir)
+        return {'enabled': production_director_enabled() and scopes[0] != 'comic'}
 
     @router.get('/api/projects/{project_id}/production-runs/current')
     async def current(project_id: str) -> dict:
