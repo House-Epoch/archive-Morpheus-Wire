@@ -59,6 +59,7 @@ class ModelMapTests(unittest.TestCase):
                 "grok-4.3": "grok-4.3",
                 "deepseek-v4": "deepseek-v4-flash",
                 "openai-sol": "gpt-5.6-sol",
+                "openai-astra": "gpt-6-astra",
             },
         )
         self.assertEqual(set(cfg.model_map), set(MODEL_TIERS))

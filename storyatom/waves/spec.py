@@ -133,7 +133,7 @@ _TABLE = (
     _spec("location_agent","2","declare",("loc_","subloc_"),(SOURCE,"cul_","aes_","vis_")),
     _spec("prop_agent","2","declare",("prop_","mode_"),(SOURCE,"cul_","aes_")),
     _spec("body_roster_agent","2.2","declare",("xtr_","crd_"),(SOURCE,"cast_","spc_","cul_","aes_")),
-    _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_","crd_"),fanout=FANOUT_PER_SOURCE_CHUNK,fanout_over=SOURCE),
+    _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_","crd_"),fanout=FANOUT_PER_SOURCE_CHUNK,fanout_over=SOURCE,model="openai-astra",reasoning_effort="low"),
     _spec("thematic_agent","2.7","interpret",("nar_","ke_","cfl_","thm_"),(SOURCE,"cast_","loc_","prop_","spk_")),
     _spec("choreography_agent","2.7","extract",("cho_",),(SOURCE,"cast_","xtr_","crd_","spc_","loc_","subloc_","prop_","spk_")),
     _spec("chrono_agent","3","index",("chr_","lane_"),(SOURCE,"exp_","cast_","xtr_","crd_","loc_","prop_","spk_","nar_","ke_","cfl_","thm_","cho_",SCOPE),scope_sensitive=True),
