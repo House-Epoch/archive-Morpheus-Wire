@@ -93,3 +93,16 @@ cases plus the existing creation-usage and run-wide purpose-cap suites.
 
 Related: [[MS Paid Director]] · [[MS Paid Media and Output]] ·
 [[MS Worker Outcomes]] · [[Reliability Contract]].
+
+## Autonomous full AV allocation (2026-09-07)
+
+Migration `20260907063000_ms_full_av_commitment.sql` now earmarks the production
+Gemini AV profile's $5.80 maximum and one additional agent call alongside the
+regular observer commitment, before new automatic video direction. It checks
+both the total and normal partitions, including the prospective director call.
+A trigger enforces the earmark before video reservation or first submission.
+The exact source-bound AV reservation atomically redeems it; Stop releases it
+only while the video is provably unsubmitted. Existing paid artifacts remain
+recoverable, and historical separate AV reservations are not retroactively moved.
+This funds the configured combined full video/audio Gemini examination; a future
+policy adding a separate Whisper request must reserve its additional obligation.

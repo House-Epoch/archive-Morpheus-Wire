@@ -617,3 +617,21 @@ render request is needed to recover this response.
 replay, forbidden direct writes, altered findings, stale fencing, and rejection
 of unregistered derived evidence before accepting the registered exact evidence.
 This is automated proof; live clip acceptance remains outstanding.
+
+## Full audiovisual affordability (2026-09-07 03:25 UTC)
+
+Before resuming the first clip's saved report, inspection found that the regular
+observer commitment did not also earmark mandatory full AV examination. Migration
+20260907063000_ms_full_av_commitment.sql extends the exact current allocation,
+AV reservation, and Stop definitions. New autonomous video reserves the frozen
+$5.80 AV maximum and an agent slot before direction; a database trigger requires
+that allocation before reserving/submitting a new video. Redemption exchanges
+the allocation for the exact source-bound AV request atomically. Recovery of
+already-paid historical clips remains allowed. No plan authorization is raised.
+Stop releases unused AV allocations once and preserves them after video POST.
+
+All 480 PostgreSQL tests passed, including total/normal-partition/call exhaustion,
+rollback, replay, no allocation bypass, Stop before/after submission, and AV
+redemption with unchanged holds and counters. The complete Python MS suite passed
+1,061 tests on the report-normalization implementation. No new video is claimed
+for this change; live recovery and acceptance remain outstanding.
