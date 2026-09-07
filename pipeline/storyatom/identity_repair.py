@@ -12,7 +12,8 @@ import os
 import sys
 from contextlib import suppress
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, NAMESPACE_URL, uuid5
+import hashlib
 
 from core.vendor_pins import STORY_ATOM_PINNED_REF, story_atom_installed_ref, vendors_root
 from pipeline.directing.intent_authoring import _scratch_source
@@ -128,17 +129,57 @@ with Store(Path(r['store']),r['sandbox']) as s:
 '''
 
 
-async def checkpoint_sdk(path, sandbox, *, missing, correct, label, apply=False, proposal=None, repair_id='', declaration=None):
+_REVIEW_SDK = r'''
+import json,sys,hashlib
+from dataclasses import asdict
+from pathlib import Path
+from storyatom.store.db import Store
+from storyatom.package.rehydrate import rehydrate_graph
+from storyatom.package.handoff import current_authoring_revision
+def digest(v):
+ return hashlib.sha256(json.dumps(v,sort_keys=True,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+r=json.load(sys.stdin)
+with Store(Path(r['store']),r['sandbox']) as s:
+ before=rehydrate_graph(s); reviews=r['stale_reviews']; changes=[]; selected=[]
+ assert reviews and len({(v['cid'],v['scope']) for v in reviews})==len(reviews)
+ for v in reviews:
+  assert set(v)=={'cid','scope','snapshot_digest','repair_id','evidence'}
+  n=s.node(v['cid'],scope=v['scope'])
+  assert n and n.stale and digest(asdict(n))==v['snapshot_digest'], 'Reviewed stale snapshot changed'
+  assert n.stale_reason.startswith('Canonical identity binding corrected;'), 'Unrelated staleness requires separate review'
+  flags=[p for p in s.patches_for(n.cid) if p.kind=='stale']
+  assert flags and flags[-1].run==v['repair_id'], 'Staleness belongs to another repair'
+  assert v['evidence'].strip() and r['missing'] not in json.dumps(n.fields), 'Review evidence or canonical references invalid'
+  changes.append({'cid':n.cid,'scope':n.scope,'snapshot':asdict(n),'review':v})
+  selected.append(n)
+ proposal={'format':'ms.canonical_body_repair/v1','actor':'machine:canonical_dependency_review',
+  'missing_id':r['missing'],'canonical_id':r['correct'],'canonical_label':r['label'],
+  'graph_digest':digest(before),'changes':changes,'unfinished_authoring_calls':s.unfinished_authoring_calls()}
+ if not r['apply']: print(json.dumps({'proposal':proposal,'graph':before}))
+ else:
+  assert proposal==r['proposal'], 'Reviewed checkpoint changed'
+  audit=[]
+  for n,v in zip(selected,reviews):
+   s.review_stale(n,author=proposal['actor'],run=r['repair_id'],evidence=v['evidence'])
+   audit.append(asdict(s.patches_for(n.cid)[-1]))
+  assert s.unfinished_authoring_calls()==proposal['unfinished_authoring_calls']
+  print(json.dumps({'graph':rehydrate_graph(s),'audit':audit,
+   'stale':[n.cid for n in s.nodes() if n.stale],'authoring_revision':current_authoring_revision(s)}))
+'''
+
+
+async def checkpoint_sdk(path, sandbox, *, missing, correct, label, apply=False, proposal=None, repair_id='', declaration=None, stale_reviews=None):
     require(story_atom_installed_ref() == STORY_ATOM_PINNED_REF, 'Pinned Story Atom required')
     env = {key: value for key, value in os.environ.items() if key in {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP'}}
     env['PYTHONUTF8'] = '1'
-    proc = await asyncio.create_subprocess_exec(sys.executable, '-c', _PROP_SDK if declaration else _SDK,
+    require(not (declaration and stale_reviews), 'Recovery operations must be separate')
+    proc = await asyncio.create_subprocess_exec(sys.executable, '-c', _REVIEW_SDK if stale_reviews else _PROP_SDK if declaration else _SDK,
         cwd=str(vendors_root()/'story_atom'), env=env, stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:
         out, error = await asyncio.wait_for(proc.communicate(canonical({
             'store':str(path), 'sandbox':sandbox, 'missing':missing, 'correct':correct,
-            'label':label, 'apply':apply, 'proposal':proposal, 'repair_id':repair_id, 'declaration':declaration})), 60)
+            'label':label, 'apply':apply, 'proposal':proposal, 'repair_id':repair_id, 'declaration':declaration, 'stale_reviews':stale_reviews})), 60)
     finally:
         if proc.returncode is None:
             proc.kill()
@@ -147,10 +188,35 @@ async def checkpoint_sdk(path, sandbox, *, missing, correct, label, apply=False,
     return json.loads(out)
 
 
-async def recover_identity(client, *, project_id, owner_user_id, repair_id, missing, correct, label, apply=False, declaration=None):
+async def recover_identity(client, *, project_id, owner_user_id, repair_id, missing, correct, label, apply=False, declaration=None, stale_reviews=None):
     repair_id = str(UUID(repair_id))
     cloud = CloudArtifacts(client, namespace='body-repair-'+repair_id)
     await cloud.authorize(project_id, owner_user_id)
+    if stale_reviews:
+        for prior_id in {str(UUID(v['repair_id'])) for v in stale_reviews}:
+            receipts = await client.select_rows('morpheuswire_source_repairs', filters={'id':'eq.'+prior_id})
+            require(len(receipts)==1 and receipts[0]['project_id']==project_id
+                    and receipts[0]['owner_user_id']==owner_user_id, 'Original identity repair receipt required')
+            # The fenced receipt, not the mutable workspace asset index, owns
+            # this reference. Older tree syncs corrupted that index while the
+            # original content-addressed object and receipt remained intact.
+            ref = receipts[0]['proof_reference']
+            namespace = 'body-repair-'+prior_id
+            sha = ref['sha256']
+            expected_id = str(uuid5(NAMESPACE_URL, f'ms:{project_id}:{namespace}:manifest:application/json:{sha}'))
+            key = f'{project_id}/ms/{namespace}/manifest/{expected_id}/{sha}'
+            require(ref['artifact_id']==expected_id and ref['media_type']=='application/json'
+                    and ref['durable_uri']==f'supabase://{client.settings.asset_bucket}/{key}',
+                    'Original receipt must name its exact content-addressed proof')
+            raw = await client.download_storage_object(client.settings.asset_bucket, key)
+            require(hashlib.sha256(raw).hexdigest()==sha, 'Original repair proof checksum mismatch')
+            prior = json.loads(raw)
+            require(prior['actor']=='machine:canonical_body_recovery'
+                    and prior['proposal']['missing_id']==missing
+                    and prior['proposal']['canonical_id']==correct
+                    and prior['proposal']['canonical_label']==label, 'Dependency review must bind the original identity repair')
+            require(all(v['cid'] in prior['stale'] for v in stale_reviews if v['repair_id']==prior_id),
+                    'Reviewed dependency was not invalidated by that repair')
     existing = await client.select_rows('morpheuswire_source_repairs', filters={'id':'eq.'+repair_id})
     if existing:
         record = existing[0]
@@ -164,6 +230,9 @@ async def recover_identity(client, *, project_id, owner_user_id, repair_id, miss
                 and proof['proposal']['canonical_id'] == correct
                 and proof['proposal']['canonical_label'] == label,
                 'Repair identity differs from its durable receipt')
+        if stale_reviews:
+            require([c.get('review') for c in proof['proposal']['changes']]==stale_reviews,
+                    'Dependency reviews differ from the durable receipt')
         # Never apply the SDK edits a second time, even after a lost response.
         with temporary_scratch('body-repair-receipt-') as scratch:
             _, _, rows, _ = await hydrate_source(client, Path(scratch), project_id=project_id)
@@ -229,7 +298,7 @@ async def recover_identity(client, *, project_id, owner_user_id, repair_id, miss
                 and any(declaration['source_quote'] in item['text'] for item in files),
                 'Prop recovery requires exact original-source evidence, not invented description')
         original = (project/base/'store.db').read_bytes()
-        result = await checkpoint_sdk(project/base/'store.db',base.name,missing=missing,correct=correct,label=label, declaration=declaration)
+        result = await checkpoint_sdk(project/base/'store.db',base.name,missing=missing,correct=correct,label=label, declaration=declaration, stale_reviews=stale_reviews)
         return project,base,rows,inputs,original,result,{'grid':grid,'files':files}
 
     try:
@@ -251,7 +320,7 @@ async def recover_identity(client, *, project_id, owner_user_id, repair_id, miss
                     'before_graph':await put(await read_asset(client,rows[1]),'graph'),
                     'before_store_projection':await put(fresh['graph'],'graph'),'source':await put(source,'source')}
             result = await checkpoint_sdk(project/base/'store.db',base.name,missing=missing,correct=correct,label=label,
-                                           apply=True,proposal=proposal,repair_id=repair_id, declaration=declaration)
+                                           apply=True,proposal=proposal,repair_id=repair_id, declaration=declaration, stale_reviews=stale_reviews)
             refs['after_checkpoint'] = await put((project/base/'store.db').read_bytes(),'checkpoint','application/vnd.sqlite3')
             refs['after_graph'] = await put(result['graph'],'graph')
             proof_ref = await put({'format':'ms.canonical_body_repair_proof/v1','repair_id':repair_id,

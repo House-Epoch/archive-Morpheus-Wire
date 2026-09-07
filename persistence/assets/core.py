@@ -847,6 +847,10 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     rel = _normalize_rel_path(rel_path)
     if not rel:
         return False
+    # CloudArtifacts owns content-addressed production artifacts. Generic sync
+    # must never replace their immutable key and provenance with scratch data.
+    if rel.startswith("ms/"):
+        return False
     if rel.startswith((".cache/", "cache/", "__pycache__/")):
         return False
     # Runtime logs can contain provider/user text from older code paths. Health
@@ -1489,6 +1493,8 @@ class Assets(Economy):
         _skip_ensure_project: bool = False,
     ) -> dict[str, Any]:
         normalized_rel = _normalize_rel_path(rel_path)
+        if normalized_rel.startswith("ms/"):
+            raise ValueError("Production artifacts must be written through CloudArtifacts")
         if not _skip_ensure_project:
             # ensure_project() itself calls back into ensure_asset_synced() for
             # a project's exportPath once that file exists on disk (see
@@ -2342,6 +2348,11 @@ class Assets(Economy):
                 bucket = str(asset.get("storage_bucket") or "").strip()
                 object_path = str(asset.get("storage_object_path") or "").strip()
                 if not rel or not bucket or not object_path:
+                    continue
+                if _normalize_rel_path(rel).startswith("ms/"):
+                    # Production consumers hydrate explicit verified artifacts.
+                    # They do not belong in the mutable workspace tree.
+                    skipped_scratch += 1
                     continue
                 if _is_ephemeral_story_atom_rel_path(rel):
                     skipped_scratch += 1

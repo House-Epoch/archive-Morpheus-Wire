@@ -275,3 +275,20 @@ shortcut. The remaining lens/package waves still have to succeed.
 
 The thin CLI forwards a current, project/wave/time-bound vendor status error as
 an explicit error line so reconciliation logs cannot hide the actual failure.
+
+### Exact dependency review after canonical identity recovery
+
+Vendor pin `96c823a06f0cfafb8daac2f8674da196b3a1f66b` adds `Store.review_stale`.
+A review compares the exact scoped node snapshot and records actor, evidence and
+review run without changing original authorship, paid run, content, version or
+locks. Canonical recovery binds these reviews to the original fenced repair
+receipt and its invalidated dependents. Changed snapshots and unrelated stale
+reasons are rejected. The current checkpoint and graph are published together
+under the project fence and then verified after discarding scratch.
+
+Content-addressed `ms/` artifacts are exclusively managed by `CloudArtifacts`.
+The generic workspace hydrate and sync paths exclude them; direct workspace
+uploads reject that namespace. Otherwise a hydrated receipt could be synced as
+a mutable file, replacing its storage key and provenance. Historical repair
+proofs can be validated against their fenced receipt's exact immutable URI,
+deterministic UUID and checksum even when an old tree sync damaged the index.
