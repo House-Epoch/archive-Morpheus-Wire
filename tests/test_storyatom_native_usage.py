@@ -680,3 +680,11 @@ async def test_worker_usage_contract_accepts_every_attributed_row() -> None:
     assert await _storyatom_usage_success_contract_issues(
         Persistence(), SimpleNamespace(id="usage-1"), 2
     ) == []
+
+def test_storyatom_billing_retains_astra_cache_write_usage(monkeypatch):
+    captured=[]
+    monkeypatch.setattr('core.usage_tracking.record_token_usage_sync', lambda **kwargs: captured.append(kwargs))
+    raw=_call(0)
+    raw.update(provider='openai',model='gpt-6-astra',provider_usage={'raw':{'prompt_tokens_details':{'cache_write_tokens':40325}}})
+    _record_storyatom_billing_row(raw,identity='astra-eval',stage='stage1',project_id='project-a')
+    assert captured[0]['cache_write_tokens']==40325
