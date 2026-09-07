@@ -48,14 +48,26 @@ def _completed_outline_has_source_repair(project_dir: Path, job: dict[str, Any])
     """A fenced source correction invalidates its downstream authoring suffix."""
     if job.get('status') != 'complete' or job.get('job_key') != 'atom_outline':
         return False
-    from pipeline.storyatom.adapter import (
-        sandbox_root, storyatom_project_id, read_onboarding_config, project_scope, stage1_waves_for_config,
-    )
-    from pipeline.storyatom.authoring_checkpoint import source_repair_frontier
+    from pipeline.storyatom.adapter import read_onboarding_config, project_scope, stage1_waves_for_config
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
     config = read_onboarding_config(project_dir)
     scope = project_scope(project_dir, config)
-    sandbox = sandbox_root(project_dir) / storyatom_project_id(project_dir, config)
-    return bool(source_repair_frontier(sandbox, stage1_waves_for_config(scope, config), scope))
+    waves = stage1_waves_for_config(scope, config)
+    # The gateway hydrates the graph projection, not the worker's SQLite
+    # checkpoint. Keep this read off the event loop (the caller uses to_thread).
+    with story_atom_graph_read_scope():
+        graph = open_story_atom_graph(project_dir)
+        if not graph.ready:
+            return False
+        affected = {str(node.get('wave')) for node in graph.graph.get('nodes', [])
+            if node.get('scope') in (None, scope) and node.get('stale')
+            and str(node.get('stale_reason', '')).startswith('Dialogue source claim restored;')} & set(waves)
+        if not affected:
+            return False
+        first = min(waves.index(wave) for wave in affected)
+        return not any(row.get('scope') in (None, '', scope) and str(row.get('wave')) in waves[:first]
+            for row in graph.graph.get('unfinished_authoring_calls', []))
 
 
 # Payload keys /clear-failure deliberately removes. These are ALSO passed to

@@ -344,3 +344,7 @@ Repair 54b80df4-790d-436e-b1fc-d441e3e5e6f9 published the exact reviewed dialogu
 The same repair resumed as verified_existing with scratch_discarded=true, using proof artifact 445c6c94-1c2d-53de-aee5-b10ce75f8ae2 (SHA bec3c5b0b9a62084c63b662be73fe8b203fc2a52f701b0ecdb3afc0df724ab08). Checkpoint SHA is 7a0af87c7f04fd461708618a154fc7934eb02401e3ba78eb0c400caf29646a9f. Both old video plans are closed and unspent. This is live cloud repair/recovery evidence, not a completed video or comic export.
 
 Validation: 36 repair tests passed, including matching write/read limits, unchanged source-document limits, and refusing oversized checkpoints before download or publication.
+
+### Gateway recovery read boundary
+
+The first normal outline retry on a449b3c0 returned 409 before spending because its eligibility helper looked for worker-only store.db in a gateway scaffold. The gateway hydrates the durable graph projection. The helper now reads that projection inside story_atom_graph_read_scope and runs through asyncio.to_thread; worker execution still derives its wave frontier from the complete checkpoint. Exact source-repair staleness and absence of an earlier unfinished source wave remain required. 41 recovery and route tests pass. This fixes the read-boundary cause; the refused request did not purchase authoring.

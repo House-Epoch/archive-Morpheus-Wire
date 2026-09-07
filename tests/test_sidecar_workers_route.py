@@ -44,6 +44,18 @@ def test_completed_script_with_verified_gap_uses_existing_retry_dispatch(tmp_pat
     assert row['status']=='complete'
 
 
+def test_completed_outline_with_source_invalidation_uses_existing_retry_dispatch(tmp_path, monkeypatch):
+    from web.routes import workers
+    monkeypatch.setattr(workers, '_completed_outline_has_source_repair', lambda *_: True)
+    row = {'job_key':'atom_outline', 'status':'complete', 'target_phase':1, 'payload':{}}
+    calls = []
+    client = _client_for(tmp_path/'project', jobs_persistence=FakeJobsPersistence(row), calls=calls)
+    response = client.post('/api/projects/project/workers/atom_outline/retry')
+    assert response.status_code == 200, response.text
+    assert next(c[1][:2] for c in calls if c[0]=='spawn') == ('atom_outline', 1)
+    assert row['status'] == 'complete'
+
+
 class FakeEventsPersistence:
     def __init__(
         self,
