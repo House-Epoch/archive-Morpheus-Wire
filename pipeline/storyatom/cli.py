@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from pipeline.project_runtime_config import read_onboarding_config
@@ -63,7 +64,23 @@ def _build_engine(args: argparse.Namespace) -> StoryAtomEngine:
     return SubprocessStoryAtomEngine(timeout_seconds=args.timeout)
 
 
+def current_failure_detail(result, started_at: datetime) -> str:
+    """Forward the current vendor failure, never a stale prior status or usage log."""
+    try:
+        status = json.loads((result.sandbox_dir / 'status.json').read_text(encoding='utf-8'))
+        if not isinstance(status, dict):
+            return ''
+        updated = datetime.fromisoformat(str(status.get('updated_at', '')).replace('Z', '+00:00'))
+        if (status.get('status') == 'failed' and status.get('project_id') == result.project_id
+                and status.get('waves') == list(result.phases) and updated >= started_at):
+            return str(status.get('error') or '').strip()
+    except (OSError, ValueError, TypeError):
+        pass
+    return ''
+
+
 def main(argv: list[str] | None = None) -> int:
+    started_at = datetime.now(timezone.utc)
     args = parse_args(argv)
     project_dir = args.project_dir.resolve()
     engine = _build_engine(args)
@@ -137,6 +154,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         if not result.ok:
             print(json.dumps(payload, indent=2))
+            detail = current_failure_detail(result, started_at)
+            if detail:
+                print('ERROR: ' + detail, file=sys.stderr)
             # Preserve the vendor's terminal-class contract across this wrapper.
             # Collapsing authoring (2), revision (75), or watchdog (124) into 1
             # made the worker report an unknown failure and lose recovery intent.

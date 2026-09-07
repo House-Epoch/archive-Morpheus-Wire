@@ -18,6 +18,7 @@ def checkpoint(tmp_path):
         insert into nodes values('page_0001','story','comic',1,'page_agent',0),('page_0002','story','comic',1,'page_agent',0);
         insert into authoring_calls values(1,'story','page_agent','comic','','complete'),
           (2,'story','panel_agent','comic','page_0001','complete'),(3,'story','panel_agent','comic','page_0002','complete');
+        alter table authoring_calls add column wave text default '5';
         ''')
     return root
 
@@ -35,7 +36,7 @@ def test_complete_fanout_is_recovered_from_fresh_copied_checkpoint(checkpoint,tm
     "delete from authoring_calls where target='page_0002'",
     "update authoring_calls set status='started' where target='page_0002'",
     "update nodes set stale=1 where cid='page_0001'",
-    "insert into authoring_calls values(4,'story','panel_agent','comic','page_0002','incomplete')",
+    "insert into authoring_calls values(4,'story','panel_agent','comic','page_0002','incomplete','5')",
     "insert into nodes values('page_0003','story','comic',1,'page_agent',0)",
 ])
 def test_partial_or_changed_authorship_cannot_skip_work(checkpoint,mutation):
@@ -63,3 +64,36 @@ def test_package_retry_never_rebuys_completed_authorship(checkpoint,monkeypatch)
         assert result.ok and result.phases == ()
     assert not paid
     assert len(packages)==2
+
+
+def test_later_wave_failure_does_not_rebuy_stage_three(checkpoint, monkeypatch):
+    with sqlite3.connect(checkpoint/'store.db') as c:
+        c.execute("insert into authoring_calls values(4,'story','blocking_agent','comic','page_0001','incomplete','7')")
+    assert stage3_authorship_complete(checkpoint,'comic')
+    (checkpoint/'source').mkdir()
+    (checkpoint/'source'/'grid.json').write_text('{}')
+    monkeypatch.setattr(adapter,'read_onboarding_config',lambda _: {})
+    monkeypatch.setattr(adapter,'storyatom_project_id',lambda *_: 'story')
+    monkeypatch.setattr(adapter,'sandbox_root',lambda _: checkpoint.parent)
+    monkeypatch.setattr(adapter,'project_scope',lambda *_: 'comic')
+    monkeypatch.setattr(adapter,'_stage3_package_complete',lambda *_: True)
+    def prohibited(**kwargs):
+        pytest.fail('Completed stage three must not author or package over an unfinished later wave')
+    assert adapter.run_stage3(checkpoint.parent,SimpleNamespace(run_waves=prohibited,package=prohibited)).ok
+
+
+def test_completed_frame_wave_recovery_requires_every_current_scene(checkpoint):
+    from pipeline.storyatom.authoring_checkpoint import frame_authorship_complete
+    with sqlite3.connect(checkpoint/'store.db') as c:
+        c.execute("update nodes set scope='feature-length',cid=replace(cid,'page_','scene_'),authored_by='scene_agent'")
+        c.execute("update authoring_calls set scope='feature-length',target=replace(target,'page_','scene_'),agent=case when agent='page_agent' then 'scene_agent' else 'beat_agent' end")
+        c.execute("alter table authoring_calls add column run text default 'paid'")
+        c.execute("alter table nodes add column run text default 'paid'")
+        for i in (1,2):
+            c.execute("insert into authoring_calls values(?, 'story','frame_agent','feature-length',?,'complete','6','paid')",(i+3,f'scene_000{i}'))
+            c.execute("insert into nodes values(?,'story','feature-length',1,'frame_agent',0,'paid')",(f'frame_scene_000{i}_0001',))
+        c.execute("insert into authoring_calls values(6,'story','blocking_agent','feature-length','scene_0001','incomplete','7','later')")
+    assert frame_authorship_complete(checkpoint,'feature-length')
+    with sqlite3.connect(checkpoint/'store.db') as c:
+        c.execute("delete from nodes where cid='frame_scene_0002_0001'")
+    assert not frame_authorship_complete(checkpoint,'feature-length')

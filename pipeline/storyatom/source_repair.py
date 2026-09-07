@@ -98,8 +98,8 @@ async def read_asset(client, row):
     return raw
 
 
-async def hydrate_source(client, root: Path):
-    rows = await client.list_project_assets(PROJECT)
+async def hydrate_source(client, root: Path, *, project_id: str = PROJECT):
+    rows = await client.list_project_assets(project_id)
     stores = [row for row in rows if row['logical_path'].startswith('story_atom/') and row['logical_path'].endswith('/store.db')]
     require(len(stores) == 1, 'One exact canonical source checkpoint required')
     store = stores[0]
@@ -117,7 +117,7 @@ async def hydrate_source(client, root: Path):
         relative = safe_relative(item['sandbox_path'])
         require(not relative.is_absolute() and '..' not in relative.parts and relative.parts[:2] == ('intake', 'raw'), 'Original source path escaped intake')
         selected.append(index[str(base/relative)])
-    project_dir = root/PROJECT
+    project_dir = root/project_id
     for row in selected:
         relative = safe_relative(row['logical_path'])
         target = path_for_io(project_dir/relative, force=True)
@@ -249,38 +249,38 @@ async def verify_published(client, cloud, record):
         'package_revision': after['revision'], 'graph_digest': digest(after['graph'])}
 
 
-async def claim_operator(client, repair_id, payload):
+async def claim_operator(client, repair_id, payload, *, project_id: str = PROJECT, owner_user_id: str = OWNER):
     """Explicit retries recover only this expired claim through the queue RPC."""
     job_key, worker = 'source_extent_repair_' + repair_id, 'source-repair-' + repair_id
-    active = await client.select_rows('morpheuswire_pipeline_jobs', filters={'project_id': 'eq.' + PROJECT,
+    active = await client.select_rows('morpheuswire_pipeline_jobs', filters={'project_id': 'eq.' + project_id,
         'status': 'in.(queued,running,cancel_requested)'})
     require(not [row for row in active if row['job_key'] != job_key], 'Another project job is active')
-    previous = await client.get_pipeline_job(PROJECT, job_key)
+    previous = await client.get_pipeline_job(project_id, job_key)
     if previous:
-        require(previous['owner_user_id'] == OWNER and not previous.get('cancel_requested')
+        require(previous['owner_user_id'] == owner_user_id and not previous.get('cancel_requested')
             and previous['status'] in {'queued', 'running', 'error'}
             and previous['payload']['source_extent_repair'] == payload['source_extent_repair'],
             'Repair job identity is in use or explicitly stopped')
         if previous['status'] == 'running':
             require(await client.rpc('morpheuswire_recover_source_repair_claim', {'p_repair_id': repair_id,
-                'p_project_id': PROJECT, 'p_owner_user_id': OWNER, 'p_job_id': previous['id'],
+                'p_project_id': project_id, 'p_owner_user_id': owner_user_id, 'p_job_id': previous['id'],
                 'p_observed_lease_token': previous['project_fence_token'],
                 'p_observed_fence_version': previous['project_fence_version']}), 'Previous repair worker holds a live fence or was stopped')
-            previous = await client.get_pipeline_job(PROJECT, job_key)
+            previous = await client.get_pipeline_job(project_id, job_key)
     if previous and previous['status'] == 'queued':
         queued = previous
     else:
-        queued = await client.update_pipeline_job(project_id=PROJECT, job_key=job_key, status='queued', progress=0,
-            message='Approved exact source coordinate repair', active_phase=0, target_phase=0, owner_user_id=OWNER,
+        queued = await client.update_pipeline_job(project_id=project_id, job_key=job_key, status='queued', progress=0,
+            message='Approved exact source coordinate repair', active_phase=0, target_phase=0, owner_user_id=owner_user_id,
             cancel_requested=False, payload=payload)
     candidate = await client.claim_pipeline_job(worker, worker_origin=worker,
         worker_revision=queued['payload']['dispatch_revision'])
-    if not (candidate and candidate['job_key'] == job_key and candidate['owner_user_id'] == OWNER
+    if not (candidate and candidate['job_key'] == job_key and candidate['owner_user_id'] == owner_user_id
             and candidate.get('project_fence_token') and candidate.get('project_fence_version')):
         # Never overwrite a concurrently claimed worker or clear a user Stop.
         with suppress(Exception):
             await client.update_rows('morpheuswire_pipeline_jobs', filters={'id': 'eq.' + queued['id'],
-                'project_id': 'eq.' + PROJECT, 'status': 'eq.queued', 'worker_name': 'is.null'},
+                'project_id': 'eq.' + project_id, 'status': 'eq.queued', 'worker_name': 'is.null'},
                 payload={'status': 'error', 'message': 'Source repair claim unavailable; explicit operator retry required'})
         raise ValueError('Exact isolated repair claim unavailable')
     return candidate

@@ -239,3 +239,39 @@ nodes. Alongside the existing script-shape check, this permits packaging alone
 without paying for completed authorship again. Legacy, incomplete or changed
 checkpoints cannot use this shortcut. Packaging must still succeed before the
 stage reports success; the ledger is not substituted for the final artifact.
+
+### Exact historical identity recovery
+
+`scripts/ms_identity_repair.py` inspects an explicit missing/canonical body-ID
+pair against the declared character label and original source. Application uses
+the pinned Story Atom SDK under the project fence, corrects only exact dialogue,
+speech-tag and faction reference slots, and publishes immutable before/after
+checkpoints and a machine audit through the existing version-checked repair RPC.
+It does not rename characters, mint cast nodes, rewrite dialogue or alter paid
+request manifests. Scratch is discarded and the published cloud bytes are
+rehydrated. Replaying the repair ID verifies the receipt rather than editing again.
+
+Orchid video repair `04f7fe63-5302-4b1a-906f-2e737225053f` corrected
+`cast_sister_wan` to the declared `xtr_sister_wan`. Live proof artifact
+`07f58005-34ab-5cac-9056-39d48b1db015` records the 17 exact changes and retained
+unfinished-call history. This proves checkpoint recovery, not final video export.
+
+### Later-wave recovery and carried props
+
+Vendor 8134d6eb465653f8371be21afbd12026ba653706 repeats the declared prop
+roster beside wardrobe asks and rejects undeclared carried IDs at the state
+writer. Orchid's existing prop_fan omission was repaired separately from its
+exact original-source phrase, under repair ed5b0132-1d80-49fb-b6f6-970198323bd0.
+The new declaration records machine:source_prop_recovery as its actor; existing
+stored nodes and authoring history are checked unchanged. Read projections may
+resolve the formerly missing name after this repair.
+
+A failed later wave must not cause stage-three authorship to be bought again.
+Recovery ignores later-wave failures when checking the completed stage-three
+ledger and resumes the later stage. A completed frame-owner wave is reused only
+when every current scene has a latest complete call and current outputs from
+that paid run, with no stale context. Missing subjects or outputs prevent that
+shortcut. The remaining lens/package waves still have to succeed.
+
+The thin CLI forwards a current, project/wave/time-bound vendor status error as
+an explicit error line so reconciliation logs cannot hide the actual failure.
