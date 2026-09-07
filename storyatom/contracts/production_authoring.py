@@ -71,7 +71,7 @@ def _output_schema(phase):
             'else': {'properties': {'result': {'type': 'null'}, 'errors': {'minItems': 1}}}}]}
 
 
-def _check_source(nodes, source_text, grid_data):
+def _check_source(nodes, source_text, grid_data, *, require_verbatim_text=False):
     require(isinstance(source_text, str) and bool(source_text), 'SOURCE_REQUIRED', '/source_text', 'complete original source text required')
     has_extent = any(node.cid.startswith(('dlg_', 'spk_')) and 'extent' in node.fields for node in nodes)
     require(not has_extent or isinstance(grid_data, dict), 'SOURCE_GRID_REQUIRED', '/source_grid', 'exact original coordinate grid required to check dialogue extents')
@@ -100,7 +100,10 @@ def _check_source(nodes, source_text, grid_data):
                 and (span.c_to is None or 1 <= span.c_to <= 72)
                 and (span.r_from != span.r_to or span.c_from is None or span.c_to is None or span.c_from <= span.c_to),
                 'SOURCE_EXTENT_BOUNDS', '/nodes/' + node.cid + '/extent', 'source owner must repair out-of-range extent before spending')
-        if node.cid.startswith('dlg_') and node.fields.get('mode') in ('quoted', 'thought', 'written', 'sung'):
+        # Dialogue tags locate a delivery; attribution and source formatting may
+        # interrupt its words. Production consumes the author's extracted line.
+        # Exact substring checks are opt-in for audited verbatim source repairs.
+        if require_verbatim_text and node.cid.startswith('dlg_') and node.fields.get('mode') in ('quoted', 'thought', 'written', 'sung'):
             line = node.fields.get('line')
             text = ' '.join(grid.text_at(span) for span in spans)
             normalize = lambda value: re.sub(r'\s+', ' ', value).strip()

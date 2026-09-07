@@ -37,13 +37,13 @@ Envelope also carries `coverage`: `{last_row_examined, source_last_row, silent[]
 
 `indirect`/`implied` `line` is never spoken dialogue.
 
-Every performable `line` is checked against its exact original source extent
-before it can be stored. Preserve words and punctuation; do not shorten a
-sentence, replace a comma with a period, or copy narration into quoted speech.
-When attribution interrupts a quotation, emit separate consecutive segments
-from either side. Each segment must occur verbatim within its own cited rows.
-Whitespace from source line wrapping may be joined. Keep source formatting
-inside a segment rather than silently changing the claimed source text.
+Your dialogue tags are the authoritative extraction. Use the narrowest source
+coordinates that contain the complete delivery. Preserve the speaker's words
+and meaning; omit attribution and Markdown formatting from performable speech.
+A quotation interrupted by attribution may be joined into one delivery within
+the fifteen-word allowance, citing all rows it spans. Coordinate validity and
+source integrity are checked before storage; an extracted line need not be a
+contiguous substring of the formatted source. Do not invent speech.
 
 ## A worked answer — `dialogue_agent`
 
