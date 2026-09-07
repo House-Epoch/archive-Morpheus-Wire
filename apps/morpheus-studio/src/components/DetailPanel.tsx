@@ -2739,7 +2739,7 @@ export function DetailPanel() {
                         <p className="storyboard-panel-copy">{composition}</p>
                       </div>
                     )}
-                    {frame.productionMediaStatus && frameImageUrl && !promptView && (
+                    {productionMediaLabel(frame.productionMediaStatus) && frameImageUrl && !promptView && (
                       <span className="storyboard-panel-media-status">
                         {productionMediaLabel(frame.productionMediaStatus)}
                       </span>
@@ -2911,7 +2911,7 @@ export function DetailPanel() {
                   </div>
                   <strong className="video-panel-frame-title">
                     {previewVideoTitle}
-                    {previewVideoFrame?.productionMediaStatus
+                    {productionMediaLabel(previewVideoFrame?.productionMediaStatus)
                       ? ` · ${productionMediaLabel(previewVideoFrame.productionMediaStatus)}` : ''}
                   </strong>
                   {!isVideoPreviewPlaying ? (
