@@ -1027,9 +1027,18 @@ def _legend_block(item: dict[str, Any], st: dict[str, ParagraphStyle], folios: d
     title = str(item.get("title") or "Legend")
     head = Paragraph(_coords(_esc(title)), st["legend_title"])
     body: list[Any] = [head]
-    body.extend(_blocks(item, st, folios))
+    for block in item.get("blocks") or []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "table":
+            body.extend(_table(block, st, folios, available_width=CONTENT_WIDTH - 16))
+        else:
+            body.extend(_block(block, st, folios))
     # Wrap in a single-cell table for the tint band
-    cell = Table([[body]], colWidths=[CONTENT_WIDTH])
+    # A scene/page may cite more events than fit on one physical PDF page.
+    # Let the inner event table paginate rather than making the tint wrapper
+    # an indivisible row. Never trim authored events to satisfy page height.
+    cell = Table([[body]], colWidths=[CONTENT_WIDTH], splitInRow=1)
     cell.setStyle(
         TableStyle(
             [
@@ -1604,7 +1613,8 @@ def _runs(block: dict[str, Any], st: dict[str, ParagraphStyle]) -> list[Any]:
     return out
 
 
-def _table(block: dict[str, Any], st: dict[str, ParagraphStyle], folios: dict[str, int]) -> list[Any]:
+def _table(block: dict[str, Any], st: dict[str, ParagraphStyle], folios: dict[str, int],
+           *, available_width: float = CONTENT_WIDTH) -> list[Any]:
     """Columns the model already split. Nothing here is read back out of a string.
 
     A row whose last cell is the word `group` is a subtotal and is banded; that
@@ -1665,7 +1675,7 @@ def _table(block: dict[str, Any], st: dict[str, ParagraphStyle], folios: dict[st
             style.append(("BACKGROUND", (0, index), (-1, index), FAINT))
             style.append(("LINEABOVE", (0, index), (-1, index), 0.4, RULE))
 
-    scaled = _widths(widths[:span], span)
+    scaled = [width * available_width / CONTENT_WIDTH for width in _widths(widths[:span], span)]
     table = Table(cells, colWidths=scaled, repeatRows=1, hAlign="LEFT")
     table.setStyle(TableStyle(style))
     out: list[Any] = []

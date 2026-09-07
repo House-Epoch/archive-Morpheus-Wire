@@ -519,6 +519,19 @@ class TheRendererNeverGuesses(unittest.TestCase):
         dest = render_wiki_pdf(model, self.dir / "blocks.pdf")
         return pdf_text(dest.read_bytes())
 
+    def test_long_scene_legend_paginates_without_losing_any_event(self) -> None:
+        rows = [[f'event_{i:03d}', 'An authored event with enough detail to wrap over several lines. ' * 3]
+                for i in range(60)]
+        model = {'title':'Long comic legend','project_id':'stress', 'sections':[{
+            'id':'story','heading':'Story','kind':'list','items':[{
+                'title':'Legend of all events','kind':'legend',
+                'blocks':[{'type':'table','columns':['event','description'],'rows':rows}]}]}]}
+        rendered = self.render(model)
+        for event, _ in rows:
+            self.assertIn(event, rendered)
+        data = (self.dir/'blocks.pdf').read_bytes()
+        self.assertGreater(page_count(data), 3)
+
     def test_a_block_type_it_has_never_met_still_prints(self) -> None:
         """A block added tomorrow must not vanish silently."""
         text = self.render(
