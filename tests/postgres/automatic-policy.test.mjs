@@ -41,8 +41,8 @@ before(async()=>{
     create table morpheuswire_usage_jobs(id uuid primary key,project_id text,user_id uuid,team_id uuid,pipeline_job_id uuid,
       status text,run_id text,created_at timestamptz default now(),completed_at timestamptz);
     create table morpheuswire_token_usage(id uuid primary key,usage_job_id uuid,project_id text,team_id uuid,user_id uuid,
-      provider text,model text,request_kind text,request_id text,input_tokens integer,output_tokens integer,
-      cached_input_tokens integer,reasoning_tokens integer,provider_cost_ticks bigint,provider_reported_cost_usd numeric(16,10),metadata jsonb);
+      provider text,model text,request_kind text,request_id text,input_tokens integer not null default 0,output_tokens integer not null default 0,
+      cached_input_tokens integer not null default 0,reasoning_tokens integer not null default 0,provider_cost_ticks bigint,provider_reported_cost_usd numeric(16,10),metadata jsonb,estimated_cost_usd numeric,rate_card_estimate_usd numeric);
     create table morpheuswire_project_assets(id uuid primary key,project_id text,asset_kind text,checksum_sha256 text,byte_size bigint,
       storage_bucket text,storage_object_path text,content_type text,metadata jsonb);
     create table morpheuswire_outbox_events(id uuid default gen_random_uuid(),run_id uuid,stage_key text,event_type text,payload jsonb,created_at timestamptz default now());
@@ -60,7 +60,7 @@ before(async()=>{
   await db.query('insert into auth.users values($1),($2)',[owner,other]);
   for(const file of ['20260905120000_ms_production_budget.sql','20260905140000_ms_frame_acceptance.sql',
     '20260905150000_ms_attempt_manifests.sql','20260905151000_ms_director_usage.sql','20260905151500_ms_attempt_diagnostics.sql','20260905160000_ms_clip_acceptance.sql',
-    '20260905170000_ms_production_runs.sql','20260905190000_ms_media_contract_acceptance.sql',
+    '20260905170000_ms_production_runs.sql','20260905183000_ms_paid_recovery_claim.sql','20260905190000_ms_media_contract_acceptance.sql',
     '20260906230000_ms_av_observation_usage.sql',
     '20260907045000_ms_automatic_production_policy.sql',
     '20260907050000_ms_autonomous_sequential_media.sql',
@@ -68,7 +68,7 @@ before(async()=>{
     '20260907054000_ms_automatic_job_revision_binding.sql',
     '20260907055000_ms_clip_continuation_sweep.sql',
     '20260907056000_ms_unrendered_clip_replan.sql',
-    '20260907057000_ms_clip_replan_audit_policy.sql']) {
+    '20260907057000_ms_clip_replan_audit_policy.sql','20260907060000_ms_av_input_failure_recovery.sql']) {
     try {await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));}
     catch(error) {throw new Error(file+': '+error.message,{cause:error});}
   }
@@ -156,7 +156,7 @@ async function clipMachine({avAuthorized=true}={}) {
 }
 const acceptClip=f=>rpc('commit_clip_acceptance',[f.run,owner,f.acceptanceId,'clip-1',f.revision,'board-clip',null,f.record,f.job,f.fence,1]);
 
-test('production AV reserves once under the run budget and begins only under the current fence',async()=>{
+async function reserveAVFixture() {
   const f=await clipMachine({avAuthorized:false});
   await db.query("update morpheuswire_production_budgets set plan=jsonb_set(plan,'{authorized_micro_usd}','20000000') where id=$1",[f.run]);
   const evidence=await asset(f.project,{primary:'synthetic indexed evidence'});
@@ -178,6 +178,11 @@ test('production AV reserves once under the run budget and begins only under the
   const args=[f.run,owner,attempt,f.record.artifact.artifact_id+':av_audit','d'.repeat(64),price,f.revision,
     f.record.request,f.usage,authorityRef,encoded(authority)];
   const first=await rpc('reserve_production_av_observation',args),before=await business(f);
+  return {f,args,first,before,attempt};
+}
+
+test('production AV reserves once under the run budget and begins only under the current fence',async()=>{
+  const {f,args,first,before,attempt}=await reserveAVFixture();
   assert.equal(first.status,'reserved');
   assert.deepEqual(await rpc('reserve_production_av_observation',args),first);
   assert.deepEqual(await business(f),before);
@@ -185,6 +190,75 @@ test('production AV reserves once under the run budget and begins only under the
   const begun=await rpc('begin_av_observation',[f.run,owner,attempt,f.job,f.fence,1,'d'.repeat(64)]);
   assert.equal(begun.may_submit,true);
   assert.equal((await rpc('begin_av_observation',[f.run,owner,attempt,f.job,f.fence,1,'d'.repeat(64)])).may_submit,false);
+});
+
+async function failedAVFixture(patch={}) {
+  const fixture=await reserveAVFixture(),{f,args,attempt}=fixture;
+  await rpc('begin_av_observation',[f.run,owner,attempt,f.job,f.fence,1,args[4]]);
+  const response={id:randomUUID(),model:'google/gemini-3.1-pro',version:'hidden',status:'failed',output:null,
+    error:'Prediction failed: Async prediction failed: ValueError: Unknown mime type: Could not determine the mimetype for your file\n    please set the `mime_type` argument',
+    metrics:{predict_time:2.8,total_time:2.9},...patch};
+  const responseRef=await asset(f.project,response,'observation');
+  await rpc('record_production_receipt',[f.run,owner,attempt,args[4],response.id,
+    {provider:'replicate',model:'google/gemini-3.1-pro',operation:'av_observation',request_id:response.id,response_digest:responseRef.sha256}]);
+  await rpc('record_production_response',[f.run,owner,attempt,args[4],response.id,responseRef]);
+  const proof={format:'ms.av_failed_input_receipt/v1',actor:'machine',request_digest:args[4],provider_request_id:response.id,
+    response_reference:responseRef,actual_micro_usd:0,policy:{format:'ms.replicate_failed_input_policy/v1',
+      source_url:'https://replicate.com/docs/topics/billing#failed-and-canceled-runs',verified_at:'2026-09-07',
+      scope:'official_google_gemini_mime_preprocessing_failure',quote:'For all models, if a run fails, we don’t charge you.'}};
+  const proofRef=await asset(f.project,proof,'observation');
+  await rpc('record_production_diagnostic',[f.run,owner,attempt,args[4],proofRef]);
+  return {...fixture,settle:[f.run,owner,attempt,encoded(response),proofRef,encoded(proof),f.job,f.fence,1]};
+}
+
+test('known failed AV input settles once from exact receipt and permits one bounded successor',async()=>{
+  const {f,args,attempt,settle}=await failedAVFixture();
+  const before=(await db.query('select * from morpheuswire_production_budgets where id=$1',[f.run])).rows[0];
+  const result=await rpc('settle_av_input_failure',settle);
+  assert.equal(result.outcome,'provider_failed');assert.equal(result.actual_micro_usd,0);assert.equal(result.artifact_id,null);
+  assert.deepEqual(await rpc('settle_av_input_failure',settle),result);
+  const after=(await db.query('select * from morpheuswire_production_budgets where id=$1',[f.run])).rows[0];
+  assert.equal(before.held_micro_usd-after.held_micro_usd,5800000);
+  assert.equal(after.committed_micro_usd,before.committed_micro_usd);
+  const usage=(await db.query('select * from morpheuswire_token_usage where id=$1',[attempt])).rows[0];
+  assert.equal(usage.input_tokens,0);assert.equal(usage.output_tokens,0);assert.equal(usage.metadata.token_counts_observed,false);
+  const successor=(await db.query("select extensions.uuid_generate_v5($1,'av-input-repair/v1') id",[attempt])).rows[0].id;
+  const retry=[...args];retry[2]=successor;retry[4]='e'.repeat(64);
+  const reserved=await rpc('reserve_production_av_observation',retry);
+  assert.equal(reserved.repair,true);assert.equal(reserved.purpose,'contract_repair');
+  assert.deepEqual(await rpc('reserve_production_av_observation',retry),reserved);
+  const extra=[...retry];extra[2]=randomUUID();
+  await assert.rejects(rpc('reserve_production_av_observation',extra),/already_authorized/);
+  const lineage=(await db.query('select predecessor_attempt_id from morpheuswire_av_observation_authorizations where attempt_id=$1',[successor])).rows[0];
+  assert.equal(lineage.predecessor_attempt_id,attempt);
+});
+
+for(const [name,patch] of [['canceled',{status:'canceled'}],['unknown error',{error:'other failure'}],
+    ['output',{output:['some analysis']}],['billing',{metrics:{token_input_count:10}}]])
+test('AV '+name+' cannot be priced as a known zero-cost input failure',async()=>{
+  const {f,settle}=await failedAVFixture(patch),before=await business(f);
+  await assert.rejects(rpc('settle_av_input_failure',settle),/nonbillable/);
+  assert.deepEqual(await business(f),before);
+});
+
+test('failed AV settlement rejects stale fencing and mismatched receipt bytes',async()=>{
+  const {f,settle}=await failedAVFixture(),before=await business(f);
+  const stale=[...settle];stale[7]=randomUUID();
+  await assert.rejects(rpc('settle_av_input_failure',stale),/fence/);
+  const changed=[...settle];changed[3]='{}';
+  await assert.rejects(rpc('settle_av_input_failure',changed),/evidence_hash/);
+  assert.deepEqual(await business(f),before);
+});
+
+test('AV input retry cannot exceed the authorized repair-call limit',async()=>{
+  const {f,args,attempt,settle}=await failedAVFixture();
+  await rpc('settle_av_input_failure',settle);
+  await db.query("update morpheuswire_production_budgets set plan=jsonb_set(plan,'{contract_repair_call_cap}','0') where id=$1",[f.run]);
+  const successor=(await db.query("select extensions.uuid_generate_v5($1,'av-input-repair/v1') id",[attempt])).rows[0].id;
+  const retry=[...args];retry[2]=successor;retry[4]='e'.repeat(64);
+  const before=await business(f);
+  await assert.rejects(rpc('reserve_production_av_observation',retry),/limit|capacity|cap/);
+  assert.deepEqual(await business(f),before);
 });
 test('frames dispatch video after settlement, and a machine clip commits once with retained discrepancies',async()=>{
   const f=await clipMachine();const before=await business(f);

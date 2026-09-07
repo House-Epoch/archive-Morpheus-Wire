@@ -92,18 +92,24 @@ class PaidAVObservation:
         urls = []
         origin = self.client.settings.url.rstrip('/')
         for reference in refs:
-            artifact, _ = await self.cloud.read(project_id=project_id, user_id=user_id,
+            artifact, media_bytes = await self.cloud.read(project_id=project_id, user_id=user_id,
                 artifact_id=reference['artifact_id'], maximum_bytes=100_000_000)
             if artifact.reference() != reference:
                 raise AVAuditError('Audit media changed before request preparation')
-            url = await self.client.create_signed_url(artifact.bucket, artifact.object_key, expires_in=86400)
-            claims = _token(url, origin=origin, bucket=artifact.bucket, object_key=artifact.object_key)
-            urls.append({'reference': reference, 'url': url, 'issued_at': claims['iat'], 'expires_at': claims['exp']})
+            from pipeline.directing.av_file_transport import stage, object_key
+            item = {'reference': reference}
+            transport = await stage(self.client, artifact, media_bytes)
+            if transport is not None:
+                item['transport'] = transport
+            key = object_key(item)
+            url = await self.client.create_signed_url(artifact.bucket, key, expires_in=86400)
+            claims = _token(url, origin=origin, bucket=artifact.bucket, object_key=key)
+            urls.append({**item, 'url': url, 'issued_at': claims['iat'], 'expires_at': claims['exp']})
         prompt = canonical({'COMPLETE_AUTHORED_CONTEXT': context, 'EXACT_SOURCE_EVIDENCE': source,
             'REFERENCE_IMAGE_ORDER': source['image_references']}).decode()
         snapshot_tariff = tariff(request_profile_id, revision=snapshot['plan']['tariff_revision'],
             recorded_at=approval['recorded_at']).reservation_snapshot(spec['maximum_quantities'])
-        request = {'format': 'ms.paid_av_observation/v1', 'project_id': project_id, 'owner_user_id': user_id,
+        request = {'format': 'ms.paid_av_observation/v2', 'project_id': project_id, 'owner_user_id': user_id,
             'run_id': run_id, 'request_profile_id': request_profile_id,
             'profile': {key: value for key, value in spec.items() if key not in {'meters', 'maximum_quantities'}},
             'input_reference': input_reference, 'approval_reference': approval_reference,
@@ -153,6 +159,8 @@ class PaidAVObservation:
                 artifact_id=item['reference']['artifact_id'], maximum_bytes=100_000_000)
             if artifact.reference() != item['reference']:
                 raise AVAuditError('Exact full audit media unavailable before submission')
+            from pipeline.directing.av_file_transport import verify
+            await verify(self.client, item)
 
     async def execute(self, *, project_id: str, user_id: str, run_id: str, attempt_id: str,
                       job_id: str, fence_token: str, fence_version: int) -> dict:
@@ -163,6 +171,8 @@ class PaidAVObservation:
         attempt = recovered['attempt']
         request = await self._restore(project_id, user_id, attempt)
         if attempt['status'] == 'complete':
+            if attempt.get('outcome') == 'provider_failed':
+                return {'status': 'provider_failed', 'attempt': attempt, 'automatic_acceptance': False}
             artifact, raw = await self.cloud.read(project_id=project_id, user_id=user_id,
                 artifact_id=attempt['artifact_id'], maximum_bytes=4_000_000)
             report = json.loads(raw)
@@ -218,6 +228,11 @@ class PaidAVObservation:
             attempt = await self.budget.record_response(**service_ids, request_digest=request['request_digest'],
                 provider_request_id=response['id'], response_manifest=raw.reference())
             response_reference = raw.reference()
+        from pipeline.production.av_input_failure import matches, settle
+        if matches(request, response):
+            return await settle(self, identity={'project_id': project_id, 'user_id': user_id, 'run_id': run_id},
+                fence={'job_id': job_id, 'fence_token': fence_token, 'fence_version': fence_version},
+                attempt=attempt, request=request, response=response, response_reference=response_reference)
         try:
             cost, usage = observed_cost(request, response)
         except AVAuditError as exc:

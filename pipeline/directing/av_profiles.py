@@ -82,7 +82,10 @@ def observed_cost(request: dict, response: dict) -> tuple[int, dict]:
     value = profile(request['request_profile_id'])
     if response.get('model') != value['model'] or response.get('status') not in {'succeeded', 'canceled', 'aborted', 'failed'}:
         raise AVAuditError('Exact terminal model receipt required for accounting')
-    if response.get('version') != value['model_version']:
+    official_hidden = (request.get('format') == 'ms.paid_av_observation/v2'
+        and request['request_profile_id'] == AV and response.get('version') == 'hidden'
+        and value['endpoint'] == '/models/google/gemini-3.1-pro/predictions')
+    if response.get('version') != value['model_version'] and not official_hidden:
         raise AVAuditError('Observation model version differs from its authorized billing contract')
     metrics = response.get('metrics')
     if not isinstance(metrics, dict):
@@ -122,7 +125,7 @@ def observed_cost(request: dict, response: dict) -> tuple[int, dict]:
 
 
 def validate_request(request: dict, *, for_submission: bool = False) -> dict:
-    if (request.get('format') != 'ms.paid_av_observation/v1'
+    if (request.get('format') not in {'ms.paid_av_observation/v1', 'ms.paid_av_observation/v2'}
             or digest({k: v for k, v in request.items() if k != 'request_digest'}) != request.get('request_digest')):
         raise AVAuditError('Immutable audiovisual request digest changed')
     value = profile(request['request_profile_id'])
@@ -142,7 +145,13 @@ def validate_request(request: dict, *, for_submission: bool = False) -> dict:
         original = urlsplit(item['reference']['durable_uri'])
         if original.scheme != 'supabase' or not original.netloc or not original.path:
             raise AVAuditError('Original cloud media reference required')
-        claims = _token(item['url'], origin=request['origin'], bucket=original.netloc, object_key=original.path[1:])
+        from pipeline.directing.av_file_transport import object_key, SUFFIXES
+        if request['format'] == 'ms.paid_av_observation/v1' and 'transport' in item:
+            raise AVAuditError('Historical audit transport cannot change')
+        if (request['format'] == 'ms.paid_av_observation/v2' and item['reference']['media_type'] in SUFFIXES
+                and 'transport' not in item):
+            raise AVAuditError('Named video/audio transport required')
+        claims = _token(item['url'], origin=request['origin'], bucket=original.netloc, object_key=object_key(item))
         if (claims['iat'] != item.get('issued_at') or claims['exp'] != item.get('expires_at')
                 or claims['exp']-claims['iat'] != 86400):
             raise AVAuditError('Exact signed original media lifetime required')
