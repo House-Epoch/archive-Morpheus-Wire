@@ -113,6 +113,7 @@ def assemble_speech_tags(
     *,
     run: str = "package",
     parent_prefixes: tuple[str, ...] = ("dlg_",),
+    parent_ids: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Mint or supersede ``spk_`` nodes for performable ``dlg_`` lines only."""
     run_id = (run or "package").strip() or "package"
@@ -121,6 +122,8 @@ def assemble_speech_tags(
 
     for prefix in parent_prefixes:
         for node in store.nodes(prefix=prefix):
+            if parent_ids is not None and node.cid not in parent_ids:
+                continue
             fields = dict(node.fields or {})
             if not is_performable_dialogue(fields):
                 continue
