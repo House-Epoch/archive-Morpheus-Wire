@@ -16,6 +16,7 @@ def matches(request, response):
         and response.get('version') in {'hidden', request['profile']['model_version']}
         and response.get('status') == 'failed' and response.get('error') == ERROR
         and response.get('output') is None
+        and isinstance(response.get('metrics'), dict)
         and set(response.get('metrics', {})) <= {'predict_time', 'total_time'})
 
 

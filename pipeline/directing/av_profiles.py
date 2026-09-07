@@ -149,7 +149,7 @@ def validate_request(request: dict, *, for_submission: bool = False) -> dict:
         if request['format'] == 'ms.paid_av_observation/v1' and 'transport' in item:
             raise AVAuditError('Historical audit transport cannot change')
         if (request['format'] == 'ms.paid_av_observation/v2' and item['reference']['media_type'] in SUFFIXES
-                and 'transport' not in item):
+                and not isinstance(item.get('transport'), dict)):
             raise AVAuditError('Named video/audio transport required')
         claims = _token(item['url'], origin=request['origin'], bucket=original.netloc, object_key=object_key(item))
         if (claims['iat'] != item.get('issued_at') or claims['exp'] != item.get('expires_at')
