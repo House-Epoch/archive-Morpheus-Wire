@@ -8219,7 +8219,17 @@ async def _storyatom_job_prerequisite_issues(
                 if not recovered:
                     issues.append(f"{producer_key} status is {status or 'unknown'}")
 
-    if not fact_ready:
+    resume_authored_tail = False
+    if not fact_ready and job_key == "script_generation" and not issues:
+        # References gate initial scene/beat authoring. A durable completed
+        # scene/beat fan-out is reused by run_stage3; its later-wave recovery
+        # must not depend on the package that this very recovery finishes.
+        # Producer failures/active claims above remain blocking, and this
+        # evidence never marks reference rendering complete.
+        from pipeline.storyatom.adapter import script_tail_resume_ready
+
+        resume_authored_tail = script_tail_resume_ready(project_dir)
+    if not fact_ready and not resume_authored_tail:
         issues.append(f"current Story Atom fact {required_fact} is false")
     return issues
 

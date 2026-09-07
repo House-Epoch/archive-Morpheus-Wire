@@ -2319,3 +2319,19 @@ async def test_clip_render_activity_marker_populates_current_activity() -> None:
     # Marker lines are structured progress, not log text: they must not reach
     # the stderr/stdout tail that a failure excerpt is built from.
     assert tail == ["Rendering video clips..."]
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('producer_status,resume_ready,expected', [
+    ('complete', True, []),
+    ('complete', False, ['current Story Atom fact references_complete is false']),
+    ('running', True, ['reference_build status is running', 'current Story Atom fact references_complete is false']),
+    ('error', True, ['reference_build status is error', 'current Story Atom fact references_complete is false']),
+])
+async def test_script_tail_resume_preserves_upstream_fences(tmp_path, monkeypatch, producer_status, resume_ready, expected):
+    from types import SimpleNamespace
+    monkeypatch.setattr('pipeline.storyatom.graph_handle.open_story_atom_graph',
+                        lambda _: SimpleNamespace(ready=True, gate_facts=lambda: {'references_complete': False}))
+    monkeypatch.setattr('pipeline.storyatom.adapter.script_tail_resume_ready', lambda _: resume_ready)
+    persistence = _ProducerRows({'reference_build': producer_status})
+    assert await worker._storyatom_job_prerequisite_issues(persistence, 'proj', 'script_generation', tmp_path) == expected
+    assert persistence.updates == []

@@ -127,3 +127,22 @@ def test_picture_leaf_presence_cannot_hide_unfinished_paid_calls(checkpoint, mon
         with pytest.raises(adapter.StoryAtomStageError,match='unfinished authoring calls'):
             adapter.run_stage4(checkpoint.parent,engine)
     assert calls==[('7','8')]
+
+@pytest.mark.parametrize('stale,package_ready,later,expected', [
+    (False, True, True, True),
+    (True, True, True, False),
+    (False, False, True, False),
+    (False, True, False, False),
+])
+def test_tail_resume_requires_current_complete_authorship(checkpoint, monkeypatch, stale, package_ready, later, expected):
+    with sqlite3.connect(checkpoint/'store.db') as c:
+        if later:
+            c.execute("insert into authoring_calls values(4,'story','blocking_agent','comic','page_0001','incomplete','7')")
+        if stale:
+            c.execute("update nodes set stale=1 where cid='page_0001'")
+    monkeypatch.setattr(adapter,'read_onboarding_config',lambda _: {})
+    monkeypatch.setattr(adapter,'storyatom_project_id',lambda *_: 'story')
+    monkeypatch.setattr(adapter,'sandbox_root',lambda _: checkpoint.parent)
+    monkeypatch.setattr(adapter,'project_scope',lambda *_: 'comic')
+    monkeypatch.setattr(adapter,'_stage3_package_complete',lambda *_: package_ready)
+    assert adapter.script_tail_resume_ready(checkpoint.parent) is expected
