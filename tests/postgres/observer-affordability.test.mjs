@@ -64,6 +64,7 @@ before(async()=>{
   await db.exec("create unique index mw_production_av_source_once on morpheuswire_av_observation_authorizations(run_id,request_profile_id) where approval->>'format'='ms.production_av_authorization/v1'");
   await migration('20260907060000_ms_av_input_failure_recovery.sql');
   await migration('20260907063000_ms_full_av_commitment.sql');
+  await migration('20260907064000_ms_reserved_av_capacity.sql');
   await db.exec('set role service_role');
 });
 after(async()=>{await db.close();});
@@ -187,6 +188,9 @@ test('automatic video earmarks full AV money and its call before direction, with
   assert.equal(before.attempts.length,0);
   assert.deepEqual(await rpc('ensure_observer_commitment',f.ensure),first);assert.deepEqual(await facts(f),before);
   await rpc('reserve_director_request',reasoning(f));await rpc('reserve_media_request',media(f));
+  // $7 total authorization covers the existing $5.8 AV earmark, not two copies.
+  await rpc('require_production_av_capacity',[f.run,owner,f.media,f.job,f.fence,1]);
+  await assert.rejects(rpc('require_production_av_capacity',[f.run,owner,f.media,f.job,randomUUID(),1]),/fence/);
 });
 
 for(const [name,overrides] of [['total money',{authorized_micro_usd:5819999}],

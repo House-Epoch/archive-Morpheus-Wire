@@ -291,6 +291,8 @@ class DirectorRuntime:
     async def _machine_take_review(self, stage: str, row: dict, candidate: dict, state: dict) -> dict | None:
         """Consume saved evidence; complete missing clip observation without rerendering."""
         if stage == 'clips':
+            from pipeline.directing.clip_candidate_lineage import recover
+            row, candidate = await recover(self, row, candidate)
             evidence = await self.read(candidate['acceptance']['observation_evidence_reference'], 'manifest')
             if not evidence.get('av_observation'):
                 upgraded = await self._complete_clip_observation(row, candidate, evidence, state)
@@ -724,7 +726,9 @@ class DirectorRuntime:
                 'board_revision': 'board_' + self.id(target, 'accepted_board', revision),
                 'predecessor_take_id': state['slots'][index-1]['accepted_take_id'] if index else None,
                 'input_reference': input_ref, 'direction_reference': decision_ref, 'artifact_reference': artifact_ref,
-                'observation_reference': observation_ref, 'director_attempt_id': director_id, 'observer_attempt_id': observer_id}
+                'observation_reference': observation_ref,
+                'director_attempt_id': directed['attempt']['id'] if stage == 'clips' else director_id,
+                'observer_attempt_id': observer_id}
             if stage == 'frames':
                 acceptance['image_attempt_id'] = media_id
             else:
