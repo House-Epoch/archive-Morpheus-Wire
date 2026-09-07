@@ -304,3 +304,25 @@ Validation: 29 focused tests and 7 subtests pass. The broad wave-runner comparis
 Vendor `e8e5c0cb6220d215ca6a2df6d8f9ac8e480b00f8` records idempotent speech-to-source dependency edges and supports rebuilding only selected dialogue parents. Previously a speech chunk's field-only parent pointer was invisible to staleness propagation.
 
 The operator recovery accepts exact, reviewed source extents and node versions, uses the existing strict source contract, and publishes through the existing fenced source-repair transaction. It retains source bytes and all prior authoring-call rows, records machine edits explicitly, restores mechanical speech chunks, and invalidates downstream authored content. A complete outline with those audited invalidations can use the normal authorized retry route; its execution starts at the invalidated suffix instead of replaying the completed source prefix. No database migration is required.
+
+## Current-attempt progress (2026-09-07)
+
+Vendor `0f95506d1347cf02a3bfb5cb2b338c9c8814211c` resets status to the first requested wave and updates phase/progress at wave start. A retry previously cleared its old error while retaining phase 8 and 100 percent, so an active wave-3 recovery looked like completed scripting. The source is corrected at the status writer; Studio does not clamp or conceal the old value.
+
+Validation: 9 CLI diagnostic tests passed. Full CLI comparison has two identical pre-existing failures on unchanged main (42 passed) and the change (43 passed). Deployment must wait for the live paid authoring job to reach a safe boundary.
+
+## Failed-primer barrier (2026-09-07)
+
+Vendor `b44b164674c3b104b06c4e68cb8e5256c035dfa7` propagates a priming call's failure to waiting agents before they create authoring records or submit requests. The live chronology timeout exposed a teardown race that released three siblings immediately before cancelling them. Six focused tests pass; the broad wave suite has the same 14 baseline failures (125 passing baseline, 126 change, 9 subtests each).
+
+## Dialogue Astra routing (2026-09-07)
+
+Vendor `1bf5c67f16129316048c40df49de79c484d619e7` routes dialogue extraction to the dedicated `openai-astra` tier (`gpt-6-astra`, low reasoning), as requested. Other agents retain their routes. The OpenAI request-body regression confirms exact model/effort, JSON output, completion cap and omitted temperature. 54 vendor configuration/transport/routing tests pass. Morpheus adds Astra's published rate including the >272k-input surcharge; two pricing/component tests pass. No migration. This does not establish live extraction accuracy or resolve existing source-contract discrepancies.
+
+Astra cost completion: cache-write tokens are harvested from the preserved native provider usage, retained in token-usage metadata, and priced as a 25-percent premium on their existing uncached-input charge. Additive migrations `20260907234132_rate_card_sync_2026_09_07.sql` and `20260907234239_astra_cache_write_cost.sql` synchronize the database rate card and extend the current cost trigger without changing its override/provenance behavior. A transaction-rolled-back live trigger test calculated USD 0.811193 for the real Astra evaluation's 40,328 input / 40,325 cache-write / 6,142 completion tokens. This is a rate-card estimate, not an invoice settlement claim.
+
+### Dialogue tag authority and Astra accounting — 2026-09-07
+
+Story Atom pin a2f7f259e538bd25effd6d0fff449255c8aab318 consumes authoritative dialogue extractions without requiring a contiguous substring of formatted source. Attribution and Markdown can interrupt speech; coordinate bounds, grid format and source identity remain enforced. Historical exact-source repair explicitly opts into strict text validation. No historical request is rewritten.
+
+Astra low dialogue routing and standard Astra token accounting include cached reads, cache-write premium and long-context multipliers. Additive migrations 20260907234132 and 20260907234239 were applied to the live database without rewriting historical charges. The live dialogue replay's token estimate is $0.811193; this is a rate-card estimate, not invoice reconciliation or full production proof.

@@ -5,7 +5,7 @@ The vendor writes ``story_atom/<project_id>/usage.json`` (format
 stages 1 and 3 when Story Atom authors, so the CLI testbed and
 ``reports/ensemble_run.json`` under-report cost and call counts.
 
-This module is pure I/O against the sandbox + ``reports/agent_outputs/`` —
+This module is pure I/O against the sandbox + ``reports/agent_outputs/`` â€”
 it never imports ``vendors/``.
 """
 
@@ -757,6 +757,9 @@ def _record_storyatom_billing_row(
                 return value
         return 0
 
+    provider_usage = raw.get("usage_raw") or (raw.get("provider_usage") or {}).get("raw") or {}
+    details = provider_usage.get("prompt_tokens_details") or provider_usage.get("input_tokens_details") or {}
+    cache_writes = int(raw.get("cache_write_tokens") or details.get("cache_write_tokens") or 0)
     try:
         record_token_usage_sync(
             provider=provider,
@@ -766,6 +769,7 @@ def _record_storyatom_billing_row(
             output_tokens=_int("output_tokens"),
             reasoning_tokens=_int("reasoning_tokens"),
             cached_input_tokens=_int("cache_hit_tokens", "cached_input_tokens"),
+            cache_write_tokens=cache_writes,
             project_id=str(project_id or "").strip() or None,
             request_id=identity,
             # None: Morpheus prices the row from its own rate card (M-2/M-3).

@@ -32,7 +32,7 @@ import os
 import time
 import uuid
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any
 
@@ -182,6 +182,7 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # $0.00; Morpheus now re-prices every harvested row from this card
     # (2026-09-04 Production Audit, M-2).
     ("openai", "gpt-5.6-sol"):                PricingRow("openai", "gpt-5.6-sol",                4.00, 20.00, 20.00, 0.40),
+    ("openai", "gpt-6-astra"):                PricingRow("openai", "gpt-6-astra",                10.00, 50.00, 50.00, 1.00),
     ("openai", "gpt-5.6-terra"):              PricingRow("openai", "gpt-5.6-terra",              2.00, 12.00, 12.00, 0.20),
     ("openai", "gpt-5.6-luna"):               PricingRow("openai", "gpt-5.6-luna",               0.20, 1.20, 1.20, 0.02),
 
@@ -263,6 +264,24 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
 }
 
 
+def _token_pricing_row(provider: str, model: str, input_tokens: int) -> PricingRow | None:
+    row = lookup_pricing_row(provider, model)
+    if row and row.provider == 'openai' and row.model == 'gpt-6-astra' and input_tokens > 272_000:
+        return replace(row, input_per_1m_usd=row.input_per_1m_usd * 2,
+                       cached_input_per_1m_usd=row.cached_input_per_1m_usd * 2,
+                       output_per_1m_usd=row.output_per_1m_usd * 1.5,
+                       reasoning_per_1m_usd=row.reasoning_per_1m_usd * 1.5)
+    return row
+
+
+def _cache_write_premium(row: PricingRow, writes: int, uncached: int) -> float:
+    # Cache writes are part of prompt input, priced at 1.25x, not an extra
+    # complete input charge. Keep their premium in the existing input bucket.
+    if row.provider == 'openai' and row.model == 'gpt-6-astra':
+        return min(max(0, int(writes or 0)), uncached) * row.input_per_1m_usd * 0.25 / 1_000_000
+    return 0.0
+
+
 def estimate_token_cost(
     *,
     provider: str,
@@ -271,6 +290,7 @@ def estimate_token_cost(
     output_tokens: int = 0,
     reasoning_tokens: int = 0,
     cached_input_tokens: int = 0,
+    cache_write_tokens: int = 0,
 ) -> float:
     """Client-side cost estimate for a single LLM call at published rates.
 
@@ -283,7 +303,7 @@ def estimate_token_cost(
       billed (exclusive reporting).
     - Reasoning rate equals output rate on current xAI/DeepSeek cards.
     """
-    row = lookup_pricing_row(provider, model)
+    row = _token_pricing_row(provider, model, max(int(input_tokens or 0), int(cached_input_tokens or 0)))
     if row is None:
         return 0.0
 
@@ -301,6 +321,7 @@ def estimate_token_cost(
         uncached = 0
 
     input_cost = uncached * row.input_per_1m_usd / 1_000_000.0
+    input_cost += _cache_write_premium(row, cache_write_tokens, uncached)
     cached_cost = cached_billable * row.cached_input_per_1m_usd / 1_000_000.0
 
     if reason_tok > 0 and reason_tok <= out_tok:
@@ -337,9 +358,10 @@ def _token_component_costs(
     output_tokens: int = 0,
     reasoning_tokens: int = 0,
     cached_input_tokens: int = 0,
+    cache_write_tokens: int = 0,
 ) -> dict[str, float]:
     """Per-bucket USD breakdown matching :func:`estimate_token_cost` math."""
-    row = lookup_pricing_row(provider, model)
+    row = _token_pricing_row(provider, model, max(int(input_tokens or 0), int(cached_input_tokens or 0)))
     zeros = {
         "input_cost_usd": 0.0,
         "output_cost_usd": 0.0,
@@ -370,7 +392,7 @@ def _token_component_costs(
         reasoning_cost = reason_tok * row.reasoning_per_1m_usd / 1_000_000.0
 
     return {
-        "input_cost_usd": round(uncached * row.input_per_1m_usd / 1_000_000.0, 6),
+        "input_cost_usd": round(uncached * row.input_per_1m_usd / 1_000_000.0 + _cache_write_premium(row, cache_write_tokens, uncached), 6),
         "output_cost_usd": round(output_cost, 6),
         "reasoning_cost_usd": round(reasoning_cost, 6),
         "cached_input_cost_usd": round(
@@ -840,6 +862,7 @@ class UsageTracker:
         output_tokens: int = 0,
         reasoning_tokens: int = 0,
         cached_input_tokens: int = 0,
+        cache_write_tokens: int = 0,
         request_kind: str = "chat",
         usage_job: UsageJobHandle | None = None,
         project_id: str | None = None,
@@ -884,6 +907,7 @@ class UsageTracker:
                 output_tokens=out_tok,
                 reasoning_tokens=reason_tok,
                 cached_input_tokens=cached_tok,
+                cache_write_tokens=cache_write_tokens,
             )
         if lookup_pricing_row(provider, model) is None and (
             in_tok or out_tok or reason_tok or cached_tok
@@ -901,12 +925,15 @@ class UsageTracker:
             output_tokens=out_tok,
             reasoning_tokens=reason_tok,
             cached_input_tokens=cached_tok,
+            cache_write_tokens=cache_write_tokens,
         )
         tier_clean = str(tier or "").strip().lower() or None
         metadata_out = _trace_metadata(
             metadata,
             usage_job=usage_job,
         )
+        if cache_write_tokens:
+            metadata_out["cache_write_tokens"] = max(0, int(cache_write_tokens))
         if tier_clean:
             metadata_out.setdefault("tier", tier_clean)
         pricing_model = normalize_pricing_model(provider, model)
