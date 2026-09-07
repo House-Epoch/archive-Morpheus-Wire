@@ -41,8 +41,8 @@ before(async()=>{
     create table morpheuswire_usage_jobs(id uuid primary key,project_id text,user_id uuid,team_id uuid,pipeline_job_id uuid,
       status text,run_id text,created_at timestamptz default now(),completed_at timestamptz);
     create table morpheuswire_token_usage(id uuid primary key,usage_job_id uuid,project_id text,team_id uuid,user_id uuid,
-      provider text,model text,request_kind text,request_id text,input_tokens integer not null default 0,output_tokens integer not null default 0,
-      cached_input_tokens integer not null default 0,reasoning_tokens integer not null default 0,provider_cost_ticks bigint,provider_reported_cost_usd numeric(16,10),metadata jsonb,estimated_cost_usd numeric,rate_card_estimate_usd numeric);
+      provider text,model text,request_kind text check(request_kind in ('chat','responses','completion','image','video','embedding','audio','rerank','other')),request_id text,input_tokens integer not null default 0,output_tokens integer not null default 0,
+      cached_input_tokens integer not null default 0,reasoning_tokens integer not null default 0,provider_cost_ticks bigint,provider_reported_cost_usd numeric(16,10),billing_item_id uuid,metadata jsonb,estimated_cost_usd numeric,rate_card_estimate_usd numeric);
     create table morpheuswire_project_assets(id uuid primary key,project_id text,asset_kind text,checksum_sha256 text,byte_size bigint,
       storage_bucket text,storage_object_path text,content_type text,metadata jsonb);
     create table morpheuswire_outbox_events(id uuid default gen_random_uuid(),run_id uuid,stage_key text,event_type text,payload jsonb,created_at timestamptz default now());
@@ -68,7 +68,8 @@ before(async()=>{
     '20260907054000_ms_automatic_job_revision_binding.sql',
     '20260907055000_ms_clip_continuation_sweep.sql',
     '20260907056000_ms_unrendered_clip_replan.sql',
-    '20260907057000_ms_clip_replan_audit_policy.sql','20260907060000_ms_av_input_failure_recovery.sql']) {
+    '20260907057000_ms_clip_replan_audit_policy.sql','20260907060000_ms_av_input_failure_recovery.sql',
+    '20260907061000_ms_av_usage_schema_alignment.sql']) {
     try {await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));}
     catch(error) {throw new Error(file+': '+error.message,{cause:error});}
   }
@@ -231,6 +232,22 @@ test('known failed AV input settles once from exact receipt and permits one boun
   await assert.rejects(rpc('reserve_production_av_observation',extra),/already_authorized/);
   const lineage=(await db.query('select predecessor_attempt_id from morpheuswire_av_observation_authorizations where attempt_id=$1',[successor])).rows[0];
   assert.equal(lineage.predecessor_attempt_id,attempt);
+  assert.equal(usage.request_kind,'other');
+  await rpc('begin_av_observation',[f.run,owner,successor,f.job,f.fence,1,retry[4]]);
+  const response={id:randomUUID(),status:'succeeded'},responseRef=await asset(f.project,response,'observation');
+  const output=await asset(f.project,{examined:true},'observation');
+  await rpc('record_production_receipt',[f.run,owner,successor,retry[4],response.id,
+    {provider:'replicate',request_id:response.id,response_digest:responseRef.sha256}]);
+  await rpc('record_production_response',[f.run,owner,successor,retry[4],response.id,responseRef]);
+  const cost={basis:'provider_metrics_at_authorized_tariff',request_profile_id:'gemini31_av_24fps_v1',
+    evidence_sha256:'dbde872d3b914f4604d1fc7d80f34526de64683c1960796b61fab92926d052c8',
+    metrics:{token_input_count:10,token_output_count:5},input_tokens:10,output_tokens:5,
+    input_micro_usd_per_token:2,output_micro_usd_per_token:12,actual_micro_usd:80};
+  const params=[f.run,owner,successor,80,0,'delivered',output.artifact_id,
+    {request_id:response.id,status:'succeeded',response_digest:responseRef.sha256,actual_micro_usd:80,actual_generated_ms:0},cost];
+  const delivered=await rpc('settle_av_observation',params);
+  assert.equal(delivered.outcome,'delivered');assert.equal(delivered.actual_micro_usd,80);
+  assert.deepEqual(await rpc('settle_av_observation',params),delivered);
 });
 
 for(const [name,patch] of [['canceled',{status:'canceled'}],['unknown error',{error:'other failure'}],
