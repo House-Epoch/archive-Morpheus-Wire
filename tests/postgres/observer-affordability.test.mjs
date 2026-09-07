@@ -3,7 +3,7 @@
 import {before, after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {uuid_ossp} from '@electric-sql/pglite/contrib/uuid_ossp';
 
@@ -59,10 +59,67 @@ before(async()=>{
     '20260906220000_ms_reasoning_replacements.sql','20260906221000_ms_reasoning_replacement_reservation.sql',
     '20260906233000_ms_run_reasoning_purpose_caps.sql','20260907041000_ms_original_media_usage_lineage.sql',
     '20260907042000_ms_media_creation_usage.sql','20260907043000_ms_observer_affordability.sql',
-    '20260907053000_ms_observer_replacement_commitment.sql']) await migration(file);
+    '20260907053000_ms_observer_replacement_commitment.sql','20260907058000_ms_clip_director_rewrite_commitment.sql']) await migration(file);
   await db.exec('set role service_role');
 });
 after(async()=>{await db.close();});
+
+async function rewriteFixture() {
+  const f=await fresh({category:'video',overrides:{repair_hold_micro_usd:500000}});
+  const allocation=await rpc('ensure_observer_commitment',f.ensure);
+  await rpc('reserve_director_request',reasoning(f));await beginDirector(f);
+  const provider=randomUUID();
+  await rpc('record_production_receipt',[f.run,owner,f.director,sha,provider,
+    {provider:'xai',model:'grok-test',operation:'responses',request_id:provider,response_digest:sha}]);
+  const output=await asset(f.project);
+  await db.query("update morpheuswire_project_assets set metadata=jsonb_set(metadata,'{role}','\"observation\"') where id=$1",[output.artifact_id]);
+  await rpc('record_production_response',[f.run,owner,f.director,sha,provider,output]);
+  await rpc('settle_director_request',[f.run,owner,f.director,1000,0,'delivered',output.artifact_id,
+    {request_id:provider,status:'succeeded',response_digest:sha,actual_micro_usd:1000,actual_generated_ms:0},
+    {input_tokens:100,output_tokens:10,cost_in_usd_ticks:10000000}]);
+  await db.query(`insert into morpheuswire_production_runs(run_id,project_id,owner_user_id,context,context_reference,status)
+    values($1,$2,$3,$4,$5,'ready')`,[f.run,f.project,owner,{review_policy:'automatic_clear',authoring_revision:'story-v1'},f.input]);
+  await db.exec('reset role');
+  const successor=(await db.query("select extensions.uuid_generate_v5($1,'renderer-prompt-repair/v1') id",[f.director])).rows[0].id;
+  await db.exec('set role service_role');
+  const input={format:'morpheus.video_director_input/v2',task_json:JSON.stringify({CALL:{decision_id:'direction_'+successor},
+    EXECUTION:{compiler_feedback:{format:'ms.renderer_prompt_repair/v1',actor:'machine',previous_attempt_id:f.director,
+      previous_decision_reference:output,measurement:'Prompt has 4590 Unicode characters; profile permits 4096.'}}})};
+  const raw=JSON.stringify(input),ref=await asset(f.project),hash=createHash('sha256').update(raw).digest('hex');
+  await db.query('update morpheuswire_project_assets set checksum_sha256=$2 where id=$1',[ref.artifact_id,hash]);ref.sha256=hash;
+  return {f,allocation,successor,args:[f.run,owner,f.director,successor,ref,raw,f.job,f.fence,1]};
+}
+
+test('settled clip direction can rewrite against one unchanged observation hold and reserve once',async()=>{
+  const {f,allocation,successor,args}=await rewriteFixture(),before=await facts(f);
+  const binding=await rpc('bind_clip_director_rewrite',args);
+  assert.equal(binding.actor,'machine');assert.equal(binding.commitment_id,allocation.id);
+  assert.deepEqual(await facts(f),before);
+  assert.deepEqual(await rpc('bind_clip_director_rewrite',args),binding);
+  const reserve=reasoning(f);reserve[2]=successor;reserve[5]=true;reserve[11]='contract_repair';
+  await rpc('reserve_director_request',reserve);
+  const after=await facts(f);assert.equal(after.budget.held_micro_usd,before.budget.held_micro_usd+10000);
+  assert.deepEqual(after.allocations,before.allocations);
+  await rpc('reserve_director_request',reserve);assert.deepEqual(await facts(f),after);
+  assert.equal((await rpc('begin_director_request',[f.run,owner,successor,f.job,f.fence,1,sha])).may_submit,true);
+  await rpc('reserve_media_request',media(f));
+  assert.deepEqual((await facts(f)).allocations,before.allocations);
+});
+
+for(const kind of ['fence','owner','identity','input','purchased','unsettled','policy'])
+test('rewrite binding rejects '+kind+' without changing money or paid records',async()=>{
+  const {f,args}=await rewriteFixture();
+  if(kind==='fence')args[7]=randomUUID();
+  if(kind==='owner')args[1]=other;
+  if(kind==='identity')args[3]=randomUUID();
+  if(kind==='input')args[5]='{}';
+  if(kind==='purchased')await rpc('reserve_media_request',media(f));
+  if(kind==='unsettled') {await db.exec('reset role');await db.query('delete from morpheuswire_token_usage where id=$1',[f.director]);await db.exec('set role service_role');}
+  if(kind==='policy')await db.query("update morpheuswire_production_runs set context=jsonb_set(context,'{review_policy}','\"human_every_clip\"') where run_id=$1",[f.run]);
+  const before=await facts(f);
+  await assert.rejects(rpc('bind_clip_director_rewrite',args),/production_/);
+  assert.deepEqual(await facts(f),before);
+});
 
 const tariff={revision:'tariff-v1',provider:'xai',model:'grok-test',operation:'responses',recorded_at:'2026-09-06T00:00:00Z',
   fixed_micro_usd:0,surcharge_basis_points:0,fees_and_taxes_included:false,additional_max_micro_usd:1000,

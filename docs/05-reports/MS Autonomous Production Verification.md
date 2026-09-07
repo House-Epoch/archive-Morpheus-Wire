@@ -469,3 +469,25 @@ passed three live smoke cases, worst gateway p95 770 ms and zero stalls in
 removed; loaded prop pixels measure 320x320 and the location gallery contains
 its source image and six orbital references. Live generated video remains
 outstanding; these are not claims of completed media production.
+
+
+### Rewrite observation allocation, 2026-09-07
+
+The complete-director-prompt deployment (367fb882) passed all 1,051 MS Python
+tests and the full live probe: three signed-in smoke cases, worst gateway p95
+741 ms, zero stalls in 166 log lines. Live recovery then stopped before a new
+request at production_observer_commitment_required. The original observation
+hold was bound to the original director identity, not its bounded rewrite.
+
+Migration 20260907058000_ms_clip_director_rewrite_commitment.sql adds an
+append-only machine binding from each deterministic rewrite to its settled
+predecessor and the same held observer allocation. It requires an active worker
+fence, autonomous run, exact cloud input and paid output identities, settled
+usage, and an unpurchased unfinished clip. It neither transfers nor duplicates
+the original hold. The existing guard retains tariff, budget and purpose-cap
+checks, allowing only registered contract-repair identities to share it.
+Historical requests and settled accounting are unchanged.
+
+465 PostgreSQL contract tests passed, including eight new rewrite cases; eight
+focused Python cases passed. These synthetic tests prove reservation behavior,
+not generated-video quality. Live video proof remains outstanding.
