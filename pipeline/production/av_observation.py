@@ -178,7 +178,12 @@ class PaidAVObservation:
             report = json.loads(raw)
             if report.get('request_digest') != request['request_digest'] or report.get('automatic_acceptance') is not False:
                 raise AVAuditError('Completed advisory artifact differs from its immutable request')
-            return self._result(attempt, artifact.reference(), report)
+            from pipeline.production.av_report_recovery import recover
+            reference, report = await recover(self,
+                {'project_id': project_id, 'user_id': user_id, 'run_id': run_id},
+                {'job_id': job_id, 'fence_token': fence_token, 'fence_version': fence_version},
+                attempt, request, report, artifact.reference())
+            return self._result(attempt, reference, report)
         response_reference = attempt.get('response_manifest')
         if not response_reference and not attempt.get('provider_request_id') and recovered['action'] not in {
                 'cancel_stale_reservation', 'operator_reconciliation', 'no_submission'}:

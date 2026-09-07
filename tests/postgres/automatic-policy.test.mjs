@@ -69,7 +69,7 @@ before(async()=>{
     '20260907055000_ms_clip_continuation_sweep.sql',
     '20260907056000_ms_unrendered_clip_replan.sql',
     '20260907057000_ms_clip_replan_audit_policy.sql','20260907060000_ms_av_input_failure_recovery.sql',
-    '20260907061000_ms_av_usage_schema_alignment.sql']) {
+    '20260907061000_ms_av_usage_schema_alignment.sql','20260907062000_ms_av_report_normalization.sql']) {
     try {await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));}
     catch(error) {throw new Error(file+': '+error.message,{cause:error});}
   }
@@ -234,8 +234,14 @@ test('known failed AV input settles once from exact receipt and permits one boun
   assert.equal(lineage.predecessor_attempt_id,attempt);
   assert.equal(usage.request_kind,'other');
   await rpc('begin_av_observation',[f.run,owner,successor,f.job,f.fence,1,retry[4]]);
-  const response={id:randomUUID(),status:'succeeded'},responseRef=await asset(f.project,response,'observation');
-  const output=await asset(f.project,{examined:true},'observation');
+  const findings={source_sha256:f.record.artifact.sha256,visual_findings:[],dialogue:[],speaker_matches:[],
+    uncertainties:['Slight bobbing; identity unchanged.'],automatic_acceptance:false};
+  const response={id:randomUUID(),status:'succeeded',output:['```json\n',encoded(findings),'\n```']},
+    responseRef=await asset(f.project,response,'observation');
+  const original={format:'ms.operator_av_report/v1',request_profile_id:'gemini31_av_24fps_v1',
+    source_reference:f.record.artifact,provider_response_reference:responseRef,request_digest:retry[4],
+    provider_request_id:response.id,findings:null,contract_warnings:['Expected JSON'],automatic_acceptance:false};
+  const output=await asset(f.project,original,'observation');
   await rpc('record_production_receipt',[f.run,owner,successor,retry[4],response.id,
     {provider:'replicate',request_id:response.id,response_digest:responseRef.sha256}]);
   await rpc('record_production_response',[f.run,owner,successor,retry[4],response.id,responseRef]);
@@ -248,6 +254,25 @@ test('known failed AV input settles once from exact receipt and permits one boun
   const delivered=await rpc('settle_av_observation',params);
   assert.equal(delivered.outcome,'delivered');assert.equal(delivered.actual_micro_usd,80);
   assert.deepEqual(await rpc('settle_av_observation',params),delivered);
+  const normalized={...original,findings,contract_warnings:[]},normalizedRef=await asset(f.project,normalized,'observation');
+  const norm=[f.run,owner,successor,output,encoded(original),encoded(response),normalizedRef,encoded(normalized),f.job,f.fence,1];
+  const stale=[...norm];stale[9]=randomUUID();
+  await assert.rejects(rpc('record_av_report_normalization',stale),/fence/);
+  const changed={...normalized,findings:{...findings,uncertainties:[]}},changedRef=await asset(f.project,changed,'observation');
+  const forged=[...norm];forged[6]=changedRef;forged[7]=encoded(changed);
+  await assert.rejects(rpc('record_av_report_normalization',forged),/changed_findings/);
+  await assert.rejects(db.query('insert into morpheuswire_av_report_normalizations(attempt_id,run_id,original_reference,report_reference,response_reference,actor) values($1,$2,$3,$4,$5,$6)',
+    [successor,f.run,output,normalizedRef,responseRef,'machine']),/permission denied/);
+  const beforeNormalization=await business(f);
+  const acceptanceEvidence={source:f.record.artifact,av_observation:{attempt_id:successor,report_reference:normalizedRef},
+    full_av_report:normalized,full_av_report_canonical:encoded(normalized)};
+  await assert.rejects(rpc('require_clip_av_evidence',[f.run,owner,f.record.artifact,acceptanceEvidence]),/settlement_mismatch/);
+  await rpc('record_av_report_normalization',norm);await rpc('record_av_report_normalization',norm);
+  await rpc('require_clip_av_evidence',[f.run,owner,f.record.artifact,acceptanceEvidence]);
+  assert.deepEqual(await business(f),beforeNormalization);
+  const normalizedRow=(await db.query('select * from morpheuswire_av_report_normalizations where attempt_id=$1',[successor])).rows[0];
+  assert.deepEqual(normalizedRow.report_reference,normalizedRef);assert.deepEqual(normalizedRow.original_reference,output);
+  assert.equal(normalizedRow.actor,'machine');
 });
 
 for(const [name,patch] of [['canceled',{status:'canceled'}],['unknown error',{error:'other failure'}],

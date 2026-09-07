@@ -99,6 +99,13 @@ async def validate_clip_av(client, cloud, *, project_id, user_id, run_id, source
     if len(rows) != 1:
         raise AVAuditError('Exact audiovisual attempt unavailable')
     attempt = rows[0]
+    report_id = proof['report_reference']['artifact_id']
+    if attempt.get('artifact_id') != report_id:
+        normalized = await client.select_rows('morpheuswire_av_report_normalizations', filters={
+            'attempt_id': 'eq.' + attempt['id'], 'run_id': 'eq.' + run_id, 'limit': '1'})
+        if (len(normalized) != 1 or normalized[0]['report_reference'] != proof['report_reference']
+                or normalized[0]['original_reference']['artifact_id'] != attempt.get('artifact_id')):
+            raise AVAuditError('Audiovisual report lacks exact paid normalization lineage')
     report = await service._read(project_id, user_id, proof['report_reference'], role='observation')
     request = await service._restore(project_id, user_id, attempt)
     context = await service._read(project_id, user_id, request['source_evidence']['context_reference'])
@@ -107,7 +114,6 @@ async def validate_clip_av(client, cloud, *, project_id, user_id, run_id, source
             or request_reference is not None and context.get('request_reference') != request_reference):
         raise AVAuditError('Full video/audio report inspected a different director or renderer request')
     if (attempt.get('status') != 'complete' or attempt.get('outcome') != 'delivered'
-            or attempt.get('artifact_id') != proof['report_reference']['artifact_id']
             or attempt.get('actual_micro_usd') is None or not attempt.get('provider_request_id')
             or report.get('contract_warnings') != [] or report.get('source_reference') != source
             or request['source_reference'] != source or request['request_profile_id'] != AV

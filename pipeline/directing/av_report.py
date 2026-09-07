@@ -46,7 +46,11 @@ def report_for(request: dict, response: dict, response_reference: dict) -> dict:
         if request['request_profile_id'] == AV:
             if not isinstance(output, list) or not output or not all(isinstance(item, str) for item in output):
                 raise ValueError('Expected exact Gemini output text chunks')
-            parsed = json.loads(''.join(output), parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
+            text = ''.join(output).strip()
+            # Accept one exact outer JSON code fence, never extract from prose.
+            if text.startswith('```json\n') and text.endswith('\n```'):
+                text = text[8:-4]
+            parsed = json.loads(text, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
             if (not isinstance(parsed, dict) or parsed.get('source_sha256') != request['source_reference']['sha256']
                     or parsed.get('automatic_acceptance') is not False
                     or not isinstance(parsed.get('speaker_matches'), list)

@@ -592,3 +592,28 @@ The two relevant PostgreSQL fixtures now enforce the live category constraint.
 The failed-input test also completes and replays successful successor settlement.
 All 472 PostgreSQL tests passed. No live examination success or complete film
 is claimed at this checkpoint.
+
+## Exact JSON-fence recovery (2026-09-07 03:15 UTC)
+
+The resumed examiner 982b4f47-c332-5f19-ab88-5d84dfe63056 / provider
+3mzx5md33drmy0d0f7avhzxbar succeeded: 91,775 input and 328 output tokens,
+$0.187486 settled. Response 37569ab7-7774-57f2-bc40-374e57ff686c contains
+valid report JSON wrapped in one Markdown JSON code block. The original parser
+stored report fed6d18f-6e6f-5066-82e9-05f55e625d3a with a syntax warning.
+The worker continued from its own queued recovery while Studio's production
+view was closed, but stopped on that report-format warning before acceptance.
+
+The parser now accepts only an exact outer JSON fence, with all source, schema,
+timestamp and uncertainty validation retained. Migration
+20260907062000_ms_av_report_normalization.sql records an append-only machine
+interpretation tied to the original settled report and raw receipt. Its RPC
+checks exact cloud bytes, current execution fence, and that the only report
+changes are the parsed original findings and removal of the syntax warning.
+Acceptance recognizes only this recorded lineage. No original artifact, paid
+request, settled usage or provider receipt is replaced. No new inference or
+render request is needed to recover this response.
+
+58 focused Python tests and 472 PostgreSQL tests pass, including normalization
+replay, forbidden direct writes, altered findings, stale fencing, and rejection
+of unregistered derived evidence before accepting the registered exact evidence.
+This is automated proof; live clip acceptance remains outstanding.
