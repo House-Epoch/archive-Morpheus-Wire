@@ -304,3 +304,9 @@ Validation: 29 focused tests and 7 subtests pass. The broad wave-runner comparis
 Vendor `e8e5c0cb6220d215ca6a2df6d8f9ac8e480b00f8` records idempotent speech-to-source dependency edges and supports rebuilding only selected dialogue parents. Previously a speech chunk's field-only parent pointer was invisible to staleness propagation.
 
 The operator recovery accepts exact, reviewed source extents and node versions, uses the existing strict source contract, and publishes through the existing fenced source-repair transaction. It retains source bytes and all prior authoring-call rows, records machine edits explicitly, restores mechanical speech chunks, and invalidates downstream authored content. A complete outline with those audited invalidations can use the normal authorized retry route; its execution starts at the invalidated suffix instead of replaying the completed source prefix. No database migration is required.
+
+## Current-attempt progress (2026-09-07)
+
+Vendor `0f95506d1347cf02a3bfb5cb2b338c9c8814211c` resets status to the first requested wave and updates phase/progress at wave start. A retry previously cleared its old error while retaining phase 8 and 100 percent, so an active wave-3 recovery looked like completed scripting. The source is corrected at the status writer; Studio does not clamp or conceal the old value.
+
+Validation: 9 CLI diagnostic tests passed. Full CLI comparison has two identical pre-existing failures on unchanged main (42 passed) and the change (43 passed). Deployment must wait for the live paid authoring job to reach a safe boundary.
