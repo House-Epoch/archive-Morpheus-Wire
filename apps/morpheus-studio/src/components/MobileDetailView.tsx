@@ -474,7 +474,7 @@ export function MobileDetailView() {
               <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                 {preview
                   ? `${playable.length} rendered timeline clip${playable.length === 1 ? '' : 's'}${
-                    preview.productionMediaStatus ? ` · ${productionMediaLabel(preview.productionMediaStatus)}` : ''}`
+                    productionMediaLabel(preview.productionMediaStatus) ? ` · ${productionMediaLabel(preview.productionMediaStatus)}` : ''}`
                   : 'Final film'}
               </div>
             </div>
