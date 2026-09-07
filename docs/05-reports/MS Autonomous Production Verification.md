@@ -514,3 +514,20 @@ errors for malformed HTTP 200 responses. 94 persistence tests pass, two skip;
 Production committed $4.905622 and held $3.368804; no clip was purchased.
 The 78c6b654 full probe passed three live smoke tests, p95 931 ms, and zero
 stalls in 145 log lines. Live rendered/observed video proof remains outstanding.
+
+
+### Live provider submission and startup stall
+
+On 46181521, the original clip reservation was submitted once with provider ID
+474eb616-b843-9dc2-bc8b-69d65e9d0ac9. The clip's saved prompt remains 1,620
+characters; the original and rewritten director attempts were recovered rather
+than repurchased. Video generation/observation is still in progress.
+
+The full deployment probe passed all three signed-in smoke cases but FAILED
+its zero-stall requirement: one 1.016-second gateway stall at
+2026-09-07T02:24:03Z, with StripeClient construction under the payment-reconcile
+loop. Startup now awaits payment-client construction in a thread before
+serving requests or scheduling reconciliation. No Stripe API call is made by
+this initialization. Fifteen startup/RPC tests pass, including a thread/order
+assertion. Deployment is deferred until the active paid run reaches a safe
+boundary. This failure is retained rather than hidden by a later probe window.

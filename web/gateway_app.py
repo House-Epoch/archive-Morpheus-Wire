@@ -2522,6 +2522,12 @@ async def startup_event() -> None:
     _require_env("SUPABASE_SERVICE_ROLE_KEY", SUPABASE_SERVICE_ROLE_KEY)
     _require_env("SUPABASE_ANON_KEY", SUPABASE_ANON_KEY)
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
+    # Stripe lazily imports its service graph while constructing the client.
+    # Finish that CPU-heavy work before accepting traffic or starting the
+    # payment sweeper; its first iteration must use the cached client.
+    from core.payments import get_payment_gateway
+
+    await asyncio.to_thread(get_payment_gateway)
     # Live 2026-09-02: /healthz took 3-12 s and Railway answered "Application
     # failed to respond" while Supabase was fast. Log what holds the loop.
     from core.loop_watchdog import install_loop_watchdog

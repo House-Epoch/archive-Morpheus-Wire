@@ -1,4 +1,5 @@
 from unittest.mock import AsyncMock, Mock
+import threading
 
 import pytest
 
@@ -13,7 +14,18 @@ async def test_local_cloud_startup_does_not_run_shared_maintenance(monkeypatch, 
         monkeypatch.setattr(gateway, name, "configured-for-test")
     monkeypatch.setattr(gateway, "get_http_client", Mock())
     monkeypatch.setattr(gateway, "get_supabase_http_client", Mock())
-    monkeypatch.setattr("core.loop_watchdog.install_loop_watchdog", Mock())
+    main_thread = threading.get_ident()
+    warmed = []
+
+    def warm_payment_client():
+        assert threading.get_ident() != main_thread
+        warmed.append(True)
+
+    def install_watchdog(_service):
+        assert warmed == [True]
+
+    monkeypatch.setattr("core.payments.get_payment_gateway", warm_payment_client)
+    monkeypatch.setattr("core.loop_watchdog.install_loop_watchdog", install_watchdog)
     sink = Mock()
     monkeypatch.setattr(gateway, "install_pipeline_event_sink", sink)
     bucket = AsyncMock(side_effect=AssertionError("must not provision shared buckets"))
