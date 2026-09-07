@@ -94,17 +94,51 @@ with Store(Path(r['store']),r['sandbox']) as store:
 '''
 
 
-async def checkpoint_sdk(path, sandbox, *, missing, correct, label, apply=False, proposal=None, repair_id=''):
+_PROP_SDK = r'''
+import json,sys,hashlib
+from dataclasses import asdict
+from pathlib import Path
+from storyatom.store.db import Store
+from storyatom.package.rehydrate import rehydrate_graph
+from storyatom.package.handoff import current_authoring_revision
+def digest(v):
+ return hashlib.sha256(json.dumps(v,sort_keys=True,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+r=json.load(sys.stdin)
+with Store(Path(r['store']),r['sandbox']) as s:
+ before=rehydrate_graph(s); original_nodes=[asdict(n) for n in s.nodes()]; d=r['declaration']; cid=r['correct']
+ assert cid==r['missing'] and cid.startswith('prop_') and s.node(cid) is None
+ assert d['name']==r['label'] and set(d)=={'name','description','source_quote'}
+ fields={'cid':cid,'name':d['name'],'description':d['description'],'seen':True,
+         'source_evidence':d['source_quote'],'modes':[]}
+ proposal={'format':'ms.canonical_body_repair/v1','actor':'machine:source_prop_recovery',
+  'missing_id':cid,'canonical_id':cid,'canonical_label':r['label'],'graph_digest':digest(before),
+  'changes':[{'cid':cid,'operation':'declare_source_prop','fields':fields}],
+  'unfinished_authoring_calls':s.unfinished_authoring_calls()}
+ if not r['apply']: print(json.dumps({'proposal':proposal,'graph':before}))
+ else:
+  assert proposal==r['proposal'], 'Reviewed checkpoint changed'
+  s.write_node(cid=cid,type='prop',wave='2',authored_by='machine:source_prop_recovery',
+               run=r['repair_id'],fields=fields)
+  after=rehydrate_graph(s)
+  assert [asdict(n) for n in s.nodes() if n.cid!=cid]==original_nodes, 'Existing authored nodes changed'
+  assert s.unfinished_authoring_calls()==proposal['unfinished_authoring_calls']
+  print(json.dumps({'graph':after,'audit':[{'author':'machine:source_prop_recovery',
+   'operation':'declare_source_prop','cid':cid,'source_quote':d['source_quote']}],
+   'stale':[],'authoring_revision':current_authoring_revision(s)}))
+'''
+
+
+async def checkpoint_sdk(path, sandbox, *, missing, correct, label, apply=False, proposal=None, repair_id='', declaration=None):
     require(story_atom_installed_ref() == STORY_ATOM_PINNED_REF, 'Pinned Story Atom required')
     env = {key: value for key, value in os.environ.items() if key in {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP'}}
     env['PYTHONUTF8'] = '1'
-    proc = await asyncio.create_subprocess_exec(sys.executable, '-c', _SDK,
+    proc = await asyncio.create_subprocess_exec(sys.executable, '-c', _PROP_SDK if declaration else _SDK,
         cwd=str(vendors_root()/'story_atom'), env=env, stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:
         out, error = await asyncio.wait_for(proc.communicate(canonical({
             'store':str(path), 'sandbox':sandbox, 'missing':missing, 'correct':correct,
-            'label':label, 'apply':apply, 'proposal':proposal, 'repair_id':repair_id})), 60)
+            'label':label, 'apply':apply, 'proposal':proposal, 'repair_id':repair_id, 'declaration':declaration})), 60)
     finally:
         if proc.returncode is None:
             proc.kill()
@@ -113,7 +147,7 @@ async def checkpoint_sdk(path, sandbox, *, missing, correct, label, apply=False,
     return json.loads(out)
 
 
-async def recover_identity(client, *, project_id, owner_user_id, repair_id, missing, correct, label, apply=False):
+async def recover_identity(client, *, project_id, owner_user_id, repair_id, missing, correct, label, apply=False, declaration=None):
     repair_id = str(UUID(repair_id))
     cloud = CloudArtifacts(client, namespace='body-repair-'+repair_id)
     await cloud.authorize(project_id, owner_user_id)
@@ -188,8 +222,14 @@ async def recover_identity(client, *, project_id, owner_user_id, repair_id, miss
         project,base,rows,inputs = await hydrate_source(client,root,project_id=project_id)
         _,grid,files = await asyncio.to_thread(_scratch_source,project,MAX_BYTES)
         require(any(label in item['text'] for item in files), 'Canonical label absent from original source')
+        if declaration:
+            require(set(declaration) == {'name', 'description', 'source_quote'}
+                and declaration['name'] == label
+                and declaration['description'] in declaration['source_quote']
+                and any(declaration['source_quote'] in item['text'] for item in files),
+                'Prop recovery requires exact original-source evidence, not invented description')
         original = (project/base/'store.db').read_bytes()
-        result = await checkpoint_sdk(project/base/'store.db',base.name,missing=missing,correct=correct,label=label)
+        result = await checkpoint_sdk(project/base/'store.db',base.name,missing=missing,correct=correct,label=label, declaration=declaration)
         return project,base,rows,inputs,original,result,{'grid':grid,'files':files}
 
     try:
@@ -211,11 +251,11 @@ async def recover_identity(client, *, project_id, owner_user_id, repair_id, miss
                     'before_graph':await put(await read_asset(client,rows[1]),'graph'),
                     'before_store_projection':await put(fresh['graph'],'graph'),'source':await put(source,'source')}
             result = await checkpoint_sdk(project/base/'store.db',base.name,missing=missing,correct=correct,label=label,
-                                           apply=True,proposal=proposal,repair_id=repair_id)
+                                           apply=True,proposal=proposal,repair_id=repair_id, declaration=declaration)
             refs['after_checkpoint'] = await put((project/base/'store.db').read_bytes(),'checkpoint','application/vnd.sqlite3')
             refs['after_graph'] = await put(result['graph'],'graph')
             proof_ref = await put({'format':'ms.canonical_body_repair_proof/v1','repair_id':repair_id,
-                'project_id':project_id,'owner_user_id':owner_user_id,'actor':'machine:canonical_body_recovery',
+                'project_id':project_id,'owner_user_id':owner_user_id,'actor':proposal['actor'],
                 'proposal':proposal,'references':refs,'audit':result['audit'],'stale':result['stale'],
                 'source_digest':digest(source),'authoring_revision':result['authoring_revision']})
             after = []

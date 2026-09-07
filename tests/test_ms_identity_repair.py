@@ -65,3 +65,17 @@ def test_changed_review_is_rejected_without_writing(checkpoint):
 def test_does_not_guess_a_different_identity_label(checkpoint):
     with pytest.raises(ValueError,match='Exact canonical identity label required'):
         asyncio.run(checkpoint_sdk(checkpoint,'story',missing='cast_wan',correct='xtr_wan',label='Someone Else'))
+
+
+def test_explicit_prop_declaration_preserves_all_existing_nodes_and_call_history(checkpoint):
+    request = dict(missing='prop_fan', correct='prop_fan', label='folded fan',
+        declaration={'name':'folded fan','description':'folded fan',
+                     'source_quote':'She tapped the folded fan against her wrist.'})
+    before = asyncio.run(checkpoint_sdk(checkpoint, 'story', **request))
+    after = asyncio.run(checkpoint_sdk(checkpoint, 'story', **request, apply=True,
+                                      proposal=before['proposal'], repair_id='source-prop'))
+    assert [n for n in after['graph']['nodes'] if n['cid'] != 'prop_fan'] == before['graph']['nodes']
+    prop = next(n for n in after['graph']['nodes'] if n['cid'] == 'prop_fan')
+    assert prop['authored_by'] == 'machine:source_prop_recovery'
+    assert prop['fields']['description'] == 'folded fan'
+    assert after['graph']['unfinished_authoring_calls'] == before['graph']['unfinished_authoring_calls']

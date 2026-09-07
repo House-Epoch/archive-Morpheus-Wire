@@ -33,7 +33,8 @@ def stage3_authorship_complete(sandbox: Path, scope: str) -> bool:
               select max(n.sequence) from authoring_calls n where n.project=c.project
                 and n.agent=c.agent and n.scope=c.scope and n.target=c.target)''',
             (sandbox.name,scope)).fetchall()
-        if not rows or any(row['status'] != 'complete' for row in rows):
+        stage_rows = [row for row in rows if row['wave'] not in {'6','7','8','9','10','11'}]
+        if not stage_rows or any(row['status'] != 'complete' for row in stage_rows):
             return False
         if con.execute('''select 1 from nodes where project=? and is_current=1
             and (scope is null or scope=?) and stale<>0 limit 1''',(sandbox.name,scope)).fetchone():
@@ -49,6 +50,41 @@ def stage3_authorship_complete(sandbox: Path, scope: str) -> bool:
         if second:
             calls = [row for row in rows if row['agent']==second and row['scope']==scope]
             if {row['target'] for row in calls} != containers:
+                return False
+        return True
+    finally:
+        con.close()
+
+
+def later_authorship_started(sandbox: Path, scope: str) -> bool:
+    """A later-wave failure does not invalidate complete stage-three authorship."""
+    con = sqlite3.connect((sandbox/'store.db').resolve().as_uri()+'?mode=ro', uri=True)
+    try:
+        return bool(con.execute("SELECT 1 FROM authoring_calls WHERE project=? AND scope=? AND wave IN ('6','7','8','9','10','11') LIMIT 1",
+                                (sandbox.name,scope)).fetchone())
+    finally:
+        con.close()
+
+
+def frame_authorship_complete(sandbox: Path, scope: str) -> bool:
+    """Require a complete frame-owner result for every current authored scene."""
+    if scope != 'feature-length' or not stage3_authorship_complete(sandbox, scope):
+        return False
+    con = sqlite3.connect((sandbox/'store.db').resolve().as_uri()+'?mode=ro', uri=True)
+    con.row_factory = sqlite3.Row
+    try:
+        scenes = {r['cid'] for r in con.execute("SELECT cid FROM nodes WHERE project=? AND scope=? AND is_current=1 AND authored_by='scene_agent'",
+                                                (sandbox.name,scope)) if r['cid'].startswith('scene_')}
+        calls = con.execute("""SELECT c.* FROM authoring_calls c WHERE c.project=? AND c.scope=? AND c.agent='frame_agent'
+            AND c.sequence=(SELECT max(n.sequence) FROM authoring_calls n WHERE n.project=c.project AND n.scope=c.scope AND n.agent=c.agent AND n.target=c.target)""",
+                            (sandbox.name,scope)).fetchall()
+        if not scenes or {r['target'] for r in calls} != scenes or any(r['status']!='complete' for r in calls):
+            return False
+        pictures = con.execute("SELECT cid,run FROM nodes WHERE project=? AND scope=? AND is_current=1 AND authored_by='frame_agent'",
+                               (sandbox.name,scope)).fetchall()
+        for call in calls:
+            owned = [n for n in pictures if n['cid'].startswith('frame_' + call['target'] + '_')]
+            if not owned or any(n['run'] != call['run'] for n in owned):
                 return False
         return True
     finally:

@@ -15,12 +15,17 @@ async def main():
     for name in ('project-id', 'owner-user-id', 'repair-id', 'missing', 'correct', 'label'):
         parser.add_argument('--' + name, required=True)
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--declaration-json', type=Path, help='Reviewed source-backed prop declaration JSON')
     args = parser.parse_args()
+    values = vars(args)
+    declaration_path = values.pop('declaration_json')
+    if declaration_path:
+        values['declaration'] = json.loads(declaration_path.read_text(encoding='utf-8-sig'))
     client = get_persistence_client()
     if client is None:
         raise RuntimeError('Configured project Supabase service connection required')
     try:
-        print(json.dumps(await recover_identity(client, **vars(args)), indent=2))
+        print(json.dumps(await recover_identity(client, **values), indent=2))
     finally:
         await client.aclose()
 
