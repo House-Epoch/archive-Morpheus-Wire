@@ -347,6 +347,15 @@ class TestStateAndBeatIdentityWorkingSets(RunnerTestCase):
 
 class TestPriming(RunnerTestCase):
 
+    def test_failed_primer_does_not_start_waiting_agents(self) -> None:
+        seen = []
+        runner = self.runner(lambda n, user: TimeoutError("provider deadline"), on_event=seen.append)
+        runner._retry = dataclasses.replace(runner._retry, attempts=1)
+        with self.assertRaisesRegex(TimeoutError, "provider deadline"):
+            self.run_async(runner.run_wave("1"))
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(len([event for event in seen if event["event"] == "call.start"]), 1)
+
     def test_the_first_call_of_a_fanout_runs_alone_then_the_rest_open(self) -> None:
         """One priming call, then the parallelism — never a cold fan-out.
 

@@ -312,14 +312,15 @@ class _Primer:
     """The first call runs alone; everything else waits for it to land.
 
     Not a lock and not a semaphore: exactly one call is let through first, and
-    once it has returned the barrier is open for good. The event is set in a
-    `finally`, so a priming call that raises releases the run rather than hanging
-    every sibling waiting behind a call that will never return.
+    once it has returned the barrier is open for good. A failed primer wakes
+    waiting calls with the same failure, before they create an authoring record
+    or submit a provider request.
     """
 
     def __init__(self) -> None:
         self._claimed = False
         self._done = asyncio.Event()
+        self._failure: BaseException | None = None
 
     async def acquire(self) -> bool:
         """True for the priming call; the rest return False once it has landed."""
@@ -327,10 +328,13 @@ class _Primer:
             self._claimed = True
             return True
         await self._done.wait()
+        if self._failure is not None:
+            raise self._failure
         return False
 
-    def release(self, primed: bool) -> None:
+    def release(self, primed: bool, failure: BaseException | None = None) -> None:
         if primed:
+            self._failure = failure
             self._done.set()
 
 
@@ -803,6 +807,7 @@ class WaveRunner:
         )
         payload = None
         result = None
+        failure = None
         try:
             async with self._sem():
                 self._in_flight += 1
@@ -845,10 +850,12 @@ class WaveRunner:
                     )
                 finally:
                     self._in_flight = max(0, self._in_flight - 1)
+        except BaseException as exc:
+            failure = exc
+            raise
         finally:
-            # Released even on a raise: every sibling of a failed priming call is
-            # waiting on this event, and a run that dies should not hang first.
-            primer.release(primed)
+            # Wake waiters on failure without letting them submit new paid work.
+            primer.release(primed, failure)
 
         assert result is not None and payload is not None
         self._assert_prefix(ctx, result, target)
