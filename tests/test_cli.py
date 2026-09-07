@@ -612,6 +612,24 @@ class RunDiagnosticsTest(_SandboxCase):
         status = self.project.read_json(P.STATUS)
         self.assertEqual(status.get("error"), "")
 
+    def test_retry_running_status_names_current_wave_instead_of_previous_completion(self) -> None:
+        self.project.update_status(status='completed', phase='8', progress_pct=100,
+                                   stopped_at='8', problems=17)
+        original = self.project.update_status
+        running = []
+
+        def capture(**values):
+            result = original(**values)
+            if values.get('status') == 'running':
+                running.append(self.project.read_json(P.STATUS))
+            return result
+
+        self.project.update_status = capture
+        self._run(['1'])
+        self.assertTrue(running)
+        self.assertTrue(all(row['phase']=='1' and row['progress_pct']<100 for row in running))
+        self.assertTrue(all(row.get('stopped_at')=='' and row.get('problems')==0 for row in running))
+
     def test_success_terminal_write_clears_error_restored_mid_run(self) -> None:
         original = self.project.update_status
 

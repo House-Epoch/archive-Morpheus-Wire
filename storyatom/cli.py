@@ -493,6 +493,14 @@ async def run_waves(
         raise ValueError("\n".join(missing))
 
     store = _store(project)
+    def running_event(event):
+        if event.get('event') == 'wave.start':
+            wave = str(event['wave'])
+            project.update_status(status='running', phase=wave,
+                progress_pct=int(WAVE_ORDER.index(wave) * 100 / len(WAVE_ORDER)),
+                error='', run=run_id, waves=list(waves))
+        if on_event is not None:
+            on_event(event)
     pool = ClientPool(cfg, conv_id=project.project_id)
     try:
         runner = WaveRunner(
@@ -506,7 +514,7 @@ async def run_waves(
             # and until now nothing was passing the id it needs to prevent it.
             client_pool=pool,
             prompts=_prompts(cfg),
-            on_event=on_event,
+            on_event=running_event,
             sandbox=project.root,
             gate_waves=gate_waves,
             max_concurrency=cfg.max_concurrency,
@@ -522,7 +530,10 @@ async def run_waves(
         # history, but do not present it as the error of the currently running
         # attempt. Previously status="running" retained status.json.error, so a
         # healthy retry displayed yesterday's traceback until it completed.
-        project.update_status(status="running", error="", run=run_id, waves=list(waves))
+        first_wave = waves[0] if waves else ""
+        project.update_status(status="running", error="", run=run_id, waves=list(waves),
+            phase=first_wave, progress_pct=int(WAVE_ORDER.index(first_wave) * 100 / len(WAVE_ORDER)) if first_wave else 0,
+            stopped_at="", problems=0)
         try:
             try:
                 report = await runner.run(waves)
