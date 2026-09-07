@@ -42,6 +42,17 @@ async def observe_clip(runtime, *, artifact_reference, input_reference, request_
     service = runtime.av_observer
     attempt_id = str(uuid5(UUID(runtime.identity['run_id']),
         'production-av:'+artifact_reference['artifact_id']+':'+request_reference['artifact_id']))
+    for _ in range(runtime.context['plan']['contract_repair_call_cap'] + 1):
+        if not await runtime._attempt_exists(attempt_id):
+            break
+        existing = await service.execute(**runtime.identity, **runtime.fence, attempt_id=attempt_id)
+        if existing['status'] != 'provider_failed':
+            if existing['status'] == 'quality_report_ready':
+                return {'status': 'ready', 'attempt_id': attempt_id, 'report_reference': existing['output_reference']}
+            return existing
+        attempt_id = str(uuid5(UUID(attempt_id), 'av-input-repair/v1'))
+    else:
+        raise AVAuditError('Audiovisual input repair exhausted the authorized attempt allowance')
     if not await runtime._attempt_exists(attempt_id):
         original = await runtime.read(input_reference, 'manifest')
         import json

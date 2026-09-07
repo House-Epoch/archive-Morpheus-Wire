@@ -531,3 +531,41 @@ serving requests or scheduling reconciliation. No Stripe API call is made by
 this initialization. Fifteen startup/RPC tests pass, including a thread/order
 assertion. Deployment is deferred until the active paid run reaches a safe
 boundary. This failure is retained rather than hidden by a later probe window.
+
+
+### Examiner input transport and narrowly scoped failed-run recovery
+
+Native Studio playback shows the generated first clip; screenshot:
+20260907-live-first-video.png in the central verification log directory.
+The settled clip is 73f484a5-c4f7-5122-b1ae-11a13c931a87, measured 3,042 ms,
+provider 474eb616-b843-9dc2-bc8b-69d65e9d0ac9, $0.760000. It is generated,
+not yet machine-accepted.
+
+Examiner request 2296fba0-aed8-5de8-bbfb-80a338250a03 / provider
+xa3fp2yq65rmt0d0f6s8gcs85m failed in MIME preprocessing before analysis.
+Its exact terminal response is 1c3e9bc6-98d4-5b46-9218-07afebf35fbc; the
+provider returned version hidden and no output or token quantities. The run
+correctly retained its $5.80 reservation pending reconciliation.
+
+New AV requests use ms.paid_av_observation/v2. A named source.mp4/source.wav
+Storage object is create-only and byte-verified against the original artifact,
+with exact hash/size/MIME and signed-path binding in the request. The source
+artifact and historical v1 request remain unchanged. Official Gemini requests
+explicitly accept the documented hidden response-version marker; the original
+model metadata version and schema are still verified before submission.
+
+Migration 20260907060000_ms_av_input_failure_recovery.sql narrowly settles
+only this exact official Gemini MIME-input failure at zero using the retained
+terminal response and Replicate's failed-run policy. Other failures, cancellation,
+outputs and unexpected billing metrics remain unreconciled. Shared-schema token
+counters retain zero defaults but are explicitly marked unobserved, not used as
+a cost basis. Each retry is linked to its failed predecessor, uses the existing
+repair purpose and call limits, and cannot buy another clip.
+
+Sources verified 2026-09-07: [failed-run billing policy](https://replicate.com/docs/topics/billing#failed-and-canceled-runs),
+[official endpoint version semantics](https://sdks.replicate.com/resources/models/subresources/predictions/methods/create/),
+and [Gemini input schema](https://replicate.com/google/gemini-3.1-pro/api/schema).
+126 focused Python tests and 471 PostgreSQL tests passed, followed by 79
+autonomous-policy database cases including the added repair-limit check. Live
+retry, completed audiovisual observation and automatic clip acceptance remain
+outstanding at this checkpoint.

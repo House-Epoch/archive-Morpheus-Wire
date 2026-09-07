@@ -429,7 +429,7 @@ async def test_expired_url_or_changed_reference_fails_before_begin_and_direct_tr
         # Direct input lifetime validation cannot be bypassed by recomputing a digest.
         original['issued_at'] -= 172800
         original['expires_at'] -= 172800
-        payload = {'url': request['source_reference']['durable_uri'].removeprefix('supabase://'),
+        payload = {'url': original['url'].split('/object/sign/')[1].split('?')[0],
             'iat': original['issued_at'], 'exp': original['expires_at']}
         token = base64.urlsafe_b64encode(canonical(payload)).decode().rstrip('=')
         original['url'] = original['url'].split('?')[0]+'?token=header.'+token+'.signature'
@@ -441,6 +441,40 @@ async def test_expired_url_or_changed_reference_fails_before_begin_and_direct_tr
         assert 'morpheuswire_begin_av_observation' not in db.rpcs
     finally:
         await service.transport.aclose()
+
+
+@pytest.mark.asyncio
+async def test_named_video_transport_rehydrates_exact_bytes_and_rejects_corruption(clip):
+    from pipeline.directing.av_file_transport import verify
+    db, service, request, _ = await _observation(clip)
+    try:
+        item = request['media_urls'][0]
+        assert request['format'] == 'ms.paid_av_observation/v2'
+        assert item['transport']['object_key'].endswith('/source.mp4')
+        assert item['transport']['sha256'] == request['source_reference']['sha256']
+        await verify(db, item)
+        db.download_storage_object = AsyncMock(return_value=b'changed clip')
+        with pytest.raises(AVAuditError, match='original cloud media bytes'):
+            await verify(db, item)
+    finally:
+        await service.transport.aclose()
+
+
+def test_official_hidden_version_is_explicit_and_legacy_version_binding_stays_strict():
+    response = terminal(version='hidden')
+    assert observed_cost({'format': 'ms.paid_av_observation/v2', 'request_profile_id': AV}, response)[0] >= 0
+    with pytest.raises(AVAuditError, match='version'):
+        observed_cost({'format': 'ms.paid_av_observation/v1', 'request_profile_id': AV}, response)
+
+
+def test_only_exact_official_mime_failure_can_use_nonbillable_policy():
+    from pipeline.production.av_input_failure import ERROR, matches
+    request = {'request_profile_id': AV, 'profile': profile(AV)}
+    response = terminal(version='hidden', status='failed', error=ERROR, output=None, metrics={'predict_time': 2.8})
+    assert matches(request, response)
+    for patch in ({'status': 'canceled'}, {'error': 'unknown failure'}, {'model': 'different'},
+                  {'version': 'unknown'}, {'output': ['result']}, {'metrics': {'token_input_count': 12}}):
+        assert not matches(request, {**response, **patch})
 
 
 @pytest.mark.asyncio
