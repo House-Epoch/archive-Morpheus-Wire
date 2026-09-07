@@ -233,7 +233,10 @@ describe('production approval behavior', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('defaults to one automatic budget authority without a separate browser stage submission', async () => {
+  it.each([
+    { target: 1, maximum: 1, lower: 1, mode: 'exact' },
+    { target: 12, maximum: 24, lower: 11, mode: 'banded' },
+  ])('submits the frozen $mode frame band under one automatic budget authority', async allocation => {
     vi.spyOn(API.productionRuns, 'bootstrap').mockResolvedValue({ authoring_revision: 'revision-1',
       scenes: [{ scene_id: 'scene-1', title: 'Opening', scope: 'short-film' }], scopes: ['short-film'],
       prerequisites: [], tariff_revision: 'tariff-1', capability_revision: 'cap-1' });
@@ -257,11 +260,14 @@ describe('production approval behavior', () => {
     expect(screen.getByRole('button', { name: 'Authorize production budget' })).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: /Allow visual framing/ }));
     fireEvent.change(screen.getByLabelText('Preparation instruction'), { target: { value: 'Frame the existing story clearly.' } });
+    fireEvent.change(screen.getByLabelText('Opening target'), { target: { value: String(allocation.target) } });
+    fireEvent.change(screen.getByLabelText('Opening maximum'), { target: { value: String(allocation.maximum) } });
     fireEvent.click(screen.getByRole('button', { name: 'Authorize production budget' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(create.mock.calls[0][1]).toMatchObject({ review_policy: 'automatic_clear', authorize_framing: true, authorize_clip_timing: false, scope: 'short-film',
-      plan: { authorized_micro_usd: 10000001, frame_mode: 'exact', requested_frames: 1,
-        scene_allocations: [{ scene_id: 'scene-1', minimum: 1, target: 1, maximum: 1 }] } });
+      plan: { authorized_micro_usd: 10000001, frame_mode: allocation.mode, requested_frames: allocation.target,
+        lower_frames: allocation.lower, upper_frames: allocation.target, reserve_slots: 0,
+        scene_allocations: [{ scene_id: 'scene-1', minimum: 1, target: allocation.target, maximum: allocation.maximum }] } });
     expect(stage).not.toHaveBeenCalled();
   });
 

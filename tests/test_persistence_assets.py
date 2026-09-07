@@ -646,6 +646,24 @@ def test_targeted_media_hydrate_downloads_reference_assets(tmp_path: Path) -> No
     assert (project / "cast/variants/cast_ada_state_ready.png").read_bytes() == b"cast-reference"
 
 
+def test_full_worker_hydrate_leaves_immutable_production_artifacts_in_cloud(tmp_path):
+    client = _client()
+    async def listing(_project_id, *, asset_kinds=None):
+        assert asset_kinds is None
+        return [{'logical_path':'ms/repair/manifest/receipt', 'storage_bucket':'assets',
+                 'storage_object_path':'project/ms/repair/manifest/receipt/hash'}]
+    async def forbidden(*args, **kwargs):
+        raise AssertionError('Generic hydrate must not download immutable artifacts')
+    async def noop(*args, **kwargs):
+        return False
+    client.list_project_assets = listing
+    client.download_storage_object = forbidden
+    client._rehydrate_asset_by_logical_path = noop
+    client._restore_onboarding_selection = noop
+    project = asyncio.run(client.hydrate_project_tree('project',tmp_path))
+    assert not (project/'ms').exists()
+
+
 def test_explicit_scaffold_hydrate_still_skips_story_atom_scratch(tmp_path: Path) -> None:
     client = _client()
     rows = [

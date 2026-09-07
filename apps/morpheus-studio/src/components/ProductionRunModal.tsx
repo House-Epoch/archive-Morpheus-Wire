@@ -244,8 +244,11 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
       target: exactNumber(allocations[scene.scene_id].target, 'positive'),
       maximum: exactNumber(allocations[scene.scene_id].maximum, 'positive') }));
     const target = scenes.reduce((sum, scene) => sum + scene.target, 0);
-    const lower = scenes.reduce((sum, scene) => sum + scene.minimum, 0);
-    const upper = scenes.reduce((sum, scene) => sum + scene.maximum, 0);
+    const exact = scenes.every(scene => scene.minimum === scene.target && scene.target === scene.maximum);
+    // Story Atom freezes the global band at 90–100% of requested frames.
+    // Per-scene bounds permit redistribution; they are not global totals.
+    const lower = exact ? target : Math.ceil(9 * target / 10);
+    const upper = target;
     const values = Object.fromEntries(CAPS.map(([key, , unit]) => [key, exactNumber(caps[key] || '', unit)]));
     const budgetRevision = `budget-${runId.current}`;
     await API.productionRuns.create(projectId, { mode: 'ms.director', run_id: runId.current,
@@ -253,7 +256,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
       authorize_framing: true, authorize_clip_timing: clipTimingApproved, authoring_reason: authoringReason.trim(), scope,
       revision_stamp: { story_revision: bootstrap.authoring_revision, budget_revision: budgetRevision,
         capability_revision: bootstrap.capability_revision, branch_id: `production-${runId.current}` },
-      plan: { schema_version: '1.0.0', budget_revision: budgetRevision, frame_mode: lower === upper ? 'exact' : 'banded',
+      plan: { schema_version: '1.0.0', budget_revision: budgetRevision, frame_mode: exact ? 'exact' : 'banded',
         requested_frames: target, lower_frames: lower, upper_frames: upper, reserve_slots: 0,
         scene_allocations: scenes, tariff_revision: bootstrap.tariff_revision, ...values } });
     await reload();
@@ -419,6 +422,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           {CAPS.map(([key, label, unit]) => <label key={key}>{label}<input className="edit-media-modal-prompt" style={{ minHeight: 0 }} inputMode={unit === 'usd' || unit === 'seconds' ? 'decimal' : 'numeric'}
             aria-label={label} value={caps[key] || ''} disabled={busy} onChange={event => setCaps(old => ({ ...old, [key]: event.target.value }))} /></label>)}
           <p>Frame permission per authored scene</p>
+          <p>Scene targets add up to the total frame cap. Flexible plans produce 90–100% of that total; scene maxima allow redistribution within the cap.</p>
           <label>Story medium<select className="edit-media-modal-prompt" style={{ minHeight: 0 }} value={scope} onChange={event => setScope(event.target.value)} disabled={busy}>
             <option value="">Choose the authored medium</option>{bootstrap.scopes.map(value => <option key={value} value={value}>{value}</option>)}
           </select></label>
