@@ -90,16 +90,19 @@ def test_recovery_frontier_keeps_completed_source_prefix_out_of_plan(source_chec
 
 
 def test_only_completed_outline_with_audited_invalidation_is_retryable(source_checkpoint, monkeypatch):
-    from pipeline.storyatom import adapter
+    from types import SimpleNamespace
+    from pipeline.storyatom import adapter, graph_handle
     from web.routes.workers import _completed_outline_has_source_repair
     monkeypatch.setattr(adapter, 'read_onboarding_config', lambda _: {})
     monkeypatch.setattr(adapter, 'project_scope', lambda *_: 'feature-length')
-    monkeypatch.setattr(adapter, 'sandbox_root', lambda _: source_checkpoint.parent.parent)
-    monkeypatch.setattr(adapter, 'storyatom_project_id', lambda *_: 'story')
+    before = call(source_checkpoint)
+    graph = SimpleNamespace(ready=True, graph=before['graph'])
+    monkeypatch.setattr(graph_handle, 'open_story_atom_graph', lambda _: graph)
     job = {'job_key':'atom_outline', 'status':'complete'}
     assert not _completed_outline_has_source_repair(source_checkpoint.parent, job)
-    before = call(source_checkpoint)
-    call(source_checkpoint, apply=True, proposal=before['proposal'], repair_id='source-repair')
+    graph.graph = call(source_checkpoint, apply=True, proposal=before['proposal'], repair_id='source-repair')['graph']
     assert _completed_outline_has_source_repair(source_checkpoint.parent, job)
     assert not _completed_outline_has_source_repair(source_checkpoint.parent, dict(job, job_key='frame_generation'))
     assert not _completed_outline_has_source_repair(source_checkpoint.parent, dict(job, status='running'))
+    graph.graph['unfinished_authoring_calls'] = [{'scope':None, 'wave':'2.5', 'status':'incomplete'}]
+    assert not _completed_outline_has_source_repair(source_checkpoint.parent, job)
