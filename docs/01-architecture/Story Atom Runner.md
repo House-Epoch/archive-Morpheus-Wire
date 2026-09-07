@@ -314,3 +314,7 @@ Validation: 9 CLI diagnostic tests passed. Full CLI comparison has two identical
 ## Failed-primer barrier (2026-09-07)
 
 Vendor `b44b164674c3b104b06c4e68cb8e5256c035dfa7` propagates a priming call's failure to waiting agents before they create authoring records or submit requests. The live chronology timeout exposed a teardown race that released three siblings immediately before cancelling them. Six focused tests pass; the broad wave suite has the same 14 baseline failures (125 passing baseline, 126 change, 9 subtests each).
+
+## Dialogue Astra routing (2026-09-07)
+
+Vendor `1bf5c67f16129316048c40df49de79c484d619e7` routes dialogue extraction to the dedicated `openai-astra` tier (`gpt-6-astra`, low reasoning), as requested. Other agents retain their routes. The OpenAI request-body regression confirms exact model/effort, JSON output, completion cap and omitted temperature. 54 vendor configuration/transport/routing tests pass. Morpheus adds Astra's published rate including the >272k-input surcharge; two pricing/component tests pass. No migration. This does not establish live extraction accuracy or resolve existing source-contract discrepancies.
