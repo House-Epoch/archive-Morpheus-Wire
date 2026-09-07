@@ -204,3 +204,18 @@ A bounded paid rewrite is recovery for an invalid direction, not the normal
 prompt-authoring mechanism. Exact speech and technical constraints are checked
 before submission; observed identity, story and media quality still determine
 machine acceptance.
+
+### Canonical body reference ownership (2026-09-07)
+
+Orchid’s Gambit exposed dialogue and faction references to `cast_sister_wan`
+while the actual roster declared `xtr_sister_wan`. Vendor `054a68e698469190ed3a5bd7aa1fad3934164f52`
+adds the extra/crowd registries required by those agents' contracts and repeats
+the complete body roster beside their asks. Speaker, addressee and member IDs
+must resolve at their authoring writer. Invalid output remains in the paid call
+journal, but cannot enter canonical nodes or propagate into speech tags. The
+writer records an incomplete call; it never guesses an alias or promotes an extra.
+
+The Morpheus CLI preserves vendor exit codes 2, 75 and 124 so the worker retains
+authoring, revision and watchdog failure classes. Usage harvesting still runs
+on failure. Historical graph correction and subsequent full live exports require
+separate evidence; these checks alone do not prove production completion.

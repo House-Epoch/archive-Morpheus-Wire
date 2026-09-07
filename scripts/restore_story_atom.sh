@@ -95,7 +95,7 @@ fi
 # Story Atom's integration line for this repo is main. The historical
 # `morpheus` branch is weeks behind and must not be the clone default.
 git clone --depth 1 -b main \
-  "https://x-access-token:${token}@github.com/houseepoch/story-atom.git" \
+  "https://x-access-token:${token}@github.com/House-Epoch/story-atom.git" \
   "${story_atom_dir}"
 unset token
 

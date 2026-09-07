@@ -482,6 +482,29 @@ def test_native_storyatom_cli_harvests_usage_after_authoring(
     assert len(recorded) == 1
 
 
+@pytest.mark.parametrize('vendor_code', [2, 75, 124, 1])
+def test_native_cli_preserves_vendor_failure_class_and_settles_paid_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vendor_code: int,
+) -> None:
+    from pipeline.storyatom import cli
+
+    project, sandbox = _project(tmp_path)
+    recorded = []
+    monkeypatch.setattr(cli, '_build_engine', lambda _args: object())
+
+    def failed_stage(_project_dir, _engine):
+        _write_usage(sandbox, [_call(0)])
+        return StoryAtomRunResult(ok=False, returncode=vendor_code, phases=('5',),
+                                  sandbox_dir=sandbox, project_id='sa-a',
+                                  stderr_tail='authoring_incomplete: unresolved canonical body ID')
+
+    monkeypatch.setattr(cli, 'run_stage3', failed_stage)
+    monkeypatch.setattr('pipeline.storyatom.observability._record_storyatom_billing_row',
+                        lambda _raw, *, identity, **_kwargs: recorded.append(identity))
+    assert cli.main(['--project-dir', str(project), '--stage', '3', '--engine', 'fixture']) == vendor_code
+    assert len(recorded) == 1
+
+
 def test_stage1_cli_fails_closed_when_execution_frontier_is_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
