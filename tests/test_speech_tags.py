@@ -56,6 +56,23 @@ class SpeechTagChunkingTests(unittest.TestCase):
 
 
 class SpeechTagAssemblyTests(unittest.TestCase):
+    def test_source_dependency_is_idempotent_and_reaches_scoped_chronology(self):
+        from storyatom.store.stale import mark_stale
+        self.store.write_node(cid='dlg_0001', type='dlg', wave='2.5',
+            authored_by='dialogue_agent', run='paid',
+            fields={'line':'Wait here.', 'speaker':'cast_mara', 'mode':'quoted'})
+        assemble_speech_tags(self.store)
+        assemble_speech_tags(self.store)
+        edges = self.store.edges_from('spk_dlg_0001_0001')
+        self.assertEqual([(e.to_cid, e.type) for e in edges], [('dlg_0001', 'cites')])
+        self.store.write_node(cid='chr_0001', type='chr', wave='3', scope='feature-length',
+            authored_by='chrono_agent', run='paid', fields={'dialogue':['spk_dlg_0001_0001']})
+        self.store.write_edge(from_cid='chr_0001', to_cid='spk_dlg_0001_0001',
+            type='delivers', authored_by='chrono_agent', run='paid')
+        marked = mark_stale(self.store, 'dlg_0001', scope=None, reason='Source changed', run='repair')
+        self.assertIn('spk_dlg_0001_0001', marked)
+        self.assertIn('chr_0001', marked)
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

@@ -157,6 +157,13 @@ def assemble_speech_tags(
                         "authored_by": PACKAGE_AUTHOR,
                     },
                 )
+                # A field-only parent pointer is invisible to dependency walks.
+                # Preserve the copied-text dependency so a source edit marks
+                # this chunk and the chronology that schedules it as stale.
+                if not any(edge.to_cid == node.cid and edge.type == "cites"
+                           for edge in store.edges_from(cid)):
+                    store.write_edge(from_cid=cid, to_cid=node.cid, type="cites",
+                                     authored_by=PACKAGE_AUTHOR, run=run_id)
                 written += 1
 
     return {
