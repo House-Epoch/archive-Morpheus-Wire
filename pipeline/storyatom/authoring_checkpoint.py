@@ -75,6 +75,27 @@ def later_authorship_started(sandbox: Path, scope: str) -> bool:
         con.close()
 
 
+def has_unfinished_authorship(sandbox: Path, scope: str) -> bool:
+    """Current paid-call state outranks the presence of projected image leaves."""
+    path = sandbox/'store.db'
+    if not path.is_file():
+        return False
+    with path.open('rb') as stream:
+        if stream.read(16) != b'SQLite format 3\x00':
+            return False
+    con = _readonly_checkpoint(path)
+    try:
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='authoring_calls'").fetchone():
+            return False
+        return bool(con.execute("""SELECT 1 FROM authoring_calls c
+            WHERE c.project=? AND c.scope IN ('',?) AND c.status<>'complete'
+            AND c.sequence=(SELECT MAX(n.sequence) FROM authoring_calls n
+              WHERE n.project=c.project AND n.scope=c.scope AND n.agent=c.agent AND n.target=c.target)
+            LIMIT 1""", (sandbox.name, scope)).fetchone())
+    finally:
+        con.close()
+
+
 def frame_authorship_complete(sandbox: Path, scope: str) -> bool:
     """Require a complete frame-owner result for every current authored scene."""
     if scope != 'feature-length' or not stage3_authorship_complete(sandbox, scope):

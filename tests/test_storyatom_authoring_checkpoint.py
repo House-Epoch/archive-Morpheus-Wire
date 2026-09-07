@@ -97,3 +97,33 @@ def test_completed_frame_wave_recovery_requires_every_current_scene(checkpoint):
     with sqlite3.connect(checkpoint/'store.db') as c:
         c.execute("delete from nodes where cid='frame_scene_0002_0001'")
     assert not frame_authorship_complete(checkpoint,'feature-length')
+
+
+@pytest.mark.parametrize('finishes', [True, False])
+def test_picture_leaf_presence_cannot_hide_unfinished_paid_calls(checkpoint, monkeypatch, finishes):
+    from pipeline.storyatom import authoring_checkpoint
+    with sqlite3.connect(checkpoint/'store.db') as c:
+        c.execute("insert into authoring_calls values(4,'story','blocking_agent','comic','page_0001','incomplete','7')")
+    monkeypatch.setattr(adapter,'read_onboarding_config',lambda _: {})
+    monkeypatch.setattr(adapter,'storyatom_project_id',lambda *_: 'story')
+    monkeypatch.setattr(adapter,'sandbox_root',lambda _: checkpoint.parent)
+    monkeypatch.setattr(adapter,'project_scope',lambda *_: 'comic')
+    monkeypatch.setattr(adapter,'stage_phases',lambda _: ((),(),('6','7','8')))
+    for name in ('intake_complete','store_checkpoint_complete','stage3_complete','stage4_complete','_stage4_handoff_complete'):
+        monkeypatch.setattr(adapter,name,lambda *_: True)
+    monkeypatch.setattr(authoring_checkpoint,'frame_authorship_complete',lambda *_: True)
+    calls=[]
+    def resume(**kwargs):
+        calls.append(kwargs['waves'])
+        if finishes:
+            with sqlite3.connect(checkpoint/'store.db') as c:
+                c.execute("insert into authoring_calls values(5,'story','blocking_agent','comic','page_0001','complete','7')")
+        return SimpleNamespace(ok=True)
+    engine=SimpleNamespace(run_waves=resume,package=lambda **_: SimpleNamespace(ok=True))
+    if finishes:
+        assert adapter.run_stage4(checkpoint.parent,engine).ok
+        assert not authoring_checkpoint.has_unfinished_authorship(checkpoint,'comic')
+    else:
+        with pytest.raises(adapter.StoryAtomStageError,match='unfinished authoring calls'):
+            adapter.run_stage4(checkpoint.parent,engine)
+    assert calls==[('7','8')]
