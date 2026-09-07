@@ -17,7 +17,7 @@ async def test_overflow_rewrite_is_paid_once_then_restored_from_cloud(monkeypatc
     repaired = {'status': 'direction_ready', 'attempt': {'id': successor}, 'output_reference': {'artifact_id': 'shortened'}}
     director = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value=repaired))
     runtime = SimpleNamespace(identity={'project_id': 'project', 'user_id': 'owner', 'run_id': 'run'},
-        context={'plan': {'contract_repair_cap': 2}, 'review_policy': 'automatic_clear', 'usage_job_id': 'usage'},
+        context={'plan': {'contract_repair_call_cap': 2}, 'review_policy': 'automatic_clear', 'usage_job_id': 'usage'},
         fence={'job_id': 'job', 'fence_token': 'fence', 'fence_version': 1}, cloud=object(), limits=object(),
         directors={'clips': director}, read=AsyncMock(return_value=decision), put=AsyncMock(return_value={'artifact_id': 'input'}),
         _attempt_exists=AsyncMock(return_value=False), _restore_clip_director_input=AsyncMock(return_value=prepared))
@@ -50,7 +50,7 @@ async def test_repair_never_bypasses_budget_existing_media_or_historical_policy(
     compiler = AsyncMock(side_effect=VideoProfileError('Prompt has 5000 Unicode characters; profile permits 4096.'))
     monkeypatch.setattr(module, 'compile_video_direction', compiler)
     director = SimpleNamespace(reserve=AsyncMock())
-    runtime = SimpleNamespace(context={'plan': {'contract_repair_cap': cap}, 'review_policy': policy},
+    runtime = SimpleNamespace(context={'plan': {'contract_repair_call_cap': cap}, 'review_policy': policy},
         directors={'clips': director}, read=AsyncMock(return_value={}), _attempt_exists=AsyncMock(return_value=False))
     paid = {'attempt': {'id': '11111111-1111-4111-8111-111111111111'}, 'output_reference': {}}
     with pytest.raises((DirectorInputError, VideoProfileError), match=message):
@@ -63,7 +63,7 @@ async def test_submitted_rewrite_yields_to_worker_continuation_without_repurchas
     successor = str(uuid5(UUID(original), 'renderer-prompt-repair/v1'))
     director = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
         'status': 'awaiting_same_response', 'attempt': {'id': successor}}))
-    runtime = SimpleNamespace(identity={}, fence={}, context={'plan': {'contract_repair_cap': 2}, 'review_policy': 'automatic_clear'},
+    runtime = SimpleNamespace(identity={}, fence={}, context={'plan': {'contract_repair_call_cap': 2}, 'review_policy': 'automatic_clear'},
         directors={'clips': director}, read=AsyncMock(return_value={}), _attempt_exists=AsyncMock(return_value=True),
         _restore_clip_director_input=AsyncMock(return_value=object()))
     monkeypatch.setattr(module, 'compile_video_direction', AsyncMock(side_effect=VideoProfileError('Prompt has 5000 Unicode characters.')))

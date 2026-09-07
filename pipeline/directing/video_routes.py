@@ -257,6 +257,11 @@ def compile_video_request(
         from pipeline.directing.renderer_projection import projection_prompt
         if prompt != projection_prompt(renderer_projection):
             raise VideoProfileError('Renderer prompt differs from its exact canonical projection')
+        from pipeline.directing.director_renderer_prompt import FORMAT
+        if renderer_projection.get('format') == FORMAT:
+            selection = renderer_projection['director_decision']['selection']
+            if (selection['request_profile_id'] != request_profile_id or selection['route_id'] != profile.route_id):
+                raise VideoProfileError('Complete director prompt belongs to another provider profile')
         provenance = renderer_projection['provenance']
         if (provenance['revision_stamp'] != branch_revision
                 or provenance['reference_artifacts'] != [{key: value for key, value in ref.items() if key != 'uri'} for ref in refs]
@@ -322,6 +327,8 @@ def compile_video_request(
         **({'schema_sha256': _SEEDANCE_SCHEMA_SHA256} if profile.provider == 'replicate' else {})}
     if renderer_projection is not None:
         request['renderer_projection'] = renderer_projection
+        if renderer_projection.get('format') == 'ms.director_renderer_bindings/v1':
+            request['format'] = 'ms.compiled-video/4.0.0'
     quality_profile = profile.request_profile_id in _QUALITY_PROFILES
     adaptive_profile = profile.request_profile_id == SEEDANCE_ADAPTIVE_PROFILE
     if adaptive_profile:

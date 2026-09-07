@@ -183,6 +183,9 @@ def _derive(record):
 
 
 def projection_prompt(record):
+    from pipeline.directing.director_renderer_prompt import FORMAT, record_prompt
+    if record.get('format') == FORMAT:
+        return record_prompt(record)
     from pipeline.directing.video_compile import _json
 
     required = {

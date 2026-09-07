@@ -15,7 +15,7 @@ _REFERENCE_KEYS = ('artifact_id', 'sha256', 'media_type', 'durable_uri')
 
 def compiled_context(compiled: dict, original_reference: dict, image_references: list[dict]) -> dict:
     """No text is shortened. Only exact image URI fields become owned bindings."""
-    if compiled.get('format') not in {'ms.compiled-video/2.0.0', 'ms.compiled-video/3.0.0'}:
+    if compiled.get('format') not in {'ms.compiled-video/2.0.0', 'ms.compiled-video/3.0.0', 'ms.compiled-video/4.0.0'}:
         raise AVAuditError('Audiovisual context requires a supported immutable compiled video request')
     if len(canonical(compiled)) > COMPILED_MAX_BYTES:
         raise AVAuditError('Original compiled request exceeds the explicit 32 MB audit resource bound')
