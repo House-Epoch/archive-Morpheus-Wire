@@ -1181,6 +1181,16 @@ class Economy(Usage):
 
     # -- Per-user usage (jobs + token totals for the Usage panel) ---------------
 
+    async def get_monthly_usage_summary(self, user_id: str) -> dict[str, Any]:
+        """Unpaged ledger totals; unavailable accounting must not become zero."""
+        result = await self.rpc(
+            "morpheuswire_monthly_usage_summary", payload={"p_user_id": user_id}
+        )
+        required = {"month_jobs", "month_credits", "month_cost_usd", "pending_credits"}
+        if not isinstance(result, dict) or not required.issubset(result):
+            raise RuntimeError("Monthly usage accounting is unavailable")
+        return result
+
     async def list_usage_jobs_for_user(
         self,
         user_id: str,

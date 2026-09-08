@@ -293,12 +293,6 @@ async def usage_history(
     user_id = await _require_user(request)
     persistence = _require_persistence(resource="Usage")
     tier_id, markup_rate = await resolve_user_tier(user_id)
-    empty_summary = {
-        "month_jobs": 0,
-        "month_credits": 0.0,
-        "month_cost_usd": 0.0,
-        "pending_credits": 0.0,
-    }
     jobs = await persistence.list_usage_jobs_for_user(user_id, limit=limit, offset=offset)
     job_ids = [str(job.get("id")) for job in jobs if job.get("id")]
     totals = await persistence.sum_token_usage_by_job(job_ids)
@@ -351,23 +345,11 @@ async def usage_history(
             "hold_status": hold_status,
         })
 
-    now = datetime.now(timezone.utc)
-    summary = dict(empty_summary)
-    for hold in holds:
-        created = _parse_iso(hold.get("created_at"))
-        in_month = bool(created and created.year == now.year and created.month == now.month)
-        status = str(hold.get("status") or "")
-        if status == "held":
-            summary["pending_credits"] += float(hold.get("hold_credits") or 0)
-        if not in_month:
-            continue
-        summary["month_jobs"] += 1
-        if status == "settled":
-            summary["month_credits"] += float(hold.get("settled_credits") or 0)
-            summary["month_cost_usd"] += float(hold.get("actual_cost_usd") or 0)
-        elif status == "held":
-            summary["month_credits"] += float(hold.get("hold_credits") or 0)
-    summary = {key: round(value, 4) if isinstance(value, float) else value for key, value in summary.items()}
+    try:
+        summary = await persistence.get_monthly_usage_summary(user_id)
+    except Exception as exc:
+        logger.warning("Monthly usage summary unavailable", exc_info=True)
+        raise HTTPException(status_code=503, detail="Usage accounting is temporarily unavailable") from exc
 
     return JSONResponse(content={
         "jobs": entries,
