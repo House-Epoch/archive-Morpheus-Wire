@@ -239,6 +239,10 @@ class SidecarChatRuntime:
             f"'{gate_label}' review gate; the pipeline is parked there until they re-accept the gate. "
             "Apply the requested change to the project NOW using the mutating tools, then report what "
             "changed in 2-4 plain sentences. "
+            "First read get_project_index. Discover story/page/panel ids with query_graph_database "
+            "and inspect exact ids with get_graph_node. locate_change only matches literal names, "
+            "aliases or ids; an empty match for a sentence does not mean the graph is missing. "
+            "Verify each changed node from its write receipt before reporting success. "
             + _gate_scope_hints(project_root)
         )
         system_prompt += self.stage_context_summary()
