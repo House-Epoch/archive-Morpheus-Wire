@@ -354,3 +354,11 @@ The first normal outline retry on a449b3c0 returned 409 before spending because 
 The live Orchid comic proof exposed a failed script PDF being marked complete by its frame consumer solely because beats_compiled was true. Consumer prerequisites now use that fact without changing the producer row, preserving artifact failures and retry eligibility. Historical script rows carrying the exact reconciliation result may use the normal version-checked retry route; a later actual producer result removes that eligibility. No paid request, charge or immutable manifest is rewritten.
 
 Validation: 121 worker and recovery-route tests pass. Live discovery: comic frame job242682b7-26ab-4f6d-8c5f-acad8d3fce78 was cancelled before subprocess spawn. Script retry initially returned409 because consumer reconciliation had replaced its error with complete. Full media/export proof remains outstanding.
+
+## 2026-09-08 cost and recovery proof
+
+Cost updates are live at9f05ef2b03b4a7140af1257dd4de8ed6ed0693b1 (PR752). The saved Astra response, token-usage row948e158b-7037-4d36-b1dd-02f97a56845b and regenerated Story Atom report agree on $0.811193. Cloud proof artifact3c71c384-84e6-579d-8f7b-9dece4460da6, SHA0340c209eea4a04da817594e45e2f76ce8e7cbd7af89c422e272c519631de2e9. No provider call repeated. Deployment probe passed: p95 at most859ms, zero gateway stalls, three signed-in smoke checks.
+
+Comic script recovery completed at00:11:25Z, correlatione36c5b764daf495599b9710c4d15b548, without new token calls. Its cloud comic wiki artifacteff355cd-791f-4b34-800a-bdb732195738 parses538 pages and first-page rendering is legible. This is a story wiki, not the final rendered comic.
+
+The authorized adaptation agent reported no writes because it could not resolve records. Direct live tool calls subsequently resolved cho_0001, Mei and go-board nodes. Clarify locate_change's literal lookup contract and require index/node inspection before an edit; no semantic search implementation is claimed. Focused chat/project-tool tests:21 pass,1 skipped. Full comic/video render and export remain unproven.
