@@ -25,25 +25,16 @@ def should_route_frames_through_references(
     references_approved: bool = False,
     script_approved: bool = False,
 ) -> bool:
-    """Whether a phase-5 spawn should become a reference_build first.
+    """Whether a frame render must wait for its explicit reference operation.
 
-    Script approval authorizes *frames*. After script, a progressive
-    handoff often looks reference-incomplete (new packaged families plus
-    future ``clip_plan_missing`` gaps). Remapping then spends a frames
-    grant as ``stage=references`` and dies. Live 2026-08-22 on
-    readiness_live_0822_1753. Once references or script is already
-    approved, keep the requested stills job.
+    Operation identity is authoritative. Numeric phase 5 is presentation-only
+    compatibility and must never turn script authoring into frame/reference work.
     """
-    # Phase 5 is also used by script authoring. That operation creates the
-    # package whose readiness is being inspected; routing it to paid reference
-    # rendering creates a cycle when the package records unfinished authorship.
     if requested_job_name != "frame_generation":
         return False
     if references_downstream_ready or retry_targets:
         return False
-    if requested_job_name == "frame_generation" and (
-        script_approved or references_approved
-    ):
+    if script_approved or references_approved:
         return False
     return True
 
@@ -54,10 +45,8 @@ def phase_ready_for_downstream(
     *,
     phase_complete: PhaseComplete,
 ) -> bool:
-    # Trust the manifest as the authoritative completion signal.
-    # The previous dual-check (manifest AND artifact evidence) caused
-    # approval-gate loops when storage pointers lagged the manifest
-    # (observed on references gate and frame-generation gate).
+    # Legacy-only helper. Story Atom projects do not use manifest phase rows as
+    # authored readiness; progression reads Story Atom + production state.
     return manifest_phase_complete(manifest, phase_number)
 
 
@@ -107,11 +96,8 @@ def phases_complete_through(
     *,
     phase_complete: PhaseComplete,
 ) -> bool:
-    # Trust manifest completion for routing decisions.  The artifact-
-    # evidence check (phase_complete callback) caused catchup loops
-    # when composed-frame or clip counts lagged the manifest on cold
-    # web pods.  The manifest is stamped by the worker at phase end
-    # and is the authoritative record.
+    # Legacy-only compatibility. Story Atom-native routing is handled by
+    # next_pipeline_target through pipeline.storyatom.progression.
     phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
     start_phase = 0 if "phase_0" in phases else 1
     return all(
@@ -139,7 +125,7 @@ def submitted_outline_source_ready(project_dir: Path) -> bool:
     """Whether Morpheus may autonomously start the first authoring job.
 
     Lifecycle intent belongs to the website wrapper, not the Story Atom
-    authoring service.  Require both the durable submit marker and a non-empty
+    authoring service. Require both the durable submit marker and a non-empty
     source so opening an empty project never starts provider work.
     """
     from pipeline.project_runtime_config import read_onboarding_config
@@ -183,44 +169,51 @@ def next_pipeline_target(
     *,
     phase_complete: PhaseComplete,
 ) -> tuple[str, int] | None:
-    for blocked_phase in range(8):
-        if phase_blocked(manifest, blocked_phase):
-            return None
+    """Return the next operation without letting legacy phase state override Story Atom.
 
+    Story Atom is the sole authored-state authority. For Story Atom-native
+    projects, manifest phase rows are historical/presentation data only. They
+    cannot veto, complete, or redirect an authored operation. Morpheus retains
+    ownership of production lifecycle, approvals, jobs and rendered artifacts.
+    """
+    from pipeline.storyatom.agent_edit import is_story_atom_project
     from pipeline.storyatom.progression import next_pipeline_job
     from web.workspace_progress_storyatom import derive_storyatom_status
 
     native = derive_storyatom_status(project_dir, approvals)
-    # Story Atom owns authoring truth; Morpheus owns service lifecycle.
-    # The first operation has no prior approval gate, so recover a missing
-    # queue row from the website's durable concept/source facts here.
+
+    # The first operation has no prior Story Atom graph. The website may start
+    # it only from the owner's durable submit intent plus source bytes.
     if (
         (native is None or native[0] == "onboarding")
         and submitted_outline_source_ready(project_dir)
     ):
         return "atom_outline", 1
-    # Nothing routes without a Story Atom graph: manifest phase rows are a
-    # legacy artifact and must never enqueue a paid stage on their own.
-    from pipeline.storyatom.agent_edit import is_story_atom_project
 
-    if not is_story_atom_project(project_dir):
-        return None
-    try:
-        job = next_pipeline_job(project_dir, approvals)
+    story_atom_native = is_story_atom_project(project_dir)
+    if story_atom_native:
+        try:
+            job = next_pipeline_job(project_dir, approvals)
+        except Exception:
+            LOGGER.exception(
+                "storyatom_next_pipeline_job_failed project_dir=%s",
+                project_dir,
+            )
+            return None
         if job is not None:
             return job
-    except Exception:
-        LOGGER.exception(
-            "storyatom_next_pipeline_job_failed project_dir=%s",
-            project_dir,
-        )
-        return None
-    if native is None:
-        return None
-    return {
-        "generating_references": ("reference_build", 4),
-        "generating_script": ("script_generation", 5),
-        "generating_frames": ("frame_generation", 5),
-        "generating_video": ("video_generation", 6),
-        "generating_export": ("export", 7),
-    }.get(native[0])
+        if native is None:
+            return None
+        return {
+            "generating_references": ("reference_build", 4),
+            "generating_script": ("script_generation", 5),
+            "generating_frames": ("frame_generation", 5),
+            "generating_video": ("video_generation", 6),
+            "generating_export": ("export", 7),
+        }.get(native[0])
+
+    # Non-Story-Atom legacy projects retain their historical manifest block.
+    for blocked_phase in range(8):
+        if phase_blocked(manifest, blocked_phase):
+            return None
+    return None
