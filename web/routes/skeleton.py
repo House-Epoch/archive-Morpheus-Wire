@@ -31,6 +31,7 @@ class SkeletonRouteDependencies:
     spawn_pipeline_phase_job: Callable[..., Awaitable[dict[str, Any]]]
     continue_workflow_gate: Callable[[str, str], Awaitable[dict[str, Any]]]
     workspace_state: Callable[[], dict[str, Any]]
+    refresh_checkpoint_state: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
     save_workspace_state_file: Callable[[dict[str, Any]], None]
     sync_checkpoint_state_to_supabase: Callable[..., Awaitable[None]]
     approval_key: Callable[[str], str]
@@ -123,6 +124,9 @@ def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
         project_dir = deps.assert_project(project_id)
         normalized_gate = str(req.gate).strip().lower()
         approval_keys_to_revoke = deps.approval_keys_to_revoke(req.gate)
+        # A freshly deployed pod may have an empty or stale approval cache.
+        # Read durable authority before revoking only this gate and successors.
+        state = await deps.refresh_checkpoint_state(project_id, deps.workspace_state())
         # The immutable ledger is the readiness authority. Persist the whole
         # cascade before changing workspace state or queue jobs; a real ledger
         # write failure must abort this request.
@@ -132,7 +136,6 @@ def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
             approval_keys_to_revoke,
             str(req.feedback).strip(),
         )
-        state = deps.workspace_state()
         requests = list(state.get("changeRequests") or [])
         request_timestamp = datetime.now(timezone.utc).isoformat()
         requests.append(

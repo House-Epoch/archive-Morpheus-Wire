@@ -11,6 +11,17 @@ from fastapi.testclient import TestClient
 from web.routes.skeleton import SkeletonRouteDependencies, create_skeleton_router
 
 
+def test_change_request_preserves_durable_prior_approvals_on_empty_pod(tmp_path):
+    synced = []
+    client = _client_for(tmp_path, workspace_state={}, synced=synced,
+        durable_approvals={"skeletonApprovedAt": "original-outline", "preAssetsApprovedAt": "original-cast",
+                           "referencesApprovedAt": "revoked-reference", "timelineApprovedAt": "revoked-timeline"})
+    response = client.post('/api/projects/project-a/request-changes',
+        json={"gate": "references", "feedback": "Correct the reference"})
+    assert response.status_code == 200
+    assert synced[0][1] == {"skeletonApprovedAt": "original-outline", "preAssetsApprovedAt": "original-cast"}
+
+
 def _load_json(path: Path, default: Any) -> Any:
     if not path.exists():
         return default
@@ -31,7 +42,12 @@ def _client_for(
     invalidations: list[tuple[Path, int, str, dict[str, Any]]] | None = None,
     revocations: list[tuple[str, str, tuple[str, ...], str]] | None = None,
     revocation_error: Exception | None = None,
+    durable_approvals: dict[str, Any] | None = None,
 ) -> TestClient:
+    async def refresh_checkpoint_state(project_id, state):
+        if durable_approvals is not None:
+            return {**state, "approvals": dict(durable_approvals)}
+        return state
     async def spawn_pipeline_phase_job(*args: Any, **kwargs: Any) -> dict[str, Any]:
         if spawned is not None:
             spawned.append((args, kwargs))
@@ -98,6 +114,7 @@ def _client_for(
                 spawn_pipeline_phase_job=spawn_pipeline_phase_job,
                 continue_workflow_gate=continue_workflow_gate,
                 workspace_state=lambda: json.loads(json.dumps(workspace_state or {})),
+                refresh_checkpoint_state=refresh_checkpoint_state,
                 save_workspace_state_file=save_workspace_state_file,
                 sync_checkpoint_state_to_supabase=sync_checkpoint,
                 approval_key=lambda gate: {

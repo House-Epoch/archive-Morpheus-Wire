@@ -386,3 +386,8 @@ Deployment c0e80980b224 passed the full post-deploy probe (maximum gateway p95 7
 Comic edit usage job a88d19bd-182d-482d-977b-84ae58b50889 succeeded; six Grok 4.6 calls recorded $0.179856 and settled six credits in transaction 340bfd7f-8b0e-43b0-b0db-f7e950d9a00b. HTTP 200 returned the focused ask_0011 edit. A fresh Railway process repeated settlement from durable state: no_delta, already_charged=6, charged_credits=0, balance unchanged at 9181. No provider generation was repeated. This proves agent edit attribution and settlement idempotency, not an image/video export.
 
 The response exposed a stale one-credit quote appended before settlement. The runtime now replaces that exact generated footer with the cumulative wallet settlement; it no longer exposes the quoted combined job total as actual. Ten focused runtime/billing tests pass, including zero-delta settlement replay retaining the original six-credit display. This follow-up still needs deployment verification.
+
+
+## Cold-pod edit approval regression
+
+After the cost proof edit, native Reference continuation returned 409 (correlation e2486340f5e04fe6b651c15d0a15a97a) because the durable project row had lost all earlier approvals. The gate-edit route used the pod workspace cache and then replaced every approval column. The earlier saved live response (comic-adaptation-response-lookup-fixed.json) retained original outline, entity and reference timestamps, while comic-cost-tracked-edit-response.json had an empty mapping. The route now refreshes durable approvals before any revocation/write. Sixteen focused route/runtime tests pass, including an empty-pod test that preserves prior timestamps and revokes only the requested gate and successors. No approval is invented by this code.
