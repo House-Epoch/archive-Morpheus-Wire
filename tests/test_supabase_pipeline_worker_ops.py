@@ -634,7 +634,7 @@ async def test_video_worker_accepts_a_current_comic_after_both_producers_finish(
 
 
 @pytest.mark.asyncio
-async def test_script_worker_reconciles_reference_error_when_fact_is_true(
+async def test_script_worker_preserves_producer_error_when_input_fact_is_true(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -660,11 +660,8 @@ async def test_script_worker_reconciles_reference_error_when_fact_is_true(
     )
 
     assert issues == []
-    assert persistence.statuses["reference_build"] == "complete"
-    assert persistence.updates[0]["result"] == {
-        "recovered": True,
-        "gate_fact": "references_complete",
-    }
+    assert persistence.statuses["reference_build"] == "error"
+    assert persistence.updates == []
 
 
 @pytest.mark.asyncio

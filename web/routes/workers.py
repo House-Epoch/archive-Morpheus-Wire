@@ -30,6 +30,18 @@ def _completed_script_has_unfinished_calls(project_dir: Path, job: dict[str, Any
     """
     if job.get('status') != 'complete' or job.get('job_key') != 'script_generation':
         return False
+    # Historical consumer reconciliation proved only beats_compiled, not the
+    # script's final artifact. Preserve that audit and use fenced retry rather
+    # than treating the inferred completion as a finished export.
+    payload = job.get("payload") or {}
+    result = job.get("result") or {}
+    if (isinstance(payload, dict) and isinstance(result, dict)
+        and result.get("recovered") is True
+        and result.get("gate_fact") == "beats_compiled"
+        and payload.get("recoveredFromTerminalProducer") is True
+        and payload.get("recoveryReason") == "durable_gate_fact_complete"
+        and payload.get("priorProducerStatus") in {"error", "failed"}):
+        return True
     from pipeline.storyatom.graph_handle import open_story_atom_graph
     from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
     from pipeline.storyatom.adapter import project_scope

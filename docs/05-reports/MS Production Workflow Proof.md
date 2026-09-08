@@ -348,3 +348,9 @@ Validation: 36 repair tests passed, including matching write/read limits, unchan
 ### Gateway recovery read boundary
 
 The first normal outline retry on a449b3c0 returned 409 before spending because its eligibility helper looked for worker-only store.db in a gateway scaffold. The gateway hydrates the durable graph projection. The helper now reads that projection inside story_atom_graph_read_scope and runs through asyncio.to_thread; worker execution still derives its wave frontier from the complete checkpoint. Exact source-repair staleness and absence of an earlier unfinished source wave remain required. 41 recovery and route tests pass. This fixes the read-boundary cause; the refused request did not purchase authoring.
+
+## Producer facts do not complete artifact tails — 2026-09-08
+
+The live Orchid comic proof exposed a failed script PDF being marked complete by its frame consumer solely because beats_compiled was true. Consumer prerequisites now use that fact without changing the producer row, preserving artifact failures and retry eligibility. Historical script rows carrying the exact reconciliation result may use the normal version-checked retry route; a later actual producer result removes that eligibility. No paid request, charge or immutable manifest is rewritten.
+
+Validation: 121 worker and recovery-route tests pass. Live discovery: comic frame job242682b7-26ab-4f6d-8c5f-acad8d3fce78 was cancelled before subprocess spawn. Script retry initially returned409 because consumer reconciliation had replaced its error with complete. Full media/export proof remains outstanding.

@@ -1304,3 +1304,18 @@ def test_retry_targets_drop_package_level_pseudo_identities() -> None:
     assert media_retry_target_ids(
         [{"id": "packages"}, {"id": "frame_scene_0003_0007"}, "frame_scene_0001_0001", {"cid": "frame_scene_0001_0001"}]
     ) == ("frame_scene_0003_0007", "frame_scene_0001_0001")
+
+
+def test_historical_script_fact_reconciliation_keeps_artifact_tail_retryable(tmp_path):
+    from web.routes.workers import _completed_script_has_unfinished_calls
+    job = {"job_key": "script_generation", "status": "complete", "payload": {
+        "recoveredFromTerminalProducer": True,
+        "recoveryReason": "durable_gate_fact_complete", "priorProducerStatus": "error"}, "result": {"recovered": True, "gate_fact": "beats_compiled"}}
+    assert _completed_script_has_unfinished_calls(tmp_path, job)
+    assert not _completed_script_has_unfinished_calls(tmp_path, dict(job, status="running"))
+    assert not _completed_script_has_unfinished_calls(tmp_path, dict(job, job_key="frame_generation"))
+    # A later producer success replaces the reconciliation result.
+    from unittest.mock import patch
+    with patch("pipeline.storyatom.graph_handle.open_story_atom_graph") as graph:
+        graph.return_value.ready = False
+        assert not _completed_script_has_unfinished_calls(tmp_path, dict(job, result={"complete": True}))
