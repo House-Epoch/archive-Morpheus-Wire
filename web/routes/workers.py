@@ -30,6 +30,11 @@ def _completed_script_has_unfinished_calls(project_dir: Path, job: dict[str, Any
     """
     if job.get('status') != 'complete' or job.get('job_key') != 'script_generation':
         return False
+    from pipeline.storyatom.story_patch import pending_project_asks
+    if pending_project_asks(project_dir):
+        # A saved SDK edit is explicit authoring work even if the previous
+        # package still carries beats_compiled. Use the normal fenced retry.
+        return True
     # Historical consumer reconciliation proved only beats_compiled, not the
     # script's final artifact. Preserve that audit and use fenced retry rather
     # than treating the inferred completion as a finished export.

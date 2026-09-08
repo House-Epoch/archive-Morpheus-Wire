@@ -15,6 +15,17 @@ import pytest
 from workers import supabase_pipeline_worker as worker
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('job_key', ['frame_generation', 'video_generation'])
+async def test_pending_cloud_hydrated_edits_block_stale_media_packages(tmp_path, monkeypatch, job_key):
+    from pipeline.storyatom import story_patch
+    monkeypatch.setattr(story_patch, 'pending_project_asks', lambda _: [SimpleNamespace(ask_id='ask_0011')])
+    issues = await worker._storyatom_job_prerequisite_issues(None, 'p', job_key, tmp_path)
+    assert len(issues) == 1
+    assert 'ask_0011' in issues[0]
+    assert 'before rendering' in issues[0]
+
+
 class _MediaStyleMutationPersistence:
     def __init__(self, *, lose_on_heartbeat: int | None = None) -> None:
         self.lose_on_heartbeat = lose_on_heartbeat

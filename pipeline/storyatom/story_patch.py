@@ -207,6 +207,12 @@ def pending_asks(sandbox_dir: Path | str) -> list[StoryAsk]:
     return [ask for ask in list_asks(sandbox_dir) if ask.status == STATUS_PENDING]
 
 
+def pending_project_asks(project_dir: Path | str) -> list[StoryAsk]:
+    """Pending edits in the current cloud-hydrated project scaffold."""
+    sandbox = find_sandbox_dir(Path(project_dir))
+    return pending_asks(sandbox) if sandbox is not None else []
+
+
 def _projection_node(project_dir: Path, cid: str) -> tuple[str, dict[str, Any]]:
     """The node as the projection shows it, with its raw fields and scope."""
     sa = open_story_atom_graph(project_dir)

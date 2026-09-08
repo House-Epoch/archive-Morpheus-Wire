@@ -3955,9 +3955,12 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         onboarding = load_json(PROJECT_DIR / "source_files" / "onboarding_config.json", {})
         direct_pipeline = uses_ensemble_engine(onboarding)
         completed_script_is_current = False
+        from pipeline.storyatom.story_patch import pending_project_asks
+        has_pending_edits = bool(await asyncio.to_thread(pending_project_asks, project_dir))
         if (
             direct_pipeline
             and references_gate
+            and not has_pending_edits
             and existing_approvals.get("referencesApprovedAt")
             and story_atom.ready
             and bool(story_atom.gate_facts().get("beats_compiled"))

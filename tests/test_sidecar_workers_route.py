@@ -1,5 +1,14 @@
 from __future__ import annotations
 
+
+def test_pending_sdk_edit_makes_completed_script_recoverable(tmp_path, monkeypatch):
+    from pipeline.storyatom import story_patch
+    from web.routes.workers import _completed_script_has_unfinished_calls
+    monkeypatch.setattr(story_patch, 'pending_project_asks', lambda _: [object()])
+    assert _completed_script_has_unfinished_calls(tmp_path, {'job_key': 'script_generation', 'status': 'complete'})
+    assert not _completed_script_has_unfinished_calls(tmp_path, {'job_key': 'script_generation', 'status': 'running'})
+    assert not _completed_script_has_unfinished_calls(tmp_path, {'job_key': 'frame_generation', 'status': 'complete'})
+
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
