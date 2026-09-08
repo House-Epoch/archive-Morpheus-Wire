@@ -102,6 +102,22 @@ def run_agent_with_usage_job(
         LOGGER.info("morpheus_execute_settled project=%s job=%s charge=%s", project_id, job.id, charge)
         if result.settlement is not None:
             result.settlement["llm_usage"] = {"usage_job_id": job.id, "charge": charge}
+            credits = charge.get("total_credits", charge.get("charged_credits"))
+            if credits is not None:
+                previous = str(result.settlement.get("display") or "")
+                display = f"Agent usage: {int(credits)} credits charged"
+                # The agent's pre-settlement footer contains a quote, not a
+                # wallet result. Replace only that exact generated footer.
+                if previous and result.text.rstrip().endswith(previous + "."):
+                    result.text = result.text.rstrip()[:-(len(previous) + 1)].rstrip()
+                result.text = f"{result.text}\n\n{display}.".strip()
+                result.settlement.update(
+                    display=display, llm_credits=int(credits), source="wallet_ledger",
+                    phase="actual", kind="morpheus_agent_usage",
+                )
+                # Media receipts are separately settled; a quoted combined
+                # total must not survive as an authoritative total.
+                result.settlement.pop("job_total", None)
     except Exception as exc:  # noqa: BLE001 - never fail the turn after the work is done
         LOGGER.error(
             "morpheus_execute_settlement_failed project=%s job=%s error_type=%s",

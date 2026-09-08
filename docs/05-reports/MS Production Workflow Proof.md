@@ -377,3 +377,12 @@ Native Studio billing showed zero monthly credits and cost while listing paid Se
 Gate-edit agent calls also bypassed the existing attributed usage-job wrapper. They now use the same usage context and idempotent postpaid settlement path as execute chat. Automated evidence: 27 focused accounting/runtime tests and TypeScript compilation pass. Live deployment/browser verification follows separately.
 
 The observed action loop deployment da2f6d2ef37d passed the required latency/stall/signed-in smoke probe. Comic edit correlation 987c381ce69b4bd6aaa9688f6c7347b9 completed its agent execution after 356 seconds, writing ten cloud ask records and a new projection (SHA d87adf88d302c999ca4bf1a34e1fbcdbfb42ab9407d56e0c404648ddfff6b7a1). The HTTP response was non-JSON before completion; it was not retried. Ask 0010 corrects cho_0001 from [106,105] to [103,105]. The asks remain pending canonical application; this does not prove rendered pages or exported video.
+
+
+## Live attributed edit cost proof (2026-09-08)
+
+Deployment c0e80980b224 passed the full post-deploy probe (maximum gateway p95 775 ms, zero stalls, three signed-in smoke checks). Native Studio Billing showed 6,678 monthly credits, 245 pipeline jobs, and 16,617.35 unsettled reservation credits, matching Supabase. Recorded provider cost increased as new calls landed.
+
+Comic edit usage job a88d19bd-182d-482d-977b-84ae58b50889 succeeded; six Grok 4.6 calls recorded $0.179856 and settled six credits in transaction 340bfd7f-8b0e-43b0-b0db-f7e950d9a00b. HTTP 200 returned the focused ask_0011 edit. A fresh Railway process repeated settlement from durable state: no_delta, already_charged=6, charged_credits=0, balance unchanged at 9181. No provider generation was repeated. This proves agent edit attribution and settlement idempotency, not an image/video export.
+
+The response exposed a stale one-credit quote appended before settlement. The runtime now replaces that exact generated footer with the cumulative wallet settlement; it no longer exposes the quoted combined job total as actual. Ten focused runtime/billing tests pass, including zero-delta settlement replay retaining the original six-credit display. This follow-up still needs deployment verification.

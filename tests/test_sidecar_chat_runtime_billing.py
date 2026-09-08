@@ -97,6 +97,21 @@ def test_suggest_turn_is_attributed_but_never_charged(tracker: _FakeTracker, mon
     assert tracker.drained == 0
 
 
+def test_display_uses_cumulative_settlement_not_quote_or_retry_delta(tracker, monkeypatch):
+    async def settle(*args, **kwargs):
+        return {"total_credits": 6, "charged_credits": 0, "already_charged": 6}
+    monkeypatch.setattr(economy_settlement, "settle_postpaid_usage_job", settle)
+    old = "Job total: 1 credits used (media + LLM)"
+    result = runtime.run_agent_with_usage_job(
+        project_id="p", owner_user_id="u", mode="execute",
+        run=lambda: MorpheusResult(text=f"Panel updated.\n\n{old}.", intent="execute",
+            settlement={"display": old, "job_total": 1}),
+    )
+    assert result.text == "Panel updated.\n\nAgent usage: 6 credits charged."
+    assert result.settlement['llm_credits'] == 6
+    assert 'job_total' not in result.settlement
+
+
 def test_settlement_failure_is_reported_never_raised(tracker: _FakeTracker, monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_settle(*_a: Any, **_k: Any) -> dict[str, Any]:
         raise RuntimeError("wallet unavailable")
