@@ -6096,6 +6096,7 @@ app.include_router(
             spawn_pipeline_phase_job=_spawn_pipeline_phase_job,
             continue_workflow_gate=_continue_workflow_gate,
             workspace_state=_workspace_state,
+            refresh_checkpoint_state=_refresh_checkpoint_state_from_supabase,
             save_workspace_state_file=_save_workspace_state_file,
             sync_checkpoint_state_to_supabase=_sync_checkpoint_state_to_supabase,
             approval_key=_approval_key,
