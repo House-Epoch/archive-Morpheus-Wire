@@ -7,6 +7,24 @@ from pipeline.llm.morpheus_agent import MorpheusResult
 from web.sidecar_chat_runtime import SidecarChatRuntime
 
 
+def test_gate_edits_use_the_same_attributed_settlement_as_chat(tmp_path, monkeypatch):
+    from web import sidecar_chat_runtime
+    calls = []
+    runtime = _runtime(tmp_path, calls=calls)
+    wrapped = []
+
+    def track(**kwargs):
+        wrapped.append(kwargs)
+        return kwargs['run']()
+
+    monkeypatch.setattr(sidecar_chat_runtime, 'run_agent_with_usage_job', track)
+    result = runtime.run_checkpoint_change_request('script', 'Correct the panel')
+    assert result.text == 'ok'
+    assert wrapped[0]['project_id'] == tmp_path.name
+    assert wrapped[0]['mode'] == 'execute'
+    assert calls[0]['preapproved'] is True
+
+
 class FakeMorpheusAgent:
     def __init__(self, calls: list[dict[str, Any]]) -> None:
         self.calls = calls

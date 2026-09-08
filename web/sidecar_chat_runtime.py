@@ -247,15 +247,23 @@ class SidecarChatRuntime:
         )
         system_prompt += self.stage_context_summary()
         agent = self.morpheus_agent_factory(api_key, project_root, self.app_dir, self.skills_dir)
-        with _agent_lock(project_root):
-            return agent.run(
-                str(feedback or "").strip(),
-                system_prompt=system_prompt,
-                mode="execute",
-                cache_key=f"{project_root.name}-gate-edit-{gate_label}",
-                conversation_history=[],
-                preapproved=True,
-            )
+        def _run() -> MorpheusResult:
+            with _agent_lock(project_root):
+                return agent.run(
+                    str(feedback or "").strip(),
+                    system_prompt=system_prompt,
+                    mode="execute",
+                    cache_key=f"{project_root.name}-gate-edit-{gate_label}",
+                    conversation_history=[],
+                    preapproved=True,
+                )
+
+        return run_agent_with_usage_job(
+            project_id=project_root.name,
+            owner_user_id=self.owner_user_id(),
+            mode="execute",
+            run=_run,
+        )
 
     def run_morpheus_chat(
         self,

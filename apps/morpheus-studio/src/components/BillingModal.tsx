@@ -534,14 +534,14 @@ export default function BillingModal() {
             <span className="billing-usage-tile-sub">credits · {summary?.month_jobs ?? 0} jobs</span>
           </div>
           <div className="billing-usage-tile">
-            <span className="billing-stat-label">Render cost</span>
+            <span className="billing-stat-label">Provider cost</span>
             <span className="billing-usage-tile-value">${(summary?.month_cost_usd ?? 0).toFixed(2)}</span>
-            <span className="billing-usage-tile-sub">this month</span>
+            <span className="billing-usage-tile-sub">estimated this month</span>
           </div>
           <div className="billing-usage-tile">
             <span className="billing-stat-label">On hold</span>
             <span className="billing-usage-tile-value">{formatCr(summary?.pending_credits ?? 0)}</span>
-            <span className="billing-usage-tile-sub">running jobs</span>
+            <span className="billing-usage-tile-sub">unsettled reservations</span>
           </div>
         </div>
 
