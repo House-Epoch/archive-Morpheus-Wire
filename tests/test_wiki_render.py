@@ -247,7 +247,7 @@ class TheDocument(RenderCase):
             "Options selected",
             "Node types",
             "tree skeleton",
-            "Cost charged",
+            "Estimated provider cost",
             "grok-4.3",
             "deepseek-v4-flash",
             "$0.12",

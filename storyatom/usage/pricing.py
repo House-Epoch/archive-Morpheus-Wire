@@ -234,3 +234,12 @@ def invocations_to_usd(count: int | float | None, usd_per_1k: float) -> float:
 def round_usd(value: float) -> float:
     """Money rounding to 6 decimal places (sub-cent token costs)."""
     return round(value + 1e-12, 6)
+
+
+# OpenAI model pages, verified 2026-09-08. Standard USD per 1M tokens.
+# https://developers.openai.com/api/docs/models/gpt-6-astra
+# https://developers.openai.com/api/docs/models/gpt-5.6-sol
+_OPENAI_TABLE = {
+    "gpt-6-astra": (10.0, 1.0, 50.0),
+    "gpt-5.6-sol": (4.0, 0.4, 20.0),
+}

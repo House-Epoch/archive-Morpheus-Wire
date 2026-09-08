@@ -13,6 +13,7 @@ from typing import Any
 
 from storyatom.usage.pricing import (
     PricingTable,
+    _OPENAI_TABLE,
     invocations_to_usd,
     round_usd,
     tokens_to_usd,
@@ -272,6 +273,9 @@ def price_call(
     if provider_l in ("deepseek",) or "deepseek" in model_l:
         return _price_deepseek(model or pricing.deepseek.model_id, norm, pricing, meta)
 
+    if provider_l == "openai" and model_l in _OPENAI_TABLE:
+        return _price_openai(model_l, norm, pricing)
+
     return {
         "provider": provider,
         "model": model,
@@ -294,6 +298,51 @@ def price_call(
         "cache_fields_present": norm["cache_fields_present"],
         "cache_source": norm["cache_source"],
         "invoice_items": [],
+    }
+
+
+def _price_openai(model, norm, pricing):
+    in_rate, cache_rate, out_rate = _OPENAI_TABLE[model]
+    prompt = norm["prompt_tokens"]
+    output = norm["completion_tokens"]
+    cached = min(prompt, norm["cache_hit_tokens"])
+    uncached = prompt - cached
+    raw = norm["raw"]
+    details = raw.get("prompt_tokens_details") or raw.get("input_tokens_details") or {}
+    writes = min(uncached, max(0, int(details.get("cache_write_tokens") or 0)))
+    long_context = prompt > 272000
+    if long_context:
+        in_rate *= 2
+        cache_rate *= 2
+        out_rate *= 1.5
+    reasoning = min(output, norm["reasoning_tokens"])
+    input_cost = (uncached + writes * 0.25) * in_rate / 1_000_000 + cached * cache_rate / 1_000_000
+    output_cost = (output - reasoning) * out_rate / 1_000_000
+    reasoning_cost = reasoning * out_rate / 1_000_000
+    items = []
+    for category, quantity, rate in (
+        ("input_uncached", uncached, in_rate), ("input_cache_hit", cached, cache_rate),
+        ("cache_write_premium", writes, in_rate * 0.25),
+        ("output", output - reasoning, out_rate), ("reasoning", reasoning, out_rate),
+    ):
+        item = _invoice_item(sku="openai_" + category, description=category.replace("_", " "),
+            quantity=quantity, unit="tokens", unit_price_usd=rate/1_000_000,
+            amount_usd=quantity*rate/1_000_000, provider="openai", model=model,
+            category=category, rate_basis="usd_per_1m_tokens")
+        if item: items.append(item)
+    return {
+        "provider": "openai", "model": model, "input_tokens": prompt,
+        "output_tokens": output, "total_tokens": norm["total_tokens"],
+        "cache_hit_tokens": cached, "cache_miss_tokens": uncached,
+        "reasoning_tokens": reasoning, "image_tokens": norm["image_tokens"],
+        "input_cost_usd": round_usd(input_cost), "output_cost_usd": round_usd(output_cost),
+        "reasoning_cost_usd": round_usd(reasoning_cost), "tool_cost_usd": 0,
+        "total_cost_usd": round_usd(input_cost + output_cost + reasoning_cost),
+        "currency": pricing.currency, "pricing_note": "OpenAI Standard list-rate estimate; not an invoice",
+        "billing_assumptions": ["standard_service_tier"], "long_context": long_context,
+        "rates": {"input_usd_per_1m": in_rate, "cached_input_usd_per_1m": cache_rate, "output_usd_per_1m": out_rate},
+        "cache_fields_present": norm["cache_fields_present"], "cache_source": norm["cache_source"],
+        "invoice_items": items,
     }
 
 
