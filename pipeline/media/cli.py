@@ -62,7 +62,10 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
     # broad project download side effect.
     input_kinds = {
         "references": ["cast_asset", "location_asset", "prop_asset"],
-        "frames": ["cast_asset", "location_asset", "prop_asset"],
+        # Frame direction is sequential and vision-grounded: a resumed worker
+        # must see already accepted/rendered frames from earlier invocations,
+        # not only the images produced since this process booted.
+        "frames": ["cast_asset", "location_asset", "prop_asset", "frame_image"],
         "pages": ["cast_asset", "location_asset", "prop_asset"],
         "clips": ["cast_asset", "location_asset", "prop_asset", "frame_image"],
         "restyle": ["cast_asset", "location_asset", "prop_asset", "frame_image", "comic_page"],
