@@ -391,3 +391,10 @@ The response exposed a stale one-credit quote appended before settlement. The ru
 ## Cold-pod edit approval regression
 
 After the cost proof edit, native Reference continuation returned 409 (correlation e2486340f5e04fe6b651c15d0a15a97a) because the durable project row had lost all earlier approvals. The gate-edit route used the pod workspace cache and then replaced every approval column. The earlier saved live response (comic-adaptation-response-lookup-fixed.json) retained original outline, entity and reference timestamps, while comic-cost-tracked-edit-response.json had an empty mapping. The route now refreshes durable approvals before any revocation/write. Sixteen focused route/runtime tests pass, including an empty-pod test that preserves prior timestamps and revokes only the requested gate and successors. No approval is invented by this code.
+
+
+## Pending story edits must precede media
+
+The cost-accounted edit and preceding adaptation produced eleven durable pending SDK asks. A Reference replay treated the old completed script job as current; the later picture action selected media-only page consumption from the frozen package. The operator cancelled before subprocess spawn (worker event 2026-09-08T01:14:30.911629Z, correlation c57dd2203612434baf1ba20069e5cda6), so no page was bought. Readiness now checks pending asks from the hydrated scaffold: old script completion is recoverable through the existing fenced authoring retry, Reference replay cannot skip that work, and frame/video consumers fail before generation if it remains. 131 worker/route/SDK patch tests pass. This is not yet live proof of applied packages or rendered pages.
+
+Prior approval timestamps were restored using a conditional update against the exact project version and empty prior fields, with audit c0618017-ef23-4318-8c77-135f8c29bed4. The source was the earlier successful response SHA417faf57f36ae57354a43ab66b06a73f191782872cc419f372f5c77d8a4b2633. Later gates remained revoked. Deployment90e6460f67dc passed p95<=747ms, zero stalls, three signed-in smoke checks.

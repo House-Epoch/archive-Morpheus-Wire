@@ -8117,6 +8117,14 @@ async def _storyatom_job_prerequisite_issues(
     graph fact is current.
     """
     from pipeline.storyatom.graph_handle import open_story_atom_graph
+    from pipeline.storyatom.story_patch import pending_project_asks
+
+    if job_key in {"frame_generation", "video_generation"}:
+        pending = pending_project_asks(project_dir)
+        if pending:
+            return ["Story Atom must apply pending story edits before rendering: "
+                    + ", ".join(ask.ask_id for ask in pending)
+                    + ". Resume script authoring to rebuild the current packages."]
 
     story_atom = open_story_atom_graph(project_dir)
     if not story_atom.ready:
