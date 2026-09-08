@@ -326,3 +326,7 @@ Astra cost completion: cache-write tokens are harvested from the preserved nativ
 Story Atom pin a2f7f259e538bd25effd6d0fff449255c8aab318 consumes authoritative dialogue extractions without requiring a contiguous substring of formatted source. Attribution and Markdown can interrupt speech; coordinate bounds, grid format and source identity remain enforced. Historical exact-source repair explicitly opts into strict text validation. No historical request is rewritten.
 
 Astra low dialogue routing and standard Astra token accounting include cached reads, cache-write premium and long-context multipliers. Additive migrations 20260907234132 and 20260907234239 were applied to the live database without rewriting historical charges. The live dialogue replay's token estimate is $0.811193; this is a rate-card estimate, not invoice reconciliation or full production proof.
+
+### OpenAI report estimates — 2026-09-08
+
+Story Atom's own usage calculator now prices Astra and Sol, including cached reads, cache-write premiums, long-context multipliers and completion-token reasoning subsets. PDF cost summaries say estimated provider cost rather than charged. This fixes zero-dollar OpenAI rows exposed by the recovered Orchid comic wiki. The application and database Sol calculation now apply its documented cache/context multipliers too; additive migration20260908001804 preserves existing component overrides and historical charges. A rolled-back live trigger test matches the Python $2.08 long-context fixture.

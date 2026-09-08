@@ -266,7 +266,7 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
 
 def _token_pricing_row(provider: str, model: str, input_tokens: int) -> PricingRow | None:
     row = lookup_pricing_row(provider, model)
-    if row and row.provider == 'openai' and row.model == 'gpt-6-astra' and input_tokens > 272_000:
+    if row and row.provider == 'openai' and row.model in {'gpt-6-astra', 'gpt-5.6-sol'} and input_tokens > 272_000:
         return replace(row, input_per_1m_usd=row.input_per_1m_usd * 2,
                        cached_input_per_1m_usd=row.cached_input_per_1m_usd * 2,
                        output_per_1m_usd=row.output_per_1m_usd * 1.5,
@@ -277,7 +277,7 @@ def _token_pricing_row(provider: str, model: str, input_tokens: int) -> PricingR
 def _cache_write_premium(row: PricingRow, writes: int, uncached: int) -> float:
     # Cache writes are part of prompt input, priced at 1.25x, not an extra
     # complete input charge. Keep their premium in the existing input bucket.
-    if row.provider == 'openai' and row.model == 'gpt-6-astra':
+    if row.provider == 'openai' and row.model in {'gpt-6-astra', 'gpt-5.6-sol'}:
         return min(max(0, int(writes or 0)), uncached) * row.input_per_1m_usd * 0.25 / 1_000_000
     return 0.0
 

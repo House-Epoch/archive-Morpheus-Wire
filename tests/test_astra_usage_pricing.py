@@ -12,3 +12,10 @@ def test_live_astra_cache_writes_are_not_double_counted():
     args=dict(provider='openai',model='gpt-6-astra',input_tokens=40328,cache_write_tokens=40325,output_tokens=6142,reasoning_tokens=33)
     assert estimate_token_cost(**args)==pytest.approx(0.8111925, abs=0.000001)
     assert sum(_token_component_costs(**args).values())==pytest.approx(0.8111925, abs=0.000001)
+
+
+def test_sol_uses_the_same_cache_write_and_context_rules():
+    from core.usage_tracking import estimate_token_cost
+    assert estimate_token_cost(provider="openai",model="gpt-5.6-sol",input_tokens=300000,
+        output_tokens=10000,reasoning_tokens=1000,cached_input_tokens=100000,
+        cache_write_tokens=50000) == pytest.approx(2.08)
