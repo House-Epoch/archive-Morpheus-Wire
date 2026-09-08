@@ -362,3 +362,9 @@ Cost updates are live at9f05ef2b03b4a7140af1257dd4de8ed6ed0693b1 (PR752). The sa
 Comic script recovery completed at00:11:25Z, correlatione36c5b764daf495599b9710c4d15b548, without new token calls. Its cloud comic wiki artifacteff355cd-791f-4b34-800a-bdb732195738 parses538 pages and first-page rendering is legible. This is a story wiki, not the final rendered comic.
 
 The authorized adaptation agent reported no writes because it could not resolve records. Direct live tool calls subsequently resolved cho_0001, Mei and go-board nodes. Clarify locate_change's literal lookup contract and require index/node inspection before an edit; no semantic search implementation is claimed. Focused chat/project-tool tests:21 pass,1 skipped. Full comic/video render and export remain unproven.
+
+## Observed edit actions — 2026-09-08
+
+The second live adaptation attempt resolved its named nodes but still made no edits. Its graph listing used an invalid query argument. The deeper cause was generate_with_action_plan: all actions were authored before any result was observed, followed only by narrative synthesis. The agent could neither use discovered data nor repair a failed query within that pass.
+
+Replace that single-shot path with bounded single-action planning, complete accumulated tool observations, validation against offered tool schemas, and a limit summary. Authorization and durable writes stay in the existing executor. Unit proof covers read → invalid arguments → corrected write → verification, unoffered tool rejection, and the action limit.32 focused action/structured-output/receipt/retry/chat tests pass. Live adaptation and media proof remain pending.
