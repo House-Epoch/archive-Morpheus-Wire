@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -81,18 +82,20 @@ class _DirectorClient:
         }
 
 
-async def test_director_sees_prior_media_and_selects_only_real_prior_frames(tmp_path: Path) -> None:
+def test_director_sees_prior_media_and_selects_only_real_prior_frames(tmp_path: Path) -> None:
     project = _project(tmp_path)
     mandatory = _image(project / "locations" / "variants" / "loc_room_north.png", 100)
     client = _DirectorClient()
     authored = "STYLE\nSHOT: medium close-up of the authored event."
 
-    result = await direct_frame(
-        project,
-        frame_id="frame_0003",
-        authored_prompt=authored,
-        required_reference_images=[mandatory],
-        client=client,
+    result = asyncio.run(
+        direct_frame(
+            project,
+            frame_id="frame_0003",
+            authored_prompt=authored,
+            required_reference_images=[mandatory],
+            client=client,
+        )
     )
 
     assert result.applied is True
