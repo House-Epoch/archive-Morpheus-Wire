@@ -177,6 +177,7 @@ def next_pipeline_target(
     ownership of production lifecycle, approvals, jobs and rendered artifacts.
     """
     from pipeline.storyatom.agent_edit import is_story_atom_project
+    from pipeline.storyatom.operation_contracts import target_phase_for_operation
     from pipeline.storyatom.progression import next_pipeline_job
     from web.workspace_progress_storyatom import derive_storyatom_status
 
@@ -188,7 +189,8 @@ def next_pipeline_target(
         (native is None or native[0] == "onboarding")
         and submitted_outline_source_ready(project_dir)
     ):
-        return "atom_outline", 1
+        operation = "atom_outline"
+        return operation, target_phase_for_operation(operation)
 
     story_atom_native = is_story_atom_project(project_dir)
     if story_atom_native:
@@ -204,13 +206,16 @@ def next_pipeline_target(
             return job
         if native is None:
             return None
-        return {
-            "generating_references": ("reference_build", 4),
-            "generating_script": ("script_generation", 5),
-            "generating_frames": ("frame_generation", 5),
-            "generating_video": ("video_generation", 6),
-            "generating_export": ("export", 7),
+        operation = {
+            "generating_references": "reference_build",
+            "generating_script": "script_generation",
+            "generating_frames": "frame_generation",
+            "generating_video": "video_generation",
+            "generating_export": "export",
         }.get(native[0])
+        if operation is None:
+            return None
+        return operation, target_phase_for_operation(operation)
 
     # Non-Story-Atom legacy projects retain their historical manifest block.
     for blocked_phase in range(8):
