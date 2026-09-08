@@ -652,7 +652,7 @@ def _cover(
     # --- cost / tokens / model prices -------------------------------------
     cost = dict(cover.get("cost") or {})
     out.append(Spacer(1, 8))
-    out.append(Paragraph("Cost charged · tokens · model price", st["cover_section"]))
+    out.append(Paragraph("Estimated provider cost · tokens · model price", st["cover_section"]))
     if not cost.get("available"):
         out.append(
             Paragraph(
@@ -666,7 +666,7 @@ def _cover(
         out.append(
             Paragraph(
                 _esc(
-                    f"Charged: {_money(total)} {currency}  ·  "
+                    f"Estimated: {_money(total)} {currency}  ·  "
                     f"{int(cost.get('calls') or 0)} calls  ·  "
                     f"tokens in {int(cost.get('input_tokens') or 0):,}  ·  "
                     f"tokens out {int(cost.get('output_tokens') or 0):,}"
