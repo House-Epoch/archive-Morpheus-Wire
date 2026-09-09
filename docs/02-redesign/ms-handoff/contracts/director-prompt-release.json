@@ -34,7 +34,7 @@
     },
     {
       "path": "agent_prompts/agents/frame_director_agent/1_role.md",
-      "sha256": "e91ebdfdaff659d511a2f54d6120a834d8414476280c16a4c5371df791008f3a"
+      "sha256": "334f3b3f2c589aebb39f498928922260f420124dd9dc82b87f3d1aea0d964bf5"
     },
     {
       "path": "agent_prompts/agents/frame_director_agent/2_emit.md",
@@ -42,7 +42,7 @@
     },
     {
       "path": "agent_prompts/agents/frame_director_agent/3_thinking.md",
-      "sha256": "a4f87d00d6572362729119f78f505fc0afe76844a848fc900e86a0d8517dffe7"
+      "sha256": "4827903cc2f9a3affb116dafac275d3a8a9f66525d1eb9c34958f46a2ebf4e4f"
     },
     {
       "path": "agent_prompts/agents/video_director_agent/1_role.md",
