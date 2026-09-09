@@ -1,9 +1,9 @@
 """Canonical operation contracts for the Story Atom-native production pipeline.
 
-Story Atom is the sole authority for authored truth and authored readiness.
-Morpheus owns production execution and may report only production facts that it
-actually produced. Queue rows, numeric phases, manifests and workspace state are
-attempt/presentation records; none may infer authored completion.
+Story Atom owns story truth through the scene/beat event plan. Morpheus owns
+production planning, frame/video direction, prompt construction, rendering and
+artifact acceptance. Queue rows, numeric phases, manifests and workspace state
+are attempt/presentation records; none may infer authored completion.
 """
 from __future__ import annotations
 
@@ -22,8 +22,10 @@ class OperationContract:
     render_lane: str | None = None
 
 
-# Phase numbers are compatibility/display metadata only. Operation names are the
-# stable execution identity and MUST be carried end-to-end by API/queue/worker.
+# Phase numbers remain compatibility/display metadata only. Operation names are
+# the stable execution identity and MUST be carried end-to-end by API/queue/worker.
+# In particular, phase 5 may still describe both script/frame history in old rows;
+# no active routing decision is allowed to infer operation identity from that value.
 OPERATION_CONTRACTS: dict[str, OperationContract] = {
     "atom_outline": OperationContract(
         operation="atom_outline",
@@ -44,30 +46,33 @@ OPERATION_CONTRACTS: dict[str, OperationContract] = {
         approval_gate="entity",
         render_lane="references",
     ),
-    # Script authoring owns both the Stage-3 script/container pass and the
-    # Stage-4 picture/package pass. The script review surface may expose the
-    # authored script earlier, but frame media consumption is not authorized
-    # until Story Atom publishes pictures_packaged.
+    # Story Atom stops here. Stage 3 is waves 4-5: scope containers plus
+    # beats/events. Waves 6-11 are not production prerequisites and are never
+    # required to open the Script gate.
     "script_generation": OperationContract(
         operation="script_generation",
         target_phase=5,
         story_atom_requires=("outline_authored",),
         production_requires=("references_complete",),
-        story_atom_produces=("script_authored", "pictures_packaged"),
+        story_atom_produces=("script_authored",),
         approval_gate="references",
     ),
+    # Morpheus owns media planning from this boundary. Its coverage owner may
+    # mint FrameIntent records from Story Atom story facts, then the Frame
+    # Director authors each renderer decision sequentially from accepted media.
     "frame_generation": OperationContract(
         operation="frame_generation",
         target_phase=5,
-        story_atom_requires=("pictures_packaged",),
+        story_atom_requires=("script_authored",),
         production_produces=("frames_rendered", "pages_rendered"),
         approval_gate="script",
         render_lane="frames",
     ),
+    # Video direction consumes accepted Morpheus frames. It has no dependency
+    # on Story Atom image/video leaves or waves 9-11.
     "video_generation": OperationContract(
         operation="video_generation",
         target_phase=6,
-        story_atom_requires=("pictures_packaged",),
         production_requires=("frames_rendered",),
         production_produces=("clips_complete",),
         approval_gate="timeline",
