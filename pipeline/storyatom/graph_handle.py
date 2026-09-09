@@ -1784,12 +1784,12 @@ class StoryAtomGraph:
             "expected_reference_count": expected_reference_count,
             "rendered_reference_count": rendered_reference_count,
             "exports_done": exports_done,
-            # Compatibility names retained for worker/read-model callers.
-            # ``beats_authored`` means Story Atom completed Stage 3; the old
-            # ``beats_compiled`` consumer gate means the executable picture
-            # handoff is published. Stage-3 authorship alone cannot render.
-            "beats_authored": readiness.script.complete,
-            "beats_compiled": readiness.pictures.complete,
+            # Compatibility names retained for worker/read-model callers. The
+            # value is the scope-specific Stage-3 contract, not a literal
+            # "beat or movement exists" test (trailers/comics do not author
+            # film beats, and movements already exist in the outline pass).
+            "beats_authored": self.stage3_authored(),
+            "beats_compiled": self.stage3_authored(),
         }
 
 

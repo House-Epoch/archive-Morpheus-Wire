@@ -170,13 +170,7 @@ class GraphReadiness:
         return self.pictures.complete
 
     def as_facts(self) -> dict[str, Any]:
-        """Overlay consumed by ``gate_facts`` and progression.
-
-        ``beats_compiled`` survives only as a compatibility name for old frame
-        consumers. It is intentionally tied to the *published picture handoff*,
-        not merely Stage-3 script authorship. New code must use
-        ``script_authored`` or ``pictures_packaged`` explicitly.
-        """
+        """Overlay consumed by ``gate_facts`` and progression."""
         return {
             "has_story": bool(self.counts.get("nodes")),
             "has_moments": bool(self.counts.get("moments")),
@@ -188,7 +182,7 @@ class GraphReadiness:
             "stage3_authored": self.script.complete,
             "stage4_packaged": self.pictures.complete,
             "beats_authored": self.script.complete,
-            "beats_compiled": self.pictures.complete,
+            "beats_compiled": self.script.complete,
         }
 
     def as_dict(self) -> dict[str, Any]:
