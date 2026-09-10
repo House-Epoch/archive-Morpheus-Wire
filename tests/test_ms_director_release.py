@@ -3,28 +3,79 @@ import json
 from pathlib import Path
 import pytest
 
-from pipeline.directing.prompts import AGENTS, COMMON_SECTIONS, DirectorInputError, RELEASE, ROOT, SPEC, assemble, release_path, verify_release
+from pipeline.directing.prompts import (
+    AGENTS,
+    COMMON_SECTIONS,
+    DirectorInputError,
+    FRAME_SPEC,
+    RELEASE,
+    ROOT,
+    SPEC,
+    VIDEO_RELEASE,
+    VIDEO_SPEC,
+    assemble,
+    verify_release,
+)
 from pipeline.storyatom.contracts import HandoffContractError, contract_call
 
 
 def task(role="video_director"):
     value = {section: {} for section in COMMON_SECTIONS}
     value["TARGET_CLIP" if role == "video_director" else "TARGET_FRAME"] = {}
-    value["CALL"] = {"prompt_release": RELEASE, "agent_role": role,
-        "decision_id": "decision_1", "reference_binding_ids": [],
-        "context_manifest": {}, "execution_mode": "evaluation"}
-    value["EXECUTION"] = {"operation_options": [{"capability": {"operation": "image_to_video"}}]}
+    value["CALL"] = {
+        "prompt_release": VIDEO_RELEASE if role == "video_director" else RELEASE,
+        "agent_role": role,
+        "decision_id": "decision_1",
+        "reference_binding_ids": [],
+        "context_manifest": {},
+        "execution_mode": "evaluation",
+    }
+    value["EXECUTION"] = {
+        "operation_options": (
+            [{
+                "route_id": "video_route_1",
+                "request_profile_id": "video_profile_1",
+                "capability": {"operation": "image_to_video"},
+            }]
+            if role == "video_director"
+            else [{"capability": {"operation": "generate"}}]
+        )
+    }
     return value
 
 
-def test_exact_release_files_and_instruction_order():
-    assert verify_release()["prompt_release"] == RELEASE
-    for role, agent in AGENTS.items():
-        assembled = assemble(role, task(role))
-        expected = "\n\n".join([release_path("prompts/SHARED-CONTRACT.md").read_text(encoding="utf-8"), *[
-            (ROOT / f"agent_prompts/agents/{agent}/{leaf}.md").read_text(encoding="utf-8") for leaf in ("1_role", "3_thinking", "2_emit")]])
-        assert assembled.instruction == expected
-        assert len(assembled.instruction) > 30_000
+def test_exact_current_frame_release_files_and_instruction_order():
+    release = verify_release(RELEASE)
+    assert release["prompt_release"] == RELEASE
+    assembled = assemble("image_director", task("image_director"))
+    expected = "\n\n".join(
+        (FRAME_SPEC / relative).read_text(encoding="utf-8")
+        for relative in release["assembly_order"]
+    )
+    assert assembled.instruction == expected
+    assert "cinematic still director and image-generation prompter" in assembled.instruction
+    assert "This is directing, not quality assurance" in assembled.instruction
+
+
+def test_current_video_release_stays_independent_from_frame_release():
+    release = verify_release(VIDEO_RELEASE)
+    assert release["release"] == VIDEO_RELEASE
+    assembled = assemble("video_director", task("video_director"))
+    expected_prefix = "\n\n".join([
+        (VIDEO_SPEC / "SHARED-CONTRACT.md").read_text(encoding="utf-8"),
+        *[
+            (VIDEO_SPEC / f"agent_prompts/agents/video_director_agent/{leaf}.md").read_text(encoding="utf-8")
+            for leaf in ("1_role", "3_thinking", "2_emit")
+        ],
+    ])
+    assert assembled.instruction.startswith(expected_prefix)
+
+
+def test_cross_media_current_release_is_rejected():
+    value = task("video_director")
+    value["CALL"]["prompt_release"] = RELEASE
+    with pytest.raises(DirectorInputError, match="release/role"):
+        assemble("video_director", value)
 
 
 def test_untrusted_source_stays_outside_instruction():
