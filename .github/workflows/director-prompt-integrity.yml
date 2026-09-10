@@ -17,18 +17,39 @@ jobs:
           python-version: '3.12'
       - name: Compile director boundary modules
         run: python -m py_compile pipeline/directing/prompts.py pipeline/directing/decision.py
-      - name: Verify every supported director prompt release
+      - name: Verify self-contained current director releases
         run: |
           python - <<'PY'
           from pipeline.directing.prompts import (
-              LEGACY_RELEASE,
-              PREVIOUS_RELEASE,
+              COMMON_SECTIONS,
               RELEASE,
               VIDEO_RELEASE,
+              assemble,
               verify_release,
           )
 
-          for release in (RELEASE, PREVIOUS_RELEASE, LEGACY_RELEASE, VIDEO_RELEASE):
-              verify_release(release)
-              print(f"verified {release}")
+          verify_release(RELEASE)
+          verify_release(VIDEO_RELEASE)
+
+          task = {section: {} for section in COMMON_SECTIONS}
+          task['TARGET_FRAME'] = {}
+          task['CALL'] = {
+              'prompt_release': RELEASE,
+              'agent_role': 'image_director',
+              'decision_id': 'ci-frame-director-v2',
+              'reference_binding_ids': [],
+              'context_manifest': {},
+              'execution_mode': 'evaluation',
+          }
+          task['EXECUTION'] = {
+              'operation_options': [{'capability': {'operation': 'generate'}}]
+          }
+          instruction = assemble('image_director', task).instruction
+          assert 'cinematic still director and image-generation prompter' in instruction
+          assert 'This is directing, not quality assurance' in instruction
+          assert 'EDIT THE SUPPLIED SOURCE IMAGE' in instruction
+          assert 'google/nano-banana-2-lite' in instruction
+          assert 'grok-imagine-image-2.0' in instruction
+          print(f'verified {RELEASE}')
+          print(f'verified {VIDEO_RELEASE}')
           PY
