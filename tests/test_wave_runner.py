@@ -618,11 +618,11 @@ class TestOneCallPerTarget(RunnerTestCase):
 
     def test_viewer_ask_uses_authored_events_without_promising_chunks(self) -> None:
         runner = self.runner(lambda n, user: answer([]))
-        ask = runner._ask(AGENTS["viewer_agent"], None)
-        self.assertIn("every supplied chr_ exactly once", ask)
+        ask = runner._ask(AGENTS["viewer_agent"], "chr_0001__chr_0024")
+        self.assertIn("assigned interval chr_0001__chr_0024", ask)
         self.assertIn("not the raw source", ask)
-        self.assertIn("no chunk continuation", ask)
-        self.assertIn("has_more flag", ask)
+        self.assertIn("exactly once", ask)
+        self.assertIn("has_more", ask)
         self.assertNotIn("Set has_more", ask)
         self.assertNotIn("Read the whole source", ask)
 

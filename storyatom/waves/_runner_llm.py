@@ -112,6 +112,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import hashlib
 import json
 import re
 from collections.abc import Callable, Sequence
@@ -136,9 +137,11 @@ from storyatom.waves.spec import (
     FANOUT_NONE,
     FANOUT_PER_CHUNK,
     FANOUT_PER_ENTITY,
+    FANOUT_PER_EVENT_CHUNK,
     FANOUT_PER_SOURCE_CHUNK,
     FANOUT_ROSTER_THEN_EACH,
     HANDOFF_EXIT_STATE,
+    HANDOFF_HOLDS,
     HANDOFF_NONE,
     PATCH_FIELDS,
     PATCH_TARGETS,
@@ -150,6 +153,8 @@ from storyatom.waves.spec import (
     agents_for,
     fanout_over_for,
     patch_targets_for,
+    viewer_assigned_cids,
+    viewer_chunk_targets,
 )
 
 __all__ = [
@@ -654,11 +659,27 @@ class WaveRunner:
             # a predecessor that has not answered yet, which is the contract the
             # role prompt used to state and nothing could keep.
             for target in rest:
+                if spec.name == "viewer_agent" and any(
+                    call.blocking_problems for call in report.calls
+                ):
+                    failed = next(
+                        call.target or "main"
+                        for call in report.calls
+                        if call.blocking_problems
+                    )
+                    report.problems.append(
+                        f"{spec.name}: later assigned intervals were not purchased "
+                        f"because {failed} did not complete"
+                    )
+                    break
                 await self._run_target(ctx, target, primer=primer)
         elif rest:
             await self._parallel(
                 [self._run_target(ctx, target, primer=primer) for target in rest]
             )
+
+        if spec.name == "viewer_agent":
+            self._assert_viewer_coverage(report)
 
         self._emit(
             "agent.done", wave=spec.wave, agent=spec.name,
@@ -940,6 +961,17 @@ class WaveRunner:
                     f"source_rows_{lo:04d}_{hi:04d}_dlg_{id_lo:04d}_{id_hi:04d}"
                 )
             return (targets, "")
+        if spec.fanout == FANOUT_PER_EVENT_CHUNK:
+            prefix = spec.fanout_over or "chr_"
+            nodes = registry(self.store, prefix, scope=self.policy.scope.name)
+            if not nodes:
+                return (
+                    [],
+                    f"{spec.name} fans out assigned {prefix} intervals and nothing is "
+                    f"declared in {prefix}. No calls were made. Nothing here invents "
+                    f"events to walk — the empty namespace is the finding.",
+                )
+            return (viewer_chunk_targets([node.cid for node in nodes]), "")
         if spec.fanout not in (FANOUT_PER_ENTITY, FANOUT_PER_CHUNK):
             return ([None], f"{spec.name}: unknown fan-out shape {spec.fanout!r}")
         prefix = spec.fanout_over
@@ -1204,6 +1236,8 @@ class WaveRunner:
         """
         if spec.fanout == FANOUT_PER_SOURCE_CHUNK and target:
             return self._identity_working_set() + "\n\n" + self._dialogue_source_slice(target)
+        if spec.name == "viewer_agent" and target:
+            return self._viewer_chunk_slice(target)
         if spec.name == "states_agent" and target:
             return self._states_working_set(target)
         if not target:
@@ -1281,6 +1315,85 @@ class WaveRunner:
                 self.grid.slice(lo, hi),
             ]
         )
+
+    def _viewer_chunk_slice(self, target: str) -> str:
+        """Assigned chrono interval plus the predecessor disclosure state."""
+        scope = self.policy.scope.name
+        events = registry(self.store, "chr_", scope=scope)
+        event_ids = [node.cid for node in events]
+        assigned = viewer_assigned_cids(event_ids, target)
+        if not assigned:
+            raise ContractError(
+                "INCOMPLETE_CONTEXT",
+                "/target_id",
+                f"required Viewer interval {target} is not a contiguous authored chr_ range",
+            )
+        by_cid = {node.cid: node for node in events}
+        lines = [
+            "## ASSIGNED VIEWER INTERVAL",
+            f"assigned_start: {assigned[0]}",
+            f"assigned_end: {assigned[-1]}",
+            "assigned_ids:",
+        ]
+        for cid in assigned:
+            lines.append(f"  - {cid}")
+        lines.append("")
+        lines.append("Cover exactly these events. Do not emit any other chr_id.")
+        lines.append("")
+        for cid in assigned:
+            lines.extend(self._node_lines(by_cid[cid]))
+        start_index = event_ids.index(assigned[0])
+        prior_holds: list[str] = []
+        prior_cid = ""
+        if start_index > 0:
+            prior_cid = event_ids[start_index - 1]
+            expected_vw = "vw_" + prior_cid.removeprefix("chr_")
+            prior = self.store.node(expected_vw, scope=scope)
+            fields = getattr(prior, "fields", None) or {}
+            holds = fields.get("holds")
+            if isinstance(holds, list) and all(isinstance(item, str) for item in holds):
+                prior_holds = list(holds)
+            else:
+                raise ContractError(
+                    "INCOMPLETE_CONTEXT",
+                    "/prior_holds",
+                    f"Viewer interval {target} requires completed holds from {expected_vw}",
+                )
+        digest = hashlib.sha256(
+            json.dumps(prior_holds, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        lines.append("")
+        lines.append("## PRIOR DISCLOSURE STATE")
+        lines.append(f"prior_event: {prior_cid or '(none; first interval)'}")
+        lines.append(f"prior_disclosure_state_digest: sha256:{digest}")
+        lines.append("prior_holds:")
+        if prior_holds:
+            for item in prior_holds:
+                lines.append(f"  - {item}")
+        else:
+            lines.append("  (empty; this interval opens the audience trace)")
+        lines.append(
+            "Start this interval's first holds[] from prior_holds, then apply only "
+            "what these assigned events newly give the audience."
+        )
+        return "\n".join(lines)
+
+    def _assert_viewer_coverage(self, report: AgentReport) -> None:
+        """Fail closed if the union of accepted vw_ nodes misses authored events."""
+        scope = self.policy.scope.name
+        events = {node.cid for node in registry(self.store, "chr_", scope=scope)}
+        covered: set[str] = set()
+        for node in registry(self.store, "vw_", scope=scope):
+            event = (getattr(node, "fields", None) or {}).get("chr_id")
+            if isinstance(event, str) and event:
+                covered.add(event)
+        missing = sorted(events - covered)
+        if missing:
+            problem = "viewer_agent: union omits assigned events: " + ", ".join(missing)
+            report.problems.append(problem)
+            if report.calls:
+                report.calls[-1].problems.append(problem)
+                report.calls[-1].blocking_problems.append(problem)
 
     def _identity_working_set(self) -> str:
         """Keep the complete canonical body roster beside identity-bearing asks."""
@@ -1990,16 +2103,17 @@ class WaveRunner:
         `_id_space`.
         """
         if spec.name == "viewer_agent":
+            assigned = target or "the assigned event interval"
             return (
-                "This is your only call for the story-order audience trace. Use the "
-                "authored chr_ events and supplied narrative, speech and lore registries, "
-                "not the raw source. Cover every supplied chr_ exactly once in story "
-                "order, with chr_id copied exactly and the matching vw_ ordinal. "
-                "There is no chunk continuation, carried-in holds list, or has_more flag. "
-                "Keep cumulative holds concise while preserving what the audience knows. "
+                f"This is your only call for assigned interval {assigned}. Use the "
+                "authored chr_ events in this slice and the supplied narrative, speech "
+                "and lore registries, not the raw source. Cover every assigned chr_ "
+                "exactly once in story order, with chr_id copied exactly and the "
+                "matching vw_ ordinal. Inherit prior holds from the slice when present; "
+                "do not invent a second continuation flag. There is no has_more escape. "
                 "This is not a post-cut re-trace: do not emit retrace_of entries. Return "
-                "one JSON object with nodes and edges covering the entire assigned event "
-                "set. Partial coverage is a failed call."
+                "one JSON object with nodes and edges covering only this assigned event "
+                "set. Partial coverage of the interval is a failed call."
             )
         ask_prefix = ""
         freedom_tier = getattr(getattr(self.policy, "freedom", None), "tier", "")

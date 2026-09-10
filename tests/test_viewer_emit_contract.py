@@ -18,7 +18,12 @@ class ViewerEmitContractTests(unittest.TestCase):
     def test_prompt_example_satisfies_runtime_contract(self):
         self.assertEqual(_viewer_emit_problems(self.nodes, self.events), [])
 
-    def test_missing_event_is_not_complete(self):
+    def test_assigned_interval_is_the_coverage_set(self):
+        self.assertEqual(
+            _viewer_emit_problems(self.nodes[:1], {"chr_0031"}),
+            [],
+        )
+        self.assertTrue(_viewer_emit_problems(self.nodes, {"chr_0031"}))
         self.assertTrue(_viewer_emit_problems(self.nodes[:1], self.events))
 
     def test_empty_output_is_not_complete(self):

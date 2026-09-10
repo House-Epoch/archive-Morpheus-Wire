@@ -8,8 +8,8 @@ from storyatom.policy import SCOPE_KEYS, resolve_policy
 from storyatom.waves.spec import (
     AGENTS, CHAINED_HANDOFFS, CHUNK_HANDOFFS, DEEPSEEK_WAVES,
     FANOUT_NONE, FANOUT_PER_CHUNK, FANOUT_PER_ENTITY, FANOUT_PER_SOURCE_CHUNK,
-    FANOUT_SHAPES, FRAME_WAVE, GATED_WAVE, HANDOFF_BOUNDARY_FRAME,
-    HANDOFF_EXIT_STATE, IMAGE_WAVES,
+    FANOUT_PER_EVENT_CHUNK, FANOUT_SHAPES, FRAME_WAVE, GATED_WAVE, HANDOFF_BOUNDARY_FRAME,
+    HANDOFF_EXIT_STATE, HANDOFF_HOLDS, IMAGE_WAVES,
     NODES, PATCHES, PATCH_FIELDS, ROSTER_PLAN, ROSTER_SHAPES, SCOPE,
     PACKAGE_AUTHOR, PACKAGE_NAMESPACES, PACKAGE_WAVE, SCOPE_SHARED_WAVES, SOURCE,
     VIDEO_AGENT_NAMES, VIDEO_WAVES, WAVE_ORDER,
@@ -226,10 +226,13 @@ class PatchAuthorityTests(unittest.TestCase):
     def test_blocking_chains_on_exit_state(self) -> None:
         self.assertEqual(
             {name for name, spec in AGENTS.items() if spec.runs_chained},
-            {"blocking_agent"},
+            {"blocking_agent", "viewer_agent"},
         )
         self.assertEqual(AGENTS["blocking_agent"].chunk_handoff, HANDOFF_EXIT_STATE)
+        self.assertEqual(AGENTS["viewer_agent"].chunk_handoff, HANDOFF_HOLDS)
+        self.assertEqual(AGENTS["viewer_agent"].fanout, FANOUT_PER_EVENT_CHUNK)
         self.assertIn(HANDOFF_EXIT_STATE, CHAINED_HANDOFFS)
+        self.assertIn(HANDOFF_HOLDS, CHAINED_HANDOFFS)
         self.assertNotIn(HANDOFF_BOUNDARY_FRAME, CHAINED_HANDOFFS)
 
 
@@ -239,6 +242,7 @@ class FanoutTests(unittest.TestCase):
             "states_agent": "cast_",
             "beat_agent": "scene_",
             "panel_agent": "page_",
+            "viewer_agent": "chr_",
         }
         for name, prefix in expected.items():
             self.assertEqual(AGENTS[name].fanout_over, prefix)

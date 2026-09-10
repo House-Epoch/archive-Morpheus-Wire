@@ -27,7 +27,7 @@ Agent: `viewer_agent`.
 | `delivery` | yes | reveal · confirmation · escalation · relief · restatement · misdirection |
 | `retrace_of` | omit | reserved for a separate post-cut invocation |
 
-One entry per assigned chrono event in story order. Cite `spk_` / `dlgx_` / `nar_` / `lore_` ids for evidence -- no extent. Do not emit `has_more`. Coverage is complete or the call failed.
+One entry per assigned chrono event in this interval, in story order. Cite `spk_` / `dlgx_` / `nar_` / `lore_` ids for evidence -- no extent. Do not emit `has_more`. Coverage of this interval is complete or the call failed. Later intervals are separate calls with their own assigned ids.
 
 ## A worked answer — `viewer_agent`
 

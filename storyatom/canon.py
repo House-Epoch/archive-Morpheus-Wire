@@ -257,8 +257,8 @@ _TABLE: tuple[Namespace, ...] = (
     Namespace("arc_", NAMED, None, "arc_agent", "3.5", None),
     # §6 gives vw_ as "ordinal · keyed to chr_" rather than naming an order.
     # chr_ is source-ordered and a vw_ carries its number, so it inherits it.
-    # It stays a global ordinal because viewer_agent's fan-out is `none`: one
-    # call, the whole piece, nothing to collide with.
+    # Fan-out is sequential assigned intervals; ids still collide if two
+    # intervals mint the same chr_ ordinal, which the coverage validator refuses.
     Namespace("vw_", ORDINAL, None, "viewer_agent", "3.5", SOURCE),
     # Owned by the `chr_` the call was handed. movement_action_agent fans out one
     # call per indexed event, so a global `mov_0114` was a number every one of

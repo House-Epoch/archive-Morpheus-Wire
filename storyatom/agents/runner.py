@@ -907,12 +907,11 @@ def _write_nodes(
     edges = 0
     if spec.name == "viewer_agent":
         from storyatom.store.query import registry
+        from storyatom.waves.spec import viewer_assigned_cids
 
-        faults = _viewer_emit_problems(
-            nodes,
-            {node.cid for node in registry(store, "chr_", scope=scope)},
-            retrace=False,
-        )
+        events = [node.cid for node in registry(store, "chr_", scope=scope)]
+        assigned = viewer_assigned_cids(events, subject)
+        faults = _viewer_emit_problems(nodes, set(assigned), retrace=False)
         if faults:
             problems.extend(f"viewer_agent: {fault}" for fault in faults)
             return [], 0
@@ -993,9 +992,11 @@ def _viewer_emit_problems(
     """Refuse incomplete or malformed traces, without inventing authored content.
 
     Ordinary story-order calls cover every assigned chrono event exactly once,
-    mint matching ``vw_`` ordinals, and must not carry ``retrace_of``. A
-    separately invoked post-cut mode covers an explicit reordered event list,
-    mints new ``vw_`` ids, and requires ``retrace_of`` on every entry.
+    mint matching ``vw_`` ordinals, and must not carry ``retrace_of``. The
+    runner assigns a contiguous event interval per call; coverage is that
+    interval, not the whole chronology. A separately invoked post-cut mode
+    covers an explicit reordered event list, mints new ``vw_`` ids, and
+    requires ``retrace_of`` on every entry.
     """
     problems: list[str] = []
     covered: list[str] = []

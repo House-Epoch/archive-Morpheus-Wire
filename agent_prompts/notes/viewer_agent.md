@@ -35,7 +35,7 @@ Because it is authored before wave 4, [[scene_agent]], [[cuts_agent]] and [[page
 | 5 | wave-3 registries — `chrono_index` with lanes, `nar_`, `lore_`, `rel_`, `thm_` |
 | 7 | **role prompt** — cumulative holds, deliberate silence, the everything-is-a-reveal failure |
 | 8 | output mandate |
-| 9 | no per-target slice — the ordinary call receives the complete authored `chr_` set |
+| 9 | no per-target slice — sequential assigned `chr_` intervals with prior holds |
 | 10 | the ask — one line |
 
 **What it actually needs** is `chr_` with lanes — the trace is a walk over that list — plus `nar_` for which thread a disclosure belongs to, `dlg_` for what is said aloud versus known, and `lore_` for **contested accounts**, which is where knowledge and truth come apart. `rel_` supplies who could plausibly know what; `thm_` supplies what a withheld thing is withheld *for*.
@@ -139,7 +139,7 @@ It was previously placed after the cut, on the argument that audience knowledge 
 
 - **Character knowledge as its own trace.** `asymmetry[]` implies tracking per-character knowledge. That may want to be its own artifact rather than a field, since [[relation_agent]] spans already half-describe who could know what.
 - **Reveals that land before their setup.** Structurally impossible in story order, common after a cut. This agent can now flag the *risk* in advance rather than the fault afterwards.
-- **Fan-out grain.** One call over the whole event set keeps `holds[]` coherent. Chunked continuation is refused: a partial trace is a failed call, not a second pass. Post-cut re-trace is a separately invoked mode over an explicit reordered event list, not a continuation flag.
+- **Fan-out grain.** Sequential assigned `chr_` intervals keep `holds[]` coherent without asking one call to swallow the whole chronology. Chunked continuation is runner-owned, never `has_more`. A partial interval is a failed call. Post-cut re-trace remains a separately invoked mode.
 
 ## Related
 

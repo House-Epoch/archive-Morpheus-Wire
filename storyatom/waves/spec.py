@@ -18,15 +18,20 @@ FANOUT_ROSTER_THEN_EACH = "roster_then_each"
 FANOUT_PER_ENTITY = "per_entity"
 FANOUT_PER_CHUNK = "per_chunk"
 FANOUT_PER_SOURCE_CHUNK = "per_source_chunk"
+FANOUT_PER_EVENT_CHUNK = "per_event_chunk"
 FANOUT_SHAPES = (
     FANOUT_NONE, FANOUT_ROSTER_THEN_EACH, FANOUT_PER_ENTITY,
-    FANOUT_PER_CHUNK, FANOUT_PER_SOURCE_CHUNK,
+    FANOUT_PER_CHUNK, FANOUT_PER_SOURCE_CHUNK, FANOUT_PER_EVENT_CHUNK,
 )
 HANDOFF_NONE = "none"
 HANDOFF_BOUNDARY_FRAME = "boundary_frame"
 HANDOFF_EXIT_STATE = "exit_state"
-CHUNK_HANDOFFS = (HANDOFF_NONE, HANDOFF_BOUNDARY_FRAME, HANDOFF_EXIT_STATE)
-CHAINED_HANDOFFS = (HANDOFF_EXIT_STATE,)
+HANDOFF_HOLDS = "holds"
+CHUNK_HANDOFFS = (
+    HANDOFF_NONE, HANDOFF_BOUNDARY_FRAME, HANDOFF_EXIT_STATE, HANDOFF_HOLDS,
+)
+CHAINED_HANDOFFS = (HANDOFF_EXIT_STATE, HANDOFF_HOLDS)
+VIEWER_EVENTS_PER_CHUNK = 24
 ROSTER_PLAN = "roster"
 ROSTER_SHAPES = (NODES, ROSTER_PLAN)
 SOURCE = "source"
@@ -102,8 +107,10 @@ def _spec(name, wave, kind, namespaces, load_bearing, *, fanout=FANOUT_NONE,
         raise ValueError(f"{name}: planning rosters must declare roster_unit, and only they may")
     if chunk_handoff not in CHUNK_HANDOFFS:
         raise ValueError(f"{name}: invalid chunk_handoff {chunk_handoff!r}")
-    if chunk_handoff != HANDOFF_NONE and fanout != FANOUT_PER_CHUNK:
-        raise ValueError(f"{name}: only per-chunk fanout may declare a handoff")
+    if chunk_handoff != HANDOFF_NONE and fanout not in (
+        FANOUT_PER_CHUNK, FANOUT_PER_EVENT_CHUNK,
+    ):
+        raise ValueError(f"{name}: only chunked fanout may declare a handoff")
     return AgentSpec(
         name=name, wave=wave, kind=kind, namespaces=namespaces,
         model=model or ("deepseek-v4" if wave in DEEPSEEK_WAVES else "grok-4.3"),
@@ -142,7 +149,7 @@ _TABLE = (
     _spec("lore_agent","3","interpret",("lore_",),(SOURCE,"loc_","prop_","cul_","spk_")),
     _spec("dlgx_agent","3.2","compose",("dlgx_",),("cast_","spk_","chr_","rel_","cfl_"),fanout=FANOUT_NONE,scope_sensitive=True),
     _spec("arc_agent","3.4","interpret",("arc_",),("rel_","chr_","cast_","spk_","dlgx_","fac_"),scope_sensitive=True),
-    _spec("viewer_agent","3.5","interpret",("vw_",),("chr_","nar_","spk_","dlgx_","lore_"),scope_sensitive=True),
+    _spec("viewer_agent","3.5","interpret",("vw_",),("chr_","nar_","spk_","dlgx_","lore_"),fanout=FANOUT_PER_EVENT_CHUNK,fanout_over="chr_",chunk_handoff=HANDOFF_HOLDS,scope_sensitive=True),
     _spec("movement_action_agent","3.5","compose",("mov_",),("chr_","arc_","loc_","subloc_","cast_","xtr_","crd_","prop_","rel_","spk_","dlgx_","cho_"),scope_sensitive=True),
     _spec("states_agent","3.5","compose",("state_","state_trigger_"),("cast_","age_","cul_","fac_","lane_","chr_","prop_",SOURCE),fanout=FANOUT_PER_ENTITY,fanout_over="cast_",scope_sensitive=True),
     _spec("presence_agent","3.5","compose",(),(SOURCE,"chr_","lane_","cast_","xtr_","crd_","spc_","loc_","subloc_","spk_","dlgx_"),scope_sensitive=True,patches_field="applies"),
@@ -211,6 +218,37 @@ def agents_for(wave, policy):
     if wave == FRAME_WAVE and picture_wave_for(policy) == "5": return []
     return [_resolved(s,policy) for s in _TABLE if s.wave == wave]
 
+def viewer_chunk_targets(
+    event_cids: list[str], *, size: int | None = None
+) -> list[str]:
+    """Deterministic assigned intervals over a story-order event list."""
+    if not event_cids:
+        return []
+    width = size if isinstance(size, int) and size > 0 else VIEWER_EVENTS_PER_CHUNK
+    labels: list[str] = []
+    for index in range(0, len(event_cids), width):
+        batch = event_cids[index : index + width]
+        labels.append(f"{batch[0]}__{batch[-1]}")
+    return labels
+
+
+def viewer_assigned_cids(event_cids: list[str], subject: str | None) -> list[str]:
+    """The exact chr_ ids one Viewer call owns. Unknown labels own nothing."""
+    if not subject:
+        return list(event_cids)
+    if "__" in subject:
+        start, _sep, end = subject.partition("__")
+        try:
+            left = event_cids.index(start)
+            right = event_cids.index(end)
+        except ValueError:
+            return []
+        if left > right:
+            return []
+        return event_cids[left : right + 1]
+    return [subject] if subject in event_cids else []
+
+
 def picture_wave_for(policy): return "5" if policy.scope.wave5_agent == "panel_agent" else FRAME_WAVE
 
 def patch_targets_for(policy): return ("panel_",) if policy.scope.wave5_agent == "panel_agent" else ("frame_",)
@@ -218,7 +256,8 @@ def patch_targets_for(policy): return ("panel_",) if policy.scope.wave5_agent ==
 __all__ = [
     "AgentSpec","AGENTS","WAVE_ORDER","SCOPE_BRANCHING_WAVES","SCOPE_SHARED_WAVES","DEEPSEEK_WAVES","IMAGE_WAVES","VIDEO_WAVES","VIDEO_AGENT_NAMES",
     "FRAME_WAVE","PATCH_WAVE","PACKAGE_WAVE","PACKAGE_AUTHOR","PACKAGE_NAMESPACES","PATCH_TARGETS","PATCH_FIELDS","EXPAND_PROMPT_WAVE","GATED_WAVE","NODES","PATCHES","HANDOFF_NONE",
-    "HANDOFF_BOUNDARY_FRAME","HANDOFF_EXIT_STATE","CHUNK_HANDOFFS","CHAINED_HANDOFFS","FANOUT_NONE","FANOUT_ROSTER_THEN_EACH",
-    "FANOUT_PER_ENTITY","FANOUT_PER_CHUNK","FANOUT_PER_SOURCE_CHUNK","FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE","PICTURE_NAMESPACES",
-    "agents_for","agents_at","fanout_over_for","owner_of_namespace","patch_targets_for","picture_wave_for",
+    "HANDOFF_BOUNDARY_FRAME","HANDOFF_EXIT_STATE","HANDOFF_HOLDS","CHUNK_HANDOFFS","CHAINED_HANDOFFS","FANOUT_NONE","FANOUT_ROSTER_THEN_EACH",
+    "FANOUT_PER_ENTITY","FANOUT_PER_CHUNK","FANOUT_PER_SOURCE_CHUNK","FANOUT_PER_EVENT_CHUNK","FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE","PICTURE_NAMESPACES",
+    "VIEWER_EVENTS_PER_CHUNK","agents_for","agents_at","fanout_over_for","owner_of_namespace","patch_targets_for","picture_wave_for",
+    "viewer_assigned_cids","viewer_chunk_targets",
 ]
