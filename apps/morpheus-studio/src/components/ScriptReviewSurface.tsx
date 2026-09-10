@@ -1,57 +1,24 @@
 import type { ReactNode } from 'react';
-import { scriptReviewHasContent } from '../lib/projectTabs';
-import { isScriptsPackageAvailable } from '../lib/storyAtomPackets';
-import { useMorpheusStore } from '../store';
-import { ScriptsPackageView } from './ScriptsPackageView';
-import { ShotListView } from './ShotListView';
+import { ProjectScriptSurface } from './ProjectScriptSurface';
 
+/**
+ * Compatibility entry point for the internal script/cut tabs.
+ *
+ * The client no longer sees Story and Script as separate destinations. Keeping
+ * this component means old routes, recovery states and tests can still land on
+ * `script` / `cut`, but they render the same living chr_ document as Project.
+ */
 export function ScriptReviewSurface({
   coverage,
-  entityNames,
-  empty,
 }: {
   coverage?: ReactNode;
   entityNames?: Record<string, string>;
   empty?: ReactNode;
 }) {
-  const {
-    currentProject,
-    scriptsPackage,
-    skeletonPlan,
-    scriptText,
-    dialogueBlocks,
-    storyboardFrames,
-    timelineFrames,
-  } = useMorpheusStore();
-
-  const ready = scriptReviewHasContent({
-    scopes: currentProject?.projectScopes,
-    skeletonPlan,
-    scriptText,
-    scriptsPackage,
-  });
-  if (!ready) {
-    return <>{empty ?? null}</>;
-  }
-  if (isScriptsPackageAvailable(scriptsPackage)) {
-    return (
-      <>
-        {coverage}
-        <ScriptsPackageView packet={scriptsPackage} />
-      </>
-    );
-  }
   return (
     <>
       {coverage}
-      <ShotListView
-        skeletonPlan={skeletonPlan}
-        scriptText={scriptText}
-        dialogueBlocks={dialogueBlocks}
-        storyboardFrames={storyboardFrames}
-        timelineFrames={timelineFrames}
-        entityNames={entityNames}
-      />
+      <ProjectScriptSurface />
     </>
   );
 }
