@@ -38,12 +38,13 @@ The JSON subprocess supports these additional operations:
   spans. Its cloud ArtifactRef hash covers the wrapper bytes; `source_sha256`
   separately covers the text. No coordinate grid is guessed from partial prose.
 - `production_target_context`: pass `context={projected_graph,source_text,
-  source_grid,runtime_context,intent}`. Returns `context_manifest` and
-  `story_slice` for a newly authored FrameIntent or ClipIntent without requiring
-  an old package target. Scope is the canonical medium; a scene alias resolves
-  only when it names one unambiguous authored medium. Full scoped chronology,
-  source extent bounds, verbatim extracted dialogue and speech-parent provenance
-  are checked before directing. Original utterance text and speaker remain exact.
+  source_grid,runtime_context,intent}`. Returns `context_manifest`, `story_slice`,
+  `cached_story_context` and `target_slice`. The cached body is the complete
+  scoped graph at this story revision (`graph_sha256`). `target_slice` is the
+  assigned `chr_` attention handle, not a second graph copy. Scope is the
+  canonical medium; a scene alias resolves only when it names one unambiguous
+  authored medium. Full scoped chronology, source extent bounds, verbatim
+  extracted dialogue and speech-parent provenance are checked before directing.
 - `prepare_production_authoring`: pass `context={projected_graph,source_text,
   runtime_context}` with phase `coverage` or `clips`. It returns a named owner,
   full source data, exact response schema and immutable request hash. Coverage

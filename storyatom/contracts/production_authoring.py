@@ -192,6 +192,58 @@ def _manifest(runtime, source_text, required, *, target_id, look_snapshot_id):
     return context
 
 
+def _listed_chr_ids(value):
+    if isinstance(value, str) and value.startswith('chr_'):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        found = []
+        for item in value:
+            found.extend(_listed_chr_ids(item))
+        return found
+    return []
+
+
+def _node_chr_ids(fields):
+    found = []
+    for key in ('chr_id', 'chr_ids', 'chr_events', 'applies', 'source_events', 'events', 'from_chr', 'to_chr'):
+        found.extend(_listed_chr_ids((fields or {}).get(key)))
+    return found
+
+
+def _target_slice(intent, nodes):
+    """Attention handle for the assigned chr_ coordinates, not a second graph."""
+    assigned = list(intent['chr_ids'])
+    wanted = set(assigned)
+    entities = []
+    motion = []
+    dialogue = list(intent.get('dialogue_ids') or [])
+    if 'clip_id' in intent:
+        dialogue = [row['utterance_id'] for row in intent.get('base_design', {}).get('dialogue_timing', [])]
+    for node in nodes:
+        fields = node.fields or {}
+        if node.cid in wanted:
+            for participant in fields.get('participants') or []:
+                if isinstance(participant, str) and participant:
+                    entities.append(participant)
+            entities.extend(
+                cid for cid in _explicit_ids(fields)
+                if cid.startswith(('cast_', 'prop_', 'loc_', 'xtr_', 'crd_'))
+            )
+        if node.cid.startswith('mov_') and wanted.intersection(_node_chr_ids(fields)):
+            motion.append(node.cid)
+    return {
+        'chr_ids': assigned,
+        'scene_id': intent['scene_id'],
+        'beat_ids': list(intent.get('beat_ids') or []),
+        'focus': {
+            'required_entities': list(dict.fromkeys(entities)),
+            'required_dialogue': dialogue,
+            'required_motion': motion,
+            'required_variant_ids': list(intent.get('required_variant_ids') or []),
+        },
+    }
+
+
 def _intent_locks(intent, source_ids):
     for lock in intent['locks']:
         require(lock['source_id'] in source_ids, 'UNKNOWN_SOURCE_ID', '/locks', 'lock authority must resolve to an authored source')
@@ -269,16 +321,33 @@ def production_target_context(*, projected_graph: dict, source_text: str, source
     selected_dialogue = intent.get('dialogue_ids', []) if kind == 'FrameIntent' else [row['utterance_id'] for row in intent['base_design']['dialogue_timing']]
     require(set(selected_dialogue) <= {row['utterance_id'] for row in utterances}, 'DIALOGUE_OWNER_REQUIRED', '/intent/dialogue', 'exact authored text and canonical speaker must resolve before directing')
     context = _manifest(runtime, source_text, required, target_id=intent[key], look_snapshot_id=look['snapshot_id'])
-    story_slice = {'format': 'storyatom.production_story_slice/v1', 'scope': runtime['scope'],
+    authored_sources = [_source(node) for node in nodes]
+    authored_edges = [edge for edge in projected_graph.get('edges', []) if edge.get('from_cid') in required]
+    chronology = [node.cid for node in nodes if node.cid.startswith('chr_')]
+    cached = {'format': 'storyatom.cached_story_context/v1', 'scope': runtime['scope'],
+        'authoring_revision': runtime['revision_stamp']['story_revision'],
         'source_reference': runtime['source_reference'], 'source_sha256': runtime['source_sha256'],
         'source_text': source_text, 'source_grid': source_grid, 'graph_reference': runtime['graph_reference'],
-        'authored_sources': [_source(node) for node in nodes], 'utterances': utterances,
-        'authored_edges': [edge for edge in projected_graph.get('edges', []) if edge.get('from_cid') in required],
-        'complete_chronology_ids': [node.cid for node in nodes if node.cid.startswith('chr_')],
-        'target_chr_ids': intent['chr_ids'], 'required_ids': required}
+        'authored_sources': authored_sources, 'utterances': utterances, 'authored_edges': authored_edges,
+        'complete_chronology_ids': chronology, 'required_ids': required,
+        'graph_reading_contract': 'chr_spine_v1'}
+    cached['graph_sha256'] = digest({
+        'authored_sources': authored_sources, 'authored_edges': authored_edges,
+        'complete_chronology_ids': chronology, 'source_sha256': runtime['source_sha256'],
+        'graph_reference': runtime['graph_reference']})
     if plan_evidence is not None:
-        story_slice['accepted_clip_plan'] = plan_evidence
-    return {'context_manifest': context, 'story_slice': story_slice}
+        cached['accepted_clip_plan'] = plan_evidence
+    target = _target_slice(intent, nodes)
+    story_slice = {key: cached[key] for key in (
+        'scope', 'source_reference', 'source_sha256', 'source_text', 'source_grid',
+        'graph_reference', 'authored_sources', 'utterances', 'authored_edges',
+        'complete_chronology_ids', 'required_ids') if key in cached}
+    story_slice.update(format='storyatom.production_story_slice/v1',
+        target_chr_ids=intent['chr_ids'], cached_story_context=cached, target_slice=target)
+    if 'accepted_clip_plan' in cached:
+        story_slice['accepted_clip_plan'] = cached['accepted_clip_plan']
+    return {'context_manifest': context, 'story_slice': story_slice, 'cached_story_context': cached,
+            'target_slice': target}
 
 
 def _clip_assignments(nodes, runtime):

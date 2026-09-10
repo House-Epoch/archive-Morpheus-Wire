@@ -199,6 +199,35 @@ class ProductionAuthoringTests(unittest.TestCase):
         self.assertEqual(result['story_slice']['utterances'][0]['text'], 'Wait here.')
         self.assertEqual(result['story_slice']['utterances'][0]['speaker_id'], 'cast_guard')
 
+    def test_cached_graph_is_stable_while_target_slice_follows_chr(self):
+        first = self.response()['result']['frame_intents'][0]
+        second = self.response()['result']['frame_intents'][1]
+        first['dialogue_ids'] = ['dlg_0001']
+        for row in self.args['projected_graph']['nodes']:
+            if row['cid'] == 'chr_0001':
+                row['fields'] = {**row.get('fields', {}), 'participants': ['cast_mara']}
+            if row['cid'] == 'chr_0003':
+                row['fields'] = {**row.get('fields', {}), 'participants': ['cast_guard']}
+        self.args['projected_graph']['nodes'].append({
+            'cid': 'mov_chr_0003_0001', 'scope': 'full-feature',
+            'fields': {'chr_events': ['chr_0003']},
+        })
+        first_ctx = production_target_context(
+            **self.args, source_grid=self.args['runtime_context']['source_grid'], intent=first
+        )
+        second_ctx = production_target_context(
+            **self.args, source_grid=self.args['runtime_context']['source_grid'], intent=second
+        )
+        self.assertEqual(
+            first_ctx['cached_story_context']['graph_sha256'],
+            second_ctx['cached_story_context']['graph_sha256'],
+        )
+        self.assertEqual(first_ctx['target_slice']['chr_ids'], first['chr_ids'])
+        self.assertEqual(second_ctx['target_slice']['chr_ids'], second['chr_ids'])
+        self.assertIn('cast_mara', first_ctx['target_slice']['focus']['required_entities'])
+        self.assertIn('mov_chr_0003_0001', second_ctx['target_slice']['focus']['required_motion'])
+        self.assertNotEqual(first_ctx['target_slice'], second_ctx['target_slice'])
+
     def test_prepared_schema_or_response_tampering_is_auditable(self):
         prepared = self.prepared()
         prepared['response_schema'] = {}
