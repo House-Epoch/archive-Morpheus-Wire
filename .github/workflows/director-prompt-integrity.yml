@@ -1,0 +1,34 @@
+name: Director prompt release integrity
+
+on:
+  pull_request:
+    branches: [main, master, dev]
+  push:
+    branches: [main, master, dev]
+
+jobs:
+  prompt-integrity:
+    name: Versioned director prompt integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile director boundary modules
+        run: python -m py_compile pipeline/directing/prompts.py pipeline/directing/decision.py
+      - name: Verify every supported director prompt release
+        run: |
+          python - <<'PY'
+          from pipeline.directing.prompts import (
+              LEGACY_RELEASE,
+              PREVIOUS_RELEASE,
+              RELEASE,
+              VIDEO_RELEASE,
+              verify_release,
+          )
+
+          for release in (RELEASE, PREVIOUS_RELEASE, LEGACY_RELEASE, VIDEO_RELEASE):
+              verify_release(release)
+              print(f"verified {release}")
+          PY
