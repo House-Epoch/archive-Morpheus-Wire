@@ -1,0 +1,40 @@
+{
+  "prompt_release": "ms.directors/2.0.0",
+  "contract_schema_version": "1.0.0",
+  "source_story_atom_commit": "ef3e86da91895888f46b415ce10c393c8bae38c3",
+  "reasoning_sources": [
+    "agent_prompts/agents/frame_agent/3_thinking.md",
+    "agent_prompts/agents/blocking_agent/3_thinking.md",
+    "agent_prompts/agents/atmosphere_agent/3_thinking.md"
+  ],
+  "model_research_snapshot": "2026-09-09",
+  "assembly_order": [
+    "SHARED-CONTRACT.md",
+    "agent_prompts/agents/frame_director_agent/1_role.md",
+    "agent_prompts/agents/frame_director_agent/3_thinking.md",
+    "agent_prompts/agents/frame_director_agent/4_model_playbook.md",
+    "agent_prompts/agents/frame_director_agent/2_emit.md"
+  ],
+  "files": [
+    {
+      "path": "SHARED-CONTRACT.md",
+      "sha256": "c33edce2e5d9de16d1f7de2a056639e2b8fd513fb045e9a56df5e5ba5c70e161"
+    },
+    {
+      "path": "agent_prompts/agents/frame_director_agent/1_role.md",
+      "sha256": "a20bc5241336f6be06c8e0bffbf7d853392ffe498bf3d58f86fb28d57fde4d93"
+    },
+    {
+      "path": "agent_prompts/agents/frame_director_agent/3_thinking.md",
+      "sha256": "37e7e2ebe78b2758497c3ca8905efa020b6870f2fcfca3cf46eba97e547eed54"
+    },
+    {
+      "path": "agent_prompts/agents/frame_director_agent/4_model_playbook.md",
+      "sha256": "f2045c89a7f6896521eec264cd4555bb657823986740e8fb727432460db9e3bf"
+    },
+    {
+      "path": "agent_prompts/agents/frame_director_agent/2_emit.md",
+      "sha256": "a3dc3af1e1834240021195d648253d03f90c6fd6358e7709e1f2877a2b97b178"
+    }
+  ]
+}
