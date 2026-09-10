@@ -1,7 +1,7 @@
 from pipeline.storyatom.readiness import inspect_graph
 
 
-def test_beats_compiled_compatibility_waits_for_picture_handoff() -> None:
+def test_beats_compiled_compatibility_tracks_story_plan_authorship() -> None:
     graph = {
         "nodes": [
             {"cid": "chr_0001"},
@@ -14,10 +14,10 @@ def test_beats_compiled_compatibility_waits_for_picture_handoff() -> None:
     facts = inspect_graph(graph, scope="feature-length").as_facts()
     assert facts["script_authored"] is True
     assert facts["pictures_packaged"] is False
-    assert facts["beats_compiled"] is False
+    assert facts["beats_compiled"] is True
 
 
-def test_beats_compiled_compatibility_opens_with_picture_handoff() -> None:
+def test_picture_handoff_is_legacy_observation_not_script_gate() -> None:
     graph = {
         "nodes": [
             {"cid": "chr_0001"},
