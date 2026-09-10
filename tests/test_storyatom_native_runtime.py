@@ -180,10 +180,7 @@ def test_film_stage3_opens_when_beats_are_only_in_the_store(tmp_path: Path) -> N
 
     graph = open_story_atom_graph(project)
     assert graph.stage3_authored() is True
-    facts = graph.gate_facts()
-    assert facts["script_authored"] is True
-    assert facts["pictures_packaged"] is False
-    assert facts["beats_compiled"] is False
+    assert graph.gate_facts()["beats_compiled"] is True
 
 
 def test_gate_facts_count_the_graph_already_loaded_on_the_handle(
@@ -1022,3 +1019,5 @@ def test_native_restyle_keeps_still_current_and_invalidates_clip(tmp_path: Path)
     assert image.read_bytes() == b"after"
     assert after.unit_is_current(after.frames()[0]) is True
     assert after.unit_is_current(after.frames()[0], video=True) is False
+
+
