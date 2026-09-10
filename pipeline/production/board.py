@@ -17,7 +17,7 @@ from pipeline.directing.media import (
     _dimensions,
     restore_image_director,
 )
-from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.prompts import DirectorInputError, RELEASE
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.budget import ProductionBudget
 from pipeline.production.media_contract import (
@@ -131,7 +131,14 @@ class ProductionBoard:
             input_reference=input_reference, limits=self.limits)
         task = json.loads(prepared.assembled.task_json)
         context = task['CALL']['context_manifest']
-        if task['TARGET_FRAME']['intent'] != intent or context['revision'] != expected_revision_stamp:
+        source_intent = (
+            prepared.source_intent
+            if prepared.assembled.prompt_release == RELEASE
+            else task['TARGET_FRAME']['intent']
+        )
+        if (source_intent != intent
+                or task['TARGET_FRAME'].get('intent_sha256') != digest(intent)
+                or context['revision'] != expected_revision_stamp):
             raise FrameAcceptanceError('Direction was not made from the exact authored intent and expected board')
         slots = state['slots']
         position = next(i for i, row in enumerate(slots) if row['frame_id'] == frame_id)
