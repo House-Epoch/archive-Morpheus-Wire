@@ -111,11 +111,15 @@ def assemble(role: str, task: dict) -> AssembledDirector:
     call = task["CALL"]
     prompt_release = call.get("prompt_release")
     release = verify_release(prompt_release)
-    if (
-        call.get("agent_role") != role
-        or role == "image_director"
-        and prompt_release not in {RELEASE, PREVIOUS_RELEASE, LEGACY_RELEASE}
-    ):
+    if call.get("agent_role") != role:
+        raise DirectorInputError("CALL release/role mismatch")
+    if role == "image_director" and prompt_release not in {
+        RELEASE, PREVIOUS_RELEASE, LEGACY_RELEASE,
+    }:
+        raise DirectorInputError("CALL release/role mismatch")
+    if role == "video_director" and prompt_release not in {
+        VIDEO_RELEASE, PREVIOUS_RELEASE, LEGACY_RELEASE,
+    }:
         raise DirectorInputError("CALL release/role mismatch")
     if call.get("execution_mode") not in ("production", "evaluation"):
         raise DirectorInputError("Explicit execution mode required")
