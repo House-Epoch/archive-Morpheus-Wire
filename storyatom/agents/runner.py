@@ -905,6 +905,17 @@ def _write_nodes(
     written: list[str] = []
     seen: set[str] = set()
     edges = 0
+    if spec.name == "viewer_agent":
+        from storyatom.store.query import registry
+
+        faults = _viewer_emit_problems(
+            nodes,
+            {node.cid for node in registry(store, "chr_", scope=scope)},
+            retrace=False,
+        )
+        if faults:
+            problems.extend(f"viewer_agent: {fault}" for fault in faults)
+            return [], 0
     wrap_problems = _required_wrap_problems(spec, nodes)
     for index, item in enumerate(nodes):
         if not isinstance(item, dict):
@@ -971,6 +982,82 @@ def _write_nodes(
             problems=problems,
         )
     return written, edges
+
+
+def _viewer_emit_problems(
+    nodes: list,
+    event_ids: set[str],
+    *,
+    retrace: bool = False,
+) -> list[str]:
+    """Refuse incomplete or malformed traces, without inventing authored content.
+
+    Ordinary story-order calls cover every assigned chrono event exactly once,
+    mint matching ``vw_`` ordinals, and must not carry ``retrace_of``. A
+    separately invoked post-cut mode covers an explicit reordered event list,
+    mints new ``vw_`` ids, and requires ``retrace_of`` on every entry.
+    """
+    problems: list[str] = []
+    covered: list[str] = []
+    seen_cids: list[str] = []
+    deliveries = {"reveal", "confirmation", "escalation", "relief", "restatement", "misdirection"}
+    for index, item in enumerate(nodes):
+        label = f"nodes[{index}]"
+        if not isinstance(item, dict):
+            problems.append(f"{label} must be an object")
+            continue
+        cid = item.get("cid")
+        if isinstance(cid, str) and cid.strip():
+            seen_cids.append(cid)
+        event = item.get("chr_id")
+        usable_event = isinstance(event, str) and event in event_ids
+        if not usable_event:
+            problems.append(f"{label}.chr_id must reference an assigned chrono event")
+        if retrace:
+            origin = item.get("retrace_of")
+            if not isinstance(origin, str) or not origin.startswith("vw_"):
+                problems.append(f"{label}.retrace_of must name the story-order vw_ being re-read")
+            if usable_event:
+                covered.append(event)
+                expected = "vw_" + event.removeprefix("chr_")
+                if cid == expected:
+                    problems.append(f"{label}.cid must mint a new vw_ ordinal, not reuse the story-order id")
+        else:
+            if "retrace_of" in item:
+                problems.append(
+                    f"{label}: post-cut retraces are not part of the ordinary story-order call"
+                )
+            elif usable_event:
+                covered.append(event)
+                if cid != "vw_" + event.removeprefix("chr_"):
+                    problems.append(f"{label}.cid must match its chr_id ordinal")
+        for key in ("holds", "withheld", "asymmetry"):
+            value = item.get(key)
+            if not isinstance(value, list) or any(not isinstance(entry, str) for entry in value):
+                problems.append(f"{label}.{key} must be an array of strings")
+        disclosed = item.get("disclosed")
+        if not isinstance(disclosed, list) or any(
+            not isinstance(entry, dict) or not isinstance(entry.get("what"), str)
+            or entry.get("how") not in ("shown", "stated", "implied")
+            for entry in disclosed
+        ):
+            problems.append(f"{label}.disclosed must contain what/how disclosure objects")
+        if not isinstance(item.get("tension"), str):
+            problems.append(f"{label}.tension must be prose")
+        if not isinstance(item.get("delivery"), str) or item["delivery"] not in deliveries:
+            problems.append(f"{label}.delivery is not an allowed value")
+    missing = sorted(event_ids - set(covered))
+    if missing:
+        problems.append("trace omits assigned events: " + ", ".join(missing))
+    if len(covered) != len(set(covered)):
+        problems.append("trace covers an event more than once")
+    if len(seen_cids) != len(set(seen_cids)):
+        problems.append("trace repeats a vw_ id")
+    if len(nodes) != len(event_ids) and not problems:
+        problems.append(
+            f"trace count {len(nodes)} does not match assigned event count {len(event_ids)}"
+        )
+    return problems
 
 
 def _dialogue_source_problem(spec: AgentSpec, item: dict[str, Any], *, store: Store) -> str:
@@ -1456,6 +1543,20 @@ def _has_more(
     truncated: bool = False,
 ) -> bool:
     if truncated:
+        return True
+    if spec.name == "viewer_agent":
+        if HAS_MORE_KEY not in raw:
+            return False
+        value = raw[HAS_MORE_KEY]
+        if value is True:
+            problems.append(
+                f"{spec.name}: `{HAS_MORE_KEY}` is not part of this agent's contract; "
+                "true records a failed call and does not schedule another"
+            )
+            return True
+        if value is False:
+            return False
+        problems.append(f"{spec.name}: has_more is not boolean")
         return True
     if HAS_MORE_KEY not in raw:
         problems.append(f"{spec.name}: response has no `{HAS_MORE_KEY}` completion flag")

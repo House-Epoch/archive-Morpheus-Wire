@@ -1989,6 +1989,18 @@ class WaveRunner:
         and the run that skipped this sentence lost 142 of 212 frames to it. See
         `_id_space`.
         """
+        if spec.name == "viewer_agent":
+            return (
+                "This is your only call for the story-order audience trace. Use the "
+                "authored chr_ events and supplied narrative, speech and lore registries, "
+                "not the raw source. Cover every supplied chr_ exactly once in story "
+                "order, with chr_id copied exactly and the matching vw_ ordinal. "
+                "There is no chunk continuation, carried-in holds list, or has_more flag. "
+                "Keep cumulative holds concise while preserving what the audience knows. "
+                "This is not a post-cut re-trace: do not emit retrace_of entries. Return "
+                "one JSON object with nodes and edges covering the entire assigned event "
+                "set. Partial coverage is a failed call."
+            )
         ask_prefix = ""
         freedom_tier = getattr(getattr(self.policy, "freedom", None), "tier", "")
         if freedom_tier == "creative":

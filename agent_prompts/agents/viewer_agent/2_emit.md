@@ -11,7 +11,7 @@ Agent: `viewer_agent`.
 - Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
-`vw_` only -- ordinal keyed to `chr_` (`vw_0117` annotates `chr_0117`). Never invent a `vw_` for a missing `chr_`. Re-traces after a cut take next free ordinals and set `retrace_of`. Never reuse ids.
+`vw_` only -- ordinal keyed to `chr_` (`vw_0117` annotates `chr_0117`). Never invent a `vw_` for a missing `chr_`. This emit is the ordinary story-order trace: one node per assigned `chr_`, no `retrace_of`. A later post-cut invocation, when the runner names that mode, mints new ordinals and sets `retrace_of`.
 
 ## Structure
 
@@ -25,11 +25,16 @@ Agent: `viewer_agent`.
 | `asymmetry[]` | yes | who on the page knows less/more than the reader |
 | `tension` | yes | prose -- what audience waits for or fears |
 | `delivery` | yes | reveal · confirmation · escalation · relief · restatement · misdirection |
-| `retrace_of` | no | prior `vw_` id on post-cut re-trace only |
+| `retrace_of` | omit | reserved for a separate post-cut invocation |
 
-One entry per chrono event in story order. Cite `spk_` / `dlgx_` / `nar_` / `lore_` ids for evidence -- no extent.
+One entry per assigned chrono event in story order. Cite `spk_` / `dlgx_` / `nar_` / `lore_` ids for evidence -- no extent. Do not emit `has_more`. Coverage is complete or the call failed.
 
 ## A worked answer — `viewer_agent`
+
+This example assumes the assigned event set contains only `chr_0031` and
+`chr_0032`. Return every assigned event. Copy the active scope from the
+runtime mandate; example scope values and story identities are illustrative,
+never defaults.
 
 ```json
 {
@@ -76,21 +81,8 @@ One entry per chrono event in story order. Cite `spk_` / `dlgx_` / `nar_` / `lor
       "asymmetry": ["the eighth-year error still stands between audience and both men"],
       "tension": "Nothing new; Sett refuses the book without being told what is in it.",
       "delivery": "restatement"
-    },
-    {
-      "cid": "vw_0148",
-      "tags": {"wave": "3.5", "kind": "interpret", "scope": "full-feature", "authored_by": "viewer_agent"},
-      "chr_id": "chr_0031",
-      "retrace_of": "vw_0031",
-      "holds": [],
-      "disclosed": [],
-      "withheld": [],
-      "asymmetry": [],
-      "tension": "Read first in the cut, the number lands on an audience holding nothing -- a man putting a book down and saying a number.",
-      "delivery": "misdirection"
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

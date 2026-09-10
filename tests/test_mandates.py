@@ -290,18 +290,20 @@ class ExamplesExist(unittest.TestCase):
 
 class ExampleEnvelopes(unittest.TestCase):
     def test_no_worked_example_declares_an_unfinished_job(self) -> None:
-        """`has_more: false` in every example, because it is embedded verbatim.
+        """`has_more: false` in every example that still carries the flag.
 
         The flag used to mean *ask me again*, and an example ending `true` was
         showing a legal shape. There is no second call now: `true` records
-        against the run that the agent did not finish its job. An example is
-        introduced as *exactly the shape yours must arrive in* and waves 5 and 6
-        are the cheap model, so an example that carries the flag is four hundred
-        calls taught to report a fault they did not have.
+        against the run that the agent did not finish its job. Viewer Agent has
+        no continuation flag at all; its example must omit it rather than teach
+        an emergency exit.
         """
         for agent in llm_agents():
             with self.subTest(agent=agent):
                 doc = load(agent)
+                if agent == "viewer_agent":
+                    self.assertNotIn(HAS_MORE_KEY, doc)
+                    continue
                 self.assertIs(
                     doc.get(HAS_MORE_KEY),
                     False,
@@ -313,7 +315,10 @@ class ExampleEnvelopes(unittest.TestCase):
             with self.subTest(agent=agent):
                 doc = load(agent)
                 self.assertIsInstance(doc.get(NODES_KEY), list, NODES_KEY)
-                self.assertIsInstance(doc.get(HAS_MORE_KEY), bool, HAS_MORE_KEY)
+                if agent == "viewer_agent":
+                    self.assertNotIn(HAS_MORE_KEY, doc)
+                else:
+                    self.assertIsInstance(doc.get(HAS_MORE_KEY), bool, HAS_MORE_KEY)
 
     def test_cast_example_teaches_complete_renderer_identity(self) -> None:
         nodes = load("cast_agent")[NODES_KEY]
@@ -519,7 +524,10 @@ class OneBindingShapePerNodeFamily(unittest.TestCase):
         for agent in llm_agents():
             doc = load(agent)
             with self.subTest(agent=agent):
-                self.assertIn(HAS_MORE_KEY, doc)
+                if agent == "viewer_agent":
+                    self.assertNotIn(HAS_MORE_KEY, doc)
+                else:
+                    self.assertIn(HAS_MORE_KEY, doc)
             for node in doc.get(NODES_KEY, []) + doc.get(PATCHES_KEY, []):
                 with self.subTest(agent=agent, cid=node.get(CID_KEY)):
                     self.assertNotIn(

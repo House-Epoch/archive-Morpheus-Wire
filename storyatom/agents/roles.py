@@ -255,8 +255,9 @@ class PromptSet:
         """Segment 8: the JSON envelope plus this agent's ``2_emit.md``.
 
         That file is the emit contract — field tables, mint/patch rules, worked
-        example. The generated envelope is only the shared shape (one JSON
-        object, ``cid``, ``has_more``). What the agent fills is decided above.
+        example. The generated envelope is the shared shape (one JSON object,
+        ``cid``, and ``has_more`` except on Viewer Agent, which has no
+        continuation flag). What the agent fills is decided above.
         """
         body = _mandate_body(agent)
         emit = _read(self.emit_path(agent))
@@ -443,9 +444,25 @@ request for deterministic code to normalize or discard authored data.
 """
 
 
+def _reports_has_more(spec: AgentSpec) -> bool:
+    """Single complete-call agents have no continuation flag in the envelope."""
+    return spec.name != "viewer_agent"
+
+
 def _node_mandate(spec: AgentSpec) -> str:
     minted = ", ".join(f"`{prefix}`" for prefix in spec.namespaces) or "your own prefix"
     wrong = ", ".join(f"`{prefix}id`" for prefix in spec.namespaces) or "`<prefix>_id`"
+    envelope_keys = f'  "{NODES_KEY}": [ … ],\n  "{EDGES_KEY}": [ … ]'
+    if _reports_has_more(spec):
+        envelope_keys += f',\n  "{HAS_MORE_KEY}": false'
+        has_more_section = f"""## `{HAS_MORE_KEY}`
+
+**This is your only call.** It must be a JSON boolean. `false` says you finished.
+`true` records that you did not finish; no second call is made."""
+    else:
+        has_more_section = f"""## `{HAS_MORE_KEY}`
+
+Do not emit `{HAS_MORE_KEY}`. This call has no continuation flag. Cover every assigned event in this object, or the call failed."""
     return f"""# OUTPUT — your emit contract
 
 This segment is the **contract for this call**. It is special to you. The
@@ -460,9 +477,7 @@ failed answer.
 
 ```json
 {{
-  "{NODES_KEY}": [ … ],
-  "{EDGES_KEY}": [ … ],
-  "{HAS_MORE_KEY}": false
+{envelope_keys}
 }}
 ```
 
@@ -499,10 +514,7 @@ Mint only in {minted}.
 {{"from": "<cid>", "to": "<cid>", "type": "cites", "evidence": "why", "span": [412, 428]}}
 ```
 
-## `{HAS_MORE_KEY}`
-
-**This is your only call.** It must be a JSON boolean. `false` says you finished.
-`true` records that you did not finish; no second call is made.
+{has_more_section}
 {_roster_mandate(spec)}"""
 
 
