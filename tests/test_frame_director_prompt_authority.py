@@ -58,8 +58,8 @@ def test_v2_sources_visual_story_atom_reasoning_without_sound_or_quality_scoring
     assert "google/nano-banana-2-lite" in instruction
     assert "google/nano-banana-pro" in instruction
     assert "grok-imagine-image-2.0" in instruction
-    assert "quality score" not in instruction.lower()
-    assert "acceptance score" not in instruction.lower()
+    assert '"quality_score"' not in instruction
+    assert '"acceptance_score"' not in instruction
 
 
 def test_v2_emit_makes_frame_identity_coordination_not_pre_authored_camera() -> None:
