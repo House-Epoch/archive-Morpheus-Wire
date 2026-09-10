@@ -10,6 +10,7 @@ import {
   preferredWorldTab,
   type JourneySectionId,
 } from '../lib/projectJourney';
+import './studioJourneyAttention.css';
 
 const ICONS: Record<JourneySectionId, React.ElementType> = {
   project: FileText,
