@@ -27,6 +27,13 @@ def _assigned_from_prompt(user: str) -> list[str]:
     return ids
 
 
+def _prior_holds_from_prompt(user: str) -> list[str]:
+    block = re.search(r"prior_holds:\n((?:  - .+\n)*)", user)
+    if not block:
+        return []
+    return re.findall(r"^  - (.+)$", block.group(1), flags=re.M)
+
+
 class ViewerChunkMathTests(unittest.TestCase):
     def test_intervals_cover_the_vector_without_overlap(self) -> None:
         events = [f"chr_{n:04d}" for n in range(1, 6)]
@@ -60,7 +67,13 @@ class ViewerChunkRunnerTests(RunnerTestCase):
 
         def responder(_n, user):
             ids = _assigned_from_prompt(user)
-            return json.dumps({"nodes": [_viewer_entry(cid) for cid in ids], "edges": []})
+            inherited = _prior_holds_from_prompt(user)
+            nodes = []
+            for cid in ids:
+                holds = list(inherited) + [f"knows {cid}"]
+                inherited = list(holds)
+                nodes.append(_viewer_entry(cid, holds=holds))
+            return json.dumps({"nodes": nodes, "edges": []})
 
         report = self.run_async(self.runner(responder).run_agent(AGENTS["viewer_agent"]))
         self.assertEqual(self.client.attempts, 2)

@@ -249,6 +249,17 @@ def viewer_assigned_cids(event_cids: list[str], subject: str | None) -> list[str
     return [subject] if subject in event_cids else []
 
 
+def viewer_split_targets(event_cids: list[str], subject: str | None) -> list[str]:
+    """Halve one assigned interval. Empty when the packet cannot shrink."""
+    assigned = viewer_assigned_cids(event_cids, subject)
+    if len(assigned) < 2:
+        return []
+    mid = len(assigned) // 2
+    left = assigned[:mid]
+    right = assigned[mid:]
+    return [f"{left[0]}__{left[-1]}", f"{right[0]}__{right[-1]}"]
+
+
 def picture_wave_for(policy): return "5" if policy.scope.wave5_agent == "panel_agent" else FRAME_WAVE
 
 def patch_targets_for(policy): return ("panel_",) if policy.scope.wave5_agent == "panel_agent" else ("frame_",)
@@ -259,5 +270,5 @@ __all__ = [
     "HANDOFF_BOUNDARY_FRAME","HANDOFF_EXIT_STATE","HANDOFF_HOLDS","CHUNK_HANDOFFS","CHAINED_HANDOFFS","FANOUT_NONE","FANOUT_ROSTER_THEN_EACH",
     "FANOUT_PER_ENTITY","FANOUT_PER_CHUNK","FANOUT_PER_SOURCE_CHUNK","FANOUT_PER_EVENT_CHUNK","FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE","PICTURE_NAMESPACES",
     "VIEWER_EVENTS_PER_CHUNK","agents_for","agents_at","fanout_over_for","owner_of_namespace","patch_targets_for","picture_wave_for",
-    "viewer_assigned_cids","viewer_chunk_targets",
+    "viewer_assigned_cids","viewer_chunk_targets","viewer_split_targets",
 ]

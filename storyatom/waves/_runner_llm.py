@@ -58,9 +58,9 @@ after seven passes whose entire purpose was completeness.
 
 **`has_more` survives as a report, not a trigger.** An agent that returns it has
 declared it did not finish its job, and that is recorded as a problem with its
-name on it. Nothing asks again, because there is nothing to ask again with — the
-next call would carry the same payload and the same instruction, which is how the
-seven passes happened.
+name on it. The same payload is never sent again. Viewer truncation is
+different: the unfinished *assignment* is split into smaller chr_ packets and
+those new targets are called. That is not continuation of the chopped answer.
 
 **The band still means something and it means it differently.** Only an authored
 container has one; a lens has none, because a ceiling on an index is a licence to
@@ -131,6 +131,7 @@ from storyatom.contracts import ContractError
 from storyatom.intake.span import find_spans, format_row
 from storyatom.llm.client import DEFAULT_RETRY
 from storyatom.sandbox import paths as P
+from storyatom.graph.chrono import ordered_chrono_events
 from storyatom.store.query import registry
 from storyatom.waves.gates import GatePayload, is_resumed, open_gate, sandbox_of, write_gate
 from storyatom.waves.spec import (
@@ -155,6 +156,7 @@ from storyatom.waves.spec import (
     patch_targets_for,
     viewer_assigned_cids,
     viewer_chunk_targets,
+    viewer_split_targets,
 )
 
 __all__ = [
@@ -248,6 +250,9 @@ class CallRecord:
     usage: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     blocking_problems: list[str] = field(default_factory=list)
+    truncated: bool = False
+    superseded: bool = False
+    authoring_sequence: int | None = None
 
 
 @dataclass
@@ -549,8 +554,10 @@ class WaveRunner:
 
     @staticmethod
     def _fail_on_incomplete_authorship(report: WaveReport) -> None:
-        failed = [call for agent in report.agents for call in agent.calls
-                  if call.has_more or call.blocking_problems]
+        failed = [
+            call for agent in report.agents for call in agent.calls
+            if (call.has_more or call.blocking_problems) and not call.superseded
+        ]
         if failed:
             labels = ', '.join(f'{call.agent}:{call.target or "main"}' for call in failed)
             raise AuthoringWaveFailed(
@@ -648,6 +655,8 @@ class WaveRunner:
         primed = await self._run_target(ctx, targets[0], primer=primer, priming=True)
 
         rest = list(targets[1:])
+        if spec.name == "viewer_agent":
+            rest = await self._viewer_split_followup(ctx, targets[0], primer) + rest
         if spec.fanout == FANOUT_ROSTER_THEN_EACH:
             rest = self._roster_targets(spec, report, primed)
         if rest and spec.runs_chained:
@@ -658,14 +667,14 @@ class WaveRunner:
             # of the handoff being real: run these together and every call reads
             # a predecessor that has not answered yet, which is the contract the
             # role prompt used to state and nothing could keep.
-            for target in rest:
-                if spec.name == "viewer_agent" and any(
-                    call.blocking_problems for call in report.calls
-                ):
+            queue = list(rest)
+            while queue:
+                target = queue.pop(0)
+                if spec.name == "viewer_agent" and self._viewer_should_stop(report):
                     failed = next(
                         call.target or "main"
                         for call in report.calls
-                        if call.blocking_problems
+                        if self._viewer_packet_failed(call)
                     )
                     report.problems.append(
                         f"{spec.name}: later assigned intervals were not purchased "
@@ -673,6 +682,14 @@ class WaveRunner:
                     )
                     break
                 await self._run_target(ctx, target, primer=primer)
+                if spec.name == "viewer_agent":
+                    queue[0:0] = await self._viewer_split_followup(ctx, target, primer)
+            if spec.name == "viewer_agent":
+                self._supersede_split_viewer_calls(report)
+        elif rest:
+            await self._parallel(
+                [self._run_target(ctx, target, primer=primer) for target in rest]
+            )
         elif rest:
             await self._parallel(
                 [self._run_target(ctx, target, primer=primer) for target in rest]
@@ -829,6 +846,7 @@ class WaveRunner:
         payload = None
         result = None
         failure = None
+        authoring_call = None
         try:
             async with self._sem():
                 self._in_flight += 1
@@ -847,28 +865,55 @@ class WaveRunner:
                         payload = self._payload(ctx.spec, target, ask)
                     except ContractError as exc:
                         self._context_failure(ctx, target, exc)
-                    authoring_call = self.store.begin_authoring_call(
-                        run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
-                        scope=ctx.scope, target=target,
+                    receipt_hash = hashlib.sha256(
+                        "|".join(
+                            [
+                                ctx.spec.name,
+                                ctx.scope or "",
+                                target or "",
+                                payload.prefix_hash,
+                                ctx.spec.model,
+                            ]
+                        ).encode("utf-8")
+                    ).hexdigest()
+                    reused = self._reuse_complete_receipt(
+                        ctx, target, receipt_hash, payload.prefix_hash
                     )
-                    result = await call_agent(
-                        spec=ctx.spec,
-                        payload=payload,
-                        client=ctx.client,
-                        store=self.store,
-                        run=self.run_id,
-                        scope=ctx.scope,
-                        freedom=ctx.freedom,
-                        retry=self._retry,
-                        ledger=self._ledger,
-                        call=_call_label(ctx.spec, target),
-                        subject=target,
-                        client_pool=self.client_pool,
-                    )
-                    self.store.finish_authoring_call(
-                        authoring_call, parsed=result.parsed, has_more=result.has_more,
-                        blocking_problems=result.blocking_problems,
-                    )
+                    if reused is not None:
+                        result = reused
+                        authoring_call = self.store.begin_authoring_call(
+                            run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
+                            scope=ctx.scope, target=target,
+                            receipt_hash=receipt_hash, prefix_hash=payload.prefix_hash,
+                        )
+                        self.store.finish_authoring_call(
+                            authoring_call, parsed=True, has_more=False,
+                            blocking_problems=[],
+                        )
+                    else:
+                        authoring_call = self.store.begin_authoring_call(
+                            run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
+                            scope=ctx.scope, target=target,
+                            receipt_hash=receipt_hash, prefix_hash=payload.prefix_hash,
+                        )
+                        result = await call_agent(
+                            spec=ctx.spec,
+                            payload=payload,
+                            client=ctx.client,
+                            store=self.store,
+                            run=self.run_id,
+                            scope=ctx.scope,
+                            freedom=ctx.freedom,
+                            retry=self._retry,
+                            ledger=self._ledger,
+                            call=_call_label(ctx.spec, target),
+                            subject=target,
+                            client_pool=self.client_pool,
+                        )
+                        self.store.finish_authoring_call(
+                            authoring_call, parsed=result.parsed, has_more=result.has_more,
+                            blocking_problems=result.blocking_problems,
+                        )
                 finally:
                     self._in_flight = max(0, self._in_flight - 1)
         except BaseException as exc:
@@ -888,6 +933,8 @@ class WaveRunner:
             problems=list(result.problems), usage=dict(result.usage),
             notes=list(getattr(result, "notes", []) or []),
             blocking_problems=list(result.blocking_problems),
+            truncated=bool(result.truncated),
+            authoring_sequence=authoring_call,
         )
         ctx.report.calls.append(record)
         ctx.report.problems.extend(result.problems)
@@ -963,7 +1010,16 @@ class WaveRunner:
             return (targets, "")
         if spec.fanout == FANOUT_PER_EVENT_CHUNK:
             prefix = spec.fanout_over or "chr_"
-            nodes = registry(self.store, prefix, scope=self.policy.scope.name)
+            if prefix == "chr_":
+                try:
+                    nodes = self._chrono_events()
+                except Exception as exc:
+                    return (
+                        [],
+                        f"{spec.name} cannot walk chr_ in authored order: {exc}",
+                    )
+            else:
+                nodes = registry(self.store, prefix, scope=self.policy.scope.name)
             if not nodes:
                 return (
                     [],
@@ -1319,7 +1375,7 @@ class WaveRunner:
     def _viewer_chunk_slice(self, target: str) -> str:
         """Assigned chrono interval plus the predecessor disclosure state."""
         scope = self.policy.scope.name
-        events = registry(self.store, "chr_", scope=scope)
+        events = self._chrono_events()
         event_ids = [node.cid for node in events]
         assigned = viewer_assigned_cids(event_ids, target)
         if not assigned:
@@ -1381,7 +1437,7 @@ class WaveRunner:
     def _assert_viewer_coverage(self, report: AgentReport) -> None:
         """Fail closed if the union of accepted vw_ nodes misses authored events."""
         scope = self.policy.scope.name
-        events = {node.cid for node in registry(self.store, "chr_", scope=scope)}
+        events = {node.cid for node in self._chrono_events()}
         covered: set[str] = set()
         for node in registry(self.store, "vw_", scope=scope):
             event = (getattr(node, "fields", None) or {}).get("chr_id")
@@ -1394,6 +1450,101 @@ class WaveRunner:
             if report.calls:
                 report.calls[-1].problems.append(problem)
                 report.calls[-1].blocking_problems.append(problem)
+
+    def _chrono_events(self):
+        return ordered_chrono_events(self.store, scope=self.policy.scope.name)
+
+    def _viewer_packet_failed(self, call: CallRecord) -> bool:
+        if call.superseded:
+            return False
+        if call.truncated and any(
+            note.startswith("delivery_incomplete: split") for note in call.notes
+        ):
+            return False
+        return bool(call.blocking_problems or call.truncated)
+
+    def _viewer_should_stop(self, report: AgentReport) -> bool:
+        return any(self._viewer_packet_failed(call) for call in report.calls)
+
+    async def _viewer_split_followup(self, ctx: _Context, target: str | None, primer: _Primer) -> list[str]:
+        del primer
+        matching = [call for call in ctx.report.calls if call.target == target]
+        if not matching:
+            return []
+        call = matching[-1]
+        if not call.truncated:
+            return []
+        halves = viewer_split_targets(
+            [node.cid for node in self._chrono_events()], target
+        )
+        if not halves:
+            return []
+        call.notes.append(f"delivery_incomplete: split into {halves[0]} + {halves[1]}")
+        return halves
+
+    def _supersede_split_viewer_calls(self, report: AgentReport) -> None:
+        events = [node.cid for node in self._chrono_events()]
+        for call in report.calls:
+            if not call.truncated or call.superseded:
+                continue
+            assigned = set(viewer_assigned_cids(events, call.target))
+            if not assigned:
+                continue
+            covered: set[str] = set()
+            replacements: list[str] = []
+            for other in report.calls:
+                if other is call or other.truncated or other.has_more or other.blocking_problems:
+                    continue
+                batch = viewer_assigned_cids(events, other.target)
+                if batch and set(batch) <= assigned:
+                    covered.update(batch)
+                    replacements.append(other.target or "")
+            if assigned <= covered:
+                call.superseded = True
+                if call.authoring_sequence is not None:
+                    self.store.supersede_authoring_call(
+                        call.authoring_sequence, replacements=replacements
+                    )
+
+    def _reuse_complete_receipt(
+        self, ctx: _Context, target: str | None, receipt_hash: str, prefix_hash: str
+    ) -> AgentResult | None:
+        if ctx.spec.name != "viewer_agent":
+            return None
+        found = self.store.complete_authoring_receipt(
+            agent=ctx.spec.name, scope=ctx.scope, target=target, receipt_hash=receipt_hash
+        )
+        if found is None:
+            return None
+        assigned = viewer_assigned_cids(
+            [node.cid for node in self._chrono_events()], target
+        )
+        for cid in assigned:
+            vw = "vw_" + cid.removeprefix("chr_")
+            if self.store.node(vw, scope=ctx.scope) is None:
+                return None
+        return AgentResult(
+            [],
+            {},
+            {
+                "agent": ctx.spec.name,
+                "wave": ctx.spec.wave,
+                "tier": ctx.spec.model,
+                "finish_reason": "receipt_reuse",
+                "prefix_hash": prefix_hash,
+            },
+            prefix_hash,
+            False,
+            "",
+            True,
+            [],
+            0,
+            [],
+            [],
+            False,
+            ["receipt_reuse"],
+            [],
+        )
 
     def _identity_working_set(self) -> str:
         """Keep the complete canonical body roster beside identity-bearing asks."""
@@ -1426,7 +1577,7 @@ class WaveRunner:
             for prefix in ("xtr_", "crd_")
             for node in registry(self.store, prefix, scope=scope)
         ]
-        events = registry(self.store, "chr_", scope=scope)
+        events = self._chrono_events()
         lines = [
             "## EXACT PRESENCE WORKING SET",
             "",

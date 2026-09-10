@@ -150,6 +150,9 @@ def registry(store: Store, prefix: str, *, scope: str | None = None) -> list[Nod
     require narrative, page, frame, or clip order must read the agent-authored
     order field and fail closed when that field is missing or ambiguous.
 
+    Story-time walks over `chr_` must use
+    `storyatom.graph.chrono.ordered_chrono_events`, never this listing.
+
     `scope` includes the scope-independent nodes. Waves 0–3.5 write `scope=None`
     and a comic run reads all of them; a filter on equality alone would hand
     `page_agent` an empty cast.
