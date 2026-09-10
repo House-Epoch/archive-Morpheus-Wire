@@ -61,9 +61,10 @@ if ([string]::IsNullOrWhiteSpace($env:SUPABASE_URL) -or [string]::IsNullOrWhiteS
 }
 
 # Local deployment-parity defaults. Durable application state remains in Supabase.
+# Placement only: loopback ports, scratch dirs, worker origin local-dev.
+# Do not set MORPHEUSWIRE_LOCAL_DEV — it no longer changes workflow, and leftover
+# copies in .env.local must not be treated as a second architecture.
 $env:MORPHEUSWIRE_DOTENV_LOADED = '1'
-$env:MORPHEUSWIRE_LOCAL_DEV = '1'
-$env:SCREENWIRE_LOCAL_DEV = '1'
 # Local integration runs exercise the same post-paid item authorization fence
 # as production. Without this explicit parity default, a reused/legacy sidecar
 # can approve a gate without creating the database authorization that a
@@ -72,17 +73,6 @@ $env:SCREENWIRE_LOCAL_DEV = '1'
 if ([string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_MEDIA_BILLING_MODE)) {
     $env:MORPHEUSWIRE_MEDIA_BILLING_MODE = 'per_item'
 }
-# MORPHEUSWIRE_* is canonical when both current and legacy aliases are set.
-# Normalize both names so no child process can read a conflicting value.
-$queueClaims = if (-not [string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS)) {
-    $env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS
-} elseif (-not [string]::IsNullOrWhiteSpace($env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS)) {
-    $env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS
-} else {
-    '0'
-}
-$env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS = $queueClaims
-$env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS = $queueClaims
 $workerOrigin = if (-not [string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_WORKER_ORIGIN)) {
     $env:MORPHEUSWIRE_WORKER_ORIGIN
 } elseif (-not [string]::IsNullOrWhiteSpace($env:SCREENWIRE_WORKER_ORIGIN)) {
@@ -94,7 +84,6 @@ $env:MORPHEUSWIRE_WORKER_ORIGIN = $workerOrigin
 $env:SCREENWIRE_WORKER_ORIGIN = $workerOrigin
 $env:MORPHEUSWIRE_WORKER_NAME = if ($env:MORPHEUSWIRE_WORKER_NAME) { $env:MORPHEUSWIRE_WORKER_NAME } else { "local-$env:USERNAME-$env:COMPUTERNAME-worker" }
 $env:SCREENWIRE_WORKER_NAME = $env:MORPHEUSWIRE_WORKER_NAME
-$env:MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE = if ($env:MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE) { $env:MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE } else { '1' }
 
 function Resolve-Port([int]$ParameterValue, [string]$EnvironmentValue, [int]$DefaultValue) {
     if ($ParameterValue -gt 0) { return $ParameterValue }
@@ -257,7 +246,7 @@ function Start-Studio {
 }
 
 Write-Host "[local-dev] mode=$Mode gateway=:$($env:WEB_PORT) studio=:$($env:STUDIO_PORT) sidecar=:$($env:SW_PORT) worker_health=:$($env:MORPHEUSWIRE_WORKER_HEALTH_PORT)"
-Write-Host "[local-dev] worker=$($env:MORPHEUSWIRE_WORKER_NAME) origin=$($env:MORPHEUSWIRE_WORKER_ORIGIN) live_queue_claims=$($env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS)"
+Write-Host "[local-dev] worker=$($env:MORPHEUSWIRE_WORKER_NAME) origin=$($env:MORPHEUSWIRE_WORKER_ORIGIN) (claims jobs for this origin)"
 
 switch ($Mode) {
     'all' {

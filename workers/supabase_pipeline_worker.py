@@ -523,21 +523,11 @@ _HOSTED_WORKER_ENV_MARKERS = (
 )
 
 
-def _hosted_worker_runtime_detected() -> bool:
-    return any(str(os.getenv(name) or "").strip() for name in _HOSTED_WORKER_ENV_MARKERS)
-
-
-def _queue_claims_explicitly_allowed() -> bool:
-    return _env_flag("MORPHEUSWIRE_ALLOW_QUEUE_CLAIMS") or _env_flag("MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS")
-
-
 def _queue_claim_block_reason() -> str | None:
-    if _queue_claims_explicitly_allowed():
-        return None
-    if _env_flag("MORPHEUSWIRE_LOCAL_DEV"):
-        return "local_dev_requires_explicit_queue_claims"
-    if not _hosted_worker_runtime_detected():
-        return "non_hosted_runtime_requires_explicit_queue_claims"
+    # Origin stamps isolate laptop vs Railway jobs. Do not disable claiming
+    # just because the process is local; that was a second workflow.
+    if _env_flag("MORPHEUSWIRE_DENY_QUEUE_CLAIMS"):
+        return "queue_claims_explicitly_denied"
     return None
 
 
@@ -563,13 +553,10 @@ def _claim_prerequisite_blockers() -> list[str]:
 
 
 def _local_queue_claims_blocked() -> bool:
-    """Protect production queues from accidental local workers.
+    """True only when the operator set MORPHEUSWIRE_DENY_QUEUE_CLAIMS.
 
-    `bin/local-dev.sh` runs with real Supabase credentials for parity, but
-    claiming from a shared production queue from a laptop is a destructive
-    action: the local worker can pull a live user's job away from Railway.
-    Keep health/observability running, but require an explicit opt-in before
-    local-dev or non-hosted processes claim queue rows.
+    Laptop vs hosted isolation is ``MORPHEUSWIRE_WORKER_ORIGIN`` (local-dev
+    vs railway-prod), not a second claim-disabled workflow.
     """
     return _queue_claim_block_reason() is not None
 
@@ -11931,10 +11918,8 @@ async def main() -> None:
             worker_revision=WORKER_BUILD_REVISION,
             block_reason=claim_block_reason or "unknown",
             message=(
-                "Worker health is running, but queue claims are disabled for this "
-                "local or non-hosted process. Set MORPHEUSWIRE_ALLOW_QUEUE_CLAIMS=1 "
-                "or MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 only when intentionally "
-                "consuming jobs from the configured Supabase queue."
+                "Worker health is running, but MORPHEUSWIRE_DENY_QUEUE_CLAIMS is set. "
+                "Unset it to claim jobs that match this worker origin."
             ),
         )
 

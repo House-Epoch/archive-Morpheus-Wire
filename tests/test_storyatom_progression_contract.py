@@ -401,44 +401,46 @@ def test_payable_leftover_clips_do_not_force_retry() -> None:
     assert classified.retryable is False
 
 
-def test_script_wave_stays_open_until_pictures_are_packaged() -> None:
+def test_script_wave_stays_open_until_the_story_plan_is_authored() -> None:
+    # pictures_packaged is a legacy observation. It must not complete Script.
     snapshot = _snapshot(
         approvals=_approvals("outline", "entity", "references"),
         facts=_facts(
             references_complete=True,
-            beats_compiled=True,
-            pictures_packaged=False,
+            script_authored=False,
+            pictures_packaged=True,
         ),
     )
     script = next(item for item in snapshot.stages if item.stage == "script")
     assert script.completion_true is False
-    assert script.completion_fact == "pictures_packaged"
+    assert script.completion_fact == "script_authored"
     assert snapshot.workspace_status == "generating_script"
     assert snapshot.next_operation == "script_generation"
 
 
-def test_script_review_opens_after_pictures_not_beats() -> None:
+def test_script_review_opens_on_story_plan_not_pictures() -> None:
     snapshot = _snapshot(
         approvals=_approvals("outline", "entity", "references"),
         facts=_facts(
             references_complete=True,
-            beats_compiled=True,
-            pictures_packaged=True,
+            script_authored=True,
+            pictures_packaged=False,
         ),
     )
     script = next(item for item in snapshot.stages if item.stage == "script")
     assert script.completion_true is True
+    assert script.completion_fact == "script_authored"
     assert snapshot.workspace_status == "script_review"
     assert snapshot.next_operation is None
 
 
-def test_active_script_job_occupies_the_wave_after_pictures_land() -> None:
+def test_active_script_job_occupies_the_wave_after_the_story_plan_lands() -> None:
     snapshot = _snapshot(
         approvals=_approvals("outline", "entity", "references"),
         facts=_facts(
             references_complete=True,
-            beats_compiled=True,
-            pictures_packaged=True,
+            script_authored=True,
+            pictures_packaged=False,
         ),
         jobs=[_job("script_generation", "running")],
     )

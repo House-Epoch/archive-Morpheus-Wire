@@ -20,13 +20,14 @@ def _clear_claim_env(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_ALLOW_QUEUE_CLAIMS", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_DENY_QUEUE_CLAIMS", raising=False)
 
 
-def test_non_hosted_worker_claims_blocked_without_explicit_override(monkeypatch) -> None:
+def test_non_hosted_worker_claims_jobs_for_its_origin(monkeypatch) -> None:
     _clear_claim_env(monkeypatch)
 
-    assert worker._queue_claim_block_reason() == "non_hosted_runtime_requires_explicit_queue_claims"
-    assert worker._local_queue_claims_blocked()
+    assert worker._queue_claim_block_reason() is None
+    assert not worker._local_queue_claims_blocked()
 
 
 def test_hosted_worker_claims_allowed_without_local_override(monkeypatch) -> None:
@@ -37,18 +38,19 @@ def test_hosted_worker_claims_allowed_without_local_override(monkeypatch) -> Non
     assert not worker._local_queue_claims_blocked()
 
 
-def test_explicit_queue_claim_override_allows_non_hosted_worker(monkeypatch) -> None:
+def test_explicit_deny_queue_claims_blocks_any_placement(monkeypatch) -> None:
     _clear_claim_env(monkeypatch)
-    monkeypatch.setenv("MORPHEUSWIRE_ALLOW_QUEUE_CLAIMS", "1")
+    monkeypatch.setenv("RAILWAY_DEPLOYMENT_ID", "deployment_1")
+    monkeypatch.setenv("MORPHEUSWIRE_DENY_QUEUE_CLAIMS", "1")
 
-    assert worker._queue_claim_block_reason() is None
-    assert not worker._local_queue_claims_blocked()
+    assert worker._queue_claim_block_reason() == "queue_claims_explicitly_denied"
+    assert worker._local_queue_claims_blocked()
 
 
-def test_local_queue_claim_override_remains_supported(monkeypatch) -> None:
+def test_legacy_allow_queue_claim_env_is_not_required(monkeypatch) -> None:
     _clear_claim_env(monkeypatch)
     monkeypatch.setenv("MORPHEUSWIRE_LOCAL_DEV", "1")
-    monkeypatch.setenv("MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", "1")
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", raising=False)
 
     assert worker._queue_claim_block_reason() is None
     assert not worker._local_queue_claims_blocked()

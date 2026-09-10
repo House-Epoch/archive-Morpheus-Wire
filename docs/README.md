@@ -76,6 +76,8 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[ADR-007 SpatialLang lane removed from Morpheus]]
 - [[ADR-008 Timeline player is an editor transport]]
 - [[ADR-009 Director agents steer prompts on the Morpheus side]]
+- [[ADR-010 Morpheus edits Story Atom through the store]]
+- [[ADR-011 One runtime architecture]]
 
 ## Reports
 

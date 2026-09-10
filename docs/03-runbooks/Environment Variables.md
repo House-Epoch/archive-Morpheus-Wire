@@ -1,7 +1,7 @@
 ---
 aliases: [env vars, configuration, settings]
 tags: [type/runbook, area/ops, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-10
 source: .env.example · railway variables (names only)
 ---
 # Environment Variables
@@ -103,13 +103,31 @@ Planned with [[WP-10 Director Agents and Callsheet]]: `MORPHEUSWIRE_FRAME_DIRECT
 read by the media CLI process; with both off the submitted prompts are
 byte-identical to today ([[ADR-009 Director agents steer prompts on the Morpheus side]]).
 
-## Local development only
+## GitHub Actions (CI and post-deploy probe)
 
-`VITE_API_URL` (never in production builds), `MORPHEUSWIRE_LOCAL_DEV`,
-`MORPHEUSWIRE_LOCAL_DEV_AUTH`, `MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS`,
-`MORPHEUSWIRE_ALLOW_QUEUE_CLAIMS`, `MORPHEUSWIRE_ALLOW_UNCONFIGURED_SUPABASE`
-(CI package smoke), `MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE`,
-`MORPHEUSWIRE_PROJECTS_ROOT` (scratch working dir; `/tmp/morpheuswire/projects` in the
-image, ephemeral), `MORPHEUSWIRE_ALLOW_NETWORK_TESTS`.
+These are **repository secrets**, not Railway variables. Missing any of them
+fails the job before product tests run. Names and purpose: [[Deploy]].
+
+| Secret | Job |
+|---|---|
+| `STORY_ATOM_READ_TOKEN` | CI backend (private Story Atom pin checkout) |
+| `RAILWAY_TOKEN` | Post-deploy probe (`railway logs`) |
+| `TEST_ACCOUNT_USER` / `TEST_ACCOUNT_PASSWORD` | Post-deploy Playwright smoke (dedicated account) |
+
+`GITHUB_TOKEN` on Railway is build-time clone of Story Atom. It is not a
+substitute for `STORY_ATOM_READ_TOKEN` in GitHub Actions.
+
+## Local placement (same architecture)
+
+Loopback bind, `VITE_API_URL`, scratch `MORPHEUSWIRE_PROJECTS_ROOT` /
+`MORPHEUSWIRE_LOG_DIR`, and `MORPHEUSWIRE_WORKER_ORIGIN=local-dev`. See
+[[Local Development]] and [[ADR-011 One runtime architecture]].
+
+`MORPHEUSWIRE_LOCAL_DEV` is not a workflow switch (do not set).
+`MORPHEUSWIRE_LOCAL_DEV_AUTH` is emergency fake login on loopback, default off.
+`MORPHEUSWIRE_DENY_QUEUE_CLAIMS` is an emergency claim stop.
+`MORPHEUSWIRE_ALLOW_UNCONFIGURED_SUPABASE` and `MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE`
+are CI fixtures, not local operation mode.
+`MORPHEUSWIRE_ALLOW_NETWORK_TESTS`.
 
 Related: [[Topology and Deployment]] · [[Deploy]] · [[Local Development]]

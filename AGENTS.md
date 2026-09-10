@@ -55,5 +55,24 @@ mandatory for every feature, repair, test, migration, and operational tool:
    Supabase, discard scratch, then rehydrate and resume. A test that resumes
    from an existing local directory does not prove the contract.
 
+## One runtime architecture (ADR-011)
+
+Local is not a second product. It is the same application on loopback.
+
+1. Local paths are never durable application authority.
+2. Do not add local-path fallbacks to fix tests.
+3. Production and local must use the same service/repository interfaces.
+4. Environment differences may configure endpoints, credentials, bind
+   addresses, and worker origin only — not business semantics.
+5. Any `if local_dev` branch affecting production workflow requires an explicit
+   architectural justification in `docs/`. Prefer deleting the branch.
+6. Tests must adapt to production contracts, never weaken production contracts
+   to satisfy localhost fixtures.
+7. Supabase/cloud artifacts remain canonical in local operation tests.
+8. Story Atom / Morpheus authority boundaries are identical locally and hosted.
+
+`bin/local-dev.ps1` / `bin/local-dev.sh` is the normal entrypoint. Point
+`.env.local` at staging/test Supabase, not the live production project.
+
 Local development: `docs/03-runbooks/Local Development.md`.
 Deploying: `docs/03-runbooks/Deploy.md`. Vendor pin: `docs/03-runbooks/Vendor Pin Bump.md`.

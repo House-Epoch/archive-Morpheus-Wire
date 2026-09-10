@@ -164,11 +164,8 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
     async def automatic_preflight(project_id: str, actor: str, plan: dict, authoring_revision: str) -> None:
         from core.economy import economy_preflight_gate
         from core.economy_settlement import economy_enabled, get_economy_persistence
-        from core.local_execution import local_generation_disabled
         from pipeline.media.billing import per_item_media_billing_enabled
         from pipeline.production.automatic_policy import cloud_dispatch_revision
-        if local_generation_disabled():
-            raise HTTPException(403, 'Generation is disabled in this local verification session')
         if not per_item_media_billing_enabled() or not economy_enabled() or get_economy_persistence() is None:
             raise ProductionRunError('Automatic production requires active per-item billing and wallet reconciliation')
         cloud_dispatch_revision()
@@ -470,9 +467,6 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                               'clips': ('video_generation', 6)}[req.stage]
             await runs.dispatch(project_id=project_id, user_id=actor, run_id=str(run_id),
                 job_key=job_key, authoring_revision=req.authoring_revision)
-            from core.local_execution import local_generation_disabled
-            if local_generation_disabled():
-                raise HTTPException(403, 'Generation is disabled in this local verification session')
             from pipeline.media.billing import per_item_media_billing_enabled
             if not per_item_media_billing_enabled():
                 raise ProductionRunError('Director execution requires per-item billing and usage reconciliation')
@@ -510,9 +504,6 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             runs, actor = service(project_id)
             row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
             await current_revision(project_id, row['context']['authoring_revision'])
-            from core.local_execution import local_generation_disabled
-            if local_generation_disabled():
-                raise HTTPException(403, 'Generation is disabled in this local verification session')
             return await ReasoningReplacements(runs.client).authorize(project_id=project_id, user_id=actor,
                 run_id=str(run_id), expected_version=req.expected_version, attempt_id=str(req.attempt_id), reason=req.reason)
         except HTTPException:

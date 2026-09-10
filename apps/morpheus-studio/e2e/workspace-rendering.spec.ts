@@ -627,11 +627,10 @@ test.describe('@smoke new project workspace rendering', () => {
 
     const nudge = page.getByTestId('reference-upload-nudge');
     await expect(nudge).toBeVisible();
-    await expect(nudge).toContainText('Got your own images?');
-    // A bar, not a control surface — the pulsing tabs are the affordance, so
-    // the nudge carries no buttons of its own and stays one line tall.
-    await expect(nudge.locator('button')).toHaveCount(0);
-    expect((await nudge.boundingBox())!.height).toBeLessThanOrEqual(28);
+    await expect(nudge).toContainText('Optional references');
+    await expect(nudge).toContainText('cast, location or prop cards');
+    await expect(nudge.getByRole('button', { name: 'Upload references' })).toBeVisible();
+    await expect(nudge.getByRole('button', { name: 'Continue without uploads' })).toBeVisible();
 
     // Exactly the Cast / Locations / Props tabs glow green in the DetailPanel
     // strip (LeftPanel uses .tabs-container, so this stays scoped to one strip).

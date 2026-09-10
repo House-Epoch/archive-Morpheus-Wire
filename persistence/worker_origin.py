@@ -46,19 +46,11 @@ def resolve_worker_origin() -> str:
     explicit = str(os.getenv("MORPHEUSWIRE_WORKER_ORIGIN") or "").strip()
     if explicit:
         return explicit
-    if str(os.getenv("MORPHEUSWIRE_LOCAL_DEV") or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }:
-        return "local-dev"
-    # Only a hosted runtime joins the production lane by default. A bare
-    # process used to default to it too, and on 2026-09-02 two worker
-    # processes on a developer laptop (build revision "dev", .env.local
-    # credentials) claimed and executed fifteen of the last forty production
-    # jobs. A laptop that really must serve production says so explicitly
-    # with MORPHEUSWIRE_WORKER_ORIGIN=railway-prod.
+    # Placement only: a laptop must not join the hosted origin lane. Workflow
+    # (claims, generation, Directors) is otherwise identical. Live 2026-09-02
+    # two laptop workers defaulted into railway-prod and took fifteen of the
+    # last forty production jobs. A laptop that must serve that lane sets
+    # MORPHEUSWIRE_WORKER_ORIGIN=railway-prod explicitly.
     if hosted_worker_runtime_detected():
         return PROD_WORKER_ORIGIN
     return "local-dev"

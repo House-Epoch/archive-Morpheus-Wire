@@ -1147,8 +1147,7 @@ def resolve_clean_phase_status(
         return "generating_assets"
     if has_skeleton:
         return "skeleton_review"
-    from core.local_execution import local_generation_disabled
-    if phase_1_started or (has_submitted_concept and not local_generation_disabled()):
+    if phase_1_started or has_submitted_concept:
         return "generating_assets"
     return "onboarding"
 

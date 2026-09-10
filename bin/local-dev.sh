@@ -35,9 +35,9 @@
 #   SW_PORT    (default: 8000 — web.sidecar_app sidecar)
 #   WEB_PORT   (default: 3000 — web.gateway)
 #   STUDIO_PORT (default: 5173 — apps/morpheus-studio Vite dev server)
-#   MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS (default: 0) lets the local worker
-#     claim jobs from the configured Supabase queue for live deploy parity.
-#     Set to 1 only when intentionally testing live deploy-parity claims.
+#   MORPHEUSWIRE_WORKER_ORIGIN (default: local-dev) stamps local jobs so a
+#     laptop never claims railway-prod rows even on a shared database.
+#   Point .env.local at a staging/test Supabase, not the live production project.
 #   MORPHEUSWIRE_LOCAL_SKIP_STUDIO (default: 0) skips the studio Vite dev
 #     server in the default `all` mode — useful when you only need the
 #     deploy-parity Python harness (no frontend dev loop).
@@ -144,17 +144,6 @@ export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
 # this in committed dev environments, but exporting here means a fresh
 # checkout (with only .env present) still gets a working frontend proxy.
 export VITE_API_URL="${VITE_API_URL:-http://localhost:${WEB_PORT}}"
-export MORPHEUSWIRE_LOCAL_DEV=1
-export MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE="${MORPHEUSWIRE_ENABLE_PACKAGE_SMOKE:-1}"
-export SCREENWIRE_LOCAL_DEV="${SCREENWIRE_LOCAL_DEV:-1}"
-# Default OFF: local workers may point at the shared Supabase project for
-# deploy-parity reads, but they must not consume queue rows unless the
-# operator explicitly opts in. This prevents stale local checkouts from
-# pulling live jobs away from the Railway worker lane. Opt in only when
-# intentionally testing worker claims from localhost:
-#   MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 bin/local-dev.sh
-export MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-0}}"
-export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-${MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS}}"
 export MORPHEUSWIRE_WORKER_ORIGIN="${MORPHEUSWIRE_WORKER_ORIGIN:-${SCREENWIRE_WORKER_ORIGIN:-local-dev}}"
 export SCREENWIRE_WORKER_ORIGIN="${SCREENWIRE_WORKER_ORIGIN:-${MORPHEUSWIRE_WORKER_ORIGIN}}"
 export MORPHEUSWIRE_WORKER_NAME="${MORPHEUSWIRE_WORKER_NAME:-${SCREENWIRE_WORKER_NAME:-local-${USER:-user}-${HOSTNAME:-host}-$$}}"
@@ -404,7 +393,7 @@ case "${MODE}" in
       echo "[local-dev] Stack up: sidecar=:${SW_PORT}  worker=(worker)  gateway=:${WEB_PORT}  studio=skipped"
       echo "[local-dev] Open http://127.0.0.1:${WEB_PORT} for the gateway-served prebuilt frontend"
     fi
-    echo "[local-dev] Worker identity: ${MORPHEUSWIRE_WORKER_NAME} (${MORPHEUSWIRE_WORKER_ORIGIN}); queue_claims=${MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS}"
+    echo "[local-dev] Worker identity: ${MORPHEUSWIRE_WORKER_NAME} (${MORPHEUSWIRE_WORKER_ORIGIN})"
     wait
     ;;
   *)

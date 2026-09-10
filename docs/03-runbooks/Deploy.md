@@ -1,9 +1,75 @@
 ---
 aliases: [deploy, release, railway deploy]
 tags: [type/runbook, area/ops, project/morpheus-wire]
-updated: 2026-09-04
+updated: 2026-09-10
 ---
 # Deploy
+
+## Release status (2026-09-10)
+
+Architecture is canary-ready. **Public release is a NO-GO** until this runbook
+is true of the SHA on Railway, not merely of a local tree.
+
+Required promotion path:
+
+```
+PR → CI green (all four jobs) → vendor pin check → merge to main
+  → Railway deploy of that SHA → post-deploy probe green
+  → canary (source → export + restart) → then consider public
+```
+
+Railway `SUCCESS` and `GET /ready` 200 prove the container started. They do
+not prove Studio login, Story Atom read, worker revision match, or a
+production operation. The post-deploy workflow must actually run
+`scripts/post_deploy_probe.py`; a failure at "Require the probe secrets"
+is not a probe.
+
+> [!danger] Do not promote a SHA whose GitHub CI never executed backend tests
+> `STORY_ATOM_READ_TOKEN` missing skips Story Atom checkout, pytest, pin
+> verification, frozen-package checks, and pip-audit. That SHA must not
+> become production.
+
+### GitHub Actions secrets (repository, not Railway)
+
+Set under GitHub → Settings → Secrets and variables → Actions. Without these,
+CI and the probe fail *before* they test the product:
+
+| Secret | Used by | Purpose |
+|---|---|---|
+| `STORY_ATOM_READ_TOKEN` | CI `backend` | PAT or fine-grained token with **read** on private `House-Epoch/story-atom`. Check out the pin SHA into `vendors/story_atom`. |
+| `RAILWAY_TOKEN` | Post-deploy probe | Project token so the probe can read `railway logs --service web` for `event_loop_stall`. |
+| `TEST_ACCOUNT_USER` | Post-deploy probe | Dedicated Studio account. **Never** the owner (global `signOut`). |
+| `TEST_ACCOUNT_PASSWORD` | Post-deploy probe | That account's password. |
+
+Optional repository **variable**: `LIVE_BASE_URL` (default `https://app.morpheuswire.io`).
+
+### Required status checks (must be on)
+
+`main` must require these GitHub check names before merge, with
+**Do not allow bypassing the above settings** (enforce admins):
+
+- `Backend (Python 3.12)`
+- `Frontend (Node 22)`
+- `E2E Smoke Tests (Playwright)`
+- `Production budget SQL contracts`
+
+Post-deploy is a **promotion** gate after merge, not a PR check: the live
+probe job name is `Live probe against https://app.morpheuswire.io` (or the
+`LIVE_BASE_URL` value). Do not treat Railway deploy success as the probe.
+
+As of 2026-09-10, required-status-check enforcement was still off, which is
+how `b7390196` reached production with a red backend job.
+
+### Frame / Video Director version for the first public release
+
+Current production prompt releases are Frame Director **1.1.x** and Video
+Director **2.0.0**. Open PR #760 (`ms.directors/2.0.0`) changes Frame
+creative authority. Before public release, either merge and pin that version
+or close #760 and document 1.1.x as the supported release. Do not ship with
+an open PR whose purpose is that the shipped Director has the wrong authority.
+
+v1 **video** scope unless #692 / #708 land and are live-proven: owner-reviewed
+clip production. Automatic audiovisual accept is post-release work.
 
 ## Before merging
 
@@ -133,10 +199,21 @@ red exit code instead of a user report. See [[Incident Playbook]].
 
 ## Canary after deploy
 
-Create a labelled test project (short film, small frame budget) as a staff
-account, run outline → references → script → frames → video → export, and
-confirm: every job attempt 1, zero `error` rows, ledger debits equal credits,
-export downloadable. The 2026-09-01 proof took 31 minutes and 191 credits.
+A labelled staff project on the SHA that just passed the probe. One coherent
+run, not a collage of old proofs:
+
+SOURCE → Story Atom complete → `chr_` validation → coverage → FrameIntent →
+Frame Director → image → observe → accept → next frame uses that accepted
+frame → scene complete → ClipIntent → Video Director → video → AV observe →
+accept → export → wallet settlement → worker restart → same durable state.
+
+Pass only if: temporal grounding faults = 0, unfinished authoring = 0,
+rejected takes never become continuity, duplicate paid calls = 0, wallet
+discrepancy = 0, export artifact verified. Isolated component proofs (billing,
+fencing, recovery) do not substitute.
+
+Until that run exists, treat the SHA as internal canary only. The 2026-09-01
+proof took 31 minutes and 191 credits and is historical, not this pipeline.
 
 ## Driving the live Studio after a deploy
 

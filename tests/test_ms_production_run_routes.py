@@ -34,7 +34,6 @@ async def test_unavailable_graph_bootstrap_keeps_complete_blocked_response(monke
 @pytest.fixture
 def harness(monkeypatch):
     monkeypatch.setenv('MORPHEUSWIRE_MS_DIRECTOR_ENABLED', '1')
-    monkeypatch.setenv('MORPHEUSWIRE_LOCAL_ALLOW_GENERATION', '0')
     user, run_id = str(uuid4()), str(uuid4())
     row = {'run_id': run_id, 'version': 2, 'status': 'ready', 'context': {'authoring_revision': 'revision-1',
         'revision_stamp': {'budget_revision': 'budget-1'}, 'refs': {}, 'prerequisites': []}}
@@ -54,20 +53,16 @@ def harness(monkeypatch):
     return TestClient(app), service, spawn, run_id, deps
 
 
-def test_stage_approval_requires_current_context_and_never_queues_local_verification(harness, monkeypatch):
+def test_stage_approval_requires_current_context(harness):
     client, service, spawn, run_id, _ = harness
-    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: True)
     url = f'/api/projects/test-project/production-runs/{run_id}/stages'
     body = {'authoring_revision': 'revision-1', 'expected_version': 1, 'stage': 'frames', 'authorize': True}
     assert client.post(url, json=body).status_code == 409
-    body['expected_version'] = 2
-    assert client.post(url, json=body).status_code == 403
     spawn.assert_not_awaited(); service.client.create_media_execution_authorization.assert_not_awaited()
 
 
 def test_stage_approval_creates_exact_non_deferred_grant_before_queued_claim(harness, monkeypatch):
     client, service, spawn, run_id, _ = harness
-    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
     monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
@@ -93,7 +88,6 @@ def test_autonomous_recovery_does_not_report_a_legacy_human_gate(harness, monkey
     client, service, spawn, run_id, _ = harness
     service.get.return_value['context']['review_policy'] = 'automatic_clear'
     spawn.return_value = {'status': 'queued', 'message': 'Queued: References ready for review.'}
-    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
     monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
@@ -263,7 +257,6 @@ def test_production_mode_routes_comics_to_page_packages(harness, monkeypatch, sc
 @pytest.mark.parametrize('timing', [False, True])
 def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness, monkeypatch, timing):
     client, service, spawn, run_id, deps = harness
-    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
     monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
@@ -292,7 +285,6 @@ def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness,
 
 def test_paid_stage_cannot_start_without_wallet_reconciliation(harness, monkeypatch):
     client, _service, spawn, run_id, _ = harness
-    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
     monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: False)
     response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages', json={
@@ -303,7 +295,6 @@ def test_paid_stage_cannot_start_without_wallet_reconciliation(harness, monkeypa
 
 def test_automatic_policy_amendment_is_one_owned_transaction_with_no_separate_stage_post(harness, monkeypatch):
     client, service, spawn, run_id, deps = harness
-    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
     monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
@@ -329,7 +320,6 @@ def test_automatic_policy_amendment_is_one_owned_transaction_with_no_separate_st
 
 def test_default_automatic_budget_checks_billing_and_uses_one_creation_call(harness, monkeypatch):
     client, service, spawn, run_id, deps = harness
-    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
     monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
@@ -352,9 +342,6 @@ def test_default_automatic_budget_checks_billing_and_uses_one_creation_call(harn
     gate.return_value = SimpleNamespace(allowed=False, audit_only=False)
     assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 402
     service.create.assert_not_awaited()
-    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: True)
-    assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 403
-    service.create.assert_not_awaited()
 
 
 def test_owner_can_close_stale_authored_plan_without_scheduling_or_deleting(harness):
@@ -376,7 +363,6 @@ def test_replacement_authorization_requires_acknowledgment_owner_and_current_sou
     authorize = AsyncMock(return_value={'authorization_id': str(uuid4())})
     monkeypatch.setattr('pipeline.production.replacements.ReasoningReplacements',
                         lambda persistence: SimpleNamespace(authorize=authorize))
-    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
     attempt_id = str(uuid4())
     url = f'/api/projects/test-project/production-runs/{run_id}/replacements'
     body = {'expected_version': 2, 'attempt_id': attempt_id,
@@ -398,18 +384,14 @@ def test_replacement_authorization_requires_acknowledgment_owner_and_current_sou
     service.client.create_media_execution_authorization.assert_not_awaited()
 
 
-def test_replacement_authorization_never_runs_in_local_verification_or_after_conflict(harness, monkeypatch):
+def test_replacement_authorization_conflict_does_not_queue_or_grant(harness, monkeypatch):
     client, service, spawn, run_id, _ = harness
     authorize = AsyncMock(side_effect=ValueError('Production context changed'))
     monkeypatch.setattr('pipeline.production.replacements.ReasoningReplacements',
                         lambda persistence: SimpleNamespace(authorize=authorize))
-    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: True)
     url = f'/api/projects/test-project/production-runs/{run_id}/replacements'
     body = {'expected_version': 1, 'attempt_id': str(uuid4()), 'reason': 'Replacement within repair cap',
             'acknowledge_uncertain_charge': True}
-    assert client.post(url, json=body).status_code == 403
-    authorize.assert_not_awaited()
-    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
     assert client.post(url, json=body).status_code == 409
     spawn.assert_not_awaited()
     service.client.create_media_execution_authorization.assert_not_awaited()
@@ -424,7 +406,6 @@ def test_replacement_rpc_conflicts_offer_a_safe_action_without_exposing_database
     authorize = AsyncMock(side_effect=RuntimeError('reasoning_replacement_' + code + ' private details'))
     monkeypatch.setattr('pipeline.production.replacements.ReasoningReplacements',
                         lambda persistence: SimpleNamespace(authorize=authorize))
-    monkeypatch.setattr('core.local_execution.local_generation_disabled', lambda: False)
     response = client.post(f'/api/projects/test-project/production-runs/{run_id}/replacements', json={
         'expected_version': 2, 'attempt_id': str(uuid4()), 'reason': 'Proceed within the existing repair cap',
         'acknowledge_uncertain_charge': True})

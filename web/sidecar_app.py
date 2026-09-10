@@ -845,12 +845,9 @@ app.include_router(
             media_billing_mode=str(
                 os.getenv("MORPHEUSWIRE_MEDIA_BILLING_MODE") or "legacy"
             ).strip().lower(),
-            local_dev=str(
-                os.getenv("MORPHEUSWIRE_LOCAL_DEV")
-                or os.getenv("SCREENWIRE_LOCAL_DEV")
-                or ""
-            ).strip().lower()
-            in {"1", "true", "yes", "on"},
+            local_dev=not bool(
+                str(os.getenv("RAILWAY_ENVIRONMENT_NAME") or "").strip()
+            ),
             service_role=str(
                 os.getenv("MORPHEUSWIRE_SERVICE_ROLE")
                 or os.getenv("SCREENWIRE_SERVICE_ROLE")
@@ -2680,9 +2677,6 @@ def _spend_block_reason(exc: HTTPException) -> str | None:
 
 async def _ensure_pipeline_catchup(project_id: str) -> None:
     _assert_project(project_id)
-    from core.local_execution import local_generation_disabled
-    if local_generation_disabled():
-        return
     # Debounce FIRST. This gate used to sit ~100 lines lower, after
     # fetch_user_project_approvals and the REP-converge heal had already made
     # their Supabase round-trips, so a debounced call still cost network on
@@ -4279,15 +4273,6 @@ async def _spawn_pipeline_phase_job(
     pin_dispatch_revision: bool = True,
     production_run_id: str | None = None,
 ) -> dict[str, Any]:
-    # Local UI/storage verification must never enqueue work that a hosted
-    # worker could later spend on. Check before prelaunch, leases or queue rows.
-    from core.local_execution import local_generation_disabled
-    if local_generation_disabled():
-        raise HTTPException(status_code=403, detail={
-            "error": "local_generation_disabled",
-            "message": "Your source is saved. Generation is disabled in this local session; the operator must configure an authorized generation budget before enabling it.",
-            "actor": "operator",
-        })
     retry_targets = tuple(
         dict.fromkeys(
             str(item).strip() for item in retry_targets or () if str(item).strip()

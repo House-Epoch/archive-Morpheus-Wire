@@ -1,10 +1,9 @@
-"""Local cloud verification may save inputs without dispatching paid work."""
-import os
+"""Placement helpers that must not change production workflow semantics.
+
+``local_generation_disabled`` is retired. Local, staging, and production share
+one generation path. See ``docs/04-decisions/ADR-011 One runtime architecture.md``.
+"""
 
 
 def local_generation_disabled() -> bool:
-    truthy = {"1", "true", "yes", "on"}
-    return (
-        str(os.getenv("MORPHEUSWIRE_LOCAL_DEV") or "").strip().lower() in truthy
-        and str(os.getenv("MORPHEUSWIRE_LOCAL_ALLOW_GENERATION") or "").strip().lower() not in truthy
-    )
+    return False

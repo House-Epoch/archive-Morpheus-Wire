@@ -15,8 +15,7 @@ function Import-DotEnv([string]$Path) {
   }
 }
 Import-DotEnv (Join-Path $repo ".env.local")
-$env:MORPHEUSWIRE_LOCAL_DEV="1"; $env:SCREENWIRE_LOCAL_DEV="1"
-$env:MORPHEUSWIRE_WORKER_ORIGIN="local-dev"; $env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="1"
+$env:MORPHEUSWIRE_WORKER_ORIGIN="local-dev"
 $env:MORPHEUSWIRE_LOCATION_PREVIS="off"; $env:MORPHEUSWIRE_PREFERRED_SPATIAL="0"
 $env:MORPHEUSWIRE_NATIVE3D_REQUIRED="0"; $env:MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE="0"
 $localData = Join-Path $env:USERPROFILE ".morpheuswire-local-data"

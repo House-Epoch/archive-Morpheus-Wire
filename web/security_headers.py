@@ -95,19 +95,15 @@ def _add(header: str, env_name: str, default: str) -> None:
         _HEADERS.append((header.lower().encode(), value.encode()))
 
 
+from persistence.worker_origin import hosted_worker_runtime_detected
+
 _add("content-security-policy", "MORPHEUSWIRE_CSP", _DEFAULT_CSP)
-# HSTS on plain-HTTP local dev is useless and can strand browsers that later
-# try to force https://localhost when the gateway only listens on http.
-_LOCAL_DEV = str(os.getenv("MORPHEUSWIRE_LOCAL_DEV") or "").strip().lower() in {
-    "1",
-    "true",
-    "yes",
-    "on",
-}
+# HSTS on plain-HTTP loopback is useless and can strand browsers that later
+# try to force https://localhost. Hosted runtimes keep HSTS.
 _add(
     "strict-transport-security",
     "MORPHEUSWIRE_HSTS",
-    "" if _LOCAL_DEV else "max-age=63072000; includeSubDomains",
+    "" if not hosted_worker_runtime_detected() else "max-age=63072000; includeSubDomains",
 )
 _add("x-content-type-options", "MORPHEUSWIRE_XCTO", "nosniff")
 _add("x-frame-options", "MORPHEUSWIRE_XFO", "DENY")

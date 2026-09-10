@@ -258,18 +258,15 @@ def test_claim_prerequisite_blockers_name_the_missing_configuration(monkeypatch)
     ]
 
 
-def test_claim_prerequisite_blockers_include_the_local_claim_guard(monkeypatch) -> None:
+def test_claim_prerequisite_blockers_are_credentials_not_local_dev(monkeypatch) -> None:
     for name in worker._HOSTED_WORKER_ENV_MARKERS:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
-    monkeypatch.delenv("MORPHEUSWIRE_ALLOW_QUEUE_CLAIMS", raising=False)
-    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_DENY_QUEUE_CLAIMS", raising=False)
     monkeypatch.setenv("REPLICATE_API_TOKEN", "replicate-token")
     monkeypatch.setenv("XAI_API_KEY", "xai-key")
 
-    assert worker._claim_prerequisite_blockers() == [
-        "non_hosted_runtime_requires_explicit_queue_claims"
-    ]
+    assert worker._claim_prerequisite_blockers() == []
 
 
 def test_fully_configured_hosted_worker_reports_no_blockers(monkeypatch) -> None:

@@ -7,7 +7,7 @@ import web.gateway_app as gateway
 
 
 @pytest.mark.asyncio
-async def test_local_cloud_startup_does_not_run_shared_maintenance(monkeypatch, tmp_path):
+async def test_leftover_local_dev_flag_does_not_skip_shared_maintenance(monkeypatch, tmp_path):
     monkeypatch.setenv("MORPHEUSWIRE_LOCAL_DEV", "1")
     monkeypatch.setattr(gateway, "PROJECTS_ROOT", tmp_path)
     for name in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"):
@@ -28,21 +28,20 @@ async def test_local_cloud_startup_does_not_run_shared_maintenance(monkeypatch, 
     monkeypatch.setattr("core.loop_watchdog.install_loop_watchdog", install_watchdog)
     sink = Mock()
     monkeypatch.setattr(gateway, "install_pipeline_event_sink", sink)
-    bucket = AsyncMock(side_effect=AssertionError("must not provision shared buckets"))
-    prune = AsyncMock(side_effect=AssertionError("must not prune other projects"))
-    schedule = Mock(side_effect=AssertionError("must not schedule global maintenance"))
+    bucket = AsyncMock()
+    prune = AsyncMock(return_value=0)
     monkeypatch.setattr(gateway.media_mirror, "ensure_bucket_exists", bucket)
     monkeypatch.setattr(gateway, "prune_expired_idempotency_cache", prune)
-    monkeypatch.setattr(gateway.asyncio, "create_task", schedule)
+    monkeypatch.setattr(gateway.asyncio, "create_task", Mock())
+    monkeypatch.setattr(gateway, "_attach_alerts_to_registered_breakers", lambda: 0)
     await gateway.startup_event()
     sink.assert_called_once()
-    bucket.assert_not_awaited()
-    prune.assert_not_awaited()
-    schedule.assert_not_called()
+    bucket.assert_awaited()
+    prune.assert_awaited()
 
 
 @pytest.mark.asyncio
-async def test_local_mode_still_requires_real_cloud_configuration(monkeypatch, tmp_path):
+async def test_loopback_mode_still_requires_real_cloud_configuration(monkeypatch, tmp_path):
     monkeypatch.setenv("MORPHEUSWIRE_LOCAL_DEV", "1")
     monkeypatch.delenv(gateway.ALLOW_UNCONFIGURED_SUPABASE_ENV, raising=False)
     monkeypatch.setattr(gateway, "SUPABASE_URL", "")
