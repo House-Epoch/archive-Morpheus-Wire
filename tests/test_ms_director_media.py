@@ -16,6 +16,7 @@ from pipeline.directing.media import (
     prepare_image_director,
     restore_image_director,
 )
+from pipeline.directing.director_cache import image_parts, live_call_from_user_content
 from pipeline.directing.prompts import ROOT, DirectorInputError, assemble
 from pipeline.production.artifacts import ArtifactError, CloudArtifacts
 from tests.test_ms_cloud_artifacts import StorageDouble
@@ -81,9 +82,10 @@ async def test_actual_prior_pixels_and_cloud_observation_reach_multimodal_transp
     prepared = await prepare_image_director(**args(db, cloud, prior, receipt, value))
     messages = prepared.messages()
     sent = messages[1]['content']
-    assert base64.b64decode(sent[2]['image_url']['url'].split(',', 1)[1]) == raw
-    assert sent[2]['image_url']['detail'] == 'high'
-    loaded = json.loads(sent[0]['text'])
+    loaded = live_call_from_user_content(sent)
+    image = image_parts(sent)[0]
+    assert base64.b64decode(image['image_url']['url'].split(',', 1)[1]) == raw
+    assert image['image_url']['detail'] == 'high'
     assert loaded['MEDIA']['artifacts'][0]['sha256'] == hashlib.sha256(raw).hexdigest()
     assert loaded['MEDIA']['artifacts'][0]['source_ids'] == ['frame_0001']
     assert loaded['CONTINUITY']['observations'][0]['artifact_id'] == prior.artifact_id

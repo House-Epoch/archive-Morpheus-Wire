@@ -19,8 +19,10 @@ counter is integrated. Image input tokens share that window. Tools and context
 truncation are disabled; no prices or paid limits come from model output.
 
 The exact instruction, task and selected full images become a Responses request.
-Its digest includes model, endpoint parameters and output ceiling. The cloud
-request manifest contains references and hashes, not embedded image data URLs.
+Its digest includes model, endpoint parameters and output ceiling. Image and
+video director user content is split so the Story Atom graph and scene look
+form a stable prefix across sequential frames; only the live slice, intent and
+accepted-media tail change. The cloud request manifest contains references and hashes, not embedded image data URLs.
 The cloud-URL transport retains an explicit ordered image-access
 manifest, exact URLs and expiry in the private request manifest. It preserves
 the original immutable objects and complete text; replay never renews those

@@ -21,8 +21,11 @@ def test_exact_release_files_and_instruction_order():
     assert verify_release()["prompt_release"] == RELEASE
     for role, agent in AGENTS.items():
         assembled = assemble(role, task(role))
+        leaves = ["1_role", "3_thinking", "2_emit"]
+        if role == "image_director":
+            leaves.append("4_renderer_prompt")
         expected = "\n\n".join([release_path("prompts/SHARED-CONTRACT.md").read_text(encoding="utf-8"), *[
-            (ROOT / f"agent_prompts/agents/{agent}/{leaf}.md").read_text(encoding="utf-8") for leaf in ("1_role", "3_thinking", "2_emit")]])
+            (ROOT / f"agent_prompts/agents/{agent}/{leaf}.md").read_text(encoding="utf-8") for leaf in leaves]])
         assert assembled.instruction == expected
         assert len(assembled.instruction) > 30_000
 

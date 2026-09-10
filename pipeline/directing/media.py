@@ -97,7 +97,13 @@ class PreparedImageDirector:
         Transport-only. No provider is invoked and no acceptance/inspection
         claim is fabricated. The returned payload must never be written to logs.
         """
-        parts = [{'type': 'text', 'text': self.assembled.task_json}]
+        from pipeline.directing.director_cache import director_user_content
+        task = json.loads(self.assembled.task_json)
+        role = (task.get('CALL') or {}).get('agent_role')
+        if role in {'image_director', 'video_director'}:
+            parts = director_user_content(task)
+        else:
+            parts = [{'type': 'text', 'text': self.assembled.task_json}]
         for image in self.attachments:
             parts.append({'type': 'text', 'text': _json({'MEDIA_ATTACHMENT': image.manifest()})})
             parts.append({'type': 'image_url', 'image_url': {

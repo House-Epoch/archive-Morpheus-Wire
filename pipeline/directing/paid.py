@@ -319,6 +319,15 @@ def request_for(prepared, input_reference: dict, route: DirectorModelRoute, *, i
         record['observation_evidence_reference'] = task['observation_evidence_reference']
     if image_transport is not None:
         record['image_transport'] = image_transport
+    if role in {'image_director', 'video_director'}:
+        from pipeline.directing.director_cache import cached_scene_body, cached_story_body
+        story = cached_story_body(task)
+        scene = cached_scene_body(task)
+        record['story_graph_cache'] = story['story_graph_cache']
+        record['scene_cache'] = {
+            'scene_id': scene.get('scene_id'),
+            'look_revision': scene.get('look_revision'),
+        }
     return DirectorRequest(record, payload)
 
 

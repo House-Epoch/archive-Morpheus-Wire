@@ -11,6 +11,7 @@ from pipeline.directing.media import (
     prepare_image_director,
     restore_image_director,
 )
+from pipeline.directing.director_cache import image_parts
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.directing.rolling_frame_board import prepare_rolling_frame_board
 from pipeline.production.artifacts import CloudArtifacts
@@ -96,8 +97,9 @@ async def test_exact_scene_history_reaches_real_director_transport_and_cold_rest
         task=value,selections=result['selections'],required_visual_artifact_ids=[s.reference['artifact_id'] for s in result['selections']],
         observation_references=result['observation_references'],limits=limits)
     sent = prepared.messages()[1]['content']
-    assert base64.b64decode(sent[2]['image_url']['url'].split(',',1)[1]) == pixels('red',(64,48))
-    assert base64.b64decode(sent[4]['image_url']['url'].split(',',1)[1]) == pixels('blue',(64,48))
+    images = image_parts(sent)
+    assert base64.b64decode(images[0]['image_url']['url'].split(',',1)[1]) == pixels('red',(64,48))
+    assert base64.b64decode(images[1]['image_url']['url'].split(',',1)[1]) == pixels('blue',(64,48))
     assert prepared.attachments[-1].manifest()['annotated'] is True
     reference = await runtime.put(prepared.record())
     restored = await restore_image_director(cloud=CloudArtifacts(cloud.client,namespace=cloud.namespace),

@@ -25,7 +25,7 @@
     },
     {
       "path": "agent_prompts/agents/video_director_agent/3_thinking.md",
-      "sha256": "50f030765ee8c486405abebf8d771443a9ffcce8390f90d2a0de9ae44148322c"
+      "sha256": "76605134aa7267c063e87cd22570b3bf03b6a0fa51a9367cd824b35c0c684c03"
     },
     {
       "path": "check_contract.py",

@@ -21,6 +21,17 @@ multimodal input without calling a provider. It uses the pinned Story Atom SDK
 for ContextManifest, FrameIntent and ArtifactObservation validation, and retains
 the supplied director instruction leaves byte-for-byte in their required order.
 
+Provider user content is three labeled text parts, then attachments:
+
+1. `CACHED_STORY_CONTEXT` — graph-reading contract, complete Story Atom graph,
+   catalog and project identity. Bound to `story_revision` / `graph_sha256`.
+2. `CACHED_SCENE_CONTEXT` — resolved look for the current scene.
+3. `LIVE_DIRECTOR_CALL` — `TARGET_SLICE`, intent, continuity, boards, media,
+   execution and notes. This is the only part that must change per frame.
+
+The durable `task_json` still contains the full `STORY_SLICE` for compilers and
+cloud restore. The provider prefix is what caching sees.
+
 - Load each selected image by immutable Supabase artifact identity, with project
   ownership, hash, MIME, byte and decoded-pixel checks. No local file lookup or
   fallback predecessor is allowed. Limits reject oversized selections instead

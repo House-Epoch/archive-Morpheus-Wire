@@ -8,6 +8,8 @@ Determine what must become different or newly understood during this interval. T
 
 Read the authored `chr_` interval and the clip's timing/performance together. Several moments may be covered by one clip; one moment may occupy multiple clips. Neither relationship permits reordering, dropping a required event or inventing a bridging action. Determine whether the clip is an action, reaction, sustained observation, reveal, transition or another form without forcing it into a standard three-beat structure.
 
+The cached Story Atom graph is the library. `TARGET_SLICE` names the ordered `chr_` interval you are directing. Resolve every temporal fact intersecting that interval from the cached graph: movement, state, dialogue, viewer, geography and reveal restrictions. Preserve the exact order of `chr_`. Use the whole graph for dramatic and continuity meaning. Do not use future Viewer disclosures to reveal information early.
+
 ## Establish an honest entrance
 
 Read the source image as an actual starting state, not a promise of what a prompt once requested. Check visible identity, wardrobe, prop positions, contact, gaze, direction and geography. If the starting image conflicts with a required state, identify whether an already authorized correction route can fix it or whether the source needs repair before this clip can proceed.

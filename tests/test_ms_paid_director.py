@@ -15,6 +15,7 @@ from pipeline.directing.paid import (
     XaiResponsesTransport,
     request_for,
 )
+from pipeline.directing.director_cache import image_parts
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.production.tariffs import Meter, TariffSnapshot
 from tests.test_ms_director_media import args, setup_inputs
@@ -34,8 +35,10 @@ async def test_exact_instruction_and_cloud_pixels_reach_responses_without_persis
     reference = {'artifact_id': 'synthetic-input'}
     request = request_for(prepared, reference, route())
     assert request.payload['input'][0]['content'] == prepared.assembled.instruction
-    assert request.payload['input'][1]['content'][0]['text'] == prepared.assembled.task_json
-    part = request.payload['input'][1]['content'][2]
+    texts = [part['text'] for part in request.payload['input'][1]['content'] if part['type'] == 'input_text']
+    assert prepared.assembled.task_json not in texts
+    assert any('"CACHED_STORY_CONTEXT"' in text for part in request.payload['input'][1]['content'] if part.get('type') == 'input_text' for text in [part['text']])
+    part = image_parts(request.payload['input'][1]['content'])[0]
     assert part['type'] == 'input_image' and part['detail'] == 'high'
     assert base64.b64decode(part['image_url'].split(',', 1)[1]) == raw
     assert request.payload['max_output_tokens'] == 1000

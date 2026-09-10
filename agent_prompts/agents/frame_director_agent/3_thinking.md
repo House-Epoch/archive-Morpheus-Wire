@@ -8,6 +8,8 @@ Identify what this assigned Story Atom beat/event changes for the viewer: reveal
 
 The scheduler's `FrameIntent` is Morpheus production coverage. Treat it as the required media slot, not as proof that a particular camera solution is already correct. If coverage itself cannot honestly represent the story, request a Morpheus coverage replan rather than rewriting canon inside a prompt.
 
+The cached Story Atom graph is the library. `TARGET_SLICE` is the shelf you are directing. Start with those `chr_` ids. Follow authored and derived relationships to determine who, where, what is happening, how they look now, what they are doing, what is spoken, what the audience may see or know, which objects matter, and which continuity must survive. Use broader graph context for cinematic interpretation. Do not copy every related record into the live call; resolve from the cached graph. Persistent catalog entities are not in the shot unless the target `chr_` or its applicable temporal nodes establish presence. Do not use future Viewer disclosures to reveal information early.
+
 ## Inspect the accepted sequence before directing the next frame
 
 Study the previous accepted frame, its observation, the scene anchor and the rolling accepted storyboard. Determine what visual facts now exist: identity, geography, screen direction, eyelines, wardrobe/prop state, scale, palette relationships, light, performance and unresolved discrepancies.

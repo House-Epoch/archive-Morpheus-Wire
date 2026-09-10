@@ -12,6 +12,7 @@ import pytest
 
 from pipeline.directing.media import DirectorMediaLimits, ImageSelection
 from pipeline.directing.paid import request_for
+from pipeline.directing.director_cache import image_parts
 from pipeline.directing.prompts import VIDEO_SPEC, DirectorInputError
 from pipeline.directing.video_compile import compile_video_direction
 from pipeline.directing.video_media import (
@@ -114,7 +115,7 @@ async def test_video_preparation_attaches_clean_pixels_and_restores_from_cloud(m
     prepared = await prepare_video_director(**options)
     task = json.loads(prepared.assembled.task_json)
     assert task['MEDIA']['artifacts'][0]['accepted'] is True
-    actual = prepared.messages()[1]['content'][2]['image_url']['url']
+    actual = image_parts(prepared.messages()[1]['content'])[0]['image_url']['url']
     assert base64.b64decode(actual.split(',', 1)[1]) == pixels('red', (64, 48))
     assert frame.artifact_id in prepared.required_visual_artifact_ids
     ref = await put(prepared.record(), 'manifest')

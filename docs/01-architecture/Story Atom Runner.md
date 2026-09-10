@@ -7,12 +7,14 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 # Story Atom Runner
 
 The MS production integration pins upstream main merge
-`4134fc0116952a62b10fe2a79be847bc11ab45a3` (Story Atom #122). Story-time walks
-use the `chr_` mint ordinal as the only global clock (`story_seq` may only
-repeat that ordinal). Viewer reuse is keyed by the effective request hash, so
-a changed `prior_holds` cannot replay an old packet. Truncated provider answers
-commit nothing, and Viewer assignments that hit the output ceiling split into
-smaller `chr_` packets instead of writing a partial lens. Semantic emit schemas
+`41152a7b15c48ed90869e38e4c5235a7783d54b0` (Story Atom #123). Frame and Video
+Director calls cache the complete scoped graph at `graph_sha256` and send a
+narrow `target_slice` of assigned `chr_` ids. Story-time walks use the `chr_`
+mint ordinal as the only global clock (`story_seq` may only repeat that ordinal).
+Viewer reuse is keyed by the effective request hash, so a changed `prior_holds`
+cannot replay an old packet. Truncated provider answers commit nothing, and
+Viewer assignments that hit the output ceiling split into smaller `chr_`
+packets instead of writing a partial lens. Semantic emit schemas
 are unchanged.
 It still includes exact source/grid wrappers, canonical catalog projection, draft
 visual development, whole-source coverage and separate clip planning/performance
