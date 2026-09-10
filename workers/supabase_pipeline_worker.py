@@ -6316,7 +6316,7 @@ def _classify_failure_cause(
     ``xai_api`` | ``oom`` | ``disk_full`` | ``supabase_timeout`` |
     ``graph_validation`` | ``pipeline_fail`` | ``provider_output_invalid`` |
     ``storyatom_wrap_incomplete`` | ``storyatom_timeout`` |
-    ``provider_transport_timeout`` | ``unknown``.
+    ``storyatom_authoring_incomplete`` | ``provider_transport_timeout`` | ``unknown``.
 
     ``stderr_tail`` and ``stdout_tail`` are the last N lines from each
     stream captured by ``_stream_subprocess_output``; only the final 40
@@ -6505,6 +6505,13 @@ def _classify_failure_cause(
         )
     ):
         return "storyatom_wrap_incomplete"
+    # Story Atom exit 2 with authoring_incomplete is a semantic completeness
+    # stop, not an unreadable JSON body and not a generic problem line. Live
+    # 2026-09-10 Viewer traces died as ``unknown`` because the vendor wording
+    # changed to ``AuthoringWaveFailed: authoring_incomplete: wave 3.5: ...``
+    # without ``exact outputs are preserved`` or ``problem [agent]``.
+    if return_code == 2 and "authoring_incomplete:" in joined_all:
+        return "storyatom_authoring_incomplete"
     # Story Atom exits 2 when an authoring wave found a problem it refuses to
     # paper over (an empty namespace, a refused node, a rejected argument) and
     # prints each one as ``problem [agent] ...``. That is a needs-input stop,
@@ -6523,6 +6530,11 @@ def _classify_failure_cause(
 
 
 _STORYATOM_PROBLEM_LINE_RE = re.compile(r"^\s*problem\s+\[[^\]]+\]\s*(.+)$")
+_AUTHORING_INCOMPLETE_RE = re.compile(
+    r"authoring_incomplete:\s*(?:wave\s+(?P<wave>[^:]+):\s*)?"
+    r"(?P<agent>[a-z0-9_]+):(?P<subject>[^\s;]+)",
+    re.IGNORECASE,
+)
 
 # The last line of a traceback for an argument-less timeout, as CPython
 # prints it: the (optionally module-qualified) class name alone on the line.
@@ -6550,6 +6562,25 @@ def _story_atom_problem_lines(
                 if line not in found:
                     found.append(line)
     return [_redact_secrets(line)[:400] for line in found[:limit]]
+
+
+def _story_atom_authoring_incomplete_detail(
+    stderr_tail: list[str] | None,
+    stdout_tail: list[str] | None,
+) -> dict[str, str] | None:
+    """Wave/agent/subject from Story Atom's authoring_incomplete sentence."""
+    blobs = []
+    for stream in (stderr_tail or [], stdout_tail or []):
+        blobs.extend(str(line) for line in stream[-80:])
+    joined = _ANSI_RE.sub("", "\n".join(blobs))
+    match = _AUTHORING_INCOMPLETE_RE.search(joined)
+    if not match:
+        return None
+    return {
+        "wave": (match.group("wave") or "").strip(),
+        "agent": (match.group("agent") or "").strip(),
+        "subject": (match.group("subject") or "").strip(),
+    }
 
 
 def _story_atom_status_failure_line(project_dir: Path) -> str:
@@ -11563,6 +11594,21 @@ async def _run_claimed_job_body(
                     failure_message = (
                         "The story package was not ready for this step. "
                         "Retry after Story Atom finishes authoring it."
+                    )
+                elif failure_cause == "storyatom_authoring_incomplete":
+                    detail = _story_atom_authoring_incomplete_detail(
+                        stderr_tail, stdout_tail
+                    )
+                    if detail:
+                        failure_payload["storyAtomIncomplete"] = detail
+                    agent = str((detail or {}).get("agent") or "an outline agent")
+                    wave = str((detail or {}).get("wave") or "")
+                    subject = str((detail or {}).get("subject") or "")
+                    where = " ".join(part for part in (wave, agent, subject) if part)
+                    failure_message = (
+                        "Story analysis is incomplete. "
+                        + (f"{where} did not finish assigned authoring. " if where else "")
+                        + "Existing authored work has been preserved."
                     )
                 elif failure_cause == "storyatom_authoring_problem":
                     problems = _story_atom_problem_lines(stderr_tail, stdout_tail)

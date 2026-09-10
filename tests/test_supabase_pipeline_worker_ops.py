@@ -2266,6 +2266,19 @@ def test_classify_story_atom_exit_2_problem_as_authoring_problem() -> None:
     assert worker._classify_failure_cause(["usage: storyatom run [-h]"], 2, []) == "unknown"
 
 
+def test_classify_authoring_incomplete_viewer_as_first_class_cause() -> None:
+    stderr = [
+        "AuthoringWaveFailed: authoring_incomplete: wave 3.5: viewer_agent:main; "
+        "Story Atom must complete these exact subjects before downstream authorship "
+        "or production. Authored output is preserved; no automatic extra call was purchased."
+    ]
+    assert worker._classify_failure_cause(stderr, 2, []) == "storyatom_authoring_incomplete"
+    detail = worker._story_atom_authoring_incomplete_detail(stderr, [])
+    assert detail == {"wave": "3.5", "agent": "viewer_agent", "subject": "main"}
+    # Same text at a crash exit stays out of this bucket.
+    assert worker._classify_failure_cause(stderr, 1, []) == "unknown"
+
+
 def test_parse_marker_reads_clip_render_activity_counter() -> None:
     parsed = worker._parse_marker(
         "[ACTIVITY] kind=clip id=clip_scene_0003 action=render done=2 total=7"

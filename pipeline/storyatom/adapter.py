@@ -1446,14 +1446,23 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             frame_budget=budget,
         )
     if result.ok:
+        if not _outline_artifacts_present(sandbox_dir):
+            raise StoryAtomStageError(
+                "story-atom stage 1 returned success without durable authored state "
+                f"at {sandbox_dir}"
+            )
         _clear_retry_checkpoint(sandbox_dir)
         try:
             export = engine.package(sandbox_root=sandbox, project_id=project_id)
         except StoryAtomError as exc:
-            logger.warning("storyatom graph export after stage 1 raised: %s", exc)
-        else:
-            if not export.ok:
-                logger.warning("storyatom graph export after stage 1 failed (translate may be empty): %s", export.stderr_tail or export.stdout_tail)
+            raise StoryAtomStageError(
+                f"story-atom stage 1 succeeded but graph package failed at {sandbox_dir}: {exc}"
+            ) from exc
+        if not export.ok:
+            raise StoryAtomStageError(
+                "story-atom stage 1 succeeded but graph package failed at "
+                f"{sandbox_dir}: {export.stderr_tail or export.stdout_tail}"
+            )
         if _outline_artifacts_present(sandbox_dir) and not stage1_complete(sandbox_dir, scope):
             try:
                 from pipeline.storyatom.v15_graph import refresh_project_graph_if_store_ahead

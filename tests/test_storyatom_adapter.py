@@ -127,16 +127,58 @@ def _make_project(
 
 
 class _RunRecorder:
-    def __init__(self, *, stdout: str = "ok\n", on_call=None) -> None:
+    def __init__(self, *, stdout: str = "ok\n", on_call=None, plant_outline: bool = True) -> None:
         self.calls: list[dict] = []
         self.stdout = stdout
         self.on_call = on_call
+        self.plant_outline = plant_outline
 
     def __call__(self, command, **kwargs):
         self.calls.append({"command": list(command), **kwargs})
         if self.on_call is not None:
             self.on_call(command, kwargs)
+        if self.plant_outline:
+            _plant_spawned_sandbox(list(command), kwargs.get("env") or {})
         return 0, self.stdout, ""
+
+
+def _plant_complete_outline(sandbox_dir: Path) -> None:
+    sandbox_dir.mkdir(parents=True, exist_ok=True)
+    graph = sandbox_dir / "graph"
+    graph.mkdir(parents=True, exist_ok=True)
+    (graph / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "chr_0001"},
+                    {"cid": "cast_ada"},
+                    {"cid": "loc_shop"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    db = sandbox_dir / "store.db"
+    if not db.exists():
+        db.write_bytes(b"checkpoint")
+
+
+def _plant_spawned_sandbox(command: list[str], env: dict) -> None:
+    verb = command[3] if len(command) > 3 else ""
+    project_id = "blue_door_001"
+    if "--project" in command:
+        project_id = command[command.index("--project") + 1]
+    elif "--project-id" in command:
+        project_id = command[command.index("--project-id") + 1]
+    root = Path(str(env.get("STORYATOM_SANDBOX_ROOT") or ".")).resolve()
+    sandbox_dir = root / project_id
+    if verb == "intake":
+        source = sandbox_dir / "source"
+        source.mkdir(parents=True, exist_ok=True)
+        (source / "grid.json").write_text("{}", encoding="utf-8")
+        return
+    if verb == "run":
+        _plant_complete_outline(sandbox_dir)
 
 
 def test_scope_and_freedom_vocabulary_mapping() -> None:
@@ -392,6 +434,7 @@ def test_run_stage1_requests_wrap_authoring_after_unpaid_bags(tmp_path: Path) ->
                         "require radial{}; node refused"
                     ),
                 )
+            _plant_complete_outline(sandbox_dir)
             return StoryAtomRunResult(
                 ok=True,
                 returncode=0,
@@ -414,6 +457,15 @@ def test_run_stage1_requests_wrap_authoring_after_unpaid_bags(tmp_path: Path) ->
     assert result.ok is True
     assert calls[0] == STAGE1_WAVES
     assert calls[1] == tuple(wave for wave in STAGE1_WAVES if float(wave) >= 2)
+
+
+def test_run_stage1_rejects_ok_without_durable_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _make_project(tmp_path)
+    recorder = _RunRecorder(plant_outline=False)
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+
+    with pytest.raises(StoryAtomStageError, match="without durable authored state"):
+        run_stage1(project, SubprocessStoryAtomEngine())
 
 
 def test_run_stage3_requires_stage1_sandbox(

@@ -617,6 +617,7 @@ _STORY_ATOM_FAILURE_REASONS = frozenset(
     {
         "waiting_for_story_atom",
         "storyatom_authoring_problem",
+        "storyatom_authoring_incomplete",
         "storyatom_package_incomplete",
         "storyatom_wrap_incomplete",
         "storyatom_timeout",
