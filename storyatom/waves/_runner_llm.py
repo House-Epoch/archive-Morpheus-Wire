@@ -123,6 +123,7 @@ from typing import Any
 
 from storyatom import canon
 from storyatom.agents.runner import AgentResult, MintLedger, call_agent
+from storyatom.waves.receipt import effective_temperature, work_receipt_hash
 from storyatom.config import DEFAULT_GATE_WAVES
 from storyatom.context import assembly, working_set
 from storyatom.context.assembly import Payload, Segment
@@ -865,17 +866,14 @@ class WaveRunner:
                         payload = self._payload(ctx.spec, target, ask)
                     except ContractError as exc:
                         self._context_failure(ctx, target, exc)
-                    receipt_hash = hashlib.sha256(
-                        "|".join(
-                            [
-                                ctx.spec.name,
-                                ctx.scope or "",
-                                target or "",
-                                payload.prefix_hash,
-                                ctx.spec.model,
-                            ]
-                        ).encode("utf-8")
-                    ).hexdigest()
+                    temperature = effective_temperature()
+                    receipt_hash = work_receipt_hash(
+                        spec=ctx.spec,
+                        payload=payload,
+                        scope=ctx.scope,
+                        target=target,
+                        temperature=temperature,
+                    )
                     reused = self._reuse_complete_receipt(
                         ctx, target, receipt_hash, payload.prefix_hash
                     )
@@ -904,6 +902,7 @@ class WaveRunner:
                             run=self.run_id,
                             scope=ctx.scope,
                             freedom=ctx.freedom,
+                            temperature=temperature,
                             retry=self._retry,
                             ledger=self._ledger,
                             call=_call_label(ctx.spec, target),

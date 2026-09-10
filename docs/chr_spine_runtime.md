@@ -12,9 +12,10 @@ layer that proves that contract.
 ## Story order
 
 `store.query.registry` is inventory. Story-time walks use
-`storyatom.graph.chrono.ordered_chrono_events`, which reads Chrono-authored
-`story_seq` when present and otherwise the mint ordinal in the cid. Duplicate
-sequence numbers fail closed.
+`storyatom.graph.chrono.ordered_chrono_events`. The mint ordinal in the cid is
+the only global clock (`chr_0042` is happening 42). `lane_seq` is within-lane.
+If `story_seq` is present it must equal that ordinal; a disagreement fails
+closed. There are not two chronologies.
 
 ## Delivery
 
@@ -32,3 +33,10 @@ the authoring ledger so it does not fence packaging.
 coverage from the graph. Gate hunt `temporal_ungrounded` reports floating
 time-dependent nodes. Viewer `holds[]` on the first event of an interval must
 inherit `prior_holds` from the preceding `vw_`.
+
+## Receipts
+
+Viewer reuse is keyed by `work_receipt_hash`: the effective request, including
+hashes of the system and user turns. `prior_holds` live in the user turn, so a
+changed handoff cannot reuse an earlier packet. Identical input performs no
+provider call.

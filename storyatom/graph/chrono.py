@@ -66,28 +66,31 @@ LENS_COVERAGE: tuple[tuple[str, str, str], ...] = (
 
 
 def story_seq(node: Node) -> int:
-    """Authored story order for one chr_ bullet.
+    """Global story order for one chr_ bullet: the mint ordinal in the cid.
 
-    Prefer an explicit integer `story_seq` when Chrono supplied one. Otherwise
-    the mint ordinal in the cid *is* Chrono's global sequence (`chr_0001` is
-    happening 1). Storage order and cid string sort are not consulted.
+    `chr_0042` is happening 42. `lane_seq` is the only other clock, and it is
+    within-lane, not a second global chronology. An optional `story_seq` field
+    is accepted only as redundant validation: it must equal that ordinal.
     """
-    fields = node.fields or {}
-    explicit = fields.get("story_seq")
-    if isinstance(explicit, int) and not isinstance(explicit, bool) and explicit > 0:
-        return explicit
     parsed = canon.parse(node.cid)
     if parsed is None or parsed.ordinal is None:
         raise AmbiguousChronoOrder(f"{node.cid} has no readable Chrono ordinal")
+    explicit = (node.fields or {}).get("story_seq")
+    if explicit is None:
+        return parsed.ordinal
+    if not isinstance(explicit, int) or isinstance(explicit, bool) or explicit != parsed.ordinal:
+        raise AmbiguousChronoOrder(
+            f"{node.cid} story_seq {explicit!r} disagrees with cid ordinal {parsed.ordinal}"
+        )
     return parsed.ordinal
 
 
 def ordered_chrono_events(store: Store, *, scope: str | None = None) -> list[Node]:
     """chr_ bullets in Chrono-authored story order for this scope.
 
-    Fail closed on duplicate sequence numbers or unreadable identity. Parallel
-    lanes still occupy one global mint sequence; `lane_seq` is within-lane and
-    is not a second chronology.
+    Fail closed on unreadable identity or a `story_seq` that disagrees with the
+    cid. Parallel lanes still occupy one global mint sequence; `lane_seq` is
+    within-lane and is not a second chronology.
     """
     nodes = [node for node in registry(store, "chr_", scope=scope) if node.cid.startswith("chr_")]
     keyed: list[tuple[int, Node]] = []
