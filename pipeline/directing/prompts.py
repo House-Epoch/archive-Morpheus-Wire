@@ -8,20 +8,35 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = ROOT / "docs/02-redesign/ms-handoff"
-RELEASE = "ms.directors/1.1.0"
+RELEASE = "ms.directors/2.0.0"
+PREVIOUS_RELEASE = "ms.directors/1.1.0"
 LEGACY_RELEASE = "ms.directors/1.0.0"
+FRAME_SPEC = SPEC / "amendments/frame-director-v2"
 VIDEO_RELEASE = "ms.video-tools/2.0.0"
 VIDEO_SPEC = SPEC / "amendments/video-tools-v2"
 LEGACY_FRAME_ROOT = ROOT / "agent_prompts/releases/ms.directors-1.0.0/frame_director_agent"
 AGENTS = {"image_director": "frame_director_agent", "video_director": "video_director_agent"}
-COMMON_SECTIONS = {"CALL", "PROJECT", "STORY_SLICE", "CATALOG", "LOOK", "CONTINUITY", "MEDIA", "BOARDS", "EXECUTION", "USER_NOTES"}
+COMMON_SECTIONS = {
+    "CALL", "PROJECT", "STORY_SLICE", "CATALOG", "LOOK", "CONTINUITY",
+    "MEDIA", "BOARDS", "EXECUTION", "USER_NOTES",
+}
 
 
 class DirectorInputError(ValueError):
     pass
 
 
+def _checked_spec_path(root: Path, relative: str) -> Path:
+    path = (root / relative).resolve()
+    if not path.is_relative_to(root.resolve()):
+        raise DirectorInputError("Invalid release leaf path")
+    return path
+
+
 def release_path(relative: str, prompt_release: str = RELEASE) -> Path:
+    """Resolve an exact leaf for one immutable prompt release."""
+    if prompt_release == RELEASE:
+        return _checked_spec_path(FRAME_SPEC, relative)
     if relative == "contracts/handoff-v1.schema.json":
         return ROOT / "vendors/story_atom/storyatom/contracts/handoff-v1.schema.json"
     if relative.startswith("agent_prompts/"):
@@ -34,34 +49,48 @@ def release_path(relative: str, prompt_release: str = RELEASE) -> Path:
     return SPEC / relative
 
 
+def _verify_files(release: dict, *, root: Path | None = None, prompt_release: str) -> dict:
+    for entry in release["files"]:
+        path = (
+            _checked_spec_path(root, entry["path"])
+            if root is not None
+            else release_path(entry["path"], prompt_release)
+        )
+        content = path.read_bytes().replace(b"\r\n", b"\n")
+        if hashlib.sha256(content).hexdigest() != entry["sha256"]:
+            raise DirectorInputError("Director release drift: " + entry["path"])
+    return release
+
+
 def verify_release(prompt_release: str = RELEASE) -> dict:
     if prompt_release == VIDEO_RELEASE:
         release = json.loads((VIDEO_SPEC / "release.json").read_text(encoding="utf-8"))
         if release["release"] != VIDEO_RELEASE:
             raise DirectorInputError("Unexpected video prompt release")
         for entry in release["files"]:
-            path = (VIDEO_SPEC / entry["path"]).resolve()
-            if not path.is_relative_to(VIDEO_SPEC.resolve()):
-                raise DirectorInputError("Invalid release leaf path")
+            path = _checked_spec_path(VIDEO_SPEC, entry["path"])
             content = path.read_bytes().replace(b"\r\n", b"\n")
             if hashlib.sha256(content).hexdigest() != entry["sha256"]:
                 raise DirectorInputError("Video director release drift: " + entry["path"])
         return release
-    if prompt_release not in {RELEASE, LEGACY_RELEASE}:
+
+    if prompt_release == RELEASE:
+        release = json.loads((FRAME_SPEC / "release.json").read_text(encoding="utf-8"))
+        if release["prompt_release"] != RELEASE:
+            raise DirectorInputError("Unexpected Frame Director prompt release")
+        return _verify_files(release, root=FRAME_SPEC, prompt_release=prompt_release)
+
+    if prompt_release not in {PREVIOUS_RELEASE, LEGACY_RELEASE}:
         raise DirectorInputError("Unknown director prompt release")
     manifest = (
         "director-prompt-release.json"
-        if prompt_release == RELEASE
+        if prompt_release == PREVIOUS_RELEASE
         else "director-prompt-release-1.0.0.json"
     )
     release = json.loads((SPEC / "contracts" / manifest).read_text(encoding="utf-8"))
     if release["prompt_release"] != prompt_release:
         raise DirectorInputError("Unexpected director prompt release")
-    for entry in release["files"]:
-        content = release_path(entry["path"], prompt_release).read_bytes().replace(b"\r\n", b"\n")
-        if hashlib.sha256(content).hexdigest() != entry["sha256"]:
-            raise DirectorInputError("Director release drift: " + entry["path"])
-    return release
+    return _verify_files(release, prompt_release=prompt_release)
 
 
 @dataclass(frozen=True)
@@ -81,11 +110,11 @@ def assemble(role: str, task: dict) -> AssembledDirector:
         raise DirectorInputError("Task must supply the exact director input sections")
     call = task["CALL"]
     prompt_release = call.get("prompt_release")
-    verify_release(prompt_release)
+    release = verify_release(prompt_release)
     if (
         call.get("agent_role") != role
         or role == "image_director"
-        and prompt_release not in {RELEASE, LEGACY_RELEASE}
+        and prompt_release not in {RELEASE, PREVIOUS_RELEASE, LEGACY_RELEASE}
     ):
         raise DirectorInputError("CALL release/role mismatch")
     if call.get("execution_mode") not in ("production", "evaluation"):
@@ -97,6 +126,7 @@ def assemble(role: str, task: dict) -> AssembledDirector:
     bindings = call["reference_binding_ids"]
     if len(bindings) != len(set(bindings)):
         raise DirectorInputError("Duplicate scheduler binding IDs")
+
     options = task["EXECUTION"].get("operation_options", [])
     if prompt_release == VIDEO_RELEASE:
         identities = [(option.get("route_id"), option.get("request_profile_id")) for option in options]
@@ -108,21 +138,11 @@ def assemble(role: str, task: dict) -> AssembledDirector:
         operations = [option["capability"]["operation"] for option in options]
         if len(operations) != len(set(operations)):
             raise DirectorInputError("Ambiguous routes: at most one capability per operation")
+
     agent = AGENTS[role]
-    leaves = ["1_role", "3_thinking", "2_emit"]
     if role == "image_director" and prompt_release == RELEASE:
-        leaves.append("4_renderer_prompt")
-    paths = [
-        release_path("prompts/SHARED-CONTRACT.md", prompt_release),
-        *(
-            release_path(
-                f"agent_prompts/agents/{agent}/{leaf}.md",
-                prompt_release,
-            )
-            for leaf in leaves
-        ),
-    ]
-    if prompt_release == VIDEO_RELEASE:
+        paths = [_checked_spec_path(FRAME_SPEC, relative) for relative in release["assembly_order"]]
+    elif prompt_release == VIDEO_RELEASE:
         paths = [
             VIDEO_SPEC / "SHARED-CONTRACT.md",
             *(
@@ -130,9 +150,25 @@ def assemble(role: str, task: dict) -> AssembledDirector:
                 for leaf in ("1_role", "3_thinking", "2_emit")
             ),
         ]
+    else:
+        leaves = ["1_role", "3_thinking", "2_emit"]
+        if role == "image_director" and prompt_release == PREVIOUS_RELEASE:
+            leaves.append("4_renderer_prompt")
+        paths = [
+            release_path("prompts/SHARED-CONTRACT.md", prompt_release),
+            *(
+                release_path(
+                    f"agent_prompts/agents/{agent}/{leaf}.md",
+                    prompt_release,
+                )
+                for leaf in leaves
+            ),
+        ]
+
     instruction = "\n\n".join(path.read_text(encoding="utf-8") for path in paths)
     if role == "video_director":
         from pipeline.directing.director_renderer_prompt import instruction_for
+
         instruction += instruction_for(task)
     task_json = json.dumps(task, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return AssembledDirector(
