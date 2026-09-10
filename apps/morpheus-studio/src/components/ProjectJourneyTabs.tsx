@@ -52,6 +52,9 @@ export function ProjectJourneyTabs({
   const activeSection = journeySectionForTab(activeTab);
   const workingSection = journeyWorkingSection(currentProject?.status);
   const progressLabel = journeyProgressLabel(currentProject?.status);
+  // One client-facing World cue replaces three glowing mechanical entity tabs.
+  // This is the optional moment to add reference images before generation.
+  const worldNeedsAttention = currentProject?.status === 'entity_review' && worldCount > 0;
 
   return (
     <nav
@@ -64,6 +67,7 @@ export function ProjectJourneyTabs({
           const Icon = ICONS[section.id];
           const active = activeSection === section.id;
           const working = workingSection === section.id && currentProject?.status !== 'complete';
+          const attention = section.id === 'world' && worldNeedsAttention;
           const available = journeySectionAvailable(section.id, {
             status: currentProject?.status,
             worldCount,
@@ -79,12 +83,15 @@ export function ProjectJourneyTabs({
                 'project-journey-tab',
                 active ? 'is-active' : '',
                 working ? 'is-working' : '',
+                attention ? 'is-attention' : '',
                 available ? 'is-available' : 'is-upcoming',
               ].filter(Boolean).join(' ')}
               aria-current={active ? 'page' : undefined}
               aria-disabled={!available}
               data-section={section.id}
               data-available={available ? 'true' : 'false'}
+              data-attention={attention ? 'true' : 'false'}
+              title={attention ? 'World — add your own images here if you have them' : section.label}
               onClick={() => {
                 if (!available) return;
                 if (section.id === 'world') {
