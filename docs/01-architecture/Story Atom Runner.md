@@ -1,18 +1,21 @@
 ---
 aliases: [story atom runner, vendor subprocess, storyatom adapter]
 tags: [type/concept, area/pipeline, project/morpheus-wire, project/story-atom]
-updated: 2026-09-06
+updated: 2026-09-10
 source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · vendors/STORY_ATOM_REF · scripts/restore_story_atom.sh
 ---
 # Story Atom Runner
 
 The MS production integration pins upstream main merge
-`c01c0c0166b54488e7b8a1bcb28d24ef78da75fb` (through Story Atom #107). It adds exact
-source/grid wrappers, canonical catalog projection, draft visual development,
-whole-source coverage and separate clip planning/performance contracts. The
-v2 video director wrapper preserves the shared inner handoff schema. These
-mechanical operations run through the pinned subprocess; they do not submit
-provider calls or approve generated media. See [[MS Director Integration Continuation]].
+`78be41deb8dc0ce698177757b083556241ed144f` (Story Atom #121). Story-time walks
+use Chrono-authored order, truncated provider answers commit nothing, and Viewer
+assignments that hit the output ceiling split into smaller `chr_` packets
+instead of writing a partial lens. Semantic emit schemas are unchanged.
+It still includes exact source/grid wrappers, canonical catalog projection, draft
+visual development, whole-source coverage and separate clip planning/performance
+contracts. The v2 video director wrapper preserves the shared inner handoff
+schema. These mechanical operations run through the pinned subprocess; they do
+not submit provider calls or approve generated media. See [[MS Director Integration Continuation]].
 
 Clip performance may reference the immediately preceding accepted frame with
 the `previous_frame` role for continuity. It cannot substitute that image as
