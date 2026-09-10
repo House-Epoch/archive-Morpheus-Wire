@@ -1,0 +1,116 @@
+import { BookOpen, Download, FileText, Globe2, LayoutGrid, Play } from 'lucide-react';
+import { useMorpheusStore } from '../store';
+import type { TabType } from '../types';
+import {
+  journeyProgressLabel,
+  journeySectionAvailable,
+  journeySectionForTab,
+  journeySectionsForScopes,
+  journeyWorkingSection,
+  preferredWorldTab,
+  type JourneySectionId,
+} from '../lib/projectJourney';
+
+const ICONS: Record<JourneySectionId, React.ElementType> = {
+  project: FileText,
+  world: Globe2,
+  frames: LayoutGrid,
+  pages: BookOpen,
+  video: Play,
+};
+
+export function ProjectJourneyTabs({
+  activeTab,
+  onChange,
+  compact = false,
+  showExport = true,
+}: {
+  activeTab: TabType;
+  onChange: (tab: TabType) => void;
+  compact?: boolean;
+  showExport?: boolean;
+}) {
+  const {
+    entities,
+    storyboardFrames,
+    timelineFrames,
+    comicPages,
+    currentProject,
+    reports,
+    setIsExportWizardOpen,
+  } = useMorpheusStore();
+
+  const counts = {
+    characters: entities.filter((entity) => entity.type === 'cast').length,
+    locations: entities.filter((entity) => entity.type === 'location').length,
+    props: entities.filter((entity) => entity.type === 'prop').length,
+  };
+  const worldCount = counts.characters + counts.locations + counts.props;
+  const frameCount = storyboardFrames.length;
+  const videoCount = timelineFrames.filter((frame) => Boolean(frame.videoUrl)).length + (reports?.finalExport ? 1 : 0);
+  const pageCount = comicPages.length;
+  const activeSection = journeySectionForTab(activeTab);
+  const workingSection = journeyWorkingSection(currentProject?.status);
+  const progressLabel = journeyProgressLabel(currentProject?.status);
+
+  return (
+    <nav
+      className={`project-journey-tabs${compact ? ' is-compact' : ''}`}
+      aria-label="Project journey"
+      data-testid="project-journey-tabs"
+    >
+      <div className="project-journey-track">
+        {journeySectionsForScopes(currentProject?.projectScopes).map((section) => {
+          const Icon = ICONS[section.id];
+          const active = activeSection === section.id;
+          const working = workingSection === section.id && currentProject?.status !== 'complete';
+          const available = journeySectionAvailable(section.id, {
+            status: currentProject?.status,
+            worldCount,
+            frameCount,
+            videoCount,
+            pageCount,
+          });
+          return (
+            <button
+              key={section.id}
+              type="button"
+              className={[
+                'project-journey-tab',
+                active ? 'is-active' : '',
+                working ? 'is-working' : '',
+                available ? 'is-available' : 'is-upcoming',
+              ].filter(Boolean).join(' ')}
+              aria-current={active ? 'page' : undefined}
+              aria-disabled={!available}
+              data-section={section.id}
+              data-available={available ? 'true' : 'false'}
+              onClick={() => {
+                if (!available) return;
+                if (section.id === 'world') {
+                  onChange(preferredWorldTab(activeTab, counts));
+                  return;
+                }
+                onChange(section.tab);
+              }}
+            >
+              <Icon size={compact ? 14 : 15} aria-hidden="true" />
+              <span className="project-journey-label">{section.label}</span>
+              {working ? <span className="project-journey-state">{progressLabel}</span> : null}
+            </button>
+          );
+        })}
+      </div>
+      {showExport ? (
+        <button
+          type="button"
+          className="project-journey-export"
+          onClick={() => setIsExportWizardOpen(true)}
+        >
+          <Download size={14} aria-hidden="true" />
+          <span>Export</span>
+        </button>
+      ) : null}
+    </nav>
+  );
+}
