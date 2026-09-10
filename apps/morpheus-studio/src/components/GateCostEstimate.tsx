@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MediaSpendAPI, PAID_STAGES_BY_GATE } from '../services/api';
+import { isAuthoringPackageBlock, MediaSpendAPI, PAID_STAGES_BY_GATE } from '../services/api';
 import {
   getCostEstimateQuiet,
   getEconomyBalance,
@@ -69,7 +69,12 @@ export function GateCostEstimate({ projectId, gate, visible }: GateCostEstimateP
         const paidStages = PAID_STAGES_BY_GATE[gate as keyof typeof PAID_STAGES_BY_GATE] ?? [];
         const plans = await Promise.all(
           paidStages.map((stage) =>
-            MediaSpendAPI.getPlan(projectId, stage).catch(() => ({ plan: null })),
+            MediaSpendAPI.getPlan(projectId, stage).catch((err) => {
+              if (isAuthoringPackageBlock(err)) {
+                throw err;
+              }
+              return { plan: null };
+            }),
           ),
         );
         const authoringPending = plans.some(({ plan }) => {

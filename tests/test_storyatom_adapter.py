@@ -156,6 +156,9 @@ def test_expand_prompt_is_off_until_the_wizard_asks() -> None:
     assert project_expand_prompt({}) is False
     assert project_expand_prompt({"expandPrompt": True}) is True
     assert project_expand_prompt({"expand_prompt": "yes"}) is True
+    from pipeline.storyatom.authoring_checkpoint import OUTLINE_WAVES
+
+    assert STAGE1_WAVES == OUTLINE_WAVES
     assert stage1_waves_for_config("feature-length", {}) == STAGE1_WAVES
     assert stage1_waves_for_config(
         "feature-length",

@@ -178,7 +178,11 @@ def create_media_spend_router(deps: MediaSpendRouteDependencies) -> APIRouter:
             )
             persist_spend_plan(project_dir, plan)
         except SpendAuthorizationError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            payload = getattr(exc, "payload", None)
+            raise HTTPException(
+                status_code=409,
+                detail=payload if isinstance(payload, dict) and payload else str(exc),
+            ) from exc
         return {"plan": _public_plan(plan), "spendRequired": True}
 
     @router.post("/api/projects/{project_id}/media-spend-authorizations")
@@ -241,7 +245,11 @@ def create_media_spend_router(deps: MediaSpendRouteDependencies) -> APIRouter:
                 plan=plan,
             )
         except SpendAuthorizationError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            payload = getattr(exc, "payload", None)
+            raise HTTPException(
+                status_code=409,
+                detail=payload if isinstance(payload, dict) and payload else str(exc),
+            ) from exc
 
         await _publish_spend_records(deps, project_dir, stage=req.stage, plan_hash=plan.plan_hash)
 

@@ -2512,7 +2512,7 @@ def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
         LOGGER.warning(
             "phase1_contract_story_counts_failed project_dir=%s", project_dir, exc_info=True
         )
-        return []
+        return ["Story Atom outline completion could not be verified; operator must inspect the checkpoint"]
 
 
 def _media_job_empty_progress_contract_issues(

@@ -74,7 +74,7 @@ def _package_item_ids(
     wanted: set[str] | None,
 ) -> tuple[str, ...] | None:
     """Current package identities, or ``None`` for an explicit legacy graph."""
-    from pipeline.storyatom.packages import PackageReadError, resolve_package_authority
+    from pipeline.storyatom.packages import resolve_package_authority
     from pipeline.storyatom.packages.planner import package_scope_aliases
 
     try:

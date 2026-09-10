@@ -15,6 +15,7 @@ from pipeline.ensemble.spend import (
     authorize_spend_plan,
     bind_spend_authorization_for_authoring_transition,
     bind_spend_authorization_from_gate_approval,
+    build_spend_plan,
     finalize_spend_plan,
     load_gate_spend_approval,
     record_gate_spend_approval,
@@ -736,6 +737,64 @@ def test_pricing_failure_detail_keeps_legacy_revision_diagnosis() -> None:
     assert payload["failureClass"] == "PackageLegacyRevisionError"
     assert "no authoring_revision" in payload["displayMessage"]
     assert "Re-run Story Atom packaging" in payload["recovery"]
+
+
+def test_authoring_incomplete_handoff_cannot_price_references(tmp_path: Path) -> None:
+    project, graph = _project(tmp_path)
+    payload = _manifest(_frame(), revision=REV_A)
+    payload["gaps"] = [{
+        "kind": "authoring_incomplete",
+        "where": "viewer_agent:main",
+        "detail": "Viewer Agent did not finish",
+    }]
+    _write(graph, payload)
+    (graph / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "chr_0001"},
+                    {"cid": "cast_ada"},
+                    {"cid": "loc_shop"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SpendAuthorizationError) as caught:
+        build_spend_plan(None, "references", project_dir=project)
+
+    payload_out = getattr(caught.value, "payload", None)
+    assert isinstance(payload_out, dict)
+    assert payload_out["code"] == "storyatom_package_incomplete"
+    assert "authoring_incomplete" in payload_out["displayMessage"]
+
+    from web.routes.media_spend import MediaSpendRouteDependencies, create_media_spend_router
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    async def _upload(_project_dir: Path, rel: str) -> dict[str, object]:
+        return {"storage_object_path": str(rel)}
+
+    app = FastAPI()
+    app.include_router(
+        create_media_spend_router(
+            MediaSpendRouteDependencies(
+                assert_project=lambda _project_id: project,
+                current_actor_id=lambda: "00000000-0000-0000-0000-000000000001",
+                get_persistence_bundle=lambda _client: None,
+                get_http_client=lambda: None,
+                sync_project_asset_if_needed=_upload,
+            )
+        )
+    )
+    response = TestClient(app).get(
+        f"/api/projects/{project.name}/media-spend-plans/references"
+    )
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert isinstance(detail, dict)
+    assert detail["code"] == "storyatom_package_incomplete"
 
 
 def test_unversioned_video_v2_stays_on_the_v2_lane_with_derived_revision(

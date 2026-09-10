@@ -2,6 +2,13 @@
 from pathlib import Path
 import sqlite3
 
+# Same set as ``adapter.STAGE1_WAVES``. Keep this copy here so readiness can
+# fence outline completion without importing the runner. Later media waves
+# must not invalidate a finished outline.
+OUTLINE_WAVES: tuple[str, ...] = (
+    "1", "2", "2.2", "2.5", "2.7", "3", "3.2", "3.4", "3.5",
+)
+
 
 def source_repair_frontier(sandbox: Path, waves: tuple[str, ...], scope: str | None = None) -> tuple[str, ...] | None:
     """Resume the exact suffix invalidated by an audited dialogue repair.
@@ -109,21 +116,42 @@ def later_authorship_started(sandbox: Path, scope: str) -> bool:
 
 def has_unfinished_authorship(sandbox: Path, scope: str) -> bool:
     """Current paid-call state outranks the presence of projected image leaves."""
+    return bool(unfinished_authorship(sandbox, scope))
+
+
+def unfinished_authorship(
+    sandbox: Path, scope: str | None, waves: tuple[str, ...] | None = None,
+) -> tuple[str, ...]:
+    """Name unfinished latest calls from the cloud-hydrated vendor checkpoint.
+
+    Filter by wave only after selecting the latest call for each owner/target.
+    Later media failures must not invalidate a completed outline.
+    """
     path = sandbox/'store.db'
     if not path.is_file():
-        return False
+        return ()
     with path.open('rb') as stream:
         if stream.read(16) != b'SQLite format 3\x00':
-            return False
-    con = _readonly_checkpoint(path)
+            return ()
+    try:
+        con = _readonly_checkpoint(path)
+    except sqlite3.DatabaseError:
+        return ()
     try:
         if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='authoring_calls'").fetchone():
-            return False
-        return bool(con.execute("""SELECT 1 FROM authoring_calls c
-            WHERE c.project=? AND c.scope IN ('',?) AND c.status<>'complete'
+            return ()
+        rows = con.execute("""SELECT c.agent,c.target,c.wave FROM authoring_calls c
+            WHERE c.project=? AND (? IS NULL OR c.scope IN ('',?)) AND c.status<>'complete'
             AND c.sequence=(SELECT MAX(n.sequence) FROM authoring_calls n
               WHERE n.project=c.project AND n.scope=c.scope AND n.agent=c.agent AND n.target=c.target)
-            LIMIT 1""", (sandbox.name, scope)).fetchone())
+            ORDER BY c.sequence""", (sandbox.name, scope, scope)).fetchall()
+        return tuple(
+            f"{agent}:{target or 'main'}"
+            for agent, target, wave in rows
+            if waves is None or str(wave) in waves
+        )
+    except sqlite3.DatabaseError:
+        return ()
     finally:
         con.close()
 

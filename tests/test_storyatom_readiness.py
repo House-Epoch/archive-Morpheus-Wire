@@ -40,6 +40,63 @@ def test_outline_requires_chronology_cast_and_locations() -> None:
     assert complete.issues == ()
 
 
+def _sandbox_with_outline_and_call(
+    tmp_path: Path, *, status: str
+) -> Path:
+    import sqlite3
+
+    sandbox = tmp_path / "story"
+    graph = sandbox / "graph"
+    graph.mkdir(parents=True)
+    (graph / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "chr_0001"},
+                    {"cid": "cast_ada"},
+                    {"cid": "loc_shop"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    with sqlite3.connect(sandbox / "store.db") as connection:
+        connection.executescript(
+            """
+            create table authoring_calls(
+              sequence integer primary key, project text, agent text,
+              scope text, target text, status text, wave text
+            );
+            """
+        )
+        connection.execute(
+            "insert into authoring_calls values (1,?,?,?,?,?,?)",
+            (sandbox.name, "viewer_agent", "", "main", status, "3.5"),
+        )
+    return sandbox
+
+
+def test_unfinished_viewer_call_blocks_outline_even_when_nodes_exist(
+    tmp_path: Path,
+) -> None:
+    sandbox = _sandbox_with_outline_and_call(tmp_path, status="incomplete")
+    report = inspect_sandbox(sandbox)
+    assert report.outline.complete is False
+    assert report.as_facts()["outline_authored"] is False
+    assert report.as_facts()["has_cast"] is True
+    assert any(
+        issue.startswith("authoring_incomplete@viewer_agent:main")
+        for issue in report.outline.issues
+    )
+    assert stage1_complete(sandbox) is False
+
+
+def test_completed_viewer_call_keeps_outline_complete(tmp_path: Path) -> None:
+    sandbox = _sandbox_with_outline_and_call(tmp_path, status="complete")
+    assert inspect_sandbox(sandbox).outline.complete is True
+    assert stage1_complete(sandbox) is True
+
+
 def test_script_does_not_treat_outline_chronology_as_a_cut() -> None:
     outline_cids = ["chr_0001", "cast_mei", "loc_pavilion", "scene_0001"]
     assert script_shape(outline_cids, "short_story").complete is False

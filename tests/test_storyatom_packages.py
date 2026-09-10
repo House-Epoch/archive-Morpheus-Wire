@@ -2377,9 +2377,11 @@ def test_mixed_video_retry_does_not_price_the_unrelated_primary_lane(
 
 def test_adapter_no_longer_lists_pre_handoff_waves_only() -> None:
     from pipeline.storyatom.adapter import STAGE1_WAVES
+    from pipeline.storyatom.authoring_checkpoint import OUTLINE_WAVES
 
     # Ends at 3.5, not 4: the outline reads the source and stops before anything
     # is cut, so the operator approves the story before the scene list exists.
+    assert STAGE1_WAVES == OUTLINE_WAVES
     assert STAGE1_WAVES == (
         "1",
         "2",

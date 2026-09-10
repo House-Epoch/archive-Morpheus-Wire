@@ -224,6 +224,20 @@ def test_clean_run_walks_the_gate_ladder() -> None:
         assert snapshot.next_operation == nxt
 
 
+def test_unfinished_outline_authoring_cannot_look_like_entity_completion() -> None:
+    snapshot = _snapshot(
+        facts=_facts(outline_authored=False, has_story=True, has_cast=True, has_locations=True),
+        jobs=[_job("atom_outline", "error"), _job("preproduction_build", "complete")],
+    )
+    outline = next(item for item in snapshot.stages if item.stage == "outline")
+    entity = next(item for item in snapshot.stages if item.stage == "entity")
+    assert outline.completion_true is False
+    assert entity.completion_true is False
+    atom = next(item for item in snapshot.operations if item.operation == "atom_outline")
+    assert atom.attempts[0].status == STATUS_FAILED_BLOCKING
+    assert snapshot.workspace_status == "onboarding"
+
+
 def test_outline_authored_is_the_graphing_done_fact() -> None:
     snapshot = _snapshot(facts=_facts(outline_authored=False, has_story=True))
     outline = next(item for item in snapshot.stages if item.stage == "outline")

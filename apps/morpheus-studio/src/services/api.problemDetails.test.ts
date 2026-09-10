@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ApiProblemError } from './api';
+import { ApiProblemError, isAuthoringPackageBlock } from './api';
 
 describe('ApiProblemError', () => {
   it('retains typed revision and recovery extensions', () => {
@@ -21,6 +21,26 @@ describe('ApiProblemError', () => {
     expect(error.problem.state).toBe('replanning');
     expect(error.problem.revisions).toEqual({ current: 'B', expected: 'A', match: false });
     expect(error.problem.correlation_id).toBe('corr-1');
+  });
+
+  it('treats an unfinished authoring package as a hard block', () => {
+    expect(
+      isAuthoringPackageBlock(
+        new ApiProblemError({
+          status: 409,
+          code: 'storyatom_package_incomplete',
+          detail: 'authoring_incomplete@viewer_agent:main',
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isAuthoringPackageBlock(
+        new ApiProblemError({
+          status: 500,
+          detail: 'Unexpected',
+        }),
+      ),
+    ).toBe(false);
   });
 
   it('prefers the safe display extension over technical detail', () => {

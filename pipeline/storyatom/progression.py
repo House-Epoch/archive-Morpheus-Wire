@@ -535,6 +535,8 @@ def _stage_completion(
             return bool(facts.get("outline_authored")), "outline_authored"
         return bool(facts.get("has_story")), "has_story"
     if stage == "entity":
+        if "outline_authored" in facts and not facts.get("outline_authored"):
+            return False, "outline_authored"
         return bool(facts.get("has_cast") or facts.get("has_locations")), "entities_authored"
     if stage == "references":
         ready = _lane_ready(recovery, "references") or bool(facts.get("references_complete"))

@@ -425,9 +425,11 @@ def stage1_complete(sandbox_dir: Path | str, scope: str | None = None) -> bool:
     from pipeline.storyatom.authoring_checkpoint import source_repair_frontier
     if source_repair_frontier(root, STAGE1_WAVES, scope):
         return False
-    outline = inspect_sandbox(root).outline
+    outline = inspect_sandbox(root, scope or "").outline
     if outline.complete:
         return True
+    if any(issue.startswith("authoring_incomplete@") for issue in outline.issues):
+        return False
     # Character-free stories are valid. Require authored evidence that the
     # cast agent actually ran successfully and deliberately wrote no cast;
     # this keeps an accidental missing cast from being mistaken for success.

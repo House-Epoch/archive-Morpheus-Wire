@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
@@ -531,10 +531,31 @@ def inspect_sandbox(sandbox_dir: Path | str, scope: str = "") -> GraphReadiness:
                 scope=scope,
             )
         return _unavailable(scope)
-    return _accept_authored_empty_cast(
+    report = _accept_authored_empty_cast(
         inspect_graph(graph, scope=scope, store_cids=store),
         root,
     )
+    from pipeline.storyatom.authoring_checkpoint import OUTLINE_WAVES, unfinished_authorship
+
+    unfinished = unfinished_authorship(
+        root,
+        normalize_scope(scope) if scope else None,
+        OUTLINE_WAVES,
+    )
+    if unfinished:
+        issues = tuple(
+            f"authoring_incomplete@{call}; Story Atom must finish this outline operation before approval"
+            for call in unfinished
+        )
+        report = replace(
+            report,
+            outline=replace(
+                report.outline,
+                complete=False,
+                issues=report.outline.issues + issues,
+            ),
+        )
+    return report
 
 
 def inspect_project(project_dir: Path | str, *, scope: str = "") -> GraphReadiness:

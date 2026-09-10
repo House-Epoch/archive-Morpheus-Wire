@@ -668,13 +668,20 @@ def _story_atom_verdict(
         )
 
     from pipeline.media.items import expected_items
-    from pipeline.storyatom.packages import PackageReadError, packages_available, resolve_package_authority
+    from pipeline.storyatom.packages import (
+        PackageIncompleteError,
+        PackageReadError,
+        packages_available,
+        resolve_package_authority,
+    )
     from pipeline.storyatom.packages.hashes import digest_text
     from pipeline.storyatom.packages.spend import package_spend_census
 
     try:
         graph_items = tuple(expected_items(sa, stage, only=only))
         authoring_hash = sa.authoring_hash(stage)
+    except PackageIncompleteError:
+        raise
     except PackageReadError:
         # A stale web-pod handoff must not block pricing a live Store.
         # Frames, clips and pages have the same contract as references:
@@ -712,6 +719,8 @@ def _story_atom_verdict(
         if packages_available(project_dir):
             try:
                 authority = resolve_package_authority(project_dir)
+            except PackageIncompleteError:
+                raise
             except PackageReadError:
                 authority = None
             if authority is not None and authority.registry is not None:
@@ -775,6 +784,8 @@ def _story_atom_verdict(
                 project_dir,
                 allowed_gap_kinds=consume_gaps,
             )
+        except PackageIncompleteError:
+            raise
         except PackageReadError:
             # Same stale-handoff case as references: the Store/graph still
             # knows the units, so price those instead of 409'ing the gate.
@@ -884,7 +895,17 @@ def classify_stage_spend(
 ) -> StageSpendVerdict:
     """The single derivation of stage spend, from Story Atom."""
     project_dir = _story_atom_only(graph, stage, project_dir)
-    verdict = _story_atom_verdict(project_dir, stage, only=only)
+    try:
+        verdict = _story_atom_verdict(project_dir, stage, only=only)
+    except Exception as exc:  # noqa: BLE001 - only PackageIncompleteError is remapped
+        from pipeline.storyatom.packages import PackageIncompleteError, pricing_failure_detail
+
+        if not isinstance(exc, PackageIncompleteError):
+            raise
+        payload = pricing_failure_detail(stage, exc)
+        error = SpendAuthorizationError(payload["displayMessage"])
+        error.payload = payload
+        raise error from exc
     if verdict is not None:
         return verdict
     return StageSpendVerdict(

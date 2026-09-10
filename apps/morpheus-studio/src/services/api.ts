@@ -2122,7 +2122,11 @@ export const WorkflowAPI = {
       try {
         await MediaSpendAPI.authorizeStage(projectId, paidStage);
       } catch (err) {
-        // Server approve will still authorize / 409 with a clear detail.
+        if (isAuthoringPackageBlock(err)) {
+          throw err;
+        }
+        // Transient pre-auth failures still fall through: the server authorizes
+        // on the same click. A proven authoring blocker must not.
         console.warn(`Client media spend pre-auth for ${paidStage} failed:`, err);
       }
     }
@@ -2785,6 +2789,24 @@ const PIPELINE_WAIT_CONFLICT_CODES = new Set([
  * already true. The queue row stays running while Morpheus retraces, and
  * Studio must poll instead of toasting retry/continue errors.
  */
+export function isAuthoringPackageBlock(err: unknown): boolean {
+  if (err instanceof ApiProblemError) {
+    const code = err.code || '';
+    if (
+      code === 'storyatom_package_incomplete' ||
+      code === 'authoring_incomplete'
+    ) {
+      return true;
+    }
+    const text = `${err.message} ${err.problem.detail || ''}`.toLowerCase();
+    if (text.includes('authoring_incomplete')) {
+      return true;
+    }
+  }
+  const message = err instanceof Error ? err.message.toLowerCase() : '';
+  return message.includes('authoring_incomplete');
+}
+
 export function isPipelineWaitConflict(err: unknown): boolean {
   if (err instanceof ApiProblemError) {
     if (err.status === 409 && err.code && PIPELINE_WAIT_CONFLICT_CODES.has(err.code)) {
