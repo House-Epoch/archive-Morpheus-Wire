@@ -2,7 +2,7 @@
 
 Authority, highest first:
 
-    AUTHORED     Story Atom revision + package
+    AUTHORED     Story Atom story revision through scenes/beats/events
     PRODUCTION   durable Morpheus artifacts and completion facts
     EXECUTION    active worker/job state only
     PRESENTATION workspace overlay and Studio
@@ -21,6 +21,7 @@ from typing import Any, Iterable, Mapping
 
 from pipeline.storyatom.consumption import ConsumedHandoff, consume_handoff
 from pipeline.storyatom.diagnostics import ExecutionDiagnostic
+from pipeline.storyatom.operation_contracts import target_phase_for_operation
 
 LOGGER = logging.getLogger(__name__)
 
@@ -88,14 +89,16 @@ PREREQUISITE_RECOVERY_WAIT_COPY = (
     "An earlier stage finished. Waiting to continue this step."
 )
 
+# Operation identity is authoritative. Numeric phases are compatibility/display
+# metadata read from the same OperationContract used by gates and queue routing.
 _STAGE_TO_JOB = {
-    "outline": ("atom_outline", 1),
-    "entity": ("preproduction_build", 3),
-    "references": ("reference_build", 4),
-    "script": ("script_generation", 5),
-    "frames": ("frame_generation", 5),
-    "video": ("video_generation", 6),
-    "export": ("export", 7),
+    "outline": ("atom_outline", target_phase_for_operation("atom_outline")),
+    "entity": ("preproduction_build", target_phase_for_operation("preproduction_build")),
+    "references": ("reference_build", target_phase_for_operation("reference_build")),
+    "script": ("script_generation", target_phase_for_operation("script_generation")),
+    "frames": ("frame_generation", target_phase_for_operation("frame_generation")),
+    "video": ("video_generation", target_phase_for_operation("video_generation")),
+    "export": ("export", target_phase_for_operation("export")),
 }
 
 _STATUS_TO_WORKSPACE = {
@@ -537,16 +540,17 @@ def _stage_completion(
         ready = _lane_ready(recovery, "references") or bool(facts.get("references_complete"))
         return ready, "references_complete"
     if stage == "script":
-        # script_generation occupies Story Atom waves 3 and 4. Beats alone
-        # must not open the script gate while picture leaves are still
-        # authoring — Studio reviews frames, not beats.
-        if "pictures_packaged" in facts or "stage4_packaged" in facts:
-            ready = bool(
-                facts.get("pictures_packaged") or facts.get("stage4_packaged")
-            )
-            return ready, "pictures_packaged"
-        ready = _lane_ready(recovery, "script") or bool(facts.get("beats_compiled"))
-        return ready, "beats_compiled"
+        # Story Atom's active production authority ends after waves 4-5:
+        # scope containers plus beats/events. Picture leaves and video plans are
+        # legacy observations only and must never hold the Script gate closed.
+        if "script_authored" in facts:
+            return bool(facts.get("script_authored")), "script_authored"
+        ready = (
+            _lane_ready(recovery, "script")
+            or bool(facts.get("beats_authored"))
+            or bool(facts.get("beats_compiled"))
+        )
+        return ready, "script_authored"
     if stage == "frames":
         if primary_authors_pages or (renders_comic and not renders_video):
             ready = (
@@ -585,8 +589,8 @@ def _workspace_status(
     if _approved(approvals, "video"):
         return "generating_export"
     # An in-flight job occupies its wave until the child exits. Beats landing
-    # mid-script, or leftover clip waits mid-produce, must not open a gate or
-    # flip the ProgressButton to retry.
+    # mid-script must not open a gate while the Story Atom wave-5 child is still
+    # running. Media work is Morpheus-owned beyond this boundary.
     if stages.get("video") and stages["video"].active_job_ids and _approved(
         approvals, "timeline"
     ):
@@ -806,9 +810,14 @@ def evaluate(
     extra: dict[str, Any] = {}
     if consumed is not None:
         extra["consumed"] = consumed.as_dict()
+    script_authored = bool(
+        known.get("script_authored", known.get("beats_authored", known.get("beats_compiled")))
+    )
     extra["graphReadiness"] = {
         "outlineAuthored": bool(known.get("outline_authored", known.get("has_story"))),
-        "scriptAuthored": bool(known.get("script_authored", known.get("beats_compiled"))),
+        "scriptAuthored": script_authored,
+        "storyPlanReady": script_authored,
+        # Legacy observation only. This is intentionally not a progression gate.
         "picturesPackaged": bool(known.get("pictures_packaged", known.get("stage4_packaged"))),
     }
     return ProgressionSnapshot(

@@ -2,31 +2,79 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 
 from pipeline.directing.media import PreparedImageDirector
-from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE
 from pipeline.storyatom.contracts import contract_call
+
+
+def _story_atom_frame_envelope(envelope: dict) -> dict:
+    """Project the Morpheus-only renderer prompt out of Story Atom validation."""
+    projected = deepcopy(envelope)
+    result = projected.get("result")
+    if isinstance(result, dict):
+        result.pop("renderer_prompt", None)
+    return projected
+
+
+def _validate_renderer_prompt(result: dict) -> None:
+    """Require exact prompt authority only when a provider request will exist."""
+    if "renderer_prompt" not in result:
+        raise DirectorInputError(
+            "Ready image direction requires the Morpheus renderer_prompt field"
+        )
+    prompt = result.get("renderer_prompt")
+    if result.get("operation") == "reuse":
+        if prompt is not None:
+            raise DirectorInputError("Reuse must set renderer_prompt to null")
+        return
+    if result.get("operation") not in {"generate", "edit"}:
+        raise DirectorInputError("Unknown image direction operation")
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise DirectorInputError(
+            "Generate/edit image direction requires an exact renderer prompt"
+        )
 
 
 async def validate_image_direction(prepared: PreparedImageDirector, envelope: dict) -> dict:
     task = json.loads(prepared.assembled.task_json)
-    await contract_call({'operation': 'direction', 'envelope': envelope, 'context': {
-        'intent': task['TARGET_FRAME']['intent'], 'context': task['CALL']['context_manifest'],
-        'decision_id': task['CALL']['decision_id'], 'binding_ids': task['CALL']['reference_binding_ids'],
-        'pinned_references': task['TARGET_FRAME'].get('pinned_references')}})
-    if envelope['agent_role'] != 'image_director' or envelope['status'] != 'ready':
-        raise DirectorInputError('Only a ready image director decision can produce an accepted take')
-    result = envelope['result']
+    if envelope.get("agent_role") != "image_director" or envelope.get("status") != "ready":
+        raise DirectorInputError("Only a ready image director decision can produce an accepted take")
+    result = envelope.get("result")
+    if not isinstance(result, dict):
+        raise DirectorInputError("Ready image direction requires one complete result")
+    if prepared.assembled.prompt_release != LEGACY_RELEASE:
+        _validate_renderer_prompt(result)
+
+    await contract_call(
+        {
+            "operation": "direction",
+            "envelope": _story_atom_frame_envelope(envelope),
+            "context": {
+                "intent": task["TARGET_FRAME"]["intent"],
+                "context": task["CALL"]["context_manifest"],
+                "decision_id": task["CALL"]["decision_id"],
+                "binding_ids": task["CALL"]["reference_binding_ids"],
+                "pinned_references": task["TARGET_FRAME"].get("pinned_references"),
+            },
+        }
+    )
+
     attached = {item.artifact.artifact_id: item for item in prepared.attachments}
-    if not set(result['observed_artifact_ids']).issubset(attached):
-        raise DirectorInputError('Direction claims to observe an image absent from its actual input')
-    for binding in result['references']:
-        item = attached.get(binding['artifact_id'])
-        if (item is None or binding['role'] not in item.allowed_reference_roles
-                or binding['variant_id'] is not None and binding['variant_id'] not in item.source_ids):
-            raise DirectorInputError('Direction selected an image or role absent from its actual input')
-    if result['base_artifact_id'] is not None and result['base_artifact_id'] not in attached:
-        raise DirectorInputError('Edit or reuse requires its exact attached base image')
+    if not set(result["observed_artifact_ids"]).issubset(attached):
+        raise DirectorInputError("Direction claims to observe an image absent from its actual input")
+    for binding in result["references"]:
+        item = attached.get(binding["artifact_id"])
+        if (
+            item is None
+            or binding["role"] not in item.allowed_reference_roles
+            or binding["variant_id"] is not None
+            and binding["variant_id"] not in item.source_ids
+        ):
+            raise DirectorInputError("Direction selected an image or role absent from its actual input")
+    if result["base_artifact_id"] is not None and result["base_artifact_id"] not in attached:
+        raise DirectorInputError("Edit or reuse requires its exact attached base image")
     return result
 
 

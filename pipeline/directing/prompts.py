@@ -8,9 +8,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = ROOT / "docs/02-redesign/ms-handoff"
-RELEASE = "ms.directors/1.0.0"
+RELEASE = "ms.directors/1.1.0"
+LEGACY_RELEASE = "ms.directors/1.0.0"
 VIDEO_RELEASE = "ms.video-tools/2.0.0"
 VIDEO_SPEC = SPEC / "amendments/video-tools-v2"
+LEGACY_FRAME_ROOT = ROOT / "agent_prompts/releases/ms.directors-1.0.0/frame_director_agent"
 AGENTS = {"image_director": "frame_director_agent", "video_director": "video_director_agent"}
 COMMON_SECTIONS = {"CALL", "PROJECT", "STORY_SLICE", "CATALOG", "LOOK", "CONTINUITY", "MEDIA", "BOARDS", "EXECUTION", "USER_NOTES"}
 
@@ -19,10 +21,15 @@ class DirectorInputError(ValueError):
     pass
 
 
-def release_path(relative: str) -> Path:
+def release_path(relative: str, prompt_release: str = RELEASE) -> Path:
     if relative == "contracts/handoff-v1.schema.json":
         return ROOT / "vendors/story_atom/storyatom/contracts/handoff-v1.schema.json"
     if relative.startswith("agent_prompts/"):
+        if (
+            prompt_release == LEGACY_RELEASE
+            and relative.startswith("agent_prompts/agents/frame_director_agent/")
+        ):
+            return LEGACY_FRAME_ROOT / Path(relative).name
         return ROOT / relative
     return SPEC / relative
 
@@ -40,13 +47,18 @@ def verify_release(prompt_release: str = RELEASE) -> dict:
             if hashlib.sha256(content).hexdigest() != entry["sha256"]:
                 raise DirectorInputError("Video director release drift: " + entry["path"])
         return release
-    if prompt_release != RELEASE:
+    if prompt_release not in {RELEASE, LEGACY_RELEASE}:
         raise DirectorInputError("Unknown director prompt release")
-    release = json.loads((SPEC / "contracts/director-prompt-release.json").read_text(encoding="utf-8"))
-    if release["prompt_release"] != RELEASE:
+    manifest = (
+        "director-prompt-release.json"
+        if prompt_release == RELEASE
+        else "director-prompt-release-1.0.0.json"
+    )
+    release = json.loads((SPEC / "contracts" / manifest).read_text(encoding="utf-8"))
+    if release["prompt_release"] != prompt_release:
         raise DirectorInputError("Unexpected director prompt release")
     for entry in release["files"]:
-        content = release_path(entry["path"]).read_bytes().replace(b"\r\n", b"\n")
+        content = release_path(entry["path"], prompt_release).read_bytes().replace(b"\r\n", b"\n")
         if hashlib.sha256(content).hexdigest() != entry["sha256"]:
             raise DirectorInputError("Director release drift: " + entry["path"])
     return release
@@ -70,8 +82,11 @@ def assemble(role: str, task: dict) -> AssembledDirector:
     call = task["CALL"]
     prompt_release = call.get("prompt_release")
     verify_release(prompt_release)
-    if (call.get("agent_role") != role
-            or role == "image_director" and prompt_release != RELEASE):
+    if (
+        call.get("agent_role") != role
+        or role == "image_director"
+        and prompt_release not in {RELEASE, LEGACY_RELEASE}
+    ):
         raise DirectorInputError("CALL release/role mismatch")
     if call.get("execution_mode") not in ("production", "evaluation"):
         raise DirectorInputError("Explicit execution mode required")
@@ -82,8 +97,6 @@ def assemble(role: str, task: dict) -> AssembledDirector:
     bindings = call["reference_binding_ids"]
     if len(bindings) != len(set(bindings)):
         raise DirectorInputError("Duplicate scheduler binding IDs")
-    # Option contents retain the ProviderCapability schema. The bundle shape
-    # is a runtime view, not a second authored story contract.
     options = task["EXECUTION"].get("operation_options", [])
     if prompt_release == VIDEO_RELEASE:
         identities = [(option.get("route_id"), option.get("request_profile_id")) for option in options]
@@ -96,17 +109,36 @@ def assemble(role: str, task: dict) -> AssembledDirector:
         if len(operations) != len(set(operations)):
             raise DirectorInputError("Ambiguous routes: at most one capability per operation")
     agent = AGENTS[role]
-    paths = [release_path("prompts/SHARED-CONTRACT.md"), *(
-        ROOT / f"agent_prompts/agents/{agent}/{leaf}.md" for leaf in ("1_role", "3_thinking", "2_emit"))]
+    leaves = ["1_role", "3_thinking", "2_emit"]
+    if role == "image_director" and prompt_release == RELEASE:
+        leaves.append("4_renderer_prompt")
+    paths = [
+        release_path("prompts/SHARED-CONTRACT.md", prompt_release),
+        *(
+            release_path(
+                f"agent_prompts/agents/{agent}/{leaf}.md",
+                prompt_release,
+            )
+            for leaf in leaves
+        ),
+    ]
     if prompt_release == VIDEO_RELEASE:
-        paths = [VIDEO_SPEC / "SHARED-CONTRACT.md", *(
-            VIDEO_SPEC / f"agent_prompts/agents/{agent}/{leaf}.md" for leaf in ("1_role", "3_thinking", "2_emit"))]
+        paths = [
+            VIDEO_SPEC / "SHARED-CONTRACT.md",
+            *(
+                VIDEO_SPEC / f"agent_prompts/agents/{agent}/{leaf}.md"
+                for leaf in ("1_role", "3_thinking", "2_emit")
+            ),
+        ]
     instruction = "\n\n".join(path.read_text(encoding="utf-8") for path in paths)
-    if role == 'video_director':
+    if role == "video_director":
         from pipeline.directing.director_renderer_prompt import instruction_for
         instruction += instruction_for(task)
-    # Task data is a separate transport message, never interpolated into the
-    # trusted instruction. Actual attachments are added by the media caller.
     task_json = json.dumps(task, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    return AssembledDirector(instruction, task_json, prompt_release,
-        hashlib.sha256(instruction.encode()).hexdigest(), hashlib.sha256(task_json.encode()).hexdigest())
+    return AssembledDirector(
+        instruction,
+        task_json,
+        prompt_release,
+        hashlib.sha256(instruction.encode()).hexdigest(),
+        hashlib.sha256(task_json.encode()).hexdigest(),
+    )

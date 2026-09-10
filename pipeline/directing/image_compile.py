@@ -8,7 +8,7 @@ from copy import deepcopy
 
 from pipeline.directing.decision import validate_image_direction
 from pipeline.directing.media import PreparedImageDirector
-from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE
 from pipeline.production.board import canonical, digest
 
 PROFILE_ID = 'replicate_nano_banana_2_lite_16x9_jpeg_v3'
@@ -101,13 +101,15 @@ async def compile_image_direction(prepared: PreparedImageDirector, envelope: dic
         references.append({**image.artifact.reference(), 'role': binding['role'],
             'uri': 'data:' + image.artifact.media_type + ';base64,' + base64.b64encode(image.content).decode()})
         visual_map.append({'input_index': index, **binding, 'source_ids': list(image.source_ids)})
-    # Input order is itself part of the approved decision. The compiler cannot
-    # reorder references to make an invalid edit fit the provider.
-    intent = task['TARGET_FRAME']['intent']
-    prompt = json.dumps({'operation': direction['operation'], 'base_artifact_id': direction['base_artifact_id'],
-        'shot': direction['shot'], 'visible_subjects': subjects, 'visual_inputs_in_order': visual_map,
-        'preserve': direction['preserve'], 'change': direction['change'], 'approved_look': look['values'],
-        'authored_intent': {key: intent[key] for key in ('narrative_purpose', 'required_actions', 'constraints',
-            'offscreen_entity_ids', 'story_time', 'dialogue_ids')}}, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    if prepared.assembled.prompt_release == LEGACY_RELEASE:
+        intent = task['TARGET_FRAME']['intent']
+        prompt = json.dumps({'operation': direction['operation'], 'base_artifact_id': direction['base_artifact_id'],
+            'shot': direction['shot'], 'visible_subjects': subjects, 'visual_inputs_in_order': visual_map,
+            'preserve': direction['preserve'], 'change': direction['change'], 'approved_look': look['values'],
+            'authored_intent': {key: intent[key] for key in ('narrative_purpose', 'required_actions', 'constraints',
+                'offscreen_entity_ids', 'story_time', 'dialogue_ids')}},
+            ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    else:
+        prompt = direction['renderer_prompt']
     return compile_image_request(prompt=prompt, references=references, operation=direction['operation'],
         base_artifact_id=direction['base_artifact_id'], revision=direction['revision'])

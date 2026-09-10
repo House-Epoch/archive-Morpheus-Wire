@@ -1,5 +1,5 @@
 {
-  "prompt_release": "ms.directors/1.0.0",
+  "prompt_release": "ms.directors/1.1.0",
   "contract_schema_version": "1.0.0",
   "status": "authored_and_structurally_checked_pending_model_evaluation",
   "assembly_order": [
@@ -7,6 +7,7 @@
     "agent/1_role.md",
     "agent/3_thinking.md",
     "agent/2_emit.md",
+    "agent/4_renderer_prompt.md",
     "pinned_task_data_and_media"
   ],
   "agents": {
@@ -20,41 +21,15 @@
     }
   },
   "files": [
-    {
-      "path": "prompts/SHARED-CONTRACT.md",
-      "sha256": "4d42dc51a8f40e00a35d6541c5c55417339205ca37b9cf05c704e3b2176f6573"
-    },
-    {
-      "path": "prompts/DIRECTOR-INPUTS.md",
-      "sha256": "70fc24545f3bcf466e2287c7b829c9611c8ff73025fd0d44da3cccdc30196bb9"
-    },
-    {
-      "path": "contracts/handoff-v1.schema.json",
-      "sha256": "f9dbda9ffa16d5054c30b0dc20ee2970ea494f90502f2e51f9ee01e999bc00a1"
-    },
-    {
-      "path": "agent_prompts/agents/frame_director_agent/1_role.md",
-      "sha256": "e91ebdfdaff659d511a2f54d6120a834d8414476280c16a4c5371df791008f3a"
-    },
-    {
-      "path": "agent_prompts/agents/frame_director_agent/2_emit.md",
-      "sha256": "d59d6e00308f3d45655a7c3951b0e3153156f51414f0be8de28339aec15780df"
-    },
-    {
-      "path": "agent_prompts/agents/frame_director_agent/3_thinking.md",
-      "sha256": "a4f87d00d6572362729119f78f505fc0afe76844a848fc900e86a0d8517dffe7"
-    },
-    {
-      "path": "agent_prompts/agents/video_director_agent/1_role.md",
-      "sha256": "6a12d80e9b29a30924743b7f1c18b57e543870bcd31f2af7d53c444f9edb32ef"
-    },
-    {
-      "path": "agent_prompts/agents/video_director_agent/2_emit.md",
-      "sha256": "66bc74737b2ab78ce2395a6d796d8cadf879cb06f4abfbc723d81fa03bb4a2aa"
-    },
-    {
-      "path": "agent_prompts/agents/video_director_agent/3_thinking.md",
-      "sha256": "a460f1a4ed43dd6f84a1609a258cb2ee83e3b1a33fa2b17d78060115b165f678"
-    }
+    {"path": "prompts/SHARED-CONTRACT.md", "sha256": "4d42dc51a8f40e00a35d6541c5c55417339205ca37b9cf05c704e3b2176f6573"},
+    {"path": "prompts/DIRECTOR-INPUTS.md", "sha256": "70fc24545f3bcf466e2287c7b829c9611c8ff73025fd0d44da3cccdc30196bb9"},
+    {"path": "contracts/handoff-v1.schema.json", "sha256": "f9dbda9ffa16d5054c30b0dc20ee2970ea494f90502f2e51f9ee01e999bc00a1"},
+    {"path": "agent_prompts/agents/frame_director_agent/1_role.md", "sha256": "334f3b3f2c589aebb39f498928922260f420124dd9dc82b87f3d1aea0d964bf5"},
+    {"path": "agent_prompts/agents/frame_director_agent/2_emit.md", "sha256": "d59d6e00308f3d45655a7c3951b0e3153156f51414f0be8de28339aec15780df"},
+    {"path": "agent_prompts/agents/frame_director_agent/3_thinking.md", "sha256": "4827903cc2f9a3affb116dafac275d3a8a9f66525d1eb9c34958f46a2ebf4e4f"},
+    {"path": "agent_prompts/agents/frame_director_agent/4_renderer_prompt.md", "sha256": "51321ca7baf29f8356665de59347e5b4705e977e97377c2c5ec8989857ba7c8d"},
+    {"path": "agent_prompts/agents/video_director_agent/1_role.md", "sha256": "6a12d80e9b29a30924743b7f1c18b57e543870bcd31f2af7d53c444f9edb32ef"},
+    {"path": "agent_prompts/agents/video_director_agent/2_emit.md", "sha256": "66bc74737b2ab78ce2395a6d796d8cadf879cb06f4abfbc723d81fa03bb4a2aa"},
+    {"path": "agent_prompts/agents/video_director_agent/3_thinking.md", "sha256": "a460f1a4ed43dd6f84a1609a258cb2ee83e3b1a33fa2b17d78060115b165f678"}
   ]
 }
