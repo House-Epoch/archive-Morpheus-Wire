@@ -25,7 +25,18 @@ LIMITS = DirectorMediaLimits(8, 1_000_000, 4_000_000, 1_000_000)
 
 
 def fixture(name):
-    return json.loads((ROOT / f'vendors/story_atom/tests/fixtures/ms_handoff/valid-{name}.json').read_text())
+    value = json.loads((ROOT / f'vendors/story_atom/tests/fixtures/ms_handoff/valid-{name}.json').read_text())
+    # Story Atom owns the shared FrameDirection shape. Morpheus prompt release
+    # 1.1 adds renderer_prompt as a local production extension, so synthetic
+    # Morpheus tests must extend the vendor fixture without mutating the vendor
+    # fixture itself or weakening the production validator.
+    if name == 'agent-envelope' and isinstance(value.get('result'), dict):
+        result = value['result']
+        result['renderer_prompt'] = (
+            None if result.get('operation') == 'reuse'
+            else 'Synthetic exact renderer prompt for Morpheus contract testing.'
+        )
+    return value
 
 
 def pixels(color='red', size=(16, 12)):
