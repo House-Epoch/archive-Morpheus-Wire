@@ -801,13 +801,22 @@ async def call_agent(
         )
         return AgentResult(
             [], {}, usage, payload.prefix_hash, truncated, result.content,
-            False, problems, truncated=truncated,
+            False, problems, truncated=truncated, blocking_problems=list(problems),
         )
     if not isinstance(raw, dict):
         problems.append(f"{spec.name}: top-level JSON must be an object; nothing was written")
         return AgentResult(
             [], {}, usage, payload.prefix_hash, truncated, result.content,
-            False, problems, truncated=truncated,
+            False, problems, truncated=truncated, blocking_problems=list(problems),
+        )
+    if truncated:
+        delivery = (
+            f"{spec.name}: DELIVERY_INCOMPLETE: finish_reason=length; "
+            "canonical writes refused"
+        )
+        return AgentResult(
+            [], raw, usage, payload.prefix_hash, True, result.content,
+            True, [delivery], truncated=True, blocking_problems=[delivery],
         )
 
     blocking_problems: list[str] = []
@@ -906,12 +915,24 @@ def _write_nodes(
     seen: set[str] = set()
     edges = 0
     if spec.name == "viewer_agent":
-        from storyatom.store.query import registry
+        from storyatom.graph.chrono import ordered_chrono_events
         from storyatom.waves.spec import viewer_assigned_cids
 
-        events = [node.cid for node in registry(store, "chr_", scope=scope)]
+        events = [node.cid for node in ordered_chrono_events(store, scope=scope)]
         assigned = viewer_assigned_cids(events, subject)
-        faults = _viewer_emit_problems(nodes, set(assigned), retrace=False)
+        prior_holds: list[str] = []
+        if assigned and assigned[0] in events:
+            start_index = events.index(assigned[0])
+            if start_index > 0:
+                prior_cid = events[start_index - 1]
+                prior = store.node("vw_" + prior_cid.removeprefix("chr_"), scope=scope)
+                holds = (getattr(prior, "fields", None) or {}).get("holds")
+                if isinstance(holds, list) and all(isinstance(item, str) for item in holds):
+                    prior_holds = list(holds)
+        faults = _viewer_emit_problems(
+            nodes, set(assigned), retrace=False, prior_holds=prior_holds,
+            first_event=assigned[0] if assigned else None,
+        )
         if faults:
             problems.extend(f"viewer_agent: {fault}" for fault in faults)
             return [], 0
@@ -988,6 +1009,8 @@ def _viewer_emit_problems(
     event_ids: set[str],
     *,
     retrace: bool = False,
+    prior_holds: list[str] | None = None,
+    first_event: str | None = None,
 ) -> list[str]:
     """Refuse incomplete or malformed traces, without inventing authored content.
 
@@ -1047,6 +1070,20 @@ def _viewer_emit_problems(
             problems.append(f"{label}.tension must be prose")
         if not isinstance(item.get("delivery"), str) or item["delivery"] not in deliveries:
             problems.append(f"{label}.delivery is not an allowed value")
+    inherited = list(prior_holds or [])
+    if inherited and first_event and not retrace:
+        opening = next(
+            (
+                item for item in nodes
+                if isinstance(item, dict) and item.get("chr_id") == first_event
+            ),
+            None,
+        )
+        holds = opening.get("holds") if isinstance(opening, dict) else None
+        if not isinstance(holds, list) or not set(inherited) <= {
+            item for item in holds if isinstance(item, str)
+        }:
+            problems.append("first holds[] must inherit prior_holds from the preceding vw_")
     missing = sorted(event_ids - set(covered))
     if missing:
         problems.append("trace omits assigned events: " + ", ".join(missing))

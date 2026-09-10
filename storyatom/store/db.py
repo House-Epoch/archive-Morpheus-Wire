@@ -278,14 +278,24 @@ class Store:
             columns = {row['name'] for row in self._conn.execute('PRAGMA table_info(authoring_calls)')}
             if 'blocking_problems' not in columns:
                 self._conn.execute("ALTER TABLE authoring_calls ADD COLUMN blocking_problems TEXT NOT NULL DEFAULT '[]'")
+            if 'receipt_hash' not in columns:
+                self._conn.execute("ALTER TABLE authoring_calls ADD COLUMN receipt_hash TEXT NOT NULL DEFAULT ''")
+            if 'prefix_hash' not in columns:
+                self._conn.execute("ALTER TABLE authoring_calls ADD COLUMN prefix_hash TEXT NOT NULL DEFAULT ''")
+            if 'superseded_by' not in columns:
+                self._conn.execute("ALTER TABLE authoring_calls ADD COLUMN superseded_by TEXT NOT NULL DEFAULT ''")
 
     def begin_authoring_call(self, *, run: str, agent: str, wave: str,
-                             scope: str | None, target: str | None) -> int:
+                             scope: str | None, target: str | None,
+                             receipt_hash: str = '', prefix_hash: str = '') -> int:
         with self._lock, self._conn:
             cursor = self._conn.execute("""
-                INSERT INTO authoring_calls(project, run, agent, wave, scope, target, status)
-                VALUES (?, ?, ?, ?, ?, ?, 'started')
-            """, (self.project, run, agent, wave, scope or '', target or ''))
+                INSERT INTO authoring_calls(
+                    project, run, agent, wave, scope, target, status, receipt_hash, prefix_hash
+                )
+                VALUES (?, ?, ?, ?, ?, ?, 'started', ?, ?)
+            """, (self.project, run, agent, wave, scope or '', target or '',
+                  receipt_hash or '', prefix_hash or ''))
             return int(cursor.lastrowid)
 
     def finish_authoring_call(self, sequence: int, *, parsed: bool, has_more: bool,
@@ -299,6 +309,33 @@ class Store:
             """, (status, json.dumps(blockers, ensure_ascii=False), sequence, self.project))
             if cursor.rowcount != 1:
                 raise ValueError('Authoring call is absent or already finished')
+
+    def supersede_authoring_call(self, sequence: int, *, replacements: list[str]) -> None:
+        """Retire a truncated packet whose split children completed the assignment."""
+        label = ",".join(replacements)
+        with self._lock, self._conn:
+            cursor = self._conn.execute("""
+                UPDATE authoring_calls SET superseded_by = ?
+                WHERE sequence = ? AND project = ?
+            """, (label, sequence, self.project))
+            if cursor.rowcount != 1:
+                raise ValueError('Authoring call is absent')
+
+    def complete_authoring_receipt(self, *, agent: str, scope: str | None,
+                                   target: str | None, receipt_hash: str) -> dict | None:
+        """Latest complete call for this exact work receipt, or None."""
+        if not receipt_hash:
+            return None
+        with self._lock:
+            row = self._conn.execute("""
+                SELECT * FROM authoring_calls
+                WHERE project = ? AND agent = ? AND scope = ? AND target = ?
+                  AND receipt_hash = ? AND status = 'complete' AND superseded_by = ''
+                ORDER BY sequence DESC LIMIT 1
+            """, (self.project, agent, scope or '', target or '', receipt_hash)).fetchone()
+            if row is None:
+                return None
+            return dict(row, blocking_problems=json.loads(row['blocking_problems']))
 
     def record_authoring_preflight_failure(self, *, run: str, agent: str, wave: str,
                                            scope: str | None, target: str | None,
@@ -335,6 +372,7 @@ class Store:
                     WHERE newer.project = c.project AND newer.agent = c.agent
                       AND newer.scope = c.scope AND newer.target = c.target
                   ) AND c.status <> 'complete'
+                  AND COALESCE(c.superseded_by, '') = ''
                 ORDER BY c.sequence
             """, (self.project, scope, scope)).fetchall()
             return [dict(row, blocking_problems=json.loads(row['blocking_problems'])) for row in rows]
