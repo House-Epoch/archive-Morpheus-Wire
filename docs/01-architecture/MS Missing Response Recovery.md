@@ -115,10 +115,24 @@ null render prompt. Dead event names and an unresolved documentation link were
 removed. The affected contract suite passed 206 tests with three existing skips;
 the Go/Moby packaging check passed separately. Full hosted CI is still required.
 
-No browser surface is connected, so rendered verification remains unperformed.
-The dev executor registry is still empty. Existing main backend CI failures
-are not waived. Before release: configure verified dev executor evidence, run
-the full cloud frame-to-export and restart canary, resolve backend CI, verify
-Studio with a connected browser, and pass the required live post-deploy probe.
+Live preparation uses the repository's signed-in Playwright driver because
+the interactive Browser surface is unavailable. The old deployment opens the
+canary workspace and displays its original generated image; the image also
+passes a fresh CloudArtifacts download, checksum and JPEG decode. Its baseline
+post-deploy probe fails the gateway latency budget despite passing sign-in,
+workspace and chat checks with zero gateway stalls. These are baseline facts,
+not proof of the repaired deployment.
+
+The saved automatic run contains a historical machine-managed look review.
+Current diagnostics take precedence over retained reviews in the dialog so
+the replacement reason and liability acknowledgment remain reachable. The
+navigation, modal, refresh and recovery API suite passes 100 tests, including
+replacement authorization and saved-work recovery with this review history.
+
+The user authorized live Railway/Supabase investigation and deployment to
+main. The dev executor registry remains empty; live canary evidence must be
+identified as such. Full hosted CI, the repaired deployment's required probe,
+and the cloud frame-to-export/restart canary remain release gates. Additional
+paid canary generation awaits the user's requested spending decision.
 
 Related: [[MS Paid Director]] · [[MS Worker Outcomes]] · [[Reliability Contract]] · [[Deploy]]

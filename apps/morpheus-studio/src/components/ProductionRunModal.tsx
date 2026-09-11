@@ -66,7 +66,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const readyMedia = useRef<Record<string, string>>({});
   const video = useRef<HTMLVideoElement | null>(null);
   const playback = useRef<{ identity: string; time: number; playing: boolean } | null>(null);
-  const review = visibleReview(reviews);
+  const review = diagnostic ? undefined : visibleReview(reviews);
   const automatic = run?.context.review_policy === 'automatic_clear';
   const humanReview = Boolean(review && !automatic && !review.machine_managed);
   const reviewIdentity = productionReviewIdentity(review);
@@ -352,7 +352,9 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           <label>Review reason<textarea className="edit-media-modal-prompt" value={reason} maxLength={8000} disabled={busy} onChange={event => setReason(event.target.value)} /></label></> : <p>Machine-managed result. Observations inform the next shot automatically.</p>}
         </> : !loading && run ? <>
           <p>{run.context.review_policy === 'automatic_clear'
-            ? 'Sequential Director production is running from the current story and accepted media. You can inspect results or intervene at any time.'
+            ? diagnostic
+              ? 'Production is paused. Your saved requests and generated media remain recorded.'
+              : 'Sequential Director production is running from the current story and accepted media. You can inspect results or intervene at any time.'
             : 'A production run is stored. Continue to let the Director generate sequentially.'}</p>
           {budget ? <p>Provider costs committed: ${(Number(budget.committed_micro_usd || 0) / 1_000_000).toFixed(6)}. Reserved for in-flight requests: ${(Number(budget.held_micro_usd || 0) / 1_000_000).toFixed(6)}.</p> : null}
           {diagnostic ? <div role="alert"><strong>Production needs attention</strong><p>{recovery || resolution?.action === 'operator_attention' || diagnostic.replacement ? diagnostic.message : 'Morpheus needs to resolve this production issue before work can continue. Your existing requests remain recorded.'}</p>
