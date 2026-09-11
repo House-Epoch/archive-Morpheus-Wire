@@ -17,6 +17,14 @@ function tap(node: HTMLElement) {
   fireEvent.touchEnd(node);
 }
 
+function openWorldSection(label: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'World', exact: true }));
+  const switcher = screen.getByRole('tablist', { name: 'World section' });
+  const tab = within(switcher).getByRole('tab', { name: new RegExp(`^${label} \\d+$`) });
+  fireEvent.click(tab);
+  expect(tab.getAttribute('aria-selected')).toBe('true');
+}
+
 beforeEach(() => {
   useMorpheusStore.setState(BASE_STATE, true);
   useMorpheusStore.setState({
@@ -38,8 +46,8 @@ afterEach(() => {
 describe('mobile image previews', () => {
   it('keeps later reference uploads available with an explicit target and no automatic save', () => {
     render(<MobileDetailView />);
-    fireEvent.click(screen.getByRole('button', { name: 'Props', exact: true }));
-    fireEvent.click(screen.getByRole('button', { name: 'Upload references', exact: true }));
+    openWorldSection('Props');
+    fireEvent.click(screen.getByRole('button', { name: 'Add images', exact: true }));
     const dialog = screen.getByRole('dialog', { name: 'Upload references' });
     expect(within(dialog).getByLabelText('Reference role')).toBeTruthy();
     expect((within(dialog).getByRole('button', { name: 'Save reference' }) as HTMLButtonElement).disabled).toBe(true);
@@ -52,7 +60,7 @@ describe('mobile image previews', () => {
       imageUrl: 'https://example.test/key-640.jpg', sourceImageUrl: 'https://example.test/key-original-1024.png',
     });
     render(<MobileDetailView />);
-    fireEvent.click(screen.getByRole('button', { name: 'Props', exact: true }));
+    openWorldSection('Props');
     const card = screen.getByRole('button', { name: 'Preview Brass key' });
     expect(within(card).getByRole('img').getAttribute('src')).toContain('-320.jpg');
     tap(card);
@@ -74,10 +82,14 @@ describe('mobile image previews', () => {
     expect(useMorpheusStore.getState().storyboardFrames[0].sourceImageUrl).toBe('new-frame');
   });
 
-  it.each([['Props', 'Brass key'], ['Cast', 'Mara'], ['Locations', 'Harbour'], ['Frames', 'Frame 1']])(
+  it.each([['Props', 'Brass key'], ['Characters', 'Mara'], ['Locations', 'Harbour'], ['Frames', 'Frame 1']])(
     'opens the full image from %s, using the existing portal and close control', (tab, name) => {
       const { container } = render(<MobileDetailView />);
-      fireEvent.click(screen.getByRole('button', { name: tab, exact: true }));
+      if (tab === 'Frames') {
+        fireEvent.click(screen.getByRole('button', { name: tab, exact: true }));
+      } else {
+        openWorldSection(tab);
+      }
       tap(screen.getByRole('button', { name: `Preview ${name}`, exact: true }));
       const dialog = screen.getByRole('dialog', { name: `Media viewer — ${name}` });
       expect(container.contains(dialog)).toBe(false);
@@ -91,7 +103,7 @@ describe('mobile image previews', () => {
 
   it('supports keyboard preview and gallery navigation without changing selection', () => {
     render(<MobileDetailView />);
-    fireEvent.click(screen.getByRole('button', { name: 'Props', exact: true }));
+    openWorldSection('Props');
     fireEvent.keyDown(screen.getByRole('button', { name: 'Preview Brass key' }), { key: 'Enter' });
     fireEvent.click(screen.getByRole('button', { name: 'Next', exact: true }));
     expect(screen.getByRole('dialog', { name: 'Media viewer — Blue tag' })).toBeTruthy();
@@ -102,7 +114,7 @@ describe('mobile image previews', () => {
 
   it('does not open a preview after a scrolling or cancelled touch', () => {
     render(<MobileDetailView />);
-    fireEvent.click(screen.getByRole('button', { name: 'Props', exact: true }));
+    openWorldSection('Props');
     const card = screen.getByRole('button', { name: 'Preview Brass key' });
     fireEvent.touchStart(card);
     fireEvent.touchMove(card);
@@ -120,7 +132,7 @@ describe('mobile image previews', () => {
     const setView = vi.fn();
     useMorpheusStore.setState({ injectFocusToChat: focus, setMobileView: setView });
     const { unmount } = render(<MobileDetailView />);
-    fireEvent.click(screen.getByRole('button', { name: 'Props', exact: true }));
+    openWorldSection('Props');
     const card = screen.getByRole('button', { name: 'Preview Brass key' });
     fireEvent.touchStart(card);
     act(() => vi.advanceTimersByTime(601));
@@ -136,7 +148,7 @@ describe('mobile image previews', () => {
 
   it('does not carry an open image into a different project', () => {
     render(<MobileDetailView />);
-    fireEvent.click(screen.getByRole('button', { name: 'Props', exact: true }));
+    openWorldSection('Props');
     tap(screen.getByRole('button', { name: 'Preview Brass key' }));
     act(() => useMorpheusStore.setState({ currentProject: {
       ...useMorpheusStore.getState().currentProject!, id: 'other-project',

@@ -32,10 +32,10 @@ export function ProjectJourneyTabs({
   showExport?: boolean;
 }) {
   const {
-    entities,
-    storyboardFrames,
-    timelineFrames,
-    comicPages,
+    entities = [],
+    storyboardFrames = [],
+    timelineFrames = [],
+    comicPages = [],
     currentProject,
     reports,
     setIsExportWizardOpen,

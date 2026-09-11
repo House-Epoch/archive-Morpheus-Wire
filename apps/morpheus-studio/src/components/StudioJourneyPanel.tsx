@@ -18,10 +18,11 @@ import './studioJourney.css';
 export function StudioJourneyPanel() {
   const { activeTab, setActiveTab, entities } = useMorpheusStore();
   const section = journeySectionForTab(activeTab);
+  const safeEntities = entities ?? [];
   const counts = {
-    characters: entities.filter((entity) => entity.type === 'cast').length,
-    locations: entities.filter((entity) => entity.type === 'location').length,
-    props: entities.filter((entity) => entity.type === 'prop').length,
+    characters: safeEntities.filter((entity) => entity.type === 'cast').length,
+    locations: safeEntities.filter((entity) => entity.type === 'location').length,
+    props: safeEntities.filter((entity) => entity.type === 'prop').length,
   };
 
   useEffect(() => {

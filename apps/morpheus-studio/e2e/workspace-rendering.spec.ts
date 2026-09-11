@@ -147,6 +147,37 @@ async function mountNewProjectWorkspace(page: Page) {
           },
         ],
       },
+      // The Project surface reads Story Atom events and packets. Both visual
+      // frames belong to the same event and reference the same dialogue leaf.
+      // Repeating that leaf across the early socket and later frames must not
+      // repeat the spoken line in the reading surface.
+      outlineSockets: {
+        surface: 'outline', ready: true, labels: {}, unresolved: [],
+        values: { 'outline.items': [{
+          id: 'chr_platform', lane_seq: 1, line: 'Nova checks the signal relay.',
+          participants: ['Nova Vale', 'Orin Kade'],
+          dialogueLines: [{ id: 'dlg_f_001_01', speaker: 'Nova', text: "They're early." }],
+        }] },
+      },
+      scriptsPackage: {
+        available: true, format: 'storyatom.scripts_package.v1', wave: '4',
+        containers: [{
+          cid: 'scene-platform', kind: 'scene', strings: { title: 'Transit Platform' },
+          frames: [
+            { cid: 'f_001', picture: { strings: {
+              evt_id: 'chr_platform', delivery_order: 1, shot: 'Medium',
+              composition: 'Nova checks the signal relay.',
+            } }, dialogue: [{ cid: 'dlg_f_001_01', kind: 'dlgx',
+              strings: { speaker: 'Nova', text: "They're early." } }] },
+            { cid: 'f_002', picture: { strings: {
+              evt_id: 'chr_platform', delivery_order: 2, shot: 'Reaction',
+              composition: 'Orin listens from the far gate.',
+            } }, dialogue: [{ cid: 'dlg_f_001_01', kind: 'dlgx',
+              strings: { speaker: 'Nova', text: "They're early." } }] },
+          ],
+        }],
+        orphans: [],
+      },
       scriptText: 'Nova checks the signal relay.',
       dialogueBlocks: [
         {
@@ -523,10 +554,23 @@ test.describe('@smoke new project workspace rendering', () => {
       }).__morpheusStore;
       store?.setState({ activeTab: 'script' });
     });
-    await expect(page.locator('.shot-list-card')).toHaveCount(2);
+    const script = page.getByTestId('project-script-surface');
+    await expect(script).toBeVisible();
+    const event = script.getByTestId('project-event');
+    await expect(event).toHaveCount(1);
+    await expect(event).toHaveAttribute('data-chr-event', 'chr_platform');
+    await expect(event.locator('[data-dialogue-id="dlg_f_001_01"]')).toHaveCount(1);
+    await expect(event.getByTestId('project-event-dialogue')).toContainText("They're early.");
     await expect(page.getByText('Nova checks the signal relay.', { exact: true })).toHaveCount(1);
     await expect(page.getByText("They're early.", { exact: true })).toHaveCount(1);
-    await expect(page.locator('.shot-list-raw')).toHaveCount(0);
+    const details = event.locator('details');
+    await expect(details).not.toHaveAttribute('open');
+    await expect(event.getByText('Orin listens from the far gate.', { exact: true })).toBeHidden();
+    await details.locator('summary').click();
+    await expect(details).toHaveAttribute('open', '');
+    await expect(details.getByText('Frame 1', { exact: true })).toBeVisible();
+    await expect(details.getByText('Frame 2', { exact: true })).toBeVisible();
+    await expect(details.getByText('Orin listens from the far gate.', { exact: true })).toBeVisible();
     await expect(page.getByText('Show raw')).toHaveCount(0);
     await expect(page.getByText('Raw creative output')).toHaveCount(0);
     await expect(page.getByText('FADE IN:')).toHaveCount(0);
@@ -581,23 +625,19 @@ test.describe('@smoke new project workspace rendering', () => {
   });
 
   test('script keeps a linked line when its primaryVisualFrameId drifts off the shown frames', async ({ page }) => {
-    // Regression for dropped dialogue. The block below is correctly linked to
-    // its frames (linkedFrameIds) but its primaryVisualFrameId and startFrame
-    // point at frames that aren't shown. dialogueCaptionForFrame used to key
-    // the caption text off primaryVisualFrameId/startFrame, so it returned
-    // null on every shown frame — the line silently dropped from the script,
-    // and the hasDialogueLink guard suppressed the raw fallback too. The
-    // caption stage now anchors on linkedFrameIds (the same linkage the
-    // "which frames" stage uses), so the line still renders exactly once:
-    // never zero, never duplicated onto the reaction beat (f_002).
+    // A linked dialogue leaf belongs to the Story Atom event shared by both
+    // shown frames. Stale legacy primary/start-frame hints must not hide it or
+    // duplicate it onto the reaction frame. Drop the early socket too, so this
+    // checks the later packet's linked line rather than a socket fallback.
     await mountNewProjectWorkspace(page);
 
     await page.evaluate(async () => {
       const store = (window as Window & {
-        __morpheusStore?: { setState: (state: { activeTab: string; dialogueBlocks: unknown[] }) => void };
+        __morpheusStore?: { setState: (state: { activeTab: string; outlineSockets: null; dialogueBlocks: unknown[] }) => void };
       }).__morpheusStore;
       store?.setState({
         activeTab: 'script',
+        outlineSockets: null,
         dialogueBlocks: [
           {
             id: 'dlg_f_001_01',
@@ -615,9 +655,22 @@ test.describe('@smoke new project workspace rendering', () => {
       });
     });
 
-    await expect(page.locator('.shot-list-card')).toHaveCount(2);
+    const script = page.getByTestId('project-script-surface');
+    await expect(script).toBeVisible();
+    const event = script.getByTestId('project-event');
+    await expect(event).toHaveCount(1);
+    await expect(event).toHaveAttribute('data-chr-event', 'chr_platform');
+    await expect(event.locator('[data-dialogue-id="dlg_f_001_01"]')).toHaveCount(1);
+    await expect(event.getByTestId('project-event-dialogue')).toContainText("They're early.");
     await expect(page.getByText("They're early.", { exact: true })).toHaveCount(1);
-    await expect(page.locator('.shot-list-raw')).toHaveCount(0);
+    const details = event.locator('details');
+    await expect(details).not.toHaveAttribute('open');
+    await expect(event.getByText('Orin listens from the far gate.', { exact: true })).toBeHidden();
+    await details.locator('summary').click();
+    await expect(details).toHaveAttribute('open', '');
+    await expect(details.getByText('Frame 1', { exact: true })).toBeVisible();
+    await expect(details.getByText('Frame 2', { exact: true })).toBeVisible();
+    await expect(details.getByText('Orin listens from the far gate.', { exact: true })).toBeVisible();
   });
 
   test('reference-upload checkpoint green-highlights cast/locations/props and shows the optional nudge', async ({ page }) => {
