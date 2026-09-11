@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import { useLongPress } from '../hooks/useLongPress';
-import { Users, MapPin, Package, MessageSquare, Upload } from 'lucide-react';
+import { Users, MapPin, Package, MessageSquare, Upload, Download } from 'lucide-react';
 import type { TabType, Entity, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
@@ -175,6 +175,7 @@ export function MobileDetailView() {
     setMobileView,
     injectFocusToChat,
     highlightedItem,
+    setIsExportWizardOpen,
   } = useMorpheusStore();
 
   const [activeTabState, setActiveTabState] = useState<TabType>('outline');
@@ -284,6 +285,15 @@ export function MobileDetailView() {
                   ? `${playable.length} rendered timeline clip${playable.length === 1 ? '' : 's'}${productionMediaLabel(preview.productionMediaStatus) ? ` · ${productionMediaLabel(preview.productionMediaStatus)}` : ''}`
                   : 'Final film'}
               </div>
+              <button
+                type="button"
+                className="btn-accent"
+                onClick={() => setIsExportWizardOpen(true)}
+                style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', alignSelf: 'flex-start' }}
+              >
+                <Download size={14} aria-hidden="true" />
+                Export
+              </button>
             </div>
           );
         }
@@ -350,7 +360,7 @@ export function MobileDetailView() {
         </button>
       </header>
 
-      <ProjectJourneyTabs activeTab={activeTabState} onChange={setActiveTabState} compact showExport={false} />
+      <ProjectJourneyTabs activeTab={activeTabState} onChange={setActiveTabState} compact />
 
       {section === 'world' ? (
         <WorldSwitcher
