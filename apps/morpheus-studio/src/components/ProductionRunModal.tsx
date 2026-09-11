@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import API, { type ProductionBootstrap, type ProductionRun, type ProductionReview, type ProductionDiagnostic } from '../services/api';
@@ -157,7 +157,9 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
     };
   }, [reload]);
 
-  useEffect(() => {
+  // Reset the prior candidate before the browser can report cached images as
+  // loaded. A passive effect can erase a new candidate's completed load event.
+  useLayoutEffect(() => {
     setLoadedMedia(''); setLoadedReferences({}); setInspected(false); inspectedIdentity.current = '';
     setMediaErrors({});
   }, [reviewIdentity]);
