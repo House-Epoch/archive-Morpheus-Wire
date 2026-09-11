@@ -53,6 +53,10 @@ export function ProjectJourneyTabs({
   const activeSection = journeySectionForTab(activeTab);
   const workingSection = journeyWorkingSection(currentProject?.status, currentProject?.projectScopes);
   const progressLabel = journeyProgressLabel(currentProject?.status, currentProject?.projectScopes);
+  // Film export remains owned by the existing Video workspace. Comic output has
+  // no Video destination, so Pages exposes the same export wizard only after a
+  // real comic deliverable exists.
+  const pageExportReady = activeSection === 'pages' && Boolean(reports?.comicPagesZip || reports?.comicPdf);
   // One client-facing World cue replaces three glowing mechanical entity tabs.
   // This is the optional moment to add reference images before generation.
   const worldNeedsAttention = currentProject?.status === 'entity_review' && worldCount > 0;
@@ -110,11 +114,12 @@ export function ProjectJourneyTabs({
           );
         })}
       </div>
-      {showExport ? (
+      {showExport && pageExportReady ? (
         <button
           type="button"
           className="project-journey-export"
           onClick={() => setIsExportWizardOpen(true)}
+          title="Download comic files"
         >
           <Download size={14} aria-hidden="true" />
           <span>Export</span>
