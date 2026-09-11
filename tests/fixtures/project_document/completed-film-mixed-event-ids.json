@@ -1,0 +1,443 @@
+{
+  "project_id": "fixture-persisted-film",
+  "status": "complete",
+  "nodes": [
+    {
+      "cid": "beat_scene_0001_0001",
+      "delivery_order": 1,
+      "source_events": [
+        "chr_0001"
+      ],
+      "events": [
+        "evt_beat_scene_0001_0001_0001"
+      ],
+      "dialogue": []
+    },
+    {
+      "cid": "beat_scene_0001_0002",
+      "delivery_order": 2,
+      "source_events": [
+        "chr_0002"
+      ],
+      "events": [
+        "evt_beat_scene_0001_0002_0001"
+      ],
+      "dialogue": [
+        "spk_dlg_0002_0001"
+      ]
+    },
+    {
+      "cid": "beat_scene_0001_0003",
+      "delivery_order": 3,
+      "source_events": [
+        "chr_0003"
+      ],
+      "events": [
+        "evt_beat_scene_0001_0003_0001"
+      ],
+      "dialogue": [
+        "spk_dlg_0003_0001"
+      ]
+    },
+    {
+      "cid": "beat_scene_0002_0001",
+      "delivery_order": 1,
+      "source_events": [
+        "chr_0004"
+      ],
+      "events": [
+        "evt_beat_scene_0002_0001_0001",
+        "evt_beat_scene_0002_0001_0002"
+      ],
+      "dialogue": []
+    },
+    {
+      "cid": "beat_scene_0003_0001",
+      "delivery_order": 1,
+      "source_events": [
+        "chr_0005"
+      ],
+      "events": [
+        "evt_beat_scene_0003_0001_0001",
+        "evt_beat_scene_0003_0001_0002"
+      ],
+      "dialogue": [
+        "spk_dlg_0004_0001"
+      ]
+    },
+    {
+      "cid": "chr_0001",
+      "dialogue": [],
+      "lane_seq": 1,
+      "line": "Sanitized story moment 1"
+    },
+    {
+      "cid": "chr_0002",
+      "dialogue": [
+        "spk_dlg_0002_0001"
+      ],
+      "lane_seq": 2,
+      "line": "Sanitized story moment 2"
+    },
+    {
+      "cid": "chr_0003",
+      "dialogue": [
+        "spk_dlg_0003_0001"
+      ],
+      "lane_seq": 3,
+      "line": "Sanitized story moment 3"
+    },
+    {
+      "cid": "chr_0004",
+      "dialogue": [],
+      "lane_seq": 4,
+      "line": "Sanitized story moment 4"
+    },
+    {
+      "cid": "chr_0005",
+      "dialogue": [
+        "spk_dlg_0004_0001"
+      ],
+      "lane_seq": 5,
+      "line": "Sanitized story moment 5"
+    },
+    {
+      "cid": "evt_beat_scene_0001_0001_0001",
+      "delivery_order": 1,
+      "dialogue": []
+    },
+    {
+      "cid": "evt_beat_scene_0001_0002_0001",
+      "delivery_order": 1,
+      "dialogue": [
+        "spk_dlg_0002_0001"
+      ]
+    },
+    {
+      "cid": "evt_beat_scene_0001_0003_0001",
+      "delivery_order": 1,
+      "dialogue": [
+        "spk_dlg_0003_0001"
+      ]
+    },
+    {
+      "cid": "evt_beat_scene_0002_0001_0001",
+      "delivery_order": 1,
+      "dialogue": []
+    },
+    {
+      "cid": "evt_beat_scene_0002_0001_0002",
+      "delivery_order": 2,
+      "dialogue": []
+    },
+    {
+      "cid": "evt_beat_scene_0003_0001_0001",
+      "delivery_order": 1,
+      "dialogue": [
+        "spk_dlg_0004_0001"
+      ]
+    },
+    {
+      "cid": "evt_beat_scene_0003_0001_0002",
+      "delivery_order": 2,
+      "dialogue": []
+    },
+    {
+      "cid": "frame_scene_0001_0001",
+      "delivery_order": 1,
+      "evt_id": "evt_beat_scene_0001_0001_0001",
+      "dialogue": []
+    },
+    {
+      "cid": "frame_scene_0001_0002",
+      "delivery_order": 2,
+      "evt_id": "evt_beat_scene_0001_0002_0001",
+      "dialogue": [
+        "spk_dlg_0002_0001"
+      ]
+    },
+    {
+      "cid": "frame_scene_0001_0003",
+      "delivery_order": 3,
+      "evt_id": "evt_beat_scene_0001_0003_0001",
+      "dialogue": [
+        "spk_dlg_0003_0001"
+      ]
+    },
+    {
+      "cid": "frame_scene_0002_0001",
+      "delivery_order": 1,
+      "evt_id": "evt_beat_scene_0002_0001_0001",
+      "dialogue": []
+    },
+    {
+      "cid": "frame_scene_0002_0002",
+      "delivery_order": 2,
+      "evt_id": "evt_beat_scene_0002_0001_0002",
+      "dialogue": []
+    },
+    {
+      "cid": "frame_scene_0003_0001",
+      "delivery_order": 1,
+      "evt_id": "evt_beat_scene_0003_0001_0001",
+      "dialogue": [
+        "spk_dlg_0004_0001"
+      ]
+    },
+    {
+      "cid": "frame_scene_0003_0002",
+      "delivery_order": 2,
+      "evt_id": "evt_beat_scene_0003_0001_0002",
+      "dialogue": []
+    },
+    {
+      "cid": "spk_dlg_0002_0001",
+      "text": "Sanitized spoken line 1",
+      "speaker": "cast_fixture"
+    },
+    {
+      "cid": "spk_dlg_0003_0001",
+      "text": "Sanitized spoken line 2",
+      "speaker": "cast_fixture"
+    },
+    {
+      "cid": "spk_dlg_0004_0001",
+      "text": "Sanitized spoken line 3",
+      "speaker": "cast_fixture"
+    }
+  ],
+  "outline_surface": {
+    "values": {
+      "outline.items": [
+        {
+          "id": "chr_0001",
+          "line": "Sanitized story moment 1",
+          "lane_seq": 1
+        },
+        {
+          "id": "chr_0002",
+          "line": "Sanitized story moment 2",
+          "lane_seq": 2
+        },
+        {
+          "id": "chr_0003",
+          "line": "Sanitized story moment 3",
+          "lane_seq": 3
+        },
+        {
+          "id": "chr_0004",
+          "line": "Sanitized story moment 4",
+          "lane_seq": 4
+        },
+        {
+          "id": "chr_0005",
+          "line": "Sanitized story moment 5",
+          "lane_seq": 5
+        }
+      ]
+    }
+  },
+  "outline_packet": {
+    "available": true,
+    "format": "storyatom.outline_package.v1",
+    "events": [
+      {
+        "cid": "chr_0001",
+        "chr": {
+          "cid": "chr_0001",
+          "strings": {
+            "line": "Sanitized story moment 1"
+          }
+        },
+        "dialogue": []
+      },
+      {
+        "cid": "chr_0002",
+        "chr": {
+          "cid": "chr_0002",
+          "strings": {
+            "line": "Sanitized story moment 2"
+          }
+        },
+        "dialogue": [
+          {
+            "cid": "spk_dlg_0002_0001",
+            "kind": "spk",
+            "strings": {
+              "speaker": "cast_fixture"
+            }
+          }
+        ]
+      },
+      {
+        "cid": "chr_0003",
+        "chr": {
+          "cid": "chr_0003",
+          "strings": {
+            "line": "Sanitized story moment 3"
+          }
+        },
+        "dialogue": [
+          {
+            "cid": "spk_dlg_0003_0001",
+            "kind": "spk",
+            "strings": {
+              "speaker": "cast_fixture"
+            }
+          }
+        ]
+      },
+      {
+        "cid": "chr_0004",
+        "chr": {
+          "cid": "chr_0004",
+          "strings": {
+            "line": "Sanitized story moment 4"
+          }
+        },
+        "dialogue": []
+      },
+      {
+        "cid": "chr_0005",
+        "chr": {
+          "cid": "chr_0005",
+          "strings": {
+            "line": "Sanitized story moment 5"
+          }
+        },
+        "dialogue": [
+          {
+            "cid": "spk_dlg_0004_0001",
+            "kind": "spk",
+            "strings": {
+              "speaker": "cast_fixture"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "scripts_packet": {
+    "available": true,
+    "format": "storyatom.scripts_package.v1",
+    "events": [],
+    "containers": [
+      {
+        "cid": "scene_0001",
+        "frames": [
+          {
+            "cid": "frame_scene_0001_0001",
+            "picture": {
+              "strings": {
+                "delivery_order": 1,
+                "evt_id": "evt_beat_scene_0001_0001_0001",
+                "container_id": "scene_0001"
+              }
+            },
+            "dialogue": []
+          },
+          {
+            "cid": "frame_scene_0001_0002",
+            "picture": {
+              "strings": {
+                "delivery_order": 2,
+                "evt_id": "evt_beat_scene_0001_0002_0001",
+                "container_id": "scene_0001"
+              }
+            },
+            "dialogue": [
+              {
+                "cid": "spk_dlg_0002_0001",
+                "kind": "spk",
+                "strings": {
+                  "speaker": "cast_fixture"
+                }
+              }
+            ]
+          },
+          {
+            "cid": "frame_scene_0001_0003",
+            "picture": {
+              "strings": {
+                "delivery_order": 3,
+                "evt_id": "evt_beat_scene_0001_0003_0001",
+                "container_id": "scene_0001"
+              }
+            },
+            "dialogue": [
+              {
+                "cid": "spk_dlg_0003_0001",
+                "kind": "spk",
+                "strings": {
+                  "speaker": "cast_fixture"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "cid": "scene_0002",
+        "frames": [
+          {
+            "cid": "frame_scene_0002_0001",
+            "picture": {
+              "strings": {
+                "delivery_order": 1,
+                "evt_id": "evt_beat_scene_0002_0001_0001",
+                "container_id": "scene_0002"
+              }
+            },
+            "dialogue": []
+          },
+          {
+            "cid": "frame_scene_0002_0002",
+            "picture": {
+              "strings": {
+                "delivery_order": 2,
+                "evt_id": "evt_beat_scene_0002_0001_0002",
+                "container_id": "scene_0002"
+              }
+            },
+            "dialogue": []
+          }
+        ]
+      },
+      {
+        "cid": "scene_0003",
+        "frames": [
+          {
+            "cid": "frame_scene_0003_0001",
+            "picture": {
+              "strings": {
+                "delivery_order": 1,
+                "evt_id": "evt_beat_scene_0003_0001_0001",
+                "container_id": "scene_0003"
+              }
+            },
+            "dialogue": [
+              {
+                "cid": "spk_dlg_0004_0001",
+                "kind": "spk",
+                "strings": {
+                  "speaker": "cast_fixture"
+                }
+              }
+            ]
+          },
+          {
+            "cid": "frame_scene_0003_0002",
+            "picture": {
+              "strings": {
+                "delivery_order": 2,
+                "evt_id": "evt_beat_scene_0003_0001_0002",
+                "container_id": "scene_0003"
+              }
+            },
+            "dialogue": []
+          }
+        ]
+      }
+    ]
+  }
+}

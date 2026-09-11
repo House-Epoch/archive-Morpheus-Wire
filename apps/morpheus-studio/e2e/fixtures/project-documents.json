@@ -1,0 +1,435 @@
+{
+  "completed-comic-mixed-event-ids": {
+    "version": 1,
+    "projectId": "fixture-comic",
+    "events": [
+      {
+        "id": "chr_0001",
+        "sequence": 1,
+        "title": "A visitor arrives.",
+        "dialogue": [
+          {
+            "id": "dlgx_001",
+            "speaker": "cast_visitor",
+            "text": "Hello.",
+            "parenthetical": ""
+          },
+          {
+            "id": "dlgx_002",
+            "speaker": "cast_visitor",
+            "text": "Hello.",
+            "parenthetical": ""
+          }
+        ],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0001",
+          "panel_001"
+        ],
+        "frameIds": [
+          "panel_001"
+        ],
+        "refining": false,
+        "state": "ready",
+        "dialogueState": "ready"
+      },
+      {
+        "id": "chr_0002",
+        "sequence": 2,
+        "title": "A visitor arrives.",
+        "dialogue": [],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0002"
+        ],
+        "frameIds": [],
+        "refining": false,
+        "state": "ready",
+        "dialogueState": "missing"
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "INVALID_COMPLETE_STATE",
+        "sourceId": "chr_0002"
+      }
+    ]
+  },
+  "completed-film-current": {
+    "version": 1,
+    "projectId": "fixture-film",
+    "events": [
+      {
+        "id": "chr_0001",
+        "sequence": 1,
+        "title": "A visitor arrives.",
+        "dialogue": [
+          {
+            "id": "dlgx_001",
+            "speaker": "cast_visitor",
+            "text": "Hello.",
+            "parenthetical": ""
+          },
+          {
+            "id": "dlgx_002",
+            "speaker": "cast_visitor",
+            "text": "Hello.",
+            "parenthetical": ""
+          }
+        ],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0001",
+          "frame_001"
+        ],
+        "frameIds": [
+          "frame_001"
+        ],
+        "refining": false,
+        "state": "ready",
+        "dialogueState": "ready"
+      },
+      {
+        "id": "chr_0002",
+        "sequence": 2,
+        "title": "A visitor arrives.",
+        "dialogue": [],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0002"
+        ],
+        "frameIds": [],
+        "refining": false,
+        "state": "ready",
+        "dialogueState": "missing"
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "INVALID_COMPLETE_STATE",
+        "sourceId": "chr_0002"
+      }
+    ]
+  },
+  "completed-film-mixed-event-ids": {
+    "version": 1,
+    "projectId": "fixture-persisted-film",
+    "events": [
+      {
+        "id": "chr_0001",
+        "sequence": 1,
+        "title": "Sanitized story moment 1",
+        "dialogue": [],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0001",
+          "frame_scene_0001_0001"
+        ],
+        "frameIds": [
+          "frame_scene_0001_0001"
+        ],
+        "refining": false,
+        "state": "ready",
+        "dialogueState": "not_applicable"
+      },
+      {
+        "id": "chr_0002",
+        "sequence": 2,
+        "title": "Sanitized story moment 2",
+        "dialogue": [
+          {
+            "id": "spk_dlg_0002_0001",
+            "speaker": "cast_fixture",
+            "text": "Sanitized spoken line 1",
+            "parenthetical": ""
+          }
+        ],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0002",
+          "frame_scene_0001_0002"
+        ],
+        "frameIds": [
+          "frame_scene_0001_0002"
+        ],
+        "refining": false,
+        "state": "ready",
+        "dialogueState": "ready"
+      },
+      {
+        "id": "chr_0003",
+        "sequence": 3,
+        "title": "Sanitized story moment 3",
+        "dialogue": [
+          {
+            "id": "spk_dlg_0003_0001",
+            "speaker": "cast_fixture",
+            "text": "Sanitized spoken line 2",
+            "parenthetical": ""
+          }
+        ],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0003",
+          "frame_scene_0001_0003"
+        ],
+        "frameIds": [
+          "frame_scene_0001_0003"
+        ],
+        "refining": false,
+        "state": "ready",
+        "dialogueState": "ready"
+      },
+      {
+        "id": "chr_0004",
+        "sequence": 4,
+        "title": "Sanitized story moment 4",
+        "dialogue": [],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0004",
+          "frame_scene_0002_0001",
+          "frame_scene_0002_0002"
+        ],
+        "frameIds": [
+          "frame_scene_0002_0001",
+          "frame_scene_0002_0002"
+        ],
+        "refining": false,
+        "state": "ready",
+        "dialogueState": "not_applicable"
+      },
+      {
+        "id": "chr_0005",
+        "sequence": 5,
+        "title": "Sanitized story moment 5",
+        "dialogue": [
+          {
+            "id": "spk_dlg_0004_0001",
+            "speaker": "cast_fixture",
+            "text": "Sanitized spoken line 3",
+            "parenthetical": ""
+          }
+        ],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0005",
+          "frame_scene_0003_0001",
+          "frame_scene_0003_0002"
+        ],
+        "frameIds": [
+          "frame_scene_0003_0001",
+          "frame_scene_0003_0002"
+        ],
+        "refining": false,
+        "state": "ready",
+        "dialogueState": "ready"
+      }
+    ],
+    "diagnostics": []
+  },
+  "completed-video-export": {
+    "version": 1,
+    "projectId": "fixture-film",
+    "events": [
+      {
+        "id": "chr_0001",
+        "sequence": 1,
+        "title": "A visitor arrives.",
+        "dialogue": [
+          {
+            "id": "dlgx_001",
+            "speaker": "cast_visitor",
+            "text": "Hello.",
+            "parenthetical": ""
+          },
+          {
+            "id": "dlgx_002",
+            "speaker": "cast_visitor",
+            "text": "Hello.",
+            "parenthetical": ""
+          }
+        ],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0001",
+          "frame_001"
+        ],
+        "frameIds": [
+          "frame_001"
+        ],
+        "refining": false,
+        "state": "ready",
+        "dialogueState": "ready"
+      },
+      {
+        "id": "chr_0002",
+        "sequence": 2,
+        "title": "A visitor arrives.",
+        "dialogue": [],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0002"
+        ],
+        "frameIds": [],
+        "refining": false,
+        "state": "ready",
+        "dialogueState": "missing"
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "INVALID_COMPLETE_STATE",
+        "sourceId": "chr_0002"
+      }
+    ]
+  },
+  "legacy-film": {
+    "version": 1,
+    "projectId": "fixture-film",
+    "events": [
+      {
+        "id": "chr_0001",
+        "sequence": 1,
+        "title": "A visitor arrives.",
+        "dialogue": [
+          {
+            "id": "dlgx_001",
+            "speaker": "cast_visitor",
+            "text": "Hello.",
+            "parenthetical": ""
+          },
+          {
+            "id": "dlgx_002",
+            "speaker": "cast_visitor",
+            "text": "Hello.",
+            "parenthetical": ""
+          }
+        ],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0001"
+        ],
+        "frameIds": [],
+        "refining": false,
+        "state": "ready",
+        "dialogueState": "ready"
+      },
+      {
+        "id": "chr_0002",
+        "sequence": 2,
+        "title": "A visitor arrives.",
+        "dialogue": [],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0002"
+        ],
+        "frameIds": [],
+        "refining": false,
+        "state": "ready",
+        "dialogueState": "missing"
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "INVALID_COMPLETE_STATE",
+        "sourceId": "chr_0002"
+      }
+    ]
+  },
+  "partial-generating-film": {
+    "version": 1,
+    "projectId": "fixture-film",
+    "events": [
+      {
+        "id": "chr_0001",
+        "sequence": 1,
+        "title": "A visitor arrives.",
+        "dialogue": [],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0001"
+        ],
+        "frameIds": [],
+        "refining": true,
+        "state": "partial",
+        "dialogueState": "generating"
+      },
+      {
+        "id": "chr_0002",
+        "sequence": 2,
+        "title": "A visitor arrives.",
+        "dialogue": [],
+        "action": [],
+        "participants": [],
+        "locations": [],
+        "props": [],
+        "production": [],
+        "sourceIds": [
+          "chr_0002"
+        ],
+        "frameIds": [],
+        "refining": true,
+        "state": "partial",
+        "dialogueState": "generating"
+      }
+    ],
+    "diagnostics": []
+  }
+}

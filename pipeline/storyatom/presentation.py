@@ -202,6 +202,234 @@ def _collect_gaps(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return gaps
 
 
+def project_document(*, project_id: str, status: str, nodes: list[dict[str, Any]],
+                     outline_surface: dict[str, Any], outline_packet: dict | None,
+                     scripts_packet: dict | None, edges: list[dict] | None = None) -> dict[str, Any]:
+    """Read-only Project view over existing authored identity and lineage.
+
+    IDs remain project-scoped Story Atom IDs. No text/ordinal matching and no
+    writes. Ambiguous delivery units remain visible instead of merging stories.
+    Call within the workspace's graph read scope; nodes are flattened by its
+    existing StoryAtomGraph adapter.
+    """
+    index = {str(n['cid']): n for n in nodes if n.get('cid')}
+    events: dict[str, dict] = {}
+    diagnostics: list[dict] = []
+    reported: set[tuple[str, str]] = set()
+    active = status in {'generating_assets', 'generating_script'}
+
+    def diagnose(code: str, source: str) -> None:
+        if (code, source) not in reported:
+            reported.add((code, source))
+            diagnostics.append({'code': code, 'sourceId': source})
+            LOGGER.warning('%s project_id=%s source_id=%s', code, project_id, source)
+
+    def refs(value: Any) -> list[str]:
+        if isinstance(value, str):
+            return [value] if value else []
+        if isinstance(value, list):
+            return [v for item in value for v in refs(item)]
+        if isinstance(value, dict):
+            return refs(value.get('cid') or value.get('id') or value.get('chr_id'))
+        return []
+
+    def add_unique(target: list, additions: list) -> None:
+        for item in additions:
+            if item and item not in target:
+                target.append(item)
+
+    def ensure(cid: str, title: str = '') -> dict:
+        if cid not in events:
+            events[cid] = {'id': cid, 'sequence': 0, 'title': title,
+                           'dialogue': [], 'action': [], 'participants': [],
+                           'locations': [], 'props': [], 'production': [],
+                           'sourceIds': [cid], 'frameIds': [], 'refining': active,
+                           'state': 'partial' if active else 'failed' if status == 'failed' else 'ready',
+                           'dialogueState': 'generating' if active else 'missing'}
+        elif title and not events[cid]['title']:
+            events[cid]['title'] = title
+        return events[cid]
+
+    # Chronicle insertion order is the existing outline contract. lane_seq is
+    # only local to a lane, never a global display number or identity source.
+    for row in (outline_surface.get('values') or {}).get('outline.items') or []:
+        cid = _text(row.get('id'))
+        if not cid:
+            diagnose('UNMATCHED_EVENT_SOURCE', 'outline-without-id')
+            continue
+        event = ensure(cid, _text(row.get('line')))
+        add_unique(event['participants'], refs(row.get('participants')))
+        for pos, line in enumerate(row.get('dialogueLines') or []):
+            if _text(line.get('text')):
+                event['dialogue'].append({'id': _text(line.get('id')) or f'{cid}:legacy-line:{pos}',
+                                          'speaker': _text(line.get('speaker')), 'text': _text(line.get('text'))})
+    for row in (outline_packet or {}).get('events') or []:
+        cid = _text(row.get('cid') or (row.get('chr') or {}).get('cid'))
+        if cid:
+            ensure(cid, _text(((row.get('chr') or {}).get('strings') or {}).get('line')))
+    for cid, node in index.items():
+        if cid.startswith('chr_'):
+            event = ensure(cid, _text(node.get('line')))
+            add_unique(event['participants'], refs(node.get('participants')))
+
+    lineage_keys = ('canonical_event_id', 'chr_id', 'chr_ids', 'source_event_id',
+                    'source_events', 'chr_events', 'evt_id', 'event_id',
+                    'beat_id', 'parent_beat_id')
+    owners_cache: dict[str, set[str]] = {}
+    parents: dict[str, list[str]] = {}
+    spoken_owners: dict[str, set[str]] = {}
+    for cid, row in index.items():
+        if cid.startswith('beat_'):
+            for child in refs(row.get('events')):
+                parents.setdefault(child, []).append(cid)
+        if cid.startswith('chr_'):
+            for line in refs(row.get('dialogue')):
+                spoken_owners.setdefault(line, set()).add(cid)
+    for edge in edges or []:
+        source, dest = _text(edge.get('from_cid')), _text(edge.get('to_cid'))
+        kind = edge.get('type')
+        if kind in {'belongs_to', 'cites', 'depicts'} and not source.startswith(('chr_', 'scene_', 'page_')):
+            parents.setdefault(source, []).append(dest)
+        elif kind == 'owns' and source.startswith('beat_'):
+            parents.setdefault(dest, []).append(source)
+
+    def owners(cid: str, seen: frozenset[str] = frozenset()) -> set[str]:
+        if cid in seen:
+            return set()
+        if cid.startswith('chr_') and cid in events:
+            return {cid}
+        if cid in owners_cache:
+            return owners_cache[cid]
+        node = index.get(cid, {})
+        found: set[str] = set()
+        for tier in [('canonical_event_id',), ('chr_id', 'chr_ids', 'source_event_id'),
+                     ('source_events', 'chr_events'), ('evt_id', 'event_id'), ('beat_id', 'parent_beat_id')]:
+            for key in tier:
+                for pointer in refs(node.get(key)):
+                    found.update(owners(pointer, seen | {cid}))
+            if found:
+                break
+        # An authored beat owns its evt nodes. Only its explicit source_events
+        # can supply lineage; neither the beat name nor its number does.
+        if not found:
+            for parent in parents.get(cid, []):
+                found.update(owners(parent, seen | {cid}))
+        if not seen:
+            owners_cache[cid] = found
+        return found
+
+    def target(cid: str, extra: dict | None = None) -> dict:
+        found = set(owners(cid))
+        if extra:
+            for key in lineage_keys:
+                for pointer in refs(extra.get(key)):
+                    found.update(owners(pointer))
+        if len(found) == 1:
+            event = events[next(iter(found))]
+            add_unique(event['sourceIds'], [cid])
+            return event
+        diagnose('AMBIGUOUS_EVENT_MATCH' if found else 'UNMATCHED_EVENT_SOURCE', cid)
+        # Several pictures may name the same unresolved delivery event. Retain
+        # that exact identity without creating one fake story event per frame.
+        unresolved = _text((extra or {}).get('evt_id') or (extra or {}).get('event_id')) or cid
+        event = ensure(unresolved, _text((extra or index.get(cid, {})).get('description')))
+        add_unique(event['sourceIds'], [cid])
+        return event
+
+    def dialogue(event: dict, row: dict) -> None:
+        cid = _text(row.get('cid') or row.get('id'))
+        # Legacy packets list spk_ with speaker/delivery but omit its text.
+        # The exact referenced graph row remains the authored text authority.
+        fields = {**index.get(cid, {}), **(row.get('strings') or row)}
+        text = _text(fields.get('text') or fields.get('line') or fields.get('dialogue'))
+        if not text:
+            if cid:
+                diagnose('ORPHAN_DIALOGUE', cid)
+            return
+        if not cid:
+            diagnose('UNMATCHED_EVENT_SOURCE', event['id'] + ':dialogue-without-id')
+            # Retain each occurrence; never collapse repeated text.
+            cid = f"{event['id']}:unkeyed:{len(event['dialogue'])}"
+        replacements = set(refs(fields.get('rewords')))
+        event['dialogue'][:] = [line for line in event['dialogue'] if line['id'] not in replacements]
+        line = {'id': cid, 'speaker': _text(fields.get('speaker') or fields.get('character')),
+                'text': text, 'parenthetical': _text(fields.get('delivery') or fields.get('tone'))}
+        previous = next((i for i, old in enumerate(event['dialogue']) if old['id'] == cid), None)
+        if previous is None:
+            event['dialogue'].append(line)
+        else:
+            event['dialogue'][previous] = line
+
+    def enrich(event: dict, row: dict) -> None:
+        for key, destination in [('bodies', 'participants'), ('extras', 'participants'),
+                                 ('places', 'locations'), ('props', 'props')]:
+            add_unique(event[destination], [_text(item.get('cid')) or _text((item.get('strings') or {}).get('name'))
+                                            for item in row.get(key) or []])
+        for line in row.get('dialogue') or []:
+            if isinstance(line, dict):
+                line_id = _text(line.get('cid') or line.get('id'))
+                assigned = owners(line_id) or spoken_owners.get(line_id, set())
+                dialogue(events[next(iter(assigned))] if len(assigned) == 1 else event, line)
+        for motion in row.get('motion') or []:
+            fields = motion.get('strings') or motion
+            add_unique(event['action'], [_text(fields.get('description') or fields.get('line') or fields.get('action'))])
+
+    for row in (outline_packet or {}).get('events') or []:
+        cid = _text(row.get('cid') or (row.get('chr') or {}).get('cid'))
+        if cid:
+            enrich(ensure(cid), row)
+    for container in [*((scripts_packet or {}).get('containers') or []),
+                      {'frames': (scripts_packet or {}).get('orphans') or []}]:
+        for frame in container.get('frames') or []:
+            cid = _text(frame.get('cid'))
+            if not cid:
+                diagnose('ORPHAN_FRAME', 'picture-without-id')
+                continue
+            fields = (frame.get('picture') or {}).get('strings') or {}
+            event = target(cid, fields)
+            add_unique(event['frameIds'], [cid])
+            enrich(event, frame)
+            add_unique(event['action'], [_text(fields.get('composition') or fields.get('description') or fields.get('focus'))])
+    # Direct graph dialogue covers older packets and early wave data. Native
+    # rewords is the only replacement authority; process extracts first.
+    delivered_ids = {line['id'] for event in events.values() for line in event['dialogue']}
+    line_nodes = [n for n in nodes if str(n.get('cid', '')).startswith(('dlg_', 'spk_', 'dlgx_'))
+                  and (n['cid'] in spoken_owners or n['cid'] in delivered_ids
+                       or str(n['cid']).startswith('dlgx_') or any(n.get(k) for k in lineage_keys))]
+    for node in sorted(line_nodes, key=lambda n: str(n['cid']).startswith('dlgx_')):
+        found = owners(str(node['cid']))
+        if not found:
+            found = spoken_owners.get(str(node['cid']), set())
+        if len(found) == 1:
+            dialogue(events[next(iter(found))], node)
+        elif not any(node['cid'] == line['id'] for event in events.values() for line in event['dialogue']):
+            diagnose('AMBIGUOUS_EVENT_MATCH' if found else 'ORPHAN_DIALOGUE', str(node['cid']))
+
+    sequence_seen: set[tuple[str, str]] = set()
+    for sequence, event in enumerate(events.values(), 1):
+        event['sequence'] = sequence
+        event['dialogue'] = list({line['id']: line for line in event['dialogue']}.values())
+        if not event['title']:
+            event['title'] = f'Moment {sequence}'
+        node = index.get(event['id'], {})
+        if event['dialogue']:
+            event['dialogueState'] = 'ready'
+        elif node.get('dialogue_state') == 'not_applicable':
+            event['dialogueState'] = 'not_applicable'
+        elif not active and 'dialogue' in node and node['dialogue'] == []:
+            # An explicit empty authored dialogue assignment is a silent
+            # moment. An absent field or unresolved pointer is still missing.
+            event['dialogueState'] = 'not_applicable'
+        elif status == 'complete':
+            # Missing is an explicit integrity state, never fake activity.
+            diagnose('INVALID_COMPLETE_STATE', event['id'])
+        ordinal = (_text(node.get('lane')), _text(node.get('lane_seq')))
+        if ordinal[1] and ordinal in sequence_seen:
+            diagnose('DUPLICATE_CANONICAL_SEQUENCE', event['id'])
+        sequence_seen.add(ordinal)
+    return {'version': 1, 'projectId': project_id, 'events': list(events.values()), 'diagnostics': diagnostics}
+
+
 __all__ = [
     "OUTLINE_FORMAT",
     "OUTLINE_RELPATH",
@@ -212,4 +440,5 @@ __all__ = [
     "load_scripts_package",
     "overlay_outline_sockets",
     "packet_snapshot",
+    "project_document",
 ]

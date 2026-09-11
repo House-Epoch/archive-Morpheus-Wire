@@ -20,6 +20,7 @@ export interface ProjectEventModel {
   props: string[];
   production: string[];
   refining: boolean;
+  dialogueState?: 'missing' | 'generating' | 'ready' | 'not_applicable';
 }
 
 function entityForLabel(entities: Entity[], label: string): Entity | undefined {
@@ -56,7 +57,7 @@ export function ProjectEvent({ event, entities }: { event: ProjectEventModel; en
   return (
     <article className="project-event" data-testid="project-event" data-chr-event={event.id}>
       <header className="project-event-header">
-        <span className="project-event-index">CHR {String(event.sequence).padStart(2, '0')}</span>
+        <span className="project-event-index">Moment {String(event.sequence).padStart(2, '0')}</span>
         <h3>{event.title}</h3>
         {event.refining ? <span className="project-event-status">Refining</span> : null}
       </header>
@@ -73,9 +74,9 @@ export function ProjectEvent({ event, entities }: { event: ProjectEventModel; en
               <p>{line.text}</p>
             </div>
           );
-        }) : (
+        }) : event.dialogueState === 'generating' ? (
           <p className="project-event-writing">Dialogue is still being written.</p>
-        )}
+        ) : event.dialogueState === 'missing' ? <p className="project-event-missing">No dialogue is available for this moment.</p> : null}
       </div>
 
       {(event.action.length || event.participants.length || event.locations.length || event.props.length || event.production.length) ? (

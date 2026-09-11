@@ -1574,7 +1574,32 @@ export interface ScriptsPackageSnapshot {
   gaps?: StoryAtomPacketGap[];
 }
 
+export interface ProjectDocumentEvent {
+  id: string;
+  sequence: number;
+  title: string;
+  dialogue: { id: string; speaker: string; text: string; parenthetical?: string }[];
+  action: string[];
+  participants: string[];
+  locations: string[];
+  props: string[];
+  production: string[];
+  refining: boolean;
+  state: 'partial' | 'ready' | 'failed';
+  dialogueState: 'missing' | 'generating' | 'ready' | 'not_applicable';
+  sourceIds: string[];
+  frameIds: string[];
+}
+
+export interface ProjectDocument {
+  version: 1;
+  projectId: string;
+  events: ProjectDocumentEvent[];
+  diagnostics: { code: string; sourceId: string }[];
+}
+
 export interface WorkspaceSnapshot {
+  projectDocument?: ProjectDocument | null;
   project: Project;
   creativeConcept: CreativeConcept;
   skeletonPlan: SkeletonPlan;
