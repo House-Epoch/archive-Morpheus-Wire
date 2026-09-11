@@ -12,6 +12,20 @@ export interface JourneySectionDef {
 const VIDEO_SCOPES = new Set<string>(['film', 'short_story', 'trailer', 'music_video']);
 const FRAME_SCOPES = new Set<string>(['film', 'short_story', 'trailer', 'music_video']);
 
+function normalizedScopes(scopes: readonly ProjectScope[] | null | undefined): Set<string> {
+  return new Set((scopes || []).map((scope) => String(scope || '').trim().toLowerCase()).filter(Boolean));
+}
+
+/**
+ * A comic-only project uses Pages as its visual-production destination. Mixed
+ * projects keep film-style Frames/Video progress because those sections still
+ * exist alongside Pages.
+ */
+function usesPageProduction(scopes: readonly ProjectScope[] | null | undefined): boolean {
+  const active = normalizedScopes(scopes);
+  return active.has('comic') && ![...active].some((scope) => FRAME_SCOPES.has(scope) || VIDEO_SCOPES.has(scope));
+}
+
 export function journeySectionForTab(tab: TabType): JourneySectionId {
   if (tab === 'cast' || tab === 'locations' || tab === 'props') return 'world';
   if (tab === 'storyboard') return 'frames';
@@ -33,7 +47,7 @@ export function tabForWorldSection(section: WorldSectionId): TabType {
 }
 
 export function journeySectionsForScopes(scopes: readonly ProjectScope[] | null | undefined): JourneySectionDef[] {
-  const active = new Set((scopes || []).map((scope) => String(scope || '').trim().toLowerCase()).filter(Boolean));
+  const active = normalizedScopes(scopes);
   const unknown = active.size === 0;
   const rendersFrames = unknown || [...active].some((scope) => FRAME_SCOPES.has(scope));
   const rendersVideo = unknown || [...active].some((scope) => VIDEO_SCOPES.has(scope));
@@ -59,7 +73,11 @@ export function preferredWorldTab(
   return 'cast';
 }
 
-export function journeyWorkingSection(status?: ProjectStatus | null): JourneySectionId | null {
+export function journeyWorkingSection(
+  status?: ProjectStatus | null,
+  scopes?: readonly ProjectScope[] | null,
+): JourneySectionId | null {
+  const pageProduction = usesPageProduction(scopes);
   switch (status) {
     case 'draft':
     case 'onboarding':
@@ -74,17 +92,21 @@ export function journeyWorkingSection(status?: ProjectStatus | null): JourneySec
       return 'world';
     case 'generating_frames':
     case 'timeline_review':
-      return 'frames';
+      return pageProduction ? 'pages' : 'frames';
     case 'generating_video':
     case 'video_review':
     case 'generating_export':
-      return 'video';
+      return pageProduction ? 'pages' : 'video';
     default:
       return null;
   }
 }
 
-export function journeyProgressLabel(status?: ProjectStatus | null): string {
+export function journeyProgressLabel(
+  status?: ProjectStatus | null,
+  scopes?: readonly ProjectScope[] | null,
+): string {
+  const pageProduction = usesPageProduction(scopes);
   switch (status) {
     case 'draft':
     case 'onboarding': return 'Starting';
@@ -95,9 +117,9 @@ export function journeyProgressLabel(status?: ProjectStatus | null): string {
     case 'reference_review': return 'Review';
     case 'generating_script': return 'Refining';
     case 'script_review': return 'Review';
-    case 'generating_frames': return 'Framing';
+    case 'generating_frames': return pageProduction ? 'Drawing' : 'Framing';
     case 'timeline_review': return 'Review';
-    case 'generating_video': return 'Rendering';
+    case 'generating_video': return pageProduction ? 'Composing' : 'Rendering';
     case 'video_review': return 'Review';
     case 'generating_export': return 'Packaging';
     case 'complete': return 'Ready';
@@ -113,21 +135,22 @@ export function journeySectionAvailable(
   section: JourneySectionId,
   context: {
     status?: ProjectStatus | null;
+    scopes?: readonly ProjectScope[] | null;
     worldCount: number;
     frameCount: number;
     videoCount: number;
     pageCount: number;
   },
 ): boolean {
+  const working = journeyWorkingSection(context.status, context.scopes);
   if (section === 'project') return true;
-  if (section === 'world') return context.worldCount > 0 || journeyWorkingSection(context.status) === 'world';
+  if (section === 'world') return context.worldCount > 0 || working === 'world';
   if (section === 'frames') {
-    const working = journeyWorkingSection(context.status);
     return context.frameCount > 0 || working === 'frames' || working === 'video';
   }
   if (section === 'pages') {
-    return context.pageCount > 0 || context.status === 'timeline_review' || context.status === 'video_review' || context.status === 'complete';
+    return context.pageCount > 0 || working === 'pages' || context.status === 'complete';
   }
-  if (section === 'video') return context.videoCount > 0 || journeyWorkingSection(context.status) === 'video' || context.status === 'complete';
+  if (section === 'video') return context.videoCount > 0 || working === 'video' || context.status === 'complete';
   return false;
 }
