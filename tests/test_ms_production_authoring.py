@@ -95,6 +95,14 @@ class ProductionAuthoringTests(unittest.TestCase):
             response['result']['moment_accounts'][0]['treatment'] = treatment
             self.assertEqual(self.accept(response)['diagnostic']['code'], 'OMISSION_UNAUTHORIZED')
 
+    def test_choreography_extent_beyond_source_is_refused_without_clamping(self):
+        self.args['projected_graph']['nodes'].append({
+            'cid': 'cho_0006', 'scope': 'full-feature', 'fields': {'extent': [2782, 2790]}})
+        with self.assertRaisesRegex(ContractError, 'SOURCE_EXTENT_BOUNDS at /nodes/cho_0006/extent'):
+            self.prepared()
+        self.args['projected_graph']['nodes'][-1]['fields']['extent'] = [1, 1]
+        self.prepared()
+
     def test_bad_source_extent_blocks_but_extracted_line_is_authoritative(self):
         node = self.args['projected_graph']['nodes'][-1]
         node['fields']['extent'] = [100, 102]

@@ -1099,24 +1099,23 @@ def _viewer_emit_problems(
 
 
 def _dialogue_source_problem(spec: AgentSpec, item: dict[str, Any], *, store: Store) -> str:
-    """Validate source coordinates before dependent authors consume dialogue tags."""
-    if spec.name != "dialogue_agent" or item.get("mode") not in {"quoted", "thought", "written", "sung"}:
-        return ""
+    """Validate source coordinates before they become a committed graph claim."""
+    performable = spec.name == "dialogue_agent" and item.get("mode") in {"quoted", "thought", "written", "sung"}
+    if item.get("extent") is None:
+        return "performable dialogue requires its exact source extent" if performable else ""
     from types import SimpleNamespace
     from storyatom.contracts.production_authoring import _check_source
 
     sandbox = Path(store.path).parent
     paths = [path for path in (sandbox / "source/grid.json", sandbox / "source/source_grid.json") if path.is_file()]
     if len(paths) != 1:
-        return "one original source grid is required to validate dialogue coordinates"
-    if item.get("extent") is None:
-        return "performable dialogue requires its exact source extent"
+        return "one original source grid is required to validate source coordinates"
     try:
         grid = json.loads(paths[0].read_text(encoding="utf-8"))
         text = "\n".join(row["text"] for row in grid["rows"])
         _check_source([SimpleNamespace(cid=item["cid"], fields=item)], text, grid)
-    except Exception as exc:
-        return f"{exc}; copy the original words and punctuation from the cited span; split interrupted quotations into exact source segments"
+    except Exception as ext:
+        return f"{ext}; copy the original words from the cited span; do not invent or clamp coordinates"
     return ""
 
 

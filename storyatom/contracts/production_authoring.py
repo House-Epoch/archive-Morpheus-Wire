@@ -73,7 +73,7 @@ def _output_schema(phase):
 
 def _check_source(nodes, source_text, grid_data, *, require_verbatim_text=False):
     require(isinstance(source_text, str) and bool(source_text), 'SOURCE_REQUIRED', '/source_text', 'complete original source text required')
-    has_extent = any(node.cid.startswith(('dlg_', 'spk_')) and 'extent' in node.fields for node in nodes)
+    has_extent = any('extent' in node.fields for node in nodes)
     require(not has_extent or isinstance(grid_data, dict), 'SOURCE_GRID_REQUIRED', '/source_grid', 'exact original coordinate grid required to check dialogue extents')
     if not grid_data:
         return

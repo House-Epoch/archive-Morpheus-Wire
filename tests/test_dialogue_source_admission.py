@@ -37,12 +37,29 @@ class DialogueSourceAdmission(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with Store(root/'store.db','story') as store:
-                node={'cid':'dlg_0001','mode':'quoted','line':'Wait.'}
+                node={'cid':'dlg_0001','mode':'quoted','line':'Wait.', 'extent': [1, 1]}
                 self.assertIn('source grid',_dialogue_source_problem(AGENTS['dialogue_agent'],node,store=store))
                 (root/'source').mkdir()
                 grid = Grid(rows=reflow('Wait.', 'pitch.md'), files=['pitch.md'])
                 (root/'source/grid.json').write_text(json.dumps(grid.to_dict()), encoding='utf-8')
+                node.pop('extent')
                 self.assertIn('exact source extent', _dialogue_source_problem(AGENTS['dialogue_agent'], node, store=store))
+
+    def test_choreography_coordinates_are_refused_before_canonical_write(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'source').mkdir()
+            grid = Grid(rows=reflow('Mara opens the door.', 'pitch.md'), files=['pitch.md'])
+            (root / 'source/grid.json').write_text(json.dumps(grid.to_dict()), encoding='utf-8')
+            with Store(root / 'store.db', 'story') as store:
+                node = {'cid': 'cho_0006', 'extent': [2782, 2790]}
+                problems = []
+                written, _ = _write_nodes(AGENTS['choreography_agent'], {'nodes': [node]},
+                    store=store, run='test', scope=None, freedom=None, problems=problems, advisories=[])
+                self.assertEqual(written, [])
+                self.assertIsNone(store.node(node['cid']))
+                self.assertTrue(any('SOURCE_EXTENT_BOUNDS' in problem for problem in problems))
+                self.assertEqual(node['extent'], [2782, 2790])
 
     def test_paraphrase_mode_does_not_claim_verbatim_words(self):
         with tempfile.TemporaryDirectory() as directory:
