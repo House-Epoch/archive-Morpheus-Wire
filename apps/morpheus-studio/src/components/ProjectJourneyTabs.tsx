@@ -51,8 +51,8 @@ export function ProjectJourneyTabs({
   const videoCount = timelineFrames.filter((frame) => Boolean(frame.videoUrl)).length + (reports?.finalExport ? 1 : 0);
   const pageCount = comicPages.length;
   const activeSection = journeySectionForTab(activeTab);
-  const workingSection = journeyWorkingSection(currentProject?.status);
-  const progressLabel = journeyProgressLabel(currentProject?.status);
+  const workingSection = journeyWorkingSection(currentProject?.status, currentProject?.projectScopes);
+  const progressLabel = journeyProgressLabel(currentProject?.status, currentProject?.projectScopes);
   // One client-facing World cue replaces three glowing mechanical entity tabs.
   // This is the optional moment to add reference images before generation.
   const worldNeedsAttention = currentProject?.status === 'entity_review' && worldCount > 0;
@@ -71,6 +71,7 @@ export function ProjectJourneyTabs({
           const attention = section.id === 'world' && worldNeedsAttention;
           const available = journeySectionAvailable(section.id, {
             status: currentProject?.status,
+            scopes: currentProject?.projectScopes,
             worldCount,
             frameCount,
             videoCount,
