@@ -50,9 +50,17 @@ export function ProjectJourneyTabs({
   const frameCount = storyboardFrames.length;
   const videoCount = timelineFrames.filter((frame) => Boolean(frame.videoUrl)).length + (reports?.finalExport ? 1 : 0);
   const pageCount = comicPages.length;
+  // Older persisted projects can still carry only the singular projectScope.
+  // Treat it as a one-item scope list until hydration normalizes the project so
+  // a legacy comic never falls through to the unknown/film-shaped journey.
+  const journeyScopes = currentProject?.projectScopes?.length
+    ? currentProject.projectScopes
+    : currentProject?.projectScope
+      ? [currentProject.projectScope]
+      : undefined;
   const activeSection = journeySectionForTab(activeTab);
-  const workingSection = journeyWorkingSection(currentProject?.status, currentProject?.projectScopes);
-  const progressLabel = journeyProgressLabel(currentProject?.status, currentProject?.projectScopes);
+  const workingSection = journeyWorkingSection(currentProject?.status, journeyScopes);
+  const progressLabel = journeyProgressLabel(currentProject?.status, journeyScopes);
   // Film export remains owned by the existing Video workspace. Comic output has
   // no Video destination, so Pages exposes the same export wizard only after a
   // real comic deliverable exists.
@@ -68,14 +76,14 @@ export function ProjectJourneyTabs({
       data-testid="project-journey-tabs"
     >
       <div className="project-journey-track">
-        {journeySectionsForScopes(currentProject?.projectScopes).map((section) => {
+        {journeySectionsForScopes(journeyScopes).map((section) => {
           const Icon = ICONS[section.id];
           const active = activeSection === section.id;
           const working = workingSection === section.id && currentProject?.status !== 'complete';
           const attention = section.id === 'world' && worldNeedsAttention;
           const available = journeySectionAvailable(section.id, {
             status: currentProject?.status,
-            scopes: currentProject?.projectScopes,
+            scopes: journeyScopes,
             worldCount,
             frameCount,
             videoCount,
