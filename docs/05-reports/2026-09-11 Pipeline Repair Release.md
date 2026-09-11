@@ -65,3 +65,19 @@ original owned observation and applying the same current-budget, candidate,
 revision, schema-only and capacity checks. No queue rows or verdicts were edited.
 
 Validation: 135 backend tests pass, including strict v1 shape and replay recovery.
+
+## Coverage failure exposed by both live projects
+
+Blue Door and the new Lantern Relay canary both returned `needs_replan` because
+the vendor compatibility adapter advertised exactly one frame per scene. That
+contradicted ADR-013 and even Lantern Relay's explicit two-shot source. The paid
+responses are retained. Current owner requests now carry a versioned sequential
+coverage policy and pacing guidance; legacy request validation stays unchanged.
+
+A settled old coverage response with the recognized one-frame allocation errors
+can create one deterministic semantic-replan successor. It retains original
+attempt/output references and uses the existing spend reservation. Restart finds
+the same successor; another rejection cannot recursively mint new targets.
+Unknown source/authoring errors remain blocked. The authenticated recovery UI
+checks the saved paid input/output and current authorized budget before offering
+this action. No migration or manual production-state edit is required.

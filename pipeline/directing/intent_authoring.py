@@ -392,7 +392,7 @@ async def _bootstrap_source(runtime):
     await _attach(runtime, imported)
 
 
-async def prepare_claimed_production(runtime, *, clip_capacity_repair=None):
+async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, coverage_compatibility_repair=None):
     """Actual claimed worker preparation entry, called by directing.runtime."""
     from pipeline.directing.executor_config import director_route
     await _bootstrap_source(runtime)
@@ -412,6 +412,10 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None):
     phase = ('visuals' if not refs.get('visual_bible') else 'coverage' if not refs.get('coverage')
         else 'clip_planning' if not refs.get('clip_plan') else 'clip_performance')
     target = 'authoring_' + phase
+    if coverage_compatibility_repair:
+        if phase != 'coverage':
+            raise DirectorInputError('Coverage compatibility repair cannot bypass preparation')
+        target += '_sequential_v1'
     if clip_capacity_repair:
         if phase != 'clip_performance':
             raise DirectorInputError('Capacity repair cannot bypass production preparation')
@@ -485,6 +489,11 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None):
         owner_runtime['clip_capacity_repair'] = clip_capacity_repair
     if phase == 'coverage':
         from pipeline.directing.coverage_capacity import coverage_constraints
+        if runtime.context['plan'].get('format') == 'ms.spend_authorization/v1':
+            owner_runtime['coverage_policy'] = 'ms.sequential_coverage/v1'
+            owner_runtime['production_guidance'] = dict(runtime.context.get('production_guidance') or {})
+            if coverage_compatibility_repair:
+                owner_runtime['coverage_compatibility_repair'] = coverage_compatibility_repair
         owner_runtime['coverage_observer_constraints'] = coverage_constraints(
             config=runtime.config, executor_reference=refs['executor_config'], catalog=catalog,
             catalog_reference=refs['catalog'], plan=runtime.context['plan'],
@@ -527,7 +536,7 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None):
     try:
         await owner.reserve(**runtime.identity, attempt_id=attempt_id, input_reference=input_ref,
             route=director_route(runtime.config), usage_job_id=runtime.context['usage_job_id'],
-            **({'repair': True, 'purpose': 'semantic_replan'} if clip_capacity_repair else
+            **({'repair': True, 'purpose': 'semantic_replan'} if clip_capacity_repair or coverage_compatibility_repair else
                 runtime.reasoning_reservation_options(attempt_id,
                     purpose=(runtime.repair.get('purpose', 'semantic_replan') if getattr(runtime, 'repair', None) else 'normal'))))
     except Exception as exc:
@@ -541,6 +550,20 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None):
 
 
 async def _finish_owner(runtime, owner, paid, phase, target):
+    if (phase == 'coverage' and target == 'authoring_coverage'
+            and paid.get('status') == 'needs_input'
+            and paid.get('reason') == 'paid_response_validation_failed'
+            and paid.get('attempt', {}).get('status') == 'complete'
+            and paid['attempt'].get('outcome') == 'delivered'):
+        from pipeline.production.coverage_recovery import legacy_coverage_rejection
+        attempt = paid['attempt']
+        restored, _ = await owner._restore(runtime.identity['project_id'], runtime.identity['user_id'], attempt)
+        request = json.loads(restored.assembled.task_json)['OWNER_REQUEST']
+        envelope = await runtime.read(paid['output_reference'], 'observation')
+        if legacy_coverage_rejection(runtime.context['plan'], request, envelope):
+            return await prepare_claimed_production(runtime, coverage_compatibility_repair={
+                'original_attempt_id': attempt['id'], 'original_output_reference': paid['output_reference'],
+                'reason': 'Retired compatibility allocation imposed one frame per scene.'})
     rejected_visual = (phase == 'visuals' and paid['status'] == 'needs_input'
                        and paid.get('attempt', {}).get('status') == 'complete')
     if paid['status'] != 'authoring_ready' and not rejected_visual:

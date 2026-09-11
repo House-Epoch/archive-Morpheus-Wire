@@ -343,3 +343,15 @@ Astra low dialogue routing and standard Astra token accounting include cached re
 ### OpenAI report estimates — 2026-09-08
 
 Story Atom's own usage calculator now prices Astra and Sol, including cached reads, cache-write premiums, long-context multipliers and completion-token reasoning subsets. PDF cost summaries say estimated provider cost rather than charged. This fixes zero-dollar OpenAI rows exposed by the recovered Orchid comic wiki. The application and database Sol calculation now apply its documented cache/context multipliers too; additive migration20260908001804 preserves existing component overrides and historical charges. A rolled-back live trigger test matches the Python $2.08 long-context fixture.
+
+## Sequential coverage boundary (2026-09-11)
+
+Story Atom pin `f730347213ab966694a331fafb84c28e8f625e0d` adds the explicit
+`ms.sequential_coverage/v1` owner policy for current spend-authorized runs.
+The legacy BudgetPlan adapter remains wire compatibility only; its placeholder
+one-frame allocations no longer constrain current coverage. Scene roster,
+revisions, contiguous ordering, source completeness, omission permissions and
+intent locks remain validated. Project frame count is pacing guidance under
+[[ADR-013 Sequential Director production without creative budget plans]].
+Legacy and archived requests without this policy retain exact allocation checks.
+No wave, command or exit-code behavior changed.

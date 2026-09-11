@@ -186,6 +186,33 @@ async def saved_media_recovery(
         "message": _operator_message(detail, run_id=run["run_id"], stage=stage),
         "resolution": {"action": "operator_attention"},
     }
+    if (run.get('status') == 'pending_preparation' and stage == 'prepare'
+            and job.get('job_key') == 'production_prepare' and job.get('status') == 'error'
+            and result.get('run_id') == run['run_id'] and result.get('target_id') == 'authoring_coverage'
+            and detail.get('format') == 'ms.director_pending/v1'
+            and detail.get('target_id') == 'authoring_coverage'
+            and detail.get('reason') == 'needs_input' and detail.get('provider_reason') == 'paid_response_validation_failed'):
+        from pipeline.production.coverage_recovery import legacy_coverage_rejection
+        try:
+            identity = str(UUID(detail['attempt_id']))
+            rows = await runs.client.select_rows('morpheuswire_production_attempts', filters={
+                'run_id': 'eq.' + run['run_id'], 'id': 'eq.' + identity, 'limit': '2'})
+            budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run['run_id'])
+            if (len(rows) == 1 and rows[0]['status'] == 'complete' and rows[0]['outcome'] == 'delivered'
+                    and rows[0]['category'] == 'agent' and rows[0]['revision_stamp'] == budget['revision_stamp']
+                    and budget['state'] == 'authorized' and budget['revision_stamp'] == run['context']['revision_stamp']
+                    and rows[0]['artifact_id'] == detail['output_reference']['artifact_id']):
+                paid = await runs._json(project_id, user_id, rows[0]['input_manifest'], 'manifest')
+                supplied = await runs._json(project_id, user_id, paid['input_reference'], 'manifest')
+                response = await runs._json(project_id, user_id, detail['output_reference'], 'observation')
+                import json
+                request = json.loads(supplied['task_json'])['OWNER_REQUEST']
+                if legacy_coverage_rejection(budget['plan'], request, response):
+                    return {'message': 'The saved plan used an obsolete one-frame-per-scene limit. Resume replans coverage within the existing spending authorization.',
+                        'resolution': {'action': 'resume_authorized_coverage_repair', 'stage': 'prepare'}}
+        except (KeyError, TypeError, ValueError, ArtifactError):
+            return blocked
+        return blocked
     if (
         run.get("status") == "closed"
         or result.get("run_id") != run["run_id"]

@@ -109,6 +109,7 @@ describe('production approval behavior', () => {
   it.each([
     ['resume_authorized_replacement', 'Resume authorized replacement'],
     ['resume_authorized_look_repair', 'Resume visual repair'],
+    ['resume_authorized_coverage_repair', 'Resume coverage repair'],
   ] as const)('resumes %s without authorizing a second replacement', async (action, label) => {
     vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
     vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
