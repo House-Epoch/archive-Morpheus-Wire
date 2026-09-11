@@ -12,9 +12,10 @@ vi.mock('./CreditsBadge', () => ({ CreditsBadge: () => null }));
 vi.mock('./ProjectSpendTracker', () => ({ ProjectSpendTracker: () => null }));
 vi.mock('./GateCostEstimate', () => ({ GateCostEstimate: ({ visible }: { visible: boolean }) => visible ? <span data-testid="gate-cost-estimate" /> : null }));
 vi.mock('./GateNotifyBell', () => ({ GateNotifyBell: () => null }));
-vi.mock('./ProductionRunModal', () => ({ ProductionRunModal: () => {
-  throw new Error('ProductionRunModal must not mount; Progress Approve starts production');
-} }));
+vi.mock('./ProductionRunModal', () => ({ ProductionRunModal: ({ projectId, stage, onClose }: {
+  projectId: string; stage: string; onClose(): void;
+}) => <div role="dialog" aria-label="Production recovery">{projectId}:{stage}
+  <button onClick={onClose}>Close recovery</button></div> }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 import API, { type ProductionRun } from '../services/api';
@@ -127,12 +128,12 @@ const directorWorker: WorkerStatus = {
   execution: { state: 'failed', action: 'retry', retryable: true, jobKey: 'production_prepare' },
 };
 
-function enableDirectorDiagnostic(run = directorRun) {
+function enableDirectorDiagnostic(run = directorRun, stage: 'prepare' | 'frames' | 'clips' = 'prepare') {
   vi.mocked(API.productionRuns.mode).mockResolvedValue({ enabled: true });
   vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run: directorRun });
   vi.mocked(API.productionRuns.get).mockResolvedValue({ run, budget: {}, reviews: [],
     diagnostic: { job_id: 'job_1', message: 'The original provider cost remains reserved.',
-      reference: { artifact_id: 'diagnostic_1' }, replacement: { attempt_id: 'attempt_1', stage: 'prepare' } } });
+      reference: { artifact_id: 'diagnostic_1' }, replacement: { attempt_id: 'attempt_1', stage } } });
   useMorpheusStore.setState({ workers: [directorWorker], executionState: directorWorker.execution ?? null });
 }
 
@@ -405,19 +406,22 @@ describe('Navigation production recovery', () => {
     expect(API.workflow.approve).not.toHaveBeenCalled();
   });
 
-  it('resumes the exact current needs-input run from Progress Approve instead of a modal', async () => {
-    enableDirectorDiagnostic();
+  it.each(['prepare', 'frames', 'clips'] as const)('opens explicit %s replacement recovery without granting another stage', async (stage) => {
+    enableDirectorDiagnostic(directorRun, stage);
     render(<Navigation />);
     const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
     await waitFor(() => expect(button.title).toBe('Retry production'));
     expect(button.getAttribute('aria-label')).toBe('Retry production');
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
-    await waitFor(() => expect(API.productionRuns.startFromProject).toHaveBeenCalledWith('project_1', 'frames'));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect((await screen.findByRole('dialog', { name: 'Production recovery' })).textContent)
+      .toContain(`project_1:${stage === 'clips' ? 'clips' : 'frames'}`);
+    expect(API.productionRuns.startFromProject).not.toHaveBeenCalled();
     expect(API.workers.retry).not.toHaveBeenCalled();
     expect(API.workflow.approve).not.toHaveBeenCalled();
     expect(API.workers.cancelAll).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close recovery' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it.each(['running', 'queued'] as const)('keeps Pause for an active %s worker despite a retained diagnostic', async (status) => {

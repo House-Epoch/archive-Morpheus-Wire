@@ -174,7 +174,7 @@ async def test_no_director_skip_and_no_claim_of_unattached_media_inspection():
 @pytest.mark.asyncio
 async def test_reuse_still_requires_fresh_direction_and_observation_without_image_attempt():
     _, board, options, put, direction, observation, _, _, prior, _ = await setup_acceptance()
-    direction['result'].update(operation='reuse', base_artifact_id=prior.artifact_id, change=[])
+    direction['result'].update(operation='reuse', base_artifact_id=prior.artifact_id, change=[], renderer_prompt=None)
     observation['artifact_id'] = prior.artifact_id
     observation['evidence'][0]['artifact_id'] = prior.artifact_id
     options.update(direction_reference=await put(direction), observation_reference=await put(observation),

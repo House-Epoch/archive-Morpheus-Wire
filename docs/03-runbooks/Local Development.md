@@ -9,6 +9,13 @@ Local is the same application as production ([[ADR-011 One runtime architecture]
 The launcher binds loopback, stamps `MORPHEUSWIRE_WORKER_ORIGIN=local-dev`, and
 uses scratch dirs. Durable state is Supabase. Disk is cache.
 
+Both launchers set `MORPHEUSWIRE_BUILD_REVISION` from the checkout's Git SHA
+after reading dotenv configuration. The worker, gateway and sidecar must share
+that revision: `dev` is not eligible for automatic production continuation.
+The Windows launcher rejects an already-running worker or gateway with a
+different revision. Restart the stack after changing commits; do not clear a
+queue revision to work around a stale process.
+
 ```
 localhost Studio → localhost gateway → real auth → Supabase → queue →
 local worker (local-dev origin) → Story Atom pin → Directors → providers →
@@ -88,7 +95,7 @@ Windows: run vitest from PowerShell; Git Bash's `TMPDIR` is unwritable for it.
 A worktree needs a `node_modules` junction from the main checkout.
 
 Unit tests may mock providers and use temp dirs. Persistence/recovery tests
-must still discard scratch and rehydrate from Supabase ([[AGENTS.md]] cloud
+must still discard scratch and rehydrate from Supabase ([AGENTS.md](../../AGENTS.md) cloud
 contract).
 
 ## Import health check

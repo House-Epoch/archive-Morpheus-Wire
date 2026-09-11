@@ -364,7 +364,8 @@ def test_owner_can_close_stale_authored_plan_without_scheduling_or_deleting(harn
     assert response.status_code == 409 and 'reconciled' in response.json()['detail']
 
 
-def test_replacement_authorization_requires_acknowledgment_owner_and_current_source(harness, monkeypatch):
+@pytest.mark.parametrize('failure_kind', [None, 'provider_response_unavailable'])
+def test_replacement_authorization_requires_acknowledgment_owner_and_current_source(harness, monkeypatch, failure_kind):
     client, service, spawn, run_id, deps = harness
     authorize = AsyncMock(return_value={'authorization_id': str(uuid4())})
     monkeypatch.setattr('pipeline.production.replacements.ReasoningReplacements',
@@ -374,6 +375,8 @@ def test_replacement_authorization_requires_acknowledgment_owner_and_current_sou
     body = {'expected_version': 2, 'attempt_id': attempt_id,
             'reason': 'The original charge stays reserved; authorize a separate stored request.',
             'acknowledge_uncertain_charge': False}
+    if failure_kind:
+        body['failure_kind'] = failure_kind
     assert client.post(url, json=body).status_code == 422
     authorize.assert_not_awaited()
     body['acknowledge_uncertain_charge'] = True
@@ -384,7 +387,8 @@ def test_replacement_authorization_requires_acknowledgment_owner_and_current_sou
     assert client.post(url, json=body).status_code == 200
     assert authorize.await_args.kwargs == {'project_id': 'test-project',
         'user_id': deps.current_actor_id(), 'run_id': run_id, 'expected_version': 2,
-        'attempt_id': attempt_id, 'reason': body['reason']}
+        'attempt_id': attempt_id, 'reason': body['reason'],
+        **({'unavailable_response': True} if failure_kind else {})}
     service.get.assert_awaited_with(project_id='test-project', user_id=deps.current_actor_id(), run_id=run_id)
     spawn.assert_not_awaited()
     service.client.create_media_execution_authorization.assert_not_awaited()
@@ -401,6 +405,40 @@ def test_replacement_authorization_conflict_does_not_queue_or_grant(harness, mon
     assert client.post(url, json=body).status_code == 409
     spawn.assert_not_awaited()
     service.client.create_media_execution_authorization.assert_not_awaited()
+
+
+@pytest.mark.parametrize('authorized', [False, True])
+def test_unavailable_response_get_exposes_exact_existing_replacement_flow(harness, monkeypatch, authorized):
+    client, service, spawn, run_id, deps = harness
+    service.get.return_value['context']['review_policy'] = 'automatic_clear'
+    attempt = str(uuid4())
+    ref = {'artifact_id': str(uuid4())}
+    detail = {'format': 'ms.paid_recovery/v1', 'run_id': run_id, 'next_cursor': None, 'results': [{
+        'attempt_id': attempt, 'target_id': 'frame:observer', 'category': 'agent',
+        'result': {'status': 'operator_reconciliation', 'reason': 'provider_response_unavailable'}}]}
+    job = {'id': str(uuid4()), 'job_key': 'frame_generation', 'status': 'error', 'payload': {
+        'ms_director_result': {'run_id': run_id, 'stage': 'frames', 'status': 'needs_input', 'diagnostic_reference': ref}}}
+    service.client.select_rows = AsyncMock(side_effect=lambda table, **kwargs:
+        [job] if table == 'morpheuswire_pipeline_jobs' else [])
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}, 'plan': {}}))
+    service.reviews = AsyncMock(return_value=[])
+    service._json = AsyncMock(return_value=detail)
+    mapping = AsyncMock(return_value={'authorization_id': str(uuid4())} if authorized else None)
+    monkeypatch.setattr('pipeline.production.replacements.ReasoningReplacements',
+        lambda _: SimpleNamespace(for_original=mapping))
+    response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
+    assert response.status_code == 200, response.text
+    diagnostic = response.json()['diagnostic']
+    assert 'could not retrieve' in diagnostic['message']
+    assert 'cost remains unknown and reserved' in diagnostic['message']
+    if authorized:
+        assert 'replacement' not in diagnostic
+        assert diagnostic['resolution'] == {'action': 'resume_authorized_replacement', 'stage': 'frames'}
+    else:
+        assert diagnostic['replacement'] == {'attempt_id': attempt, 'stage': 'frames',
+            'failure_kind': 'provider_response_unavailable'}
+    service._json.assert_awaited_once_with('test-project', deps.current_actor_id(), ref, 'manifest')
+    spawn.assert_not_awaited()
 
 
 @pytest.mark.parametrize(('code', 'message'), [

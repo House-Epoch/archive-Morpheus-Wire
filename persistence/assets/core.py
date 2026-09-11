@@ -599,7 +599,9 @@ def _normalize_rel_path(value: str | Path) -> str:
     string, so an interior `a/../b` survived untouched.
     """
     parts: list[str] = []
-    for part in Path(value).as_posix().split("/"):
+    # Stored/requested paths may originate on Windows even on a Linux worker.
+    # Normalize both separators before applying traversal and ownership rules.
+    for part in str(value).replace("\\", "/").split("/"):
         if not part or part == ".":
             continue
         if part == "..":

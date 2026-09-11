@@ -13,6 +13,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -38,6 +39,42 @@ from pipeline.production.tariffs import TariffSnapshot, _integer
 from pipeline.storyatom.contracts import HandoffContractError
 
 _ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,239}\Z')
+# The replacement RPC also requires the original attempt to be ten minutes old.
+MISSING_RESPONSE_GRACE = timedelta(minutes=10)
+
+
+def _missing_response(value: dict, *, request_digest: str, provider_request_id: str) -> bool:
+    """Exact owned GET failure; never evidence that the original request was free."""
+    if (value.get('format') != 'morpheus.provider_http_failure/v1'
+            or value.get('status_code') != 404 or value.get('body_truncated') is not False
+            or value.get('request_digest') != request_digest
+            or value.get('provider_request_id') != provider_request_id):
+        return False
+    try:
+        body = base64.b64decode(value['body_base64'], validate=True)
+        parsed = json.loads(body)
+        return (hashlib.sha256(body).hexdigest() == value.get('body_sha256')
+            and parsed.get('code') == 'not-found'
+            and parsed.get('error') == f'Response with id={provider_request_id} not found')
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def _missing_since(evidence: dict) -> datetime | None:
+    try:
+        value = datetime.fromisoformat(evidence['missing_since'])
+        return value if value.utcoffset() is not None else None
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def _unavailable_response(value: dict, *, request_digest: str, provider_request_id: str) -> bool:
+    """Require the worker's terminal cloud classification and elapsed window."""
+    first_seen = _missing_since(value)
+    return (value.get('failure_class') == 'provider_response_unavailable'
+        and first_seen is not None
+        and datetime.now(timezone.utc) - first_seen >= MISSING_RESPONSE_GRACE
+        and _missing_response(value, request_digest=request_digest, provider_request_id=provider_request_id))
 
 
 class PaidDirectorError(RuntimeError):
@@ -356,12 +393,32 @@ class PaidImageDirector:
                                                provider_request_id=attempt.get('provider_request_id'))
         if storage_limit:
             evidence['failure_class'] = 'provider_storage_limit'
+        missing = _missing_response(evidence, request_digest=attempt['request_digest'],
+                                    provider_request_id=attempt.get('provider_request_id'))
+        unavailable = False
+        if missing:
+            now = datetime.now(timezone.utc)
+            first_seen = now
+            for reference in attempt.get('diagnostic_manifests', []):
+                prior = await self._read(project_id, user_id, reference, 'observation')
+                if _missing_response(prior, request_digest=attempt['request_digest'],
+                                     provider_request_id=attempt['provider_request_id']):
+                    observed = _missing_since(prior)
+                    if observed is not None:
+                        first_seen = min(first_seen, observed)
+            # The first observation survives pod loss in the immutable cloud
+            # diagnostic. Duplicate GETs reuse its bytes rather than reset the
+            # deadline. Historical diagnostics start one bounded window here.
+            evidence['missing_since'] = first_seen.isoformat()
+            unavailable = now - first_seen >= MISSING_RESPONSE_GRACE
+            if unavailable:
+                evidence['failure_class'] = 'provider_response_unavailable'
         diagnostic = await self.cloud.put(project_id=project_id, user_id=user_id, role='observation',
             media_type='application/json', content=canonical(evidence))
         updated = await self.budget.record_diagnostic(**ids, request_digest=attempt['request_digest'],
             diagnostic_manifest=diagnostic.reference())
-        if storage_limit:
-            return {'status': 'operator_reconciliation', 'reason': 'provider_storage_limit',
+        if storage_limit or unavailable:
+            return {'status': 'operator_reconciliation', 'reason': evidence['failure_class'],
                     'attempt': updated, 'http_status': failure.status_code,
                     'diagnostic_reference': diagnostic.reference()}
         return {'status': 'awaiting_same_response' if updated.get('provider_request_id') else 'operator_reconciliation',
@@ -481,6 +538,10 @@ class PaidImageDirector:
             if not retry_storage_limit_lookup:
                 for reference in attempt.get('diagnostic_manifests', []):
                     evidence = await self._read(project_id, user_id, reference, 'observation')
+                    if _unavailable_response(evidence, request_digest=request_digest,
+                                             provider_request_id=attempt['provider_request_id']):
+                        return {'status': 'operator_reconciliation', 'reason': 'provider_response_unavailable',
+                                'attempt': attempt, 'http_status': 404, 'diagnostic_reference': reference}
                     if _provider_storage_limit(evidence, request_digest=request_digest,
                                                provider_request_id=attempt['provider_request_id']):
                         return {'status': 'operator_reconciliation', 'reason': 'provider_storage_limit',

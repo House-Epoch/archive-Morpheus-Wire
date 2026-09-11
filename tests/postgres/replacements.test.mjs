@@ -350,7 +350,8 @@ test('normal Stop before the first failure fixes the UUID namespace for every la
 async function unavailableFixture() {
   const f=await setup('director');
   const body=canonical({code:'not-found',error:'Response with id='+f.proof.original_provider_request_id+' not found'});
-  f.diagnostic={...f.diagnostic,status_code:404,body_base64:Buffer.from(body).toString('base64'),body_sha256:sha(body)};
+  f.diagnostic={...f.diagnostic,status_code:404,body_base64:Buffer.from(body).toString('base64'),body_sha256:sha(body),
+    missing_since:'2026-09-11T12:00:00+00:00',failure_class:'provider_response_unavailable'};
   const ref=await asset(f.diagnostic,'observation');
   await db.query("update morpheuswire_production_attempts set diagnostic_manifests=$2,created_at=now()-interval '11 minutes' where id=$1",[f.attempt,[ref]]);
   await db.query("update morpheuswire_production_runs set context=jsonb_set(context,'{review_policy}','\"automatic_clear\"') where run_id=$1",[f.run]);

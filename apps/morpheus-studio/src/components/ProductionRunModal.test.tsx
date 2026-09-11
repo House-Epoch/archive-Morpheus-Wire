@@ -39,7 +39,9 @@ describe('production approval behavior', () => {
   });
   it.each(['frames', 'clips'] as const)('resumes exact saved %s work once without approving a new render', async stage => {
     vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
-    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [
+      { ...candidate, stage: 'look', current: false, machine_managed: true },
+    ], diagnostic: {
       job_id: 'original-job', message: 'Morpheus saved this request. Resume retrieves the same result.',
       resolution: { action: 'resume_saved_work', stage, attempt_ids: ['original-attempt'] },
     } });
@@ -49,6 +51,7 @@ describe('production approval behavior', () => {
     // The selected tab cannot redirect this recovery to a different paid lane.
     render(<ProductionRunModal projectId="project-1" stage={stage === 'frames' ? 'clips' : 'frames'} onClose={close} onChanged={vi.fn()} />);
     const button = await screen.findByRole('button', { name: 'Resume saved work' });
+    expect(screen.getByText('Morpheus saved this request. Resume retrieves the same result.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Continue generating' })).toBeNull();
     expect(screen.queryByText('The exact authored inputs are ready.')).toBeNull();
     fireEvent.click(button); fireEvent.click(button);
@@ -175,10 +178,14 @@ describe('production approval behavior', () => {
     await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('project-1', preparing, 'prepare'));
   });
 
-  it('requires separate liability acknowledgment and authorizes one replacement before queueing', async () => {
-    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
-    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
-      job_id: 'job-1', message: 'The earlier request remains reserved.', replacement: { attempt_id: 'original-paid-1', stage: 'prepare' },
+  it.each([
+    [undefined, false], ['provider_response_unavailable', false], ['provider_response_unavailable', true],
+  ] as const)('requires liability acknowledgment for %s with historical review=%s and authorizes once before queueing', async (failureKind, historicalReview) => {
+    const recoveryRun = { ...run, context: { ...run.context, review_policy: 'automatic_clear' as const } };
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run: recoveryRun });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run: recoveryRun, budget: {}, reviews: historicalReview
+      ? [{ ...candidate, stage: 'look', machine_managed: true, current: false }] : [], diagnostic: {
+      job_id: 'job-1', message: 'The earlier request remains reserved.', replacement: { attempt_id: 'original-paid-1', stage: 'prepare', failure_kind: failureKind },
     } });
     const events: string[] = [];
     const replace = vi.spyOn(API.productionRuns, 'authorizeReplacement').mockImplementation(async () => {
@@ -190,15 +197,17 @@ describe('production approval behavior', () => {
     show();
     const approve = await screen.findByRole('button', { name: 'Authorize replacement and continue' });
     expect(approve).toBeDisabled();
+    expect(screen.getByText('Production is paused. Your saved requests and generated media remain recorded.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Continue generating' })).toBeNull();
     fireEvent.change(screen.getByLabelText('Replacement request reason'), { target: { value: 'Use the repaired image transport; retain the earlier hold.' } });
     expect(approve).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: /I authorize a separate request/ }));
     fireEvent.click(approve); fireEvent.click(approve);
     await waitFor(() => expect(stage).toHaveBeenCalledOnce());
-    expect(replace).toHaveBeenCalledExactlyOnceWith('project-1', run, 'original-paid-1', 'Use the repaired image transport; retain the earlier hold.');
+    expect(replace).toHaveBeenCalledExactlyOnceWith('project-1', recoveryRun, 'original-paid-1', 'Use the repaired image transport; retain the earlier hold.',
+      ...(failureKind ? [failureKind] : []));
     expect(events).toEqual(['authorize', 'queue']);
-    expect(stage).toHaveBeenCalledWith('project-1', run, 'prepare');
+    expect(stage).toHaveBeenCalledWith('project-1', recoveryRun, 'prepare');
   });
 
   it('does not queue a replacement when authorization fails', async () => {

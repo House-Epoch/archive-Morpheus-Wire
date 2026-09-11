@@ -12,6 +12,18 @@ from pipeline.production.recovery import recover_paid_requests
 from web.routes.production_runs import storage_replacement_target
 
 
+def test_missing_response_action_requires_exact_classified_pending_or_recovery_shape():
+    attempt = str(uuid4())
+    detail = {'format': 'ms.paid_recovery/v1', 'results': [{'attempt_id': attempt,
+        'result': {'status': 'operator_reconciliation', 'reason': 'provider_response_unavailable'}}]}
+    assert storage_replacement_target(detail, failure_kind='provider_response_unavailable') == attempt
+    assert storage_replacement_target(detail) is None
+    assert storage_replacement_target({'format': 'ms.director_pending/v1', 'attempt_id': attempt,
+        'provider_reason': 'provider_response_unavailable'}, failure_kind='provider_response_unavailable') == attempt
+    assert storage_replacement_target({'message': 'provider_response_unavailable', 'attempt_id': attempt},
+        failure_kind='provider_response_unavailable') is None
+
+
 def test_only_classified_storage_failure_offers_an_owner_replacement():
     attempt = str(uuid4())
     detail = {'format': 'ms.paid_recovery/v1', 'results': [{'attempt_id': attempt,

@@ -221,19 +221,27 @@ if [[ "${ROLE}" == "worker" ]]; then
   WORKER_PID=$!
 
   cleanup_worker() {
+    if [[ "${WORKER_CLEANUP_STARTED:-0}" == "1" ]]; then return; fi
+    WORKER_CLEANUP_STARTED=1
+    trap '' INT TERM
     log_jsonl info worker_shutdown "Worker container shutting down"
     # Defensive: ensure the watchdog is not lingering if we exit before the
     # marker was emitted (e.g. spawn_server died under set -e).
     cancel_boot_watchdog
     stop_maintenance_loop
-    kill "${SERVER_PID}" "${WORKER_PID}" 2>/dev/null || true
+    # The sidecar must remain available while paid work and cloud checkpoints
+    # drain. The worker bounds completion/requeue; Railway bounds the container.
+    kill "${WORKER_PID}" 2>/dev/null || true
+    wait "${WORKER_PID}" 2>/dev/null || true
+    kill "${SERVER_PID}" 2>/dev/null || true
+    wait "${SERVER_PID}" 2>/dev/null || true
   }
 
-  trap cleanup_worker EXIT INT TERM
+  trap cleanup_worker EXIT
+  trap 'cleanup_worker; exit 0' INT TERM
   while true; do
     if ! kill -0 "${WORKER_PID}" 2>/dev/null; then
-      wait "${WORKER_PID}"
-      STATUS=$?
+      if wait "${WORKER_PID}"; then STATUS=0; else STATUS=$?; fi
       cleanup_worker
       wait "${SERVER_PID}" 2>/dev/null || true
       exit "${STATUS}"

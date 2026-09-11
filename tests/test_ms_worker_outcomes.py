@@ -154,6 +154,15 @@ def test_exact_failed_recovery_has_fault_code_and_location_while_provider_wait_i
     assert SECRET not in json.dumps([result, waiting])
 
 
+def test_unavailable_paid_response_is_classified_without_leaking_provider_body():
+    diagnostic = {'format': 'ms.paid_recovery/v1', 'run_id': RUN, 'results': [{
+        'result': {'status': 'operator_reconciliation', 'reason': 'provider_response_unavailable', 'private': SECRET}}]}
+    outcome = worker_outcome(BINDING, terminal(), diagnostic=diagnostic, verified=True)
+    assert outcome['error_code'] == 'provider_response_unavailable'
+    assert outcome['outcome_class'] == 'needs_input' and outcome['location'] == 'paid_recovery'
+    assert SECRET not in json.dumps(outcome)
+
+
 @pytest.mark.parametrize("rows", [None, [None], {"secret": SECRET}])
 def test_malformed_owned_recovery_diagnostic_does_not_become_controlled_pending(rows):
     result = worker_outcome(
