@@ -1,7 +1,7 @@
 """Read-only, allowlisted recovery actions for an already authorized run.
 
-No provider call, wallet transition, stage grant or source read occurs here.
-One paid input index is read at most; ambiguous recovery pages stay operator-owned.
+No provider call, wallet transition or stage grant occurs here. Exact cloud
+sources may be checked for a known handoff defect; ambiguous recovery stays blocked.
 """
 
 from __future__ import annotations
@@ -186,6 +186,11 @@ async def saved_media_recovery(
         "message": _operator_message(detail, run_id=run["run_id"], stage=stage),
         "resolution": {"action": "operator_attention"},
     }
+    from web.frame_context_recovery import saved_frame_context
+    frame_context = await saved_frame_context(runs, project_id=project_id, user_id=user_id,
+        run=run, job=job, result=result, detail=detail)
+    if frame_context:
+        return frame_context
     if (run.get('status') == 'pending_preparation' and stage == 'prepare'
             and job.get('job_key') == 'production_prepare' and job.get('status') == 'error'
             and result.get('run_id') == run['run_id'] and result.get('target_id') == 'authoring_coverage'

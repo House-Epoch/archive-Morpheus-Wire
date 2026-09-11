@@ -355,3 +355,13 @@ intent locks remain validated. Project frame count is pacing guidance under
 [[ADR-013 Sequential Director production without creative budget plans]].
 Legacy and archived requests without this policy retain exact allocation checks.
 No wave, command or exit-code behavior changed.
+
+## Approved look locks at frame handoff (2026-09-11)
+
+Pin `bd93638d480f32a6b9d5c458dd88e0ff00d9acce` makes coverage acceptance and
+target preparation resolve the same approved scene look snapshot. A snapshot
+may authorize only `/look_snapshot_id`; story locks must still resolve to graph
+objects. Lantern Relay's saved three-frame coverage passed all target handoffs
+against its actual cloud graph, catalog and looks. A narrowly checked recovery
+action resumes the pre-purchase failure only with matching revisions, valid
+saved locks and no director or media attempts. No migration is required.

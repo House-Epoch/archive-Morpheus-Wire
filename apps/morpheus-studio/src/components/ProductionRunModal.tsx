@@ -81,6 +81,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
     || resolution?.action === 'resume_authorized_replacement' && ['prepare', 'frames', 'clips'].includes(resolution.stage)
     || resolution?.action === 'resume_authorized_look_repair' && resolution.stage === 'prepare'
     || resolution?.action === 'resume_authorized_coverage_repair' && resolution.stage === 'prepare'
+    || resolution?.action === 'resume_verified_frame_context' && resolution.stage === 'frames'
     ? resolution : null;
 
   const reload = useCallback(async (background = false, renewAccess = false) => {
@@ -404,7 +405,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           })}>{busy ? 'Saving…' : 'Authorize replacement and continue'}</button>
         : run && diagnostic ? recovery ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
           onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, recovery.stage); onClose(); })}>
-          {busy ? 'Resuming…' : recovery.action === 'resume_saved_work' ? 'Resume saved work' : recovery.action === 'resume_authorized_look_repair' ? 'Resume visual repair' : recovery.action === 'resume_authorized_coverage_repair' ? 'Resume coverage repair' : 'Resume authorized replacement'}</button> : null
+          {busy ? 'Resuming…' : recovery.action === 'resume_saved_work' ? 'Resume saved work' : recovery.action === 'resume_authorized_look_repair' ? 'Resume visual repair' : recovery.action === 'resume_authorized_coverage_repair' ? 'Resume coverage repair' : recovery.action === 'resume_verified_frame_context' ? 'Resume frame generation' : 'Resume authorized replacement'}</button> : null
         : run?.context.review_policy === 'automatic_clear' ? <span role="status">Sequential production is running.</span>
         : run ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
           onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, run.status === 'pending_preparation' ? 'prepare' : stage); onClose(); })}>
