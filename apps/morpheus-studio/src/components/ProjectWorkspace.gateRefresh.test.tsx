@@ -151,11 +151,12 @@ describe('ProjectWorkspace gate refresh on worker completion', () => {
   });
 
   it('reads the gate when the script worker completes and keeps reading until the wave closes', async () => {
-    // Read 1: initial open. Read 2: the completion-triggered read, on which
+    // Reads 1-2: initial open and progressive refresh. Read 3: completion, on which
     // the pod has not yet seen stage4_packaged, so the "keep the script wave
     // open until pictures are packaged" rule still reports generating_script.
-    // Read 3: the fact flipped, the rule re-evaluates, script_review.
+    // Read 4: the fact flipped, the rule re-evaluates, script_review.
     mocks.workspaceGet
+      .mockResolvedValueOnce(snapshot('generating_script', [scriptRunning]))
       .mockResolvedValueOnce(snapshot('generating_script', [scriptRunning]))
       .mockResolvedValueOnce(snapshot('generating_script', [scriptComplete]))
       .mockResolvedValue(snapshot('script_review', [scriptComplete]));
@@ -170,35 +171,37 @@ describe('ProjectWorkspace gate refresh on worker completion', () => {
     expect(currentStatus()).toBe('generating_script');
     expect(screen.getByText('timeline')).toBeTruthy();
 
-    // The socket is up, so the background poll sits on its 30 s interval
-    // while the worker is genuinely running.
-    await flush(10_000);
-    expect(mocks.workspaceGet).toHaveBeenCalledTimes(1);
+    // Active generation reconciles partial wave data every 4 s, even with
+    // the socket connected. Completion arrives between scheduled reads.
+    await flush(4_000);
+    expect(mocks.workspaceGet).toHaveBeenCalledTimes(2);
+    expect(currentStatus()).toBe('generating_script');
+    await flush(1_000);
 
     // The feed's 2 s worker cadence delivers the completed row.
     act(() => {
       mocks.wsHandlers.get('worker_snapshot')?.([scriptComplete]);
     });
     await flush();
-    // Completion is a gate read, not a wait for the next poll.
-    expect(mocks.workspaceGet).toHaveBeenCalledTimes(2);
+    // Completion is an immediate gate read, before the next 4 s poll.
+    expect(mocks.workspaceGet).toHaveBeenCalledTimes(3);
     // …but the pod still had the wave open (pictures not packaged there yet).
     expect(currentStatus()).toBe('generating_script');
 
     // A finished worker parked on a generating status is a settle, not idle:
     // the stage cadence (4 s for scripting) applies even with the socket up.
     await flush(4_000);
-    expect(mocks.workspaceGet).toHaveBeenCalledTimes(3);
+    expect(mocks.workspaceGet).toHaveBeenCalledTimes(4);
     expect(currentStatus()).toBe('script_review');
 
     // The gate is open: back to the 30 s socket-era cadence.
     await flush(10_000);
-    expect(mocks.workspaceGet).toHaveBeenCalledTimes(3);
-    await flush(20_000);
     expect(mocks.workspaceGet).toHaveBeenCalledTimes(4);
+    await flush(20_000);
+    expect(mocks.workspaceGet).toHaveBeenCalledTimes(5);
   });
 
-  it('does not fire an extra read while the worker is still running', async () => {
+  it('does not mistake running progress for completion, but keeps progressive refresh active', async () => {
     mocks.workspaceGet.mockResolvedValue(snapshot('generating_script', [scriptRunning]));
 
     render(<ProjectWorkspace />);
@@ -212,7 +215,12 @@ describe('ProjectWorkspace gate refresh on worker completion', () => {
     act(() => {
       mocks.wsHandlers.get('worker_snapshot')?.([{ ...scriptRunning, progress: 40 }]);
     });
-    await flush(4_000);
+    await flush();
     expect(mocks.workspaceGet).toHaveBeenCalledTimes(1);
+    await flush(3_999);
+    expect(mocks.workspaceGet).toHaveBeenCalledTimes(1);
+    await flush(1);
+    expect(mocks.workspaceGet).toHaveBeenCalledTimes(2);
+    expect(currentStatus()).toBe('generating_script');
   });
 });

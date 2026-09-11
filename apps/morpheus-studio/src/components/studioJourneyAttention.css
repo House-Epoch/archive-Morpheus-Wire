@@ -1,0 +1,20 @@
+.project-journey-tab.is-attention {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 9%, transparent);
+}
+
+.project-journey-tab.is-attention:not(.is-active)::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: -9px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--success);
+}
+
+.project-journey-tab.is-attention.is-working::before {
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 16%, transparent);
+}

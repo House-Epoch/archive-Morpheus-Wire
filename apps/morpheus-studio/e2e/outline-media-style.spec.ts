@@ -1,12 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * The Outline tab's "Project setup" panel: it reads the onboarding form back,
- * and the media style is the one field that stays changeable afterwards.
- *
- * The two API surfaces it depends on are stubbed here, so this covers the
- * component's own decisions — which fields it shows, when a change is free,
- * and whether a paid change is quoted before it runs — without a backend.
+ * Project setup is intentionally secondary to the living Project script, so it
+ * sits behind one standard disclosure. These tests open that disclosure before
+ * exercising the media-style controls.
  */
 
 const PROJECT_ID = 'proj-e2e-style';
@@ -115,11 +112,7 @@ async function mountOutline(page: Page, options: StubOptions = {}) {
       body: `<!doctype html>
         <html>
           <head>
-            <title>E2E outline media style</title>
-            <!-- The real stylesheet, so this covers how the panel LOOKS as
-                 well as what it says: a picker whose cards overflow their row
-                 or a dialog that renders behind the outline is a defect the
-                 DOM assertions below cannot see. -->
+            <title>E2E project media style</title>
             <link rel="stylesheet" href="/src/index.css" />
             <link rel="stylesheet" href="/src/App.css" />
             <script type="module">
@@ -181,10 +174,11 @@ async function mountOutline(page: Page, options: StubOptions = {}) {
     );
   }, PROJECT_ID);
 
+  await page.locator('summary').filter({ hasText: 'Project setup' }).click();
   await expect(page.getByTestId('onboarding-summary')).toBeVisible();
 }
 
-test.describe('@smoke outline project-setup panel', () => {
+test.describe('@smoke project setup panel', () => {
   test('reads the onboarding form back, media style included', async ({ page }) => {
     await mountOutline(page);
 
@@ -199,11 +193,8 @@ test.describe('@smoke outline project-setup panel', () => {
     await mountOutline(page, { renderedStills: 0, renderedClips: 0 });
 
     await page.getByRole('button', { name: 'Change style' }).click();
-    await expect(page.getByTestId('outline-style-picker')).toContainText(
-      'Nothing has rendered yet',
-    );
+    await expect(page.getByTestId('outline-style-picker')).toContainText('Nothing has rendered yet');
     await page.locator('[data-style-id="new_digital_anime"]').click();
-    // Free swap: applied straight away, no confirmation.
     await expect(page.getByTestId('restyle-confirm')).toHaveCount(0);
   });
 
@@ -215,14 +206,10 @@ test.describe('@smoke outline project-setup panel', () => {
 
     const dialog = page.getByTestId('restyle-confirm');
     await expect(dialog).toBeVisible();
-    // 40 images at 0.05 CR each = 2 credits.
     await expect(dialog.getByTestId('restyle-credits')).toHaveText('2 CR');
-    // Video is not restyled, it is re-made — and it is not in that figure.
     await expect(dialog).toContainText('6 clip(s) re-rendered from the new frames');
     await expect(dialog).toContainText('normal video rate');
     await expect(dialog).toContainText('switch back');
-    // The dialog is fixed-position over the tab; if it ever renders inline it
-    // pushes the outline down instead of covering it.
     const box = (await dialog.boundingBox())!;
     const viewport = page.viewportSize()!;
     expect(box.y).toBeGreaterThan(0);
@@ -230,15 +217,10 @@ test.describe('@smoke outline project-setup panel', () => {
   });
 
   test('a style the project already rendered is marked as saved', async ({ page }) => {
-    await mountOutline(page, {
-      renderedStills: 12,
-      renderedClips: 0,
-      branches: ['western_comic'],
-    });
+    await mountOutline(page, { renderedStills: 12, renderedClips: 0, branches: ['western_comic'] });
 
     await page.getByRole('button', { name: 'Change style' }).click();
     await expect(page.locator('[data-style-id="western_comic"]')).toContainText('saved');
-    // Restoring a branch is free, so it must not raise the paid dialog.
     await page.locator('[data-style-id="western_comic"]').click();
     await expect(page.getByTestId('restyle-confirm')).toHaveCount(0);
   });
