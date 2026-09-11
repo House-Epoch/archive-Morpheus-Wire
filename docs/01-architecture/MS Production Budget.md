@@ -18,12 +18,17 @@ charges, and this service creates no wallet credit holds.
 
 ## Current transaction boundary
 
-- Creation validates the shared vendor BudgetPlan and RevisionStamp, verifies
-  the project owner, and stores an immutable initial authorization.
-- Reservation locks the run, checks the remaining money, held repair allowance,
-  image/video/agent counts, generated duration, per-target attempts and
-  contract-repair/replan call limits. One attempt identity yields one durable
-  reservation and one event in the existing outbox transaction.
+> [!note] Current financial JSON is `ms.spend_authorization/v1`. Historical
+> BudgetPlan-shaped `plan` rows remain readable. Do not treat
+> `scene_allocations` or attempt-cap fields as current architecture.
+
+- Creation validates spend authorization (or a legacy in-flight BudgetPlan) and
+  RevisionStamp, verifies the project owner, and stores an immutable initial
+  authorization.
+- Reservation locks the run, checks remaining money, then the canonical
+  retry fuse (`max_attempts` = 4) and a runaway request fuse. Repair-hold
+  allotments do not apply to spend-authorization runs. One attempt identity
+  yields one durable reservation and one outbox event.
 - Submission requires the existing project's current job lease token, fence
   version and expiry. Only the first transition returns `may_submit: true`.
 - The provider request identity and sanitized receipt are stored before

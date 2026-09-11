@@ -326,7 +326,8 @@ async def test_cloud_copy_complete_pcm_and_recovery_code_survive_source_project_
     assert control['source_reference']['artifact_id'] != selected['source_reference']['artifact_id']
     evidence = await operator.document(control['project_id'], db.user, control['input_reference'])
     assert evidence['all_packets_decoded'] is True and evidence['semantic_audio_inspected'] is False
-    assert control['plan']['agent_call_cap'] == 2 and control['plan']['image_attempt_cap'] == control['plan']['video_attempt_cap'] == 0
+    assert control['plan']['format'] == 'ms.spend_authorization/v1'
+    assert control['plan']['runaway_request_fuse'] == 2 and control['plan']['video_enabled'] is False
     assert not db.settlements and not db.events
     provenance = await operator.document(control['project_id'], db.user, control['copy_provenance_reference'])
     assert len(provenance['copies']) == 5

@@ -12,6 +12,7 @@ from pipeline.production.runs import (
     load_claimed_run,
     stage_grant_matches,
 )
+from pipeline.production.spend_envelope import build_spend_authorization, scene_ids_from_authorization
 from tests.test_ms_cloud_artifacts import StorageDouble
 from tests.test_ms_director_media import fixture
 
@@ -32,7 +33,11 @@ class RunsDouble(StorageDouble):
         super().__init__()
         self.run = None
         self.cleanup = []
-        self.plan = fixture('budget')
+        budget = fixture('budget')
+        self.plan = build_spend_authorization(
+            budget_revision=budget['budget_revision'], tariff_revision=budget['tariff_revision'],
+            scene_ids=scene_ids_from_authorization(budget),
+            authorized_micro_usd=budget['authorized_micro_usd'])
         self.rpc = AsyncMock(side_effect=self.call)
 
     async def select_rows(self, table, *, filters, columns=None):

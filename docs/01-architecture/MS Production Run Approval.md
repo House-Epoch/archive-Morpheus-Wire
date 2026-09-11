@@ -19,8 +19,9 @@ Preparation and frame completion persist a continuation intent under their curre
 `GET /api/projects/{project_id}/production-mode` reads the rollout flag without querying new tables. `/production-runs/current` reads the active owner run. `/production-runs/bootstrap` supplies the current authored revision, exact canonical medium scopes and scene IDs, and the server registry's tariff/capability revisions and missing prerequisites. Every project operation authorizes the authenticated owner.
 
 `POST /production-runs` does **not** accept a client BudgetPlan. The server
-builds a financial envelope from wallet remaining and project
-`desired_frame_count` ([[ADR-013 Sequential Director production without creative budget plans]]).
+builds `ms.spend_authorization/v1` from wallet remaining and authored scene IDs
+([[ADR-013 Sequential Director production without creative budget plans]]).
+Project `desired_frame_count` is Director pacing guidance, not a spend field.
 The request binds the current authored revision and medium. Future
 coverage/catalog/look/board IDs are assigned identities, never claims that those
 outputs already exist. Run creation remains atomic in Supabase.
@@ -31,7 +32,10 @@ The preparation instruction is the exact reason in that validated consent artifa
 
 The displayed USD budget measures provider costs. Studio explains that the account's credit pricing determines the wallet charge, and shows the stored limits, committed costs and reservations before stage approval.
 
-Response-repair and creative-replan call caps apply across the entire run, including distinct owner, director and observer request identities. Reservation counts every noncanceled agent attempt of that purpose under the budget lock. An exact immutable replay returns its existing attempt before the cap check; a proven unsubmitted cancellation returns capacity through the existing cancellation rules. Exhaustion parks the run with a safe allowance explanation before submitting another request. Per-target, spending, replacement-lineage and worker-fence checks remain independent requirements.
+Retry uses one canonical policy (first attempt plus three retries). Reservation
+counts noncanceled attempts per media target under the spend lock. Exhaustion
+is explained as a retry limit, not a user allotment. Per-target spending,
+replacement-lineage and worker-fence checks remain independent.
 
 `POST /production-runs/{run_id}/stages` requires an explicit owner action, current authored revision and context version. Preparation, frames and clips use the durable queue. Frames/clips also receive the existing non-deferred media execution authorization at that exact revision. Clip approval requires all required cloud frames accepted and includes the metered clip planning/performance work needed to create its lane. It cannot render before the runtime has persisted that lane. Standard wallet solvency is checked using the remaining authorized run cap rather than legacy media leaves. Per-item billing and wallet reconciliation must be active.
 

@@ -476,10 +476,11 @@ class DirectorRuntime:
         prior_ids = list(dict.fromkeys(prior_ids))
         target = intent['frame_id' if stage == 'frames' else 'clip_id']
         source, graph = await self.read(refs['source'], 'source'), await self.read(refs['graph'], 'graph')
+        from pipeline.storyatom.budget_plan_adapter import story_atom_budget_plan
         runtime_context = {'project_id': self.identity['project_id'], 'revision_stamp': revision,
             'context_manifest_id': 'context_' + self.id(target, 'context', revision),
             'scope': intent['scene_id'], 'catalog': catalog, 'look_snapshots': {intent['scene_id']: look},
-            'budget_plan': self.context['plan'], 'source_reference': refs['source'],
+            'budget_plan': story_atom_budget_plan(self.context['plan']), 'source_reference': refs['source'],
             'graph_reference': refs['graph'], 'source_sha256': source['source_sha256'],
             'prior_accepted_artifact_ids': prior_ids, 'observations': observations,
             'board_id': 'board_' + self.context['run_id'], 'capability_id': revision['capability_revision'],

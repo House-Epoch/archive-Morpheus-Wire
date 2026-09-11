@@ -240,7 +240,8 @@ async def consume_visual_review(runtime):
                 variant['availability'] = 'ready'
     approved = {**bible, 'approval': 'approved'}
     looks = {}
-    scene_ids = [allocation['scene_id'] for allocation in runtime.context['plan']['scene_allocations']]
+    from pipeline.production.spend_envelope import scene_ids_from_authorization
+    scene_ids = scene_ids_from_authorization(runtime.context['plan'])
     for scene in scene_ids:
         snapshot_id = (str(uuid5(UUID(runtime.identity['run_id']), 'machine-look-snapshot:' + digest({
             'candidate_reference': row['candidate_reference'], 'scene_id': scene})))

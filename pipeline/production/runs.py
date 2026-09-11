@@ -219,7 +219,8 @@ class ProductionRuns:
             raise ProductionRunError('An authored revision and explicit review policy are required')
         # IDs may name future owner outputs; refs alone indicate existence.
         revision_stamp = frozen_revisions(run_id, revision_stamp)
-        await contract_call({'operation': 'validate', 'type': 'BudgetPlan', 'value': plan})
+        from pipeline.production.spend_envelope import validate_spend_authorization
+        validate_spend_authorization(plan)
         await contract_call({'operation': 'validate', 'type': 'RevisionStamp', 'value': revision_stamp})
         if revision_stamp['budget_revision'] != plan['budget_revision']:
             raise ProductionRunError('Budget revision does not match authorization')

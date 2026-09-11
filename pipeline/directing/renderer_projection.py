@@ -278,7 +278,7 @@ def clip_authoring_constraints(config, reference, runtime):
     constraints = renderer_constraints(
         config,
         reference,
-        runtime["budget_plan"],
+        runtime.get("spend_authorization") or runtime["budget_plan"],
         evidence_format="ms.visual_renderer_constraints/v2",
     )
     return {

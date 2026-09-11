@@ -276,7 +276,9 @@ def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness,
     assert ('target_duration_ms' in consent['clip_policy']['allowed_changes']) is timing
     assert consent['approved_omission_chr_ids'] == []
     plan = service.create.await_args.kwargs['plan']
-    assert 'scene_allocations' in plan and plan['per_image_attempt_cap'] == 4
+    assert plan['format'] == 'ms.spend_authorization/v1'
+    assert plan['scene_ids'] == ['scene-1'] and plan['max_attempts'] == 4
+    assert 'scene_allocations' not in plan and 'per_image_attempt_cap' not in plan
     assert service.create.await_args.kwargs['desired_frame_count'] == 30
     assert 'plan' not in body
     spawn.assert_not_awaited()
@@ -403,7 +405,7 @@ def test_replacement_authorization_conflict_does_not_queue_or_grant(harness, mon
 
 @pytest.mark.parametrize(('code', 'message'), [
     ('active_work', 'active project work'), ('revision_conflict', 'Production context changed'),
-    ('capacity_unavailable', 'repair attempt limits'), ('identity_conflict', 'already exists'),
+    ('capacity_unavailable', 'retry limit'), ('identity_conflict', 'already exists'),
 ])
 def test_replacement_rpc_conflicts_offer_a_safe_action_without_exposing_database_details(harness, monkeypatch, code, message):
     client, _, spawn, run_id, _ = harness

@@ -64,14 +64,17 @@ Director decides next operation
 Insufficient funds stop **before** the provider purchase. No scene allocation
 table is required.
 
-`morpheuswire_production_budgets` and related RPCs may remain as **financial
-authorization / attempt-lineage** storage. They must not be filled from a
-user BudgetPlan. A later rename (`production_run_authorization`) is P1.
+Morpheus stores `ms.spend_authorization/v1` on the run: wallet ceiling,
+scene ID roster, canonical `max_attempts`, and capability fuses. It does
+not author `scene_allocations` or attempt-cap allotments.
 
-Vendor `BudgetPlan` validation in Story Atom is a compatibility envelope the
-server may still populate internally until the pin drops scene quotas. That
-envelope is not creative authority and must not appear in Studio or in
-Director output.
+`morpheuswire_production_budgets` remains the financial row (rename to
+`production_run_authorization` is P1). Reservation uses
+`morpheuswire_plan_max_attempts` (4) rather than creative caps.
+
+Story Atom still validates `BudgetPlan` on **its** owner contracts. Convert
+only at that vendor boundary (`pipeline/storyatom/budget_plan_adapter.py`).
+Do not import that adapter into Studio, Director output, or SQL.
 
 ## Forbidden
 

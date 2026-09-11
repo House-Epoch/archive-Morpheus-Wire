@@ -101,7 +101,7 @@ def coverage_constraints(
         "executor_sha256": digest(config),
         "catalog_reference": catalog_reference,
         "catalog_sha256": digest(catalog),
-        "budget_plan_sha256": digest(plan),
+        "authorization_sha256": digest(plan),
         "maximum_images": maximum,
         "catalog_variants": variants,
         "previous_accepted_after_first_slot": 1,

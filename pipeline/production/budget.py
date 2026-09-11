@@ -29,7 +29,8 @@ class ProductionBudget:
     async def create(self, *, project_id: str, user_id: str, run_id: str,
                      plan: dict, revision_stamp: dict) -> dict:
         await self.artifacts.authorize(project_id, user_id)
-        await contract_call({'operation': 'validate', 'type': 'BudgetPlan', 'value': plan})
+        from pipeline.production.spend_envelope import validate_spend_authorization
+        validate_spend_authorization(plan)
         await contract_call({'operation': 'validate', 'type': 'RevisionStamp', 'value': revision_stamp})
         if plan['budget_revision'] != revision_stamp['budget_revision']:
             raise ValueError('Budget revision must match the frozen production revisions')
@@ -48,7 +49,8 @@ class ProductionBudget:
         """
         for stamp in (expected_revision_stamp, revision_stamp):
             await contract_call({'operation': 'validate', 'type': 'RevisionStamp', 'value': stamp})
-        await contract_call({'operation': 'validate', 'type': 'BudgetPlan', 'value': plan})
+        from pipeline.production.spend_envelope import validate_spend_authorization
+        validate_spend_authorization(plan)
         if plan['budget_revision'] != revision_stamp['budget_revision']:
             raise ValueError('Budget revision must match the frozen production revisions')
         return await self.client.rpc('morpheuswire_revise_production_budget', {

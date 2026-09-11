@@ -188,7 +188,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             ('production_close_identity_conflict', 'This plan was already ended with a different request.'),
             ('reasoning_replacement_active_work', 'Wait for active project work to stop before authorizing a replacement.'),
             ('reasoning_replacement_revision_conflict', 'Production context changed; refresh before authorizing a replacement.'),
-            ('reasoning_replacement_capacity_unavailable', 'The existing budget or repair attempt limits do not allow another request.'),
+            ('reasoning_replacement_capacity_unavailable', 'The retry limit for this media target has been reached.'),
             ('reasoning_replacement_identity_conflict', 'A replacement decision already exists; refresh its current state.'),
             ('automatic_amendment_active_work', 'Finish or stop active project work before changing its production policy.'),
             ('automatic_amendment_context_changed', 'Production context changed; refresh before continuing automatically.'),
@@ -263,7 +263,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             else:
                 balance = 0.0
             from pipeline.production.spend_envelope import (
-                build_internal_spend_envelope,
+                build_spend_authorization,
                 credits_to_authorized_micro_usd,
             )
             from pipeline.directing.executor_config import persist_server_config
@@ -277,10 +277,9 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             authorized = credits_to_authorized_micro_usd(balance)
             if authorized <= 0:
                 raise HTTPException(402, 'The wallet cannot fund the next provider request')
-            plan = build_internal_spend_envelope(
+            plan = build_spend_authorization(
                 budget_revision=budget_revision, tariff_revision=draft['tariff_revision'],
-                scene_ids=scenes, desired_frame_count=draft.get('desired_frame_count'),
-                authorized_micro_usd=authorized)
+                scene_ids=scenes, authorized_micro_usd=authorized)
             refs = {**req.refs, 'executor_config': await persist_server_config(runs.client, project_id=project_id, user_id=actor)}
             policy = {'format': 'ms.authoring_authorization/v1', 'project_id': project_id, 'owner_user_id': actor,
                 'revision_stamp': stamp, 'approval': 'approved',

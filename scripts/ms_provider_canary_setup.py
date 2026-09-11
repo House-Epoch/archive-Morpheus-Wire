@@ -109,14 +109,13 @@ async def prepare(args):
             'board_revision', 'capability_revision', 'budget_revision')}
         stamp.update(branch_id='branch_canary', story_revision=revision)
         price_revision = 'provider-canary-20260905-'+UUID(run).hex
-        plan = {'schema_version': '1.0.0', 'frame_mode': 'exact', 'requested_frames': 2, 'lower_frames': 2,
-            'reserve_slots': 0, 'scene_allocations': [{'scene_id': 'scene_canary', 'minimum': 2, 'target': 2, 'maximum': 2}],
-            'budget_revision': stamp['budget_revision'], 'tariff_revision': price_revision,
-            'authorized_micro_usd': ceiling, 'repair_hold_micro_usd': 0, 'image_attempt_cap': 0 if args.reasoning_only or quality or neutral else 2,
-            'video_attempt_cap': 0 if args.reasoning_only else 1 if neutral else 2 if quality else 5, 'agent_call_cap': 0 if quality or neutral else 1,
-            'generated_video_ms_cap': 0 if args.reasoning_only else 4064 if adaptive else 4000 if neutral else 8084 if quality else 20_000,
-            'delivered_video_ms_cap': 0 if args.reasoning_only else 4064 if adaptive else 4000 if neutral else 8084 if quality else 20_000, 'per_image_attempt_cap': 1, 'per_clip_attempt_cap': 1,
-            'contract_repair_call_cap': 0, 'semantic_replan_cap': 0, 'upper_frames': 2}
+        from pipeline.production.spend_envelope import build_spend_authorization
+        video_ms = 0 if args.reasoning_only else 4064 if adaptive else 4000 if neutral else 8084 if quality else 20_000
+        plan = build_spend_authorization(
+            budget_revision=stamp['budget_revision'], tariff_revision=price_revision,
+            scene_ids=['scene_canary'], authorized_micro_usd=ceiling,
+            video_enabled=not args.reasoning_only,
+            generated_video_ms_fuse=video_ms, delivered_video_ms_fuse=video_ms)
         await ProductionRuns(client).create(project_id=project, user_id=user, run_id=run, authoring_revision=revision,
             plan=plan, revision_stamp=stamp, review_policy='human_every_frame', refs={})
         recorded = datetime.now(timezone.utc).isoformat()
