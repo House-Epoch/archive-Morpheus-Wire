@@ -2128,6 +2128,9 @@ export const ProductionRunsAPI = {
     const current = await ProductionRunsAPI.current(projectId);
     if (current.run) {
       const full = await ProductionRunsAPI.get(projectId, current.run.run_id);
+      if (full.diagnostic?.replacement) {
+        throw new Error('Review and authorize the replacement before resuming production. The original charge remains uncertain.');
+      }
       const resolution = full.diagnostic?.resolution;
       if (resolution && (resolution.action === 'resume_saved_work' || resolution.action === 'resume_authorized_replacement'
           || resolution.action === 'resume_authorized_look_repair' || resolution.action === 'resume_authorized_coverage_repair'
@@ -2135,7 +2138,7 @@ export const ProductionRunsAPI = {
           && 'stage' in resolution) {
         return ProductionRunsAPI.approveStage(projectId, full.run, resolution.stage);
       }
-      if (full.diagnostic && !full.diagnostic.replacement) {
+      if (full.diagnostic) {
         throw new Error(full.diagnostic.message);
       }
       const stage = full.run.status === 'pending_preparation' ? 'prepare' : (full.next_stage || preferred);

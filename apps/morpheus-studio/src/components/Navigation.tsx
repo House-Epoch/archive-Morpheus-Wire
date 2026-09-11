@@ -22,6 +22,7 @@ import { HelpMenu } from './HelpMenu';
 import { CreditsBadge } from './CreditsBadge';
 import { ProjectSpendTracker } from './ProjectSpendTracker';
 import { ProgressButton } from './ProgressButton';
+import { ProductionRunModal } from './ProductionRunModal';
 import { GateCostEstimate } from './GateCostEstimate';
 import {
   isRetryCurrentRevisionExecution,
@@ -164,6 +165,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const [directorAutomatic, setDirectorAutomatic] = useState(false);
   const [directorNeedsInputProject, setDirectorNeedsInputProject] = useState<string | null>(null);
   const [directorNeedsInputMessage, setDirectorNeedsInputMessage] = useState<string | null>(null);
+  const [directorReplacement, setDirectorReplacement] = useState<{ projectId: string; stage: 'frames' | 'clips' } | null>(null);
+  const [replacementDialog, setReplacementDialog] = useState<{ projectId: string; stage: 'frames' | 'clips' } | null>(null);
+  const [directorRefresh, setDirectorRefresh] = useState(0);
   const [directorReadyPlan, setDirectorReadyPlan] = useState<{
     projectId: string; jobKey: string | null; stage: 'frames' | 'clips' | null;
   } | null>(null);
@@ -355,6 +359,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     setDirectorNeedsInputProject(null);
     setDirectorNeedsInputMessage(null);
     setDirectorReadyPlan(null);
+    setDirectorReplacement(null);
     if (!directorProjectId) return;
     const projectId = directorProjectId;
     const refresh = async () => {
@@ -362,6 +367,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
         const mode = await API.productionRuns.mode(projectId);
         if (!active) return;
         if (!mode.enabled) {
+          setDirectorReplacement(null);
           setDirectorReviewStage(null);
           setDirectorNeedsInputProject(null);
           setDirectorNeedsInputMessage(null);
@@ -382,6 +388,8 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
               && full.run.context.project_id === projectId
               && Boolean(full.diagnostic);
             setDirectorNeedsInputProject(needsInput ? projectId : null);
+            setDirectorReplacement(needsInput && full.diagnostic?.replacement
+              ? { projectId, stage: full.diagnostic.replacement.stage === 'clips' ? 'clips' : 'frames' } : null);
             const reason = String(full.diagnostic?.reason || '');
             setDirectorNeedsInputMessage(needsInput && reason.startsWith('automatic_look_repair_')
               ? (full.diagnostic?.message || formatBlockedReason(reason))
@@ -389,6 +397,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
             setDirectorReadyPlan(readyDirectorPlan(projectId, current.run.run_id, full));
           }
         } else if (active) {
+          setDirectorReplacement(null);
           setDirectorReviewStage(null);
           setDirectorNeedsInputProject(null);
           setDirectorNeedsInputMessage(null);
@@ -402,7 +411,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     };
     void refresh();
     return () => { active = false; if (timer) clearTimeout(timer); };
-  }, [directorProjectId]);
+  }, [directorProjectId, directorRefresh]);
   const selectedFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -716,6 +725,10 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
 
   const handleProgressButtonClick = () => {
     if (directorCompleted) return;
+    if (directorNeedsInputAction && directorReplacement?.projectId === directorProjectId) {
+      setReplacementDialog(directorReplacement);
+      return;
+    }
     if (directorNeedsInputAction || directorReadyAction || directorReviewAction) {
       if (!currentProject) return;
       setContinueError(null);
@@ -1115,6 +1128,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
           </div>
         ) : null}
       </div>
+      {replacementDialog && replacementDialog.projectId === directorProjectId ? (
+        <ProductionRunModal projectId={replacementDialog.projectId} stage={replacementDialog.stage}
+          onClose={() => setReplacementDialog(null)}
+          onChanged={() => setDirectorRefresh(value => value + 1)} />
+      ) : null}
     </nav>
   );
 }

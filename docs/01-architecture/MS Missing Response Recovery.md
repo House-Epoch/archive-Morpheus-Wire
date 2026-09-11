@@ -48,6 +48,13 @@ mandatory. New requests still pass the existing reservation/attempt/spend gates.
 An existing authorization yields the existing resume action instead of a second
 replacement. Authorization and stage queueing remain separate calls.
 
+The navigation action mounts the existing recovery dialog only for a classified
+replacement on the current idle project. Active Pause and normal continuation
+keep their behavior. Direct `startFromProject` calls refuse a pending replacement
+until its durable authorization produces the resume action. Live pre-release
+inspection exposed that the dialog was previously unmounted; modal unit tests
+alone had not established reachability from the site.
+
 No schema migration is required for these fields: diagnostics use the existing
 immutable artifact/attempt references, and the unavailable replacement RPC
 already shipped in migration `20260907052000`.
