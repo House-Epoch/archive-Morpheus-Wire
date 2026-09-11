@@ -16,7 +16,8 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 > multi-tenant runner, scheduler, spend gate and media layer that turns those
 > leaves into references, frames or panels, clips or composed comic pages, and
 > exports, with **Supabase as the only durable state** and a Studio front end
-> whose design is frozen.
+> whose design is frozen except for the bounded project-workspace journey in
+> [[ADR-014 Progressive Studio project journey]].
 
 ## Start here
 
@@ -82,6 +83,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[ADR-011 One runtime architecture]]
 - [[ADR-012 Comic panel and page direction]]
 - [[ADR-013 Sequential Director production without creative budget plans]]
+- [[ADR-014 Progressive Studio project journey]]
 
 ## Reports
 
