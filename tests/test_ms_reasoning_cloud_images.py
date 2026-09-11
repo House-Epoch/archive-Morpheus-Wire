@@ -213,6 +213,8 @@ async def test_expiry_blocks_first_post_but_restoration_does_not_renew_urls():
 
 async def lifecycle():
     db, cloud, _raw, prepared, reference, model_route = await setup()
+    from tests.provider_recovery_double import install_recovery_rpc
+    install_recovery_rpc(db)
     state = {}
     original_select = db.select_rows
     run_id, attempt_id, usage = (str(uuid4()) for _ in range(3))

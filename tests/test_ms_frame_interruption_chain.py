@@ -154,6 +154,8 @@ class Chain:
                 return deepcopy(row)
             return await original_rpc(name, values)
         self.db.rpc = rpc
+        from tests.provider_recovery_double import install_recovery_rpc
+        install_recovery_rpc(self.db)
         original_settle = self.db.settle_media_item
         async def settle(**kwargs):
             value = await original_settle(**kwargs)

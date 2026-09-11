@@ -15,6 +15,8 @@ from tests.test_ms_paid_media_execution import setup
 @pytest.mark.asyncio
 async def test_reasoning_receipt_settles_before_any_missing_input_or_contract_validation():
     db = StorageDouble()
+    from tests.provider_recovery_double import install_recovery_rpc
+    install_recovery_rpc(db)
     attempt = {'id':str(uuid4()), 'target_id':'missing_target:director', 'category':'agent',
         'status':'submitted', 'provider_request_id':'known-response', 'request_digest':'a'*64,
         'tariff_snapshot':{'provider':'xai','operation':'responses','model':'original-model'}}

@@ -110,5 +110,10 @@ async def test_historical_missing_evidence_starts_one_window_and_foreign_404_can
     times[0] += timedelta(hours=1)
     service, transport = fresh()
     transport.retrieve.side_effect = missing('another-response')
-    assert (await service.execute(**options(db)))['status'] == 'awaiting_same_response'
+    result = await service.execute(**options(db))
+    assert result['status'] == 'operator_reconciliation'
+    assert result['reason'] == 'provider_recovery_window_exhausted'
+    assert not any([json.loads((await service.cloud.read(project_id='test-project', user_id=db.user,
+        artifact_id=item['artifact_id']))[1]).get('failure_class') == 'provider_response_unavailable'
+        for item in db.attempt['diagnostic_manifests']])
     transport.submit.assert_not_called()

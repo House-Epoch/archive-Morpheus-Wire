@@ -249,7 +249,7 @@ class DirectorRuntime:
             'provider_reason': paid.get('reason'),
             'output_reference': paid.get('output_reference'), 'diagnostic_reference': paid.get('diagnostic_reference')})
         return self.result(status, stage=stage, target_id=target, completed=completed, total=total,
-            diagnostic_reference=reference)
+            diagnostic_reference=reference, next_check_at=paid.get('next_check_at'))
 
     async def _review(self, stage: str, state: dict) -> dict | None:
         self.repair = None
@@ -913,6 +913,8 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
                 'awaiting_terminal_status','awaiting_wallet_settlement'} for row in pending)
             return {'format': 'ms.director_runtime_result/v1', 'status': 'awaiting_provider' if waiting else 'needs_input',
                 'run_id': identity['run_id'], 'stage': binding['operation'], 'completed': 0, 'total': 0,
+                'next_check_at': min((row['result']['next_check_at'] for row in pending), default=None)
+                    if all(row['result'].get('next_check_at') for row in pending) else None,
                 'diagnostic_reference': artifact.reference()}
         context = await load_claimed_run(persistence, project_id=project_dir.name)
         if context is None:

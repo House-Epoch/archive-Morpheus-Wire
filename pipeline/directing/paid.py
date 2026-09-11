@@ -386,7 +386,7 @@ class PaidImageDirector:
         await validate_image_direction(prepared, envelope)
 
     async def _provider_failure(self, project_id: str, user_id: str, ids: dict, attempt: dict,
-                                failure: ProviderHTTPFailure) -> dict:
+                                failure: ProviderHTTPFailure, recovery) -> dict:
         evidence = {**failure.evidence, 'request_digest': attempt['request_digest'],
                     'provider_request_id': attempt.get('provider_request_id')}
         storage_limit = _provider_storage_limit(evidence, request_digest=attempt['request_digest'],
@@ -417,10 +417,17 @@ class PaidImageDirector:
             media_type='application/json', content=canonical(evidence))
         updated = await self.budget.record_diagnostic(**ids, request_digest=attempt['request_digest'],
             diagnostic_manifest=diagnostic.reference())
+        if missing:
+            schedule = await recovery.unavailable(evidence, diagnostic.reference())
+            return recovery.pending(schedule, updated)
         if storage_limit or unavailable:
             return {'status': 'operator_reconciliation', 'reason': evidence['failure_class'],
                     'attempt': updated, 'http_status': failure.status_code,
                     'diagnostic_reference': diagnostic.reference()}
+        if updated.get('provider_request_id'):
+            schedule = await recovery.step('check_failed')
+            if schedule:
+                return recovery.pending(schedule, updated)
         return {'status': 'awaiting_same_response' if updated.get('provider_request_id') else 'operator_reconciliation',
                 'attempt': updated, 'http_status': failure.status_code,
                 'diagnostic_reference': diagnostic.reference()}
@@ -521,6 +528,9 @@ class PaidImageDirector:
             raise PaidDirectorError('Explicit storage-limit lookup selection required')
         await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
         ids = {'run_id': str(UUID(run_id)), 'user_id': str(UUID(user_id)), 'attempt_id': str(UUID(attempt_id))}
+        from pipeline.production.provider_recovery import ProviderRecovery
+        recovery = ProviderRecovery(self.cloud.client, ids=ids, job_id=job_id,
+            fence_token=fence_token, fence_version=fence_version)
         recovered = await self.budget.recover_attempt(**ids)
         attempt = recovered['attempt']
         if retry_storage_limit_lookup and not attempt.get('provider_request_id'):
@@ -535,11 +545,15 @@ class PaidImageDirector:
         if attempt.get('response_manifest'):
             response = await self._read(project_id, user_id, attempt['response_manifest'], 'observation')
         elif attempt.get('provider_request_id'):
+            schedule = await recovery.step('claim')
+            if not schedule.get('check_allowed') and not retry_storage_limit_lookup:
+                return recovery.pending(schedule, attempt)
             if not retry_storage_limit_lookup:
                 for reference in attempt.get('diagnostic_manifests', []):
                     evidence = await self._read(project_id, user_id, reference, 'observation')
                     if _unavailable_response(evidence, request_digest=request_digest,
                                              provider_request_id=attempt['provider_request_id']):
+                        await recovery.unavailable(evidence, reference)
                         return {'status': 'operator_reconciliation', 'reason': 'provider_response_unavailable',
                                 'attempt': attempt, 'http_status': 404, 'diagnostic_reference': reference}
                     if _provider_storage_limit(evidence, request_digest=request_digest,
@@ -549,8 +563,11 @@ class PaidImageDirector:
             try:
                 response = await self.transport.retrieve(attempt['provider_request_id'])
             except ProviderHTTPFailure as failure:
-                return await self._provider_failure(project_id, user_id, ids, attempt, failure)
+                return await self._provider_failure(project_id, user_id, ids, attempt, failure, recovery)
             except PaidDirectorError as failure:
+                schedule = await recovery.step('check_failed')
+                if schedule:
+                    return recovery.pending(schedule, attempt)
                 return {'status': 'awaiting_same_response', 'attempt': attempt,
                         'transport_failure_type': getattr(failure, 'transport_failure_type', type(failure).__name__)}
         else:
@@ -572,7 +589,7 @@ class PaidImageDirector:
             try:
                 response = await self.transport.submit(request.payload, on_identity=received_identity)
             except ProviderHTTPFailure as failure:
-                return await self._provider_failure(project_id, user_id, ids, attempt, failure)
+                return await self._provider_failure(project_id, user_id, ids, attempt, failure, recovery)
             except PaidDirectorError as failure:
                 if attempt.get('provider_request_id'):
                     return {'status': 'awaiting_same_response', 'attempt': attempt,
@@ -588,6 +605,7 @@ class PaidImageDirector:
             media_type='application/json', role='observation')
         attempt = await self.budget.record_response(**ids, request_digest=request_digest,
             provider_request_id=response['id'], response_manifest=raw_artifact.reference())
+        await recovery.step('recovered')
         if response.get('status') not in {'completed', 'incomplete', 'failed', 'cancelled'}:
             return {'status': 'awaiting_terminal_status', 'attempt': attempt}
         usage = response.get('usage')
