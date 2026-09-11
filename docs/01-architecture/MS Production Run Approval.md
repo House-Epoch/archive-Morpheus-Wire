@@ -4,7 +4,9 @@ updated: 2026-09-10
 ---
 # MS Production Run Approval
 
-The opt-in director path has a Studio entry point, an authenticated run API and a claimed-worker entry point. `MORPHEUSWIRE_MS_DIRECTOR_ENABLED` exposes the existing profile menu's Production settings and directs frame/video approvals into that surface. It is disabled by default. Enabling it requires the new Supabase migrations and a verified server executor registry; unavailable persistence fails closed. [[MS Production Workflow Proof]] records the installed release and its live evidence; installation alone does not establish generated-video quality.
+Studio starts sequential production from the Progress Approve click on
+the script or timeline gate. There is no confirmation modal, budget form,
+or Production settings popup. Chat Accept uses the same path.
 
 ## Owner approval
 
@@ -41,7 +43,7 @@ replacement-lineage and worker-fence checks remain independent.
 
 ## Durable inputs and human reviews
 
-While the optional review modal is open, Studio checks owned run/review metadata every 15 seconds and on focus. The summary read does not download preview media or repeat look preflight. Changed durable state triggers a full read; unchanged signed access URLs are renewed after four minutes, before their five-minute expiry. Notes remain associated with the exact candidate hash and revision, and clip playback resumes at the previous playhead. Renewed media must load before either decision is enabled. A media error clears the inspection acknowledgment. Before sending a decision, Studio re-reads the current owned run and pending review and verifies the displayed immutable candidate and current media readiness again. These access and optional-review protections do not add a production checkpoint or authorize new paid work.
+Progress Approve never opens a confirmation, budget, or recovery form. Saved-work and stage continuation go through `startFromProject` on that click. Optional look/frame inspection stays on the workspace surfaces; it is not a second accept dialog. When a review inspector is used, Studio checks owned run/review metadata every 15 seconds and on focus. The summary read does not download preview media or repeat look preflight. Changed durable state triggers a full read; unchanged signed access URLs are renewed after four minutes, before their five-minute expiry. Notes remain associated with the exact candidate hash and revision, and clip playback resumes at the previous playhead. Renewed media must load before either decision is enabled. A media error clears the inspection acknowledgment. Before sending a decision, Studio re-reads the current owned run and pending review and verifies the displayed immutable candidate and current media readiness again. These access protections do not add a production checkpoint or authorize new paid work.
 
 Run references permit canonical source/graph, coverage, draft/final catalog, catalog sources, approved VisualBible and per-scene LookSnapshots, server executor configuration, owner authoring authorization, clip plan and clip lane. Each JSON artifact is read from Storage with exact ID/hash/role/type checks. Catalog pins bind project/story/look/catalog; the clip plan is validated against the pinned SDK schema, exact current revision and canonical coverage hash. Existing references are immutable. After frame-lane execution, only the clip plan/lane may be added.
 

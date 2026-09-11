@@ -38,7 +38,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[MS Observer Affordability]] — reserve mandatory observation money and call capacity before buying a new take.
 - [[MS Frame Acceptance]] — ordered coverage slots, cloud evidence, accepted takes and board revision transactions.
 - [[MS Coverage Observer Capacity]] — complete frame-plan image counts and authorized retake headroom before the first lane.
-- [[MS Production Run Approval]] — explicit Studio budget/review approval, durable bootstrap and claimed director worker routing.
+- [[MS Production Run Approval]] — Progress Approve starts sequential production; durable bootstrap and claimed director worker routing.
 - [[MS Video Renderer Profiles]] — exact finite renderer choices, supported visual inputs and unresolved provider capabilities.
 - [[MS Paid Media and Output]] — durable wallet execution, paid recovery, clip acceptance and current accepted exports.
 - [[MS Autonomous Sequential Production]] — worker-owned frame/video evaluation, continuation and final cloud assembly.

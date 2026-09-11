@@ -254,6 +254,29 @@ describe('production approval behavior', () => {
     expect(stage).not.toHaveBeenCalled();
   });
 
+  it('startFromProject creates a new run without a client plan', async () => {
+    vi.spyOn(API.productionRuns, 'bootstrap').mockResolvedValue({ authoring_revision: 'revision-1',
+      scenes: [{ scene_id: 'scene-1', title: 'Opening', scope: 'short-film' }], scopes: ['short-film'],
+      prerequisites: [] });
+    const create = vi.spyOn(API.productionRuns, 'create').mockResolvedValue(run);
+    const stage = vi.spyOn(API.productionRuns, 'approveStage');
+    await API.productionRuns.startFromProject('project-1', 'frames');
+    expect(create).toHaveBeenCalledWith('project-1', expect.objectContaining({
+      mode: 'ms.director', authoring_revision: 'revision-1', review_policy: 'automatic_clear', scope: 'short-film',
+    }));
+    expect(stage).not.toHaveBeenCalled();
+  });
+
+  it('startFromProject continues an existing ready run at the owned next stage', async () => {
+    vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
+    vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], next_stage: 'frames' });
+    const stage = vi.spyOn(API.productionRuns, 'approveStage').mockResolvedValue({ status: 'queued' });
+    const create = vi.spyOn(API.productionRuns, 'create');
+    await API.productionRuns.startFromProject('project-1', 'clips');
+    expect(stage).toHaveBeenCalledWith('project-1', run, 'frames');
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('offers one audited current-budget amendment without rewriting approval amounts or separately queueing', async () => {
     vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
     vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [candidate] });

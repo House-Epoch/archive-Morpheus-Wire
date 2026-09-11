@@ -2102,6 +2102,37 @@ export const ProductionRunsAPI = {
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(review.run_id)}/reviews/${encodeURIComponent(review.id)}`, {
       method: 'POST', body: JSON.stringify({ revision_stamp: review.revision_stamp, decision, reason }),
     }),
+  /**
+   * Start or continue sequential Director production from canonical project
+   * state. No client BudgetPlan and no confirmation form: the Progress Approve
+   * click is the only owner action.
+   */
+  startFromProject: async (projectId: string, preferred: 'frames' | 'clips' = 'frames'): Promise<ProductionRun | Record<string, unknown>> => {
+    const current = await ProductionRunsAPI.current(projectId);
+    if (current.run) {
+      const full = await ProductionRunsAPI.get(projectId, current.run.run_id);
+      const resolution = full.diagnostic?.resolution;
+      if (resolution && (resolution.action === 'resume_saved_work' || resolution.action === 'resume_authorized_replacement')
+          && 'stage' in resolution) {
+        return ProductionRunsAPI.approveStage(projectId, full.run, resolution.stage);
+      }
+      if (full.diagnostic && !full.diagnostic.replacement) {
+        throw new Error(full.diagnostic.message);
+      }
+      const stage = full.run.status === 'pending_preparation' ? 'prepare' : (full.next_stage || preferred);
+      return ProductionRunsAPI.approveStage(projectId, full.run, stage);
+    }
+    const bootstrap = await ProductionRunsAPI.bootstrap(projectId);
+    if (bootstrap.prerequisites?.length) {
+      throw new Error('Production prerequisites: ' + bootstrap.prerequisites.join(', '));
+    }
+    const scope = bootstrap.scopes[0];
+    if (!scope) throw new Error('Authored scenes are required before sequential production');
+    return ProductionRunsAPI.create(projectId, {
+      mode: 'ms.director', run_id: crypto.randomUUID(),
+      authoring_revision: bootstrap.authoring_revision, review_policy: 'automatic_clear', scope,
+    });
+  },
 };
 
 export const WorkflowAPI = {
@@ -2111,9 +2142,19 @@ export const WorkflowAPI = {
    * places wallet holds when the job is spawned, and ProjectSpendTracker
    * stacks settled/held charges on the "cr used" control.
    *
-   * Client no longer shows a separate window.confirm media dialog.
+   * Client no longer shows a confirmation modal. Script/timeline Approve
+   * starts sequential Director production when that runtime is enabled.
    */
   approve: async (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> => {
+    if (gate === 'script' || gate === 'timeline') {
+      const mode = await ProductionRunsAPI.mode(projectId);
+      if (mode.enabled) {
+        await ProductionRunsAPI.startFromProject(projectId, gate === 'timeline' ? 'clips' : 'frames');
+        const snapshot = await WorkspaceAPI.get(projectId);
+        dispatchEconomyRefresh();
+        return snapshot;
+      }
+    }
     // Best-effort client authorize so local disk + audit row exist even if a
     // proxy strips something from the approve body; the sidecar also authorizes
     // server-side on the same click (idempotent).
