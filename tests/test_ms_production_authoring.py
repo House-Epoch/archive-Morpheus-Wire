@@ -215,6 +215,21 @@ class ProductionAuthoringTests(unittest.TestCase):
         response['result']['frame_intents'][0]['eligible_variant_ids'].append('variant_unknown')
         self.assertEqual(self.accept(response)['diagnostic']['code'], 'UNKNOWN_SOURCE_ID')
 
+    def test_accepted_scene_look_lock_remains_resolvable_at_frame_handoff(self):
+        response = self.response()
+        intent = response['result']['frame_intents'][0]
+        intent['locks'].append({'pointer': '/look_snapshot_id', 'source_id': intent['look_snapshot_id'],
+            'reason': 'Preserve the exact approved scene look.'})
+        self.assertEqual(self.accept(response)['status'], 'accepted')
+        production_target_context(**self.args, source_grid=self.args['runtime_context']['source_grid'], intent=intent)
+        intent['locks'][-1]['pointer'] = '/base_shot/action'
+        with self.assertRaisesRegex(ContractError, 'LOOK_LOCK_AUTHORITY'):
+            production_target_context(**self.args, source_grid=self.args['runtime_context']['source_grid'], intent=intent)
+        self.assertEqual(self.accept(response)['diagnostic']['code'], 'LOOK_LOCK_AUTHORITY')
+        intent['locks'][-1]['source_id'] = 'look_unrelated'
+        with self.assertRaisesRegex(ContractError, 'UNKNOWN_SOURCE_ID'):
+            production_target_context(**self.args, source_grid=self.args['runtime_context']['source_grid'], intent=intent)
+
     def test_new_target_context_does_not_need_old_package_target(self):
         intent = self.response()['result']['frame_intents'][0]
         intent['dialogue_ids'] = ['dlg_0001']

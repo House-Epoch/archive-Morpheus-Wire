@@ -257,9 +257,13 @@ def _target_slice(intent, nodes):
     }
 
 
-def _intent_locks(intent, source_ids):
+def _intent_locks(intent, source_ids, look=None):
     for lock in intent['locks']:
-        require(lock['source_id'] in source_ids, 'UNKNOWN_SOURCE_ID', '/locks', 'lock authority must resolve to an authored source')
+        if look is not None and lock['source_id'] == look['snapshot_id']:
+            require(lock['pointer'] == '/look_snapshot_id' and intent['look_snapshot_id'] == look['snapshot_id'],
+                'LOOK_LOCK_AUTHORITY', '/locks', 'resolved scene look can lock only its exact snapshot binding')
+        else:
+            require(lock['source_id'] in source_ids, 'UNKNOWN_SOURCE_ID', '/locks', 'lock authority must resolve to an authored source')
         pointer(intent, lock['pointer'])
 
 
@@ -311,7 +315,6 @@ def production_target_context(*, projected_graph: dict, source_text: str, source
         plan_evidence = {'plan': plan, 'reference': reference}
         lock_sources.add(plan['plan_id'])
         required = sorted(set(required) | {plan['plan_id'], reference['artifact_id']})
-    _intent_locks(intent, lock_sources)
     require(set(intent['chr_ids']) <= set(by_id), 'UNKNOWN_SOURCE_ID', '/intent/chr_ids', 'target chronology absent from complete source')
     look = runtime['look_snapshots'][intent['scene_id']]
     validate('LookSnapshot', look)
@@ -321,6 +324,7 @@ def production_target_context(*, projected_graph: dict, source_text: str, source
         and runtime['catalog']['project_id'] == runtime['project_id']
         and runtime['catalog']['catalog_revision'] == runtime['revision_stamp']['catalog_revision'],
         'STALE_CONTEXT', '/runtime_context', 'target source snapshots differ from pinned context')
+    _intent_locks(intent, lock_sources, look)
     utterances = []
     for node in nodes:
         if not node.cid.startswith(('dlg_', 'spk_', 'dlgx_')):
@@ -568,7 +572,8 @@ def accept_production_authoring(*, prepared: dict, raw_response: str) -> dict:
                         'FRAME_ALLOCATION', '/frame_intents', 'scene count/order differs from authorized allocation')
             for frame in frames:
                 validate('FrameIntent', frame)
-                _intent_locks(frame, set(prepared['task']['context_manifest']['loaded_ids']))
+                _intent_locks(frame, set(prepared['task']['context_manifest']['loaded_ids']),
+                    runtime['look_snapshots'].get(frame['scene_id']))
                 require(frame['scene_id'] in runtime['look_snapshots'] and frame['look_snapshot_id'] == runtime['look_snapshots'][frame['scene_id']]['snapshot_id'],
                         'STALE_LOOK', '/frame_intents', 'frame must use resolved scene look')
                 require(set(frame['chr_ids']) <= set(chr_ids) and set(frame['eligible_variant_ids']) <= variants,
