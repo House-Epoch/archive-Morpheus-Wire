@@ -126,7 +126,6 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "gateway_http_exception_5xx",
     "gateway_shutdown",
     "gateway_startup",
-    "gateway_global_maintenance_disabled",
     "gateway_unhandled_exception",
     "graph_persistence_failed",
     # Scope restore from the durable project row. The lookup failing leaves
@@ -382,7 +381,6 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_partial_sync_failed",
     "worker_recovery_checkpoint_persist_failed",
     "worker_recovery_checkpoint_persisted",
-    "worker_prerequisite_producer_reconcile_failed",
     "worker_reference_retry_impact_closure_failed",
     "worker_reference_retry_impact_expanded",
     "worker_reference_retry_reconcile_failed",

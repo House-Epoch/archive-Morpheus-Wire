@@ -175,10 +175,10 @@ describe('production approval behavior', () => {
     await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('project-1', preparing, 'prepare'));
   });
 
-  it('requires separate liability acknowledgment and authorizes one replacement before queueing', async () => {
+  it.each([undefined, 'provider_response_unavailable'] as const)('requires liability acknowledgment for %s and authorizes once before queueing', async failureKind => {
     vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
     vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
-      job_id: 'job-1', message: 'The earlier request remains reserved.', replacement: { attempt_id: 'original-paid-1', stage: 'prepare' },
+      job_id: 'job-1', message: 'The earlier request remains reserved.', replacement: { attempt_id: 'original-paid-1', stage: 'prepare', failure_kind: failureKind },
     } });
     const events: string[] = [];
     const replace = vi.spyOn(API.productionRuns, 'authorizeReplacement').mockImplementation(async () => {
@@ -196,7 +196,8 @@ describe('production approval behavior', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /I authorize a separate request/ }));
     fireEvent.click(approve); fireEvent.click(approve);
     await waitFor(() => expect(stage).toHaveBeenCalledOnce());
-    expect(replace).toHaveBeenCalledExactlyOnceWith('project-1', run, 'original-paid-1', 'Use the repaired image transport; retain the earlier hold.');
+    expect(replace).toHaveBeenCalledExactlyOnceWith('project-1', run, 'original-paid-1', 'Use the repaired image transport; retain the earlier hold.',
+      ...(failureKind ? [failureKind] : []));
     expect(events).toEqual(['authorize', 'queue']);
     expect(stage).toHaveBeenCalledWith('project-1', run, 'prepare');
   });

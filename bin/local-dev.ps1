@@ -34,6 +34,12 @@ function Import-DotEnv([string]$Path) {
 
 Import-DotEnv (Join-Path $repo '.env')
 Import-DotEnv (Join-Path $repo '.env.local')
+# Queue admission and automatic continuation require the same real build ID.
+$localBuildRevision = (git -C $repo rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or $localBuildRevision -notmatch '^[0-9a-f]{40}$') {
+    throw 'Local parity requires a checked-out Git revision.'
+}
+$env:MORPHEUSWIRE_BUILD_REVISION = $localBuildRevision
 if ([string]::IsNullOrWhiteSpace($env:DEEPSEEK_API) -and -not [string]::IsNullOrWhiteSpace($env:DEEPSEEK_API_KEY)) {
     $env:DEEPSEEK_API = $env:DEEPSEEK_API_KEY
 }
@@ -222,6 +228,10 @@ function Start-Worker {
     $env:PORT = $env:MORPHEUSWIRE_WORKER_HEALTH_PORT
     Start-Role 'worker' $python @('workers\supabase_pipeline_worker.py') $repo ([int]$env:MORPHEUSWIRE_WORKER_HEALTH_PORT)
     Wait-HttpService 'worker' "http://127.0.0.1:$($env:MORPHEUSWIRE_WORKER_HEALTH_PORT)/health"
+    $workerIdentity = Invoke-RestMethod -Uri "http://127.0.0.1:$($env:MORPHEUSWIRE_WORKER_HEALTH_PORT)/health" -TimeoutSec 5
+    if ([string]$workerIdentity.workerRevision -ne $localBuildRevision.Substring(0, 12)) {
+        throw "Worker on :$($env:MORPHEUSWIRE_WORKER_HEALTH_PORT) has a different build revision. Stop the stale listener and restart the local stack."
+    }
 }
 
 function Start-Gateway {
@@ -230,6 +240,10 @@ function Start-Gateway {
     $env:PORT = $env:WEB_PORT
     Start-Role 'gateway' $python @('-m', 'web.gateway') $repo ([int]$env:WEB_PORT)
     Wait-HttpService 'gateway' "http://127.0.0.1:$($env:WEB_PORT)/healthz"
+    $gatewayIdentity = Invoke-RestMethod -Uri "http://127.0.0.1:$($env:WEB_PORT)/version" -TimeoutSec 5
+    if ([string]$gatewayIdentity.commit -ne $localBuildRevision.Substring(0, 12)) {
+        throw "Gateway on :$($env:WEB_PORT) has a different build revision. Stop the stale listener and restart the local stack."
+    }
 }
 
 function Start-Studio {

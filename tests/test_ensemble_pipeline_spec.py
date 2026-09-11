@@ -29,11 +29,10 @@ def test_agent_pipeline_is_dependency_ordered_and_story_atom_shaped() -> None:
         "scope_media",
     ]
     assert next(node for node in AGENT_PIPELINE if node.key == "story_foundation").owners == (
-        "world",
-        "story",
+        "story_atom",
     )
     assert next(node for node in AGENT_PIPELINE if node.key == "frame_images").execution == (
-        "storyatom"
+        "director"
     )
 
 
@@ -92,7 +91,7 @@ def test_worker_resume_phases_are_derived_from_continue_contracts() -> None:
     expected.update(
         {
             "preproduction_build": None,
-            "frame_generation": 4,
+            "frame_generation": None,
             "media_restyle": None,
             "media_style_change": None,
             # WP-11 O6: edits rendered frames in place; no authoring phase.

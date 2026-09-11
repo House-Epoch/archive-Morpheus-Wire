@@ -398,7 +398,8 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           disabled={busy || loading || !replacementApproved || !replacementReason.trim()}
           onClick={() => void act(async () => {
             const replacement = diagnostic.replacement!;
-            await API.productionRuns.authorizeReplacement(projectId, run, replacement.attempt_id, replacementReason.trim());
+            await API.productionRuns.authorizeReplacement(projectId, run, replacement.attempt_id, replacementReason.trim(),
+              ...(replacement.failure_kind ? [replacement.failure_kind] as const : []));
             try { await API.productionRuns.approveStage(projectId, run, replacement.stage); }
             catch (err) { await reload(); throw err; }
             onClose();

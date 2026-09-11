@@ -200,10 +200,10 @@ def test_restyle_prompt_pins_everything_except_the_medium() -> None:
         assert pinned in prompt
 
 
-def test_the_restyle_job_re_renders_clips_along_the_same_dag(
+def test_restyle_does_not_bypass_director_by_rendering_clips(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Stage 2 is a dirty-scoped clip render, not a full one."""
+    """Maintenance restyling cannot implicitly authorize a paid clip lane."""
     import argparse
 
     from pipeline.ensemble.worker_bridge import build_command_plan
@@ -226,14 +226,12 @@ def test_the_restyle_job_re_renders_clips_along_the_same_dag(
         )
     )
     labels = [label for label, _ in plan]
-    assert labels == ["Native_media_restyle", "Native_media_render_clips"]
-    clip_command = plan[1][1]
-    assert "--render" in clip_command and "clips" in clip_command
-    # Native clips compare their Story Atom input hash (including the new
-    # style) with each production stamp, so the command needs no v5 dirty
-    # ledger or compatibility flag to keep the rerender scoped.
-    assert clip_command[1:3] == ["-m", "pipeline.media.cli"]
-    assert "--dirty-only" not in clip_command
+    assert labels == ["Native_media_restyle"]
+    command = plan[0][1]
+    assert command[1:3] == ["-m", "pipeline.media.cli"]
+    assert command[command.index("--render") + 1] == "restyle"
+    assert all("clips" not in child for _, child in plan)
+
 
 
 def test_comic_only_restyle_stops_after_stills(

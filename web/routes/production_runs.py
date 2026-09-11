@@ -64,6 +64,7 @@ class CloseRequest(StrictRequest):
 class ReplacementRequest(CloseRequest):
     attempt_id: UUID
     acknowledge_uncertain_charge: Literal[True]
+    failure_kind: Literal['provider_storage_limit', 'provider_response_unavailable'] = 'provider_storage_limit'
 
 
 class AutomaticPolicyRequest(CloseRequest):
@@ -71,18 +72,18 @@ class AutomaticPolicyRequest(CloseRequest):
     review_policy: Literal['automatic_clear']
 
 
-def storage_replacement_target(detail: dict) -> str | None:
+def storage_replacement_target(detail: dict, *, failure_kind: str = 'provider_storage_limit') -> str | None:
     """Expose an action only for the worker's exact classified failure."""
-    if not isinstance(detail, dict):
+    if not isinstance(detail, dict) or failure_kind not in {'provider_storage_limit', 'provider_response_unavailable'}:
         return None
     candidates = []
-    if detail.get('format') == 'ms.director_pending/v1' and detail.get('provider_reason') == 'provider_storage_limit':
+    if detail.get('format') == 'ms.director_pending/v1' and detail.get('provider_reason') == failure_kind:
         candidates.append(detail.get('attempt_id'))
     recovery = detail if detail.get('format') == 'ms.paid_recovery/v1' else detail.get('paid_recovery', {})
     results = recovery.get('results', []) if isinstance(recovery, dict) else []
     for row in results if isinstance(results, list) else []:
         result = row.get('result') if isinstance(row, dict) else None
-        if isinstance(result, dict) and result.get('reason') == 'provider_storage_limit':
+        if isinstance(result, dict) and result.get('reason') == failure_kind:
             candidates.append(row.get('attempt_id'))
     for candidate in candidates:
         try:
@@ -433,18 +434,26 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                         if (verdict.get('run_id') == str(run_id) and verdict.get('decision') == 'blocked'
                                 and verdict.get('target_id') == detail.get('target_id')):
                             diagnostic['message'] = verdict['reason']
+                    failure_kind = 'provider_storage_limit'
                     target = storage_replacement_target(detail)
+                    if not target:
+                        failure_kind = 'provider_response_unavailable'
+                        target = storage_replacement_target(detail, failure_kind=failure_kind)
+                        if row['context'].get('review_policy') != 'automatic_clear':
+                            target = None
                     if target and result.get('stage') in {'prepare', 'frames', 'clips'}:
                         from pipeline.production.replacements import (
                             ReasoningReplacements,
                         )
                         authorized = await ReasoningReplacements(runs.client).for_original(
                             project_id=project_id, user_id=actor, run_id=str(run_id), attempt_id=target)
-                        diagnostic['message'] = ('The provider could not store this planning response. Its cost remains unknown and reserved. '
+                        explanation = ('The provider could not store this planning response. ' if failure_kind == 'provider_storage_limit'
+                            else 'The provider could not retrieve this planning response after repeated checks. ')
+                        diagnostic['message'] = (explanation + 'Its cost remains unknown and reserved. '
                             + ('A separate replacement is authorized; resume the stage to continue.' if authorized else
-                               'You may authorize a separate request within the existing repair budget.'))
+                               'You may authorize a separate request within the existing spending authorization.'))
                         if not authorized:
-                            diagnostic['replacement'] = {'attempt_id': target, 'stage': result['stage']}
+                            diagnostic['replacement'] = {'attempt_id': target, 'stage': result['stage'], 'failure_kind': failure_kind}
                         else:
                             diagnostic['resolution'] = {'action': 'resume_authorized_replacement', 'stage': result['stage']}
             next_stage = None
@@ -567,7 +576,8 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
             await current_revision(project_id, row['context']['authoring_revision'])
             return await ReasoningReplacements(runs.client).authorize(project_id=project_id, user_id=actor,
-                run_id=str(run_id), expected_version=req.expected_version, attempt_id=str(req.attempt_id), reason=req.reason)
+                run_id=str(run_id), expected_version=req.expected_version, attempt_id=str(req.attempt_id), reason=req.reason,
+                **({'unavailable_response': True} if req.failure_kind == 'provider_response_unavailable' else {}))
         except HTTPException:
             raise
         except Exception as exc:

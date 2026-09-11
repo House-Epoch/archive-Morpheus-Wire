@@ -57,6 +57,7 @@ PAID_REASONS = {
     ),
     "provider_model_mismatch": ("provider_model_mismatch", "fault"),
     "provider_storage_limit": ("provider_response_storage_limit", "needs_input"),
+    "provider_response_unavailable": ("provider_response_unavailable", "needs_input"),
     "database_transaction_retry": ("cloud_transaction_retry", "controlled_pending"),
 }
 DONE_STATES = frozenset(
@@ -77,7 +78,7 @@ def exception_fields(exc: Exception) -> dict:
     """Read only exact known PostgREST codes, never exception text or URLs."""
     import httpx
 
-    from persistence.client import SupabaseRequestError
+    from core.cloud_errors import SupabaseRequestError
 
     code, kind = ERROR_TYPES.get(type(exc).__name__, ("runtime_failed", "fault"))
     state = None

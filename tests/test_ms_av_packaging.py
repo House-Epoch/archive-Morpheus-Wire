@@ -16,7 +16,8 @@ def test_filtered_runtime_evidence_is_packaged_and_importable(tmp_path):
     if not go:
         pytest.skip('Packaging verification requires test-only Go/Moby matcher; Dockerfile still enforces real image import')
     result = subprocess.run([go, 'run', '.', str(ROOT), str(tmp_path)], cwd=ROOT/'tests/docker_context',
-                            capture_output=True, text=True, timeout=120, check=True)
+                            capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr
     assert set(result.stdout.splitlines()) == {
         'pipeline/directing/av_profiles.py',
         'docs/01-architecture/ms-full-av-primary-evidence.json'}

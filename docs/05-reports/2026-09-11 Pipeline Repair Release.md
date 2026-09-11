@@ -81,3 +81,86 @@ the same successor; another rejection cannot recursively mint new targets.
 Unknown source/authoring errors remain blocked. The authenticated recovery UI
 checks the saved paid input/output and current authorized budget before offering
 this action. No migration or manual production-state edit is required.
+
+## Live execution evidence — 11:34 UTC
+
+Current deployed application: `0a23005fd31712087ac6be5fdd8822f2b2189324`.
+Vendor: `bd93638d480f32a6b9d5c458dd88e0ff00d9acce`. Both Railway services
+report this application revision. The live post-deploy probe passed all three
+signed-in smoke checks, with gateway probe p95 below 800 ms and zero gateway
+event-loop stalls. Supabase migration dry-run reports up to date.
+
+- Blue Door run `1c06fe8d-8c19-496f-a69b-23bdde272bba`: corrected visual
+  preparation passed. Its sequential coverage response ended mid-JSON at the
+  old 8,192-token ceiling. The exact response and charge are preserved. One
+  bounded contract-repair successor, `owner_9ea71866-567f-56fa-88af-130d2a960f7f`,
+  was submitted with a 32,768-token ceiling under the existing spend envelope.
+  It subsequently completed: coverage preparation is complete and frame
+  generation is running. The response used 22,593 output tokens and its actual
+  provider invoice was $1.556704.
+- Lantern Relay run `fd255721-e07a-4bf6-9882-1c1086116f9a`: source, outline,
+  casting, references and scripting completed through Studio. Coverage
+  accounts for all seven source moments in three frames with no omissions.
+  The approved-look lock handoff was corrected before frame purchases. Its
+  first director response and first image completed; the image is visible in
+  Studio. Its mandatory observer request was interrupted by deployment. The
+  new worker retrieves the saved observer ID but receives HTTP 404; this is
+  **not successful recovery**. The original director/image charges and unresolved
+  observer hold remain intact. No replacement observation has been submitted.
+
+Remaining proof: accepted frames, clips and audiovisual observations, final cloud
+export, then successful rehydration/retrieval after restart. Neither project has
+completed the full source-to-export pipeline at this checkpoint.
+
+## Local parity validation — September 11
+
+Further main pushes are paused while fixes are tested on `codex/pipeline-local-parity`.
+The existing dev Supabase branch `srnruvuqzwnqlrwjivmq` was missing migrations
+after August 13. All shipped migrations through `20260911180000` were applied
+there; a subsequent dry run reports up to date. The local frontend/backend now
+target dev, with `local-dev` queue origin and fresh disposable scratch. Idle
+local services previously pointed at production and have been replaced.
+
+The launchers did not set a real build revision. The local worker reported
+`dev`, which automatic continuation explicitly rejects. Both launchers now
+derive the shared revision from Git; the Windows launcher also rejects stale
+worker/gateway listeners. Actual local health and gateway version agree on
+`0a23005fd317`, with the expected vendor pin. Sixteen existing revision tests,
+both launcher syntax checks, and the frontend production build pass.
+
+The Vite smoke missed the 15-second sign-in limit. A first gateway-served smoke
+overlapped a frontend rebuild; another run selected an unfinished dev project.
+After the build, the explicit existing Orchid workspace passed all three signed-in
+smoke checks through `http://127.0.0.1:3000` in 63.9 seconds: login, workspace
+opening and chat-panel rendering. No test timeout or application guard was loosened.
+The local log also contains an earlier 1.016-second gateway event-loop stall;
+this is not a clean production readiness probe. These checks do not prove the
+paid pipeline: dev has no active executor registry release. Provider evidence
+must be established there before enabling paid runs.
+
+The hosted paid-director crash probe could not start: its pinned psycopg binary
+has no Windows ARM wheel, and the existing Docker Linux engine remains unavailable
+after starting Docker Desktop. No cloud recovery result is claimed from that probe.
+
+### Interrupted reasoning: observed cause and remaining correction
+
+Lantern observer `fead03e1-ca2e-55d0-a84c-b6076e1eb1a1` saved provider ID
+`40f4ba5b-437e-9930-b407-6596a1ad1647` at 11:28:05 UTC. A worker deployment
+interrupted it before a terminal response was persisted. Repeated GETs with the
+same provider credentials return 404. In contrast, the uninterrupted completed
+Blue Door coverage response can be retrieved. This supports, but does not alone
+prove, connection interruption as the provider-side cause.
+
+The worker shutdown handler immediately requeues then cancels active jobs;
+the container entrypoint also terminates worker and sidecar together. The paid
+transport treats any saved ID as recoverable, mapping even repeated 404 to
+`awaiting_same_response`. A saved streaming creation event does not establish
+durable completion. The correction must cover planned shutdown, bounded missing
+response handling, and retained financial liability after unexpected interruption.
+Replacing the missing response alone would not establish resilience.
+
+[xAI Responses documentation](https://docs.x.ai/developers/rest-api-reference/inference/responses)
+marks `background` as compatibility-only and unused. It must not be assumed to
+provide durable background execution. [Railway teardown](https://docs.railway.com/deployments/deployment-teardown)
+supports an explicit drain interval, but extending it alone cannot cover sudden
+pod loss. No transport or shutdown change is claimed as implemented here.

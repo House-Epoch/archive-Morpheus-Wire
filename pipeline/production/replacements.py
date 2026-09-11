@@ -1,33 +1,14 @@
 """Explicit owner authorization of one new request without forgiving old debt."""
 from __future__ import annotations
 
-import base64
-import hashlib
 import json
 from uuid import UUID, uuid5
 
-from pipeline.directing.paid import _provider_storage_limit
+from pipeline.directing.paid import _missing_response, _provider_storage_limit
 from pipeline.production.board import canonical
 from pipeline.production.runs import ProductionRunError, ProductionRuns
 
 TABLE = 'morpheuswire_reasoning_replacements'
-
-
-def _missing_response(value: dict, *, request_digest: str, provider_request_id: str) -> bool:
-    """Exact retained GET failure; never evidence that the original was free."""
-    if (value.get('format') != 'morpheus.provider_http_failure/v1'
-            or value.get('status_code') != 404 or value.get('body_truncated') is not False
-            or value.get('request_digest') != request_digest
-            or value.get('provider_request_id') != provider_request_id):
-        return False
-    try:
-        body = base64.b64decode(value['body_base64'], validate=True)
-        parsed = json.loads(body)
-        return (hashlib.sha256(body).hexdigest() == value.get('body_sha256')
-            and parsed.get('code') == 'not-found'
-            and parsed.get('error') == f'Response with id={provider_request_id} not found')
-    except (KeyError, ValueError, TypeError, AttributeError):
-        return False
 
 
 class ReasoningReplacements:

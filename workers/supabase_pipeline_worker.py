@@ -128,6 +128,9 @@ WORKER_FAILURE_BACKOFF_SECONDS = float(
 WORKER_ERROR_MARK_RETRIES = int(
     os.getenv("MORPHEUSWIRE_WORKER_ERROR_MARK_RETRIES") or "3"
 )
+# Give owned work time to finish under its existing leases before cancellation.
+# railway.json allows an additional interval for queue and Storage flushing.
+WORKER_SHUTDOWN_FINISH_TIMEOUT_SECONDS = 600.0
 # Upper bound on how long the graceful-shutdown drain may run before we
 # stop waiting and let the process exit. Railway sends SIGTERM on every
 # rolling deploy and follows with SIGKILL after a short grace window, so
@@ -12242,23 +12245,13 @@ async def main() -> None:
             if WORKER_FAILURE_BACKOFF_SECONDS > 0:
                 await asyncio.sleep(WORKER_FAILURE_BACKOFF_SECONDS)
 
-    async def _drain_and_requeue_on_shutdown(jobs: list[dict], signal_name: str) -> None:
-        """Proactively hand in-flight rows back to the queue on shutdown.
+    async def _drain_and_requeue_on_shutdown(jobs: list[dict], signal_name: str, *, cancel_active: bool = True) -> None:
+        """Return unfinished or unstarted claims after the completion window.
 
-        Railway SIGTERMs the worker on every rolling deploy, and the default
-        SIGTERM disposition would terminate the process before
-        ``run_claimed_job``'s own -15/-2 requeue branch runs — leaving the
-        row at status='running' until the claim RPC's ~5-min reclaim window
-        (operators saw ~10-min orphans). We mirror that requeue path here,
-        proactively, using the same status='queued'/attempt-reset write so a
-        single deploy can't dead-letter interrupted work. Then we cancel the
-        in-flight supervise tasks: their subprocesses get killed via
-        ``_run_claimed_job_body``'s finally, and freeing the slots unblocks a
-        claim loop parked in ``slot_sem.acquire()`` so ``main()`` exits
-        promptly. ``_supervise_job`` catches ``Exception`` (not
-        ``CancelledError``), so cancellation unwinds without tripping the
-        error-marking path, and the ownership-filtered heartbeat can never
-        stamp the requeued row back to 'running'.
+        Completed tasks are excluded by finish_active_jobs. All queue writes
+        still compare the original fence, and owner Stop takes precedence.
+        Only the timed-out drain cancels active tasks; a late claim release
+        must not interrupt a different job's paid response persistence.
         """
         for job in jobs:
             project_id = str(job.get("project_id") or "").strip()
@@ -12340,8 +12333,21 @@ async def main() -> None:
                     project_id=project_id,
                     job_key=job_key,
                 )
-        for task in list(active_tasks):
-            task.cancel()
+        if cancel_active:
+            for task in list(active_tasks):
+                task.cancel()
+
+    async def _finish_and_requeue_on_shutdown(signal_name: str) -> None:
+        from workers.shutdown import finish_active_jobs
+
+        async def heartbeat() -> None:
+            _note_claim_loop_tick()
+            await _publish_rep_health_if_due()
+            await _publish_worker_heartbeat_if_due()
+
+        jobs = await finish_active_jobs(in_flight_jobs,
+            timeout_seconds=WORKER_SHUTDOWN_FINISH_TIMEOUT_SECONDS, heartbeat=heartbeat)
+        await _drain_and_requeue_on_shutdown(jobs, signal_name)
 
     def _initiate_graceful_shutdown(signal_name: str) -> None:
         if shutdown_event.is_set():
@@ -12350,10 +12356,8 @@ async def main() -> None:
             # re-draining — the first drain is already in flight.
             return
         shutdown_state["signal"] = signal_name
-        # Snapshot the owned jobs synchronously, BEFORE the drain's task
-        # cancellations fire the done-callback that prunes in_flight_jobs, so
-        # the requeue sees the full owned set.
-        jobs_snapshot = [dict(job) for job in in_flight_jobs.values()]
+        # Stop new claims immediately. Existing tasks retain their leases and
+        # sidecar until they finish, or the bounded completion interval expires.
         shutdown_event.set()
         log_event(
             LOGGER,
@@ -12361,10 +12365,10 @@ async def main() -> None:
             "worker_shutdown_initiated",
             worker_name=WORKER_NAME,
             signal=signal_name,
-            in_flight=len(jobs_snapshot),
+            in_flight=len(in_flight_jobs),
         )
         shutdown_state["task"] = loop.create_task(
-            _drain_and_requeue_on_shutdown(jobs_snapshot, signal_name)
+            _finish_and_requeue_on_shutdown(signal_name)
         )
 
     loop = asyncio.get_running_loop()
@@ -12458,6 +12462,9 @@ async def main() -> None:
                             worker_revision=_normalise_revision(WORKER_BUILD_REVISION)),
                         operation_name='advance_automatic_continuations',
                     )
+                if shutdown_event.is_set():
+                    slot_sem.release()
+                    break
                 job = await _with_transient_supabase_retry(
                     lambda: persistence.claim_pipeline_job(
                         WORKER_NAME,
@@ -12524,6 +12531,12 @@ async def main() -> None:
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
             job = policied_job
+            if shutdown_event.is_set():
+                # A claim RPC can finish after SIGTERM. Return this unstarted
+                # claim without cancelling the jobs currently draining.
+                await _drain_and_requeue_on_shutdown([job], str(shutdown_state['signal']), cancel_active=False)
+                slot_sem.release()
+                break
             # Only a claim that survives the revision and reclaim gates counts
             # as "this worker is working" — a row we claimed and immediately
             # released is exactly the stall the diagnostic looks for.
@@ -12563,7 +12576,7 @@ async def main() -> None:
             with suppress(Exception):
                 await asyncio.wait_for(
                     asyncio.shield(shutdown_task),
-                    timeout=WORKER_SHUTDOWN_DRAIN_TIMEOUT_SECONDS,
+                    timeout=WORKER_SHUTDOWN_FINISH_TIMEOUT_SECONDS + WORKER_SHUTDOWN_DRAIN_TIMEOUT_SECONDS,
                 )
         if health_server is not None:
             health_server.close()

@@ -472,7 +472,7 @@ def test_run_stage3_requires_stage1_sandbox(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _make_project(tmp_path)
-    recorder = _RunRecorder()
+    recorder = _RunRecorder(plant_outline=False)
     monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
     engine = SubprocessStoryAtomEngine()
 
@@ -1586,7 +1586,7 @@ def test_stage3_still_exports_because_it_has_no_package_wave(
         json.dumps({"nodes": [{"cid": "scene_0001"}, {"cid": "beat_0001"}]}),
         encoding="utf-8",
     )
-    recorder = _RunRecorder()
+    recorder = _RunRecorder(plant_outline=False)
     monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
 
     run_stage3(project, SubprocessStoryAtomEngine())

@@ -70,6 +70,11 @@ if [[ -f .env.local ]]; then
   set +a
 fi
 
+# Match the queue's exact build identity across gateway, sidecar and worker.
+MORPHEUSWIRE_BUILD_REVISION="$(git -C "${REPO_ROOT}" rev-parse HEAD)"
+[[ "${MORPHEUSWIRE_BUILD_REVISION}" =~ ^[0-9a-f]{40}$ ]] || { echo 'Local parity requires a checked-out Git revision.' >&2; exit 1; }
+export MORPHEUSWIRE_BUILD_REVISION
+
 # Pick a Python interpreter at runtime. On Windows the App-Store stub at
 # `python3` returns "Python was not found; run without arguments to install
 # from the Microsoft Store" without ever launching the interpreter, so this
@@ -298,9 +303,10 @@ signal_child_tree() {
 reap_child_tree() {
   local pid="${1:-}"
   local grouped="${2:-0}"
+  local grace_seconds="${3:-5}"
   [[ -z "${pid}" ]] && return 0
   local attempt
-  for attempt in 1 2 3 4 5; do
+  for ((attempt=0; attempt<grace_seconds; attempt++)); do
     kill -0 "${pid}" 2>/dev/null || break
     sleep 1
   done
@@ -320,17 +326,22 @@ cleanup() {
     return
   fi
   CLEANUP_STARTED=1
+  trap '' INT TERM
   if [[ -z "${GATEWAY_PID:-}" && -z "${WORKER_PID:-}" && -z "${SIDECAR_PID:-}" && -z "${STUDIO_PID:-}" ]]; then
     return
   fi
   echo "[local-dev] Shutting down child processes"
   stop_child_tree "${STUDIO_PID:-}" "${STUDIO_GROUPED:-0}"
   stop_child_tree "${GATEWAY_PID:-}" "${GATEWAY_GROUPED:-0}"
-  stop_child_tree "${WORKER_PID:-}" "${WORKER_GROUPED:-0}"
+  # Signal only the supervisor. Its paid child processes and sidecar must stay
+  # alive while the same production drain persists responses and checkpoints.
+  if [[ -n "${WORKER_PID:-}" ]]; then
+    kill -TERM "${WORKER_PID}" 2>/dev/null || true
+    reap_child_tree "${WORKER_PID}" "${WORKER_GROUPED:-0}" 630
+  fi
   stop_child_tree "${SIDECAR_PID:-}" "${SIDECAR_GROUPED:-0}"
   reap_child_tree "${STUDIO_PID:-}" "${STUDIO_GROUPED:-0}"
   reap_child_tree "${GATEWAY_PID:-}" "${GATEWAY_GROUPED:-0}"
-  reap_child_tree "${WORKER_PID:-}" "${WORKER_GROUPED:-0}"
   reap_child_tree "${SIDECAR_PID:-}" "${SIDECAR_GROUPED:-0}"
 }
 

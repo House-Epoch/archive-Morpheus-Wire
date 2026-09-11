@@ -2053,7 +2053,7 @@ export interface ProductionDiagnostic {
   stage?: string;
   repairability?: 'machine_repairable' | 'human_input_required' | 'capability_blocked';
   repair_causes?: string[];
-  replacement?: { attempt_id: string; stage: 'prepare' | 'frames' | 'clips' };
+  replacement?: { attempt_id: string; stage: 'prepare' | 'frames' | 'clips'; failure_kind?: 'provider_storage_limit' | 'provider_response_unavailable' };
   resolution?: { action: 'operator_attention' }
     | { action: 'resume_saved_work'; stage: 'frames' | 'clips'; attempt_ids: string[] }
     | { action: 'resume_authorized_replacement'; stage: 'prepare' | 'frames' | 'clips' }
@@ -2109,10 +2109,11 @@ export const ProductionRunsAPI = {
       method: 'POST', body: JSON.stringify({ expected_version: run.version, amendment_id: amendmentId,
         review_policy: 'automatic_clear', reason }),
     }),
-  authorizeReplacement: (projectId: string, run: ProductionRun, attemptId: string, reason: string): Promise<Record<string, unknown>> =>
+  authorizeReplacement: (projectId: string, run: ProductionRun, attemptId: string, reason: string,
+    failureKind?: 'provider_storage_limit' | 'provider_response_unavailable'): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/replacements`, {
       method: 'POST', body: JSON.stringify({ expected_version: run.version, attempt_id: attemptId,
-        reason, acknowledge_uncertain_charge: true }),
+        reason, acknowledge_uncertain_charge: true, ...(failureKind ? { failure_kind: failureKind } : {}) }),
     }),
   review: (projectId: string, review: ProductionReview, decision: 'approved' | 'rejected', reason: string): Promise<ProductionReview> =>
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(review.run_id)}/reviews/${encodeURIComponent(review.id)}`, {
