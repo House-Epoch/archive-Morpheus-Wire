@@ -8,7 +8,8 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from starlette.background import BackgroundTask
 from starlette.requests import ClientDisconnect
 
 from web.project_share_links import observer_method_allowed
@@ -227,18 +228,25 @@ async def proxy_runtime_http(
     )
     upstream_timeout = context.control_read_timeout_seconds if is_runtime_control_read else None
     upstream = None
+    stream_export = request.method.upper() in {'GET', 'HEAD'} and target_path.endswith(('.mp4', '.pdf', '.zip'))
     last_transient: httpx.HTTPError | None = None
     _claim_runtime_request(project_id)
     try:
         for attempt in range(max_attempts):
             try:
-                upstream = await client.request(
-                    request.method,
-                    target_url,
-                    headers=headers,
-                    content=body,
-                    timeout=upstream_timeout,
-                )
+                if stream_export:
+                    upstream = await client.send(client.build_request(
+                        request.method, target_url, headers=headers,
+                        content=body, timeout=upstream_timeout,
+                    ), stream=True)
+                else:
+                    upstream = await client.request(
+                        request.method,
+                        target_url,
+                        headers=headers,
+                        content=body,
+                        timeout=upstream_timeout,
+                    )
                 break
             except transient as exc:
                 last_transient = exc
@@ -310,7 +318,8 @@ async def proxy_runtime_http(
                     headers={"x-correlation-id": correlation_id},
                 ) from exc
     finally:
-        _release_runtime_request(project_id)
+        if not stream_export or upstream is None:
+            _release_runtime_request(project_id)
 
     if upstream is None:
         correlation_id = context.current_correlation_id()
@@ -336,6 +345,30 @@ async def proxy_runtime_http(
     }
     if share_access is None:
         response_headers.update(context.write_lease_headers(project_id, owner_user_id, session_id))
+    if stream_export:
+        closed = False
+
+        async def close_export() -> None:
+            nonlocal closed
+            if not closed:
+                closed = True
+                try:
+                    await upstream.aclose()
+                finally:
+                    _release_runtime_request(project_id)
+
+        async def export_chunks():
+            try:
+                async for chunk in upstream.aiter_raw():
+                    yield chunk
+            finally:
+                await close_export()
+
+        # Preserve Content-Disposition, range/status and encoding. Raw streaming
+        # keeps the gateway's memory bounded and the runtime protected until the
+        # client finishes or disconnects. Never retry after any bytes are sent.
+        return StreamingResponse(export_chunks(), status_code=upstream.status_code,
+                                 headers=response_headers, background=BackgroundTask(close_export))
     return Response(
         content=upstream.content,
         status_code=upstream.status_code,

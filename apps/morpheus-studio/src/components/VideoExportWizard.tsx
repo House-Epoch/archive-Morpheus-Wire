@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, BookOpen, Download, Film, X } from 'lucide-react';
-import API, { backendConfig } from '../services/api';
+import API from '../services/api';
 import { useMorpheusStore } from '../store';
 import { useOverlayLock } from '../hooks/useOverlayLock';
 
@@ -13,16 +13,6 @@ type ExportSourceOption = {
   url: string;
   defaultFilename: string;
 };
-
-function resolveAssetUrl(url: string): string {
-  if (/^(?:https?:)?\/\//i.test(url) || url.startsWith('blob:') || url.startsWith('data:')) {
-    return url;
-  }
-  if (url.startsWith('/')) {
-    return `${backendConfig.apiBaseUrl}${url}`;
-  }
-  return url;
-}
 
 function sanitizeFilename(value: string): string {
   const sanitized = value
@@ -188,11 +178,7 @@ export function VideoExportWizard() {
     setDownloadError(null);
     setIsDownloading(true);
     try {
-      const response = await fetch(resolveAssetUrl(selectedSource.url));
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      const blob = await response.blob();
+      const { blob } = await API.output.download(selectedSource.url);
       const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       const cleanFilename = sanitizeFilename(filename.replace(/\.[^.]+$/, ''));
