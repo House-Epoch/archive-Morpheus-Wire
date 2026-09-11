@@ -1,7 +1,7 @@
 ---
 aliases: [media layer, handlers, renderer, spend gate]
 tags: [type/concept, area/media, project/morpheus-wire]
-updated: 2026-09-06
+updated: 2026-09-10
 source: pipeline/media/* · pipeline/storyatom/packages/* · pipeline/handlers/* · pipeline/ensemble/spend.py · pipeline/directing/* · pipeline/production/*
 ---
 # Media Layer
@@ -59,7 +59,9 @@ output substituted for missing current acceptances. See [[MS Production Run Appr
 | `location_grid` | location + sublocation leaves | multi-view grids and split cells → location cids |
 | prop plates | prop identity + mode leaves; an **uploaded prop plate is the object itself** — frames bind it directly (`resolver._prop_artifact_pointer`, WP-11 O9) and the mode grid edits it; a generated prop binds its mode cell | `props/…` plates and grids → prop / mode cids |
 | `frame` | `image_<picture>.prompt`; resolved location still, cast state plates and sequential frame references | `frames/composed/<frame>.png` → picture cid |
-| `frame` (pages) | page layout leaves (comic) | `pages/<page>.png` → page cid |
+| `frame` (pages, **legacy**) | whole-page image from page layout leaves | `pages/<page>.png` → page cid. Superseded by [[ADR-012 Comic panel and page direction]]: generate **panels**, then Page Composer. |
+| comic Panel Director | `PanelIntent` + references + comic style | panel image → panel cid; lettering is not this call |
+| comic Page Composer | accepted panel images + `PagePlan` | composed `pages/<page>.png` + lettering; PDF/CBZ via export |
 | `video_clip` | `video_<picture>.video_prompt` (else `.prompt`), movements/durations; for video v2 Morpheus assembles prose from the motion and acting fields | `clips/<picture>.mp4` → video cid |
 | `restyle_image` | media style change | re-stamped plates and frames |
 | export | production state | `exports/*.mp4 | .pdf | .zip` → `export_<scope>` |
@@ -89,6 +91,11 @@ rendering when the lane is absent. A sampled video observer cannot manufacture
 full clip/audio inspection or human approval. See [[MS Video Renderer Profiles]],
 [[MS Paid Director]] and [[MS Paid Media and Output]].
 
+Comics do not use the clip director. After accepted panels, [[MS Comic Panel and Page Direction]]
+runs Page Director → PagePlan → Page Composer. Default pages are assembled from
+accepted panel images plus editable lettering, not regenerated as one model
+image. Splash and spread pages may take an explicit page-level generation step.
+
 Story Atom remains the only authoring model. Owner-approved framing/timing
 policy constrains its typed preparation, and exact source, intent, direction,
 request, response and acceptance references stay in Supabase. Annotated
@@ -103,8 +110,9 @@ the verified executor registry and the explicit renderer choice described in
 
 | Unit | Model | Fallback |
 |---|---|---|
-| images (references, frames) | `google/nano-banana-2-lite` | `google/nano-banana-pro` |
-| comic pages | GPT Image 2 | nano-banana |
+| images (references, frames, **comic panels**) | `google/nano-banana-2-lite` | `google/nano-banana-pro` |
+| comic pages (legacy whole-page image) | GPT Image 2 | nano-banana |
+| comic composed pages | Page Composer (no image model by default); splash/spread may use the image route | — |
 | clips | xAI `grok-imagine-video-1.5` reference mode, 480p | none (no Replicate fallback) |
 | clip extension | `grok-imagine-video` | — |
 | transcription (advisory) | `incredibly-fast-whisper` | — |

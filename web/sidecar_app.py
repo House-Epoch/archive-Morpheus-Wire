@@ -5975,13 +5975,17 @@ async def _production_run_bootstrap(project_id: str) -> dict:
             graph = open_story_atom_graph(project_dir)
             if not graph.ready:
                 return {**settings, "authoring_revision": revision, "scenes": [], "scopes": [],
+                        "desired_frame_count": None,
                         "prerequisites": list(settings.get("prerequisites") or []) + ["authored_story"]}
             scopes = sorted({node['scope'] for node in graph.graph.get('nodes', [])
                              if isinstance(node.get('scope'), str) and node['scope']})
             scenes = [{"scene_id": node["cid"], "title": str(node.get("title") or node.get("name") or node["cid"]),
                        "scope": node.get('scope') or (scopes[0] if len(scopes) == 1 else None)}
                       for node in graph.scenes()]
+        from pipeline.project_runtime_config import project_frame_budget
+        desired = project_frame_budget(project_dir)
         return {**settings, "authoring_revision": revision, "scenes": scenes, "scopes": scopes,
+                "desired_frame_count": desired,
                 "prerequisites": list(settings.get("prerequisites") or []) + ([] if scenes else ["authored_scenes"])
                     + ([] if scopes else ["canonical_medium_scope"])}
 

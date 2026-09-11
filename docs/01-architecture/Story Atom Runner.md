@@ -90,7 +90,7 @@ Morpheus drives **waves**, not the vendor's phase names:
 EXPAND_PROMPT_WAVE  0.5
 STAGE1 (outline)    1, 2, 2.2, 2.5, 2.7, 3, 3.2, 3.4, 3.5   stops before the cut
 STAGE3 (scenes)     4, 5           trailer: 4 only
-STAGE4 (frames)     6, 7, 8        comic: 7, 8 (pages, no frame wave)
+STAGE4 (frames)     6, 7, 8        comic: 7, 8 (page_/panel_ grouping; Morpheus then runs panel_generation, not a whole-page image as the default)
 VIDEO               9, 10, 11      clip planner · acting · motion
 ```
 
@@ -142,7 +142,9 @@ Inside `<project_dir>/story_atom/<slug>/`:
 
 The media leaves that handlers read are `image_<picture>`, `sound_<picture>`,
 `video_<picture>` under `media_<picture>` for every `frame_`/`panel_`. See
-[[Media Layer]] for the leaf → handler binding.
+[[Media Layer]] for the leaf → handler binding. Comic `page_` nodes are
+grouping and later PagePlan/composition targets, not the default image
+generation unit ([[ADR-012 Comic panel and page direction]]).
 
 ## Exit code contract ([[Reliability Contract]] rule 4)
 

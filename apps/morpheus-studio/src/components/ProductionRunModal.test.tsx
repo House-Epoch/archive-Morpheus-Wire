@@ -49,7 +49,7 @@ describe('production approval behavior', () => {
     // The selected tab cannot redirect this recovery to a different paid lane.
     render(<ProductionRunModal projectId="project-1" stage={stage === 'frames' ? 'clips' : 'frames'} onClose={close} onChanged={vi.fn()} />);
     const button = await screen.findByRole('button', { name: 'Resume saved work' });
-    expect(screen.queryByRole('button', { name: 'Approve rendering' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continue generating' })).toBeNull();
     expect(screen.queryByText('The exact authored inputs are ready.')).toBeNull();
     fireEvent.click(button); fireEvent.click(button);
     expect(button).toBeDisabled();
@@ -66,7 +66,7 @@ describe('production approval behavior', () => {
     const approve = vi.spyOn(API.productionRuns, 'approveStage');
     show();
     await screen.findByText('Production needs attention');
-    expect(screen.queryByRole('button', { name: /Approve rendering|Approve preparation|Retry rejected take|Resume saved work/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Continue generating|Approve preparation|Retry rejected take|Resume saved work/ })).toBeNull();
     expect(screen.queryByText('The exact authored inputs are ready.')).toBeNull();
     expect(screen.queryByText(/raw SupabaseRequestError/)).toBeNull();
     expect(approve).not.toHaveBeenCalled();
@@ -78,7 +78,7 @@ describe('production approval behavior', () => {
     const approve = vi.spyOn(API.productionRuns, 'approveStage');
     show();
     await screen.findByText('Production state unavailable.');
-    expect(screen.queryByRole('button', { name: /Approve rendering|Approve preparation|Retry rejected take|Resume saved work/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Continue generating|Approve preparation|Retry rejected take|Resume saved work/ })).toBeNull();
     expect(approve).not.toHaveBeenCalled();
   });
 
@@ -91,7 +91,7 @@ describe('production approval behavior', () => {
     show();
     expect(await screen.findByText(message)).toBeVisible();
     expect(document.querySelector('script')).toBeNull();
-    expect(screen.queryByRole('button', { name: /Approve rendering|Resume saved work/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Continue generating|Resume saved work/ })).toBeNull();
   });
 
   it('does not interpret an unknown future resolution as an authorized replacement', async () => {
@@ -102,7 +102,7 @@ describe('production approval behavior', () => {
     } } as unknown as Awaited<ReturnType<typeof API.productionRuns.get>>);
     show();
     await screen.findByText('Production needs attention');
-    expect(screen.queryByRole('button', { name: /Approve rendering|Resume saved work|Resume authorized replacement/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Continue generating|Resume saved work|Resume authorized replacement/ })).toBeNull();
     expect(screen.queryByText('raw unknown future reason')).toBeNull();
   });
 
@@ -135,7 +135,7 @@ describe('production approval behavior', () => {
     const approve = vi.spyOn(API.productionRuns, 'approveStage').mockResolvedValue({ status: 'queued' });
     const decide = vi.spyOn(API.productionRuns, 'review');
     render(<ProductionRunModal projectId="project-1" stage={stage} onClose={vi.fn()} onChanged={vi.fn()} />);
-    const button = await screen.findByRole('button', { name: 'Approve rendering' });
+    const button = await screen.findByRole('button', { name: 'Continue generating' });
     expect(screen.queryByRole('button', { name: 'Retry rejected take' })).toBeNull();
     expect(screen.queryByText(/A take was rejected/)).toBeNull();
     fireEvent.click(button);
@@ -164,7 +164,7 @@ describe('production approval behavior', () => {
     ] });
     const approve = vi.spyOn(API.productionRuns, 'approveStage').mockResolvedValue({ status: 'queued' });
     show();
-    const button = await screen.findByRole('button', { name: 'Approve preparation' });
+    const button = await screen.findByRole('button', { name: 'Continue preparation' });
     expect(screen.queryByText(/A take was rejected/)).toBeNull();
     fireEvent.click(button);
     await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('project-1', preparing, 'prepare'));
@@ -185,7 +185,7 @@ describe('production approval behavior', () => {
     show();
     const approve = await screen.findByRole('button', { name: 'Authorize replacement and continue' });
     expect(approve).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Approve rendering' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continue generating' })).toBeNull();
     fireEvent.change(screen.getByLabelText('Replacement request reason'), { target: { value: 'Use the repaired image transport; retain the earlier hold.' } });
     expect(approve).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: /I authorize a separate request/ }));
@@ -219,7 +219,7 @@ describe('production approval behavior', () => {
     show();
     expect(await screen.findByText('authored story')).toBeVisible();
     expect(screen.getByText('production setup response incomplete')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Authorize production budget' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled();
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -229,45 +229,28 @@ describe('production approval behavior', () => {
     const create = vi.spyOn(API.productionRuns, 'create');
     show();
     expect(await screen.findByText('server executor configuration')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Authorize production budget' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled();
     expect(create).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { target: 1, maximum: 1, lower: 1, mode: 'exact' },
-    { target: 12, maximum: 24, lower: 11, mode: 'banded' },
-  ])('submits the frozen $mode frame band under one automatic budget authority', async allocation => {
+  it('starts sequential production without a budget or scene-allocation form', async () => {
     vi.spyOn(API.productionRuns, 'bootstrap').mockResolvedValue({ authoring_revision: 'revision-1',
       scenes: [{ scene_id: 'scene-1', title: 'Opening', scope: 'short-film' }], scopes: ['short-film'],
-      prerequisites: [], tariff_revision: 'tariff-1', capability_revision: 'cap-1' });
+      prerequisites: [], tariff_revision: 'tariff-1', capability_revision: 'cap-1', desired_frame_count: 30 });
     const create = vi.spyOn(API.productionRuns, 'create').mockImplementation(async () => {
       vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run }); return run;
     });
     vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [] });
     const stage = vi.spyOn(API.productionRuns, 'approveStage');
     show();
-    await screen.findByLabelText('Provider cost budget (USD)');
-    expect(screen.queryByLabelText('Review policy')).not.toBeInTheDocument();
-    expect(screen.getByText(/One budget approval starts preparation/)).toBeVisible();
-    const values: Record<string, string> = {
-      'Provider cost budget (USD)': '10.000001', 'Budget reserved for repairs (USD)': '2',
-      'Maximum image attempts': '8', 'Maximum video attempts': '4', 'Maximum planning, direction and observation calls': '30',
-      'Maximum generated video (seconds)': '20', 'Maximum final video (seconds)': '10',
-      'Maximum attempts per frame': '2', 'Maximum attempts per clip': '2',
-      'Maximum response repair calls': '2', 'Maximum coverage replans': '0',
-    };
-    for (const [label, value] of Object.entries(values)) fireEvent.change(screen.getByLabelText(label), { target: { value } });
-    expect(screen.getByRole('button', { name: 'Authorize production budget' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('checkbox', { name: /Allow visual framing/ }));
-    fireEvent.change(screen.getByLabelText('Preparation instruction'), { target: { value: 'Frame the existing story clearly.' } });
-    fireEvent.change(screen.getByLabelText('Opening target'), { target: { value: String(allocation.target) } });
-    fireEvent.change(screen.getByLabelText('Opening maximum'), { target: { value: String(allocation.maximum) } });
-    fireEvent.click(screen.getByRole('button', { name: 'Authorize production budget' }));
+    await screen.findByText(/approximately 30 story frames/);
+    expect(screen.queryByLabelText('Provider cost budget (USD)')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Opening target')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Authorize production budget/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    expect(create.mock.calls[0][1]).toMatchObject({ review_policy: 'automatic_clear', authorize_framing: true, authorize_clip_timing: false, scope: 'short-film',
-      plan: { authorized_micro_usd: 10000001, frame_mode: allocation.mode, requested_frames: allocation.target,
-        lower_frames: allocation.lower, upper_frames: allocation.target, reserve_slots: 0,
-        scene_allocations: [{ scene_id: 'scene-1', minimum: 1, target: allocation.target, maximum: allocation.maximum }] } });
+    expect(create.mock.calls[0][1]).toEqual({ mode: 'ms.director', run_id: expect.any(String),
+      authoring_revision: 'revision-1', review_policy: 'automatic_clear', scope: 'short-film' });
     expect(stage).not.toHaveBeenCalled();
   });
 
@@ -280,12 +263,12 @@ describe('production approval behavior', () => {
     const create = vi.spyOn(API.productionRuns, 'create');
     const close = vi.fn();
     render(<ProductionRunModal projectId="project-1" stage="frames" onClose={close} onChanged={vi.fn()} />);
-    const button = await screen.findByRole('button', { name: 'Continue automatically within this budget' });
+    const button = await screen.findByRole('button', { name: 'Continue automatically' });
     fireEvent.click(button); fireEvent.click(button);
     expect(button).toBeDisabled();
     await waitFor(() => expect(amend).toHaveBeenCalledOnce());
     expect(amend.mock.calls[0].slice(0, 2)).toEqual(['project-1', run]);
-    expect(amend.mock.calls[0][3]).toContain('existing limits');
+    expect(amend.mock.calls[0][3]).toContain('sequential Director');
     expect(stage).not.toHaveBeenCalled(); expect(create).not.toHaveBeenCalled();
     resolve({ resulting_version: 3 });
     await waitFor(() => expect(close).toHaveBeenCalledOnce());
@@ -296,8 +279,8 @@ describe('production approval behavior', () => {
     vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run: automatic });
     vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run: automatic, budget: {}, reviews: [] });
     show();
-    await screen.findByText('Automatic production is governed by the stored budget.');
-    expect(screen.queryByRole('button', { name: /Approve rendering|Approve preparation|Continue automatically within this budget/ })).toBeNull();
+    await screen.findByText('Sequential production is running.');
+    expect(screen.queryByRole('button', { name: /Continue generating|Continue preparation|Continue automatically/ })).toBeNull();
     expect(screen.getByText(/You can inspect results or intervene/)).toBeVisible();
   });
 
@@ -458,11 +441,11 @@ describe('production approval behavior', () => {
     const end = vi.spyOn(API.productionRuns, 'close').mockRejectedValue(new Error('Existing provider requests must be reconciled first.'));
     const stage = vi.spyOn(API.productionRuns, 'approveStage');
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'End production plan' }));
-    const confirm = screen.getByRole('button', { name: 'End plan and prepare a new budget' });
+    fireEvent.click(await screen.findByRole('button', { name: 'End production' }));
+    const confirm = screen.getByRole('button', { name: 'Confirm end' });
     expect(confirm).toBeDisabled();
     expect(screen.getByText(/Prior outputs, reviews and charges remain/)).toBeVisible();
-    fireEvent.change(screen.getByLabelText('Reason for ending this plan'), { target: { value: 'Use newly supplied reference plates.' } });
+    fireEvent.change(screen.getByLabelText('Reason for ending this production'), { target: { value: 'Use newly supplied reference plates.' } });
     fireEvent.click(confirm); fireEvent.click(confirm);
     expect(await screen.findByRole('alert')).toHaveTextContent('reconciled first');
     expect(end).toHaveBeenCalledExactlyOnceWith('project-1', run, 'Use newly supplied reference plates.');

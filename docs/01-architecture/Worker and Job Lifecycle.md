@@ -1,7 +1,7 @@
 ---
 aliases: [worker, job lifecycle, queue, pipeline jobs]
 tags: [type/concept, area/pipeline, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-10
 source: workers/supabase_pipeline_worker.py · persistence/pipeline_jobs.py · supabase/migrations/20260817123000_storyatom_project_execution_fence.sql · 20260902010000_claim_rpc_rescue_when_dispatching_deploy_is_gone.sql
 ---
 # Worker and Job Lifecycle
@@ -18,7 +18,9 @@ in-process queue.
 | 3 | `preproduction_build` | 4, 5 | entity |
 | 4 | `reference_build` | — (renders cast / location / prop references) | references |
 | 5 | `script_generation` | 6, 7, 8 (+ wiki) | script |
-| 5 | `frame_generation` | 6, 7, 8 then `--render frames` (or `pages` for comics) | timeline |
+| 5 | `frame_generation` | 6, 7, 8 then `--render frames` | timeline (film) |
+| 5 | `panel_generation` | 6, 7, 8 then panel images (comic; **designed**, code still uses `frame_generation` + `--render pages`) | pages |
+| 5b | `page_direction` / `page_composition` | PagePlan then composer ([[ADR-012 Comic panel and page direction]]) | pages |
 | 6 | `video_generation` | 9, 10, 11 then `--render clips` | video |
 | 7 | `export` | `--render export` | — |
 

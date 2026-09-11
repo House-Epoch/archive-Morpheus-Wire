@@ -2035,6 +2035,7 @@ export interface ProductionBootstrap {
   prerequisites: string[];
   tariff_revision?: string;
   capability_revision?: string;
+  desired_frame_count?: number | null;
 }
 
 export interface ProductionDiagnostic {
@@ -2063,9 +2064,8 @@ export const ProductionRunsAPI = {
     fetchApi(`/api/projects/${projectId}/production-runs/current`),
   create: (projectId: string, value: {
     mode: 'ms.director'; run_id: string; authoring_revision: string;
-    plan: Record<string, unknown>; revision_stamp: Record<string, string>;
     review_policy: 'automatic_clear'; refs?: Record<string, unknown>;
-    authorize_framing: true; authorize_clip_timing: boolean; authoring_reason: string; scope: string;
+    authorize_clip_timing?: boolean; scope: string;
   }): Promise<ProductionRun> => fetchApi(`/api/projects/${projectId}/production-runs`, {
     method: 'POST', body: JSON.stringify(value),
   }),

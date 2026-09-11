@@ -63,4 +63,4 @@ renders, not from regenerations. Specification: [[WP-10 Director Agents and Call
   needs the same carve-out recorded by its owner; until then this ADR is the
   repo-side statement of it.
 
-Related: [[WP-10 Director Agents and Callsheet]] · [[Media Layer]] · [[ADR-004 Verifiers are advisory]] · [[ADR-001 Story Atom is the only story model]]
+Related: [[WP-10 Director Agents and Callsheet]] · [[Media Layer]] · [[ADR-004 Verifiers are advisory]] · [[ADR-001 Story Atom is the only story model]] · [[ADR-012 Comic panel and page direction]]

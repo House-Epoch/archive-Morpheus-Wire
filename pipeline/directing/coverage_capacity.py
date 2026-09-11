@@ -74,7 +74,10 @@ def coverage_constraints(
     maximum = config["limits"]["images"]["max_images"]
     if type(maximum) is not int or maximum < 1:
         raise DirectorInputError("The exact frozen executor image limit is required")
-    retakes = plan["per_image_attempt_cap"] > 1 and plan["repair_hold_micro_usd"] > 0
+    from pipeline.production.retry_policy import MAX_ATTEMPTS
+    # Exceptional retry may attach one rejected still. This is not a user
+    # repair-reserve allotment.
+    retakes = MAX_ATTEMPTS > 1
     variants = []
     for entry in catalog["entries"]:
         for variant in entry["variants"]:

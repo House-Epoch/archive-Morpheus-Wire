@@ -28,6 +28,7 @@ async def test_unavailable_graph_bootstrap_keeps_complete_blocked_response(monke
     result = await sidecar_app._production_run_bootstrap('project-1')
 
     assert result == {'available': False, 'authoring_revision': 'revision-1', 'scenes': [], 'scopes': [],
+                      'desired_frame_count': None,
                       'prerequisites': ['server_executor_configuration', 'authored_story']}
 
 
@@ -261,24 +262,26 @@ def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness,
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
     monkeypatch.setattr('pipeline.production.automatic_policy.cloud_dispatch_revision', lambda: '1234567abcde')
-    monkeypatch.setattr('core.economy.economy_preflight_gate', AsyncMock(return_value=SimpleNamespace(allowed=True, audit_only=False)))
+    monkeypatch.setattr('core.economy.economy_preflight_gate', AsyncMock(return_value=SimpleNamespace(allowed=True, audit_only=False, balance_credits=100)))
     deps.bootstrap.return_value = {'prerequisites': [], 'scenes': [{'scene_id': 'scene-1', 'scope': 'short-film'}],
-        'scopes': ['short-film'], 'tariff_revision': 'tariff-1', 'capability_revision': 'capability-1'}
+        'scopes': ['short-film'], 'tariff_revision': 'tariff-1', 'capability_revision': 'capability-1',
+        'desired_frame_count': 30}
     monkeypatch.setattr('pipeline.directing.executor_config.persist_server_config', AsyncMock(return_value={'artifact_id': 'server-config'}))
     service.cloud.put = AsyncMock(return_value=SimpleNamespace(reference=lambda: {'artifact_id': 'owner-consent'}))
     body = {'mode': 'ms.director', 'run_id': run_id, 'authoring_revision': 'revision-1',
-        'revision_stamp': {'story_revision': 'revision-1', 'budget_revision': 'budget-1', 'branch_id': 'branch-1',
-                           'capability_revision': 'capability-1'},
-        'plan': {'tariff_revision': 'tariff-1', 'scene_allocations': [{'scene_id': 'scene-1'}], 'authorized_micro_usd': 40000000},
-        'review_policy': 'automatic_clear', 'authorize_framing': True, 'authorize_clip_timing': timing,
-        'scope': 'short-film', 'authoring_reason': 'Frame existing story; approved duration allocation only if selected.'}
+        'review_policy': 'automatic_clear', 'authorize_clip_timing': timing,
+        'scope': 'short-film'}
     assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 200
     consent = json.loads(service.cloud.put.await_args.kwargs['content'])
     assert ('target_duration_ms' in consent['clip_policy']['allowed_changes']) is timing
     assert consent['approved_omission_chr_ids'] == []
+    plan = service.create.await_args.kwargs['plan']
+    assert 'scene_allocations' in plan and plan['per_image_attempt_cap'] == 4
+    assert service.create.await_args.kwargs['desired_frame_count'] == 30
+    assert 'plan' not in body
     spawn.assert_not_awaited()
     service.create.reset_mock()
-    body['revision_stamp']['story_revision'] = 'stale-story'
+    body['authoring_revision'] = 'stale-story'
     assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 409
     service.create.assert_not_awaited()
 
@@ -299,7 +302,7 @@ def test_automatic_policy_amendment_is_one_owned_transaction_with_no_separate_st
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
     monkeypatch.setattr('pipeline.production.automatic_policy.cloud_dispatch_revision', lambda: '1234567abcde')
-    gate = AsyncMock(return_value=SimpleNamespace(allowed=True, audit_only=False))
+    gate = AsyncMock(return_value=SimpleNamespace(allowed=True, audit_only=False, balance_credits=40))
     monkeypatch.setattr('core.economy.economy_preflight_gate', gate)
     service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'plan': {'authorized_micro_usd': 40000000}}))
     amend = AsyncMock(return_value={'id': 'immutable-amendment'})
@@ -318,28 +321,29 @@ def test_automatic_policy_amendment_is_one_owned_transaction_with_no_separate_st
     service.dispatch.assert_not_awaited()
 
 
-def test_default_automatic_budget_checks_billing_and_uses_one_creation_call(harness, monkeypatch):
+def test_default_automatic_run_checks_wallet_and_rejects_client_budget_plan(harness, monkeypatch):
     client, service, spawn, run_id, deps = harness
     monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
     monkeypatch.setattr('pipeline.production.automatic_policy.cloud_dispatch_revision', lambda: '1234567abcde')
-    gate = AsyncMock(return_value=SimpleNamespace(allowed=True, audit_only=False))
+    gate = AsyncMock(return_value=SimpleNamespace(allowed=True, audit_only=False, balance_credits=40))
     monkeypatch.setattr('core.economy.economy_preflight_gate', gate)
     deps.bootstrap.return_value = {'prerequisites': [], 'scenes': [{'scene_id': 'scene-1', 'scope': 'short-film'}],
-        'scopes': ['short-film'], 'tariff_revision': 'tariff-1', 'capability_revision': 'capability-1'}
+        'scopes': ['short-film'], 'tariff_revision': 'tariff-1', 'capability_revision': 'capability-1',
+        'desired_frame_count': 24}
     monkeypatch.setattr('pipeline.directing.executor_config.persist_server_config', AsyncMock(return_value={'artifact_id': 'config'}))
     service.cloud.put = AsyncMock(return_value=SimpleNamespace(reference=lambda: {'artifact_id': 'consent'}))
     body = {'mode': 'ms.director', 'run_id': run_id, 'authoring_revision': 'revision-1',
-        'revision_stamp': {'story_revision': 'revision-1', 'budget_revision': 'budget-1', 'capability_revision': 'capability-1'},
-        'plan': {'tariff_revision': 'tariff-1', 'scene_allocations': [{'scene_id': 'scene-1'}], 'authorized_micro_usd': 40000000},
-        'authorize_framing': True, 'scope': 'short-film', 'authoring_reason': 'Preserve all story moments.'}
+        'scope': 'short-film'}
     assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 200
     assert service.create.await_args.kwargs['review_policy'] == 'automatic_clear'
+    assert service.create.await_args.kwargs['plan']['authorized_micro_usd'] == 4_000_000
+    assert client.post('/api/projects/test-project/production-runs', json={**body, 'plan': {'image_attempt_cap': 9}}).status_code == 422
     gate.assert_awaited_once()
     spawn.assert_not_awaited()  # SQL creation owns the durable first queue.
     service.create.reset_mock()
-    gate.return_value = SimpleNamespace(allowed=False, audit_only=False)
+    gate.return_value = SimpleNamespace(allowed=False, audit_only=False, balance_credits=0)
     assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 402
     service.create.assert_not_awaited()
 

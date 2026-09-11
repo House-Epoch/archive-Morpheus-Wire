@@ -1,7 +1,7 @@
 ---
 aliases: [product, morpheus wire product, what we sell]
 tags: [type/concept, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-10
 source: docs/00-overview/Product Spec v0.2.1.md · apps/morpheus-studio
 ---
 # Product
@@ -16,7 +16,7 @@ Users pay per unit of media in credits ([[Financial Reconciliation]]).
 | Scope | Deliverable | Ladder |
 |---|---|---|
 | Short film / feature | frames → clips → MP4 | outline → entity → references → script → timeline → video → export |
-| Comic | pages (panel layouts) → PDF | outline → entity → references → script → pages → export |
+| Comic | accepted panels → composed pages (PDF / CBZ / ZIP) | outline → entity → references → script → panels → pages → export |
 | Trailer | cut selection → frames → clips → MP4 | outline → entity → references → frames → video → export |
 
 Multiple scopes can be active on one project.

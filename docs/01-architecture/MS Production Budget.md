@@ -1,8 +1,11 @@
 ---
 tags: [type/concept, area/economy, project/morpheus-wire]
-updated: 2026-09-05
+updated: 2026-09-10
+superseded_by: ADR-013
 ---
-# MS production budget — implementation in progress
+# MS production budget — historical financial RPC surface
+
+> [!warning] Superseded as creative production authority by [[ADR-013 Sequential Director production without creative budget plans]]. Studio must not present these fields as a production-budget form.
 
 `pipeline/production/budget.py` calls Supabase transactions defined by
 `20260905120000_ms_production_budget.sql`. This service is not yet connected

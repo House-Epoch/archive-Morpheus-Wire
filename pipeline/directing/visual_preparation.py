@@ -240,8 +240,8 @@ async def consume_visual_review(runtime):
                 variant['availability'] = 'ready'
     approved = {**bible, 'approval': 'approved'}
     looks = {}
-    for allocation in runtime.context['plan']['scene_allocations']:
-        scene = allocation['scene_id']
+    scene_ids = [allocation['scene_id'] for allocation in runtime.context['plan']['scene_allocations']]
+    for scene in scene_ids:
         snapshot_id = (str(uuid5(UUID(runtime.identity['run_id']), 'machine-look-snapshot:' + digest({
             'candidate_reference': row['candidate_reference'], 'scene_id': scene})))
             if automatic else runtime.id(scene, 'look_snapshot', revision))

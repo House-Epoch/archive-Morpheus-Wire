@@ -35,6 +35,7 @@ from pipeline.directing.paid import (
     XaiResponsesTransport,
 )
 from pipeline.directing.prompts import RELEASE, VIDEO_RELEASE, DirectorInputError
+from pipeline.production.retry_policy import MAX_ATTEMPTS
 from pipeline.directing.video_compile import (
     compile_video_direction,
     preflight_video_renderer,
@@ -189,6 +190,9 @@ class DirectorRuntime:
             rows = await self.client.select_rows('morpheuswire_production_attempts', filters={
                 'id': 'eq.' + candidate, 'run_id': 'eq.' + self.context['run_id'], 'limit': '1'})
             if not rows:
+                if len(seen) > MAX_ATTEMPTS:
+                    raise DirectorInputError(
+                        'Canonical retry policy exhausted for this media target')
                 return candidate
             row = rows[0]
             if row.get('category') == 'agent':
@@ -486,6 +490,12 @@ class DirectorRuntime:
             runtime_context['clip_plan_reference'] = refs['clip_plan']
         projection = (await contract_call({'operation': 'production_target_context', 'context': {'projected_graph': graph,
             'source_text': source['text'], 'source_grid': source['grid'], 'runtime_context': runtime_context, 'intent': intent}}))['result']
+        accepted_frames = sum(bool(slot.get('accepted_take_id')) for slot in state.get('slots') or [])
+        guidance = dict(self.context.get('production_guidance') or {})
+        guidance['accepted_frames'] = accepted_frames
+        notes = {'production_guidance': guidance}
+        if self.repair and self.repair.get('actor') != 'machine':
+            notes['retake_request'] = self.repair['reason']
         task = {'CALL': {'agent_role': 'image_director' if stage == 'frames' else 'video_director',
             'prompt_release': RELEASE if stage == 'frames' else VIDEO_RELEASE, 'execution_mode': 'production',
             'decision_id': 'direction_' + self.id(target, 'decision', revision),
@@ -499,8 +509,7 @@ class DirectorRuntime:
                     'capability_revision': self.config['capability_revision'], 'tariff_revision': self.config['tariff_revision'],
                     'schema_sha256': row.get('schema_sha256')}
                 for row in self.config['videos']})},
-            'USER_NOTES': ({'retake_request': self.repair['reason']}
-                if self.repair and self.repair.get('actor') != 'machine' else {}),
+            'USER_NOTES': notes,
             'TARGET_FRAME' if stage == 'frames' else 'TARGET_CLIP': {'intent': intent, 'intent_sha256': digest(intent), 'pinned_references': None}}
         if stage == 'clips':
             from pipeline.directing.renderer_projection import POLICY

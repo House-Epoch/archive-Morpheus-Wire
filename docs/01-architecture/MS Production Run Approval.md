@@ -1,6 +1,6 @@
 ---
 tags: [type/architecture, project/morpheus-wire, handoff]
-updated: 2026-09-05
+updated: 2026-09-10
 ---
 # MS Production Run Approval
 
@@ -8,7 +8,7 @@ The opt-in director path has a Studio entry point, an authenticated run API and 
 
 ## Owner approval
 
-New runs default to **Continue automatically within budget** (`automatic_clear`). One authenticated budget transaction creates the run, an immutable authorization intent and its preparation queue row together. Replaying a lost HTTP response returns that same authorization even after the worker advances. Existing review policies retain their behavior. An idle existing run can explicitly adopt the policy through `/production-runs/{run_id}/automatic-policy`; its append-only cloud proposal and SQL history preserve the old context, plan, paid requests, uncertain holds and human review facts. Only the context's review policy changes. Active or paused project work and live fences prevent the amendment.
+New runs default to sequential automatic production (`automatic_clear`). One authenticated start creates the run and its financial envelope together. There is no user production-budget form. Replaying a lost HTTP response returns that same authorization even after the worker advances. Existing review policies retain their behavior. An idle existing run can explicitly adopt the policy through `/production-runs/{run_id}/automatic-policy`; its append-only cloud proposal and SQL history preserve the old context, plan, paid requests, uncertain holds and human review facts. Only the context's review policy changes. Active or paused project work and live fences prevent the amendment.
 
 Automatic look preparation records a separate machine verdict from the exact settled owner request, saved provider response, SDK receipt and draft. Semantic, renderer-capacity and unresolved-choice checks govern promotion; the approved bible changes only its approval field, and catalog promotion changes only present-asset approval and availability. Every planned scene receives an exact cloud look snapshot. Existing approved looks remain intact. A database guard requires the journaled promoted references before attaching a new automatic look; no human reviewer or decision is fabricated.
 
@@ -18,7 +18,12 @@ Preparation and frame completion persist a continuation intent under their curre
 
 `GET /api/projects/{project_id}/production-mode` reads the rollout flag without querying new tables. `/production-runs/current` reads the active owner run. `/production-runs/bootstrap` supplies the current authored revision, exact canonical medium scopes and scene IDs, and the server registry's tariff/capability revisions and missing prerequisites. Every project operation authorizes the authenticated owner.
 
-`POST /production-runs` requires an explicit numerical BudgetPlan: micro-USD total and repair reserve, image/video/agent attempt ceilings, generated/delivered duration caps, per-target attempt ceilings, contract repair and coverage replan caps, and exact scene frame allocations. The request binds the current authored revision and medium. Future coverage/catalog/look/board IDs are assigned identities, never claims that those outputs already exist. Budget and run creation are atomic in Supabase.
+`POST /production-runs` does **not** accept a client BudgetPlan. The server
+builds a financial envelope from wallet remaining and project
+`desired_frame_count` ([[ADR-013 Sequential Director production without creative budget plans]]).
+The request binds the current authored revision and medium. Future
+coverage/catalog/look/board IDs are assigned identities, never claims that those
+outputs already exist. Run creation remains atomic in Supabase.
 
 Visual framing permission preserves story, identities, dialogue and outcomes and authorizes no omitted chronology. A separate unchecked clip timing permission adds `target_duration_ms` only after the owner explicitly authorizes duration allocation within the numerical video caps. Server executor evidence and the exact owner consent artifact are created by the authenticated API; a browser cannot substitute them through artifact attachment.
 

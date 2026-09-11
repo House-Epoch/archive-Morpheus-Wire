@@ -54,6 +54,13 @@ def test_automatic_rolling_capacity_counts_all_originals_board_and_independent_r
     assert not report['blocked']
     assert frozen == before and frozen['format'] == 'ms.coverage_observer_constraints/v1'
     assert coverage_capacity(value['coverage'], value['catalog'], frozen)['frames'][-1]['repair_observation_images'] == 16
+    assert coverage_constraints(
+        config={"limits": {"images": {"max_images": 32}}},
+        executor_reference=value["context"]["refs"]["executor_config"],
+        catalog=value["catalog"],
+        catalog_reference=value["catalog_reference"],
+        plan={**value["budget_plan"], "repair_hold_micro_usd": 0, "per_image_attempt_cap": 1},
+    )["latest_rejected_still_when_retakes_authorized"] == 1
     rolling['maximum_images'] = 20
     assert coverage_capacity(value['coverage'], value['catalog'], rolling)['blocked']
 
@@ -148,7 +155,7 @@ def test_catalog_union_matches_runtime_and_never_merges_changed_identity():
         catalog_selections(changed, target)
 
 
-def test_retake_headroom_is_independent_of_initial_fit_and_requires_real_authority():
+def test_retake_headroom_is_reserved_for_canonical_retry_not_repair_allotment():
     value = captured()
     last = value["coverage"]["frame_intents"][-1]
     optional = [
@@ -166,9 +173,11 @@ def test_retake_headroom_is_independent_of_initial_fit_and_requires_real_authori
             break
     assert evidence["frames"][-1]["initial_fits"]
     assert not evidence["frames"][-1]["repair_fits"]
-    value["budget_plan"]["per_image_attempt_cap"] = 1
-    assert not coverage_capacity(
+    assert coverage_capacity(
         value["coverage"], value["catalog"], constraints(value)
+    )["blocked"]
+    assert not coverage_capacity(
+        value["coverage"], value["catalog"], constraints(value, 16)
     )["blocked"]
 
 
