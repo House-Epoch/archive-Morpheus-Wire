@@ -67,6 +67,15 @@ def test_dialogue_rewrite_replaces_only_explicit_source():
     assert 'dlgx_rewrite' in [line['id'] for line in lines]
 
 
+def test_explicit_canonical_identity_precedes_lower_priority_packet_alias():
+    data = fixture()
+    data['nodes'].append({'cid': 'frame_001', 'canonical_event_id': 'chr_0002'})
+    result = project_document(**data)
+    assert len(result['events']) == 2
+    assert result['events'][1]['frameIds'] == ['frame_001']
+    assert not any(d['code'] == 'AMBIGUOUS_EVENT_MATCH' for d in result['diagnostics'])
+
+
 def test_explicit_graph_edge_and_beat_lineage_are_read_without_id_spelling_guesses():
     data = fixture()
     data['nodes'][2] = {'cid': 'evt_beat_scene_001_001'}

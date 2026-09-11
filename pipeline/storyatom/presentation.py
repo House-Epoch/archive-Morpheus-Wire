@@ -319,11 +319,17 @@ def project_document(*, project_id: str, status: str, nodes: list[dict[str, Any]
         return found
 
     def target(cid: str, extra: dict | None = None) -> dict:
-        found = set(owners(cid))
-        if extra:
-            for key in lineage_keys:
-                for pointer in refs(extra.get(key)):
+        fields = {**index.get(cid, {}), **(extra or {})}
+        found: set[str] = set()
+        for tier in [('canonical_event_id',), ('chr_id', 'chr_ids', 'source_event_id'),
+                     ('source_events', 'chr_events'), ('evt_id', 'event_id'), ('beat_id', 'parent_beat_id')]:
+            for key in tier:
+                for pointer in refs(fields.get(key)):
                     found.update(owners(pointer))
+            if found:
+                break
+        if not found:
+            found = set(owners(cid))
         if len(found) == 1:
             event = events[next(iter(found))]
             add_unique(event['sourceIds'], [cid])

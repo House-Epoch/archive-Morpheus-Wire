@@ -106,13 +106,13 @@ Baseline reproduction used untouched main in a separate worktree with only regre
 | Full frontend unit suite | 88 files, 611 tests passed. |
 | Type check and production build | Passed. |
 | Lint | Zero errors; existing `TimelineBar` hook-dependency warning remains. |
-| Targeted backend projection/auth/snapshot/proxy contracts | Passed; final count recorded with proof logs. |
+| Targeted backend projection/auth/snapshot/proxy contracts | 32 passed in the final run. |
 | Full backend suite | 4,452 passed, 30 failed, 10 skipped. All 30 failures reproduced on untouched baseline: 26 in the first comparison, four in Story Atom adapter/consume-only comparisons. |
 | Focused workspace + new document Playwright checks | 17 passed. Includes actual DOM-card retention during partial→ready enrichment and mobile comic rendering. |
 | Broad local Playwright, excluding cloud package smoke | 25 passed, five failed, nine skipped. All five failures reproduce on baseline: featured landing demo, restyle cost wording, three tablet legacy-tab assertions. |
 | In-app browser inspection | Completed sanitized film shows five numbered moments and three lines; mobile representative comic shows Project/World/Pages. Fresh film tab console has no warnings/errors. |
 
-The full backend run preceded the final small projection-error isolation guard; its affected snapshot/projection/auth/proxy tests were rerun after that guard. Frontend unit results use separate locked dependency installs for both worktrees. Earlier shared-dependency cache failures were eliminated before final comparison; they are not attributed to product code.
+The full backend run preceded the final projection-error isolation guard and canonical-ID precedence regression; the affected snapshot/projection/auth/proxy tests were rerun after both changes. Frontend unit results use separate locked dependency installs for both worktrees. Earlier shared-dependency cache failures were eliminated before final comparison; they are not attributed to product code.
 
 Proof logs: `baseline-production-fixture-regressions.txt`, `production-shape.txt`, `full-frontend-final.txt`, `full-backend.txt`, `baseline-backend-selected.txt`, `baseline-backend-remaining.txt`, `workspace-e2e-isolated.txt`, `full-e2e.txt`, `baseline-e2e-remaining.txt`, `final-targeted-last.txt`, `lint-final.txt`, `types-final.txt`, `build-final.txt`. These are local artifacts supplied with the report, not runtime dependencies.
 
