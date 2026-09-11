@@ -29,6 +29,12 @@ def scene_ids_from_authorization(plan: dict) -> list[str]:
     return [str(row['scene_id']) for row in rows if isinstance(row, dict) and str(row.get('scene_id', '')).strip()]
 
 
+CURRENT_SPEND_FORBIDDEN_FIELDS = frozenset({
+    'scene_allocations', 'requested_frames', 'lower_frames', 'upper_frames', 'reserve_slots',
+    'image_attempt_cap', 'video_attempt_cap', 'agent_call_cap', 'per_image_attempt_cap',
+    'per_clip_attempt_cap', 'repair_hold_micro_usd', 'contract_repair_call_cap', 'semantic_replan_cap',
+    'generated_video_ms_cap', 'delivered_video_ms_cap',
+})
 LEGACY_SPEND_FIELDS = (
     'authorized_micro_usd', 'repair_hold_micro_usd',
     'image_attempt_cap', 'video_attempt_cap', 'agent_call_cap', 'generated_video_ms_cap',
@@ -91,12 +97,7 @@ def validate_spend_authorization(plan: dict) -> None:
             raise ValueError('Video duration fuses are capability limits, not allotments')
     if not scene_ids_from_authorization(plan):
         raise ValueError('Spend authorization requires authored scene ids')
-    forbidden = {
-        'scene_allocations', 'requested_frames', 'lower_frames', 'upper_frames', 'reserve_slots',
-        'image_attempt_cap', 'video_attempt_cap', 'agent_call_cap', 'per_image_attempt_cap',
-        'per_clip_attempt_cap', 'repair_hold_micro_usd', 'contract_repair_call_cap', 'semantic_replan_cap',
-        'generated_video_ms_cap', 'delivered_video_ms_cap',
-    }
+    forbidden = CURRENT_SPEND_FORBIDDEN_FIELDS
     if forbidden & set(plan):
         raise ValueError('Spend authorization must not carry creative allocation fields')
 

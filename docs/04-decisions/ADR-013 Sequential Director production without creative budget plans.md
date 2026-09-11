@@ -76,6 +76,13 @@ Story Atom still validates `BudgetPlan` on **its** owner contracts. Convert
 only at that vendor boundary (`pipeline/storyatom/budget_plan_adapter.py`).
 Do not import that adapter into Studio, Director output, or SQL.
 
+The adapter may emit `repair_hold_micro_usd: 0` so the vendor schema is
+complete. That zero is vendor padding. Current-run repair authority is
+`pipeline.production.repair_policy.repair_authorization` plus SQL reservation
+(`max_attempts`, runaway fuse, remaining `authorized_micro_usd`). Morpheus
+must never treat the adapter hold as denial. Legacy in-flight BudgetPlan
+rows still require a positive repair hold.
+
 ## Forbidden
 
 Create-budget → approve budget → start frames. Director proposes frame plan →

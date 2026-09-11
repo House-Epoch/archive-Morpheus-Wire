@@ -2040,6 +2040,10 @@ export interface ProductionBootstrap {
 
 export interface ProductionDiagnostic {
   job_id: string; message: string; error_type?: string; reference?: Record<string, string>;
+  reason?: string;
+  stage?: string;
+  repairability?: 'machine_repairable' | 'human_input_required' | 'capability_blocked';
+  repair_causes?: string[];
   replacement?: { attempt_id: string; stage: 'prepare' | 'frames' | 'clips' };
   resolution?: { action: 'operator_attention' }
     | { action: 'resume_saved_work'; stage: 'frames' | 'clips'; attempt_ids: string[] }

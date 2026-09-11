@@ -109,9 +109,50 @@ async def test_rejected_take_uses_distinct_stable_repair_identity_and_cannot_adv
     later = {**deepcopy(row), 'id': str(uuid4()), 'decision': 'pending'}
     runtime.runs.reviews.return_value.append(later)
     assert (await runtime._review('frames', state))['review_id'] == later['id']
+    runtime.context['plan'] = {k: v for k, v in runtime.context['plan'].items() if k != 'format'}
     runtime.context['plan']['repair_hold_micro_usd'] = 0
     runtime.runs.reviews.return_value = [row]
     assert (await runtime._review('frames', state))['status'] == 'needs_input'
+
+
+@pytest.mark.asyncio
+async def test_current_spend_auth_human_rejected_frame_does_not_require_repair_hold():
+    runtime, row, _, state = setup_runtime('rejected')
+    runtime.context['plan'] = {'format': 'ms.spend_authorization/v1', 'max_attempts': 4}
+    runtime.context['plan'].pop('repair_hold_micro_usd', None)
+    assert await runtime._review('frames', state) is None
+    assert runtime.repair['purpose'] == 'semantic_replan'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('stage,slot_key', [('frames', 'frame_id'), ('clips', 'clip_id')])
+async def test_current_spend_auth_machine_take_repair_ignores_missing_repair_hold(monkeypatch, stage, slot_key):
+    runtime, row, candidate, state = setup_runtime()
+    row['stage'] = stage
+    candidate['stage'] = stage
+    state['slots'] = [{slot_key: 'frame-1', 'accepted_take_id': None}]
+    runtime.context['review_policy'] = 'automatic_clear'
+    runtime.context['plan'] = {'format': 'ms.spend_authorization/v1', 'max_attempts': 4}
+    runtime.put = AsyncMock(return_value={'artifact_id': 'blocked-diagnostic'})
+    verdict_id = str(uuid4())
+    runtime.machine_reviews = type('Reviews', (), {
+        'frame': AsyncMock(return_value={
+            'id': verdict_id, 'verdict': {'decision': 'repair', 'reason': 'Exact saved machine evidence'},
+            'verdict_reference': {'artifact_id': 'machine-verdict'}}),
+        'clip': AsyncMock(return_value={
+            'id': verdict_id, 'verdict': {'decision': 'repair', 'reason': 'Exact saved machine evidence'},
+            'verdict_reference': {'artifact_id': 'machine-verdict'}}),
+    })()
+    if stage == 'clips':
+        candidate['acceptance'] = {'observation_evidence_reference': {'artifact_id': 'obs'}}
+        runtime.read = AsyncMock(side_effect=[candidate, {'av_observation': True}])
+        async def recover(_runtime, review_row, cand):
+            return review_row, cand
+        monkeypatch.setattr('pipeline.directing.clip_candidate_lineage.recover', recover)
+    assert await runtime._review(stage, state) is None
+    assert runtime.repair['purpose'] == 'contract_repair'
+    assert 'repair_hold_micro_usd' not in runtime.context['plan']
+
 
 
 @pytest.mark.asyncio

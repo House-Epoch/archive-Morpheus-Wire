@@ -80,7 +80,9 @@ async def test_pending_and_rejected_visuals_never_promote_approval(monkeypatch):
     runtime, row, _, _ = await setup(monkeypatch, 'pending')
     assert (await module.consume_visual_review(runtime))['status'] == 'pending_review'
     row['decision'] = 'rejected'
-    assert (await module.consume_visual_review(runtime))['status'] == 'needs_input'
+    assert await module.consume_visual_review(runtime) is None
+    assert runtime.repair['purpose'] == 'semantic_replan'
+    assert 'visual_bible' not in runtime.context['refs']
     module._attach.assert_not_awaited()
 
 

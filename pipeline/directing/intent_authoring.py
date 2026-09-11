@@ -271,6 +271,15 @@ async def accept_story_owner(*, cloud, project_id: str, user_id: str,
         validate_repair(request['task'], receipt['result'])
     artifact = await cloud.put(project_id=project_id, user_id=user_id, role='observation',
         media_type='application/json', content=canonical(receipt))
+    if visual:
+        from pipeline.production.repair_policy import look_append_bible_issues
+        body = receipt.get('result') if receipt['status'] == 'accepted' else receipt.get('draft_result')
+        if isinstance(body, dict) and look_append_bible_issues(body):
+            checked = await preflight_visual_bible(body)
+            draft = await cloud.put(project_id=project_id, user_id=user_id, role='look',
+                media_type='application/json', content=canonical(body))
+            return {'status': 'rejected', 'receipt_reference': artifact.reference(),
+                'result_reference': None, 'draft_reference': draft.reference(), 'look_preflight': checked}
     result_reference = None
     if receipt['status'] == 'accepted':
         result = await cloud.put(project_id=project_id, user_id=user_id, role='look' if visual else 'intent',
@@ -441,6 +450,8 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None):
             raise DirectorInputError('Production owner requires one exact canonical medium scope')
         scope = scopes.pop()
     from pipeline.storyatom.budget_plan_adapter import story_atom_budget_plan
+    # Vendor BudgetPlan is Story Atom compatibility only. Its repair_hold=0
+    # is not Morpheus repair authority for ms.spend_authorization/v1.
     vendor_plan = story_atom_budget_plan(runtime.context['plan'])
     assignment = {'coverage_revision': revision['coverage_revision'], 'parent_revision': None,
         'scene_allocations': vendor_plan['scene_allocations'],
@@ -513,11 +524,18 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None):
     prepared = await prepare_story_owner(cloud=runtime.cloud, project_id=runtime.identity['project_id'],
         user_id=runtime.identity['user_id'], runtime_context=owner_runtime, limits=runtime.limits.images)
     input_ref = await runtime.put(prepared.record())
-    await owner.reserve(**runtime.identity, attempt_id=attempt_id, input_reference=input_ref,
-        route=director_route(runtime.config), usage_job_id=runtime.context['usage_job_id'],
-        **({'repair': True, 'purpose': 'semantic_replan'} if clip_capacity_repair else
-            runtime.reasoning_reservation_options(attempt_id,
-                purpose=(runtime.repair.get('purpose', 'semantic_replan') if getattr(runtime, 'repair', None) else 'normal'))))
+    try:
+        await owner.reserve(**runtime.identity, attempt_id=attempt_id, input_reference=input_ref,
+            route=director_route(runtime.config), usage_job_id=runtime.context['usage_job_id'],
+            **({'repair': True, 'purpose': 'semantic_replan'} if clip_capacity_repair else
+                runtime.reasoning_reservation_options(attempt_id,
+                    purpose=(runtime.repair.get('purpose', 'semantic_replan') if getattr(runtime, 'repair', None) else 'normal'))))
+    except Exception as exc:
+        from pipeline.production.repair_policy import map_reservation_failure
+        mapped = map_reservation_failure(exc)
+        if mapped:
+            return runtime.result('needs_input', stage='prepare', reason=mapped)
+        raise
     paid = await owner.execute(**runtime.identity, **runtime.fence, attempt_id=attempt_id)
     return await _finish_owner(runtime, owner, paid, phase, target)
 
@@ -567,6 +585,12 @@ async def _finish_owner(runtime, owner, paid, phase, target):
             candidate_value['owner_attempt_id'] = attempt['id']
         if repair_only:
             candidate_value.update(repair_only=True, look_preflight=receipt['look_preflight'])
+        if getattr(runtime, 'repair', None):
+            previous_ref = runtime.repair.get('candidate_reference')
+            if isinstance(previous_ref, dict) and previous_ref.get('artifact_id'):
+                candidate_value['replaces_candidate_reference'] = previous_ref
+            candidate_value['repair_verdict_id'] = runtime.repair.get('repair_verdict_id') or runtime.repair.get('id')
+            candidate_value['repair_attempt_id'] = attempt['id']
         candidate = await runtime.put(candidate_value)
         review_id = runtime.id(bible_id, 'review', revision)
         await runtime.runs.publish_review(**runtime.identity, **runtime.fence, stage='look', target_id=bible_id,

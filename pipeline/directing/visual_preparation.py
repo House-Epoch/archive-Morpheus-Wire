@@ -166,6 +166,13 @@ async def visual_owner_references(runtime):
 
 async def consume_visual_review(runtime):
     """Promote exact valid evidence under the approved human or machine policy."""
+    from pipeline.production.repair_policy import (
+        classify_look_failure,
+        locks_changed,
+        look_repair_stop,
+        repair_authorization,
+        unauthorized_unresolved_resolution,
+    )
     refs, revision = runtime.context['refs'], runtime.context['revision_stamp']
     if refs.get('visual_bible'):
         return None
@@ -176,7 +183,9 @@ async def consume_visual_review(runtime):
     row = reviews[-1]
     automatic = (runtime.context.get('review_policy', runtime.context['plan'].get('review_policy')) == 'automatic_clear'
         and row['decision'] != 'rejected')
-    repairing = row['decision'] == 'rejected' and runtime.context['plan'].get('repair_hold_micro_usd', 0) > 0
+    human_rejected = row['decision'] == 'rejected'
+    repairing = human_rejected and bool(row.get('reason', '').strip()) and repair_authorization(
+        plan=runtime.context['plan'], purpose='semantic_replan').allowed
     if not automatic and row['decision'] != 'approved' and not repairing:
         return runtime.result('pending_review' if row['decision'] == 'pending' else 'needs_input',
             stage='prepare', review_id=row['id'], target_id=row['target_id'])
@@ -189,7 +198,12 @@ async def consume_visual_review(runtime):
             or candidate.get('catalog_sources_reference') != refs['catalog_sources']):
         raise DirectorInputError('Visual review differs from this exact frozen draft and source catalog')
     bible = await runtime.read(candidate['visual_bible_reference'], 'look')
-    await contract_call({'operation': 'validate', 'type': 'VisualBible', 'value': bible})
+    from pipeline.storyatom.contracts import HandoffContractError
+    try:
+        await contract_call({'operation': 'validate', 'type': 'VisualBible', 'value': bible})
+    except HandoffContractError:
+        if not automatic:
+            raise DirectorInputError('Visual draft must match the reviewed bible identity')
     if (bible['approval'] != 'draft'
             or bible['bible_id'] != row['target_id'] or bible['look_revision'] != revision['look_revision']):
         raise DirectorInputError('Visual draft must match the reviewed bible identity')
@@ -202,13 +216,39 @@ async def consume_visual_review(runtime):
             verify_machine_look,
         )
         proof = await verify_machine_look(runtime, candidate, bible)
+        previous_bible = None
+        if candidate.get('replaces_candidate_reference'):
+            previous = await runtime.read(candidate['replaces_candidate_reference'], 'manifest')
+            previous_bible = await runtime.read(previous['visual_bible_reference'], 'look')
+        classification = classify_look_failure(checked, capacity, bible)
+        if unauthorized_unresolved_resolution(previous_bible, bible) or locks_changed(previous_bible, bible):
+            classification = {**classification, 'repairability': 'human_input_required',
+                'reason_code': 'automatic_look_repair_requires_input',
+                'repair_causes': list(dict.fromkeys([*classification['repair_causes'], 'unresolved_decision']))}
+            diagnostic = await runtime.put({
+                'format': 'ms.machine_look_blocked/v1', 'actor': 'machine',
+                'candidate_reference': row['candidate_reference'],
+                'previous_candidate_reference': candidate['replaces_candidate_reference'],
+                **classification,
+            }, 'observation')
+            return runtime.result('needs_input', stage='prepare',
+                reason=classification['reason_code'], diagnostic_reference=diagnostic,
+                repair_causes=classification['repair_causes'], repairability=classification['repairability'])
         if not checked['valid'] or capacity['blocked'] or bible['unresolved_decisions']:
-            verdict = await record_machine_look(runtime, row, candidate, proof, checked, capacity, bible, {})
-            if runtime.context['plan'].get('repair_hold_micro_usd', 0) <= 0:
-                return runtime.result('needs_input', stage='prepare', reason='automatic_look_repair_budget_exhausted',
-                    diagnostic_reference=verdict['verdict_reference'])
+            verdict = await record_machine_look(runtime, row, candidate, proof, checked, capacity, bible, {},
+                classification=classification)
+            stop = look_repair_stop(
+                authorization=repair_authorization(plan=runtime.context['plan'], purpose='contract_repair'),
+                classification=classification)
+            if stop:
+                return runtime.result('needs_input', stage='prepare', reason=stop,
+                    diagnostic_reference=verdict['verdict_reference'],
+                    repair_causes=classification['repair_causes'], repairability=classification['repairability'])
             runtime.repair = {**row, 'id': verdict['id'], 'actor': 'machine', 'reason': verdict['verdict']['reason'],
-                'candidate': candidate, 'look_preflight': checked, 'renderer_capacity': capacity, 'purpose': 'contract_repair'}
+                'candidate': candidate, 'look_preflight': checked, 'renderer_capacity': capacity,
+                'purpose': 'contract_repair', 'repair_causes': classification['repair_causes'],
+                'repairability': classification['repairability'],
+                'repair_verdict_id': verdict['id']}
             return None
     if repairing and not automatic:
         runtime.repair = {

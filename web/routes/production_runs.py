@@ -19,6 +19,23 @@ from pipeline.production.runs import (
     production_director_enabled,
 )
 
+LOOK_REPAIR_MESSAGES = {
+    'automatic_look_repair_requires_input': 'Machine Look could not approve the current visual draft. A human decision is needed.',
+    'automatic_look_repair_capability_blocked': 'Machine Look could not approve the current visual draft. A renderer capability issue is blocking production.',
+    'automatic_look_repair_spend_unavailable': 'Machine Look could not approve the current visual draft. Spending authorization is exhausted.',
+    'automatic_look_repair_attempt_limit_reached': 'Machine Look could not approve the current visual draft. The retry limit was reached.',
+    'automatic_look_repair_request_fuse_reached': 'Machine Look could not approve the current visual draft. The request fuse was reached.',
+    'automatic_look_repair_budget_exhausted': 'Machine Look could not approve the current visual draft. Legacy repair allowance is exhausted.',
+}
+
+
+def look_repair_message(reason: str) -> str:
+    if reason in LOOK_REPAIR_MESSAGES:
+        return LOOK_REPAIR_MESSAGES[reason]
+    if str(reason).startswith('automatic_look_repair_'):
+        return 'Machine Look could not approve the current visual draft. Visual contract repair is needed.'
+    return str(reason)
+
 
 class StrictRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
@@ -376,6 +393,13 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                             runs, project_id=project_id, user_id=actor,
                             run=row, job=jobs[0], result=result, detail=detail),
                     }
+                    reason = result.get('reason')
+                    if reason:
+                        diagnostic['reason'] = reason
+                        diagnostic['repair_causes'] = result.get('repair_causes') or []
+                        diagnostic['repairability'] = result.get('repairability')
+                        diagnostic['stage'] = result.get('stage')
+                        diagnostic['message'] = look_repair_message(reason)
                     if (row['context'].get('review_policy') == 'automatic_clear'
                             and detail.get('format') == 'ms.machine_take_blocked/v1'
                             and detail.get('actor') == 'machine' and detail.get('stage') == result.get('stage')):

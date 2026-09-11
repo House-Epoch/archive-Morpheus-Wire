@@ -136,6 +136,12 @@ function formatBlockedReason(reason: string): string {
     pipeline_fail: 'This step stopped early. Check the activity feed, or ask Morpheus to retry it.',
     phase_4_references_blocked: 'The reference images stopped early. Retry, or ask Morpheus to remake them.',
     phase_6_video_generation_blocked: 'Video is unavailable right now. Try again in a few minutes.',
+    automatic_look_repair_requires_input: 'Machine Look could not approve the current visual draft. A human decision is needed.',
+    automatic_look_repair_capability_blocked: 'Machine Look could not approve the current visual draft. A renderer capability issue is blocking production.',
+    automatic_look_repair_spend_unavailable: 'Machine Look could not approve the current visual draft. Spending authorization is exhausted.',
+    automatic_look_repair_attempt_limit_reached: 'Machine Look could not approve the current visual draft. The retry limit was reached.',
+    automatic_look_repair_request_fuse_reached: 'Machine Look could not approve the current visual draft. The request fuse was reached.',
+    automatic_look_repair_budget_exhausted: 'Machine Look could not approve the current visual draft. Legacy repair allowance is exhausted.',
     unknown: 'This step stopped early. Check the activity feed for details.',
     provider_transient: 'Things are busy right now. Try again in a minute.',
     waiting_for_story_atom: 'Some clips are waiting for Story Atom. Ready clips already rendered.',
@@ -157,6 +163,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const [directorReviewStage, setDirectorReviewStage] = useState<'frames' | 'clips' | 'look' | null>(null);
   const [directorAutomatic, setDirectorAutomatic] = useState(false);
   const [directorNeedsInputProject, setDirectorNeedsInputProject] = useState<string | null>(null);
+  const [directorNeedsInputMessage, setDirectorNeedsInputMessage] = useState<string | null>(null);
   const [directorReadyPlan, setDirectorReadyPlan] = useState<{
     projectId: string; jobKey: string | null; stage: 'frames' | 'clips' | null;
   } | null>(null);
@@ -346,6 +353,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     setDirectorAutomatic(false);
     setDirectorReviewStage(null);
     setDirectorNeedsInputProject(null);
+    setDirectorNeedsInputMessage(null);
     setDirectorReadyPlan(null);
     if (!directorProjectId) return;
     const projectId = directorProjectId;
@@ -356,6 +364,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
         if (!mode.enabled) {
           setDirectorReviewStage(null);
           setDirectorNeedsInputProject(null);
+          setDirectorNeedsInputMessage(null);
           setDirectorReadyPlan(null);
           return;
         }
@@ -368,15 +377,21 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
             setDirectorReviewStage((full.reviews || []).find(item => item.decision === 'pending' && item.current !== false)?.stage || null);
             // The owned run endpoint exposes a diagnostic only for its latest
             // needs_input result. Reviewing it must precede a new stage grant.
-            setDirectorNeedsInputProject(full.run.run_id === current.run.run_id
+            const needsInput = full.run.run_id === current.run.run_id
               && full.run.status !== 'closed' && full.run.context.mode === 'ms.director'
               && full.run.context.project_id === projectId
-              && full.diagnostic ? projectId : null);
+              && Boolean(full.diagnostic);
+            setDirectorNeedsInputProject(needsInput ? projectId : null);
+            const reason = String(full.diagnostic?.reason || '');
+            setDirectorNeedsInputMessage(needsInput && reason.startsWith('automatic_look_repair_')
+              ? (full.diagnostic?.message || formatBlockedReason(reason))
+              : null);
             setDirectorReadyPlan(readyDirectorPlan(projectId, current.run.run_id, full));
           }
         } else if (active) {
           setDirectorReviewStage(null);
           setDirectorNeedsInputProject(null);
+          setDirectorNeedsInputMessage(null);
           setDirectorReadyPlan(null);
         }
         if (active && current.enabled) timer = setTimeout(() => void refresh(), 10000);
@@ -689,9 +704,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       && (worker.id !== 'video_generation' || worker.id === directorReadyPlan?.jobKey));
   const directorReadyAction = directorIdlePlan && Boolean(directorReadyPlan?.stage);
   const directorCompleted = directorIdlePlan && directorReadyPlan?.stage === null;
-  const autonomousProgressView = directorAutomatic && (hasInflightWorker || (directorNeedsInputAction && directorReviewAction !== 'look')
+  const lookRepairAttention = directorNeedsInputAction && Boolean(directorNeedsInputMessage);
+  const autonomousProgressView = directorAutomatic && !lookRepairAttention && (hasInflightWorker || (directorNeedsInputAction && directorReviewAction !== 'look')
     || directorReviewAction === 'frames' || directorReviewAction === 'clips');
-  const directorReviewLabel = directorAutomatic ? null : directorReviewAction
+  const directorReviewLabel = lookRepairAttention
+    ? directorNeedsInputMessage
+    : directorAutomatic ? null : directorReviewAction
     ? `Review the production ${directorReviewAction === 'look' ? 'look' : directorReviewAction === 'frames' ? 'frame' : 'clip'}`
     : directorNeedsInputAction ? 'Retry production'
     : directorReadyAction ? 'Continue production' : null;
@@ -862,7 +880,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   reviewLabel={directorReviewLabel}
                   progressView={autonomousProgressView}
                   uploadsPending={uploadsInFlight.length}
-                  continueGate={directorReviewAction ? (directorReviewAction === 'look' ? 'script' : directorReviewAction === 'frames' ? 'timeline' : 'video') : continueGate}
+                  continueGate={lookRepairAttention ? null : directorReviewAction ? (directorReviewAction === 'look' ? 'script' : directorReviewAction === 'frames' ? 'timeline' : 'video') : continueGate}
                   hasFailed={!directorReviewAction && !directorNeedsInputAction && !directorReadyAction && !directorCompleted && hasFailed && (!isStagePaused || hasRevisionRetryAction)}
                   forceRetry={hasRevisionRetryAction && !directorNeedsInputAction}
                   failureMessage={failureMessage}

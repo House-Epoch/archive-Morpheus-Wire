@@ -3,6 +3,12 @@
 Story Atom owner contracts still validate ``BudgetPlan``. Morpheus must not
 treat that schema as production architecture. Call this immediately before
 ``contract_call`` into Story Atom, never from Studio or Director output.
+
+Current ``ms.spend_authorization/v1`` has no repair reserve. This adapter still
+emits ``repair_hold_micro_usd: 0`` plus retry fuses so the vendor schema is
+complete. That zero is vendor padding. Morpheus repair eligibility uses
+``pipeline.production.repair_policy.repair_authorization`` against the live
+spend authorization, never this translated hold.
 """
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 ---
 tags: [type/architecture, project/morpheus-wire]
-updated: 2026-09-06
+updated: 2026-09-11
 ---
 # MS Machine Look Decisions
 
@@ -24,11 +24,16 @@ bindings, current run policy, and the prepare worker's fence before recording it
 Automatic context attachment requires that accepted journal entry. It never
 fabricates a human reviewer or overwrites the original draft or review.
 
-A conflicting or unrenderable draft produces a bounded `contract_repair` with a
-stable machine verdict identity. The existing same-run budget, agent-call and
-repair-purpose ceilings apply before another owner submission. No repair budget
-produces an actionable stop. Conflicts with locked facts remain explicit; the
-repair cannot silently remove constraints to gain acceptance.
+A conflicting or unrenderable draft is classified (`visual_schema_invalid`,
+`visual_preflight_invalid`, `renderer_capacity_exceeded`, `unresolved_decision`)
+and either repaired automatically, returned as `needs_input`, or blocked as
+a capability/spend/retry stop. Current `ms.spend_authorization/v1` has no
+repair reserve: schema-invalid but machine-repairable drafts may use the
+authorized wallet envelope, bounded by `max_attempts` and the runaway fuse.
+SQL reservation is authoritative for remaining spend. Legacy BudgetPlan rows
+still require a positive `repair_hold_micro_usd`. Locked facts and unresolved
+decisions without owner authority remain human-required; a repaired draft
+must pass the full Machine Look sequence before promotion.
 
 Scene snapshot IDs derive from the immutable candidate and scene rather than
 transient repair state. If a worker disappears after journaling but before context

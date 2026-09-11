@@ -25,18 +25,21 @@ async def saved_look(monkeypatch, problem=None):
     runtime, row, plate, _ = await setup(monkeypatch, 'pending')
     runtime.context.update(review_policy='automatic_clear')
     # Amendments intentionally preserve the original budget plan policy.
-    runtime.context['plan'].update(review_policy='human_every_frame', repair_hold_micro_usd=1_000_000)
+    runtime.context['plan'].update(review_policy='human_every_frame')
     runtime.fence = {'job_id': str(uuid4()), 'fence_token': str(uuid4()), 'fence_version': 7}
     row.update(reviewer_user_id=None, reason=None)
     candidate = await runtime.read(row['candidate_reference'], 'manifest')
     bible = await runtime.read(candidate['visual_bible_reference'], 'look')
     if problem == 'semantics':
         bible = invalid_bible(bible)
+    elif problem == 'append_schema':
+        bible['values']['lighting_grammar'] = 'dramatic side lighting'
+        bible['values']['camera_grammar'] = 'handheld'
     elif problem == 'unresolved':
         bible['unresolved_decisions'] = ['Resolve the source-bound visual choice.']
     elif problem == 'capacity':
         bible['values']['lighting_grammar'] = ['Preserve the exact lamp. ' * 250]
-        runtime.context['plan'].update(video_attempt_cap=3, generated_video_ms_cap=30_000, delivered_video_ms_cap=30_000)
+        runtime.context['plan'].update(video_enabled=True, video_attempt_cap=3, generated_video_ms_cap=30_000, delivered_video_ms_cap=30_000)
         runtime.context['refs']['executor_config'] = await runtime.put(config_fixture())
     candidate['visual_bible_reference'] = await runtime.put(bible, 'look')
     request = {'phase': 'visuals', 'request_id': 'owner_test', 'task': {'runtime_context': {
@@ -115,13 +118,14 @@ async def test_valid_machine_look_promotes_exact_plates_without_owner_approval(m
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('problem', ['semantics', 'unresolved', 'capacity'])
-async def test_blocking_look_machine_repair_is_stable_after_discarding_scratch(monkeypatch, problem):
-    runtime, row, candidate, bible, _, _, _, journal = await saved_look(monkeypatch, problem)
+async def test_blocking_look_machine_repair_is_stable_after_discarding_scratch(monkeypatch):
+    runtime, row, candidate, bible, _, _, _, journal = await saved_look(monkeypatch, 'append_schema')
     assert await visuals.consume_visual_review(runtime) is None
     first = deepcopy(runtime.repair)
     assert first['actor'] == 'machine' and first['purpose'] == 'contract_repair'
     assert first['candidate'] == candidate and first['id'] != row['id']
+    assert first['repair_causes'] == ['visual_schema_invalid']
+    assert first['repairability'] == 'machine_repairable'
     assert 'visual_bible' not in runtime.context['refs']
     assert next(iter(journal.values()))['verdict']['promoted_refs'] == {}
     runtime.cloud = CloudArtifacts(runtime.client, namespace=runtime.cloud.namespace)
@@ -133,9 +137,57 @@ async def test_blocking_look_machine_repair_is_stable_after_discarding_scratch(m
 
 
 @pytest.mark.asyncio
+async def test_current_spend_auth_without_repair_hold_allows_schema_repair(monkeypatch):
+    runtime, *_ = await saved_look(monkeypatch, 'append_schema')
+    runtime.context['plan'].pop('repair_hold_micro_usd', None)
+    assert runtime.context['plan']['format'] == 'ms.spend_authorization/v1'
+    assert await visuals.consume_visual_review(runtime) is None
+    assert runtime.repair['purpose'] == 'contract_repair'
+    assert runtime.repair['repairability'] == 'machine_repairable'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', ['locks', 'unresolved'])
+async def test_valid_repair_cannot_silently_change_owner_decisions(monkeypatch, change):
+    runtime, row, candidate, bible, *_ = await saved_look(monkeypatch)
+    previous = deepcopy(bible)
+    if change == 'locks':
+        previous['locks'] = [{'pointer': '/values/palette', 'reason': 'Owner locked palette'}]
+    else:
+        previous['unresolved_decisions'] = ['Owner must choose the lighting.']
+    previous_candidate = {**candidate, 'visual_bible_reference': await runtime.put(previous, 'look')}
+    candidate['replaces_candidate_reference'] = await runtime.put(previous_candidate)
+    row['candidate_reference'] = await runtime.put(candidate)
+    result = await visuals.consume_visual_review(runtime)
+    assert result['status'] == 'needs_input'
+    assert result['reason'] == 'automatic_look_repair_requires_input'
+    assert result['diagnostic_reference']
+    assert 'visual_bible' not in runtime.context['refs']
+    visuals._attach.assert_not_awaited()
+    runtime.client.rpc.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('problem,reason', [
+    ('unresolved', 'automatic_look_repair_requires_input'),
+    ('capacity', 'automatic_look_repair_capability_blocked'),
+    ('semantics', 'automatic_look_repair_requires_input'),
+])
+async def test_non_machine_look_failures_stop_without_burning_repair(monkeypatch, problem, reason):
+    runtime, *_ = await saved_look(monkeypatch, problem)
+    result = await visuals.consume_visual_review(runtime)
+    assert result['status'] == 'needs_input' and result['reason'] == reason
+    assert runtime.repair is None
+    visuals._attach.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_machine_look_without_approved_repair_allowance_stops_with_exact_diagnostic(monkeypatch):
-    runtime, *_ = await saved_look(monkeypatch, 'semantics')
-    runtime.context['plan']['repair_hold_micro_usd'] = 0
+    runtime, *_ = await saved_look(monkeypatch, 'append_schema')
+    runtime.context['plan'] = {
+        'budget_revision': 'legacy-1', 'tariff_revision': 'tariff-1',
+        'authorized_micro_usd': 100, 'repair_hold_micro_usd': 0,
+    }
     result = await visuals.consume_visual_review(runtime)
     assert result['reason'] == 'automatic_look_repair_budget_exhausted'
     assert result['diagnostic_reference'] and runtime.repair is None

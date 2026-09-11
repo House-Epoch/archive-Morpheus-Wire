@@ -1,6 +1,6 @@
 ---
 tags: [type/concept, area/economy, project/morpheus-wire]
-updated: 2026-09-10
+updated: 2026-09-11
 superseded_by: ADR-013
 ---
 # MS production budget — historical financial RPC surface
@@ -29,7 +29,9 @@ charges, and this service creates no wallet credit holds.
   authorization.
 - Reservation locks the run, checks remaining money, then the canonical
   retry fuse (`max_attempts` = 4) and a runaway request fuse. Repair-hold
-  allotments do not apply to spend-authorization runs. One attempt identity
+  allotments do not apply to spend-authorization runs. Current-run contract
+  repair uses the same authorized envelope; Python must not treat a missing
+  `repair_hold_micro_usd` key as exhaustion. One attempt identity
   yields one durable reservation and one outbox event.
 - Submission requires the existing project's current job lease token, fence
   version and expiry. Only the first transition returns `may_submit: true`.

@@ -269,10 +269,13 @@ class DirectorRuntime:
                     or candidate.get('target_id') != row['target_id'] or candidate.get('revision_stamp') != row['revision_stamp']):
                 raise DirectorInputError('Owner review candidate identity changed')
             if row['decision'] == 'rejected':
-                if not self.context['plan']['repair_hold_micro_usd']:
+                from pipeline.production.repair_policy import repair_authorization
+                auth = repair_authorization(plan=self.context['plan'], purpose='semantic_replan')
+                if not auth.allowed:
                     return self.result('needs_input', stage=stage, target_id=row['target_id'], review_id=row['id'],
-                        completed=sum(bool(slot.get('accepted_take_id')) for slot in state['slots']), total=len(state['slots']))
-                self.repair = {**row, 'candidate': candidate}
+                        completed=sum(bool(slot.get('accepted_take_id')) for slot in state['slots']),
+                        total=len(state['slots']), reason=auth.reason_code)
+                self.repair = {**row, 'candidate': candidate, 'purpose': 'semantic_replan'}
                 return None
             if (row['decision'] == 'pending' and stage in {'frames', 'clips'}
                     and self.context.get('review_policy') == 'automatic_clear'):
@@ -318,16 +321,26 @@ class DirectorRuntime:
                 machine_verdict_reference=verdict['verdict_reference'])
             self.repair = None
             return None
-        if value['decision'] == 'blocked' or not self.context['plan']['repair_hold_micro_usd']:
+        if value['decision'] == 'blocked':
             diagnostic = await self.put({'format': 'ms.machine_take_blocked/v1',
                 'stage': stage, 'target_id': row['target_id'], 'actor': 'machine',
                 'reason': value['reason'], 'verdict_reference': verdict['verdict_reference']})
             return self.result('needs_input', stage=stage, target_id=row['target_id'],
                 completed=sum(bool(slot.get('accepted_take_id')) for slot in state['slots']), total=len(state['slots']),
                 diagnostic_reference=diagnostic, reason=value['reason'])
+        from pipeline.production.repair_policy import repair_authorization
+        auth = repair_authorization(plan=self.context['plan'], purpose='contract_repair')
+        if not auth.allowed:
+            diagnostic = await self.put({'format': 'ms.machine_take_blocked/v1',
+                'stage': stage, 'target_id': row['target_id'], 'actor': 'machine',
+                'reason': value['reason'], 'verdict_reference': verdict['verdict_reference']})
+            return self.result('needs_input', stage=stage, target_id=row['target_id'],
+                completed=sum(bool(slot.get('accepted_take_id')) for slot in state['slots']),
+                total=len(state['slots']), diagnostic_reference=diagnostic, reason=auth.reason_code)
         self.repair = {'id': verdict['id'], 'actor': 'machine', 'candidate': candidate,
             'target_id': row['target_id'], 'reason': value['reason'],
-            'verdict_reference': verdict['verdict_reference']}
+            'verdict_reference': verdict['verdict_reference'], 'purpose': 'contract_repair',
+            'repair_verdict_id': verdict['id']}
         return None
 
     async def _complete_clip_observation(self, row, candidate, evidence, state):

@@ -55,6 +55,7 @@ before(async () => {
   const dir = new URL('../../supabase/migrations/', import.meta.url);
   await db.exec(await readFile(new URL('20260905120000_ms_production_budget.sql', dir), 'utf8'));
   await db.exec(await readFile(new URL('20260911070000_ms_spend_plan_classification.sql', dir), 'utf8'));
+  await db.exec(await readFile(new URL('20260911180000_ms_current_spend_repair_contract.sql', dir), 'utf8'));
   await db.exec('set role service_role');
 });
 after(async () => { if (db) await db.close(); });
@@ -100,4 +101,12 @@ test('missing and malformed plans fail closed with classified errors', async () 
   await assert.rejects(assertPlan({ ...legacy, per_image_attempt_cap: 'nope' }), /production_plan_legacy_invalid/);
   const incomplete = { budget_revision: 'budget-v1', authorized_micro_usd: 1 };
   await assert.rejects(assertPlan(incomplete), /production_plan_legacy_invalid/);
+});
+
+test('current plans reject hybrid legacy fields and non-canonical max_attempts', async () => {
+  await assert.rejects(assertPlan({ ...current, repair_hold_micro_usd: 500000 }),
+    /production_plan_current_invalid/);
+  await assert.rejects(assertPlan({ ...current, max_attempts: 999 }), /production_plan_current_invalid/);
+  assert.equal(asNumber((await db.query(
+    "select public.morpheuswire_plan_max_attempts($1,'agent','contract_repair') n", [current])).rows[0].n), 4);
 });

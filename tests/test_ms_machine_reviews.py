@@ -173,7 +173,9 @@ async def test_saved_pending_frame_automatic_path_has_no_paid_dispatch_and_stabl
         assert await runtime._review('frames', state) is None
         assert runtime.id('frame-1', 'render', state['revision_stamp']) == replacement
         runtime.board.commit.assert_not_awaited()
-        runtime.context['plan']['repair_hold_micro_usd'] = 0
+        runtime.context['plan'] = {
+            'budget_revision': 'legacy-1', 'tariff_revision': 'tariff-1', 'repair_hold_micro_usd': 0,
+        }
         assert (await runtime._review('frames', state))['status'] == 'needs_input'
     assert row['decision'] == 'pending' and row['reviewer_user_id'] is None
     assert not runtime.director.mock_calls and not runtime.observer.mock_calls and not runtime.media.mock_calls
