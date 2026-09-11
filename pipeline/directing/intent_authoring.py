@@ -133,7 +133,8 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
         constraints = runtime['renderer_prompt_constraints']
         reference = constraints['executor_reference']
         config = await _read_json(cloud, project_id, user_id, reference, 'manifest', limits.max_total_bytes) if reference else None
-        if constraints != renderer_constraints(config, reference, runtime['budget_plan'],
+        if constraints != renderer_constraints(config, reference,
+                runtime.get('spend_authorization') or runtime['budget_plan'],
                                               evidence_format=constraints.get('format')):
             raise DirectorInputError('Visual renderer constraints differ from exact frozen executor evidence')
         instruction += ('\n\nUse runtime_context.renderer_prompt_constraints to author concise, non-repetitive executable '
@@ -205,7 +206,8 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
         catalog = await _read_json(cloud, project_id, user_id, constraints['catalog_reference'], 'catalog', limits.max_total_bytes)
         expected_constraints = coverage_constraints(
             config=config, executor_reference=reference, catalog=catalog,
-            catalog_reference=constraints['catalog_reference'], plan=runtime['budget_plan'],
+            catalog_reference=constraints['catalog_reference'],
+            plan=runtime.get('spend_authorization') or runtime['budget_plan'],
             rolling_scene_history=constraints.get('format') == 'ms.coverage_observer_constraints/v2')
         if catalog != runtime['catalog'] or constraints != expected_constraints:
             raise DirectorInputError('Coverage observer constraints differ from exact frozen input evidence')
@@ -433,8 +435,10 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None):
         if len(scopes) != 1:
             raise DirectorInputError('Production owner requires one exact canonical medium scope')
         scope = scopes.pop()
+    from pipeline.storyatom.budget_plan_adapter import story_atom_budget_plan
+    vendor_plan = story_atom_budget_plan(runtime.context['plan'])
     assignment = {'coverage_revision': revision['coverage_revision'], 'parent_revision': None,
-        'scene_allocations': runtime.context['plan']['scene_allocations'],
+        'scene_allocations': vendor_plan['scene_allocations'],
         'frame_policy': authorization.get('frame_policy', FRAME_POLICY),
         'clip_policy': authorization.get('clip_policy', CLIP_POLICY),
         'approved_omission_chr_ids': authorization.get('approved_omission_chr_ids', []),
@@ -455,7 +459,7 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None):
         'context_manifest_id': 'context_' + runtime.id(target, 'context', revision),
         'board_id': 'board_' + runtime.context['run_id'], 'capability_id': revision['capability_revision'],
         'budget_snapshot_id': revision['budget_revision'], 'catalog': catalog, 'look_snapshots': looks,
-        'budget_plan': runtime.context['plan'], 'assignment': assignment,
+        'budget_plan': vendor_plan, 'spend_authorization': runtime.context['plan'], 'assignment': assignment,
         'source_reference': refs['source'], 'graph_reference': refs['graph']}
     if authorization:
         owner_runtime['owner_preparation_instruction'] = authorization['reason']

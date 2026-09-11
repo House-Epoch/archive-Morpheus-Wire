@@ -1,7 +1,7 @@
 ---
 aliases: [glossary, terms, vocabulary]
 tags: [type/reference, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-10
 ---
 # Glossary
 
@@ -12,7 +12,9 @@ updated: 2026-09-03
 | **Stage** | A Morpheus job that runs a wave set and/or a render: outline, preproduction, references, script, frames/pages, video, export. |
 | **Gate** | A human approval between stages: outline, entity, references, script, timeline, video. |
 | **cid** | Story Atom's content id for a node (`cast_…`, `loc_…`, `frame_…`, `panel_…`, `page_…`). Every Morpheus render is keyed by cid. |
-| **Picture** | A drawn unit: a film `frame_` or a comic `panel_`. |
+| **Picture** | A drawn unit: a film `frame_` or a comic `panel_`. Comic production unit is the panel; a page is a later composition of accepted panels. |
+| **PanelIntent** | Story Atom coverage for one comic panel: `chr_` or `chr_` span, dialogue, state, movement, page membership. Morpheus Panel Director consumes it; it does not invent slots. [[ADR-012 Comic panel and page direction]]. |
+| **PagePlan** | Morpheus presentation plan for one page or spread: slot geometry, splash/spread, eye path, balloon/caption strategy. Not a second story graph. |
 | **Media leaf** | `image_<picture>`, `sound_<picture>`, `video_<picture>` under `media_<picture>`: the prompts and inputs a handler renders from. |
 | **Generation package** | `graph/generation_packages.<scope>.json`: the render manifest for a stage, with `provider_ready` flags and the authoring revision. |
 | **Authoring revision** | The hash Story Atom assigns to the authored graph; paid work is fenced to one revision. |
@@ -36,6 +38,6 @@ updated: 2026-09-03
 | **Morpheus (agent)** | The Studio's assistant; a graph agent over Story Atom with the tool surface in `pipeline/llm/project_tools.py`. |
 | **Deferred item** | A variant package with `provider_ready:false`; listed, not blocking. |
 | **Operator upload** | A user-uploaded reference still that is identity truth and is never regenerated. |
-| **Director agent** | A per-unit Grok 4.3 call in Morpheus (`frame_director_agent`, `clip_director_agent`) that turns the authored leaf plus the media already rendered into the prompt actually sent; the leaf is untouched, the first frame renders as authored, nothing is regenerated. [[ADR-009 Director agents steer prompts on the Morpheus side]]. |
+| **Director agent** | A per-unit Grok call in Morpheus that turns Story Atom intent plus already-rendered media into the prompt actually sent. Film: Frame Director / Clip Director. Comic: Panel Director then Page Director ([[ADR-012 Comic panel and page direction]]). [[ADR-009 Director agents steer prompts on the Morpheus side]]. |
 | **Callsheet** | Contact sheets (JPEG + legend) and a PDF of every rendered frame, labelled by frame id, under `reports/callsheet/`; an LLM input for the frame director, never a provider input. |
 | **Render instruction** | The prompt a handler actually sends: the authored leaf inside the style/preset envelope, or from the second frame on the director's validated correction of it. Both are stamped in production state. |

@@ -1,25 +1,21 @@
-"""Story Atom's `pages` IS the comic's layout; the wire must not re-lay it out.
+"""Story Atom authors comic page/panel grouping; Morpheus must not re-author it.
 
-A comic's layout pass happens at stage 3, and deliberately as ONE pass: panel
-count, panel size and the page turn are a single decision taken over the whole
-issue, because deciding them per unit produced an issue that was 49% undrawable
-(vendor ``pipeline.phase_pages``). What it writes IS the set of scenes, beats
-and frames the comic is made of.
+A comic's structural layout pass happens in Story Atom as ONE planning pass:
+panel grouping, default page membership and the page turn are a single
+decision over the issue (vendor ``pipeline.phase_pages``). What it writes IS
+the set of ``page_`` / ``panel_`` nodes and which ``chr_`` they cover.
 
-The wire kept its own phase-5 `page_batch` agent from the era when the wire
-authored the story itself. Running it afterwards lays the issue out twice —
-re-deriving pages scene by scene from a graph that already has them — and its
-own validator then rejects the result. Live 2026-08-05, `Interknotted ep 1`:
+The wire kept a phase-5 ``page_batch`` agent from the era when the wire authored
+the story itself. Running it afterwards laid the issue out twice — minting
+new page ids (``page_scene_003_2``) over a graph that already had ``page_001``
+and its validator then rejected the result. Live 2026-08-05, Interknotted ep 1.
 
-    ValueError: page page_scene_003_2 frame frame_beat_scene_003_01_... is not
-    attached to one of its beats
-
-after three repair attempts, which failed the whole video_generation job. The
-page ids are the tell: the graph carried page_001..page_030 from the vendor, and
-nothing on it was ever named page_scene_003_2.
+ADR-012 does not revive ``page_batch``. Morpheus Page Director writes a
+presentation PagePlan over accepted panels. Coverage changes go through the
+Story Atom store, never a second story graph of pages.
 
 Exactly the trailer defect in tests/test_trailer_cut_is_the_selection.py, one
-scope over.
+scope over: do not replace vendor selection with a second author.
 """
 from __future__ import annotations
 

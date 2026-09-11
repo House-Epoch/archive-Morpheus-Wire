@@ -28,7 +28,6 @@ from pipeline.production.av_observation import PaidAVObservation
 from pipeline.production.board import canonical
 from pipeline.production.budget import ProductionBudget
 from pipeline.production.media_contract import require_clean_media_contract
-from pipeline.storyatom.contracts import contract_call
 
 PROFILES = (AV, AUDIO)
 CAP = 6_000_000
@@ -251,14 +250,17 @@ class AVOperator:
                     selected['image_references'], copied[1:], strict=True))]})
         inputs = await prepare_av_inputs(cloud=self.cloud, project_id=control['project_id'], user_id=user_id,
             source_reference=copied[0], context_reference=context_ref, image_references=copied[1:])
+        from pipeline.production.spend_envelope import (
+            build_spend_authorization,
+            scene_ids_from_authorization,
+        )
         stamp = deepcopy(inspected['source_revision_stamp'])
         stamp['budget_revision'] = 'av-audit-'+control['run_id']
-        plan = deepcopy(inspected['source_plan'])
-        plan.update(budget_revision=stamp['budget_revision'], tariff_revision='av-audit-'+EVIDENCE_SHA,
-            authorized_micro_usd=CAP, repair_hold_micro_usd=0, image_attempt_cap=0, video_attempt_cap=0,
-            agent_call_cap=2, generated_video_ms_cap=0, delivered_video_ms_cap=0,
-            contract_repair_call_cap=0, semantic_replan_cap=0)
-        await contract_call({'operation': 'validate', 'type': 'BudgetPlan', 'value': plan})
+        scenes = scene_ids_from_authorization(inspected['source_plan']) or ['av-audit']
+        plan = build_spend_authorization(
+            budget_revision=stamp['budget_revision'], tariff_revision='av-audit-'+EVIDENCE_SHA,
+            scene_ids=scenes, authorized_micro_usd=CAP, video_enabled=False, runaway_request_fuse=2,
+            generated_video_ms_fuse=0, delivered_video_ms_fuse=0)
         await self.budget.create(**identity(control), plan=plan, revision_stamp=stamp)
         evidence = await self.put(control, EVIDENCE)
         approval = {'format': 'ms.operator_av_approval/v1', 'project_id': control['project_id'],

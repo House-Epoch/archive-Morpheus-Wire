@@ -22,7 +22,7 @@ async def setup(monkeypatch, decision='approved'):
     runtime = DirectorRuntime.__new__(DirectorRuntime)
     runtime.identity = {'project_id': 'test-project', 'user_id': db.user, 'run_id': str(uuid4())}
     runtime.context = {**runtime.identity, 'revision_stamp': fixture('context')['revision'],
-        'refs': {}, 'plan': {'scene_allocations': [{'scene_id': 'scene_01'}]}}
+        'refs': {}, 'plan': {'format': 'ms.spend_authorization/v1', 'scene_ids': ['scene_01']}}
     runtime.fence, runtime.repair = {}, None
     runtime.cloud, runtime.limits, runtime.client = cloud, LIMITS, db
 

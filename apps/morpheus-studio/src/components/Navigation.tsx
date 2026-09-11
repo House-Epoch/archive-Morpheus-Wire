@@ -23,7 +23,6 @@ import { CreditsBadge } from './CreditsBadge';
 import { ProjectSpendTracker } from './ProjectSpendTracker';
 import { ProgressButton } from './ProgressButton';
 import { GateCostEstimate } from './GateCostEstimate';
-import { ProductionRunModal } from './ProductionRunModal';
 import {
   isRetryCurrentRevisionExecution,
   isPipelineRecoveryWait,
@@ -155,14 +154,12 @@ function formatAccountTier(tier?: string | null): string {
 }
 
 export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding, onOpenNewsMore, onOpenProfile, onStartTour, onSignOut }: NavigationProps) {
-  const [directorEnabled, setDirectorEnabled] = useState(false);
   const [directorReviewStage, setDirectorReviewStage] = useState<'frames' | 'clips' | 'look' | null>(null);
   const [directorAutomatic, setDirectorAutomatic] = useState(false);
   const [directorNeedsInputProject, setDirectorNeedsInputProject] = useState<string | null>(null);
   const [directorReadyPlan, setDirectorReadyPlan] = useState<{
     projectId: string; jobKey: string | null; stage: 'frames' | 'clips' | null;
   } | null>(null);
-  const [directorModalOpen, setDirectorModalOpen] = useState(false);
   const {
     currentView,
     setCurrentView,
@@ -346,19 +343,16 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    setDirectorEnabled(false);
     setDirectorAutomatic(false);
     setDirectorReviewStage(null);
     setDirectorNeedsInputProject(null);
     setDirectorReadyPlan(null);
-    setDirectorModalOpen(false);
     if (!directorProjectId) return;
     const projectId = directorProjectId;
     const refresh = async () => {
       try {
         const mode = await API.productionRuns.mode(projectId);
         if (!active) return;
-        setDirectorEnabled(mode.enabled);
         if (!mode.enabled) {
           setDirectorReviewStage(null);
           setDirectorNeedsInputProject(null);
@@ -367,7 +361,6 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
         }
         const current = await API.productionRuns.current(projectId);
         if (!active) return;
-        setDirectorEnabled(current.enabled);
         if (current.enabled && current.run) {
           const full = await API.productionRuns.get(projectId, current.run.run_id);
           if (active) {
@@ -523,10 +516,6 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
 
   const handleContinue = async () => {
     if (!currentProject || !continueGate) {
-      return;
-    }
-    if (directorEnabled && (continueGate === 'script' || continueGate === 'timeline')) {
-      setDirectorModalOpen(true);
       return;
     }
     setContinueError(null);
@@ -702,15 +691,32 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const directorCompleted = directorIdlePlan && directorReadyPlan?.stage === null;
   const autonomousProgressView = directorAutomatic && (hasInflightWorker || (directorNeedsInputAction && directorReviewAction !== 'look')
     || directorReviewAction === 'frames' || directorReviewAction === 'clips');
-  const directorReviewLabel = autonomousProgressView ? 'View autonomous production progress' : directorReviewAction
-    ? `${directorAutomatic ? 'View' : 'Review'} the production ${directorReviewAction === 'look' ? 'look' : directorReviewAction === 'frames' ? 'frame' : 'clip'}`
-    : directorNeedsInputAction ? 'Review production issue'
-    : directorReadyAction ? 'Review production plan' : null;
+  const directorReviewLabel = directorAutomatic ? null : directorReviewAction
+    ? `Review the production ${directorReviewAction === 'look' ? 'look' : directorReviewAction === 'frames' ? 'frame' : 'clip'}`
+    : directorNeedsInputAction ? 'Retry production'
+    : directorReadyAction ? 'Continue production' : null;
 
   const handleProgressButtonClick = () => {
-    if (directorAutomatic && directorEnabled && hasInflightWorker) { setDirectorModalOpen(true); return; }
     if (directorCompleted) return;
-    if (directorReviewAction || directorNeedsInputAction || directorReadyAction) { setDirectorModalOpen(true); return; }
+    if (directorNeedsInputAction || directorReadyAction || directorReviewAction) {
+      if (!currentProject) return;
+      setContinueError(null);
+      setIsContinuing(true);
+      void API.productionRuns.startFromProject(
+        currentProject.id,
+        directorReadyPlan?.stage || (directorReviewAction === 'clips' ? 'clips' : 'frames'),
+      ).then(async () => {
+        const snapshot = await API.workspace.get(currentProject.id);
+        hydrateWorkspace(snapshot);
+      }).catch((error) => {
+        const message = errorMessageFromUnknown(error, 'Failed to continue the pipeline.');
+        setContinueError(message);
+        showFullErrorToast('Could not continue production', message, {
+          id: `director-continue:${currentProject.id}`,
+        });
+      }).finally(() => setIsContinuing(false));
+      return;
+    }
     // Belt and braces with ProgressButton's own lock: a keyboard activation
     // that lands in the same tick an upload starts must not slip through.
     if (uploadsInFlight.length > 0 && gateOpen) {
@@ -759,30 +765,6 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
 
   return (
     <nav className="navigation">
-      {directorModalOpen && currentProject ? <ProductionRunModal projectId={currentProject.id}
-        stage={directorReviewStage === 'look' ? 'frames' : directorReviewStage
-          || (directorReadyPlan?.projectId === currentProject.id ? directorReadyPlan.stage : null)
-          || (continueGate === 'timeline' ? 'clips' : 'frames')}
-        onClose={() => setDirectorModalOpen(false)} onChanged={() => {
-          void API.workspace.get(currentProject.id).then(hydrateWorkspace).catch(() => undefined);
-          void API.productionRuns.current(currentProject.id).then(async current => {
-            if (!current.run) {
-              setDirectorReviewStage(null);
-              setDirectorNeedsInputProject(null);
-              setDirectorReadyPlan(null);
-              return;
-            }
-            const full = await API.productionRuns.get(currentProject.id, current.run.run_id);
-            if (useMorpheusStore.getState().currentProject?.id !== currentProject.id) return;
-            setDirectorAutomatic(full.run.context.review_policy === 'automatic_clear');
-            setDirectorReviewStage((full.reviews || []).find(item => item.decision === 'pending' && item.current !== false)?.stage || null);
-            setDirectorNeedsInputProject(full.run.run_id === current.run.run_id
-              && full.run.status !== 'closed' && full.run.context.mode === 'ms.director'
-              && full.run.context.project_id === currentProject.id
-              && full.diagnostic ? currentProject.id : null);
-            setDirectorReadyPlan(current.enabled ? readyDirectorPlan(currentProject.id, current.run.run_id, full) : null);
-          }).catch(() => undefined);
-        }} /> : null}
       <div className="nav-side nav-side-left">
         {!showProjectChrome ? <button
           className={`nav-brand ${overlayOpen ? 'nav-exit-muted' : ''}`.trim()}
@@ -876,10 +858,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   // the real precondition (it is derived from a *_review
                   // status), and `continueDisabled` above already guards the
                   // click handler without consulting hasFailed.
-                  canApprove={Boolean(directorReviewAction) || directorNeedsInputAction || directorReadyAction || (gateOpen && !hasRevisionRetryAction)}
+                  canApprove={Boolean(directorNeedsInputAction || directorReadyAction || directorReviewAction) || (gateOpen && !hasRevisionRetryAction)}
                   reviewLabel={directorReviewLabel}
                   progressView={autonomousProgressView}
-                  ariaLabel={autonomousProgressView ? 'View autonomous production progress' : undefined}
                   uploadsPending={uploadsInFlight.length}
                   continueGate={directorReviewAction ? (directorReviewAction === 'look' ? 'script' : directorReviewAction === 'frames' ? 'timeline' : 'video') : continueGate}
                   hasFailed={!directorReviewAction && !directorNeedsInputAction && !directorReadyAction && !directorCompleted && hasFailed && (!isStagePaused || hasRevisionRetryAction)}
@@ -888,7 +869,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   isBusy={isContinuing || isRetrying || isTransportBusy}
                   isPaused={isStagePaused && !hasRevisionRetryAction}
                   disabled={
-                    directorAutomatic && hasInflightWorker ? false : directorCompleted ? true : directorReviewAction || directorNeedsInputAction || directorReadyAction ? isContinuing : hasRevisionRetryAction
+                    directorCompleted ? true : directorNeedsInputAction || directorReadyAction || directorReviewAction ? isContinuing : hasRevisionRetryAction
                       ? isRetrying
                       : isStagePaused
                         ? isTransportBusy
@@ -909,13 +890,13 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     // Names the entity being uploaded, which the button's own
                     // generic lock copy cannot; ProgressButton prefers this.
                     directorAutomatic && hasInflightWorker
-                      ? 'View autonomous production progress'
+                      ? 'Production is running. Click to pause.'
                       : directorCompleted
                       ? 'All required clips are accepted. Export from the Video workspace.'
                       : directorReviewLabel
                       ? directorReviewLabel
                       : directorNeedsInputAction
-                      ? 'Review production recovery options before continuing.'
+                      ? 'Production needs attention. Click approve to resume from saved work.'
                       : uploadLockTitle
                       ? uploadLockTitle
                       : hasRevisionRetryAction
@@ -1040,9 +1021,6 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     <Settings size={14} />
                     <span>Settings</span>
                   </button>
-                  {directorEnabled && currentProject ? <button type="button" className="nav-profile-row" role="menuitem" onClick={() => {
-                    setProfileOpen(false); setDirectorModalOpen(true);
-                  }}><Settings size={14} /><span>Production settings</span></button> : null}
                   {onOpenNewsMore ? (
                     <button
                       type="button"

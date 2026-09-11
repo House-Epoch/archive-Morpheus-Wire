@@ -211,14 +211,16 @@ class ProductionRuns:
         return missing
 
     async def create(self, *, project_id: str, user_id: str, run_id: str, authoring_revision: str,
-                     plan: dict, revision_stamp: dict, review_policy: str = 'automatic_clear', refs: dict | None = None) -> dict:
+                     plan: dict, revision_stamp: dict, review_policy: str = 'automatic_clear', refs: dict | None = None,
+                     desired_frame_count: int | None = None) -> dict:
         await self.cloud.authorize(project_id, user_id)
         run_id = str(UUID(run_id))
         if not authoring_revision or review_policy not in POLICIES:
             raise ProductionRunError('An authored revision and explicit review policy are required')
         # IDs may name future owner outputs; refs alone indicate existence.
         revision_stamp = frozen_revisions(run_id, revision_stamp)
-        await contract_call({'operation': 'validate', 'type': 'BudgetPlan', 'value': plan})
+        from pipeline.production.spend_envelope import validate_spend_authorization
+        validate_spend_authorization(plan)
         await contract_call({'operation': 'validate', 'type': 'RevisionStamp', 'value': revision_stamp})
         if revision_stamp['budget_revision'] != plan['budget_revision']:
             raise ProductionRunError('Budget revision does not match authorization')
@@ -228,7 +230,11 @@ class ProductionRuns:
             revision_stamp=revision_stamp, refs=refs, budget_plan=plan)
         context = {'format': 'ms.director_runtime/v1', 'mode': 'ms.director', 'run_id': run_id,
             'project_id': project_id, 'authoring_revision': authoring_revision, 'revision_stamp': revision_stamp,
-            'review_policy': review_policy, 'refs': refs, 'prerequisites': missing}
+            'review_policy': review_policy, 'refs': refs, 'prerequisites': missing,
+            'production_guidance': {
+                'desired_frame_count': desired_frame_count,
+                'accepted_frames': 0,
+            }}
         artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(context),
             media_type='application/json', role='manifest', source_request_id=run_id)
         if review_policy == 'automatic_clear':

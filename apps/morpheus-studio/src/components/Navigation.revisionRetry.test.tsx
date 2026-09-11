@@ -12,8 +12,9 @@ vi.mock('./CreditsBadge', () => ({ CreditsBadge: () => null }));
 vi.mock('./ProjectSpendTracker', () => ({ ProjectSpendTracker: () => null }));
 vi.mock('./GateCostEstimate', () => ({ GateCostEstimate: ({ visible }: { visible: boolean }) => visible ? <span data-testid="gate-cost-estimate" /> : null }));
 vi.mock('./GateNotifyBell', () => ({ GateNotifyBell: () => null }));
-vi.mock('./ProductionRunModal', () => ({ ProductionRunModal: ({ projectId, stage }: { projectId: string; stage: string }) =>
-  <div role="dialog" aria-label="Production recovery" data-stage={stage}>{projectId}</div> }));
+vi.mock('./ProductionRunModal', () => ({ ProductionRunModal: () => {
+  throw new Error('ProductionRunModal must not mount; Progress Approve starts production');
+} }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 import API, { type ProductionRun } from '../services/api';
@@ -111,6 +112,7 @@ beforeEach(() => {
   vi.spyOn(API.productionRuns, 'mode').mockResolvedValue({ enabled: false });
   vi.spyOn(API.productionRuns, 'current').mockResolvedValue({ enabled: false, run: null });
   vi.spyOn(API.productionRuns, 'get');
+  vi.spyOn(API.productionRuns, 'startFromProject').mockResolvedValue({} as ProductionRun);
 });
 
 const directorRun: ProductionRun = {
@@ -151,24 +153,25 @@ describe('Navigation production recovery', () => {
     useMorpheusStore.setState({ workers: [legacyVideo], executionState: legacyVideo.execution! });
   }
 
-  it.each([completedJob, null])('opens the current ready plan with an explicit queue summary %j without dispatching', async (job) => {
+  it.each([completedJob, null])('continues the current ready plan from Progress Approve without a modal %j', async (job) => {
     enableReadyPlan({ run: readyRun, budget: {}, reviews: [], latest_job: job, next_stage: 'frames' });
     render(<Navigation />);
-    const button = await screen.findByRole('button', { name: 'Review production plan' });
+    const button = await screen.findByRole('button', { name: 'Continue production' });
     fireEvent.click(button);
-    expect(screen.getByRole('dialog', { name: 'Production recovery' }).textContent).toBe('project_1');
+    await waitFor(() => expect(API.productionRuns.startFromProject).toHaveBeenCalledWith('project_1', 'frames'));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(API.workers.retry).not.toHaveBeenCalled();
     expect(API.workers.cancelAll).not.toHaveBeenCalled();
     expect(API.workflow.approve).not.toHaveBeenCalled();
-    expect(useMorpheusStore.getState().workers[0].execution?.reasonCode).toBe('pipeline_fail');
   });
 
   it('does not inherit the historical timeline gate as a clip approval when opening the ready plan', async () => {
     enableReadyPlan();
     useMorpheusStore.setState({ currentProject: { ...project, status: 'timeline_review' } });
     render(<Navigation />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Review production plan' }));
-    expect(screen.getByRole('dialog', { name: 'Production recovery' }).getAttribute('data-stage')).toBe('frames');
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue production' }));
+    await waitFor(() => expect(API.productionRuns.startFromProject).toHaveBeenCalledWith('project_1', 'frames'));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(API.workflow.approve).not.toHaveBeenCalled();
     expect(API.workers.retry).not.toHaveBeenCalled();
   });
@@ -188,14 +191,15 @@ describe('Navigation production recovery', () => {
     enableReadyPlan({ run: readyRun, budget: {}, reviews: [], latest_job: completedJob, next_stage: 'frames', ...override });
     render(<Navigation />);
     await waitFor(() => expect(API.productionRuns.get).toHaveBeenCalled());
-    expect(screen.queryByRole('button', { name: 'Review production plan' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continue production' })).toBeNull();
   });
 
   it('opens clips when the owned acceptance slots say clips are next, despite the latest preparation job', async () => {
     enableReadyPlan({ run: readyRun, budget: {}, reviews: [], latest_job: completedJob, next_stage: 'clips' });
     render(<Navigation />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Review production plan' }));
-    expect(screen.getByRole('dialog', { name: 'Production recovery' }).getAttribute('data-stage')).toBe('clips');
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue production' }));
+    await waitFor(() => expect(API.productionRuns.startFromProject).toHaveBeenCalledWith('project_1', 'clips'));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(API.workflow.approve).not.toHaveBeenCalled();
     expect(API.workers.retry).not.toHaveBeenCalled();
   });
@@ -222,19 +226,19 @@ describe('Navigation production recovery', () => {
     render(<Navigation />);
     await waitFor(() => expect(API.productionRuns.get).toHaveBeenCalled());
     expect(screen.getByTestId('workflow-continue-button').textContent).not.toContain('complete');
-    expect(screen.queryByRole('button', { name: 'Review production plan' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continue production' })).toBeNull();
   });
 
   it.each(['running', 'queued', 'paused'] as const)('retains the exact %s transport when workers update after a ready-plan read', async (status) => {
     enableReadyPlan();
     render(<Navigation />);
-    await screen.findByRole('button', { name: 'Review production plan' });
+    await screen.findByRole('button', { name: 'Continue production' });
     const currentWorker: WorkerStatus = { ...directorWorker, status, execution: {
       state: status === 'running' ? 'generating' : status, jobKey: 'production_prepare',
       action: status === 'paused' ? 'resume' : 'wait', retryable: status === 'paused',
     } };
     act(() => useMorpheusStore.setState({ workers: [legacyVideo, currentWorker] }));
-    expect(screen.queryByRole('button', { name: 'Review production plan' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continue production' })).toBeNull();
     fireEvent.click(screen.getByTestId('workflow-continue-button'));
     if (status === 'paused') {
       await waitFor(() => expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'production_prepare'));
@@ -249,15 +253,15 @@ describe('Navigation production recovery', () => {
   it('retains a current preparation failure and explicit revision recovery over a cached ready read', async () => {
     enableReadyPlan();
     render(<Navigation />);
-    await screen.findByRole('button', { name: 'Review production plan' });
+    await screen.findByRole('button', { name: 'Continue production' });
     act(() => useMorpheusStore.setState({ workers: [directorWorker], executionState: directorWorker.execution! }));
-    expect(screen.queryByRole('button', { name: 'Review production plan' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continue production' })).toBeNull();
     fireEvent.click(screen.getByTestId('workflow-continue-button'));
     await waitFor(() => expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'production_prepare'));
     act(() => useMorpheusStore.setState({ workers: [{ ...legacyVideo, execution: {
       state: 'replanning', jobKey: 'video_generation', retryable: true, action: 'retry', resolutionAction: 'retry_current_revision',
     } }] }));
-    expect(screen.queryByRole('button', { name: 'Review production plan' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continue production' })).toBeNull();
     fireEvent.click(screen.getByTestId('workflow-continue-button'));
     await waitFor(() => expect(API.workers.retry).toHaveBeenCalledWith('project_1', 'video_generation'));
     expect(API.workflow.approve).not.toHaveBeenCalled();
@@ -329,7 +333,7 @@ describe('Navigation production recovery', () => {
     expect(API.workflow.approve).not.toHaveBeenCalled();
   });
 
-  it('labels a pending look as review and opens its modal without approving or retrying', async () => {
+  it('labels a pending look as review and continues production from Progress Approve', async () => {
     enableDirectorDiagnostic();
     vi.mocked(API.productionRuns.get).mockResolvedValue({ run: directorRun, budget: {}, reviews: [{
       id: 'review_1', stage: 'look', decision: 'pending', current: true,
@@ -343,7 +347,8 @@ describe('Navigation production recovery', () => {
     expect(button.getAttribute('title')).toBe('Review the production look');
     expect(button.textContent).toContain('review');
     fireEvent.click(button);
-    expect(screen.getByRole('dialog', { name: 'Production recovery' })).toBeTruthy();
+    await waitFor(() => expect(API.productionRuns.startFromProject).toHaveBeenCalledWith('project_1', 'frames'));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(API.workers.retry).not.toHaveBeenCalled();
     expect(API.workflow.approve).not.toHaveBeenCalled();
   });
@@ -366,47 +371,50 @@ describe('Navigation production recovery', () => {
     expect(screen.queryByRole('dialog', { name: 'Production recovery' })).toBeNull();
   });
 
-  it('offers optional viewing for an automatic candidate without authorizing or retrying work', async () => {
+  it('continues an automatic look candidate from Progress Approve without a modal', async () => {
     enableDirectorDiagnostic();
     const run = { ...directorRun, context: { ...directorRun.context, review_policy: 'automatic_clear' as const } };
     vi.mocked(API.productionRuns.get).mockResolvedValue({ run, budget: {}, reviews: [{
       id: 'review_1', stage: 'look', decision: 'pending', current: true,
     }] } as Awaited<ReturnType<typeof API.productionRuns.get>>);
     render(<Navigation />);
-    fireEvent.click(await screen.findByRole('button', { name: 'View the production look' }));
-    expect(screen.getByRole('dialog', { name: 'Production recovery' })).toBeTruthy();
+    await waitFor(() => expect(API.productionRuns.get).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('workflow-continue-button'));
+    await waitFor(() => expect(API.productionRuns.startFromProject).toHaveBeenCalledWith('project_1', 'frames'));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(API.workers.retry).not.toHaveBeenCalled();
     expect(API.workflow.approve).not.toHaveBeenCalled();
   });
 
-  it.each(['frames', 'clips'])('opens read-only progress for a blocked automatic %s candidate', async (stage) => {
+  it.each(['frames', 'clips'])('continues a blocked automatic %s candidate from Progress Approve', async (stage) => {
     enableDirectorDiagnostic();
     const run = { ...directorRun, context: { ...directorRun.context, review_policy: 'automatic_clear' as const } };
     vi.mocked(API.productionRuns.get).mockResolvedValue({ run, budget: {}, reviews: [{
       id: 'review_1', stage, decision: 'pending', current: true, machine_managed: true,
     }] } as Awaited<ReturnType<typeof API.productionRuns.get>>);
     render(<Navigation />);
-    const button = await screen.findByRole('button', { name: 'View autonomous production progress' });
-    expect(button.textContent).toContain('progress');
+    const button = await screen.findByTestId('workflow-continue-button');
+    await waitFor(() => expect(button.textContent).toContain('progress'));
     expect(button.textContent).not.toContain('review');
     expect(screen.queryByTestId('gate-cost-estimate')).toBeNull();
     fireEvent.click(button);
-    expect(screen.getByRole('dialog', { name: 'Production recovery' })).toBeTruthy();
+    await waitFor(() => expect(API.productionRuns.startFromProject).toHaveBeenCalledWith(
+      'project_1', stage === 'clips' ? 'clips' : 'frames'));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(API.workers.retry).not.toHaveBeenCalled();
     expect(API.workflow.approve).not.toHaveBeenCalled();
   });
 
-  it('opens the exact current needs-input run instead of retrying or approving a paid stage', async () => {
+  it('resumes the exact current needs-input run from Progress Approve instead of a modal', async () => {
     enableDirectorDiagnostic();
     render(<Navigation />);
     const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
-    await waitFor(() => expect(button.title).toBe('Review production issue'));
-    expect(button.getAttribute('aria-label')).toBe('Review production issue');
-    expect(button.textContent).toContain('review');
-    expect(button.textContent).not.toContain('retry');
+    await waitFor(() => expect(button.title).toBe('Retry production'));
+    expect(button.getAttribute('aria-label')).toBe('Retry production');
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
-    expect(screen.getByRole('dialog', { name: 'Production recovery' }).textContent).toBe('project_1');
+    await waitFor(() => expect(API.productionRuns.startFromProject).toHaveBeenCalledWith('project_1', 'frames'));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(API.workers.retry).not.toHaveBeenCalled();
     expect(API.workflow.approve).not.toHaveBeenCalled();
     expect(API.workers.cancelAll).not.toHaveBeenCalled();

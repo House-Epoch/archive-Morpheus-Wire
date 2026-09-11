@@ -333,9 +333,10 @@ usd, reason}`. Events: `clip_director_applied`, `clip_director_rejected`,
   `0` until the canary in Acceptance passes, then `1`. After WP-2 they become
   `settings().frame_director` / `.clip_director`. Document both in
   [[Environment Variables]].
-- Scope: the frame director runs for `kind == "frame"` only (comic pages are
-  a different composition problem; excluded in the first cut). The clip
-  director runs for film scopes only; comics have no clips.
+- Scope: the frame director runs for `kind == "frame"` only in the first
+  exploration cut. Comics are not "skip directors": [[ADR-012 Comic panel and page direction]]
+  uses the same engine as **Panel Director**, then a later Page Director.
+  The clip director remains film-only.
 - Studio: no change. ADR-005 freezes the design; the Reports tab already
   lists any registered PDF.
 

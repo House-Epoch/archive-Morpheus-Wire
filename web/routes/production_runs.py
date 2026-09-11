@@ -28,13 +28,9 @@ class RunRequest(StrictRequest):
     mode: Literal['ms.director']
     run_id: UUID
     authoring_revision: str = Field(min_length=1, max_length=220)
-    plan: dict[str, Any]
-    revision_stamp: dict[str, Any]
     review_policy: Literal['automatic_clear'] = 'automatic_clear'
     refs: dict[str, Any] = Field(default_factory=dict)
-    authorize_framing: Literal[True]
-    authorize_clip_timing: bool = False
-    authoring_reason: str = Field(min_length=1, max_length=8000)
+    authorize_clip_timing: bool = True
     scope: str = Field(min_length=1, max_length=120)
 
 
@@ -161,7 +157,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
         if not actual or actual != expected:
             raise ProductionRunError('Authored revision changed; refresh the project and review the new plan')
 
-    async def automatic_preflight(project_id: str, actor: str, plan: dict, authoring_revision: str) -> None:
+    async def automatic_preflight(project_id: str, actor: str, authoring_revision: str) -> float:
         from core.economy import economy_preflight_gate
         from core.economy_settlement import economy_enabled, get_economy_persistence
         from pipeline.media.billing import per_item_media_billing_enabled
@@ -169,13 +165,11 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
         if not per_item_media_billing_enabled() or not economy_enabled() or get_economy_persistence() is None:
             raise ProductionRunError('Automatic production requires active per-item billing and wallet reconciliation')
         cloud_dispatch_revision()
-        maximum = plan.get('authorized_micro_usd')
-        if type(maximum) is not int or maximum <= 0:
-            raise ProductionRunError('A positive exact production budget is required')
         gate = await economy_preflight_gate(actor, project_id + ':production_prepare',
-            estimated_base_cost_usd=maximum / 1_000_000, authoring_revision=authoring_revision)
+            estimated_base_cost_usd=0.05, authoring_revision=authoring_revision)
         if not gate.allowed or gate.audit_only:
-            raise HTTPException(402, 'The wallet cannot fund automatic production under the approved limits')
+            raise HTTPException(402, 'The wallet cannot fund the next provider request')
+        return float(gate.balance_credits or 0)
 
     def problem(exc: Exception) -> HTTPException:
         # RPC conflict labels contain no private payload. Convert only known
@@ -194,7 +188,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             ('production_close_identity_conflict', 'This plan was already ended with a different request.'),
             ('reasoning_replacement_active_work', 'Wait for active project work to stop before authorizing a replacement.'),
             ('reasoning_replacement_revision_conflict', 'Production context changed; refresh before authorizing a replacement.'),
-            ('reasoning_replacement_capacity_unavailable', 'The existing budget or repair attempt limits do not allow another request.'),
+            ('reasoning_replacement_capacity_unavailable', 'The retry limit for this media target has been reached.'),
             ('reasoning_replacement_identity_conflict', 'A replacement decision already exists; refresh its current state.'),
             ('automatic_amendment_active_work', 'Finish or stop active project work before changing its production policy.'),
             ('automatic_amendment_context_changed', 'Production context changed; refresh before continuing automatically.'),
@@ -252,40 +246,59 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
         try:
             runs, actor = service(project_id)
             await current_revision(project_id, req.authoring_revision)
-            if req.revision_stamp.get('story_revision') != req.authoring_revision:
-                raise ProductionRunError('Story revision must match the current authored revision')
             if set(req.refs) & {'executor_config', 'authoring_authorization'}:
                 raise ProductionRunError('Executor configuration and owner consent are created by this authenticated approval')
             draft = await deps.bootstrap(project_id)
             if draft.get('prerequisites'):
                 raise ProductionRunError('Production prerequisites: ' + ', '.join(draft['prerequisites']))
-            if (req.plan.get('tariff_revision') != draft.get('tariff_revision')
-                    or req.revision_stamp.get('capability_revision') != draft.get('capability_revision')):
-                raise ProductionRunError('Server pricing or capabilities changed; refresh before authorizing')
             if req.scope not in draft.get('scopes', []):
                 raise ProductionRunError('Choose an exact currently authored medium scope')
-            if {a.get('scene_id') for a in req.plan.get('scene_allocations', [])} != {s['scene_id'] for s in draft['scenes'] if s.get('scope') == req.scope}:
-                raise ProductionRunError('Budget scene allocations must cover exactly the current authored scenes')
+            scenes = [s['scene_id'] for s in draft.get('scenes', []) if s.get('scope') == req.scope]
+            if not scenes:
+                raise ProductionRunError('Authored scenes are required before sequential production')
+            if not draft.get('tariff_revision') or not draft.get('capability_revision'):
+                raise ProductionRunError('Server pricing or capabilities changed; refresh before starting')
             if req.review_policy == 'automatic_clear':
-                await automatic_preflight(project_id, actor, req.plan, req.authoring_revision)
+                balance = await automatic_preflight(project_id, actor, req.authoring_revision)
+            else:
+                balance = 0.0
+            from pipeline.production.spend_envelope import (
+                build_spend_authorization,
+                credits_to_authorized_micro_usd,
+            )
             from pipeline.directing.executor_config import persist_server_config
+            budget_revision = f'financial-{req.run_id}'
+            stamp = frozen_revisions(str(req.run_id), {
+                'story_revision': req.authoring_revision,
+                'budget_revision': budget_revision,
+                'capability_revision': draft['capability_revision'],
+                'branch_id': f'production-{req.run_id}',
+            })
+            authorized = credits_to_authorized_micro_usd(balance)
+            if authorized <= 0:
+                raise HTTPException(402, 'The wallet cannot fund the next provider request')
+            plan = build_spend_authorization(
+                budget_revision=budget_revision, tariff_revision=draft['tariff_revision'],
+                scene_ids=scenes, authorized_micro_usd=authorized)
             refs = {**req.refs, 'executor_config': await persist_server_config(runs.client, project_id=project_id, user_id=actor)}
-            stamp = frozen_revisions(str(req.run_id), req.revision_stamp)
             policy = {'format': 'ms.authoring_authorization/v1', 'project_id': project_id, 'owner_user_id': actor,
                 'revision_stamp': stamp, 'approval': 'approved',
                 'scope': req.scope,
                 'frame_policy': {'allowed_changes': ['shot_size', 'angle', 'lens_intent', 'camera_height', 'camera_axis',
                     'composition', 'focus', 'performance', 'motion_phase', 'reference_selection', 'camera_motion'], 'locks': []},
                 'clip_policy': {'allowed_changes': ['operation', 'selected_frame_ids', 'references',
-                    'camera_motion', 'performance', 'transition'], 'locks': []},
-                'approved_omission_chr_ids': [], 'permitted_treatments_by_chr': {}, 'reason': req.authoring_reason.strip()}
-            if req.authorize_clip_timing:
-                policy['clip_policy']['allowed_changes'].append('target_duration_ms')
+                    'camera_motion', 'performance', 'transition', 'target_duration_ms'], 'locks': []},
+                'approved_omission_chr_ids': [], 'permitted_treatments_by_chr': {},
+                'reason': 'Sequential Director production from current story and accepted media.'}
+            if not req.authorize_clip_timing:
+                policy['clip_policy']['allowed_changes'] = [item for item in policy['clip_policy']['allowed_changes']
+                    if item != 'target_duration_ms']
             refs['authoring_authorization'] = (await runs.cloud.put(project_id=project_id, user_id=actor,
                 content=canonical(policy), media_type='application/json', role='manifest')).reference()
             return await runs.create(project_id=project_id, user_id=actor, run_id=str(req.run_id),
-                authoring_revision=req.authoring_revision, plan=req.plan, revision_stamp=stamp,
-                review_policy=req.review_policy, refs=refs)
+                authoring_revision=req.authoring_revision, plan=plan, revision_stamp=stamp,
+                review_policy=req.review_policy, refs=refs,
+                desired_frame_count=draft.get('desired_frame_count'))
         except HTTPException:
             raise
         except Exception as exc:
@@ -446,8 +459,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             runs, actor = service(project_id)
             row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
             await current_revision(project_id, row['context']['authoring_revision'])
-            budget = await runs.budget.snapshot(project_id=project_id, user_id=actor, run_id=str(run_id))
-            await automatic_preflight(project_id, actor, budget['plan'], row['context']['authoring_revision'])
+            await automatic_preflight(project_id, actor, row['context']['authoring_revision'])
             return await AutomaticPolicy(runs.client).amend(project_id=project_id, user_id=actor, run_id=str(run_id),
                 amendment_id=str(req.amendment_id), expected_version=req.expected_version, reason=req.reason)
         except HTTPException:

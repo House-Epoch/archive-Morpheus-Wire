@@ -1,7 +1,7 @@
 ---
 aliases: [architecture shape, three layers, target architecture]
 tags: [type/concept, area/architecture, project/morpheus-wire]
-updated: 2026-09-03
+updated: 2026-09-10
 ---
 # Architecture Shape
 
@@ -36,9 +36,10 @@ Three layers, one durable store, no second graph.
 
 | Concern | Owner |
 |---|---|
-| Story: world, cast, scenes, beats, frames, pages, prompts | Story Atom |
+| Story: world, cast, scenes, beats, `chr_`, `frame_` / `panel_` / `page_` grouping, dialogue, movement | Story Atom |
+| Film prompting and clip direction; comic panel prompting and page architecture | Morpheus Directors ([[ADR-009 Director agents steer prompts on the Morpheus side]], [[ADR-012 Comic panel and page direction]]) |
 | Gates, scheduling, retries, spend, billing, storage, delivery, editing UI, assistant | Morpheus Wire |
-| Rendering providers | Morpheus handlers reading Story Atom leaves |
+| Rendering providers | Morpheus handlers; comic Page Composer places accepted panels and lettering |
 | Durable state | Supabase (Postgres rows, Storage objects) |
 | Anything on a pod's disk | a cache, rebuildable from Supabase |
 
@@ -50,9 +51,10 @@ Three layers, one durable store, no second graph.
 4. Verifiers are advisory ([[ADR-004 Verifiers are advisory]]).
 5. The Studio's design is frozen; only behaviour changes ([[ADR-005 Studio design is frozen]]).
 
-Refinements ratified after the redesign: [[ADR-008 Timeline player is an editor transport]]
-and [[ADR-009 Director agents steer prompts on the Morpheus side]] (Story Atom authors,
-Morpheus directs, handlers render).
+Refinements ratified after the redesign: [[ADR-008 Timeline player is an editor transport]],
+[[ADR-009 Director agents steer prompts on the Morpheus side]] (Story Atom authors,
+Morpheus directs, handlers render), [[ADR-011 One runtime architecture]],
+[[ADR-012 Comic panel and page direction]] (panel then page; composer letters).
 
 Detail per layer: [[Gateway]] · [[Worker and Job Lifecycle]] · [[Story Atom Runner]] ·
 [[Media Layer]] · [[Data Model]] · [[Storage and CDN]] · [[Studio Frontend]].

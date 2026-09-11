@@ -12,30 +12,6 @@ interface Props {
   onChanged(): void;
 }
 
-const CAPS = [
-  ['authorized_micro_usd', 'Provider cost budget (USD)', 'usd'],
-  ['repair_hold_micro_usd', 'Budget reserved for repairs (USD)', 'usd'],
-  ['image_attempt_cap', 'Maximum image attempts', 'count'],
-  ['video_attempt_cap', 'Maximum video attempts', 'count'],
-  ['agent_call_cap', 'Maximum planning, direction and observation calls', 'count'],
-  ['generated_video_ms_cap', 'Maximum generated video (seconds)', 'seconds'],
-  ['delivered_video_ms_cap', 'Maximum final video (seconds)', 'seconds'],
-  ['per_image_attempt_cap', 'Maximum attempts per frame', 'positive'],
-  ['per_clip_attempt_cap', 'Maximum attempts per clip', 'positive'],
-  ['contract_repair_call_cap', 'Maximum response repair calls', 'count'],
-  ['semantic_replan_cap', 'Maximum coverage replans', 'count'],
-] as const;
-
-function exactNumber(value: string, unit: string): number {
-  const scale = unit === 'usd' ? 6 : unit === 'seconds' ? 3 : 0;
-  const pattern = scale ? new RegExp(`^\\d+(?:\\.\\d{1,${scale}})?$`) : /^\d+$/;
-  if (!pattern.test(value)) throw new Error('Enter every budget limit as a nonnegative number.');
-  const [whole, decimal = ''] = value.split('.');
-  const number = Number(whole + decimal.padEnd(scale, '0'));
-  if (!Number.isSafeInteger(number) || (unit === 'positive' && number < 1)) throw new Error('Attempt limits must be positive whole numbers.');
-  return number;
-}
-
 function evidenceText(value: unknown): string {
   if (typeof value === 'string') return value;
   if (value && typeof value === 'object') {
@@ -63,16 +39,10 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const [execution, setExecution] = useState<Awaited<ReturnType<typeof API.productionRuns.get>>['execution']>();
   const [endingPlan, setEndingPlan] = useState(false);
   const [endReason, setEndReason] = useState('');
-  const [caps, setCaps] = useState<Record<string, string>>({});
-  const [allocations, setAllocations] = useState<Record<string, { minimum: string; target: string; maximum: string }>>({});
   const policy = 'automatic_clear' as const;
-  const [automaticReason, setAutomaticReason] = useState('Continue sequentially within the current budget and creative instructions. Retain nonblocking observations for the next shot; repair only blocking problems within the existing limits.');
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [replacementReason, setReplacementReason] = useState('');
   const [replacementApproved, setReplacementApproved] = useState(false);
-  const [framingApproved, setFramingApproved] = useState(false);
-  const [clipTimingApproved, setClipTimingApproved] = useState(false);
-  const [authoringReason, setAuthoringReason] = useState('');
   const [scope, setScope] = useState('');
   const [inspected, setInspected] = useState(false);
   const [loadedMedia, setLoadedMedia] = useState('');
@@ -152,7 +122,6 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
               ...(complete ? [] : ['production_setup_response_incomplete'])] };
           setBootstrap(safeDraft);
           setScope(safeDraft.scopes.length === 1 ? safeDraft.scopes[0] : '');
-          setAllocations(Object.fromEntries(safeDraft.scenes.map(scene => [scene.scene_id, { minimum: '1', target: '1', maximum: '1' }])));
         }
         if (generation === loadGeneration.current) { setStateReady(true); setRefreshError(''); }
       } catch (err) {
@@ -237,28 +206,10 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
     finally { requestInFlight.current = false; setBusy(false); }
   }
 
-  async function authorizeBudget() {
-    if (!bootstrap?.tariff_revision || !bootstrap.capability_revision || bootstrap.prerequisites.length) return;
-    const scenes = bootstrap.scenes.filter(scene => scene.scope === scope).map(scene => ({ scene_id: scene.scene_id,
-      minimum: exactNumber(allocations[scene.scene_id].minimum, 'positive'),
-      target: exactNumber(allocations[scene.scene_id].target, 'positive'),
-      maximum: exactNumber(allocations[scene.scene_id].maximum, 'positive') }));
-    const target = scenes.reduce((sum, scene) => sum + scene.target, 0);
-    const exact = scenes.every(scene => scene.minimum === scene.target && scene.target === scene.maximum);
-    // Story Atom freezes the global band at 90–100% of requested frames.
-    // Per-scene bounds permit redistribution; they are not global totals.
-    const lower = exact ? target : Math.ceil(9 * target / 10);
-    const upper = target;
-    const values = Object.fromEntries(CAPS.map(([key, , unit]) => [key, exactNumber(caps[key] || '', unit)]));
-    const budgetRevision = `budget-${runId.current}`;
+  async function startProduction() {
+    if (!bootstrap?.tariff_revision || !bootstrap.capability_revision || bootstrap.prerequisites.length || !scope) return;
     await API.productionRuns.create(projectId, { mode: 'ms.director', run_id: runId.current,
-      authoring_revision: bootstrap.authoring_revision, review_policy: policy,
-      authorize_framing: true, authorize_clip_timing: clipTimingApproved, authoring_reason: authoringReason.trim(), scope,
-      revision_stamp: { story_revision: bootstrap.authoring_revision, budget_revision: budgetRevision,
-        capability_revision: bootstrap.capability_revision, branch_id: `production-${runId.current}` },
-      plan: { schema_version: '1.0.0', budget_revision: budgetRevision, frame_mode: exact ? 'exact' : 'banded',
-        requested_frames: target, lower_frames: lower, upper_frames: upper, reserve_slots: 0,
-        scene_allocations: scenes, tariff_revision: bootstrap.tariff_revision, ...values } });
+      authoring_revision: bootstrap.authoring_revision, review_policy: policy, scope });
     await reload();
   }
 
@@ -301,11 +252,11 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const rendererBlocked = review?.stage === 'look' && review.renderer_capacity?.blocked === true;
   const catalogVariants = review?.catalog?.entries.flatMap(entry => entry.variants) || [];
   const missingVariants = catalogVariants.filter(variant => !variant.assets.some(asset => asset.approval !== 'rejected')).length;
-  const approvedPlan = budget?.plan && typeof budget.plan === 'object' ? budget.plan as Record<string, number> : null;
+  const startTitle = stage === 'clips' ? 'Generate Video' : 'Generate Frames';
   const modal = <div className="edit-media-modal-backdrop" data-testid="production-run-modal">
     <div className="edit-media-modal" role="dialog" aria-modal="true" aria-labelledby="production-run-title">
       <div className="edit-media-modal-header">
-        <span className="edit-media-modal-title" id="production-run-title">{endingPlan ? 'End production plan' : automatic ? 'Production progress' : review?.stage === 'look' ? 'Review visual bible' : review ? 'Review generated take' : run ? 'Production approval' : 'Production budget'}</span>
+        <span className="edit-media-modal-title" id="production-run-title">{endingPlan ? 'End production' : automatic ? 'Production progress' : review?.stage === 'look' ? 'Review visual bible' : review ? 'Review generated take' : run ? 'Production' : startTitle}</span>
         <button type="button" className="edit-media-modal-close" onClick={onClose} disabled={busy} aria-label="Close"><X size={14} /></button>
       </div>
       <div className="edit-media-modal-body" style={{ overflowY: 'auto' }}>
@@ -323,9 +274,9 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
         {refreshError ? <div role="alert" className="edit-media-modal-error">{refreshError}</div> : null}
         {Object.entries(mediaErrors).map(([key, message]) => <div key={key} role="alert" className="edit-media-modal-error">{message}</div>)}
         {endingPlan && run ? <>
-          <p>End this plan before changing the story, reference images or visual style. Prior outputs, reviews and charges remain in its history. A new plan requires a new budget approval.</p>
+          <p>End this production before changing the story, reference images or visual style. Prior outputs, reviews and charges remain in its history.</p>
           <p>Active jobs must stop and existing provider requests and wallet charges must be reconciled first.</p>
-          <label>Reason for ending this plan<textarea className="edit-media-modal-prompt" value={endReason} maxLength={8000} disabled={busy} onChange={event => setEndReason(event.target.value)} /></label>
+          <label>Reason for ending this production<textarea className="edit-media-modal-prompt" value={endReason} maxLength={8000} disabled={busy} onChange={event => setEndReason(event.target.value)} /></label>
         </> : !loading && review ? <>
           <p>{review.target_id}</p>
           {review.visual_bible ? <>
@@ -396,64 +347,46 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           <label>Review reason<textarea className="edit-media-modal-prompt" value={reason} maxLength={8000} disabled={busy} onChange={event => setReason(event.target.value)} /></label></> : <p>Machine-managed result. Observations inform the next shot automatically.</p>}
         </> : !loading && run ? <>
           <p>{run.context.review_policy === 'automatic_clear'
-            ? 'Automatic production follows the stored budget and creative instructions. You can inspect results or intervene at any time.'
-            : 'The authorized budget is stored. Preparation and rendering each require a separate approval.'}</p>
-          {approvedPlan ? <>
-            <p>Provider costs committed: ${(Number(budget?.committed_micro_usd || 0) / 1_000_000).toFixed(6)}. Reserved for existing attempts: ${(Number(budget?.held_micro_usd || 0) / 1_000_000).toFixed(6)}.</p>
-            <ul>{CAPS.map(([key, label, unit]) => <li key={key}>{label}: {approvedPlan[key] / (unit === 'usd' ? 1_000_000 : unit === 'seconds' ? 1000 : 1)}</li>)}</ul>
-          </> : null}
-          {diagnostic ? <div role="alert"><strong>Production needs attention</strong><p>{recovery || resolution?.action === 'operator_attention' || diagnostic.replacement ? diagnostic.message : 'Morpheus needs to resolve this production issue before work can continue. Your existing requests and budget remain recorded.'}</p>
+            ? 'Sequential Director production is running from the current story and accepted media. You can inspect results or intervene at any time.'
+            : 'A production run is stored. Continue to let the Director generate sequentially.'}</p>
+          {budget ? <p>Provider costs committed: ${(Number(budget.committed_micro_usd || 0) / 1_000_000).toFixed(6)}. Reserved for in-flight requests: ${(Number(budget.held_micro_usd || 0) / 1_000_000).toFixed(6)}.</p> : null}
+          {diagnostic ? <div role="alert"><strong>Production needs attention</strong><p>{recovery || resolution?.action === 'operator_attention' || diagnostic.replacement ? diagnostic.message : 'Morpheus needs to resolve this production issue before work can continue. Your existing requests remain recorded.'}</p>
             <p>Reference: {diagnostic.reference?.artifact_id || diagnostic.job_id}</p></div> : null}
           {diagnostic?.replacement ? <>
             <label>Replacement request reason<textarea className="edit-media-modal-prompt" value={replacementReason}
               maxLength={8000} disabled={busy} onChange={event => setReplacementReason(event.target.value)} /></label>
             <label><input type="checkbox" checked={replacementApproved} disabled={busy}
               onChange={event => setReplacementApproved(event.target.checked)} />
-              I authorize a separate request within this budget. The earlier request remains reserved until its cost is known.</label>
+              I authorize a separate request. The earlier request remains reserved until its cost is known.</label>
           </> : null}
           {run.context.prerequisites.length ? <div><strong>Preparation still required</strong><ul>{run.context.prerequisites.map(item => <li key={item}>{item.replaceAll('_', ' ')}</li>)}</ul></div> : !diagnostic && stateReady ? <p>The exact authored inputs are ready.</p> : null}
-          {rejected && !diagnostic ? <p>A take was rejected. Retrying uses your review feedback within the existing repair budget and attempt limits.</p> : null}
+          {rejected && !diagnostic ? <p>A take was rejected. Retrying uses your review feedback under the canonical three-retry policy.</p> : null}
         </> : !loading && bootstrap ? <>
-          <p>{policy === 'automatic_clear'
-            ? 'Set the maximum spend and attempts. One budget approval starts preparation, then sequential direction, generation and observation. Nonblocking observations inform the next shot; blocking problems receive bounded repairs.'
-            : 'Set the maximum spend and attempts for this production. Authorizing these limits saves the run; preparation starts only when you approve it next.'}</p>
-          <p>These USD limits cover provider costs. Your account's credit pricing determines the wallet charge.</p>
+          <p>Mode: Sequential Director. The Director authors one media generation at a time from the current story and accepted media. Wallet charges happen per request; there is no generation allotment form.</p>
+          {typeof bootstrap.desired_frame_count === 'number'
+            ? <p>Target: approximately {bootstrap.desired_frame_count} story frames (pacing guidance, not a scene quota).</p>
+            : <p>Target: cover the story efficiently. No numeric frame quota is set.</p>}
+          <p>References and story must already be ready from prior gates.</p>
           {blockers.length ? <div role="status"><strong>Setup required</strong><ul>{blockers.map(item => <li key={item}>{item.replaceAll('_', ' ')}</li>)}</ul></div> : null}
-          {CAPS.map(([key, label, unit]) => <label key={key}>{label}<input className="edit-media-modal-prompt" style={{ minHeight: 0 }} inputMode={unit === 'usd' || unit === 'seconds' ? 'decimal' : 'numeric'}
-            aria-label={label} value={caps[key] || ''} disabled={busy} onChange={event => setCaps(old => ({ ...old, [key]: event.target.value }))} /></label>)}
-          <p>Frame permission per authored scene</p>
-          <p>Scene targets add up to the total frame cap. Flexible plans produce 90–100% of that total; scene maxima allow redistribution within the cap.</p>
-          <label>Story medium<select className="edit-media-modal-prompt" style={{ minHeight: 0 }} value={scope} onChange={event => setScope(event.target.value)} disabled={busy}>
+          {bootstrap.scopes.length > 1 ? <label>Story medium<select className="edit-media-modal-prompt" style={{ minHeight: 0 }} value={scope} onChange={event => setScope(event.target.value)} disabled={busy}>
             <option value="">Choose the authored medium</option>{bootstrap.scopes.map(value => <option key={value} value={value}>{value}</option>)}
-          </select></label>
-          {bootstrap.scenes.filter(scene => scene.scope === scope).map(scene => <fieldset key={scene.scene_id}><legend>{scene.title}</legend>{(['minimum', 'target', 'maximum'] as const).map(key =>
-            <label key={key}>{key}<input className="edit-media-modal-prompt" style={{ minHeight: 0 }} inputMode="numeric" aria-label={`${scene.title} ${key}`}
-              value={allocations[scene.scene_id]?.[key] || ''} disabled={busy} onChange={event => setAllocations(old => ({ ...old,
-                [scene.scene_id]: { ...old[scene.scene_id], [key]: event.target.value } }))} /></label>)}</fieldset>)}
-          <label><input type="checkbox" checked={framingApproved} disabled={busy} onChange={event => setFramingApproved(event.target.checked)} />
-            Allow visual framing, camera choices, references and performance within these limits. Preserve the authored story, identities, dialogue and outcomes; omit no story moments.</label>
-          <label><input type="checkbox" checked={clipTimingApproved} disabled={busy} onChange={event => setClipTimingApproved(event.target.checked)} />
-            Allow allocating clip durations for the new frames within my generated and final video limits. Preserve authored chronology and dialogue content and order. If unchecked, preserve existing authored timing.</label>
-          <label>Preparation instruction<textarea className="edit-media-modal-prompt" value={authoringReason} maxLength={8000} disabled={busy}
-            onChange={event => setAuthoringReason(event.target.value)} /></label>
+          </select></label> : <p>Story medium: {scope || bootstrap.scopes[0] || 'unknown'}</p>}
         </> : null}
         {run && !loading && !endingPlan ? <button type="button" className="edit-media-modal-cancel" disabled={busy || !stateReady}
-          onClick={() => { setEndingPlan(true); setError(''); }}>End production plan</button> : null}
+          onClick={() => { setEndingPlan(true); setError(''); }}>End production</button> : null}
         {run && run.context.review_policy !== 'automatic_clear' && !loading && !endingPlan ? <>
-          <p>Continue this existing plan automatically with its current spend limits, source and saved results. Existing provider reservations remain accounted for.</p>
-          <label>Automatic production instruction<textarea className="edit-media-modal-prompt" value={automaticReason} maxLength={8000}
-            disabled={busy} onChange={event => setAutomaticReason(event.target.value)} /></label>
-          <button type="button" className="edit-media-modal-cancel" disabled={busy || !stateReady || !automaticReason.trim()}
+          <p>Continue this existing run automatically with its current story, source and saved results. Existing provider reservations remain accounted for.</p>
+          <button type="button" className="edit-media-modal-cancel" disabled={busy || !stateReady}
             onClick={() => void act(async () => { await API.productionRuns.continueAutomatically(projectId, run,
-              policyAmendmentId.current, automaticReason.trim()); onClose(); })}>Continue automatically within this budget</button>
+              policyAmendmentId.current, 'Continue sequential Director production.'); onClose(); })}>Continue automatically</button>
         </> : null}
       </div>
       <div className="edit-media-modal-footer">
         <button type="button" className="edit-media-modal-cancel" onClick={onClose} disabled={busy}>Close</button>
         {!stateReady ? null : endingPlan && run ? <button type="button" className="edit-media-modal-apply" disabled={busy || !endReason.trim()}
           onClick={() => void act(async () => { await API.productionRuns.close(projectId, run, endReason.trim());
-            runId.current = crypto.randomUUID(); setCaps({}); setFramingApproved(false); setClipTimingApproved(false); setAuthoringReason('');
-            setEndingPlan(false); setEndReason(''); await reload(); })}>End plan and prepare a new budget</button> : humanReview && review ? <>
+            runId.current = crypto.randomUUID();
+            setEndingPlan(false); setEndReason(''); await reload(); })}>Confirm end</button> : humanReview && review ? <>
           <button type="button" className="edit-media-modal-cancel" disabled={busy || !inspected || !readyForDecision || !reason.trim()} onClick={() => void act(() => decide('rejected'))}>{review.stage === 'look' ? 'Request visual changes' : 'Reject take'}</button>
           <button type="button" className="edit-media-modal-apply" disabled={busy || !inspected || !readyForDecision || !reason.trim() || unresolvedLook || invalidLook || rendererBlocked} onClick={() => void act(() => decide('approved'))}>{review.stage === 'look' ? 'Approve visual bible' : 'Approve take and continue'}</button>
         </> : run && diagnostic?.replacement ? <button type="button" className="edit-media-modal-apply"
@@ -468,12 +401,13 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
         : run && diagnostic ? recovery ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
           onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, recovery.stage); onClose(); })}>
           {busy ? 'Resuming…' : recovery.action === 'resume_saved_work' ? 'Resume saved work' : 'Resume authorized replacement'}</button> : null
-        : run?.context.review_policy === 'automatic_clear' ? <span role="status">Automatic production is governed by the stored budget.</span>
+        : run?.context.review_policy === 'automatic_clear' ? <span role="status">Sequential production is running.</span>
         : run ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
           onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, run.status === 'pending_preparation' ? 'prepare' : stage); onClose(); })}>
-          {busy ? 'Saving…' : run.status === 'pending_preparation' ? 'Approve preparation' : rejected ? 'Retry rejected take' : 'Approve rendering'}</button>
-          : <button type="button" className="edit-media-modal-apply" disabled={busy || loading || !bootstrap || blockers.length > 0 || !scope || !framingApproved || !authoringReason.trim() || CAPS.some(([key]) => !caps[key])}
-              onClick={() => void act(authorizeBudget)}>{busy ? 'Saving…' : 'Authorize production budget'}</button>}
+          {busy ? 'Saving…' : run.status === 'pending_preparation' ? 'Continue preparation' : rejected ? 'Retry rejected take' : 'Continue generating'}
+          </button>
+          : <button type="button" className="edit-media-modal-apply" disabled={busy || loading || !bootstrap || blockers.length > 0 || !scope}
+              onClick={() => void act(startProduction)}>{busy ? 'Starting…' : 'Generate'}</button>}
       </div>
     </div>
   </div>;

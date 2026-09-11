@@ -9,9 +9,17 @@ from pipeline.directing.prompts import DirectorInputError
 from pipeline.directing.video_compile import _json, renderer_envelope_floor
 from pipeline.directing.video_routes import video_operation_options
 from pipeline.production.board import digest
+from pipeline.production.spend_envelope import scene_ids_from_authorization
+
+
+def scene_ids_from_plan(plan: dict) -> list[str]:
+    return scene_ids_from_authorization(plan)
 
 
 def video_planned(plan: dict) -> bool:
+    from pipeline.production.spend_envelope import SPEND_AUTHORIZATION_FORMAT
+    if plan.get('format') == SPEND_AUTHORIZATION_FORMAT:
+        return plan.get('video_enabled') is True
     return all(type(plan.get(key)) is int and plan[key] > 0 for key in
         ('video_attempt_cap', 'generated_video_ms_cap', 'delivered_video_ms_cap'))
 
@@ -29,7 +37,8 @@ def renderer_constraints(config: dict | None, reference: dict | None, plan: dict
     applicable = video_planned(plan)
     result = {'format': evidence_format, 'applicable': applicable,
         'executor_reference': reference, 'executor_sha256': digest(config) if config is not None else None,
-        'budget_plan_sha256': digest(plan), 'scene_ids': sorted({row['scene_id'] for row in plan['scene_allocations']}),
+        'authorization_sha256': digest(plan),
+        'scene_ids': sorted(scene_ids_from_plan(plan)),
         'length_unit': 'unicode_characters', 'bound_scope': (
             'look_and_compiler_envelope_lower_bound' if envelope else 'look_only_lower_bound'),
         'complete_prompt_check_required': True, 'profiles': []}
