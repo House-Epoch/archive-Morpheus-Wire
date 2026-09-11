@@ -932,6 +932,7 @@ async function fetchApi<T>(
   endpoint: string,
   options: ApiRequestInit = {},
   allowRebind = true,
+  pendingRetries = 2,
 ): Promise<T> {
   const endpointProjectId = projectIdFromEndpoint(endpoint);
 
@@ -1070,6 +1071,14 @@ async function fetchApi<T>(
       }
     }
     const problem = problemFromPayload(response.status, parsedPayload);
+    // A duplicate of a still-running command has no result yet. Retrieve the
+    // same idempotent command after the server's delay; never mint a new key.
+    if (response.status === 409 && problem.code === 'idempotent_request_pending'
+        && headers.has('Idempotency-Key') && pendingRetries > 0) {
+      const delay = Math.min(Math.max(Number(response.headers.get('retry-after')) || 5, 1), 5) * 1000;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      return fetchApi<T>(endpoint, options, false, pendingRetries - 1);
+    }
     problem.correlationId = problem.correlationId || problem.correlation_id || correlationIdOf(response) || undefined;
     if (response.status === 402 && problem.code === 'insufficient_credits') {
       problem.detail = 'Not enough credits to run this step.';

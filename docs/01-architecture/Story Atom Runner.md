@@ -380,3 +380,8 @@ ceiling can create one deterministic contract-repair successor. The raw response
 and its actual charge remain recorded; unknown failures and another truncation
 at the new ceiling stay blocked. Blue Door exposed this boundary with its
 37-moment coverage response ending mid-JSON. No migration is required.
+
+Studio also waits at most twice for an explicit pending idempotent command,
+using its original key and the server's bounded delay. Other conflicts retain
+their existing recovery meanings. Lantern Relay exposed the race when its
+resume queued successfully after a duplicate had already displayed an error.
