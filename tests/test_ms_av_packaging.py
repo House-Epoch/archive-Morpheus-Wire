@@ -1,6 +1,7 @@
 """Real Docker ignore matching and copied-artifact import; not an image build."""
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -15,8 +16,11 @@ def test_filtered_runtime_evidence_is_packaged_and_importable(tmp_path):
     go = shutil.which('go')
     if not go:
         pytest.skip('Packaging verification requires test-only Go/Moby matcher; Dockerfile still enforces real image import')
+    # Runtime imports can point TMPDIR at uncreated application scratch. This
+    # packaging subprocess owns a pytest directory and must use that instead.
+    env = {**os.environ, 'GOTMPDIR': str(tmp_path)}
     result = subprocess.run([go, 'run', '.', str(ROOT), str(tmp_path)], cwd=ROOT/'tests/docker_context',
-                            capture_output=True, text=True, timeout=120)
+                            capture_output=True, text=True, timeout=120, env=env)
     assert result.returncode == 0, result.stderr
     assert set(result.stdout.splitlines()) == {
         'pipeline/directing/av_profiles.py',
