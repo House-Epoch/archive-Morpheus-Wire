@@ -28,6 +28,19 @@ FORMAT = 'storyatom.production_authoring/v1'
 PROMPT = Path(__file__).resolve().parents[2] / 'agent_prompts/shared_context/ms_production_authoring.md'
 
 
+def _sequential_coverage(runtime):
+    # Explicit versioned opt-in: archived requests retain their exact policy.
+    if runtime.get('coverage_policy') != 'ms.sequential_coverage/v1':
+        return False
+    spend = runtime.get('spend_authorization', {})
+    scenes = [row['scene_id'] for row in runtime['assignment']['scene_allocations']]
+    require(spend.get('format') == 'ms.spend_authorization/v1'
+        and spend.get('budget_revision') == runtime['revision_stamp']['budget_revision']
+        and spend.get('scene_ids') == scenes,
+        'STALE_BUDGET', '/spend_authorization', 'sequential coverage requires the matching authorized scene roster')
+    return True
+
+
 def production_source(*, source_files: list, source_grid: dict) -> dict:
     """Bind exact extracted UTF-8 text files to the original intake grid."""
     from storyatom.intake.normalize import reflow
@@ -495,9 +508,19 @@ def prepare_production_authoring(*, projected_graph: dict, source_text: str, run
         'authored_edges': [edge for edge in projected_graph.get('edges', []) if edge.get('from_cid') in source_required],
         'required_dialogue_ids': [node.cid for node in nodes if node.cid.startswith(('spk_', 'dlgx_'))],
         'context_manifest': context}
+    instruction = PROMPT.read_text(encoding='utf-8')
+    if _sequential_coverage(runtime):
+        instruction += ('\nCoverage policy: sequential. The scene_allocations numbers and BudgetPlan frame counts '
+            'are legacy schema padding, NOT scene quotas or production limits. Preserve scene_allocations '
+            'unchanged only for wire compatibility. Author as many truthful frames as complete source coverage '
+            'requires; do not return FrameBudgetTooSmall because of that padding. production_guidance.desired_frame_count '
+            'is pacing guidance only. Combine compatible moments without inventing filler or omitting required moments. '
+            'Morpheus reserves each actual provider request under the separate financial authorization.\n')
+    else:
+        instruction += '\nCoverage policy: legacy fixed allocation. Each scene must have exactly its assigned target frame count.\n'
     record = {'format': FORMAT, 'request_id': runtime['request_id'], 'phase': phase,
         'owner': 'coverage_planner' if phase == 'coverage' else 'video_performance_agent',
-        'instruction': PROMPT.read_text(encoding='utf-8'), 'response_schema': output_schema, 'task': task}
+        'instruction': instruction, 'response_schema': output_schema, 'task': task}
     return {**record, 'request_sha256': digest(record)}
 
 
@@ -538,7 +561,8 @@ def accept_production_authoring(*, prepared: dict, raw_response: str) -> dict:
             require(not result['unmet_required_chr_ids'], 'COVERAGE_INCOMPLETE', '/unmet_required_chr_ids', 'ready coverage cannot omit required story')
             for allocation in assignment['scene_allocations']:
                 group = [frame for frame in frames if frame['scene_id'] == allocation['scene_id']]
-                require(len(group) == allocation['target'] and [frame['ordinal'] for frame in group] == list(range(1, len(group) + 1)),
+                require((bool(group) if _sequential_coverage(runtime) else len(group) == allocation['target'])
+                        and [frame['ordinal'] for frame in group] == list(range(1, len(group) + 1)),
                         'FRAME_ALLOCATION', '/frame_intents', 'scene count/order differs from authorized allocation')
             for frame in frames:
                 validate('FrameIntent', frame)

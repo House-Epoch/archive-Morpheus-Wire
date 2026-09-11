@@ -82,6 +82,23 @@ class ProductionAuthoringTests(unittest.TestCase):
         self.assertEqual(len(prepared['task']['complete_chronology_ids']), 11)
         self.assertEqual(self.accept(self.response())['status'], 'accepted')
 
+    def test_sequential_coverage_does_not_turn_adapter_padding_into_scene_quotas(self):
+        runtime = self.args['runtime_context']
+        budget = runtime['budget_plan']
+        budget.update(requested_frames=1, lower_frames=1, upper_frames=1)
+        budget['scene_allocations'][0].update(minimum=1, target=1, maximum=1)
+        response = self.response()  # six truthful frames, eleven source moments
+        self.assertEqual(self.accept(response)['diagnostic']['code'], 'FRAME_ALLOCATION')
+        runtime.update(coverage_policy='ms.sequential_coverage/v1', production_guidance={'desired_frame_count': 2},
+            spend_authorization={'format': 'ms.spend_authorization/v1', 'budget_revision': 'budget_v1', 'scene_ids': ['scene_01']})
+        self.assertIn('NOT scene quotas', self.prepared()['instruction'])
+        self.assertEqual(self.accept(response)['status'], 'accepted')
+        response['result']['moment_accounts'].pop()
+        self.assertEqual(self.accept(response)['diagnostic']['code'], 'COVERAGE_INCOMPLETE')
+        runtime['spend_authorization']['scene_ids'] = ['scene_other']
+        with self.assertRaisesRegex(ContractError, 'STALE_BUDGET'):
+            self.prepared()
+
     def test_omitted_moment_is_rejected_with_raw_response(self):
         response = self.response()
         response['result']['moment_accounts'].pop()
