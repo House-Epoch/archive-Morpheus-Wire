@@ -87,6 +87,26 @@ async def test_source_hash_mismatch_prevents_owner_preparation(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_invalid_cho_extent_blocks_owner_preparation_before_vendor_prepare(monkeypatch):
+    db, cloud, runtime, sdk = await inputs(monkeypatch)
+    text = 'Complete canonical source. Never trim this sentence.'
+    rows = [{'r': index, 'text': 'x' * 72} for index in range(1, 2766)]
+    source = {'format': 'ms.production_source/v1', 'text': text,
+        'grid': {'format': 'storyatom.grid/v1.5', 'rows': rows},
+        'source_sha256': hashlib.sha256(text.encode()).hexdigest()}
+    runtime['source_reference'] = (await cloud.put(project_id='test-project', user_id=db.user, role='source',
+        media_type='application/json', content=json.dumps(source).encode())).reference()
+    runtime['graph_reference'] = (await cloud.put(project_id='test-project', user_id=db.user, role='graph',
+        media_type='application/json',
+        content=json.dumps({'nodes': [{'cid': 'cho_0006', 'fields': {'extent': [2782, 2790]}}]}).encode()
+        )).reference()
+    with pytest.raises(DirectorInputError, match='invalid_source_span'):
+        await owner.prepare_story_owner(cloud=cloud, project_id='test-project', user_id=db.user,
+            runtime_context=runtime, limits=LIMITS)
+    sdk.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_cross_project_or_role_cannot_be_substituted(monkeypatch):
     db, cloud, runtime, sdk = await inputs(monkeypatch)
     runtime['project_id'] = 'other-project'

@@ -27,6 +27,7 @@ from pipeline.directing.visual_capacity import (
 from pipeline.directing.visual_preflight import preflight_visual_bible
 from pipeline.production.board import canonical
 from pipeline.storyatom.contracts import contract_call
+from pipeline.storyatom.source_lineage import SourceLineageError, validate_projected_graph_lineage
 
 RELEASE = 'storyatom.production_authoring/v1'
 FRAME_POLICY = {'allowed_changes': ['shot_size', 'angle', 'lens_intent', 'camera_height',
@@ -64,6 +65,10 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
             or hashlib.sha256(source['text'].encode('utf-8')).hexdigest() != source.get('source_sha256')):
         raise DirectorInputError('Original text and exact source grid must share the immutable source wrapper')
     runtime['source_grid'], runtime['source_sha256'] = source['grid'], source['source_sha256']
+    try:
+        validate_projected_graph_lineage(graph, source)
+    except SourceLineageError as exc:
+        raise DirectorInputError(str(exc)) from exc
     visual = runtime.get('phase') == 'visuals'
     clip_owner = runtime.get('phase') in {'clip_planning', 'clip_performance'}
     attachments, total = [], 0

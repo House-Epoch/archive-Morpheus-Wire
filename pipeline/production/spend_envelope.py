@@ -29,6 +29,50 @@ def scene_ids_from_authorization(plan: dict) -> list[str]:
     return [str(row['scene_id']) for row in rows if isinstance(row, dict) and str(row.get('scene_id', '')).strip()]
 
 
+LEGACY_SPEND_FIELDS = (
+    'authorized_micro_usd', 'repair_hold_micro_usd',
+    'image_attempt_cap', 'video_attempt_cap', 'agent_call_cap', 'generated_video_ms_cap',
+    'delivered_video_ms_cap', 'per_image_attempt_cap', 'per_clip_attempt_cap',
+    'contract_repair_call_cap', 'semantic_replan_cap', 'upper_frames',
+)
+
+
+class SpendPlanError(ValueError):
+    def __init__(self, code: str, message: str):
+        self.code = code
+        super().__init__(message)
+
+
+def classify_spend_plan(plan: object) -> str:
+    """Classify persisted production financial JSON without rewriting it.
+
+    ``current`` is the only shape new runs may mint. Legacy BudgetPlan rows
+    remain readable. Missing or malformed plans are explicit blocks, never
+    unlimited authorization.
+    """
+    if not isinstance(plan, dict) or not plan:
+        raise SpendPlanError('production_plan_missing', 'Production spend data is required')
+    fmt = plan.get('format')
+    if fmt == SPEND_AUTHORIZATION_FORMAT:
+        try:
+            validate_spend_authorization(plan)
+        except ValueError as exc:
+            raise SpendPlanError('production_plan_current_invalid', str(exc)) from exc
+        return 'current'
+    if fmt not in (None, '') and fmt != SPEND_AUTHORIZATION_FORMAT:
+        raise SpendPlanError('production_plan_unsupported_format', 'Unknown production spend contract')
+    missing = [field for field in LEGACY_SPEND_FIELDS if not str(plan.get(field, '')).isdigit()]
+    if missing == list(LEGACY_SPEND_FIELDS):
+        raise SpendPlanError('production_plan_missing', 'Production spend data is required')
+    if missing:
+        raise SpendPlanError('production_plan_legacy_invalid', 'Legacy spending cap is incomplete: ' + missing[0])
+    if not str(plan.get('budget_revision') or '').strip() or not str(plan.get('tariff_revision') or '').strip():
+        raise SpendPlanError('production_plan_legacy_invalid', 'Legacy spending cap requires revision identity')
+    if int(plan['repair_hold_micro_usd']) > int(plan['authorized_micro_usd']):
+        raise SpendPlanError('production_plan_legacy_invalid', 'Legacy repair hold exceeds authorized spend')
+    return 'legacy'
+
+
 def validate_spend_authorization(plan: dict) -> None:
     if not isinstance(plan, dict) or plan.get('format') != SPEND_AUTHORIZATION_FORMAT:
         raise ValueError('Production spend authorization format required')

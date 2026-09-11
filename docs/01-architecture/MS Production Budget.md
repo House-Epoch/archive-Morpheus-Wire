@@ -19,8 +19,10 @@ charges, and this service creates no wallet credit holds.
 ## Current transaction boundary
 
 > [!note] Current financial JSON is `ms.spend_authorization/v1`. Historical
-> BudgetPlan-shaped `plan` rows remain readable. Do not treat
-> `scene_allocations` or attempt-cap fields as current architecture.
+> BudgetPlan-shaped `plan` rows remain readable through SQL helpers. Python
+> create/revise mint only the current format. Named assert failures are
+> `production_plan_missing`, `production_plan_current_invalid`,
+> `production_plan_legacy_invalid`, and `production_plan_unsupported_format`.
 
 - Creation validates spend authorization (or a legacy in-flight BudgetPlan) and
   RevisionStamp, verifies the project owner, and stores an immutable initial
@@ -66,15 +68,19 @@ bound, and overflowing totals fail before a reservation RPC.
 
 ## Validation and remaining work
 
-Ten Python tariff tests and fourteen ephemeral PostgreSQL SQL contract tests pass.
-The SQL tests execute the migration/functions against minimal prerequisite
-tables, including service/browser roles, receipt loss, cancellation, duplicate
-calls and billing discrepancy cases. They do **not** prove the complete existing
-Supabase schema, two independent worker connections, actual provider behavior,
-cloud persistence, or a full application restart.
+Ten Python tariff tests and the ephemeral PostgreSQL SQL contract tests pass,
+including `spend-authorization.test.mjs` for current vs legacy plan
+classification. The SQL tests execute the migration/functions against
+minimal prerequisite tables, including service/browser roles, receipt
+loss, cancellation, duplicate calls and billing discrepancy cases. They do
+**not** prove the complete existing Supabase schema, two independent worker
+connections, actual provider behavior, cloud persistence, or a full
+application restart.
 
-Run the SQL tests with `npm ci && npm test` in `tests/postgres`; run the pricing
-tests with `python -m pytest tests/test_ms_tariffs.py -q`. The SQL check has a
+Run the SQL tests with `npm ci && npm test` in `tests/postgres`; run the
+spend-shape tests with `python -m pytest tests/test_spend_plan_compat.py -q`;
+run the pricing tests with `python -m pytest tests/test_ms_tariffs.py -q`.
+The SQL check has a
 separate CI job; the existing account-level GitHub Actions restriction is not
 bypassed or considered cleared by local success.
 

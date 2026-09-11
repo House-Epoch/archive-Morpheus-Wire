@@ -50,6 +50,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[Storage and CDN]] — signed URLs, transforms, caching, static assets.
 - [[Studio Frontend]] — SPA, data flow, polling and sockets, UI states.
 - [[Reliability Contract]] — the numbered rules every failure path must obey.
+- [[Pipeline Integrity]] — one revision-bound execution contract; source lineage before paid media.
 - [[Security and Multi-tenancy]] — who may read and write what.
 - [[Observability]] — logs, events, traces, alerts.
 

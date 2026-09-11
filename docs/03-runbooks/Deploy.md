@@ -124,6 +124,12 @@ supabase db push --linked --dry-run   # shows exactly what would run
 supabase db push --linked
 ```
 
+If `migration list` shows the same SQL under two version stamps (CLI file vs
+dashboard/MCP apply), mark the missing git versions `applied` with
+`supabase migration repair --status applied --yes <version>…` and keep both
+files in `supabase/migrations/`. Do not re-run the SQL. Then `db push` only
+the next additive file.
+
 Migrations are forward-only. `db push` runs every unapplied file in
 `supabase/migrations/` in timestamp order and stops at the first error;
 a `NOTICE` (as when `pg_cron` was absent on 2026-09-04) does not stop it, so
