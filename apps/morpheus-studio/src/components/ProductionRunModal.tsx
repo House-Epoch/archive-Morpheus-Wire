@@ -79,6 +79,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
   const recovery = resolution?.action === 'resume_saved_work' && ['frames', 'clips'].includes(resolution.stage)
     && Array.isArray(resolution.attempt_ids) && resolution.attempt_ids.length === 1 && typeof resolution.attempt_ids[0] === 'string'
     || resolution?.action === 'resume_authorized_replacement' && ['prepare', 'frames', 'clips'].includes(resolution.stage)
+    || resolution?.action === 'resume_authorized_look_repair' && resolution.stage === 'prepare'
     ? resolution : null;
 
   const reload = useCallback(async (background = false, renewAccess = false) => {
@@ -402,7 +403,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           })}>{busy ? 'Saving…' : 'Authorize replacement and continue'}</button>
         : run && diagnostic ? recovery ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
           onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, recovery.stage); onClose(); })}>
-          {busy ? 'Resuming…' : recovery.action === 'resume_saved_work' ? 'Resume saved work' : 'Resume authorized replacement'}</button> : null
+          {busy ? 'Resuming…' : recovery.action === 'resume_saved_work' ? 'Resume saved work' : recovery.action === 'resume_authorized_look_repair' ? 'Resume visual repair' : 'Resume authorized replacement'}</button> : null
         : run?.context.review_policy === 'automatic_clear' ? <span role="status">Sequential production is running.</span>
         : run ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
           onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, run.status === 'pending_preparation' ? 'prepare' : stage); onClose(); })}>

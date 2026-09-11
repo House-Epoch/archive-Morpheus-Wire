@@ -36,3 +36,21 @@ expectations, authoring fixtures, reuse direction, event registration, module
 boundaries and documentation links. These failures are not waived or hidden.
 The live post-deploy probe and one coherent source-to-export/restart canary
 remain required by [[Deploy]].
+
+## Live continuation — diagnostic read contract
+
+The Blue Door live resume on 2026-09-11 exposed a second boundary mismatch:
+`production_prepare` stores machine look verdicts as observation artifacts, but
+the run read route required every diagnostic to be a manifest. The UI therefore
+reported an artifact identity error before it could show the saved verdict.
+The route now reads the three machine look stop reasons using their observation
+role and retains exact cloud identity validation.
+
+The retired repair-hold stop has an explicit resume action only when the current
+budget is authorized, revisions and candidate match, renderer capacity is clear,
+there are no unresolved decisions, and every recorded defect is LOOK_APPEND.
+Worker validation and SQL reservations still enforce paid receipt identity,
+creative locks, remaining funds, and attempts. This does not approve a look.
+
+Validation: 105 backend recovery/route tests and 38 review modal tests passed.
+The full live pipeline proof remains in progress.

@@ -23,6 +23,40 @@ SAVED_OBSERVATION_MESSAGE = (
     "Later work still follows your existing approvals, review policy and budget."
 )
 _PENDING = {"submitting", "submitted", "reconcile_required"}
+
+
+def saved_look_repair(*, run, job, result, detail, budget, reviews, project_id, user_id):
+    """Navigate past the retired repair-hold guard; worker/SQL still authorize spend."""
+    context = run['context']
+    stamp = context.get('revision_stamp')
+    issues = detail.get('look_preflight', {}).get('issues')
+    capacity = detail.get('renderer_capacity', {})
+    if (run.get('status') != 'pending_preparation'
+            or context.get('review_policy') != 'automatic_clear'
+            or context.get('refs', {}).get('visual_bible')
+            or job.get('status') != 'error' or job.get('job_key') != 'production_prepare'
+            or result.get('stage') != 'prepare' or result.get('run_id') != run['run_id']
+            or result.get('reason') != 'automatic_look_repair_budget_exhausted'
+            or budget.get('state') != 'authorized'
+            or budget.get('plan', {}).get('format') != 'ms.spend_authorization/v1'
+            or budget.get('revision_stamp') != stamp
+            or detail.get('format') != 'ms.machine_look_verdict/v1'
+            or detail.get('run_id') != run['run_id']
+            or detail.get('project_id') != project_id or detail.get('owner_user_id') != user_id
+            or detail.get('revision_stamp') != stamp
+            or detail.get('actor') != 'machine' or detail.get('decision') != 'repair'
+            or detail.get('stage') != 'look' or detail.get('policy') != 'automatic_clear'
+            or detail.get('unresolved_decisions') != []
+            or not isinstance(issues, list) or not issues
+            or any(not isinstance(issue, dict) or issue.get('code') != 'LOOK_APPEND' for issue in issues)
+            or capacity.get('available') is not True or capacity.get('blocked') is not False
+            or capacity.get('issues') != []
+            or not any(review.get('stage') == 'look' and review.get('current')
+                       and review.get('target_id') == detail.get('target_id')
+                       and review.get('candidate_reference') == detail.get('candidate_reference')
+                       for review in reviews)):
+        return None
+    return {'action': 'resume_authorized_look_repair', 'stage': 'prepare'}
 _REASONS = {
     ("awaiting_reconciliation", "SupabaseRequestError"),
     ("awaiting_wallet_settlement", "SupabaseRequestError"),

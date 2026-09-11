@@ -2047,7 +2047,8 @@ export interface ProductionDiagnostic {
   replacement?: { attempt_id: string; stage: 'prepare' | 'frames' | 'clips' };
   resolution?: { action: 'operator_attention' }
     | { action: 'resume_saved_work'; stage: 'frames' | 'clips'; attempt_ids: string[] }
-    | { action: 'resume_authorized_replacement'; stage: 'prepare' | 'frames' | 'clips' };
+    | { action: 'resume_authorized_replacement'; stage: 'prepare' | 'frames' | 'clips' }
+    | { action: 'resume_authorized_look_repair'; stage: 'prepare' };
 }
 
 export interface ProductionExecution {
@@ -2116,7 +2117,8 @@ export const ProductionRunsAPI = {
     if (current.run) {
       const full = await ProductionRunsAPI.get(projectId, current.run.run_id);
       const resolution = full.diagnostic?.resolution;
-      if (resolution && (resolution.action === 'resume_saved_work' || resolution.action === 'resume_authorized_replacement')
+      if (resolution && (resolution.action === 'resume_saved_work' || resolution.action === 'resume_authorized_replacement'
+          || resolution.action === 'resume_authorized_look_repair')
           && 'stage' in resolution) {
         return ProductionRunsAPI.approveStage(projectId, full.run, resolution.stage);
       }

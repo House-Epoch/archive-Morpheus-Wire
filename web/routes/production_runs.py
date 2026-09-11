@@ -385,7 +385,12 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                 result = (jobs[0].get('payload') or {}).get('ms_director_result') or {}
                 if result.get('run_id') == str(run_id) and result.get('status') == 'needs_input':
                     reference = result.get('diagnostic_reference')
-                    detail = await runs._json(project_id, actor, reference, 'manifest') if reference else {}
+                    # Machine look verdicts/blocks are observations; runtime
+                    # exception and paid-recovery envelopes are manifests.
+                    diagnostic_role = ('observation' if result.get('reason') in {
+                        'automatic_look_repair_budget_exhausted', 'automatic_look_repair_capability_blocked',
+                        'automatic_look_repair_requires_input'} else 'manifest')
+                    detail = await runs._json(project_id, actor, reference, diagnostic_role) if reference else {}
                     from web.production_recovery import saved_media_recovery
                     diagnostic = {
                         'job_id': jobs[0]['id'], 'reference': reference,
@@ -400,6 +405,13 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                         diagnostic['repairability'] = result.get('repairability')
                         diagnostic['stage'] = result.get('stage')
                         diagnostic['message'] = look_repair_message(reason)
+                    from web.production_recovery import saved_look_repair
+                    look_resume = saved_look_repair(run=row, job=jobs[0], result=result, detail=detail,
+                        budget=budget, reviews=reviews, project_id=project_id, user_id=actor)
+                    if look_resume:
+                        diagnostic['resolution'] = look_resume
+                        diagnostic['message'] = ('The saved visual plan needs a formatting repair. '
+                            'Resume repairs it within the existing authorization and attempt limits.')
                     if (row['context'].get('review_policy') == 'automatic_clear'
                             and detail.get('format') == 'ms.machine_take_blocked/v1'
                             and detail.get('actor') == 'machine' and detail.get('stage') == result.get('stage')):

@@ -466,3 +466,42 @@ def test_get_projects_exact_saved_recovery_or_safe_operator_action_without_raw_e
     service.dispatch.assert_not_awaited()
     service.client.rpc.assert_not_awaited()
     spawn.assert_not_awaited()
+
+@pytest.mark.parametrize('fault', [None, 'legacy', 'closed_budget', 'capacity', 'unresolved', 'stale', 'other_issue', 'candidate'])
+def test_saved_machine_look_reads_observation_and_only_resumes_current_schema_repair(harness, fault):
+    client, service, spawn, run_id, deps = harness
+    row = service.get.return_value
+    row['status'] = 'pending_preparation'
+    row['context']['review_policy'] = 'automatic_clear'
+    stamp = row['context']['revision_stamp']
+    candidate = {'artifact_id': 'candidate'}
+    review = {'stage': 'look', 'decision': 'pending', 'target_id': 'bible',
+              'revision_stamp': stamp, 'candidate_reference': candidate}
+    budget = {'state': 'authorized', 'revision_stamp': stamp, 'plan': {'format': 'ms.spend_authorization/v1'}}
+    detail = {'format': 'ms.machine_look_verdict/v1', 'run_id': run_id, 'project_id': 'test-project',
+              'owner_user_id': deps.current_actor_id(), 'revision_stamp': stamp, 'actor': 'machine',
+              'decision': 'repair', 'stage': 'look', 'policy': 'automatic_clear', 'target_id': 'bible',
+              'candidate_reference': candidate, 'unresolved_decisions': [],
+              'look_preflight': {'issues': [{'code': 'LOOK_APPEND'}]},
+              'renderer_capacity': {'available': True, 'blocked': False, 'issues': []}}
+    if fault == 'legacy': budget['plan']['format'] = 'legacy'
+    if fault == 'closed_budget': budget['state'] = 'closed'
+    if fault == 'capacity': detail['renderer_capacity']['blocked'] = True
+    if fault == 'unresolved': detail['unresolved_decisions'] = ['Keep owner choice']
+    if fault == 'stale': detail['revision_stamp'] = {'budget_revision': 'stale'}
+    if fault == 'other_issue': detail['look_preflight']['issues'].append({'code': 'LOOK_LOCKED'})
+    if fault == 'candidate': detail['candidate_reference'] = {'artifact_id': 'other'}
+    ref = {'artifact_id': 'verdict'}
+    result = {'status': 'needs_input', 'stage': 'prepare', 'run_id': run_id,
+              'reason': 'automatic_look_repair_budget_exhausted', 'diagnostic_reference': ref}
+    job = {'id': 'job', 'status': 'error', 'job_key': 'production_prepare', 'payload': {'ms_director_result': result}}
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value=budget))
+    service.reviews = AsyncMock(return_value=[review])
+    service._json = AsyncMock(return_value=detail)
+    service.client.select_rows = AsyncMock(side_effect=lambda table, **kw: [job] if table == 'morpheuswire_pipeline_jobs' else [])
+    response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
+    assert response.status_code == 200, response.text
+    service._json.assert_awaited_once_with('test-project', deps.current_actor_id(), ref, 'observation')
+    assert response.json()['diagnostic']['resolution']['action'] == (
+        'operator_attention' if fault else 'resume_authorized_look_repair')
+    spawn.assert_not_awaited()

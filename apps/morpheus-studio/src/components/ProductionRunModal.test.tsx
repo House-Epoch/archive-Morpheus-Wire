@@ -106,16 +106,19 @@ describe('production approval behavior', () => {
     expect(screen.queryByText('raw unknown future reason')).toBeNull();
   });
 
-  it('preserves explicit authorized replacement resumption without authorizing a second replacement', async () => {
+  it.each([
+    ['resume_authorized_replacement', 'Resume authorized replacement'],
+    ['resume_authorized_look_repair', 'Resume visual repair'],
+  ] as const)('resumes %s without authorizing a second replacement', async (action, label) => {
     vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });
     vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
       job_id: 'job-1', message: 'A separate replacement is already authorized.',
-      resolution: { action: 'resume_authorized_replacement', stage: 'prepare' },
+      resolution: { action, stage: 'prepare' },
     } });
     const approve = vi.spyOn(API.productionRuns, 'approveStage').mockResolvedValue({ status: 'queued' });
     const replace = vi.spyOn(API.productionRuns, 'authorizeReplacement');
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume authorized replacement' }));
+    fireEvent.click(await screen.findByRole('button', { name: label }));
     await waitFor(() => expect(approve).toHaveBeenCalledExactlyOnceWith('project-1', run, 'prepare'));
     expect(replace).not.toHaveBeenCalled();
   });
