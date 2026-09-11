@@ -68,6 +68,15 @@ def _missing_since(evidence: dict) -> datetime | None:
         return None
 
 
+def _unavailable_response(value: dict, *, request_digest: str, provider_request_id: str) -> bool:
+    """Require the worker's terminal cloud classification and elapsed window."""
+    first_seen = _missing_since(value)
+    return (value.get('failure_class') == 'provider_response_unavailable'
+        and first_seen is not None
+        and datetime.now(timezone.utc) - first_seen >= MISSING_RESPONSE_GRACE
+        and _missing_response(value, request_digest=request_digest, provider_request_id=provider_request_id))
+
+
 class PaidDirectorError(RuntimeError):
     """Redacted execution error; never contains an API key, prompt or body."""
 
@@ -529,9 +538,8 @@ class PaidImageDirector:
             if not retry_storage_limit_lookup:
                 for reference in attempt.get('diagnostic_manifests', []):
                     evidence = await self._read(project_id, user_id, reference, 'observation')
-                    if (evidence.get('failure_class') == 'provider_response_unavailable'
-                            and _missing_response(evidence, request_digest=request_digest,
-                                                  provider_request_id=attempt['provider_request_id'])):
+                    if _unavailable_response(evidence, request_digest=request_digest,
+                                             provider_request_id=attempt['provider_request_id']):
                         return {'status': 'operator_reconciliation', 'reason': 'provider_response_unavailable',
                                 'attempt': attempt, 'http_status': 404, 'diagnostic_reference': reference}
                     if _provider_storage_limit(evidence, request_digest=request_digest,

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from uuid import UUID, uuid5
 
-from pipeline.directing.paid import _missing_response, _provider_storage_limit
+from pipeline.directing.paid import _provider_storage_limit, _unavailable_response
 from pipeline.production.board import canonical
 from pipeline.production.runs import ProductionRunError, ProductionRuns
 
@@ -61,13 +61,13 @@ class ReasoningReplacements:
             if artifact.reference() != ref or artifact.role != 'observation' or artifact.media_type != 'application/json':
                 raise ProductionRunError('Original provider diagnostic identity changed')
             value = json.loads(raw)
-            predicate = _missing_response if unavailable_response else _provider_storage_limit
+            predicate = _unavailable_response if unavailable_response else _provider_storage_limit
             if predicate(value, request_digest=attempt['request_digest'],
                                        provider_request_id=attempt['provider_request_id']):
                 diagnostic = (ref, raw)
                 break
         if diagnostic is None:
-            raise ProductionRunError('Replacement requires exact retained provider missing-response evidence'
+            raise ProductionRunError('Replacement requires terminal provider missing-response evidence after its recovery window'
                 if unavailable_response else 'Replacement requires exact retained provider storage-limit evidence')
         failure_kind = 'provider_response_unavailable' if unavailable_response else 'provider_storage_limit'
         proof = {'format': 'ms.unavailable_reasoning_replacement_authorization/v1' if unavailable_response else 'ms.reasoning_replacement_authorization/v1',

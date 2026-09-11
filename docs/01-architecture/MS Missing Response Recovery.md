@@ -48,6 +48,14 @@ mandatory. New requests still pass the existing reservation/attempt/spend gates.
 An existing authorization yields the existing resume action instead of a second
 replacement. Authorization and stage queueing remain separate calls.
 
+The client-supplied mode cannot accelerate the recovery window. The service
+selects an exact immutable diagnostic with the worker's terminal classification
+and a valid timezone-aware `missing_since` at least ten minutes old. A first
+404 or unclassified older observation cannot authorize replacement. Six direct
+service cases reject absent, invalid, naive, recent or future timestamps and
+unclassified evidence. The live SQL RPC is executable only by `service_role`;
+neither `authenticated` nor `anon` can bypass the service check.
+
 The navigation action mounts the existing recovery dialog only for a classified
 replacement on the current idle project. Active Pause and normal continuation
 keep their behavior. Direct `startFromProject` calls refuse a pending replacement
