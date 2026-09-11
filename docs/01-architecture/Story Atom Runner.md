@@ -365,3 +365,18 @@ objects. Lantern Relay's saved three-frame coverage passed all target handoffs
 against its actual cloud graph, catalog and looks. A narrowly checked recovery
 action resumes the pre-purchase failure only with matching revisions, valid
 saved locks and no director or media attempts. No migration is required.
+
+## Complete coverage output capacity (2026-09-11)
+
+New current-contract Grok 4.6 coverage calls use a server-owned 32,768-token
+output ceiling. The exact route and its full tariff reservation are persisted
+before submission; archived 8,192-token requests retain their original bytes.
+The [provider's model specification](https://docs.x.ai/developers/grok-4-6)
+documents a 500,000-token context and no separate text output cap. This change
+does not enlarge project spend authorization or remove the request fuse.
+
+A settled, identity-matched coverage response explicitly truncated at the old
+ceiling can create one deterministic contract-repair successor. The raw response
+and its actual charge remain recorded; unknown failures and another truncation
+at the new ceiling stay blocked. Blue Door exposed this boundary with its
+37-moment coverage response ending mid-JSON. No migration is required.

@@ -191,6 +191,11 @@ async def saved_media_recovery(
         run=run, job=job, result=result, detail=detail)
     if frame_context:
         return frame_context
+    from web.coverage_output_recovery import saved_coverage_output
+    coverage_output = await saved_coverage_output(runs, project_id=project_id, user_id=user_id,
+        run=run, job=job, result=result, detail=detail)
+    if coverage_output:
+        return coverage_output
     if (run.get('status') == 'pending_preparation' and stage == 'prepare'
             and job.get('job_key') == 'production_prepare' and job.get('status') == 'error'
             and result.get('run_id') == run['run_id'] and result.get('target_id') == 'authoring_coverage'
