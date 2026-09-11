@@ -406,8 +406,22 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                         diagnostic['stage'] = result.get('stage')
                         diagnostic['message'] = look_repair_message(reason)
                     from web.production_recovery import saved_look_repair
-                    look_resume = saved_look_repair(run=row, job=jobs[0], result=result, detail=detail,
-                        budget=budget, reviews=reviews, project_id=project_id, user_id=actor)
+                    look_detail = detail
+                    replay_conflict = (detail.get('format') == 'ms.director_runtime_diagnostic/v1'
+                        and detail.get('run_id') == str(run_id) and detail.get('stage') == 'prepare'
+                        and detail.get('error_type') == 'SupabaseRequestError' and detail.get('database_code') == 'P0001'
+                        and any(site.get('function') == 'record_machine_look'
+                            and site.get('path') == 'pipeline/directing/machine_visual_review.py'
+                            for site in detail.get('failure_details', {}).get('call_sites', [])))
+                    if replay_conflict:
+                        prior = await runs.client.select_rows('morpheuswire_machine_look_verdicts', filters={
+                            'run_id': 'eq.' + str(run_id), 'owner_user_id': 'eq.' + actor,
+                            'order': 'created_at.desc', 'limit': '1'})
+                        look_detail = (await runs._json(project_id, actor, prior[0]['verdict_reference'], 'observation')
+                            if prior else {})
+                    look_resume = saved_look_repair(run=row, job=jobs[0], result=result, detail=look_detail,
+                        budget=budget, reviews=reviews, project_id=project_id, user_id=actor,
+                        replay_conflict=replay_conflict)
                     if look_resume:
                         diagnostic['resolution'] = look_resume
                         diagnostic['message'] = ('The saved visual plan needs a formatting repair. '

@@ -25,7 +25,7 @@ SAVED_OBSERVATION_MESSAGE = (
 _PENDING = {"submitting", "submitted", "reconcile_required"}
 
 
-def saved_look_repair(*, run, job, result, detail, budget, reviews, project_id, user_id):
+def saved_look_repair(*, run, job, result, detail, budget, reviews, project_id, user_id, replay_conflict=False):
     """Navigate past the retired repair-hold guard; worker/SQL still authorize spend."""
     context = run['context']
     stamp = context.get('revision_stamp')
@@ -36,7 +36,7 @@ def saved_look_repair(*, run, job, result, detail, budget, reviews, project_id, 
             or context.get('refs', {}).get('visual_bible')
             or job.get('status') != 'error' or job.get('job_key') != 'production_prepare'
             or result.get('stage') != 'prepare' or result.get('run_id') != run['run_id']
-            or result.get('reason') != 'automatic_look_repair_budget_exhausted'
+            or (result.get('reason') != 'automatic_look_repair_budget_exhausted' and not replay_conflict)
             or budget.get('state') != 'authorized'
             or budget.get('plan', {}).get('format') != 'ms.spend_authorization/v1'
             or budget.get('revision_stamp') != stamp

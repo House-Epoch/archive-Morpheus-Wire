@@ -90,6 +90,13 @@ async def saved_look(monkeypatch, problem=None):
         assert json.loads(params['p_receipt_canonical']) == receipt
         assert json.loads(params['p_visual_bible_canonical']) == bible
         verdict = json.loads(params['p_verdict_canonical'])
+        # The database compares the entire v1 document, including on replay.
+        # Runtime-only classification must not change these immutable bytes.
+        assert set(verdict) == {
+            'format', 'verdict_id', 'run_id', 'project_id', 'owner_user_id', 'stage', 'target_id',
+            'revision_stamp', 'candidate_reference', 'receipt_reference', 'owner_attempt_id',
+            'policy', 'decision', 'actor', 'reviewer_user_id', 'reason', 'look_preflight',
+            'renderer_capacity', 'unresolved_decisions', 'promoted_refs'}
         result = {'id': params['p_verdict_id'], 'verdict': verdict, 'verdict_reference': params['p_verdict_reference']}
         if result['id'] in journal:
             assert journal[result['id']] == result

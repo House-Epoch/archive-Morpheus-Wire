@@ -467,8 +467,9 @@ def test_get_projects_exact_saved_recovery_or_safe_operator_action_without_raw_e
     service.client.rpc.assert_not_awaited()
     spawn.assert_not_awaited()
 
+@pytest.mark.parametrize('replay', [False, True])
 @pytest.mark.parametrize('fault', [None, 'legacy', 'closed_budget', 'capacity', 'unresolved', 'stale', 'other_issue', 'candidate'])
-def test_saved_machine_look_reads_observation_and_only_resumes_current_schema_repair(harness, fault):
+def test_saved_machine_look_reads_observation_and_only_resumes_current_schema_repair(harness, fault, replay):
     client, service, spawn, run_id, deps = harness
     row = service.get.return_value
     row['status'] = 'pending_preparation'
@@ -498,10 +499,20 @@ def test_saved_machine_look_reads_observation_and_only_resumes_current_schema_re
     service.budget = SimpleNamespace(snapshot=AsyncMock(return_value=budget))
     service.reviews = AsyncMock(return_value=[review])
     service._json = AsyncMock(return_value=detail)
-    service.client.select_rows = AsyncMock(side_effect=lambda table, **kw: [job] if table == 'morpheuswire_pipeline_jobs' else [])
+    if replay:
+        result.pop('reason')
+        result['diagnostic_reference'] = {'artifact_id': 'replay-error'}
+        service._json.side_effect = [
+            {'format': 'ms.director_runtime_diagnostic/v1', 'run_id': run_id, 'stage': 'prepare',
+             'error_type': 'SupabaseRequestError', 'database_code': 'P0001',
+             'failure_details': {'call_sites': [{'function': 'record_machine_look',
+                 'path': 'pipeline/directing/machine_visual_review.py'}]}}, detail]
+    service.client.select_rows = AsyncMock(side_effect=lambda table, **kw:
+        [job] if table == 'morpheuswire_pipeline_jobs' else
+        [{'verdict_reference': ref}] if table == 'morpheuswire_machine_look_verdicts' else [])
     response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
     assert response.status_code == 200, response.text
-    service._json.assert_awaited_once_with('test-project', deps.current_actor_id(), ref, 'observation')
+    service._json.assert_any_await('test-project', deps.current_actor_id(), ref, 'observation')
     assert response.json()['diagnostic']['resolution']['action'] == (
         'operator_attention' if fault else 'resume_authorized_look_repair')
     spawn.assert_not_awaited()

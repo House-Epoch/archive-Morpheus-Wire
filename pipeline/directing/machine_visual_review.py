@@ -73,8 +73,7 @@ async def verify_machine_look(runtime, candidate, bible):
         'request_text': request_text, 'input_text': input_text, 'attempt_id': attempt_id}
 
 
-async def record_machine_look(runtime, row, candidate, proof, checked, capacity, bible, promoted_refs,
-                              classification=None):
+async def record_machine_look(runtime, row, candidate, proof, checked, capacity, bible, promoted_refs):
     candidate_value, candidate_text = await _document(runtime, row['candidate_reference'], 'manifest')
     if candidate_value != candidate:
         raise DirectorInputError('Machine look candidate changed before its decision')
@@ -102,9 +101,9 @@ async def record_machine_look(runtime, row, candidate, proof, checked, capacity,
         'reason': ('The exact paid visual draft preserves its supplied references and passes semantic and renderer checks.'
             if accept else 'Repair the recorded semantic, renderer-capacity or unresolved visual constraints within the approved limits; preserve the complete creative brief and locks.'),
         'look_preflight': checked, 'renderer_capacity': capacity,
-        'unresolved_decisions': bible['unresolved_decisions'], 'promoted_refs': promoted_refs,
-        'repair_causes': (classification or {}).get('repair_causes') or [],
-        'repairability': (classification or {}).get('repairability')}
+        # This immutable v1 document is also validated exactly by SQL. Repair
+        # classification belongs on the runtime result, not the replay key.
+        'unresolved_decisions': bible['unresolved_decisions'], 'promoted_refs': promoted_refs}
     reference = await runtime.put(verdict, 'observation')
     result = await runtime.client.rpc('morpheuswire_record_machine_look_verdict', {
         **ProductionBudget._ids(runtime.identity['run_id'], runtime.identity['user_id']),

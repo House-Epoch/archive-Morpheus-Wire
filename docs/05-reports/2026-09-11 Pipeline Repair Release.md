@@ -54,3 +54,14 @@ creative locks, remaining funds, and attempts. This does not approve a look.
 
 Validation: 105 backend recovery/route tests and 38 review modal tests passed.
 The full live pipeline proof remains in progress.
+
+The first live retry then exposed `machine_look_replay_conflict`: runtime repair
+classification had been added to the immutable v1 verdict even though SQL
+compares its complete original shape. Removed those extra verdict fields;
+classification remains on runtime repair/results. This preserves historical
+verdict bytes and the database's exact evidence checks. The recovery display can
+also recover this recorded machine-verdict replay failure only by reading its
+original owned observation and applying the same current-budget, candidate,
+revision, schema-only and capacity checks. No queue rows or verdicts were edited.
+
+Validation: 135 backend tests pass, including strict v1 shape and replay recovery.

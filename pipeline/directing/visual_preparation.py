@@ -235,8 +235,7 @@ async def consume_visual_review(runtime):
                 reason=classification['reason_code'], diagnostic_reference=diagnostic,
                 repair_causes=classification['repair_causes'], repairability=classification['repairability'])
         if not checked['valid'] or capacity['blocked'] or bible['unresolved_decisions']:
-            verdict = await record_machine_look(runtime, row, candidate, proof, checked, capacity, bible, {},
-                classification=classification)
+            verdict = await record_machine_look(runtime, row, candidate, proof, checked, capacity, bible, {})
             stop = look_repair_stop(
                 authorization=repair_authorization(plan=runtime.context['plan'], purpose='contract_repair'),
                 classification=classification)
