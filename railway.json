@@ -7,7 +7,7 @@
   "deploy": {
     "healthcheckPath": "/ready",
     "healthcheckTimeout": 30,
-    "drainingSeconds": "660",
+    "drainingSeconds": 660,
     "restartPolicyType": "ON_FAILURE",
     "restartPolicyMaxRetries": 25
   }
