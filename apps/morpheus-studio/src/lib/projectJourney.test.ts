@@ -4,6 +4,7 @@ import {
   journeySectionAvailable,
   journeySectionForTab,
   journeySectionsForScopes,
+  journeyWorkingSection,
   preferredWorldTab,
   worldSectionForTab,
 } from './projectJourney';
@@ -30,6 +31,27 @@ describe('project journey', () => {
   it('builds scope-shaped client journeys', () => {
     expect(journeySectionsForScopes(['film']).map((item) => item.id)).toEqual(['project', 'world', 'frames', 'video']);
     expect(journeySectionsForScopes(['comic']).map((item) => item.id)).toEqual(['project', 'world', 'pages']);
+  });
+
+  it('keeps comic visual production on Pages instead of hidden film steps', () => {
+    expect(journeyWorkingSection('generating_frames', ['comic'])).toBe('pages');
+    expect(journeyWorkingSection('timeline_review', ['comic'])).toBe('pages');
+    expect(journeyWorkingSection('generating_video', ['comic'])).toBe('pages');
+    expect(journeyWorkingSection('video_review', ['comic'])).toBe('pages');
+    expect(journeyProgressLabel('generating_frames', ['comic'])).toBe('Drawing');
+    expect(journeyProgressLabel('generating_video', ['comic'])).toBe('Composing');
+
+    expect(journeyWorkingSection('generating_frames', ['film'])).toBe('frames');
+    expect(journeyWorkingSection('generating_video', ['film'])).toBe('video');
+
+    expect(journeySectionAvailable('pages', {
+      status: 'generating_frames',
+      scopes: ['comic'],
+      worldCount: 3,
+      frameCount: 0,
+      videoCount: 0,
+      pageCount: 0,
+    })).toBe(true);
   });
 
   it('makes authored content visible regardless of the mechanical gate', () => {
