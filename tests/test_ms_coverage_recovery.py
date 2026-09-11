@@ -15,7 +15,8 @@ def evidence():
         'spend_authorization': plan, 'assignment': {'scene_allocations': [
             {'scene_id': 'scene_1', 'minimum': 1, 'target': 1, 'maximum': 1}]}}}}
     response = {'request_id': 'owner_1', 'status': 'needs_replan', 'result': None,
-                'errors': [{'code': 'FrameBudgetTooSmall', 'severity': 'blocking'}]}
+                'errors': [{'code': 'FrameBudgetTooSmall', 'severity': 'blocking'},
+                           {'code': 'ChronologyExceedsExactFrameCap', 'severity': 'blocking'}]}
     return plan, request, response
 
 

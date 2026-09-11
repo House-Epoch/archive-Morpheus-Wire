@@ -17,5 +17,6 @@ def legacy_coverage_rejection(plan, request, response):
         and any(isinstance(error, dict) and error.get('code') in {'FrameBudgetTooSmall', 'allocation_max_below_story_need'}
                 for error in errors)
         and all(isinstance(error, dict) and error.get('code') in {
-                    'FrameBudgetTooSmall', 'allocation_max_below_story_need', 'chronology_cannot_pack', 'beats_require_distinct_stills'}
+                    'FrameBudgetTooSmall', 'ChronologyExceedsExactFrameCap', 'allocation_max_below_story_need',
+                    'chronology_cannot_pack', 'beats_require_distinct_stills'}
                 and error.get('severity') == 'blocking' for error in errors))
