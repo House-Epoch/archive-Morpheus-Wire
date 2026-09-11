@@ -510,14 +510,16 @@ def prepare_production_authoring(*, projected_graph: dict, source_text: str, run
         'context_manifest': context}
     instruction = PROMPT.read_text(encoding='utf-8')
     if _sequential_coverage(runtime):
+        instruction = instruction.replace('within the supplied numerical scene\nallocations',
+            'under the sequential coverage policy below').replace('multiple approved slots', 'multiple frames').replace(
+            'an authorized frame budget too small\nto carry the required story needs_replan',
+            'missing source authority requires explicit owner input')
         instruction += ('\nCoverage policy: sequential. The scene_allocations numbers and BudgetPlan frame counts '
             'are legacy schema padding, NOT scene quotas or production limits. Preserve scene_allocations '
             'unchanged only for wire compatibility. Author as many truthful frames as complete source coverage '
             'requires; do not return FrameBudgetTooSmall because of that padding. production_guidance.desired_frame_count '
             'is pacing guidance only. Combine compatible moments without inventing filler or omitting required moments. '
             'Morpheus reserves each actual provider request under the separate financial authorization.\n')
-    else:
-        instruction += '\nCoverage policy: legacy fixed allocation. Each scene must have exactly its assigned target frame count.\n'
     record = {'format': FORMAT, 'request_id': runtime['request_id'], 'phase': phase,
         'owner': 'coverage_planner' if phase == 'coverage' else 'video_performance_agent',
         'instruction': instruction, 'response_schema': output_schema, 'task': task}
