@@ -16,6 +16,9 @@ from storyatom.waves.runner import WaveRunner
 class NeverCalledPool:
     config = SimpleNamespace(max_concurrency=1, gate_waves=())
 
+    def for_agent(self, spec):
+        return self.for_model(spec.model)
+
     def for_model(self, _model: str):
         raise AssertionError("Wave 8 must never request an LLM client")
 

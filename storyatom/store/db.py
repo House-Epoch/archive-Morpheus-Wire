@@ -309,6 +309,24 @@ class Store:
                              receipt_hash: str = '', prefix_hash: str = '',
                              source_revision: str = '') -> int:
         with self._lock, self._conn:
+            from storyatom.llm.submissions import journal_enabled
+            journaled = journal_enabled()
+            if journaled:
+                self._conn.execute('''CREATE TABLE IF NOT EXISTS submission_intents (
+                    project TEXT NOT NULL, sequence INTEGER NOT NULL, id TEXT NOT NULL UNIQUE,
+                    PRIMARY KEY(project,sequence))''')
+                pending = self._conn.execute('''SELECT * FROM authoring_calls WHERE project=?
+                    AND agent=? AND scope=? AND (target=? OR ?=1) AND status='started' ORDER BY sequence DESC''',
+                    (self.project,agent,scope or '',target or '',int(bool(source_revision)))).fetchall()
+                if pending:
+                    from storyatom.contracts import ContractError
+                    marker = self._conn.execute('SELECT id FROM submission_intents WHERE project=? AND sequence=?',
+                        (self.project,pending[0]['sequence'])).fetchone()
+                    if (len(pending) == 1 and marker is not None and pending[0]['target'] == (target or '') and pending[0]['receipt_hash'] == receipt_hash
+                            and pending[0]['source_revision'] == source_revision):
+                        return int(pending[0]['sequence'])
+                    raise ContractError('SEMANTIC_OUTCOME_UNKNOWN', f'/agents/{agent}',
+                        'Existing submission has no matching recoverable intent; replacement is prohibited')
             attempt, reason = 0, ''
             if source_revision:
                 from storyatom.contracts import ContractError
@@ -335,7 +353,12 @@ class Store:
             """, (self.project, run, agent, wave, scope or '', target or '',
                   receipt_hash or '', prefix_hash or '', source_revision,
                   receipt_hash if source_revision else '', attempt, reason))
-            return int(cursor.lastrowid)
+            sequence = int(cursor.lastrowid)
+            if journaled:
+                from uuid import uuid4
+                self._conn.execute('INSERT INTO submission_intents(project,sequence,id) VALUES (?,?,?)',
+                                   (self.project,sequence,str(uuid4())))
+            return sequence
 
     def publish_preserved_chrono(self, **request) -> dict:
         """Publish an exact delivered replacement without altering paid history."""

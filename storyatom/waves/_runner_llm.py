@@ -650,7 +650,7 @@ class WaveRunner:
             return report
         ctx = _Context(
             spec=spec,
-            client=self.client_pool.for_model(spec.model),
+            client=self.client_pool.for_agent(spec),
             report=report,
             scope=self.policy.scope.name if spec.scope_sensitive else None,
             # Only a gated agent carries the tier. Its wave exists because the
@@ -898,6 +898,18 @@ class WaveRunner:
                             if not estimate["fits"]:
                                 raise ContractError("CHRONO_OUTPUT_CAPACITY", "/agents/chrono_agent",
                                     "Output contract requires repair before purchase: " + json.dumps(estimate, sort_keys=True))
+                        if (ctx.spec.name == 'viewer_agent' and ctx.directory is not None
+                                and not self.store._conn.execute("SELECT 1 FROM authoring_calls WHERE project=? AND agent=? AND scope=? AND status='started'",
+                                    (self.store.project,ctx.spec.name,ctx.scope or '')).fetchone()):
+                            from storyatom.waves.viewer_capacity import estimate_viewer_output
+                            from storyatom.config import load_config
+                            estimate = estimate_viewer_output(ctx.directory,
+                                len(self.store.nodes(scope=ctx.scope, prefix='chr_')),
+                                load_config().xai_max_output_tokens)
+                            self._emit('call.output_feasibility', agent=ctx.spec.name, **estimate)
+                            if estimate['fits_observed_rates'] is False:
+                                raise ContractError('VIEWER_OUTPUT_CAPACITY', '/agents/viewer_agent',
+                                    'Measured output capacity requires review before purchase: '+json.dumps(estimate,sort_keys=True))
                         authoring_call = self.store.begin_authoring_call(
                             run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
                             scope=ctx.scope, target=target,
@@ -929,6 +941,8 @@ class WaveRunner:
                             usage=result.usage,
                             response_text=result.text,
                         )
+                        from storyatom.llm.submissions import complete_submission
+                        await complete_submission(self.store, authoring_call)
                 finally:
                     self._in_flight = max(0, self._in_flight - 1)
         except BaseException as exc:

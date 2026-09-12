@@ -124,6 +124,9 @@ class FakePool:
         self.retry = RetryPolicy(attempts=3, base_delay=0.0, max_delay=0.0)
         self.models: list[str] = []
 
+    def for_agent(self, spec):
+        return self.for_model(spec.model)
+
     def for_model(self, model: str) -> FakeClient:
         self.models.append(model)
         return self.client

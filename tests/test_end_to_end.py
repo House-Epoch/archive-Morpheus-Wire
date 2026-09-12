@@ -146,6 +146,9 @@ class ScriptedPool:
         self.retry = RetryPolicy(attempts=2, base_delay=0.0, max_delay=0.0)
         self.tiers: list[str] = []
 
+    def for_agent(self, spec):
+        return self.for_model(spec.model)
+
     def for_model(self, model: str) -> ScriptedClient:
         self.tiers.append(model)
         return self.client

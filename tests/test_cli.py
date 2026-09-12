@@ -91,6 +91,9 @@ class _FakePool:
         self.clients: dict[str, _FakeClient] = {}
         self.calls: list[tuple[str, str]] = []
 
+    def for_agent(self, spec):
+        return self.for_model(spec.model)
+
     def for_model(self, model: str) -> _FakeClient:
         if model not in self.clients:
             self.clients[model] = _FakeClient(tier=model, calls=self.calls)
