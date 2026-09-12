@@ -87,5 +87,22 @@ available. No layout, dispatch or recovery permission changed.
 
 Focused component/journey tests: 11 passed; TypeScript and targeted lint passed.
 The in-app browser fixture showed the corrected repair labels, preserved silent
-moment and blocked Frames/Video. Its separate release still requires all four
-CI jobs, matching deployments and the live probe before being called deployed.
+moment and blocked Frames/Video.
+
+[#776](https://github.com/House-Epoch/morpheus-wire/pull/776) passed all four
+checks ([CI 34724762969](https://github.com/House-Epoch/morpheus-wire/actions/runs/34724762969))
+and deployed `bb4ff0767b8d3f7529cc70fbd9dc008e3d59d1fd` on both services with
+matching pins. The [deployment probe](https://github.com/House-Epoch/morpheus-wire/actions/runs/34725597516)
+passed. However, the owner-signed-in Orchid browser check found the silent-event
+copy fixed while “Creating” remained. This was not accepted as a complete UI fix.
+
+The follow-up extracts Navigation's existing worker-execution selection for all
+three surfaces. The workspace snapshot can lag the worker row; the failed
+`atom_outline` execution (`storyatom_outcome_unknown`, system recovery) must
+outrank both that snapshot and old preproduction replanning. Component tests and
+the browser fixture now reproduce this actual disagreement instead of supplying
+identical workspace and worker states. No selection priority or dispatch behavior
+changes. The activity strip also retains unresolved authoring failures instead
+of treating them as superseded by an inferred reference phase. Its stopped
+status is independently tested. This correction requires its own CI, deployment
+and live Orchid check.

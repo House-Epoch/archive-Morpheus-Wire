@@ -30,6 +30,7 @@ import {
   isStatusUnavailableWorker,
   workerStatusUnavailable,
   workerWithRuntimeExecution,
+  projectExecutionForDisplay,
 } from './workerActivityState';
 import { getEconomyBalance, type EconomyBalance } from '../lib/economyApi';
 import type { ExecutionState } from '../types';
@@ -217,22 +218,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     skeletonPlan?.scenes?.length ||
     0;
   const visibleWorkers = (workers || []).map(workerWithRuntimeExecution);
-  const workerExecution = visibleWorkers
-    .map((worker) => worker.execution)
-    .filter((value): value is ExecutionState => Boolean(value))
-    .filter((value) => !isHistoricalPipelineFailure(value))
-    .sort((left, right) => {
-      const priority: Record<string, number> = {
-        replanning: 80,
-        failed: 90,
-        generating: 70,
-        queued: 60,
-        blocked: 50,
-        paused: 40,
-      };
-      return (priority[right.state] || 0) - (priority[left.state] || 0);
-    })[0];
-  const shellExecution = workerExecution || executionState;
+  const shellExecution = projectExecutionForDisplay(workers || [], executionState);
   const hasInflightWorker = visibleWorkers.some((w) => {
     const status = String(w?.status || '').toLowerCase();
     return status === 'running' || status === 'queued' || status === 'idle';

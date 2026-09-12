@@ -13,11 +13,36 @@ import {
   isStatusUnavailableWorker,
   REVISION_RETRACK_WAIT_COPY,
   workerStatusUnavailable,
+  projectExecutionForDisplay,
 } from './workerActivityState';
 
 function project(status: string, progress = 0): Project {
   return { id: 'p1', name: 'Test', status, progress } as Project;
 }
+
+describe('projectExecutionForDisplay', () => {
+  it('does not treat unknown paid authoring as superseded by the reference phase', () => {
+    const failed: WorkerStatus = { id: 'atom_outline', name: 'Story', status: 'error', progress: 0, targetPhase: 1,
+      execution: { state: 'failed', jobKey: 'atom_outline', reasonCode: 'storyatom_outcome_unknown', requiresUserInput: false,
+        recoveryMode: 'system', action: 'none', retryable: false, displayMessage: 'Request needs reconciliation' } };
+    const display = getWorkerDisplayState(project('generating_references'), [failed], null,
+      { state: 'generating', jobKey: 'reference_build', action: 'wait', retryable: false, displayMessage: 'Making references' });
+    expect(display.primaryWorker?.id).toBe('atom_outline');
+    expect(display.primaryWorker?.status).toBe('error');
+    expect(display.statusLabel).toBe('Needs attention');
+    expect(display.supportingMessage).toBe('Request needs reconciliation');
+  });
+  it('keeps historical failures out of the current display and falls back without workers', () => {
+    const current: WorkerStatus = { id: 'atom_outline', name: 'Story', status: 'running', progress: 10,
+      execution: { state: 'generating', jobKey: 'atom_outline', action: 'wait', retryable: false, displayMessage: 'Writing' } };
+    const historical: WorkerStatus = { id: 'old', name: 'Earlier', status: 'error', progress: 0,
+      execution: { state: 'failed', statusClass: 'failed_nonblocking', action: 'none', retryable: false, displayMessage: 'Earlier failure' } };
+    expect(projectExecutionForDisplay([historical, current])?.state).toBe('generating');
+    expect(projectExecutionForDisplay([historical], current.execution)).toBe(current.execution);
+    expect(projectExecutionForDisplay([], current.execution)).toBe(current.execution);
+    expect(projectExecutionForDisplay([])).toBeNull();
+  });
+});
 
 describe('workerStatusUnavailable', () => {
   it('marks the placeholder row as a status-poll failure, not a failed job', () => {

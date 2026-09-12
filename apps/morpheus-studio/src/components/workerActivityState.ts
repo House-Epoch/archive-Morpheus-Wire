@@ -5,7 +5,17 @@ import {
   executionStateLabel,
   humanizeWorkerFailure,
 } from '../lib/pipelineDisplay';
-import { isPipelineFailureActionable } from '../lib/projectPipelineState';
+import { isHistoricalPipelineFailure, isPipelineFailureActionable } from '../lib/projectPipelineState';
+
+/** Keep the header and story surfaces on the same current worker authority. */
+export function projectExecutionForDisplay(workers: readonly WorkerStatus[], fallback?: ExecutionState | null): ExecutionState | null {
+  const priority: Record<string, number> = { replanning: 80, failed: 90, generating: 70, queued: 60, blocked: 50, paused: 40 };
+  return workers.map(workerWithRuntimeExecution)
+    .map((worker) => worker.execution)
+    .filter((value): value is ExecutionState => Boolean(value))
+    .filter((value) => !isHistoricalPipelineFailure(value))
+    .sort((left, right) => (priority[right.state] || 0) - (priority[left.state] || 0))[0] || fallback || null;
+}
 
 function clampProgress(value: number): number {
   return Math.max(0, Math.min(100, value));
@@ -418,7 +428,9 @@ export function getWorkerDisplayState(
   const failureIsSuperseded = (worker: WorkerStatus): boolean => {
     // An inferred later stage cannot accept an incomplete source. Only a
     // newer durable execution result can clear this structural failure.
-    if (worker.execution?.reasonCode === 'storyatom_authoring_incomplete') return false;
+    if (worker.execution?.reasonCode === 'storyatom_authoring_incomplete' ||
+      (worker.execution?.jobKey === 'atom_outline' && worker.execution.state === 'failed' &&
+        !isHistoricalPipelineFailure(worker.execution))) return false;
     const failedPhase = worker.targetPhase ?? 0;
     if (failedPhase > 0 && failedPhase < statusPhaseFrontier) {
       return true;

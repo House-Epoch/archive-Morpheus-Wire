@@ -35,15 +35,22 @@ beforeEach(() => {
     scriptText: '',
     currentProject: null,
     executionState: null,
+    workers: [],
   }, false);
 });
 
 describe('ProjectScriptSurface', () => {
-  it.each(['generating_references', 'generating_assets'] as const)('projects stopped authoring over stale %s without hiding the story', (status) => {
+  it.each(['generating_references', 'generating_assets'] as const)('projects the failed worker over stale %s and workspace execution without hiding the story', (status) => {
     useMorpheusStore.setState({
       currentProject: { id: 'repair', status } as Project,
-      executionState: { state: 'failed', jobKey: 'atom_outline', reasonCode: 'storyatom_authoring_incomplete',
-        requiresUserInput: false, recoveryMode: 'system', action: 'none', retryable: false, displayMessage: 'Saved response needs reconciliation.' },
+      executionState: { state: 'generating', jobKey: 'reference_build', action: 'wait', retryable: false, displayMessage: 'Making references' },
+      workers: [
+        { id: 'preproduction_build', name: 'Earlier preparation', status: 'error', progress: 0,
+          execution: { state: 'replanning', jobKey: 'preproduction_build', action: 'retry', retryable: true, displayMessage: 'Needs a new plan' } },
+        { id: 'atom_outline', name: 'Story', status: 'error', progress: 0,
+          execution: { state: 'failed', jobKey: 'atom_outline', reasonCode: 'storyatom_outcome_unknown',
+            requiresUserInput: false, recoveryMode: 'system', action: 'none', retryable: false, displayMessage: 'Saved response needs reconciliation.' } },
+      ],
       outlineSockets: { surface: 'outline', ready: true, labels: {}, unresolved: [], values: {
         'outline.items': [{ id: 'chr_0001', lane_seq: 1, line: 'The pavilion stands silent.', dialogueLines: [] }],
       } },
@@ -60,7 +67,8 @@ describe('ProjectScriptSurface', () => {
 
   it('projects a live authoring job onto Project even when the stored stage says references', () => {
     useMorpheusStore.setState({ currentProject: { id: 'repair', status: 'generating_references' } as Project,
-      executionState: { state: 'generating', jobKey: 'atom_outline', action: 'wait', retryable: false, displayMessage: 'Authoring' } });
+      workers: [{ id: 'atom_outline', name: 'Story', status: 'running', progress: 10,
+        execution: { state: 'generating', jobKey: 'atom_outline', action: 'wait', retryable: false, displayMessage: 'Authoring' } }] });
     const { container } = render(<><ProjectJourneyTabs activeTab="outline" onChange={() => {}} /><ProjectScriptSurface /></>);
     expect(screen.getAllByText('Writing')).toHaveLength(2);
     expect(container.querySelector('[data-section="project"]')?.classList.contains('is-working')).toBe(true);
