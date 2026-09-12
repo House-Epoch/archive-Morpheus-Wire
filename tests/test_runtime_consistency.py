@@ -1,0 +1,48 @@
+import json
+import logging
+
+from core.runtime_consistency import project_runtime_projection, outline_watchdog_seconds
+
+
+def test_active_authoring_overrides_artifact_ready_and_reports_contradictions():
+    original = {'status': 'ready', 'metadata': {'sourceFiles': ['story.md', 'pitch.md']}}
+    row = {'job_key': 'atom_outline', 'status': 'running', 'message': 'Rendering references',
+           'payload': {'dispatch_revision': 'dev', 'worker_build_revision': '52c5a6883aba'}}
+    view, anomalies = project_runtime_projection(original, [row])
+    assert view['status'] == 'authoring'
+    assert view['artifactStatus'] == 'ready'
+    assert view['metadata']['inputFileInventory'] == ['story.md', 'pitch.md']
+    assert 'sourceFiles' not in view['metadata']
+    assert original['metadata']['sourceFiles'] == ['story.md', 'pitch.md']
+    assert set(anomalies) == {'ready_with_active_authoring', 'authoring_with_reference_progress', 'deployed_job_missing_dispatch_revision'}
+    row['status'] = 'error'
+    assert project_runtime_projection(original, [row])[0]['status'] == 'needs_repair'
+
+
+def test_outline_execution_cannot_inherit_reference_stage(tmp_path, monkeypatch):
+    from web.workspace_phase_status import pipeline_runtime_progress
+    monkeypatch.setattr('web.workspace_progress_storyatom.derive_storyatom_status', lambda *a: ('generating_references', 50))
+    view = pipeline_runtime_progress(tmp_path, {}, 1, {'status': 'running', 'progress': 50})
+    assert view['activePhase'] == 1
+    assert 'reference' not in view['message'].lower()
+    assert view['progress'] < 20
+
+
+def test_outline_watchdog_follows_provider_with_save_margin(monkeypatch):
+    monkeypatch.delenv('MORPHEUSWIRE_WORKER_OUTLINE_WATCHDOG_SECONDS', raising=False)
+    monkeypatch.setenv('OPENAI_REQUEST_TIMEOUT_SECONDS', '1800')
+    assert outline_watchdog_seconds() == 2040
+    monkeypatch.setenv('OPENAI_REQUEST_TIMEOUT_SECONDS', '2400')
+    assert outline_watchdog_seconds() == 2640
+    monkeypatch.setenv('MORPHEUSWIRE_WORKER_OUTLINE_WATCHDOG_SECONDS', '1')
+    assert outline_watchdog_seconds() == 2640
+
+
+def test_uvicorn_preserves_real_log_severity():
+    from core.logging import StructuredFormatter, uvicorn_logging_config
+    config = uvicorn_logging_config('web-gateway')
+    assert config['handlers']['console']['stream'] == 'ext://sys.stdout'
+    formatter = StructuredFormatter(service_name='web-gateway', as_json=True)
+    for level in (logging.INFO, logging.ERROR):
+        record = logging.LogRecord('uvicorn.error', level, '', 0, 'startup or failure', (), None)
+        assert json.loads(formatter.format(record))['level'] == logging.getLevelName(level)

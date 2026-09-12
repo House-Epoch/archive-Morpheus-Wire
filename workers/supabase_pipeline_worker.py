@@ -9520,6 +9520,9 @@ async def _run_claimed_job_body(
         if int(target_phase or 0) >= 5
         else STUCK_PROGRESS_REQUEUE_SECONDS
     )
+    if job_key == "atom_outline":
+        from core.runtime_consistency import outline_watchdog_seconds
+        stuck_threshold = outline_watchdog_seconds()
     stuck_watchdog = StuckProgressWatchdog(
         target_phase=target_phase,
         threshold_seconds=stuck_threshold,
