@@ -146,3 +146,17 @@ def test_tail_resume_requires_current_complete_authorship(checkpoint, monkeypatc
     monkeypatch.setattr(adapter,'project_scope',lambda *_: 'comic')
     monkeypatch.setattr(adapter,'_stage3_package_complete',lambda *_: package_ready)
     assert adapter.script_tail_resume_ready(checkpoint.parent) is expected
+
+
+def test_accepted_global_artifact_retires_legacy_packet_obligation(checkpoint):
+    from pipeline.storyatom.authoring_checkpoint import unfinished_authorship
+    with sqlite3.connect(checkpoint/'store.db') as c:
+        c.execute("alter table authoring_calls add column superseded_by text default ''")
+        c.execute("insert into authoring_calls values(4,'story','viewer_agent','comic','chr_0001__chr_0024','incomplete','3.5','')")
+    assert unfinished_authorship(checkpoint, 'comic') == ('viewer_agent:chr_0001__chr_0024',)
+    assert not stage3_authorship_complete(checkpoint, 'comic')
+    with sqlite3.connect(checkpoint/'store.db') as c:
+        c.execute("insert into authoring_calls values(5,'story','viewer_agent','comic','','complete','3.5','')")
+        c.execute("update authoring_calls set superseded_by='global:5' where sequence=4")
+    assert unfinished_authorship(checkpoint, 'comic') == ()
+    assert stage3_authorship_complete(checkpoint, 'comic')

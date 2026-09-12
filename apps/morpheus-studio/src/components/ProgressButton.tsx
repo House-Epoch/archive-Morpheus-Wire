@@ -222,9 +222,12 @@ export function ProgressButton({
     state.mode === 'retry' &&
       revisionRetryRequested,
   );
+  const systemRepair = execution?.requiresUserInput === false &&
+    (execution.recoveryMode === 'automatic' || execution.recoveryMode === 'system');
   const isAuthoringRepair = state.mode === 'retry' && execution?.reasonCode === 'storyatom_authoring_incomplete';
   const clickable =
     !disabled &&
+    !systemRepair &&
     !isBusy &&
     !uploadLocked &&
     (progressView || (state.mode === 'approve' && canApprove) ||
@@ -239,7 +242,9 @@ export function ProgressButton({
       ? outlineWaitLabel(OUTLINE_WAIT_MINUTES)
       : scriptWaitLabel(scriptWaitMinutes);
   // Sentence-case to match .nav-project-name-pill (no all-caps UI chrome).
-  const baseLabel = uploadLocked
+  const baseLabel = systemRepair
+    ? execution?.recoveryMode === 'automatic' ? 'repairing story' : 'story needs repair'
+    : uploadLocked
     ? 'uploading'
     : isBusy
       ? state.mode === 'export'
@@ -348,7 +353,7 @@ export function ProgressButton({
         state.transport === 'playing' ? true : state.transport === 'paused' ? false : undefined
       }
       aria-label={
-        ariaLabel || (isAuthoringRepair ? 'Resume story authoring from preserved work' : null) ||
+        (systemRepair ? execution?.displayMessage : null) || ariaLabel || (isAuthoringRepair ? 'Resume story authoring from preserved work' : null) ||
         (uploadLocked ? uploadLockTitle : '') ||
         (reviewLabel && state.mode === 'approve' ? reviewLabel : '') ||
         (isRevisionRetry
@@ -382,6 +387,7 @@ export function ProgressButton({
                           : `${waveLabel} in progress, ${fillPct}%`)
       }
       title={
+        (systemRepair ? execution?.displayMessage : null) ||
         // While the lock holds, why the button will not move is the only thing
         // worth explaining — so the lock copy outranks everything below it. The
         // caller's own title still wins over the generic wording when it has

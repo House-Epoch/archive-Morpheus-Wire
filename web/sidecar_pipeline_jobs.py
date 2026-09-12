@@ -560,7 +560,7 @@ _REASON_ALIASES = {
 }
 
 _REASON_COPY = {
-    "storyatom_authoring_incomplete": "Story authoring needs repair. Chronology or another story section is incomplete. Automatic continuation stopped; resume the preserved work to continue.",
+    "storyatom_authoring_incomplete": "Story authoring needs repair. Chronology or another story section is incomplete. Automatic continuation stopped. Preserved work is available for system repair.",
     "authoring_revision_mismatch": REVISION_RETRACK_WAIT_COPY,
     "worker_build_revision_mismatch": "Waiting for an updated worker to become available.",
     "project_execution_fence_busy": "Waiting for another task in this project to finish.",
@@ -891,6 +891,14 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
     }.get(state, "wait" if state in {"queued", "generating", "blocked"} else "none")
     if state == "replanning" and retryable:
         action = "retry"
+    requires_user_input = payload.get("requires_user_input", payload.get("requiresUserInput"))
+    recovery_mode = payload.get("recovery_mode", payload.get("recoveryMode"))
+    if reason_code == "storyatom_authoring_incomplete" and state == "failed":
+        requires_user_input = False
+        recovery_mode = recovery_mode if recovery_mode in {"automatic", "system"} else "system"
+    if requires_user_input is False and recovery_mode in {"automatic", "system"}:
+        retryable, action = False, "none"
+        resolution_action = "system_contract_repair"
     current_revision = _row_payload_text(
         row,
         payload,
@@ -963,6 +971,8 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         or ("stale" if state == "replanning" else None),
         "reasonCode": reason_code or None,
         "failureOwner": failure_owner_for_reason(reason_code),
+        "requiresUserInput": requires_user_input if isinstance(requires_user_input, bool) else None,
+        "recoveryMode": recovery_mode if recovery_mode in {"automatic", "system"} else None,
         "displayMessage": (
             "Review the generated production draft to continue."
             if pending_review and state == "awaiting_user_gate"

@@ -2079,7 +2079,7 @@ export const ProductionRunsAPI = {
   current: (projectId: string): Promise<{ enabled: boolean; run: ProductionRun | null }> =>
     fetchApi(`/api/projects/${projectId}/production-runs/current`),
   create: (projectId: string, value: {
-    mode: 'ms.director'; run_id: string; authoring_revision: string;
+    mode: 'ms.director'; director_contract_version?: 'storyatom.director_semantics/v2'; run_id: string; authoring_revision: string;
     review_policy: 'automatic_clear'; refs?: Record<string, unknown>;
     authorize_clip_timing?: boolean; scope: string;
   }): Promise<ProductionRun> => fetchApi(`/api/projects/${projectId}/production-runs`, {
@@ -2151,7 +2151,7 @@ export const ProductionRunsAPI = {
     const scope = bootstrap.scopes[0];
     if (!scope) throw new Error('Authored scenes are required before sequential production');
     return ProductionRunsAPI.create(projectId, {
-      mode: 'ms.director', run_id: crypto.randomUUID(),
+      mode: 'ms.director', director_contract_version: 'storyatom.director_semantics/v2', run_id: crypto.randomUUID(),
       authoring_revision: bootstrap.authoring_revision, review_policy: 'automatic_clear', scope,
     });
   },

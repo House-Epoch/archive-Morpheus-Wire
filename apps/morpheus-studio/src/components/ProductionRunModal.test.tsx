@@ -263,7 +263,7 @@ describe('production approval behavior', () => {
     expect(screen.queryByText(/Authorize production budget/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    expect(create.mock.calls[0][1]).toEqual({ mode: 'ms.director', run_id: expect.any(String),
+    expect(create.mock.calls[0][1]).toEqual({ mode: 'ms.director', director_contract_version: 'storyatom.director_semantics/v2', run_id: expect.any(String),
       authoring_revision: 'revision-1', review_policy: 'automatic_clear', scope: 'short-film' });
     expect(stage).not.toHaveBeenCalled();
   });
@@ -276,7 +276,7 @@ describe('production approval behavior', () => {
     const stage = vi.spyOn(API.productionRuns, 'approveStage');
     await API.productionRuns.startFromProject('project-1', 'frames');
     expect(create).toHaveBeenCalledWith('project-1', expect.objectContaining({
-      mode: 'ms.director', authoring_revision: 'revision-1', review_policy: 'automatic_clear', scope: 'short-film',
+      mode: 'ms.director', director_contract_version: 'storyatom.director_semantics/v2', authoring_revision: 'revision-1', review_policy: 'automatic_clear', scope: 'short-film',
     }));
     expect(stage).not.toHaveBeenCalled();
   });

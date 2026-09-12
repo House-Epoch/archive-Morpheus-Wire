@@ -93,6 +93,8 @@ export interface RevisionAlignment {
 
 /** Stable API state. `displayMessage` is safe for member-facing surfaces. */
 export interface ExecutionState {
+  requiresUserInput?: boolean;
+  recoveryMode?: 'automatic' | 'system' | null;
   state: ExecutionTransportState;
   readiness?: PackageReadiness | string | null;
   reasonCode?: string | null;

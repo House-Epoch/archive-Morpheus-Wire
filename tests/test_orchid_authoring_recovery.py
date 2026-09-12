@@ -127,3 +127,87 @@ async def test_direct_retry_cannot_bypass_incomplete_authoring(monkeypatch, tmp_
     hydration.assert_awaited_once_with('project', force=True)
     inherited.assert_not_called()
     spend.assert_not_called()
+
+
+@pytest.mark.parametrize('mode', ['system', 'automatic'])
+def test_structural_failure_projects_system_repair_without_user_retry(mode):
+    result = pipeline_execution_state_from_row({
+        'job_key': 'atom_outline', 'status': 'error',
+        'payload': {'failure_cause': 'storyatom_authoring_incomplete',
+                    'requires_user_input': False, 'recovery_mode': mode, 'retryable': True},
+    })
+    assert result['state'] == 'failed'
+    assert result['requiresUserInput'] is False
+    assert result['recoveryMode'] == mode
+    assert result['action'] == 'none'
+    assert result['retryable'] is False
+    assert 'resume' not in result['displayMessage'].lower()
+
+
+@pytest.mark.asyncio
+async def test_semantic_receipt_reuses_paid_output_after_cloud_rehydration(monkeypatch, tmp_path):
+    import json
+    import shutil
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'vendors' / 'story_atom'))
+    from storyatom.store.db import Store
+    from storyatom.intake.grid import Grid
+    from storyatom.intake.normalize import reflow
+    from storyatom.policy import resolve_policy
+    from storyatom.llm.client import LlmResult, RetryPolicy
+    from storyatom.agents.roles import PromptSet
+    from storyatom.waves.runner import WaveRunner
+    from storyatom.waves.spec import AGENTS
+    from pipeline.production.artifacts import CloudArtifacts
+    from tests.test_ms_cloud_artifacts import StorageDouble
+
+    purchased = []
+    class Provider:
+        async def chat_json(self, system, user, **kwargs):
+            purchased.append(user)
+            return LlmResult(content='{"nodes": [], "has_more": false}', model='gpt-5.6-sol',
+                finish_reason='stop', input_tokens=1000, output_tokens=100, provider='openai',
+                usage_raw={'prompt_tokens': 1000, 'completion_tokens': 100})
+    pool = SimpleNamespace(config=SimpleNamespace(max_concurrency=1, gate_waves=()),
+        retry=RetryPolicy(attempts=1), for_model=lambda _: Provider())
+    source = 'No relationships are described.'
+    grid = Grid(rows=reflow(source, 'source.txt'), files=['source.txt'])
+    policy = resolve_policy('strict', 'feature-length', project='test-project', run='first')
+    prompts = PromptSet(Path(__file__).resolve().parents[1] / 'vendors/story_atom/agent_prompts')
+    old = tmp_path/'old-worker'/'test-project'
+    old.mkdir(parents=True)
+    with Store(old/'store.db', 'test-project') as store:
+        runner = WaveRunner(store=store, grid=grid, policy=policy, client_pool=pool, prompts=prompts)
+        report = await runner.run_agent(AGENTS['relation_agent'])
+        assert not report.calls[0].blocking_problems
+        receipt = dict(store._conn.execute('SELECT * FROM authoring_calls').fetchone())
+        assert receipt['accepted_artifact'] and receipt['actual_cost'] > 0
+        assert receipt['response_text'] == '{"nodes": [], "has_more": false}'
+    db = StorageDouble()
+    cloud = CloudArtifacts(db, namespace='semantic-receipt')
+    # Every resumable input and output goes through the application Storage interface.
+    objects = {}
+    for file in old.rglob('*'):
+        if file.is_file():
+            artifact = await cloud.put(project_id='test-project', user_id=db.user,
+                content=file.read_bytes(), media_type='application/octet-stream', role='checkpoint')
+            objects[str(file.relative_to(old))] = artifact.artifact_id
+    source_artifact = await cloud.put(project_id='test-project', user_id=db.user,
+        content=json.dumps(grid.to_dict()).encode(), media_type='application/json', role='source')
+    shutil.rmtree(old)
+    fresh = tmp_path/'replacement-worker'/'test-project'
+    for relative, artifact_id in objects.items():
+        _, content = await cloud.read(project_id='test-project', user_id=db.user, artifact_id=artifact_id)
+        target = fresh/relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+    _, source_bytes = await cloud.read(project_id='test-project', user_id=db.user,
+        artifact_id=source_artifact.artifact_id)
+    restored_grid = Grid.from_dict(json.loads(source_bytes))
+    before = {str(p.relative_to(fresh)): p.read_bytes() for p in fresh.rglob('*.output.json')}
+    with Store(fresh/'store.db', 'test-project') as store:
+        recovered = WaveRunner(store=store, grid=restored_grid, policy=policy, client_pool=pool, prompts=prompts)
+        report = await recovered.run_agent(AGENTS['relation_agent'])
+        assert report.calls[0].usage['finish_reason'] == 'receipt_reuse'
+        assert len(purchased) == 1
+        assert store._conn.execute('SELECT COUNT(*) FROM authoring_calls').fetchone()[0] == 1
+    assert before == {str(p.relative_to(fresh)): p.read_bytes() for p in fresh.rglob('*.output.json')}

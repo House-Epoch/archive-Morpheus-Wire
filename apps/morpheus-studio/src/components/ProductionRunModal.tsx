@@ -213,7 +213,7 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
 
   async function startProduction() {
     if (!bootstrap?.tariff_revision || !bootstrap.capability_revision || bootstrap.prerequisites.length || !scope) return;
-    await API.productionRuns.create(projectId, { mode: 'ms.director', run_id: runId.current,
+    await API.productionRuns.create(projectId, { mode: 'ms.director', director_contract_version: 'storyatom.director_semantics/v2', run_id: runId.current,
       authoring_revision: bootstrap.authoring_revision, review_policy: policy, scope });
     await reload();
   }

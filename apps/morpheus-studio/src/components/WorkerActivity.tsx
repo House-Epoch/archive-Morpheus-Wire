@@ -440,6 +440,9 @@ export function WorkerNavStrip() {
   // failure and surface the typed member-safe message in the inline copy +
   // toast. Raw worker exception prose is diagnostics-only.
   if (isFailureSentinel) {
+    const recovery = primaryWorker?.execution;
+    const systemRepair = recovery?.requiresUserInput === false &&
+      (recovery.recoveryMode === 'system' || recovery.recoveryMode === 'automatic');
     return (
       <div className="nav-worker-strip" data-testid="nav-worker-strip">
         <div className="nav-worker-strip-main">
@@ -460,7 +463,7 @@ export function WorkerNavStrip() {
           >
             Failed
           </span>
-          {subProgress?.retryable !== false ? (
+          {subProgress?.retryable !== false && recovery?.retryable !== false && !systemRepair ? (
             <WorkerRetryButton
               workerId={primaryWorker?.id ?? null}
               failureMessage={failureMessage || null}
