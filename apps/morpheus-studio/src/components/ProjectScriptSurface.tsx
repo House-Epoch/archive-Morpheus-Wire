@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { displayName } from '../lib/entityDisplayNames';
 import { humanizeStoryText } from '../lib/humanizeStoryText';
-import { journeyProgressLabel } from '../lib/projectJourney';
+import { journeyAuthoringProgress, journeyProgressLabel } from '../lib/projectJourney';
 import {
   formatPacketValue,
   isOutlinePackageAvailable,
@@ -85,12 +85,16 @@ function numberValue(value: unknown, fallback: number): number {
 export function ProjectScriptSurface() {
   const {
     currentProject,
+    executionState,
     entities,
     outlineSockets,
     outlinePackage,
     scriptsPackage,
     scriptText,
   } = useMorpheusStore();
+
+  const authoring = journeyAuthoringProgress(executionState);
+  const isWorking = authoring?.working ?? (currentProject?.status === 'generating_assets' || currentProject?.status === 'generating_script');
 
   const events = useMemo(() => {
     const names = Object.fromEntries(entities.filter((entity) => entity.id).map((entity) => [entity.id, entity.name || entity.id]));
@@ -189,17 +193,15 @@ export function ProjectScriptSurface() {
     }
 
     const result = [...byId.values()].sort((a, b) => a.sequence - b.sequence);
-    const generating = currentProject?.status === 'generating_assets' || currentProject?.status === 'generating_script';
-    if (generating && result.length) {
+    if (isWorking && result.length) {
       result.forEach((event, index) => {
         event.refining = event.dialogue.length === 0 || index === result.length - 1;
       });
     }
     return result;
-  }, [currentProject?.status, entities, outlinePackage, outlineSockets, scriptsPackage]);
+  }, [isWorking, entities, outlinePackage, outlineSockets, scriptsPackage]);
 
-  const progress = journeyProgressLabel(currentProject?.status);
-  const isWorking = currentProject?.status === 'generating_assets' || currentProject?.status === 'generating_script';
+  const progress = authoring?.label ?? journeyProgressLabel(currentProject?.status);
 
   return (
     <div className="project-script-surface" data-testid="project-script-surface">

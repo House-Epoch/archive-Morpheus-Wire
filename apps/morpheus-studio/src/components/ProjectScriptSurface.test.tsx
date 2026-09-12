@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useMorpheusStore } from '../store';
 import { ProjectScriptSurface } from './ProjectScriptSurface';
+import { ProjectJourneyTabs } from './ProjectJourneyTabs';
+import type { Project } from '../types';
 
 vi.mock('../store', async () => {
   const actual = await vi.importActual<typeof import('../store')>('../store');
@@ -31,10 +33,40 @@ beforeEach(() => {
     outlinePackage: null,
     scriptsPackage: null,
     scriptText: '',
+    currentProject: null,
+    executionState: null,
   }, false);
 });
 
 describe('ProjectScriptSurface', () => {
+  it.each(['generating_references', 'generating_assets'] as const)('projects stopped authoring over stale %s without hiding the story', (status) => {
+    useMorpheusStore.setState({
+      currentProject: { id: 'repair', status } as Project,
+      executionState: { state: 'failed', jobKey: 'atom_outline', reasonCode: 'storyatom_authoring_incomplete',
+        requiresUserInput: false, recoveryMode: 'system', action: 'none', retryable: false, displayMessage: 'Saved response needs reconciliation.' },
+      outlineSockets: { surface: 'outline', ready: true, labels: {}, unresolved: [], values: {
+        'outline.items': [{ id: 'chr_0001', lane_seq: 1, line: 'The pavilion stands silent.', dialogueLines: [] }],
+      } },
+    });
+    const { container } = render(<><ProjectJourneyTabs activeTab="outline" onChange={() => {}} /><ProjectScriptSurface /></>);
+    expect(screen.getAllByText('Story needs repair')).toHaveLength(2);
+    expect(screen.getByText('The pavilion stands silent.')).toBeTruthy();
+    expect(screen.getByText('No dialogue in this moment.')).toBeTruthy();
+    expect(screen.queryByText('Creating')).toBeNull();
+    expect(screen.queryByText('Refining')).toBeNull();
+    expect(container.querySelector('.is-working')).toBeNull();
+    expect(container.querySelector('[data-section="frames"]')?.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('projects a live authoring job onto Project even when the stored stage says references', () => {
+    useMorpheusStore.setState({ currentProject: { id: 'repair', status: 'generating_references' } as Project,
+      executionState: { state: 'generating', jobKey: 'atom_outline', action: 'wait', retryable: false, displayMessage: 'Authoring' } });
+    const { container } = render(<><ProjectJourneyTabs activeTab="outline" onChange={() => {}} /><ProjectScriptSurface /></>);
+    expect(screen.getAllByText('Writing')).toHaveLength(2);
+    expect(container.querySelector('[data-section="project"]')?.classList.contains('is-working')).toBe(true);
+    expect(container.querySelector('[data-section="world"]')?.classList.contains('is-working')).toBe(false);
+    expect(screen.queryByText('Creating')).toBeNull();
+  });
   it('shows partial chr_ moments immediately before a mechanical gate completes', () => {
     useMorpheusStore.setState({
       outlineSockets: {
