@@ -72,7 +72,8 @@ def project_metadata_from_dir(project_dir: Path) -> dict[str, Any]:
             "creativeFreedom": onboarding.get("creativeFreedom"),
             "aspectRatio": onboarding.get("aspectRatio"),
             "pipeline": onboarding.get("pipeline"),
-            "sourceFiles": onboarding.get("sourceFiles") or [],
+            "inputFileInventory": onboarding.get("sourceFiles") or [],
+            "inputFileInventoryAuthority": "historical_inventory_only",
         },
     }
     if owner_user_id:
@@ -166,7 +167,17 @@ class Projects(SupabaseClient):
             MORPHEUSWIRE_PROJECTS_TABLE,
             filters={"id": f"eq.{project_id}", "limit": "1"},
         )
-        return rows[0] if rows else None
+        if not rows:
+            return None
+        jobs = await self.select_rows("morpheuswire_pipeline_jobs", filters={
+            "project_id": f"eq.{project_id}",
+        })
+        from core.runtime_consistency import project_runtime_projection
+        projected, anomalies = project_runtime_projection(rows[0], jobs)
+        for anomaly in anomalies:
+            log_event(LOGGER, logging.WARNING, "project_runtime_inconsistency",
+                      project_id=project_id, anomaly_type=anomaly, error_type=anomaly)
+        return projected
 
     # ---- gate waiting / reminders (migration 20260811140000) --------------
     # ``gate_waiting_since`` marks when a project started waiting on a human

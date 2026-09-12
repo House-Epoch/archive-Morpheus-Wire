@@ -228,6 +228,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "project_delete_audit_failed",
     "project_deleted",
     "project_file_sync_then_sign_failed",
+    "project_runtime_inconsistency",
     "project_script_failed",
     "project_share_link_created",
     "project_share_link_opened",

@@ -3542,6 +3542,30 @@ async def agent_query(
         except HTTPException:
             rows = []
 
+        # The project table is an artifact mirror. Operational queries must
+        # project current execution from the same durable jobs as workers.
+        from core.runtime_consistency import project_runtime_projection
+        from core.logging import configure_logging, log_event
+        import logging
+        runtime_jobs: dict[str, list[dict[str, Any]]] = {}
+        project_ids = [str(row["id"]) for row in rows if row.get("id")]
+        for offset_index in range(0, len(project_ids), 20):
+            job_rows = await _pgrest_service_get("morpheuswire_pipeline_jobs", params={
+                "project_id": "in.(" + ",".join(project_ids[offset_index:offset_index + 20]) + ")",
+                "select": "project_id,job_key,status,message,payload",
+            })
+            for job in job_rows:
+                runtime_jobs.setdefault(str(job.get("project_id")), []).append(job)
+        projected_rows = []
+        for row in rows:
+            projected, anomalies = project_runtime_projection(row, runtime_jobs.get(str(row.get("id")), []))
+            projected_rows.append(projected)
+            for anomaly in anomalies:
+                log_event(configure_logging("web-gateway"), logging.WARNING,
+                          "project_runtime_inconsistency", project_id=row.get("id"),
+                          anomaly_type=anomaly, error_type=anomaly)
+        rows = projected_rows
+
         for row in rows:
             results.append({
                 "table": "projects",

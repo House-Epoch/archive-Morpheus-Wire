@@ -16,6 +16,22 @@ _CONFIGURED: set[str] = set()
 _ROOT_CONFIGURED = False
 
 
+def uvicorn_logging_config(service_name: str) -> dict[str, Any]:
+    """Carry actual severity in JSON rather than letting stderr imply error."""
+    return {
+        "version": 1, "disable_existing_loggers": False,
+        "formatters": {"structured": {"()": StructuredFormatter,
+            "service_name": service_name, "as_json": True}},
+        "handlers": {"console": {"class": "logging.StreamHandler",
+            "formatter": "structured", "stream": "ext://sys.stdout"}},
+        "loggers": {
+            "uvicorn": {"handlers": ["console"], "level": "INFO", "propagate": False},
+            "uvicorn.error": {"handlers": ["console"], "level": "INFO", "propagate": False},
+            "uvicorn.access": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        },
+    }
+
+
 class _ContentionTolerantRotatingFileHandler(RotatingFileHandler):
     """Keep logging when another Windows process owns the rollover file.
 

@@ -734,6 +734,21 @@ def pipeline_runtime_progress(
     """
     from web.workspace_progress_storyatom import derive_storyatom_status
 
+    # This helper describes the requested execution, not the furthest artifact
+    # left by a prior run. A repaired outline cannot be rendering references.
+    if int(target_phase) == 1:
+        job = pipeline_job_status or {}
+        if str(job.get("status") or "").lower() == "complete":
+            return {"activePhase": 1, "progress": 20,
+                    "message": "Story outline ready for review.", "subProgress": None}
+        terminal = str(job.get("status") or "").lower() in {"error", "failed", "cancelled"}
+        return {
+            "activePhase": 1,
+            "progress": min(19, max(0, int(job.get("progress") or 5))),
+            "message": str(job.get("message") or "Story authoring stopped.") if terminal else "Authoring your story...",
+            "subProgress": {"kind": "failure"} if terminal else None,
+        }
+
     workspace_state = load_workspace_state(project_dir)
     story_atom_status = derive_storyatom_status(
         project_dir, workspace_state.get("approvals") or {}

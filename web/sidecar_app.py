@@ -5244,9 +5244,8 @@ async def _spawn_pipeline_phase_job(
                     # stamp origin so prod workers don't drain local-dev
                     # queue rows (and vice versa).
                     "worker_origin": _resolve_worker_origin(),
-                    "dispatch_revision": (
-                        _service_build_revision() if pin_dispatch_revision else "dev"
-                    ),
+                    "dispatch_revision": _service_build_revision(),
+                    "dispatch_revision_pin_released": not pin_dispatch_revision,
                     "economy_hold_id": _economy_hold_id,
                 },
                 payload_drop_keys=retry_payload_drop_keys,
@@ -5452,9 +5451,8 @@ async def _spawn_pipeline_phase_job(
                                 "resolutionAction": "retry_current_revision",
                                 "prelaunchRevisionChanged": True,
                                 "worker_origin": _resolve_worker_origin(),
-                                "dispatch_revision": (
-                                    _service_build_revision() if pin_dispatch_revision else "dev"
-                                ),
+                                "dispatch_revision": _service_build_revision(),
+                                "dispatch_revision_pin_released": not pin_dispatch_revision,
                                 "economy_hold_id": _economy_hold_id,
                             }
                             await _publish_prelaunch_transition(
@@ -5497,9 +5495,8 @@ async def _spawn_pipeline_phase_job(
                             "prelaunchPending": False,
                             "prelaunch_pending": False,
                             "worker_origin": _resolve_worker_origin(),
-                            "dispatch_revision": (
-                                _service_build_revision() if pin_dispatch_revision else "dev"
-                            ),
+                            "dispatch_revision": _service_build_revision(),
+                            "dispatch_revision_pin_released": not pin_dispatch_revision,
                             "economy_hold_id": _economy_hold_id,
                         },
                         next_eligible_at=None,
@@ -5557,9 +5554,8 @@ async def _spawn_pipeline_phase_job(
                             "prelaunch_pending": False,
                             "prelaunchError": prelaunch_detail,
                             "worker_origin": _resolve_worker_origin(),
-                            "dispatch_revision": (
-                                _service_build_revision() if pin_dispatch_revision else "dev"
-                            ),
+                            "dispatch_revision": _service_build_revision(),
+                            "dispatch_revision_pin_released": not pin_dispatch_revision,
                             "economy_hold_id": _economy_hold_id,
                         },
                         next_eligible_at=None,
@@ -5658,9 +5654,8 @@ async def _spawn_pipeline_phase_job(
                     "skeletonOnly": bool(skeleton_only),
                     "forcePhase6Regeneration": force_phase6_regeneration,
                     "worker_origin": _resolve_worker_origin(),
-                    "dispatch_revision": (
-                        _service_build_revision() if pin_dispatch_revision else "dev"
-                    ),
+                    "dispatch_revision": _service_build_revision(),
+                    "dispatch_revision_pin_released": not pin_dispatch_revision,
                     "economy_hold_id": _economy_hold_id,
                 },
                 payload_drop_keys=retry_payload_drop_keys,
@@ -6706,4 +6701,6 @@ if __name__ == "__main__":
     _bind_host = "0.0.0.0" if _bind_all else "127.0.0.1"  # noqa: S104 - 0.0.0.0 is opt-in only
     from core.service_ports import sidecar_port as _sidecar_port
 
-    uvicorn.run(app, host=_bind_host, port=_sidecar_port())
+    from core.logging import uvicorn_logging_config
+    uvicorn.run(app, host=_bind_host, port=_sidecar_port(),
+                log_config=uvicorn_logging_config("web-sidecar"))

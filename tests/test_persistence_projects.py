@@ -17,6 +17,24 @@ def _client() -> SupabasePersistence:
     )
 
 
+def test_fetch_project_reads_durable_job_state_each_time():
+    client = _client()
+    job_status = 'running'
+    async def select(table, *, filters, columns='*'):
+        if table == MORPHEUSWIRE_PROJECTS_TABLE:
+            return [{'id': 'orchid', 'status': 'ready', 'metadata': {'sourceFiles': ['pitch.md']}}]
+        assert table == 'morpheuswire_pipeline_jobs'
+        assert filters['project_id'] == 'eq.orchid'
+        return [{'job_key': 'atom_outline', 'status': job_status}]
+    client.select_rows = select
+    first = asyncio.run(client.fetch_project('orchid'))
+    assert first['status'] == 'authoring'
+    job_status = 'error'
+    second = asyncio.run(client.fetch_project('orchid'))
+    assert second['status'] == 'needs_repair'
+    assert second['metadata']['inputFileInventoryAuthority'] == 'historical_inventory_only'
+
+
 def test_runtime_persistence_inherits_projects_domain(tmp_path):
     project_dir = tmp_path / "project_123"
     project_dir.mkdir()
