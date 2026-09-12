@@ -316,7 +316,7 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
     ) == STAGE1_WAVES
 
     intake, run, package = recorder.calls
-    assert intake["command"][:4] == [sys.executable, "-m", "storyatom", "intake"]
+    assert intake["command"][:4] == [sys.executable, "-m", "pipeline.storyatom.hosted_cli", "intake"]
     assert str((project / "source_files" / "pitch.md").resolve()) in intake["command"]
     for flag, value in (
         ("--name", "Blue Door"),
@@ -326,13 +326,13 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
     ):
         index = intake["command"].index(flag)
         assert intake["command"][index + 1] == value
-    assert run["command"][:4] == [sys.executable, "-m", "storyatom", "run"]
+    assert run["command"][:4] == [sys.executable, "-m", "pipeline.storyatom.hosted_cli", "run"]
     assert run["command"][4:6] == ["--project", "blue_door_001"]
     assert run["command"][6] == "--waves"
     wave_end = run["command"].index("--gate")
     assert run["command"][7:wave_end] == list(STAGE1_WAVES)
     assert run["command"][wave_end : wave_end + 2] == ["--gate", "none"]
-    assert package["command"][:4] == [sys.executable, "-m", "storyatom", "package"]
+    assert package["command"][:4] == [sys.executable, "-m", "pipeline.storyatom.hosted_cli", "package"]
     assert package["command"][4:6] == ["--project", "blue_door_001"]
 
     for call in recorder.calls:

@@ -33,6 +33,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[Gateway]] — the authenticated edge: routes, auth, tenancy, static serving.
 - [[Worker and Job Lifecycle]] — claim, heartbeat, state machine, terminal classes.
 - [[Story Atom Runner]] — subprocess contract, pins, exit codes, package leaves.
+- [[Semantic Submission Recovery]] — durable paid request identities, one-shot retrieval limits and Viewer capacity.
 - [[Media Layer]] — handlers, providers, spend authorization, artifact writeback.
 - [[MS Director Media Input]] — exact cloud image/observation input and the remaining per-frame loop.
 - [[MS Paid Director]] — one-request dispatch, cloud recovery and atomic usage accounting.

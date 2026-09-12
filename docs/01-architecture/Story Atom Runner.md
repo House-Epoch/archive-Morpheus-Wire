@@ -6,6 +6,14 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 ---
 # Story Atom Runner
 
+The current integration pins merged Story Atom main
+`5dfacb8cd4a848d08f1e06c8ad1db454f0e28b29` (#130). Morpheus runs its ordinary CLI
+through the cloud submission journal: exact request/checkpoint persistence before
+POST, acknowledgement before deferred retrieval, and raw response before semantic
+validation. Existing unresolved legacy attempts stay blocked. Global Viewer gets
+one 1,800-second provider window and a measured output-capacity check. See
+[[Semantic Submission Recovery]] for provider limitations and cold-restore proof.
+
 Source-authority recovery uses the audited `Store.retire_source_dialogue`
 operation introduced in Story Atom `6a9c9d2ad162a2c8fcbead985dd1cd0894fed90a`.
 It preserves historical nodes and paid receipts and refuses locked or changed
@@ -14,7 +22,7 @@ replacement contract. The host must prove and publish the canonical source,
 grid and checkpoint together; see [[Pipeline Integrity]] and
 [[2026-09-12 Orchid Source Authority Reconciliation Audit]].
 
-The MS production integration pins merged upstream main
+The preceding MS production integration pinned merged upstream main
 `0cba3ca9962affcc482662c63aaa403a09910ea0` (Story Atom #127). It retains #126's
 whole-source/graph semantic calls and bounded accepted-artifact recovery, removes
 model completion flags, and compacts Chrono's output contract. Runtime owns
@@ -25,8 +33,10 @@ See [[2026-09-12 Orchid Release Verification and First Recovery]] for release
 and live proof status; a repository pin is not evidence of a deployed build.
 
 The shared subprocess adapter defaults `OPENAI_REQUEST_TIMEOUT_SECONDS` to 1,800
-seconds and its idle-since-semantic-progress deadline to 1,920 seconds, including
-two minutes to persist the response. Explicit timeout settings remain honored
+seconds and its idle-since-semantic-progress deadline to 2,040 seconds, including
+two minutes each for durable preparation and response persistence. The default
+outline watchdog adds two minutes for worker save/recovery (2,160 seconds).
+Explicit timeout settings remain honored
 and must be configured together. This changes waiting time, not submission count:
 semantic authoring still makes one transport attempt. Orchid's first 41,394-token
 response took about 420 seconds; the estimated complete 80k-token replacement

@@ -6505,7 +6505,7 @@ def _classify_failure_cause(
     # 2026-09-10 Viewer traces died as ``unknown`` because the vendor wording
     # changed to ``AuthoringWaveFailed: authoring_incomplete: wave 3.5: ...``
     # without ``exact outputs are preserved`` or ``problem [agent]``.
-    if return_code == 2 and "chrono_output_capacity" in joined_all:
+    if return_code == 2 and any(code in joined_all for code in ("chrono_output_capacity", "viewer_output_capacity")):
         return "storyatom_output_capacity"
     if return_code == 2 and "source_authority_repair" in joined_all:
         return "storyatom_source_authority"

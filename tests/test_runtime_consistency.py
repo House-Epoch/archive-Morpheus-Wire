@@ -36,11 +36,11 @@ def test_outline_execution_cannot_inherit_reference_stage(tmp_path, monkeypatch)
 def test_outline_watchdog_follows_provider_with_save_margin(monkeypatch):
     monkeypatch.delenv('MORPHEUSWIRE_WORKER_OUTLINE_WATCHDOG_SECONDS', raising=False)
     monkeypatch.setenv('OPENAI_REQUEST_TIMEOUT_SECONDS', '1800')
-    assert outline_watchdog_seconds() == 2040
+    assert outline_watchdog_seconds() == 2160
     monkeypatch.setenv('OPENAI_REQUEST_TIMEOUT_SECONDS', '2400')
-    assert outline_watchdog_seconds() == 2640
+    assert outline_watchdog_seconds() == 2760
     monkeypatch.setenv('MORPHEUSWIRE_WORKER_OUTLINE_WATCHDOG_SECONDS', '1')
-    assert outline_watchdog_seconds() == 2640
+    assert outline_watchdog_seconds() == 2760
 
 
 def test_uvicorn_preserves_real_log_severity():
