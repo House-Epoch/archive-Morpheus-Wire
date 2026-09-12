@@ -235,6 +235,15 @@ class ProductionRuns:
                 'desired_frame_count': desired_frame_count,
                 'accepted_frames': 0,
             }}
+        # Creation retries must reproduce the original content-addressed
+        # context, even across web deployments. Unknown historical attribution
+        # stays unknown. The creation RPC still verifies every authority input;
+        # this lookup does not turn an existing run into an unchecked success.
+        existing = await self.client.select_rows(TABLE, filters={
+            'run_id': 'eq.' + run_id, 'project_id': 'eq.' + project_id,
+            'owner_user_id': 'eq.' + str(UUID(user_id)), 'limit': '1'})
+        if existing:
+            web_build_revision = existing[0]['context'].get('web_build_revision')
         if web_build_revision and web_build_revision != 'dev':
             context['web_build_revision'] = web_build_revision
         artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(context),
