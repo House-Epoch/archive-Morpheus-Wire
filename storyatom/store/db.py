@@ -255,6 +255,13 @@ class Store:
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._ensure_schema()
         self._ensure_authoring_calls()
+        with self._conn:
+            self._conn.execute('''CREATE TABLE IF NOT EXISTS authoring_publications (
+                project TEXT NOT NULL, sequence INTEGER NOT NULL, publication_id TEXT NOT NULL,
+                accepted_artifact TEXT NOT NULL, proof TEXT NOT NULL,
+                PRIMARY KEY(project, sequence), UNIQUE(project, publication_id))''')
+            if 'is_current' not in {r['name'] for r in self._conn.execute('PRAGMA table_info(edges)')}:
+                self._conn.execute('ALTER TABLE edges ADD COLUMN is_current INTEGER NOT NULL DEFAULT 1')
 
     def _ensure_authoring_calls(self) -> None:
         # Execution facts travel inside the authoring checkpoint. Hosted callers
@@ -330,6 +337,11 @@ class Store:
                   receipt_hash if source_revision else '', attempt, reason))
             return int(cursor.lastrowid)
 
+    def publish_preserved_chrono(self, **request) -> dict:
+        """Publish an exact delivered replacement without altering paid history."""
+        from storyatom.store.chrono_publication import publish
+        return publish(self, **request)
+
     def record_authoring_delivery(self, sequence: int, *, response_text: str, usage: dict) -> None:
         """Preserve paid bytes before parsing/graph validation can fail."""
         with self._lock, self._conn:
@@ -395,6 +407,10 @@ class Store:
         if not receipt_hash:
             return None
         with self._lock:
+            published = self._published_authoring_receipt(agent=agent, scope=scope, target=target,
+                                                         receipt_hash=receipt_hash)
+            if published is not None:
+                return published
             row = self._conn.execute("""
                 SELECT * FROM authoring_calls
                 WHERE project = ? AND agent = ? AND scope = ? AND target = ?
@@ -403,7 +419,37 @@ class Store:
             """, (self.project, agent, scope or '', target or '', receipt_hash)).fetchone()
             if row is None:
                 return None
+            if self._invalidated_by_publication(row):
+                return None
             return dict(row, blocking_problems=json.loads(row['blocking_problems']))
+
+    def _invalidated_by_publication(self, call):
+        for row in self._conn.execute('''SELECT p.proof,c.scope FROM authoring_publications p
+                JOIN authoring_calls c ON c.project=p.project AND c.sequence=p.sequence
+                WHERE p.project=? AND p.sequence>?''', (self.project, call['sequence'])):
+            if call['scope'] in ('', row['scope']) and call['agent'] in json.loads(row['proof'])['invalidated_agents']:
+                return True
+        return False
+
+    def _published_authoring_receipt(self, *, agent, scope, target, receipt_hash):
+        if agent != 'chrono_agent' or target:
+            return None
+        row = self._conn.execute('''SELECT c.*, p.accepted_artifact AS publication_artifact
+            FROM authoring_calls c JOIN authoring_publications p
+            ON p.project=c.project AND p.sequence=c.sequence
+            WHERE c.project=? AND c.agent=? AND c.scope=? AND c.target=''
+            AND c.receipt_hash=? AND c.superseded_by=''
+            AND NOT EXISTS (SELECT 1 FROM authoring_calls n WHERE n.project=c.project
+                AND n.agent=c.agent AND n.scope=c.scope AND n.target=c.target AND n.sequence>c.sequence)
+            ORDER BY c.sequence DESC LIMIT 1''', (self.project, agent, scope or '', receipt_hash)).fetchone()
+        if row is None:
+            return None
+        from storyatom.waves.receipt import accepted_semantic_artifact
+        from storyatom.waves.spec import AGENTS
+        if row['publication_artifact'] != accepted_semantic_artifact(self, AGENTS[agent], scope):
+            return None
+        return dict(row, accepted_artifact=row['publication_artifact'], blocking_problems=[],
+                    acceptance_kind='preserved_response_publication')
 
     def record_authoring_preflight_failure(self, *, run: str, agent: str, wave: str,
                                            scope: str | None, target: str | None,
@@ -469,11 +515,15 @@ class Store:
                     SELECT max(newer.sequence) FROM authoring_calls newer
                     WHERE newer.project = c.project AND newer.agent = c.agent
                       AND newer.scope = c.scope AND newer.target = c.target
-                  ) AND c.status <> 'complete'
+                  )
                   AND COALESCE(c.superseded_by, '') = ''
                 ORDER BY c.sequence
             """, (self.project, scope, scope)).fetchall()
-            return [dict(row, blocking_problems=json.loads(row['blocking_problems'])) for row in rows]
+            return [dict(row, blocking_problems=(['Chrono publication changed semantic dependencies']
+                        if self._invalidated_by_publication(row) else json.loads(row['blocking_problems']))) for row in rows
+                    if (row['status'] != 'complete' or self._invalidated_by_publication(row))
+                    if self._published_authoring_receipt(agent=row['agent'], scope=row['scope'] or None,
+                        target=row['target'], receipt_hash=row['receipt_hash']) is None]
 
     @classmethod
     def open(cls, sandbox: Path, project: str) -> "Store":
@@ -1235,7 +1285,7 @@ class Store:
         *source* nobody declared, and no per-node walk can reach one.
         """
         return [_to_edge(row) for row in self._select(
-            "SELECT * FROM edges WHERE project = ? ORDER BY id", (self.project,)
+            "SELECT * FROM edges WHERE project = ? AND is_current=1 ORDER BY id", (self.project,)
         )]
 
     def edges_from(self, cid: str) -> list[Edge]:
@@ -1252,7 +1302,7 @@ class Store:
         """
         handles = self._handles(cid)
         rows = self._select(
-            f"SELECT * FROM edges WHERE project = ? AND {column} IN "
+            f"SELECT * FROM edges WHERE project = ? AND is_current=1 AND {column} IN "
             + _placeholders(handles) + " ORDER BY id",
             (self.project, *handles),
         )
