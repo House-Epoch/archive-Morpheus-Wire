@@ -178,15 +178,14 @@ INTERNAL_SOURCE_NAMES: frozenset[str] = frozenset(
 
 _STDIO_TAIL_LIMIT = 4000
 _STREAM_TAIL_LINES = 200
-# The vendored transport tree is capped at 1,086 seconds (three 180-second
-# attempts, two sequential provider lanes, and bounded backoff).  The process
-# boundary must also be finite: heartbeats prove the worker is alive, not that
-# authoring is making semantic progress.  Allow a two-minute checkpoint/write
-# margin, then terminate and return the existing retryable timeout marker.
+# Whole-graph Sol authoring can emit up to 128k tokens in one purchase. Allow
+# thirty minutes for that response and two minutes to persist its checkpoint.
+# Heartbeats alone do not establish semantic progress or extend this deadline.
 # That budget is idle-since-progress, not wall-clock: a new agent usage/output
 # or eval wave file resets it so a progressing atom_outline is not killed for
-# taking longer than one hung transport tree.
-DEFAULT_TIMEOUT_SECONDS = 1206.0
+# taking longer than one provider response.
+DEFAULT_SOL_REQUEST_TIMEOUT_SECONDS = 1800.0
+DEFAULT_TIMEOUT_SECONDS = DEFAULT_SOL_REQUEST_TIMEOUT_SECONDS + 120.0
 _SPAWN_PROGRESS_SLICE_SECONDS = 5.0
 _TERMINAL_SANDBOX_STATUSES = frozenset({"completed", "gated", "failed"})
 _WINDOWS_SAFE_PATH_LIMIT = 240
@@ -966,6 +965,8 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         env["STORYATOM_SANDBOX_ROOT"] = storyatom_runtime_sandbox_root(sandbox)
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
+        # One shared local/cloud operating default; preserve explicit settings.
+        env.setdefault("OPENAI_REQUEST_TIMEOUT_SECONDS", str(DEFAULT_SOL_REQUEST_TIMEOUT_SECONDS))
         # Story Atom reads DEEPSEEK_API. Local .env.local commonly stores
         # DEEPSEEK_API_KEY. Forward the alias so waves 5-6 can run.
         if not str(env.get("DEEPSEEK_API") or "").strip():

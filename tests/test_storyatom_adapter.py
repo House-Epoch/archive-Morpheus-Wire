@@ -345,7 +345,7 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
         assert env["PYTHONUTF8"] == "1"
         assert env["PYTHONIOENCODING"] == "utf-8"
         assert call["cwd"] == str(vendors_root() / "story_atom")
-        assert call["timeout"] == pytest.approx(1206.0)
+        assert call["timeout"] == pytest.approx(sa_adapter.DEFAULT_TIMEOUT_SECONDS)
 
 
 def test_run_stage1_passes_expand_prompt_when_onboarding_asks(
@@ -805,6 +805,22 @@ def test_package_wiki_harvests_pdf_into_reports(tmp_path: Path, monkeypatch: pyt
     harvested = project / "reports" / "blue-door_wiki.pdf"
     assert result.wiki_pdf == harvested
     assert harvested.read_bytes() == b"%PDF-1.4 fixture"
+
+
+@pytest.mark.parametrize("configured", [None, "900"])
+def test_whole_graph_provider_deadline_reaches_subprocess(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: str | None
+) -> None:
+    if configured is None:
+        monkeypatch.delenv("OPENAI_REQUEST_TIMEOUT_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("OPENAI_REQUEST_TIMEOUT_SECONDS", configured)
+    recorder = _RunRecorder()
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+    SubprocessStoryAtomEngine().package(sandbox_root=tmp_path / "sb", project_id="p1")
+    call = recorder.calls[0]
+    assert float(call["env"]["OPENAI_REQUEST_TIMEOUT_SECONDS"]) == float(configured or 1800)
+    assert call["timeout"] >= float(call["env"]["OPENAI_REQUEST_TIMEOUT_SECONDS"]) + 120
 
 
 def test_custom_timeout_reaches_subprocess(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

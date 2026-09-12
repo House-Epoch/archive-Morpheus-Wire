@@ -16,6 +16,15 @@ Morpheus projects that stop as system-owned contract repair, without a Retry act
 See [[2026-09-12 Orchid Release Verification and First Recovery]] for release
 and live proof status; a repository pin is not evidence of a deployed build.
 
+The shared subprocess adapter defaults `OPENAI_REQUEST_TIMEOUT_SECONDS` to 1,800
+seconds and its idle-since-semantic-progress deadline to 1,920 seconds, including
+two minutes to persist the response. Explicit timeout settings remain honored
+and must be configured together. This changes waiting time, not submission count:
+semantic authoring still makes one transport attempt. Orchid's first 41,394-token
+response took about 420 seconds; the estimated complete 80k-token replacement
+cannot safely rely on the vendor's 540-second default. These defaults apply to
+both local and cloud execution.
+
 ## Semantic authority and derived artifacts
 
 A semantic artifact change may invalidate its semantic dependents. A stale derived
