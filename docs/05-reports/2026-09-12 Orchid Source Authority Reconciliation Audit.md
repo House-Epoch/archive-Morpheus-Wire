@@ -130,6 +130,31 @@ SQL contracts and dependency audit. Updating the host pin requires a new CI run.
 The seven-pointer publication migration has nine passing PostgreSQL contract
 tests. These cover atomic Store/graph/manifest/grid/index/config publication,
 each individual pointer conflict, immutable source changes, stale fences,
-owner Stop, permissions, replay and incorrect media types. The migration has
-not been applied to production. The cloud operator and fresh-worker restoration
-proof remain required before attempt three.
+owner Stop, permissions, replay and incorrect media types.
+
+## Cloud operator release checkpoint
+
+The additive publication migration was applied to production on September 12.
+Execution was verified as denied to `anon` and `authenticated` and allowed to
+`service_role`. Installing the function changed no Orchid pointers.
+
+The separate recovery operator in Morpheus #772 hydrates the seven pointers and
+five immutable source inputs, binds the exact reviewed checkpoint and source
+hashes, claims the durable execution fence, preserves immutable before/after
+artifacts, and publishes through that transaction. Six cloud orchestration
+tests pass, including publication failure without visible pointer changes,
+changed checkpoint, active owner work, corrupted cloud bytes and receipt replay.
+
+A second rehearsal downloaded current production inputs read-only, used the
+actual published SDK with a Storage/queue test double, discarded applied
+scratch, restored from the newly published test pointers, and replayed the
+receipt without applying twice. It verified 613 Dialogue, 406 speech, zero
+orphan or derived-source speech, and 60,067 estimated output tokens. The digest
+of all 73 authoring-call rows remained
+`592007bed0c7bf46af210dcfa489ab61e9d6e7b6ec200a6773e3f08e7192a1e9`;
+the digest of the 603 canonical Dialogue field records remained
+`2b4902c5dc841c190e7d8ceaa4714829b5de0ae654f1e2a45a2f736681f8fb63`.
+
+This is a Storage test-double rehearsal, not live publication. Preventive
+deployment, signed-in verification, live reconciliation and a fresh-worker
+restoration proof remain required before attempt three.

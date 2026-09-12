@@ -1,6 +1,6 @@
 ---
 tags: [type/architecture, project/morpheus-wire, story-atom]
-updated: 2026-09-11
+updated: 2026-09-12
 ---
 # Pipeline Integrity
 
@@ -17,6 +17,10 @@ prompt-only project's submitted pitch is its canonical seed. An additional
 document participates only when its source-index record explicitly declares
 canonical authority. Legacy composite pitches accompanying manuscript uploads
 are derived by provenance, regardless of text equality.
+
+Derived project documents may quote or contain canonical source text, but
+textual duplication never grants source authority. Authority comes from source
+identity, not content presence.
 
 The source-index `authority` field distinguishes `canonical` from `derived`.
 Intake reports document hashes, authority and complete-body containment before
