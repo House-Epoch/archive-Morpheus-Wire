@@ -19,7 +19,7 @@ load_dotenv(WORKSPACE_ROOT / ".env")
 # cheap where it is constrained — and config says which model is currently
 # serving that tier. Retiring grok-4.3 for its successor is then one env var
 # rather than an edit to twenty-eight agent specs.
-MODEL_TIERS: tuple[str, ...] = ("grok-4.3", "deepseek-v4", "openai-sol", "openai-astra")
+MODEL_TIERS: tuple[str, ...] = ("grok-4.3", "grok-4.6", "deepseek-v4", "openai-sol", "openai-astra")
 
 # Waves where stopping to look is worth the interruption (Architecture v1.5 §4).
 # Advisory only — nothing here turns a gate on; the run config does.
@@ -222,6 +222,7 @@ class Config:
         """Tier name -> the concrete model id currently serving it."""
         return {
             "grok-4.3": self.xai_model,
+            "grok-4.6": "grok-4.6",
             "deepseek-v4": self.deepseek_model,
             "openai-sol": self.openai_model,
             "openai-astra": "gpt-6-astra",
@@ -237,11 +238,11 @@ class Config:
         config cannot serve is a bug in the spec, and guessing which provider
         was meant is exactly the kind of repair this layer does not do.
         """
-        if tier == "grok-4.3":
+        if tier in ("grok-4.3", "grok-4.6"):
             return ProviderSettings(
                 tier=tier,
                 provider="xai",
-                model=self.xai_model,
+                model="grok-4.6" if tier == "grok-4.6" else self.xai_model,
                 api_key=self.xai_api_key,
                 api_key_env="XAI_API_KEY",
                 base_url=self.xai_base_url,

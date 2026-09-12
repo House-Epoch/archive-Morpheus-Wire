@@ -7,8 +7,8 @@ from storyatom.canon import NAMESPACES, TAG_VOCABULARY
 from storyatom.policy import SCOPE_KEYS, resolve_policy
 from storyatom.waves.spec import (
     AGENTS, CHAINED_HANDOFFS, CHUNK_HANDOFFS, DEEPSEEK_WAVES,
-    FANOUT_NONE, FANOUT_PER_CHUNK, FANOUT_PER_ENTITY, FANOUT_PER_SOURCE_CHUNK,
-    FANOUT_PER_EVENT_CHUNK, FANOUT_SHAPES, FRAME_WAVE, GATED_WAVE, HANDOFF_BOUNDARY_FRAME,
+    FANOUT_NONE, FANOUT_PER_CHUNK, FANOUT_PER_ENTITY,
+    FANOUT_SHAPES, FRAME_WAVE, GATED_WAVE, HANDOFF_BOUNDARY_FRAME,
     HANDOFF_EXIT_STATE, HANDOFF_HOLDS, IMAGE_WAVES,
     NODES, PATCHES, PATCH_FIELDS, ROSTER_PLAN, ROSTER_SHAPES, SCOPE,
     PACKAGE_AUTHOR, PACKAGE_NAMESPACES, PACKAGE_WAVE, SCOPE_SHARED_WAVES, SOURCE,
@@ -78,6 +78,10 @@ class NamespaceOwnershipTests(unittest.TestCase):
         for prefix, namespace in NAMESPACES.items():
             with self.subTest(prefix=prefix):
                 owners = [spec.name for wave in WAVE_ORDER for spec in agents_at(wave) if prefix in spec.namespaces]
+                if prefix == "spk_":
+                    self.assertEqual(owners, [])
+                    self.assertEqual(namespace.agent, "speech_tags")
+                    continue
                 if prefix in PACKAGE_NAMESPACES:
                     self.assertEqual(owners, [])
                     self.assertEqual(namespace.agent, PACKAGE_AUTHOR)
@@ -121,7 +125,7 @@ class CausalOrderTests(unittest.TestCase):
         self.assertLess(WAVE_ORDER.index("2.2"), WAVE_ORDER.index("2.5"))
         self.assertLess(WAVE_ORDER.index("2.5"), WAVE_ORDER.index("2.7"))
         self.assertIn("xtr_", AGENTS["dialogue_agent"].load_bearing)
-        self.assertEqual(AGENTS["dialogue_agent"].fanout, FANOUT_PER_SOURCE_CHUNK)
+        self.assertEqual(AGENTS["dialogue_agent"].fanout, FANOUT_NONE)
 
     def test_prechrono_siblings_are_independent(self) -> None:
         thematic = AGENTS["thematic_agent"]; choreography = AGENTS["choreography_agent"]
@@ -154,6 +158,10 @@ class ModelTierAndVisionTests(unittest.TestCase):
             if name == "expand_prompt_agent":
                 self.assertEqual(spec.model, "openai-sol")
                 self.assertEqual(spec.reasoning_effort, "high")
+            elif name in {"dialogue_agent", "chrono_agent"}:
+                self.assertEqual((spec.model, spec.reasoning_effort), ("openai-sol", "medium"))
+            elif name == "dlgx_agent":
+                self.assertEqual((spec.model, spec.reasoning_effort), ("grok-4.6", "high"))
             else:
                 expected = "deepseek-v4" if spec.wave in DEEPSEEK_WAVES else "grok-4.3"
                 self.assertEqual(spec.model, expected, name)
@@ -226,11 +234,11 @@ class PatchAuthorityTests(unittest.TestCase):
     def test_blocking_chains_on_exit_state(self) -> None:
         self.assertEqual(
             {name for name, spec in AGENTS.items() if spec.runs_chained},
-            {"blocking_agent", "viewer_agent"},
+            {"blocking_agent"},
         )
         self.assertEqual(AGENTS["blocking_agent"].chunk_handoff, HANDOFF_EXIT_STATE)
-        self.assertEqual(AGENTS["viewer_agent"].chunk_handoff, HANDOFF_HOLDS)
-        self.assertEqual(AGENTS["viewer_agent"].fanout, FANOUT_PER_EVENT_CHUNK)
+        self.assertEqual(AGENTS["viewer_agent"].chunk_handoff, "none")
+        self.assertEqual(AGENTS["viewer_agent"].fanout, FANOUT_NONE)
         self.assertIn(HANDOFF_EXIT_STATE, CHAINED_HANDOFFS)
         self.assertIn(HANDOFF_HOLDS, CHAINED_HANDOFFS)
         self.assertNotIn(HANDOFF_BOUNDARY_FRAME, CHAINED_HANDOFFS)
@@ -239,10 +247,8 @@ class PatchAuthorityTests(unittest.TestCase):
 class FanoutTests(unittest.TestCase):
     def test_declared_entity_fanouts(self) -> None:
         expected = {
-            "states_agent": "cast_",
             "beat_agent": "scene_",
             "panel_agent": "page_",
-            "viewer_agent": "chr_",
         }
         for name, prefix in expected.items():
             self.assertEqual(AGENTS[name].fanout_over, prefix)

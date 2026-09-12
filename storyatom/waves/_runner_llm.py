@@ -123,7 +123,7 @@ from typing import Any
 
 from storyatom import canon
 from storyatom.agents.runner import AgentResult, MintLedger, call_agent
-from storyatom.waves.receipt import effective_temperature, work_receipt_hash
+from storyatom.waves.receipt import accepted_semantic_artifact, digest_text, effective_temperature, work_receipt_hash
 from storyatom.config import DEFAULT_GATE_WAVES
 from storyatom.context import assembly, working_set
 from storyatom.context.assembly import Payload, Segment
@@ -136,11 +136,10 @@ from storyatom.graph.chrono import ordered_chrono_events
 from storyatom.store.query import registry
 from storyatom.waves.gates import GatePayload, is_resumed, open_gate, sandbox_of, write_gate
 from storyatom.waves.spec import (
+    GLOBAL_SEMANTIC_AGENTS,
     FANOUT_NONE,
     FANOUT_PER_CHUNK,
     FANOUT_PER_ENTITY,
-    FANOUT_PER_EVENT_CHUNK,
-    FANOUT_PER_SOURCE_CHUNK,
     FANOUT_ROSTER_THEN_EACH,
     HANDOFF_EXIT_STATE,
     HANDOFF_HOLDS,
@@ -156,8 +155,6 @@ from storyatom.waves.spec import (
     fanout_over_for,
     patch_targets_for,
     viewer_assigned_cids,
-    viewer_chunk_targets,
-    viewer_split_targets,
 )
 
 __all__ = [
@@ -206,8 +203,6 @@ FRAME_UNIT_FIELD = "evt_id"
 #: neither of which promised anything more than they were given.
 WORKING_SET_WAVES: tuple[str, ...] = ("5", "6", "7", "9")
 
-DIALOGUE_SOURCE_CHUNK_ROWS = 200
-DIALOGUE_IDS_PER_CHUNK = 1000
 
 
 class PrefixMismatch(RuntimeError):
@@ -274,6 +269,7 @@ class AgentReport:
     # came back over its band with every row of it kept. Apart from `problems`
     # so that a report full of notes still reads as a clean run.
     notes: list[str] = field(default_factory=list)
+    failure: dict[str, Any] | None = None
 
     @property
     def cid_writes(self) -> list[str]:
@@ -380,6 +376,7 @@ class WaveRunner:
         gate_waves: Sequence[str] | None = None,
         max_concurrency: int | None = None,
         declared_scope: str | None = None,
+        resume_incomplete: bool = False,
     ) -> None:
         self.store = store
         self.grid = grid
@@ -387,6 +384,7 @@ class WaveRunner:
         self.client_pool = client_pool
         self.prompts = prompts
         self.on_event = on_event
+        self.resume_incomplete = resume_incomplete
 
         config = getattr(client_pool, "config", None)
         self.max_concurrency = int(
@@ -485,7 +483,11 @@ class WaveRunner:
         self._emit("run.start", waves=list(order), project=self.store.project)
         try:
             for wave in order:
-                wave_report = await self.run_wave(wave)
+                try:
+                    wave_report = await self.run_wave(wave)
+                except BaseException:
+                    report.stopped_at = wave
+                    raise
                 if wave_report.gate is not None:
                     report.stopped_at = wave
                     break
@@ -504,6 +506,10 @@ class WaveRunner:
         that call is the one that writes them into the cache.
         """
         specs = agents_for(wave, self.policy)
+        if self.resume_incomplete and wave == "3":
+            specs = [spec for spec in specs if not self.store.completed_chrono_sibling_for_recovery(
+                agent=spec.name, scope=self.policy.scope.name
+            )]
         self._emit("wave.start", wave=wave, agents=[spec.name for spec in specs])
         report = WaveReport(wave=wave)
         # Opened before the first call rather than appended after the last: this
@@ -514,9 +520,18 @@ class WaveRunner:
         try:
             if specs:
                 primer = _Primer()
-                await self._parallel(
-                    [self.run_agent(spec, primer=primer) for spec in specs]
-                )
+                # Chronology owns the structural speech frontier. Validate it
+                # before buying sibling work around an incomplete chronology.
+                chrono = next((spec for spec in specs if spec.name == "chrono_agent"), None)
+                if chrono is not None:
+                    await self.run_agent(chrono, primer=primer)
+                    self._fail_on_unparsed_authorship(report)
+                    self._fail_on_incomplete_authorship(report)
+                    specs = [spec for spec in specs if spec is not chrono]
+                if specs:
+                    await self._parallel(
+                        [self.run_agent(spec, primer=primer) for spec in specs]
+                    )
             self._fail_on_unparsed_authorship(report)
             self._fail_on_incomplete_authorship(report)
             self._open_gate_if_due(report)
@@ -582,6 +597,8 @@ class WaveRunner:
         point works on its own rather than only as something `run_wave` calls.
         """
         spec = self._resolved(spec)
+        if spec.name in GLOBAL_SEMANTIC_AGENTS:
+            self._registries.pop(spec.name, None)
         primer = primer if primer is not None else _Primer()
         report = AgentReport(
             agent=spec.name, wave=spec.wave, scope=self.artifact_scope(spec.wave) or ""
@@ -589,6 +606,24 @@ class WaveRunner:
         self._open_agent(report)
         try:
             return await self._run_agent(spec, report, primer)
+        except Exception as exc:
+            cause = exc if isinstance(exc, ContractError) else exc.__cause__
+            code = cause.code if isinstance(cause, ContractError) else type(exc).__name__
+            if not any(call.blocking_problems or call.has_more or not call.parsed for call in report.calls):
+                problem = str(exc)
+                if problem not in report.problems:
+                    report.problems.append(problem)
+                report.failure = {
+                    "failing_wave": spec.wave, "failing_agent": spec.name,
+                    "failing_subject": "main", "blocking_problem_count": 1,
+                    "representative_problem_codes": [code], "affected_ids": [],
+                    "pointer": cause.pointer if isinstance(cause, ContractError) else "",
+                    "stopped_at": spec.wave,
+                    "repair_classification": ("outcome_reconciliation" if code == "SEMANTIC_OUTCOME_UNKNOWN"
+                        else "repair_budget_exhausted" if code == "SEMANTIC_REPAIR_LIMIT" else "contract_repair"),
+                    "recoverable_subject_identity": {"agent": spec.name, "scope": report.scope, "target": "main"},
+                }
+            raise
         finally:
             # This agent's problems are in the journal the moment it appends
             # them, so a sibling that raises and takes the wave down with it
@@ -656,41 +691,11 @@ class WaveRunner:
         primed = await self._run_target(ctx, targets[0], primer=primer, priming=True)
 
         rest = list(targets[1:])
-        if spec.name == "viewer_agent":
-            rest = await self._viewer_split_followup(ctx, targets[0], primer) + rest
         if spec.fanout == FANOUT_ROSTER_THEN_EACH:
             rest = self._roster_targets(spec, report, primed)
         if rest and spec.runs_chained:
-            # Behaviour 3, the second axis. This agent is handed the previous
-            # chunk's own answer, so the calls go out one at a time in chunk
-            # order and chunk N+1 is assembled only after chunk N's patch is in
-            # the store. Serialising a fan-out is expensive and it is the price
-            # of the handoff being real: run these together and every call reads
-            # a predecessor that has not answered yet, which is the contract the
-            # role prompt used to state and nothing could keep.
-            queue = list(rest)
-            while queue:
-                target = queue.pop(0)
-                if spec.name == "viewer_agent" and self._viewer_should_stop(report):
-                    failed = next(
-                        call.target or "main"
-                        for call in report.calls
-                        if self._viewer_packet_failed(call)
-                    )
-                    report.problems.append(
-                        f"{spec.name}: later assigned intervals were not purchased "
-                        f"because {failed} did not complete"
-                    )
-                    break
+            for target in rest:
                 await self._run_target(ctx, target, primer=primer)
-                if spec.name == "viewer_agent":
-                    queue[0:0] = await self._viewer_split_followup(ctx, target, primer)
-            if spec.name == "viewer_agent":
-                self._supersede_split_viewer_calls(report)
-        elif rest:
-            await self._parallel(
-                [self._run_target(ctx, target, primer=primer) for target in rest]
-            )
         elif rest:
             await self._parallel(
                 [self._run_target(ctx, target, primer=primer) for target in rest]
@@ -725,7 +730,7 @@ class WaveRunner:
         finish, and a container that came back over its band. Neither of them
         changes what was written or asks for anything more.
 
-        Dialogue completeness comes from mechanically disjoint source slices,
+        Dialogue extraction consumes the complete normalized source in one call,
         each authored by the dialogue agent. This runner never extracts,
         repairs, or invents a line.
 
@@ -879,20 +884,14 @@ class WaveRunner:
                     )
                     if reused is not None:
                         result = reused
-                        authoring_call = self.store.begin_authoring_call(
-                            run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
-                            scope=ctx.scope, target=target,
-                            receipt_hash=receipt_hash, prefix_hash=payload.prefix_hash,
-                        )
-                        self.store.finish_authoring_call(
-                            authoring_call, parsed=True, has_more=False,
-                            blocking_problems=[],
-                        )
+                        authoring_call = reused.usage.get('accepted_sequence')
                     else:
                         authoring_call = self.store.begin_authoring_call(
                             run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
                             scope=ctx.scope, target=target,
                             receipt_hash=receipt_hash, prefix_hash=payload.prefix_hash,
+                            source_revision=digest_text(self.grid.render())
+                            if ctx.spec.name in GLOBAL_SEMANTIC_AGENTS else '',
                         )
                         result = await call_agent(
                             spec=ctx.spec,
@@ -908,10 +907,15 @@ class WaveRunner:
                             call=_call_label(ctx.spec, target),
                             subject=target,
                             client_pool=self.client_pool,
+                            authoring_sequence=authoring_call,
                         )
                         self.store.finish_authoring_call(
                             authoring_call, parsed=result.parsed, has_more=result.has_more,
                             blocking_problems=result.blocking_problems,
+                            accepted_artifact=accepted_semantic_artifact(self.store, ctx.spec, ctx.scope)
+                            if ctx.spec.name in GLOBAL_SEMANTIC_AGENTS else '',
+                            usage=result.usage,
+                            response_text=result.text,
                         )
                 finally:
                     self._in_flight = max(0, self._in_flight - 1)
@@ -993,43 +997,18 @@ class WaveRunner:
         `None` means the call is about the whole payload rather than one item —
         every shape that is not a fan-out, plus the roster call that precedes one.
         """
-        if spec.fanout in (FANOUT_NONE, FANOUT_ROSTER_THEN_EACH):
+        if spec.name in GLOBAL_SEMANTIC_AGENTS and spec.fanout != FANOUT_NONE:
+            raise ContractError('INVALID_SEMANTIC_TOPOLOGY', f'/agents/{spec.name}/fanout',
+                'Global semantic agents must receive the complete subject once')
+        if spec.fanout == FANOUT_NONE:
             return ([None], "")
-        if spec.fanout == FANOUT_PER_SOURCE_CHUNK:
-            targets: list[str] = []
-            for index, lo in enumerate(
-                range(1, len(self.grid.rows) + 1, DIALOGUE_SOURCE_CHUNK_ROWS)
-            ):
-                hi = min(len(self.grid.rows), lo + DIALOGUE_SOURCE_CHUNK_ROWS - 1)
-                id_lo = index * DIALOGUE_IDS_PER_CHUNK + 1
-                id_hi = id_lo + DIALOGUE_IDS_PER_CHUNK - 1
-                targets.append(
-                    f"source_rows_{lo:04d}_{hi:04d}_dlg_{id_lo:04d}_{id_hi:04d}"
-                )
-            return (targets, "")
-        if spec.fanout == FANOUT_PER_EVENT_CHUNK:
-            prefix = spec.fanout_over or "chr_"
-            if prefix == "chr_":
-                try:
-                    nodes = self._chrono_events()
-                except Exception as exc:
-                    return (
-                        [],
-                        f"{spec.name} cannot walk chr_ in authored order: {exc}",
-                    )
-            else:
-                nodes = registry(self.store, prefix, scope=self.policy.scope.name)
-            if not nodes:
-                return (
-                    [],
-                    f"{spec.name} fans out assigned {prefix} intervals and nothing is "
-                    f"declared in {prefix}. No calls were made. Nothing here invents "
-                    f"events to walk — the empty namespace is the finding.",
-                )
-            return (viewer_chunk_targets([node.cid for node in nodes]), "")
         if spec.fanout not in (FANOUT_PER_ENTITY, FANOUT_PER_CHUNK):
-            return ([None], f"{spec.name}: unknown fan-out shape {spec.fanout!r}")
+            raise ContractError('INVALID_FANOUT', f'/agents/{spec.name}/fanout',
+                f'Unsupported fanout shape {spec.fanout!r}')
         prefix = spec.fanout_over
+        if prefix and prefix not in {'scene_', 'page_', 'beat_', 'frame_', 'panel_', 'clip_', 'cut_'}:
+            raise ContractError('INVALID_FANOUT', f'/agents/{spec.name}/fanout_over',
+                'Fanout requires an authored production container')
         if not prefix:
             return (
                 [],
@@ -1204,6 +1183,18 @@ class WaveRunner:
     # ------------------------------------------------------------------ #
 
     def _payload(self, spec: AgentSpec, target: str | None, ask: str) -> Payload:
+        expansion_run = self.run_id
+        if self.policy.runs_expand_prompt() and spec.name != "expand_prompt_agent":
+            from storyatom.waves.spec import AGENTS
+            expansion = AGENTS["expand_prompt_agent"]
+            prior_payload = self._payload(expansion, None, self._ask(expansion, None))
+            receipt = self.store.complete_authoring_receipt(agent=expansion.name, scope=None, target=None,
+                receipt_hash=work_receipt_hash(spec=expansion, payload=prior_payload, scope=None, target=None))
+            if receipt and receipt.get("accepted_artifact") == accepted_semantic_artifact(self.store, expansion, None):
+                expansion_run = receipt["run"]
+        # Reusing expansion never edits its graph owner/run. Only a matching
+        # current-policy receipt permits later agents to read the accepted prose.
+        self._expansion_run = expansion_run
         return assembly.build(
             store=self.store,
             grid=self.grid,
@@ -1215,6 +1206,7 @@ class WaveRunner:
             role_prompt=self._role_prompt(spec),
             output_mandate=self._output_mandate(spec),
             registries=self._registry_segments(spec),
+            expansion_run=expansion_run,
         )
 
     def _registry_segments(self, spec: AgentSpec) -> list[Segment]:
@@ -1234,9 +1226,23 @@ class WaveRunner:
         """
         cached = self._registries.get(spec.name)
         if cached is None:
-            cached = assembly.registry_segments(
-                self.store, str(spec.wave).strip(), policy=self.policy
-            )
+            if spec.name in GLOBAL_SEMANTIC_AGENTS:
+                lines = ["# DECLARED SEMANTIC DEPENDENCIES"]
+                for prefix in spec.load_bearing:
+                    if prefix in {"source", "scope"}:
+                        continue
+                    if prefix == "exp_" and not self.policy.runs_expand_prompt():
+                        continue
+                    lines.append(f"## {prefix}")
+                    for node in registry(self.store, prefix, scope=self.policy.scope.name):
+                        if prefix == "exp_" and (node.stale or (node.run and node.run != getattr(self, "_expansion_run", self.run_id))):
+                            continue
+                        lines.extend(self._node_lines(node))
+                cached = [Segment(3, "declared semantic dependencies", "\n".join(lines), "agent")]
+            else:
+                cached = assembly.registry_segments(
+                    self.store, str(spec.wave).strip(), policy=self.policy
+                )
             self._registries[spec.name] = cached
         return cached
 
@@ -1289,13 +1295,14 @@ class WaveRunner:
         orientation here, ahead of the working set. It is not an authored scene
         allocation, quota, or cap.
         """
-        if spec.fanout == FANOUT_PER_SOURCE_CHUNK and target:
-            return self._identity_working_set() + "\n\n" + self._dialogue_source_slice(target)
-        if spec.name == "viewer_agent" and target:
-            return self._viewer_chunk_slice(target)
-        if spec.name == "states_agent" and target:
-            return self._states_working_set(target)
         if not target:
+            if spec.name == "dialogue_agent":
+                return self._identity_working_set()
+            if spec.name == "viewer_agent":
+                return self._viewer_working_set()
+            if spec.name == "states_agent":
+                return "\n\n".join(self._states_working_set(node.cid)
+                    for node in registry(self.store, "cast_", scope=self.policy.scope.name))
             if spec.name == "faction_agent":
                 return self._identity_working_set()
             if spec.name == "presence_agent":
@@ -1352,85 +1359,12 @@ class WaveRunner:
             lines.extend(handoff)
         return "\n".join(lines)
 
-    def _dialogue_source_slice(self, target: str) -> str:
-        """Exact non-overlapping source rows and collision-free dlg ordinal space."""
-        match = re.fullmatch(
-            r"source_rows_(\d+)_(\d+)_dlg_(\d+)_(\d+)", target
-        )
-        if match is None:
-            return f"{target}\n  (invalid mechanical dialogue slice label)"
-        lo, hi, id_lo, id_hi = (int(value) for value in match.groups())
-        return "\n".join(
-            [
-                f"## DIALOGUE SOURCE SLICE — r{lo:04d}-r{hi:04d}",
-                f"Owned id space: dlg_{id_lo:04d} through dlg_{id_hi:04d}",
-                "Only deliveries whose extent begins inside this inclusive row range "
-                "belong to this call. The slices beside you are non-overlapping.",
-                "",
-                self.grid.slice(lo, hi),
-            ]
-        )
-
-    def _viewer_chunk_slice(self, target: str) -> str:
-        """Assigned chrono interval plus the predecessor disclosure state."""
-        scope = self.policy.scope.name
-        events = self._chrono_events()
-        event_ids = [node.cid for node in events]
-        assigned = viewer_assigned_cids(event_ids, target)
-        if not assigned:
-            raise ContractError(
-                "INCOMPLETE_CONTEXT",
-                "/target_id",
-                f"required Viewer interval {target} is not a contiguous authored chr_ range",
-            )
-        by_cid = {node.cid: node for node in events}
-        lines = [
-            "## ASSIGNED VIEWER INTERVAL",
-            f"assigned_start: {assigned[0]}",
-            f"assigned_end: {assigned[-1]}",
-            "assigned_ids:",
-        ]
-        for cid in assigned:
-            lines.append(f"  - {cid}")
-        lines.append("")
-        lines.append("Cover exactly these events. Do not emit any other chr_id.")
-        lines.append("")
-        for cid in assigned:
-            lines.extend(self._node_lines(by_cid[cid]))
-        start_index = event_ids.index(assigned[0])
-        prior_holds: list[str] = []
-        prior_cid = ""
-        if start_index > 0:
-            prior_cid = event_ids[start_index - 1]
-            expected_vw = "vw_" + prior_cid.removeprefix("chr_")
-            prior = self.store.node(expected_vw, scope=scope)
-            fields = getattr(prior, "fields", None) or {}
-            holds = fields.get("holds")
-            if isinstance(holds, list) and all(isinstance(item, str) for item in holds):
-                prior_holds = list(holds)
-            else:
-                raise ContractError(
-                    "INCOMPLETE_CONTEXT",
-                    "/prior_holds",
-                    f"Viewer interval {target} requires completed holds from {expected_vw}",
-                )
-        digest = hashlib.sha256(
-            json.dumps(prior_holds, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
-        lines.append("")
-        lines.append("## PRIOR DISCLOSURE STATE")
-        lines.append(f"prior_event: {prior_cid or '(none; first interval)'}")
-        lines.append(f"prior_disclosure_state_digest: sha256:{digest}")
-        lines.append("prior_holds:")
-        if prior_holds:
-            for item in prior_holds:
-                lines.append(f"  - {item}")
-        else:
-            lines.append("  (empty; this interval opens the audience trace)")
-        lines.append(
-            "Start this interval's first holds[] from prior_holds, then apply only "
-            "what these assigned events newly give the audience."
-        )
+    def _viewer_working_set(self) -> str:
+        """One complete authored chronology for the global audience lens."""
+        lines = ["## COMPLETE VIEWER EVENT SET",
+                 "Cover every authored event exactly once in story order. Begin with empty audience knowledge."]
+        for node in self._chrono_events():
+            lines.extend(self._node_lines(node))
         return "\n".join(lines)
 
     def _assert_viewer_coverage(self, report: AgentReport) -> None:
@@ -1453,75 +1387,18 @@ class WaveRunner:
     def _chrono_events(self):
         return ordered_chrono_events(self.store, scope=self.policy.scope.name)
 
-    def _viewer_packet_failed(self, call: CallRecord) -> bool:
-        if call.superseded:
-            return False
-        if call.truncated and any(
-            note.startswith("delivery_incomplete: split") for note in call.notes
-        ):
-            return False
-        return bool(call.blocking_problems or call.truncated)
-
-    def _viewer_should_stop(self, report: AgentReport) -> bool:
-        return any(self._viewer_packet_failed(call) for call in report.calls)
-
-    async def _viewer_split_followup(self, ctx: _Context, target: str | None, primer: _Primer) -> list[str]:
-        del primer
-        matching = [call for call in ctx.report.calls if call.target == target]
-        if not matching:
-            return []
-        call = matching[-1]
-        if not call.truncated:
-            return []
-        halves = viewer_split_targets(
-            [node.cid for node in self._chrono_events()], target
-        )
-        if not halves:
-            return []
-        call.notes.append(f"delivery_incomplete: split into {halves[0]} + {halves[1]}")
-        return halves
-
-    def _supersede_split_viewer_calls(self, report: AgentReport) -> None:
-        events = [node.cid for node in self._chrono_events()]
-        for call in report.calls:
-            if not call.truncated or call.superseded:
-                continue
-            assigned = set(viewer_assigned_cids(events, call.target))
-            if not assigned:
-                continue
-            covered: set[str] = set()
-            replacements: list[str] = []
-            for other in report.calls:
-                if other is call or other.truncated or other.has_more or other.blocking_problems:
-                    continue
-                batch = viewer_assigned_cids(events, other.target)
-                if batch and set(batch) <= assigned:
-                    covered.update(batch)
-                    replacements.append(other.target or "")
-            if assigned <= covered:
-                call.superseded = True
-                if call.authoring_sequence is not None:
-                    self.store.supersede_authoring_call(
-                        call.authoring_sequence, replacements=replacements
-                    )
-
     def _reuse_complete_receipt(
         self, ctx: _Context, target: str | None, receipt_hash: str, prefix_hash: str
     ) -> AgentResult | None:
-        if ctx.spec.name != "viewer_agent":
+        if ctx.spec.name not in GLOBAL_SEMANTIC_AGENTS:
             return None
         found = self.store.complete_authoring_receipt(
             agent=ctx.spec.name, scope=ctx.scope, target=target, receipt_hash=receipt_hash
         )
         if found is None:
             return None
-        assigned = viewer_assigned_cids(
-            [node.cid for node in self._chrono_events()], target
-        )
-        for cid in assigned:
-            vw = "vw_" + cid.removeprefix("chr_")
-            if self.store.node(vw, scope=ctx.scope) is None:
-                return None
+        if found.get('accepted_artifact') != accepted_semantic_artifact(self.store, ctx.spec, ctx.scope):
+            return None
         return AgentResult(
             [],
             {},
@@ -1530,6 +1407,7 @@ class WaveRunner:
                 "wave": ctx.spec.wave,
                 "tier": ctx.spec.model,
                 "finish_reason": "receipt_reuse",
+                "accepted_sequence": found['sequence'],
                 "prefix_hash": prefix_hash,
             },
             prefix_hash,
@@ -1607,7 +1485,7 @@ class WaveRunner:
         expanded = None
         if self.policy.runs_expand_prompt():
             candidate = self.store.node("exp_main")
-            run = self.run_id or getattr(self.policy, "run", "") or ""
+            run = getattr(self, "_expansion_run", self.run_id) or ""
             if candidate is not None and (
                 not run or not candidate.run or candidate.run == run
             ):
@@ -2253,17 +2131,22 @@ class WaveRunner:
         `_id_space`.
         """
         if spec.name == "viewer_agent":
-            assigned = target or "the assigned event interval"
             return (
-                f"This is your only call for assigned interval {assigned}. Use the "
-                "authored chr_ events in this slice and the supplied narrative, speech "
-                "and lore registries, not the raw source. Cover every assigned chr_ "
-                "exactly once in story order, with chr_id copied exactly and the "
-                "matching vw_ ordinal. Inherit prior holds from the slice when present; "
-                "do not invent a second continuation flag. There is no has_more escape. "
-                "This is not a post-cut re-trace: do not emit retrace_of entries. Return "
-                "one JSON object with nodes and edges covering only this assigned event "
-                "set. Partial coverage of the interval is a failed call."
+                "This is your only call for the complete authored chronology. Use the "
+                "chr_ events and supplied narrative, speech and lore registries, not raw "
+                "source. Cover every chr_ exactly once in story order with its exact "
+                "chr_id and matching vw_ ordinal. Begin with empty audience knowledge "
+                "and carry holds through the whole trace. Return one JSON object with "
+                "nodes and edges. Partial coverage fails; there is no continuation call."
+            )
+        if spec.name == "dialogue_agent":
+            return (
+                "Extract all source-reported speech from the whole coordinate-normalized "
+                "source in this single call. Emit dlg_ records in source order with exact "
+                "source coordinates and canonical speaker identities, or explicitly "
+                "unresolved speakers. Do not invent or rewrite dialogue, decide chronology, "
+                "or author performance. Do not split lines for timing: mechanical spk_ "
+                "segmentation follows extraction. There is no continuation call."
             )
         ask_prefix = ""
         freedom_tier = getattr(getattr(self.policy, "freedom", None), "tier", "")
@@ -2334,9 +2217,9 @@ class WaveRunner:
                         "changing which story is being told.\n\n"
                     )
 
-        if spec.name == "states_agent" and target:
+        if spec.name == "states_agent":
             return (
-                f"Author {target}'s complete transient appearance registry now. Enumerate every "
+                "Author the complete transient appearance registry for all cast now. Enumerate every "
                 "(chr_, cast_) pair in the EXACT STATE COVERAGE WORKING SET and make "
                 "each resolve to exactly one wardrobe-base state for the exact authored "
                 "age; reuse a state's applies[] across unchanged events, author changes "
@@ -2348,9 +2231,8 @@ class WaveRunner:
                 "it with baseline body, posture, gait, face, skin, eyes, or build. "
                 "Garment fit never licenses body description. Mint nothing outside "
                 "state_/state_trigger_. This "
-                "is the only call for this cast. Every emitted state cid must retain "
-                "this exact cast owner."
-                + _id_space(spec, target)
+                "is the only call for the whole cast. Every emitted state must name "
+                "its exact canonical cast owner."
             )
         if spec.name == "chrono_agent" and target is None:
             speech_count = len(registry(self.store, "spk_", scope=self.policy.scope.name))
@@ -2402,14 +2284,6 @@ class WaveRunner:
                 + showcase
                 + " This is your only call; there is no second one, and no code selects "
                 "or repairs the answer."
-            )
-        if target and spec.fanout == FANOUT_PER_SOURCE_CHUNK:
-            return (
-                f"Extract every source-authored delivery owned by {target} and nothing "
-                "outside it. Sweep every row in the exact slice, emit each delivery "
-                "once in source order, and use only the dlg ordinal space printed in "
-                "the slice. Do not copy a delivery whose extent begins in a sibling "
-                "slice, and do not stop early."
             )
         if target and spec.roster_emits == ROSTER_PLAN:
             # A plan target is not an entity, so it is not asked for as one. The
@@ -2806,6 +2680,10 @@ class WaveRunner:
         so without this the only account of the ninety-one things wrong with a
         run was console output on a process that then crashed.
         """
+        if result.usage.get('finish_reason') == 'receipt_reuse':
+            # Keep the preserved paid response and usage exactly as accepted.
+            # Reuse is in the run report; it is not another response artifact.
+            return
         directory = ctx.directory
         if directory is None:
             return
@@ -2954,10 +2832,12 @@ def run_report_document(
                             "problems_file": f"{_call_slug(call)}"
                             f"{P.CALL_PROBLEMS_SUFFIX}",
                             "problems": list(call.problems),
-                            "blocking_problems": list(call.blocking_problems),
+                            "blocking_problems": list(call.blocking_problems) +
+                                (["authoring_incomplete: has_more is true"] if call.has_more else []) +
+                                (["delivery_incomplete: response was not fully parsed"] if not call.parsed or call.truncated else []),
                         }
                         for call in agent.calls
-                        if call.problems
+                        if call.problems or call.blocking_problems or call.has_more or not call.parsed
                     ],
                 }
             )
@@ -2969,18 +2849,53 @@ def run_report_document(
                 "agents": agents,
             }
         )
+    failures = []
+    for wave in report.waves:
+        for agent in wave.agents:
+            if agent.failure:
+                failures.append(dict(agent.failure))
+            for call in agent.calls:
+                if call.superseded or not (call.blocking_problems or call.has_more or not call.parsed or call.truncated):
+                    continue
+                problems = list(call.blocking_problems)
+                codes = []
+                if call.has_more:
+                    problems.append("authoring_incomplete: has_more is true")
+                    codes.append("AUTHORING_INCOMPLETE")
+                if not call.parsed or call.truncated:
+                    codes.append("DELIVERY_INCOMPLETE" if call.truncated else "UNPARSED_OUTPUT")
+                if any("placed on no happening" in problem for problem in problems):
+                    codes.append("SPEECH_UNCLAIMED")
+                if any("exactly once" in problem for problem in problems):
+                    codes.append("SPEECH_MULTIPLE_OWNERS")
+                if not codes:
+                    codes.append("STRUCTURAL_CONTRACT_INVALID")
+                failures.append({
+                    "failing_wave": wave.wave, "failing_agent": agent.agent,
+                    "failing_subject": call.target or "main",
+                    "blocking_problem_count": len(problems) or 1,
+                    "representative_problem_codes": codes,
+                    "affected_ids": sorted(set(re.findall(r"\b(?:spk|chr|dlg|cast|vw)_[A-Za-z0-9_]+", " ".join(problems)))),
+                    "stopped_at": report.stopped_at or wave.wave,
+                    "repair_classification": "contract_repair",
+                    "recoverable_subject_identity": {"agent": agent.agent,
+                        "scope": agent.scope, "target": call.target or "main",
+                        "authoring_sequence": call.authoring_sequence},
+                })
     return {
         "format": RUN_REPORT_FORMAT,
         "project": project,
         "run": run,
         "updated_at": datetime.now(timezone.utc).isoformat(),
-        "stopped_at": report.stopped_at,
+        "stopped_at": report.stopped_at or (failures[0]["failing_wave"] if failures else ""),
+        "failures": failures,
         "problem_count": len(report.all_problems),
         "note_count": sum(
             len(agent.notes) for wave in report.waves for agent in wave.agents
         ),
         "call_count": sum(
-            len(agent.calls) for wave in report.waves for agent in wave.agents
+            sum(call.usage.get("finish_reason") != "receipt_reuse" for call in agent.calls)
+            for wave in report.waves for agent in wave.agents
         ),
         "waves": waves,
     }

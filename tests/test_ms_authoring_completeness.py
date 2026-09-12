@@ -14,6 +14,54 @@ from test_wave_runner import RunnerTestCase, answer
 
 
 class TestIncompleteAuthorship(RunnerTestCase):
+    def test_exact_chrono_recovery_preserves_complete_siblings(self):
+        failed = self.store.begin_authoring_call(run='old', agent='chrono_agent', wave='3', scope='full-feature', target=None)
+        self.store.finish_authoring_call(failed, parsed=True, has_more=True)
+        for agent in ('relation_agent', 'faction_agent', 'lore_agent'):
+            call = self.store.begin_authoring_call(run='old', agent=agent, wave='3', scope=None, target=None)
+            self.store.finish_authoring_call(call, parsed=True, has_more=False)
+        runner = self.runner(lambda n, user: answer([{'cid': 'chr_0001', 'dialogue': []}]))
+        runner.resume_incomplete = True
+        self.run_async(runner.run(['3']))
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(self.store.unfinished_authoring_calls(), [])
+
+    def test_changed_upstream_invalidates_sibling_recovery(self):
+        failed = self.store.begin_authoring_call(run='old', agent='chrono_agent', wave='3', scope='full-feature', target=None)
+        self.store.finish_authoring_call(failed, parsed=True, has_more=True)
+        sibling = self.store.begin_authoring_call(run='old', agent='relation_agent', wave='3', scope=None, target=None)
+        self.store.finish_authoring_call(sibling, parsed=True, has_more=False)
+        changed = self.store.begin_authoring_call(run='new', agent='dialogue_agent', wave='2.5', scope=None, target='slice')
+        self.store.finish_authoring_call(changed, parsed=True, has_more=False)
+        self.assertFalse(self.store.completed_chrono_sibling_for_recovery(agent='relation_agent', scope='full-feature'))
+
+    def test_upstream_change_before_chrono_failure_invalidates_older_sibling(self):
+        for agent, wave, complete in [('relation_agent', '3', True),
+                                      ('dialogue_agent', '2.5', True),
+                                      ('chrono_agent', '3', False)]:
+            call = self.store.begin_authoring_call(run='repair', agent=agent, wave=wave,
+                scope='full-feature' if agent == 'chrono_agent' else None, target=None)
+            self.store.finish_authoring_call(call, parsed=True, has_more=not complete)
+        self.assertFalse(self.store.completed_chrono_sibling_for_recovery(
+            agent='relation_agent', scope='full-feature'))
+
+    def test_unclaimed_speech_is_structural_even_when_model_claims_complete(self):
+        for index in range(907):
+            self.store.write_node(
+                cid=f'spk_{index:04d}', type='spk', wave='2.5',
+                authored_by='assemble', run='source', fields={},
+            )
+        runner = self.runner(lambda n, user: answer([
+            {'cid': 'chr_0001', 'line': 'A preserved beginning.', 'dialogue': []},
+        ]))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'chrono_agent:main'):
+            self.run_async(runner.run(['3', '4']))
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual([a.agent for a in runner.report.waves[0].agents], ['chrono_agent'])
+        failed = self.store.unfinished_authoring_calls()[0]
+        self.assertEqual(len(failed['blocking_problems']), 907)
+        self.assertIsNotNone(self.store.node('chr_0001', scope='full-feature'))
+
     def test_rejected_node_stops_downstream_even_with_valid_json_and_false_flag(self):
         raw = answer([{'cid': 'chr_0001', 'line': 'Kept.'}, {'line': 'No usable identity.'}])
         runner = self.runner(lambda n, user: raw)
@@ -36,16 +84,37 @@ class TestIncompleteAuthorship(RunnerTestCase):
         persisted = json.loads((self.tmp / 'run_report.json').read_text(encoding='utf-8'))
         self.assertEqual(persisted['waves'][0]['agents'][0]['by_call'][0]['blocking_problems'], call.blocking_problems)
 
-    def test_missing_or_invalid_completion_is_never_inferred_complete(self):
-        for envelope in ({'nodes': []}, {'nodes': [], 'has_more': 'false'},
-                         {'nodes': [], 'has_more': 0}, {'nodes': [], 'has_more': None}):
-            with self.subTest(envelope=envelope):
-                runner = self.runner(lambda n, user: json.dumps(envelope))
-                with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
-                    self.run_async(runner.run(['3', '4']))
-                self.assertEqual([wave.wave for wave in runner.report.waves], ['3'])
-                self.assertEqual(self.client.attempts, sum(len(agent.calls) for agent in runner.report.waves[0].agents))
-                self.assertEqual(self.store.unfinished_authoring_calls()[0]['status'], 'incomplete')
+    def test_missing_completion_is_never_inferred_complete(self):
+        runner = self.runner(lambda n, user: json.dumps({'nodes': []}))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(['3', '4']))
+        self.assertEqual([wave.wave for wave in runner.report.waves], ['3'])
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(self.store.unfinished_authoring_calls()[0]['status'], 'incomplete')
+
+    def test_string_completion_is_never_inferred_complete(self):
+        runner = self.runner(lambda n, user: json.dumps({'nodes': [], 'has_more': 'false'}))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(['3', '4']))
+        self.assertEqual([wave.wave for wave in runner.report.waves], ['3'])
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(self.store.unfinished_authoring_calls()[0]['status'], 'incomplete')
+
+    def test_integer_completion_is_never_inferred_complete(self):
+        runner = self.runner(lambda n, user: json.dumps({'nodes': [], 'has_more': 0}))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(['3', '4']))
+        self.assertEqual([wave.wave for wave in runner.report.waves], ['3'])
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(self.store.unfinished_authoring_calls()[0]['status'], 'incomplete')
+
+    def test_null_completion_is_never_inferred_complete(self):
+        runner = self.runner(lambda n, user: json.dumps({'nodes': [], 'has_more': None}))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(['3', '4']))
+        self.assertEqual([wave.wave for wave in runner.report.waves], ['3'])
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(self.store.unfinished_authoring_calls()[0]['status'], 'incomplete')
 
     def test_duplicate_node_does_not_silently_supersede_first_authored_row(self):
         runner = self.runner(lambda n, user: answer([

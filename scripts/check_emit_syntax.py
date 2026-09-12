@@ -199,7 +199,7 @@ def check_example(agent: str, spec, names: set[str]) -> list[str]:
             faults.append("assistant patches[] missing or empty")
         return faults
 
-    if doc.get(HAS_MORE_KEY) is not False:
+    if doc.get(HAS_MORE_KEY) is not False and not (agent == "viewer_agent" and HAS_MORE_KEY not in doc):
         faults.append(f"has_more is {doc.get(HAS_MORE_KEY)!r}, expected false")
 
     emits_patches = (spec is not None and spec.emits == PATCHES) or (

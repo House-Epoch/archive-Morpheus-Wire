@@ -284,31 +284,99 @@ class Store:
                 self._conn.execute("ALTER TABLE authoring_calls ADD COLUMN prefix_hash TEXT NOT NULL DEFAULT ''")
             if 'superseded_by' not in columns:
                 self._conn.execute("ALTER TABLE authoring_calls ADD COLUMN superseded_by TEXT NOT NULL DEFAULT ''")
+            for name, declaration in {
+                'source_revision': "TEXT NOT NULL DEFAULT ''",
+                'dependency_revision': "TEXT NOT NULL DEFAULT ''",
+                'attempt_count': 'INTEGER NOT NULL DEFAULT 0',
+                'accepted_artifact': "TEXT NOT NULL DEFAULT ''",
+                'actual_cost': 'REAL',
+                'reason_for_retry': "TEXT NOT NULL DEFAULT ''",
+                'usage_evidence': "TEXT NOT NULL DEFAULT '{}'",
+                'response_text': "TEXT NOT NULL DEFAULT ''",
+            }.items():
+                if name not in columns:
+                    self._conn.execute(f'ALTER TABLE authoring_calls ADD COLUMN {name} {declaration}')
 
     def begin_authoring_call(self, *, run: str, agent: str, wave: str,
                              scope: str | None, target: str | None,
-                             receipt_hash: str = '', prefix_hash: str = '') -> int:
+                             receipt_hash: str = '', prefix_hash: str = '',
+                             source_revision: str = '') -> int:
         with self._lock, self._conn:
+            attempt, reason = 0, ''
+            if source_revision:
+                from storyatom.contracts import ContractError
+                prior = self._conn.execute('''SELECT * FROM authoring_calls WHERE
+                    project=? AND agent=? AND scope=? AND source_revision=?
+                    ORDER BY sequence DESC''', (self.project, agent, scope or '', source_revision)).fetchall()
+                matching = [row for row in prior if row['dependency_revision'] == receipt_hash]
+                attempt = len(matching) + 1
+                if any(row['status'] == 'started' for row in prior):
+                    raise ContractError('SEMANTIC_OUTCOME_UNKNOWN', f'/agents/{agent}',
+                        'A preserved semantic submission has no terminal receipt; reconcile it before replacement')
+                if attempt > 3 or len(prior) >= 6:
+                    raise ContractError('SEMANTIC_REPAIR_LIMIT', f'/agents/{agent}',
+                        'Semantic repair budget exhausted: at most 3 attempts per dependency revision and 6 per source revision')
+                reason = ('initial_authoring' if not prior else 'dependencies_changed' if not matching
+                          else 'accepted_artifact_changed' if matching[0]['status'] == 'complete'
+                          else 'contract_repair')
             cursor = self._conn.execute("""
                 INSERT INTO authoring_calls(
-                    project, run, agent, wave, scope, target, status, receipt_hash, prefix_hash
+                    project, run, agent, wave, scope, target, status, receipt_hash, prefix_hash,
+                    source_revision, dependency_revision, attempt_count, reason_for_retry
                 )
-                VALUES (?, ?, ?, ?, ?, ?, 'started', ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, 'started', ?, ?, ?, ?, ?, ?)
             """, (self.project, run, agent, wave, scope or '', target or '',
-                  receipt_hash or '', prefix_hash or ''))
+                  receipt_hash or '', prefix_hash or '', source_revision,
+                  receipt_hash if source_revision else '', attempt, reason))
             return int(cursor.lastrowid)
 
+    def record_authoring_delivery(self, sequence: int, *, response_text: str, usage: dict) -> None:
+        """Preserve paid bytes before parsing/graph validation can fail."""
+        with self._lock, self._conn:
+            cursor = self._conn.execute("""UPDATE authoring_calls SET response_text=?, usage_evidence=?
+                WHERE sequence=? AND project=? AND status='started'""",
+                (response_text, json.dumps(usage, ensure_ascii=False), sequence, self.project))
+            if cursor.rowcount != 1:
+                raise ValueError('Authoring delivery has no active submission receipt')
+
     def finish_authoring_call(self, sequence: int, *, parsed: bool, has_more: bool,
-                              blocking_problems: list[str] | None = None) -> None:
+                              blocking_problems: list[str] | None = None,
+                              accepted_artifact: str = '', usage: dict | None = None,
+                              response_text: str = '') -> None:
         blockers = list(blocking_problems or [])
         status = 'unparsed' if not parsed else 'incomplete' if has_more or blockers else 'complete'
+        evidence = dict(usage or {})
+        actual_cost = None
+        if evidence.get('provider') in {'openai', 'xai', 'deepseek'}:
+            # Use the same meter/pricing calculation as the existing usage
+            # ledger, never a reservation or a fabricated zero on missing data.
+            from storyatom.usage.calculator import enrich_call_record, ledger_call_from_usage
+            try:
+                priced = enrich_call_record(**ledger_call_from_usage(evidence))
+                evidence['cost_evidence'] = priced
+                if priced.get('rates') and (evidence.get('raw') or
+                    (evidence.get('input_tokens') is not None and evidence.get('output_tokens') is not None)):
+                    actual_cost = priced['total_cost_usd']
+            except (ValueError, KeyError, TypeError) as error:
+                evidence['cost_reconciliation_required'] = type(error).__name__
         with self._lock, self._conn:
             cursor = self._conn.execute("""
-                UPDATE authoring_calls SET status = ?, blocking_problems = ?
+                UPDATE authoring_calls SET status = ?, blocking_problems = ?,
+                    accepted_artifact = ?, usage_evidence = ?, response_text = ?, actual_cost = ?
                 WHERE sequence = ? AND project = ? AND status = 'started'
-            """, (status, json.dumps(blockers, ensure_ascii=False), sequence, self.project))
+            """, (status, json.dumps(blockers, ensure_ascii=False),
+                  accepted_artifact if status == 'complete' else '',
+                  json.dumps(evidence, ensure_ascii=False), response_text, actual_cost, sequence, self.project))
             if cursor.rowcount != 1:
                 raise ValueError('Authoring call is absent or already finished')
+            if status == 'complete' and accepted_artifact:
+                current = self._conn.execute('SELECT * FROM authoring_calls WHERE sequence=?', (sequence,)).fetchone()
+                if current['source_revision'] and not current['target']:
+                    # A complete global artifact replaces historical partition
+                    # obligations only after validation, preserving their audit.
+                    self._conn.execute('''UPDATE authoring_calls SET superseded_by=?
+                        WHERE project=? AND agent=? AND scope=? AND target<>'' AND sequence<?''',
+                        (f'global:{sequence}', self.project, current['agent'], current['scope'], sequence))
 
     def supersede_authoring_call(self, sequence: int, *, replacements: list[str]) -> None:
         """Retire a truncated packet whose split children completed the assignment."""
@@ -354,6 +422,36 @@ class Store:
                 VALUES (?, ?, ?, ?, ?, ?, 'incomplete', ?)
             """, (self.project, run, agent, wave, scope or '', target or '', json.dumps([problem], ensure_ascii=False)))
             return int(cursor.lastrowid)
+
+    def completed_chrono_sibling_for_recovery(self, *, agent: str, scope: str | None) -> bool:
+        """Reuse an independent wave-3 subject only across an unchanged frontier.
+
+        Chrono's siblings do not consume its concurrent output. Any intervening
+        upstream authoring or stale input invalidates this narrow recovery proof.
+        This is not a general success cache or permission to skip missing calls.
+        """
+        if agent not in {'relation_agent', 'faction_agent', 'lore_agent'}:
+            return False
+        with self._lock:
+            rows = self._conn.execute('''SELECT c.* FROM authoring_calls c
+                WHERE c.project=? AND c.scope IN ('',?) AND c.sequence=(
+                    SELECT MAX(n.sequence) FROM authoring_calls n
+                    WHERE n.project=c.project AND n.agent=c.agent
+                    AND n.scope=c.scope AND n.target=c.target)''',
+                (self.project, scope or '')).fetchall()
+            failed = [r for r in rows if r['agent']=='chrono_agent' and r['status']!='complete']
+            completed = [r for r in rows if r['agent']==agent and r['target']=='' and r['status']=='complete']
+            if not failed or not completed:
+                return False
+            # A sibling's inputs are frozen when that sibling ran, not when a
+            # later Chrono attempt failed. Intervening upstream work invalidates
+            # the sibling even if it predates the Chrono failure.
+            boundary = min(r['sequence'] for r in completed)
+            if any(float(r['wave']) < 3 and (r['status']!='complete' or r['sequence'] > boundary) for r in rows):
+                return False
+            return not self._conn.execute('''SELECT 1 FROM nodes WHERE project=?
+                AND is_current=1 AND stale<>0 AND (scope IS NULL OR scope=?)
+                AND CAST(wave AS REAL)<=3 LIMIT 1''', (self.project, scope)).fetchone()
 
     def unfinished_authoring_calls(self, *, scope: str | None = None) -> list[dict]:
         """Latest result for each exact subject, including interrupted calls.

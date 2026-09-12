@@ -63,6 +63,7 @@ class _FakeClient:
         temperature: float = 0.65,
         max_tokens: int = 8192,
         images: Any = None,
+        reasoning_effort: str | None = None,
     ) -> LlmResult:
         self.calls.append((system, user))
         agent = _agent_named_in(user)
@@ -145,6 +146,7 @@ class _SandboxCase(unittest.TestCase):
         self.source.write_text(SOURCE, encoding="utf-8")
         root = Path(__file__).resolve().parent.parent
         self.cfg = Config(
+            openai_api="test-key",
             xai_api_key="test-key",
             xai_base_url="https://example.invalid/v1",
             xai_model="grok-4.3",
@@ -540,6 +542,7 @@ class _NamelessClient:
         temperature: float = 0.65,
         max_tokens: int = 8192,
         images: Any = None,
+        reasoning_effort: str | None = None,
     ) -> LlmResult:
         self.calls.append((system, user))
         if self.fail_for and _agent_named_in(user) == self.fail_for:

@@ -25,6 +25,8 @@ class DialogueSourceAdmission(unittest.TestCase):
                     self.assertEqual(written,[])
                     self.assertIsNone(store.node('dlg_0001'))
                     self.assertTrue(any('SOURCE_EXTENT_BOUNDS' in p for p in problems))
+                invented = {'cid': 'dlg_0999', 'mode': 'quoted', 'line': 'Pay me tomorrow.', 'extent': [1, 1]}
+                self.assertIn('SOURCE_DIALOGUE_MISMATCH', _dialogue_source_problem(spec, invented, store=store))
                 for index,line in enumerate(['Wait here,','I will return.','Wait here, I will return.'],1):
                     node={'cid':f'dlg_{index:04}','mode':'quoted','line':line,'extent':[1,1]}
                     self.assertEqual(_dialogue_source_problem(spec,node,store=store),'')

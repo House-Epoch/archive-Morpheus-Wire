@@ -113,6 +113,7 @@ def build(
     output_mandate: str | None = None,
     role_anchor: str | None = None,
     registries: list[Segment] | None = None,
+    expansion_run: str | None = None,
 ) -> Payload:
     wave = str(agent.wave).strip()
     now = wave_number(wave)
@@ -133,8 +134,8 @@ def build(
         Segment(SEG_SYSTEM, "generic system framing", GENERIC_SYSTEM, "never"),
         Segment(SEG_SOURCE, "normalized source", _source_text(grid), "project"),
     ]
-    if policy.runs_expand_prompt():
-        expanded = _expand_text(store, run=getattr(policy, "run", "") or "")
+    if policy.runs_expand_prompt() and agent.name not in {'expand_prompt_agent', 'dialogue_agent'}:
+        expanded = _expand_text(store, run=expansion_run if expansion_run is not None else getattr(policy, "run", "") or "")
         if expanded:
             segments.append(Segment(SEG_EXPAND, "expanded story", expanded, "project"))
     segments.append(
