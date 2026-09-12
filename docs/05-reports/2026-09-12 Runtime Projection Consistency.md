@@ -54,5 +54,46 @@ error. Production concurrency is unchanged: code defaults to four jobs and
 the reported twenty is deployment configuration. Lowering that value requires
 a workload capacity measurement, not the idle memory reading of one project.
 
-Release validation is pending; local focused contract tests passed. No live
-projection, log-severity, watchdog, or capacity change is claimed yet.
+## Release proof
+
+PR #773 merged exact tested head `bd43b8519cce5dbe7bf97b470ce09a956e930b1f`
+as `cd21a88ddf232fcc219951f1e925cdd6124160b2` at 17:19:40 UTC. CI
+`34706887405` passed all four jobs: 4,704 backend tests, five skips, one
+deselection, and ten frozen package/Studio checks. Production had zero running
+or stopping jobs immediately before merge. The merged tree matches the tested
+head.
+
+Web deployment `b4ee6199-16b5-4a1f-a431-3991b977d099` and worker deployment
+`20821c03-6df3-44f0-8293-863fe7c61bef` both run that exact merged commit.
+Direct inspection on both services confirms Story Atom actual and pinned equal
+to `6a9c9d2ad162a2c8fcbead985dd1cd0894fed90a`, Sol allowance 1,800 seconds,
+adapter timeout 1,920 seconds, output ceiling 128,000, and outline watchdog
+2,040 seconds.
+
+The signed-in owner read-only Admin query for the same Orchid project returns
+`status=needs_repair`, with `artifactStatus=ready` preserving the diagnostic
+mirror. It dispatched no work. The resulting durable pipeline event at
+17:21:51.545589 UTC is `project_runtime_inconsistency`, level `warning`, with
+`details.anomaly_type=ready_with_failed_authoring`. The separate anomaly tables
+are still outside this read-triggered detector.
+
+Orchid's legacy metadata inventory was subsequently renamed in one guarded
+Postgres update, requiring the exact owner, expected metadata hash, and no
+active project jobs. All three original entries remain under
+`inputFileInventory`; `sourceFiles` is absent. The authority marker is
+`historical_inventory_only`, with migration tag `morpheus-wire#773`. The metadata
+hash changed from `d2d762725bc8512e383ca882081e2c4d` to
+`814cbb68537c79b779a810cab2f55405`. This is display/inventory housekeeping; it
+does not publish or modify a Story Atom checkpoint or source-authority pointer.
+
+Railway now records the Uvicorn startup entry at 17:21:06 UTC as `level=info`
+with `logger=uvicorn.error`, demonstrating that the logger name and stream no
+longer misclassify normal startup as an error.
+
+Required post-deploy probe `34707895490` passed: gateway p95 87–364 ms against
+the 1,500 ms budget, zero gateway event-loop stalls in 23 scanned log lines,
+and all three signed-in browser checks passed in 61.7 seconds. A final database
+check found zero active Orchid jobs and zero new provider usage rows after the
+release. The configured worker concurrency remains twenty; no capacity change
+or load-test result is claimed. Chrono's replacement-publication repair remains
+separate and no additional authoring call was authorized or purchased.
