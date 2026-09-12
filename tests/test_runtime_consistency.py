@@ -1,7 +1,8 @@
 import json
 import logging
 
-from core.runtime_consistency import project_runtime_projection, outline_watchdog_seconds
+from core.runtime_consistency import project_runtime_projection
+from workers.watchdog_policy import outline_watchdog_seconds
 
 
 def test_active_authoring_overrides_artifact_ready_and_reports_contradictions():
