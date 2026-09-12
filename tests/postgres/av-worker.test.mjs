@@ -41,6 +41,26 @@ async function dispatch(value, user=owner) {
 }
 const claim=(capabilities=[],origin='railway-prod',revision='new-build',worker='new-worker')=>
   rpc('claim_morpheuswire_pipeline_job_with_capabilities',[worker,origin,revision,capabilities]);
+
+test('claim atomically records each executing build and retains original dispatch on rescue',async()=>{
+  const audit=await dispatch(await source());
+  const first=await claim(['operator_av_audit/v1']);
+  assert.equal(first.id,audit.job_id);
+  assert.equal(first.payload.worker_build_revision,'new-build');
+  assert.equal(first.payload.dispatch_revision,'new-build');
+  assert.equal(first.payload.last_worker_name,'new-worker'); assert.ok(first.payload.worker_build_claimed_at);
+  assert.equal(first.payload.last_claim_at,undefined); // Do not reset Python reclaim backoff.
+  await db.query("update morpheuswire_pipeline_jobs set updated_at=now()-interval '40 minutes',next_eligible_at=now()-interval '1 minute' where id=$1",[first.id]);
+  await db.query("update morpheuswire_project_execution_fences set expires_at=now()-interval '1 minute' where owner_job_id=$1",[first.id]);
+  const same=await claim(['operator_av_audit/v1']);
+  assert.equal(same.payload.worker_build_revision,'new-build');
+  assert.equal(same.payload.dispatch_revision,'new-build');
+  await db.query("update morpheuswire_pipeline_jobs set updated_at=now()-interval '40 minutes',next_eligible_at=now()-interval '1 minute' where id=$1",[first.id]);
+  await db.query("update morpheuswire_project_execution_fences set expires_at=now()-interval '1 minute' where owner_job_id=$1",[first.id]);
+  const resumed=await claim(['operator_av_audit/v1'],'railway-prod','build-b','worker-b');
+  assert.equal(resumed.id,first.id); assert.equal(resumed.payload.worker_build_revision,'build-b');
+  assert.equal(resumed.payload.dispatch_revision,'new-build'); assert.equal(resumed.payload.worker_claim_kind,'stale_running');
+});
 before(async()=>{
   db=await PGlite.create({extensions:{uuid_ossp}});
   await db.exec(`create role anon; create role authenticated; create role service_role;
@@ -67,6 +87,8 @@ before(async()=>{
   const av=await readFile(new URL('../../supabase/migrations/20260906230000_ms_av_observation_usage.sql',import.meta.url),'utf8');
   await db.exec(av.slice(av.indexOf('create function public.morpheuswire_av_require_reference'),av.indexOf('create function public.morpheuswire_reserve_av_observation')));
   await db.exec(await readFile(migration,'utf8'));
+  const attribution=await readFile(new URL('../../supabase/migrations/20260912012559_preserve_provider_build_provenance.sql',import.meta.url),'utf8');
+  await db.exec(attribution.slice(attribution.indexOf('CREATE OR REPLACE FUNCTION'),attribution.indexOf('create or replace function public.morpheuswire_enqueue_execution_projection')));
 });
 beforeEach(async()=>{
   await db.exec("reset role; update morpheuswire_pipeline_jobs set status='complete'; delete from morpheuswire_project_execution_fences;");

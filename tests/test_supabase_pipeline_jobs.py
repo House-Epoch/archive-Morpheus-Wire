@@ -1,4 +1,5 @@
 import asyncio
+import pytest
 
 from persistence.pipeline_jobs import PipelineJobs, _current_service_build_revision
 from persistence import SupabasePersistence, SupabaseSettings
@@ -239,7 +240,8 @@ def test_queued_job_clear_revision_marker_drops_pin(monkeypatch):
     )
 
     payload = captured[0]["payload"]
-    assert "dispatch_revision" not in payload
+    assert payload["dispatch_revision"] == "oldrevdead00"
+    assert payload["dispatch_revision_pin_released"] is True
     assert "required_worker_revision" not in payload
     assert "_clear_dispatch_revision_metadata" not in payload
     assert payload.get("worker_origin") == "deploy-hermetic-v2"
@@ -387,13 +389,15 @@ def test_running_job_payload_can_explicitly_clear_dispatch_metadata():
 
     payload = captured[0]["payload"]
     assert "_clear_dispatch_revision_metadata" not in payload
-    assert "dispatch_revision" not in payload
+    assert payload["dispatch_revision"] == "deadbeef1234"
+    assert payload["dispatch_revision_pin_released"] is True
     assert "required_worker_revision" not in payload
     assert payload["correlation_id"] == "cid-123"
     assert payload["worker_origin"] == "deploy-hermetic-v2"
 
 
-def test_running_heartbeat_preserves_reclaim_policy_payload_keys():
+@pytest.mark.parametrize('incoming_build', [None, '', 'stale-payload-build'])
+def test_running_heartbeat_preserves_reclaim_policy_payload_keys(incoming_build):
     """W5 regression: the 2s heartbeat payload replacement must not wipe
     last_claim_at / circuit_breaker / attempt bookkeeping, or the worker's
     exponential reclaim backoff (_is_backoff_elapsed) fails open."""
@@ -407,6 +411,8 @@ def test_running_heartbeat_preserves_reclaim_policy_payload_keys():
                     "last_claim_at": "2026-06-10T01:02:03+00:00",
                     "last_worker_host": "pod-a",
                     "last_worker_name": "worker:pod-a",
+                    "worker_build_revision": "a609b101a3f8",
+                    "web_build_revision": "063534037e13",
                     "circuit_breaker": {"same_count": 2, "signature": "sig"},
                     "failure_cause": "worker_exception",
                     "prior_failure_cause": "phase_failed",
@@ -425,7 +431,8 @@ def test_running_heartbeat_preserves_reclaim_policy_payload_keys():
             message="Generating final frames",
             active_phase=5,
             target_phase=5,
-            payload={"subStage": "generate f_010"},
+            payload={"subStage": "generate f_010", "worker_build_revision": incoming_build,
+                     "web_build_revision": ""},
             worker_name="worker",
         )
     )
@@ -435,6 +442,8 @@ def test_running_heartbeat_preserves_reclaim_policy_payload_keys():
     assert payload["last_claim_at"] == "2026-06-10T01:02:03+00:00"
     assert payload["last_worker_host"] == "pod-a"
     assert payload["last_worker_name"] == "worker:pod-a"
+    assert payload["worker_build_revision"] == "a609b101a3f8"
+    assert payload["web_build_revision"] == "063534037e13"
     assert payload["circuit_breaker"] == {"same_count": 2, "signature": "sig"}
     assert payload["failure_cause"] == "worker_exception"
     assert payload["prior_failure_cause"] == "phase_failed"

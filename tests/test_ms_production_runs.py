@@ -76,6 +76,43 @@ async def setup():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('policy', ['automatic_clear', 'automatic_clear_after_scene_opening'])
+@pytest.mark.parametrize('original_build', [None, 'a' * 12])
+async def test_creation_replay_keeps_original_web_build_and_authorization(monkeypatch, policy, original_build):
+    import json
+
+    class ReplayRuns(RunsDouble):
+        async def call(self, name, args):
+            if name in {'morpheuswire_create_automatic_run', 'morpheuswire_create_production_run'}:
+                context = (json.loads(args['p_context_canonical']) if name.endswith('automatic_run')
+                           else args['p_context'])
+                if self.run:
+                    if (context != self.run['context'] or args['p_context_reference'] != self.run['context_reference']
+                            or args['p_plan'] != self.plan):
+                        raise ValueError('production_run_identity_conflict')
+                    return deepcopy(self.run)
+                self.run = {'run_id': args['p_run_id'], 'project_id': args['p_project_id'],
+                    'context': context, 'context_reference': args['p_context_reference'], 'version': 1}
+                return deepcopy(self.run)
+            return await super().call(name, args)
+
+    monkeypatch.setattr('pipeline.production.automatic_policy.cloud_dispatch_revision', lambda: 'b' * 12)
+    db = ReplayRuns()
+    stamp = fixture('context')['revision']
+    stamp['budget_revision'] = db.plan['budget_revision']
+    inputs = dict(project_id='test-project', user_id=db.user, run_id=str(uuid4()),
+        authoring_revision='authoring-v1', plan=db.plan, revision_stamp=stamp, review_policy=policy)
+    first = await ProductionRuns(db).create(**inputs, web_build_revision=original_build)
+    # A new process hydrates cloud authority; deployment B cannot relabel A or
+    # fill an unknown historical build. Original RPC identity checks still run.
+    replay = await ProductionRuns(db).create(**inputs, web_build_revision='b' * 12)
+    assert replay == first
+    assert replay['context'].get('web_build_revision') == original_build
+    with pytest.raises(ValueError, match='production_run_identity_conflict'):
+        await ProductionRuns(db).create(**(inputs | {'authoring_revision': 'changed'}), web_build_revision='b' * 12)
+
+
+@pytest.mark.asyncio
 async def test_budget_is_authorized_without_claiming_missing_owner_outputs_exist():
     db, runs, row = await setup()
     assert row['status'] == 'pending_preparation'

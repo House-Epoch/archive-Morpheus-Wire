@@ -47,6 +47,7 @@ def harness(monkeypatch):
     monkeypatch.setattr(routes, 'ProductionRuns', lambda _: service)
     spawn = AsyncMock(return_value={'status': 'queued'})
     deps = routes.ProductionRunRouteDependencies(assert_project=lambda _: Path('test-project'), current_actor_id=lambda: user,
+        web_build_revision=lambda: 'web123456789',
         get_client=lambda: persistence, current_authoring_revision=AsyncMock(return_value='revision-1'),
         spawn_pipeline_phase_job=spawn, bootstrap=AsyncMock(return_value={'prerequisites': [], 'scenes': [{'scene_id': 'scene-1'}],
             'tariff_revision': 'tariff-1', 'capability_revision': 'capability-1'}))
@@ -280,6 +281,7 @@ def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness,
     assert plan['scene_ids'] == ['scene-1'] and plan['max_attempts'] == 4
     assert 'scene_allocations' not in plan and 'per_image_attempt_cap' not in plan
     assert service.create.await_args.kwargs['desired_frame_count'] == 30
+    assert service.create.await_args.kwargs['web_build_revision'] == 'web123456789'
     assert 'plan' not in body
     spawn.assert_not_awaited()
     service.create.reset_mock()

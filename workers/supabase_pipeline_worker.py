@@ -635,17 +635,15 @@ _RECOVERY_REVISION_PAYLOAD_KEYS = (
 
 
 def _clear_dispatch_revision_metadata(payload: dict[str, Any]) -> dict[str, Any]:
-    """Strip dispatch-revision pinning so any current worker can re-claim.
+    """Release scheduling affinity without erasing original dispatch evidence.
 
-    When the originating deploy died and the row is being requeued by a
-    recovery path (stale-running watchdog, stuck-progress watchdog), keeping
-    ``payload.dispatch_revision`` from the dead deploy permanently excludes
-    the row from the claim RPC's revision filter introduced in
-    ``20260508090128_claim_rpc_worker_revision_filter``. Recovery paths must
-    drop the pin so any healthy worker can re-acquire the row.
+    The claim RPC recognizes the release marker independently of the retained
+    revision, so a healthy replacement worker can reclaim a dead deployment's job.
     """
     for key in _RECOVERY_REVISION_PAYLOAD_KEYS:
-        payload.pop(key, None)
+        if key not in {"dispatch_revision", "dispatchRevision"}:
+            payload.pop(key, None)
+    payload["dispatch_revision_pin_released"] = True
     return payload
 
 
@@ -675,6 +673,13 @@ def _job_matches_worker_revision(job: dict[str, Any]) -> bool:
     """
     dispatch_revision = _job_dispatch_revision(job)
     worker_revision = _normalise_revision(WORKER_BUILD_REVISION)
+    payload = job.get("payload") or {}
+    if payload.get("dispatch_revision_pin_released"):
+        return True
+    if (payload.get("worker_claim_kind") in {"stale_running", "stale_queued_revision"}
+            and payload.get("worker_build_revision") == worker_revision
+            and job.get("worker_name") == WORKER_NAME):
+        return True
     if not dispatch_revision or dispatch_revision == "dev":
         return True
     if not worker_revision or worker_revision == "dev":
@@ -7311,6 +7316,9 @@ async def _enforce_reclaim_policy_on_claim(
         host = ""
     new_payload["last_worker_host"] = host or WORKER_NAME
     new_payload["last_worker_name"] = WORKER_NAME
+    # This is evidence from the process executing the claim, not an inference
+    # from the dispatch pin or whichever deployment projects the trace later.
+    new_payload["worker_build_revision"] = WORKER_BUILD_REVISION
     new_payload["worker_origin"] = WORKER_ORIGIN
     try:
         still_owned = await _heartbeat_claimed_job(

@@ -5993,6 +5993,7 @@ async def _production_run_bootstrap(project_id: str) -> dict:
 
 
 app.include_router(create_production_run_router(ProductionRunRouteDependencies(
+    web_build_revision=_service_build_revision,
     assert_project=_assert_project,
     current_actor_id=lambda: str(current_request_user_ctx().get("id") or ""),
     get_client=lambda: (get_persistence_bundle(http_client).client if get_persistence_bundle(http_client) else None),

@@ -140,6 +140,61 @@ real canary proves prepare, frame, unavailable provider, authorized replacement
 and completion in a consistent trace. Bounded recovery and Studio authorization
 visibility have separate live proof; they do not establish replacement completion.
 
+### Separate compatibility and native evidence
+
+Build attribution is execution evidence, not a join to the latest deployment.
+The claim RPC writes `worker_build_revision` and `worker_build_claimed_at` in
+the same transaction as ownership/fence acquisition. `dispatch_revision` remains
+the original dispatch target. Recovery releases scheduling affinity separately
+with `dispatch_revision_pin_released`; it does not erase dispatch evidence.
+Heartbeats preserve the worker build, including when a generic payload contains
+a null or empty build. The existing reclaim-backoff timestamp is unchanged.
+
+At submission, the fail-soft outbox captures the three build facts. Provider and
+logical-agent spans use the first execution snapshot, even if a replacement
+worker claims the job before projection. `metadata.execution_build_revision`
+and its outbox evidence ID become immutable at first execution; pending
+reservations do not freeze premature attribution. Replacement providers retain
+their own build under the original logical agent. Job/root attribution describes
+their first execution; subsequent claim snapshots retain later executions.
+Missing evidence remains unknown, including pre-migration native attempts.
+`native_execution_build_missing` reports native missing attribution; historical
+projections are exempt. Diagnostics expose current `builds` separately and
+classify known worker/dispatch disagreement as `execution_revision_mismatch`.
+Web approval writes its own revision into the durable run context; it is never
+inferred from a worker revision. These projections never mutate authority.
+
+The fresh production canary `91eaae1f-da6a-400c-8fed-1be6206111ea` completed
+two preparation provider calls and stopped at `authoring_coverage` with
+`needs_input`. It has no native unavailable-response recovery and has not
+accepted a frame. The controlled staging replacement settled, but its synthetic
+response failed renderer-prompt validation. Neither result unlocks broader
+instrumentation or establishes downstream continuation after replacement.
+
+The existing pre-trace canary is a **historical recovery import** test only. It
+cannot satisfy native recovery acceptance. No legacy import has been executed.
+Before importing, provide a controlled `scripts/import_legacy_provider_recovery.py`
+utility with default dry run, explicit run/attempt identity and `--execute`.
+Imported authority and projected evidence must retain `historical_projection=true`,
+`time_accuracy=observed`, `recovery_origin=imported_legacy_evidence` and
+`check_count_accuracy=lower_bound`. The current recovery table does not yet carry
+all these import fields, so importing remains deferred. Unknown historical builds
+remain unknown. Never fill them from the deployment performing the import.
+
+The primary acceptance canary starts after migrations and code deployment and
+emits its own outbox, recovery and replacement lineage. Do not induce a provider
+failure in production. A naturally occurring unavailable response may exercise
+that branch; deterministic failures belong to controlled integration/staging
+transport tests using the same database and Storage interfaces. Keep normal live
+regression evidence, controlled failure evidence and historical compatibility
+evidence explicitly separate. None alone establishes the full production trace.
+
+Outbox evidence contains immutable from/to states, reason/reference, facts,
+sequence and source occurrence time. Two recovery mutations in one transaction
+must project both ordered transitions after commit even though the authority row
+then holds only the final state. Historical observation counts are lower bounds,
+never exact provider-check metrics.
+
 1. Deploy and live-prove bounded unavailable-response recovery and preserved
    financial/artifact state, including worker replacement.
 2. Verify existing repair policy and complete missing restart/revalidation cases.
