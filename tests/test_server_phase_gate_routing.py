@@ -160,6 +160,7 @@ def test_outline_approval_starts_the_spatial_build_under_either_spelling(
     """
     project_id = "project-test"
     state: dict = {"approvals": {}}
+    monkeypatch.setattr("web.authoring_gate.require_authoring_gate", lambda *_: "sha256:accepted")
     spawned: list[tuple[str, int, dict]] = []
     synced: list[dict] = []
 
@@ -188,7 +189,7 @@ def test_outline_approval_starts_the_spatial_build_under_either_spelling(
 
     assert result == {"id": project_id}
     assert spawned == [
-        ("preproduction_build", 3, {"display_name": "Spatial Scene Plan"})
+        ("preproduction_build", 3, {"display_name": "Spatial Scene Plan", "expected_authoring_revision": "sha256:accepted"})
     ]
     assert synced == [
         {

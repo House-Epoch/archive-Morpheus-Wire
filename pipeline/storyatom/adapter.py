@@ -1040,7 +1040,7 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         # Pending Morpheus story edits go into the store first, so this wave
         # builds from the user's version of the story (ADR-010).
         self.drain_story_asks(sandbox_root=Path(sandbox_root), project_id=project_id)
-        args = ["run", "--project", project_id, "--waves", *[str(w) for w in waves], "--gate", "none"]
+        args = ["run", "--project", project_id, "--waves", *[str(w) for w in waves], "--gate", "none", "--resume-incomplete"]
         if frame_budget is not None and int(frame_budget) > 0:
             args += ["--frame-budget", str(int(frame_budget))]
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id, phases=waves)
@@ -1415,8 +1415,12 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         if not intake_result.ok:
             return intake_result
     wave_plan = stage1_waves_for_config(scope, config)
-    from pipeline.storyatom.authoring_checkpoint import source_repair_frontier
-    waves = source_repair_frontier(sandbox_dir, tuple(wave_plan), scope) or _checkpointed_waves(sandbox_dir, wave_plan)
+    from pipeline.storyatom.authoring_checkpoint import source_repair_frontier, incomplete_authoring_frontier
+    waves = (
+        source_repair_frontier(sandbox_dir, tuple(wave_plan), scope)
+        or incomplete_authoring_frontier(sandbox_dir, tuple(wave_plan), scope)
+        or _checkpointed_waves(sandbox_dir, wave_plan)
+    )
     _write_execution_frontier(
         sandbox_dir,
         project_id=project_id,

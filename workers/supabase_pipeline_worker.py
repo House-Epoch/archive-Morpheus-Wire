@@ -6505,6 +6505,10 @@ def _classify_failure_cause(
     # 2026-09-10 Viewer traces died as ``unknown`` because the vendor wording
     # changed to ``AuthoringWaveFailed: authoring_incomplete: wave 3.5: ...``
     # without ``exact outputs are preserved`` or ``problem [agent]``.
+    if return_code == 2 and "semantic_repair_limit" in joined_all:
+        return "storyatom_repair_limit"
+    if return_code == 2 and "semantic_outcome_unknown" in joined_all:
+        return "storyatom_outcome_unknown"
     if return_code == 2 and "authoring_incomplete:" in joined_all:
         return "storyatom_authoring_incomplete"
     # Story Atom exits 2 when an authoring wave found a problem it refuses to
@@ -11593,6 +11597,15 @@ async def _run_claimed_job_body(
                     failure_message = (
                         "The story package was not ready for this step. "
                         "Retry after Story Atom finishes authoring it."
+                    )
+                elif failure_cause in {"storyatom_repair_limit", "storyatom_outcome_unknown"}:
+                    failure_payload.update({"requires_user_input": False, "recovery_mode": "system",
+                        "retryable": False, "repair_classification": "repair_budget_exhausted"
+                        if failure_cause == "storyatom_repair_limit" else "outcome_reconciliation"})
+                    failure_message = (
+                        "Story repair stopped at its spending limit. Preserved work needs system review."
+                        if failure_cause == "storyatom_repair_limit" else
+                        "A previous story request needs reconciliation. Preserved work will not be purchased again."
                     )
                 elif failure_cause == "storyatom_authoring_incomplete":
                     detail = _story_atom_authoring_incomplete_detail(

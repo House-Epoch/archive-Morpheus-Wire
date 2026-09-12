@@ -26,6 +26,29 @@ import { Navigation } from './Navigation';
 
 const BASE_STATE = useMorpheusStore.getState();
 
+it('resumes failed chronology instead of approving stale casting or retrying its consumer', async () => {
+  const outline: WorkerStatus = {
+    id: 'atom_outline', name: 'Story authoring', status: 'error', progress: 42, targetPhase: 1,
+    message: 'Chronology incomplete.',
+    execution: { state: 'failed', reasonCode: 'storyatom_authoring_incomplete',
+      displayMessage: 'Story authoring needs repair. Automatic continuation stopped.',
+      action: 'retry', retryable: true, jobKey: 'atom_outline' },
+  };
+  const preparation: WorkerStatus = { ...revisionWorker, id: 'preproduction_build',
+    execution: { ...revisionWorker.execution!, action: 'retry', retryable: true,
+      resolutionAction: 'retry_current_revision', jobKey: 'preproduction_build' } };
+  useMorpheusStore.setState({ currentProject: { ...project, status: 'entity_review' },
+    workers: [preparation, outline], executionState: preparation.execution! });
+  render(<Navigation />);
+  const button = screen.getByTestId('workflow-continue-button') as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+  expect(button.textContent).toContain('resume story');
+  fireEvent.click(button);
+  await waitFor(() => expect(API.workers.retry).toHaveBeenCalledWith(project.id, 'atom_outline'));
+  expect(API.workflow.approve).not.toHaveBeenCalled();
+  expect(API.productionRuns.startFromProject).not.toHaveBeenCalled();
+});
+
 const project = {
   id: 'project_1',
   name: 'Revision retry',

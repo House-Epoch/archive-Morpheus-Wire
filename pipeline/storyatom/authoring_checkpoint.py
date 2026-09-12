@@ -2,12 +2,57 @@
 from pathlib import Path
 import sqlite3
 
+def _active_call(con: sqlite3.Connection) -> str:
+    """Old checkpoints have no supersession field; retain all their obligations."""
+    columns = {row[1] for row in con.execute('PRAGMA table_info(authoring_calls)')}
+    return "COALESCE(c.superseded_by, '') = ''" if 'superseded_by' in columns else '1=1'
+
+
 # Same set as ``adapter.STAGE1_WAVES``. Keep this copy here so readiness can
 # fence outline completion without importing the runner. Later media waves
 # must not invalidate a finished outline.
 OUTLINE_WAVES: tuple[str, ...] = (
     "1", "2", "2.2", "2.5", "2.7", "3", "3.2", "3.4", "3.5",
 )
+
+
+def incomplete_authoring_frontier(
+    sandbox: Path, waves: tuple[str, ...], scope: str | None = None,
+) -> tuple[str, ...] | None:
+    """Recover from the ledger in cloud-hydrated scratch, never file timestamps.
+
+    Reaching an incomplete later wave proves the runner passed earlier wave
+    barriers. Any newer incomplete call or stale earlier output moves/invalidates
+    that frontier. Legacy checkpoints cannot authorize skipping paid work.
+    """
+    if not (sandbox / 'store.db').is_file():
+        return None
+    try:
+        con = _readonly_checkpoint(sandbox / 'store.db')
+        try:
+            rows = con.execute(f'''SELECT c.wave,c.status FROM authoring_calls c
+                WHERE {_active_call(con)} AND c.project=? AND (? IS NULL OR c.scope IN ('',?))
+                AND c.sequence=(SELECT MAX(n.sequence) FROM authoring_calls n
+                    WHERE n.project=c.project AND n.agent=c.agent
+                    AND n.scope=c.scope AND n.target=c.target)''',
+                (sandbox.name, scope, scope)).fetchall()
+            failed = {str(wave) for wave, status in rows if status != 'complete'} & set(waves)
+            if not failed:
+                return None
+            first = min(waves.index(wave) for wave in failed)
+            prior = set(waves[:first])
+            if not prior.issubset({str(wave) for wave, status in rows if status == 'complete'}):
+                return None
+            stale = con.execute('''SELECT wave FROM nodes WHERE project=?
+                AND is_current=1 AND stale<>0 AND (? IS NULL OR scope IS NULL OR scope=?)''',
+                (sandbox.name, scope, scope)).fetchall()
+            if any(str(row[0]) in prior for row in stale):
+                return None
+            return waves[first:]
+        finally:
+            con.close()
+    except sqlite3.DatabaseError:
+        return None
 
 
 def source_repair_frontier(sandbox: Path, waves: tuple[str, ...], scope: str | None = None) -> tuple[str, ...] | None:
@@ -28,7 +73,7 @@ def source_repair_frontier(sandbox: Path, waves: tuple[str, ...], scope: str | N
             if not affected:
                 return None
             first = min(waves.index(wave) for wave in affected)
-            calls = con.execute('''SELECT c.wave,c.status FROM authoring_calls c WHERE c.project=?
+            calls = con.execute(f'''SELECT c.wave,c.status FROM authoring_calls c WHERE {_active_call(con)} AND c.project=?
                 AND (? IS NULL OR c.scope='' OR c.scope=?) AND c.sequence=(
                   SELECT MAX(n.sequence) FROM authoring_calls n WHERE n.project=c.project
                     AND n.agent=c.agent AND n.scope=c.scope AND n.target=c.target)''',
@@ -76,8 +121,8 @@ def stage3_authorship_complete(sandbox: Path, scope: str) -> bool:
     try:
         if not con.execute("select 1 from sqlite_master where type='table' and name='authoring_calls'").fetchone():
             return False
-        rows = con.execute('''select c.* from authoring_calls c
-            where c.project=? and c.scope in ('',?) and c.sequence=(
+        rows = con.execute(f'''select c.* from authoring_calls c
+            where {_active_call(con)} and c.project=? and c.scope in ('',?) and c.sequence=(
               select max(n.sequence) from authoring_calls n where n.project=c.project
                 and n.agent=c.agent and n.scope=c.scope and n.target=c.target)''',
             (sandbox.name,scope)).fetchall()
@@ -140,8 +185,8 @@ def unfinished_authorship(
     try:
         if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='authoring_calls'").fetchone():
             return ()
-        rows = con.execute("""SELECT c.agent,c.target,c.wave FROM authoring_calls c
-            WHERE c.project=? AND (? IS NULL OR c.scope IN ('',?)) AND c.status<>'complete'
+        rows = con.execute(f"""SELECT c.agent,c.target,c.wave FROM authoring_calls c
+            WHERE {_active_call(con)} AND c.project=? AND (? IS NULL OR c.scope IN ('',?)) AND c.status<>'complete'
             AND c.sequence=(SELECT MAX(n.sequence) FROM authoring_calls n
               WHERE n.project=c.project AND n.scope=c.scope AND n.agent=c.agent AND n.target=c.target)
             ORDER BY c.sequence""", (sandbox.name, scope, scope)).fetchall()
@@ -165,7 +210,7 @@ def frame_authorship_complete(sandbox: Path, scope: str) -> bool:
     try:
         scenes = {r['cid'] for r in con.execute("SELECT cid FROM nodes WHERE project=? AND scope=? AND is_current=1 AND authored_by='scene_agent'",
                                                 (sandbox.name,scope)) if r['cid'].startswith('scene_')}
-        calls = con.execute("""SELECT c.* FROM authoring_calls c WHERE c.project=? AND c.scope=? AND c.agent='frame_agent'
+        calls = con.execute(f"""SELECT c.* FROM authoring_calls c WHERE {_active_call(con)} AND c.project=? AND c.scope=? AND c.agent='frame_agent'
             AND c.sequence=(SELECT max(n.sequence) FROM authoring_calls n WHERE n.project=c.project AND n.scope=c.scope AND n.agent=c.agent AND n.target=c.target)""",
                             (sandbox.name,scope)).fetchall()
         if not scenes or {r['target'] for r in calls} != scenes or any(r['status']!='complete' for r in calls):

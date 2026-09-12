@@ -1,0 +1,38 @@
+import React, { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../../src/App.css';
+import { WorkerNavStrip } from '../../src/components/WorkerActivity';
+import { useMorpheusStore } from '../../src/store';
+import { ProgressButton } from '../../src/components/ProgressButton';
+import { getWorkerDisplayState } from '../../src/components/workerActivityState';
+import type { Project, WorkerStatus } from '../../src/types';
+
+const failed: WorkerStatus = {
+  id: 'atom_outline', name: 'Story authoring', status: 'error', progress: 42, targetPhase: 1,
+  message: 'Story authoring needs repair. Chronology incomplete. Automatic continuation stopped.',
+  execution: { state: 'failed', reasonCode: 'storyatom_authoring_incomplete',
+    displayMessage: 'Story authoring needs repair. Chronology incomplete. Automatic continuation stopped.',
+    action: 'none', retryable: false, requiresUserInput: false, recoveryMode: 'system', jobKey: 'atom_outline' },
+};
+
+useMorpheusStore.setState({ currentProject: { id: 'synthetic-recovery-proof', status: 'entity_review', progress: 71 } as Project, workers: [failed], executionState: failed.execution ?? null });
+
+export function Proof() {
+  const [started, setStarted] = useState(false);
+  const row: WorkerStatus = started ? { ...failed, status: 'running', progress: 0,
+    execution: { state: 'generating', action: 'wait', retryable: false, jobKey: 'atom_outline',
+      displayMessage: 'Resuming preserved story authoring.' } } : failed;
+  const project = { id: 'synthetic-recovery-proof', status: started ? 'generating_assets' : 'entity_review', progress: 71 } as Project;
+  const display = getWorkerDisplayState(project, [row]);
+  return <main style={{ padding: 32, color: '#eee', maxWidth: 720 }}>
+    <h1>Authoring recovery verification</h1>
+    <p>Local synthetic state using the production components. No paid work runs here.</p>
+    <p role="status">{row.execution?.displayMessage}</p>
+    <ProgressButton status={project.status} workers={[row]} canApprove={!started}
+      hasFailed={!started} execution={row.execution} onClick={() => setStarted(true)} />
+    <WorkerNavStrip />
+    <p>Selected activity: {display.primaryWorker?.id ?? 'missing'}</p>
+    <p>{started ? 'Recovery action selected: atom_outline. Prior story remains available.' : 'Stale casting status must not expose approval.'}</p>
+  </main>;
+}
+createRoot(document.getElementById('root')!).render(<Proof />);

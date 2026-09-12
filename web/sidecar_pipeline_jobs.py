@@ -560,6 +560,9 @@ _REASON_ALIASES = {
 }
 
 _REASON_COPY = {
+    "storyatom_repair_limit": "Story repair stopped at its spending limit. Preserved work needs system review.",
+    "storyatom_outcome_unknown": "A previous story request needs reconciliation before work can continue.",
+    "storyatom_authoring_incomplete": "Story authoring needs repair. Chronology or another story section is incomplete. Automatic continuation stopped. Preserved work is available for system repair.",
     "authoring_revision_mismatch": REVISION_RETRACK_WAIT_COPY,
     "worker_build_revision_mismatch": "Waiting for an updated worker to become available.",
     "project_execution_fence_busy": "Waiting for another task in this project to finish.",
@@ -618,6 +621,8 @@ _STORY_ATOM_FAILURE_REASONS = frozenset(
         "waiting_for_story_atom",
         "storyatom_authoring_problem",
         "storyatom_authoring_incomplete",
+        "storyatom_repair_limit",
+        "storyatom_outcome_unknown",
         "storyatom_package_incomplete",
         "storyatom_wrap_incomplete",
         "storyatom_timeout",
@@ -863,11 +868,10 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         "resolutionAction",
     )
     if state == "replanning" and reason_code == "authoring_revision_mismatch":
-        # Story Atom recovery is expected to move the fingerprint. The
-        # client waits; the worker/retry path retraces the current revision.
-        retryable = False
-        if resolution_action in {"", "retry_current_revision", "replan_retry"}:
-            resolution_action = "wait_current_revision"
+        # A terminal attempt has no worker left to perform an implicit replan.
+        # Preserve the supported action instead of inventing active recovery.
+        retryable = status in {"error", "failed"} and not bool(payload.get("dead_lettered"))
+        resolution_action = "retry_current_revision" if retryable else "wait_current_revision"
     if reason_code == "provider_transient":
         from core.replicate_retry_window import WAIT_PROVIDER_RETRY
 
@@ -889,6 +893,16 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         "failed": "retry",
         "paused": "resume",
     }.get(state, "wait" if state in {"queued", "generating", "blocked"} else "none")
+    if state == "replanning" and retryable:
+        action = "retry"
+    requires_user_input = payload.get("requires_user_input", payload.get("requiresUserInput"))
+    recovery_mode = payload.get("recovery_mode", payload.get("recoveryMode"))
+    if reason_code in {"storyatom_authoring_incomplete", "storyatom_repair_limit", "storyatom_outcome_unknown"} and state == "failed":
+        requires_user_input = False
+        recovery_mode = recovery_mode if recovery_mode in {"automatic", "system"} else "system"
+    if requires_user_input is False and recovery_mode in {"automatic", "system"}:
+        retryable, action = False, "none"
+        resolution_action = "system_contract_repair"
     current_revision = _row_payload_text(
         row,
         payload,
@@ -961,13 +975,17 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         or ("stale" if state == "replanning" else None),
         "reasonCode": reason_code or None,
         "failureOwner": failure_owner_for_reason(reason_code),
+        "requiresUserInput": requires_user_input if isinstance(requires_user_input, bool) else None,
+        "recoveryMode": recovery_mode if recovery_mode in {"automatic", "system"} else None,
         "displayMessage": (
             "Review the generated production draft to continue."
             if pending_review and state == "awaiting_user_gate"
             else safe_failure[1]
             if safe_failure is not None
             else (
-                "Things are busy right now. Try again when provider capacity recovers."
+                "Story changes need a new plan. Resume this step to continue."
+                if state == "replanning" and retryable
+                else "Things are busy right now. Try again when provider capacity recovers."
                 if reason_code == "provider_transient" and state == "failed"
                 else _REASON_COPY.get(reason_code)
             )

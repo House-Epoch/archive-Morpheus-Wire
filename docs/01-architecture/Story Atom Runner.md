@@ -6,8 +6,16 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 ---
 # Story Atom Runner
 
-The MS production integration pins upstream main
-`cb2d530a925207399036ee53aa3b7d855b1a05ae`. Coverage authoring opts into
+The MS production integration now pins merged upstream main
+`84fbb573f3fc6c1a925ba1ac76a8f2558fe346bb` (Story Atom #126). This restores
+whole-source/graph semantic calls, exact Chrono speech ownership, bounded
+accepted-artifact recovery, and the reviewed legacy sibling input fence.
+The integration details are in the Orchid recovery section below. Deployment
+and same-project live proof remain pending; a repository pin is not a live build.
+
+## Historical integration at the preceding pin
+
+The preceding pin was `cb2d530a925207399036ee53aa3b7d855b1a05ae`. Coverage authoring opts into
 `storyatom.server_owned_coverage/v1`; its model schema excludes four immutable
 assignment fields. The pure `compose_coverage_content` contract restores them
 from the frozen server assignment and then runs full acceptance validation.
@@ -95,6 +103,46 @@ the retry checkpoint that lets a timed-out run resume at the unfinished wave.
 
 ## Subcommands Morpheus uses
 
+### Orchid recovery integration
+
+Story Atom PR #126 now also restores all 23 global semantic agents to one
+whole-source/graph call. Runtime source-row and Viewer event packet splitting
+are removed. States receives the whole cast; DLGX is one authored-dialogue call
+and STRICT does not dispatch it. Dialogue and Chrono use GPT-5.6 Sol / medium;
+DLGX uses Grok 4.6 / high. Semantic attempts never silently switch provider or
+continue a partial response. The merged pin above includes this behavior.
+
+Dialogue remains source extraction. It retains verbatim `line` because current
+speech-tag and media readers need it, omits unsupported interpretation fields,
+and leaves `dlg_` to `spk_` segmentation to deterministic code. Chrono must claim
+every `spk_` exactly once, one source speech unit per speech-bearing `chr_`.
+Its raw response and effective graph are checked before downstream agents run.
+
+`run --resume-incomplete` selects the cloud-hydrated unfinished frontier. Accepted
+semantic results are reused only when the effective dependency request and
+current owner-artifact digest match. Receipts preserve source/dependency hashes,
+attempts, retry reasons, raw paid response, acceptance and metered cost evidence.
+A semantic agent has at most three attempts per dependency revision and six per
+source revision. Unresolved submissions require reconciliation before replacement.
+A successful global result may supersede old partition obligations; historical
+receipts remain in the cloud checkpoint and Morpheus ignores only explicitly
+superseded obligations.
+
+Morpheus owns adaptive media production. Its current `ms.director` path consumes
+the accepted canonical story graph and runs its own Frame/Video Director flow.
+The historical `run_stage4`/video adapter commands below remain compatibility
+entry points for standalone Story Atom work, not authority for new Morpheus
+Director media. No current `pipeline/directing` or `pipeline/production` call
+site invokes them. New Studio run creation explicitly requests
+`storyatom.director_semantics/v2`; existing run continuation preserves its saved
+contract. The vendor pin alone never switches a run to v2.
+
+Terminal incomplete authoring projects to a stopped story repair state. System
+repair is identified by `requiresUserInput=false`, `recoveryMode=system`, and no
+user retry action. `automatic` is reserved for explicitly reported automatic
+recovery. Both suppress approval/retry; neither implies missing authoring was
+accepted. Cloud recovery and deployed media continuation remain release proofs.
+
 | Subcommand | When |
 |---|---|
 | `intake <files…> --name --project-id [--scope] [--expand-prompt]` | project creation: sources, pitch, reference images |
@@ -102,7 +150,7 @@ the retry checkpoint that lets a timed-out run resume at the unfinished wave.
 | `package --project <id>` | produce the generation packages (render manifests) |
 | `revision --project <id> [--scope]` | the authoring revision Morpheus fences paid work against |
 
-Morpheus drives **waves**, not the vendor's phase names:
+The legacy adapter exposes **waves**, not the vendor's phase names:
 
 ```text
 EXPAND_PROMPT_WAVE  0.5

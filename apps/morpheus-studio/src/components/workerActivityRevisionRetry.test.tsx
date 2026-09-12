@@ -64,3 +64,16 @@ describe('WorkerNavStrip revision recovery', () => {
     expect(document.body.textContent).not.toContain('/private/owner');
   });
 });
+
+it('suppresses the activity-strip retry for system-owned authoring repair', () => {
+  const project = { ...useMorpheusStore.getState().currentProject!, status: 'entity_review' } as Project;
+  const worker: WorkerStatus = { id: 'atom_outline', name: 'Story authoring', status: 'error', progress: 42,
+    subProgress: { kind: 'failure', retryable: true },
+    execution: { state: 'failed', reasonCode: 'storyatom_authoring_incomplete', jobKey: 'atom_outline',
+      action: 'retry', retryable: true, requiresUserInput: false, recoveryMode: 'system',
+      displayMessage: 'Story structure needs repair. Automatic continuation stopped.' } };
+  useMorpheusStore.setState({ currentProject: project, projects: [project], workers: [worker], executionState: worker.execution ?? null });
+  render(<WorkerNavStrip />);
+  expect(document.body.textContent).toContain('Story structure needs repair');
+  expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+});

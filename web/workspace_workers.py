@@ -276,6 +276,19 @@ def apply_worker_revision_overlay(
         worker["revisionState"] = revision_state
         worker["replanRequired"] = revision_state == "stale"
 
+        if status in {"error", "failed"}:
+            # Retain revision diagnostics without turning a terminal attempt
+            # into an active refresh or replacing its classified repair action.
+            worker["execution"] = {
+                **execution,
+                "revisions": revisions,
+                "revisionState": revision_state,
+                "replanRequired": revision_state == "stale",
+            }
+            if "resolutionAction" in execution:
+                worker["resolutionAction"] = execution["resolutionAction"]
+            continue
+
         wait_reason = str(worker.get("waitReason") or "").strip().lower()
         project_fence_wait = bool(
             wait_reason in {"project_fence", "project_execution_fence_busy"}
