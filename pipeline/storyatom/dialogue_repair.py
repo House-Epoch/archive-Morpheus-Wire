@@ -72,7 +72,12 @@ with Store(Path(r['store']),r['sandbox']) as s:
      audit.append(asdict(sdk.edit(v['cid'],field,v[field],author=proposal['actor'],scope=v['scope'])))
    stale.update(mark_stale(s,v['cid'],scope=v['scope'],reason='Dialogue source claim restored; dependent author must review current source',run=r['repair_id']))
   prior_chunks={n.cid:asdict(n) for n in s.nodes(prefix='spk_') if n.fields.get('parent') in targets}
+  # Mechanical child reconciliation also invalidates its dependents. Preserve
+  # the audited semantic repair reason used by the existing recovery frontier.
+  semantic_reasons=[(n.cid,n.stale_reason) for n in s.nodes()
+                    if n.cid in stale and n.stale and n.authored_by!='speech_tags']
   assemble_speech_tags(s,run=r['repair_id'],parent_ids=frozenset(targets))
+  s.flag_stale(semantic_reasons,author=proposal['actor'],run=r['repair_id'])
   for n in s.nodes(prefix='spk_'):
    if n.fields.get('parent') in targets:
     audit.append({'kind':'speech_rebuild','author':'speech_tags','run':r['repair_id'],

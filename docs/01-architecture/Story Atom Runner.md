@@ -38,6 +38,9 @@ Dialogue receipt fingerprints remain intact. Changed speech children can require
 Chrono replacement because Chrono depends on them; they do not justify a new
 Dialogue purchase. Cloud checkpoint persistence must preserve this distinction
 through upload, scratch deletion, and restoration by a replacement worker.
+An explicit reviewed source repair also retains its audited reason on semantic
+dependents after speech reconciliation. The existing recovery frontier uses that
+reason to resume the affected suffix without replaying completed source work.
 
 ## Historical integration at the preceding pin
 
