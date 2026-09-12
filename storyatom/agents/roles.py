@@ -407,7 +407,9 @@ _VERBATIM = (
     "Everything you return is stored exactly as you wrote it. No code corrects an "
     "id, coerces a shape, fills a default, dedupes a list or re-asks because an "
     "answer looked wrong. A key nobody named below is kept verbatim; a key that is "
-    "missing stays missing."
+    "missing stays missing. Execution metadata and deterministic relationships "
+    "explicitly named as runtime-owned in your emit contract are the exceptions; "
+    "do not author or duplicate those fields."
 )
 
 
@@ -491,7 +493,7 @@ re-asks you, and nothing repairs it.
 |---|---|
 | `{CID_KEY}` | **required.** The id you mint, in {minted}. |
 | `{BODY_KEY}` | optional prose. |
-| `{TAGS_KEY}` | optional tags object. |
+| `{TAGS_KEY}` | optional semantic tags; wave, kind, scope, and authored_by are runtime-owned. |
 | `{EDGES_KEY}` | optional edge list. |
 | anything else | **yours.** Stored exactly as written. |
 
