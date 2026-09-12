@@ -39,7 +39,7 @@ of Supabase Storage evidence; it does not prove live frame acceptance or downstr
 continuation, and it made no new provider request.
 
 The upstream contract is [Story Atom PR #124](https://github.com/House-Epoch/story-atom/pull/124).
-It requires reviewer approval. Follow [[Vendor Pin Bump]] after it lands on main,
-then pass the consumer's full hosted CI and [[Deploy]] gates before resuming the
-affected run through the real stage API and fence lifecycle. Do not publish a
-branch-tip pin. Build provenance PR #766 remains a separate release.
+It merged on upstream main at `4979f1218f7fa6cc63f6c021487e20b7140982ac`.
+The consumer pins that published commit under [[Vendor Pin Bump]]. Full hosted
+CI and [[Deploy]] gates still precede resuming the affected run through the real
+stage API and fence lifecycle. Build provenance PR #766 was released separately.

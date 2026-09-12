@@ -1,13 +1,20 @@
 ---
 aliases: [story atom runner, vendor subprocess, storyatom adapter]
 tags: [type/concept, area/pipeline, project/morpheus-wire, project/story-atom]
-updated: 2026-09-11
+updated: 2026-09-12
 source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · vendors/STORY_ATOM_REF · scripts/restore_story_atom.sh
 ---
 # Story Atom Runner
 
 The MS production integration pins upstream main
-`a4d7c06a03d6b18f3eb839532e17f7690b5f584f`. This includes the Story Atom #123
+`4979f1218f7fa6cc63f6c021487e20b7140982ac`. Coverage authoring opts into
+`storyatom.server_owned_coverage/v1`; its model schema excludes four immutable
+assignment fields. The pure `compose_coverage_content` contract restores them
+from the frozen server assignment and then runs full acceptance validation.
+It also accepts retained legacy response bytes through this explicit composition
+path; legacy strict acceptance remains unchanged. See [[Coverage Identity Ownership]].
+
+This includes the Story Atom #123
 integration and validates every extent-bearing node before canonical writes.
 Choreography coordinates beyond the original source grid are refused without
 clamping; missing performable-dialogue extents remain invalid. Frame and Video
