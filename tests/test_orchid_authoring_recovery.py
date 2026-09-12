@@ -211,3 +211,20 @@ async def test_semantic_receipt_reuses_paid_output_after_cloud_rehydration(monke
         assert len(purchased) == 1
         assert store._conn.execute('SELECT COUNT(*) FROM authoring_calls').fetchone()[0] == 1
     assert before == {str(p.relative_to(fresh)): p.read_bytes() for p in fresh.rglob('*.output.json')}
+
+
+@pytest.mark.parametrize('code,reason', [('SEMANTIC_REPAIR_LIMIT', 'storyatom_repair_limit'),
+                                      ('SEMANTIC_OUTCOME_UNKNOWN', 'storyatom_outcome_unknown')])
+def test_semantic_recovery_fuses_have_terminal_system_owned_projection(code, reason):
+    from workers.supabase_pipeline_worker import _classify_failure_cause
+    assert _classify_failure_cause([f'{code} at /agents/chrono_agent: stopped'], 2, []) == reason
+    assert _classify_failure_cause([f'{code} at /agents/chrono_agent: stopped'], 1, []) == 'unknown'
+    state = pipeline_execution_state_from_row({'job_key': 'atom_outline', 'status': 'error',
+        'payload': {'failure_cause': reason}})
+    assert state['failureOwner'] == 'story_atom'
+    assert state['state'] == 'failed'
+    assert state['requiresUserInput'] is False
+    assert state['recoveryMode'] == 'system'
+    assert state['retryable'] is False
+    assert state['action'] == 'none'
+    assert code not in state['displayMessage']

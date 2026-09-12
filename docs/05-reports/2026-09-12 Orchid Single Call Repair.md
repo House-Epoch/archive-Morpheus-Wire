@@ -35,7 +35,7 @@ No replacement project or paid recovery has been started during this repair.
 ## Verification
 
 - Studio: all 622 tests passed; TypeScript/Vite production build passed.
-- Parent recovery, dispatch and review-state selection: all 59 tests passed,
+- Parent recovery, dispatch and review-state selection: all 61 tests passed,
   including the additional cloud receipt test.
 - Cloud receipt test uses real CloudArtifacts interfaces with the deterministic
   Supabase transport double: persist source/checkpoint/artifacts, delete scratch,
@@ -62,7 +62,7 @@ customer debit was zero. Recovered-project cost comparison remains pending.
 
 ## Current proof status
 
-Architecture below describes the reviewed branch candidate, not the deployed site.
+Architecture below describes the proposed branch candidate, not the deployed site.
 
 | Requirement | Candidate | Deployed/live proof |
 |---|---|---|
@@ -89,3 +89,11 @@ GitHub reports `REVIEW_REQUIRED` / `BLOCKED` on PR #126. This is a repository
 review requirement, not missing user permission to commit or merge. Obtain the
 required approving review and merge upstream before the ordered pin/CI/deploy
 steps. This checkpoint leaves production and the existing Orchid graph intact.
+
+The preserved Orchid cloud checkpoint was also inspected read-only with the
+candidate reader. It selects waves 3, 3.2, 3.4 and 3.5, identifies Chrono main
+and the historical Viewer packet as incomplete, and retains 1,229 dlg_ records,
+906 spk_ units and 174 current chr_ records. This confirms compatibility of the
+recovery frontier, not successful repair of chronology. The new repair-budget
+and unresolved-submission exit codes have explicit terminal worker classes;
+both project to system ownership with no user retry action.
