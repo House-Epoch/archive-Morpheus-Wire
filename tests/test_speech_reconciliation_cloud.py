@@ -41,7 +41,7 @@ async def test_speech_reconciliation_survives_two_cloud_restores_without_dialogu
             return LlmResult(content=json.dumps(payload), model='gpt-5.6-sol', finish_reason='stop',
                 input_tokens=1000, output_tokens=100, provider='openai', usage_raw={})
     pool = SimpleNamespace(config=SimpleNamespace(max_concurrency=1, gate_waves=()),
-        retry=RetryPolicy(attempts=1), for_model=lambda _:Provider())
+        retry=RetryPolicy(attempts=1), for_agent=lambda _:Provider())
     old = tmp_path/'old-worker'/'test-project'
     (old/'source').mkdir(parents=True)
     (old/'source/grid.json').write_text(json.dumps(grid.to_dict()), encoding='utf-8')

@@ -179,13 +179,14 @@ INTERNAL_SOURCE_NAMES: frozenset[str] = frozenset(
 _STDIO_TAIL_LIMIT = 4000
 _STREAM_TAIL_LINES = 200
 # Whole-graph Sol authoring can emit up to 128k tokens in one purchase. Allow
-# thirty minutes for that response and two minutes to persist its checkpoint.
+# thirty minutes for that response, two minutes to prepare durable submission
+# identity, and two minutes to persist its checkpoint/response.
 # Heartbeats alone do not establish semantic progress or extend this deadline.
 # That budget is idle-since-progress, not wall-clock: a new agent usage/output
 # or eval wave file resets it so a progressing atom_outline is not killed for
 # taking longer than one provider response.
 DEFAULT_SOL_REQUEST_TIMEOUT_SECONDS = 1800.0
-DEFAULT_TIMEOUT_SECONDS = DEFAULT_SOL_REQUEST_TIMEOUT_SECONDS + 120.0
+DEFAULT_TIMEOUT_SECONDS = DEFAULT_SOL_REQUEST_TIMEOUT_SECONDS + 240.0
 _SPAWN_PROGRESS_SLICE_SECONDS = 5.0
 _TERMINAL_SANDBOX_STATUSES = frozenset({"completed", "gated", "failed"})
 _WINDOWS_SAFE_PATH_LIMIT = 240
@@ -973,7 +974,11 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             alias = str(env.get("DEEPSEEK_API_KEY") or env.get("DEEPSEEK_API_TOKEN") or "").strip()
             if alias:
                 env["DEEPSEEK_API"] = alias
-        command = [sys.executable, "-m", "storyatom", *[str(item) for item in args]]
+        # The same host journal is required on loopback and deployed workers.
+        # Provider calls cannot proceed without Supabase and a current job fence.
+        root = Path(__file__).resolve().parents[2]
+        env['PYTHONPATH'] = os.pathsep.join([str(root), str(vendor), env.get('PYTHONPATH', '')])
+        command = [sys.executable, "-m", "pipeline.storyatom.hosted_cli", *[str(item) for item in args]]
         logger.info(
             "storyatom subprocess: %s (cwd=%s, sandbox env key STORYATOM_SANDBOX_ROOT, provider keys forwarded by name: XAI_API_KEY=%s DEEPSEEK_API=%s)",
             " ".join(command[:4]), vendor,
