@@ -88,6 +88,10 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = (
     "correlationId",
     "dispatch_revision",
     "dispatchRevision",
+    "worker_build_revision",
+    "worker_build_claimed_at",
+    "web_build_revision",
+    "dispatch_revision_pin_released",
     "required_worker_revision",
     "requiredWorkerRevision",
     "worker_origin",
@@ -232,13 +236,22 @@ _PIPELINE_QUEUED_CLEARED_KEYS = frozenset(
 )
 
 # Keys the `status == "queued"` branch must not merge forward from the stored
-# row. On top of the cleared set, the dispatch-revision pins are re-resolved by
-# that branch itself — preserving them would resurrect a dead deploy's build
-# pin on exactly the rows recovery paths just stripped via
-# `_clear_dispatch_revision_metadata`, leaving them permanently unclaimable.
+# row. Dispatch affinity is resolved by that branch. A recovery release keeps
+# the original revision as evidence and releases its scheduling pin separately;
+# a fresh dispatch does not inherit the previous execution's release marker.
 _PIPELINE_QUEUED_PRESERVE_SKIP_KEYS = frozenset(
-    _PIPELINE_QUEUED_CLEARED_KEYS | _PIPELINE_DISPATCH_REVISION_KEYS
+    _PIPELINE_QUEUED_CLEARED_KEYS | _PIPELINE_DISPATCH_REVISION_KEYS | {"dispatch_revision_pin_released"}
 )
+
+
+def _release_pipeline_revision_pin(payload: dict, existing: Any) -> None:
+    """Release scheduling affinity while retaining original dispatch evidence."""
+    for key in ("dispatch_revision", "dispatchRevision"):
+        if isinstance(existing, dict) and existing.get(key):
+            payload[key] = existing[key]
+    for key in ("required_worker_revision", "requiredWorkerRevision"):
+        payload.pop(key, None)
+    payload["dispatch_revision_pin_released"] = True
 
 
 def _row_holds_user_stop(row: Any) -> bool:
@@ -273,12 +286,17 @@ def _preserve_pipeline_payload_metadata(
     clear_dispatch_revision_metadata = bool(
         payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, False)
     )
+    if clear_dispatch_revision_metadata:
+        _release_pipeline_revision_pin(payload_out, existing)
     for key in _PIPELINE_PAYLOAD_PRESERVED_KEYS:
         if key in skip_keys:
             continue
         if clear_dispatch_revision_metadata and key in _PIPELINE_DISPATCH_REVISION_KEYS:
             continue
-        if key in payload_out:
+        if key in payload_out and not (
+            key in {"worker_build_revision", "web_build_revision"}
+            and payload_out[key] in (None, "")
+        ):
             continue
         value = existing.get(key)
         if value is None or value == "":
@@ -673,8 +691,7 @@ class PipelineJobs(GraphSnapshots):
                 skip_keys=_PIPELINE_QUEUED_PRESERVE_SKIP_KEYS | drop_keys,
             )
             if clear_revision_pin:
-                for key in _PIPELINE_DISPATCH_REVISION_KEYS:
-                    payload_out.pop(key, None)
+                _release_pipeline_revision_pin(payload_out, existing_payload)
             else:
                 dispatch_revision = _pipeline_payload_revision(payload_out)
                 if dispatch_revision:
@@ -949,8 +966,7 @@ class PipelineJobs(GraphSnapshots):
                     skip_keys=_PIPELINE_QUEUED_PRESERVE_SKIP_KEYS | drop_keys,
                 )
                 if clear_revision_pin:
-                    for key in _PIPELINE_DISPATCH_REVISION_KEYS:
-                        payload_out.pop(key, None)
+                    _release_pipeline_revision_pin(payload_out, existing_payload)
                 else:
                     dispatch_revision = _pipeline_payload_revision(payload_out)
                     if dispatch_revision:
@@ -1062,8 +1078,7 @@ class PipelineJobs(GraphSnapshots):
                     skip_keys=_PIPELINE_QUEUED_PRESERVE_SKIP_KEYS | drop_keys,
                 )
                 if clear_revision_pin:
-                    for key in _PIPELINE_DISPATCH_REVISION_KEYS:
-                        payload_out.pop(key, None)
+                    _release_pipeline_revision_pin(payload_out, existing_payload)
                 else:
                     dispatch_revision = _pipeline_payload_revision(payload_out)
                     if dispatch_revision:

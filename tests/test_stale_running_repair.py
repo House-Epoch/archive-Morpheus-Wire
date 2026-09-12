@@ -181,7 +181,8 @@ def test_repair_wedged_cancel_requested_jobs_finalizes_row_without_live_worker(m
     assert update["worker_name"] is None
     assert update["payload"]["cancel_finalized_reason"] == "cancel_requested_without_worker_heartbeat"
     assert update["payload"]["cancel_prior_worker_name"] == "dead-worker:1"
-    assert "dispatch_revision" not in update["payload"]
+    assert update["payload"]["dispatch_revision"] == "abc123def456"
+    assert update["payload"]["dispatch_revision_pin_released"] is True
     assert persistence.events[0]["event"] == "worker_job_cancel_finalized"
 
 

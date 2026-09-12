@@ -212,7 +212,7 @@ class ProductionRuns:
 
     async def create(self, *, project_id: str, user_id: str, run_id: str, authoring_revision: str,
                      plan: dict, revision_stamp: dict, review_policy: str = 'automatic_clear', refs: dict | None = None,
-                     desired_frame_count: int | None = None) -> dict:
+                     desired_frame_count: int | None = None, web_build_revision: str | None = None) -> dict:
         await self.cloud.authorize(project_id, user_id)
         run_id = str(UUID(run_id))
         if not authoring_revision or review_policy not in POLICIES:
@@ -235,6 +235,8 @@ class ProductionRuns:
                 'desired_frame_count': desired_frame_count,
                 'accepted_frames': 0,
             }}
+        if web_build_revision and web_build_revision != 'dev':
+            context['web_build_revision'] = web_build_revision
         artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(context),
             media_type='application/json', role='manifest', source_request_id=run_id)
         if review_policy == 'automatic_clear':

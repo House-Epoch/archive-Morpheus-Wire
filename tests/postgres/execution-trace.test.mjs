@@ -47,6 +47,7 @@ before(async()=>{
   await db.exec(await migration('20260911234000_provider_recovery_schedule.sql'));
   await db.exec(await migration('20260911235000_execution_projection_outbox.sql'));
   await db.exec(await migration('20260911235500_execution_projection_lifecycle.sql'));
+  await db.exec(await migration('20260912012559_preserve_provider_build_provenance.sql'));
 });
 after(async()=>{await db.close();});
 
@@ -441,4 +442,74 @@ test('projection retry is bounded and a successful export finalizes root and job
   assert.equal(anomaly.severity,'critical'); assert.equal(anomaly.details.source_entity_id,broken);
   assert.equal(anomaly.details.projection_attempts,5);
   assert.equal((await db.query('select status from morpheuswire_production_attempts where id=$1',[broken])).rows[0].status,'submitted');
+});
+
+test('two recovery transitions in one transaction retain ordered immutable snapshots after commit',async()=>{
+  const f=await recoveryFixture();
+  const first=new Date(Date.now()-12*60*1000).toISOString();
+  await db.exec('begin');
+  const saved=await f.step('unavailable',{...f.observation,first_unavailable_at:first,failure_class:'provider_response_unavailable'});
+  assert.equal(saved.status,'response_unavailable');
+  await db.exec('commit');
+  const events=(await db.query("select * from morpheuswire_execution_outbox where entity_type='provider_recovery' and entity_id=$1 order by sequence",[f.attemptId])).rows;
+  assert.deepEqual(events.map(e=>[e.from_state,e.to_state]),[[null,'waiting'],['waiting','response_unavailable']]);
+  assert.ok(events[0].sequence<events[1].sequence);
+  assert.ok(events[0].facts.next_check_at);assert.equal(events[1].facts.next_check_at,null);
+  assert.deepEqual(events[0].reason_reference,f.reference);assert.deepEqual(events[1].reason_reference,f.reference);
+  for(let i=0;i<30;i++) await project();
+  const transitions=(await db.query("select * from morpheuswire_state_transitions where entity_type='provider_recovery' and entity_id=$1 order by source_sequence",[f.attemptId])).rows;
+  assert.deepEqual(transitions.map(e=>[e.from_state,e.to_state]),[[null,'waiting'],['waiting','response_unavailable']]);
+  assert.deepEqual(transitions.map(e=>e.reason_reference),events.map(e=>e.reason_reference));
+  assert.deepEqual(transitions.map(e=>e.source_sequence),events.map(e=>e.sequence));
+  assert.deepEqual(transitions.map(e=>e.occurred_at),events.map(e=>e.occurred_at));
+});
+
+test('delayed projection preserves execution A while replacement and current diagnostic record B',async()=>{
+  const f=await recoveryFixture();
+  // Fixture already submitted without attribution: that unknown must stay unknown.
+  await db.query("update morpheuswire_pipeline_jobs set payload=payload||$2 where id=$1",[f.jobId,
+    {dispatch_revision:'build-a',worker_build_revision:'build-a',web_build_revision:'web-a'}]);
+  const original=randomUUID(), replacement=randomUUID();
+  await db.query(`insert into morpheuswire_production_attempts(id,run_id,job_id,status,category,target_id,purpose,maximum_micro_usd,provider_request_id)
+    values($1,$2,$3,'submitted','agent','frame:observer','normal',100,'request-a')`,[original,f.runId,f.jobId]);
+  // Reclaim BEFORE any projector runs. Joining the current job here would lie.
+  await db.query("update morpheuswire_pipeline_jobs set payload=payload||$2 where id=$1",[f.jobId,{worker_build_revision:'build-b'}]);
+  await db.query(`insert into morpheuswire_reasoning_replacements(authorization_id,run_id,original_attempt_id,replacement_attempt_id,
+    original_provider_request_id,original_maximum_micro_usd) values($1,$2,$3,$4,'request-a',100)`,[randomUUID(),f.runId,original,replacement]);
+  await db.query(`insert into morpheuswire_production_attempts(id,run_id,job_id,status,category,target_id,purpose,maximum_micro_usd,provider_request_id)
+    values($1,$2,$3,'submitted','agent','frame:observer','contract_repair',100,'request-b')`,[replacement,f.runId,f.jobId]);
+  await rpc('project_attempt_trace',[replacement,false]);
+  await rpc('project_attempt_trace',[original,false]);
+  await rpc('project_attempt_trace',[f.attemptId,false]);
+  const spans=(await db.query('select * from morpheuswire_execution_spans where id=any($1::uuid[])',[[original,replacement,f.attemptId]])).rows;
+  const a=spans.find(s=>s.id===original), b=spans.find(s=>s.id===replacement);
+  assert.equal(a.worker_build_revision,'build-a'); assert.equal(b.worker_build_revision,'build-b');
+  assert.equal(a.metadata.execution_build_revision,'build-a');
+  assert.equal(a.parent_span_id,b.parent_span_id);
+  assert.equal((await db.query('select worker_build_revision from morpheuswire_execution_spans where id=$1',[a.parent_span_id])).rows[0].worker_build_revision,'build-a');
+  assert.equal(spans.find(s=>s.id===f.attemptId).worker_build_revision,null);
+  await db.query("update morpheuswire_pipeline_jobs set payload=payload||$2 where id=$1",[f.jobId,{worker_build_revision:'build-c'}]);
+  await rpc('project_attempt_trace',[original,false]);
+  assert.equal((await db.query('select worker_build_revision from morpheuswire_execution_spans where id=$1',[original])).rows[0].worker_build_revision,'build-a');
+  const diagnostic=await rpc('refresh_run_diagnostic',[f.projectId,owner,f.runId]);
+  assert.deepEqual(diagnostic.snapshot.builds,{dispatch_revision:'build-a',worker_build_revision:'build-c',web_build_revision:'web-a'});
+  assert.equal(diagnostic.snapshot.build_alignment,'execution_revision_mismatch');
+  await db.query("update morpheuswire_pipeline_jobs set payload=payload||$2 where id=$1",[f.jobId,{worker_build_revision:'build-a'}]);
+  assert.equal((await rpc('refresh_run_diagnostic',[f.projectId,owner,f.runId])).snapshot.build_alignment,'aligned');
+  await db.query("update morpheuswire_pipeline_jobs set payload=payload||$2 where id=$1",[f.jobId,{worker_build_revision:null}]);
+  assert.equal((await rpc('refresh_run_diagnostic',[f.projectId,owner,f.runId])).snapshot.build_alignment,'attribution_unknown');
+  await rpc('check_execution_invariants',[f.runId]);
+  assert.ok((await db.query("select 1 from morpheuswire_observability_anomalies where entity_id=$1 and reason_code='native_execution_build_missing' and resolved_at is null",[f.attemptId])).rows.length);
+  assert.equal(a.provider_request_id,'request-a'); assert.equal(a.metadata.financial_state,'unresolved');
+});
+
+test('historical unknown builds are exempt and never filled from a later claim',async()=>{
+  const f=await recoveryFixture();
+  await rpc('project_attempt_trace',[f.attemptId,true]);
+  await db.query("update morpheuswire_pipeline_jobs set payload=payload||$2 where id=$1",[f.jobId,{worker_build_revision:'later-build'}]);
+  await rpc('project_attempt_trace',[f.attemptId,false]);
+  await rpc('check_execution_invariants',[f.runId]);
+  const span=(await db.query('select * from morpheuswire_execution_spans where id=$1',[f.attemptId])).rows[0];
+  assert.equal(span.worker_build_revision,null); assert.equal(span.metadata.historical_projection,true);
+  assert.equal((await db.query("select 1 from morpheuswire_observability_anomalies where entity_id=$1 and reason_code='native_execution_build_missing' and resolved_at is null",[f.attemptId])).rows.length,0);
 });

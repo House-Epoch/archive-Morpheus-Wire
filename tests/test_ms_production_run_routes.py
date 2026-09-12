@@ -258,6 +258,7 @@ def test_production_mode_routes_comics_to_page_packages(harness, monkeypatch, sc
 @pytest.mark.parametrize('timing', [False, True])
 def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness, monkeypatch, timing):
     client, service, spawn, run_id, deps = harness
+    monkeypatch.setattr('persistence.pipeline_jobs.service_build_revision', lambda: 'web123456789')
     monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
@@ -280,6 +281,7 @@ def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness,
     assert plan['scene_ids'] == ['scene-1'] and plan['max_attempts'] == 4
     assert 'scene_allocations' not in plan and 'per_image_attempt_cap' not in plan
     assert service.create.await_args.kwargs['desired_frame_count'] == 30
+    assert service.create.await_args.kwargs['web_build_revision'] == 'web123456789'
     assert 'plan' not in body
     spawn.assert_not_awaited()
     service.create.reset_mock()

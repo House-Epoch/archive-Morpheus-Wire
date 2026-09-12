@@ -313,10 +313,12 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                     if item != 'target_duration_ms']
             refs['authoring_authorization'] = (await runs.cloud.put(project_id=project_id, user_id=actor,
                 content=canonical(policy), media_type='application/json', role='manifest')).reference()
+            from persistence.pipeline_jobs import service_build_revision
             return await runs.create(project_id=project_id, user_id=actor, run_id=str(req.run_id),
                 authoring_revision=req.authoring_revision, plan=plan, revision_stamp=stamp,
                 review_policy=req.review_policy, refs=refs,
-                desired_frame_count=draft.get('desired_frame_count'))
+                desired_frame_count=draft.get('desired_frame_count'),
+                web_build_revision=service_build_revision())
         except HTTPException:
             raise
         except Exception as exc:

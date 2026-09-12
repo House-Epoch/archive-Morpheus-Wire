@@ -65,6 +65,20 @@ def test_worker_revision_mismatch_is_detected(monkeypatch) -> None:
     assert worker._job_matches_worker_revision({"payload": {"dispatch_revision": "dev"}})
 
 
+def test_claim_records_executing_build_separately_from_dispatch(monkeypatch) -> None:
+    from unittest.mock import AsyncMock
+
+    heartbeat = AsyncMock(return_value=True)
+    monkeypatch.setattr(worker, "_heartbeat_claimed_job", heartbeat)
+    monkeypatch.setattr(worker, "WORKER_BUILD_REVISION", "a609b101a3f8")
+    job = {"id": "job", "project_id": "project", "job_key": "production_prepare",
+           "payload": {"dispatch_revision": "063534037e13", "worker_build_revision": "old-build"}}
+    claimed = asyncio.run(worker._enforce_reclaim_policy_on_claim(object(), job))
+    assert claimed["payload"]["worker_build_revision"] == "a609b101a3f8"
+    assert claimed["payload"]["dispatch_revision"] == "063534037e13"
+    assert heartbeat.await_args.kwargs["payload"]["worker_build_revision"] == "a609b101a3f8"
+
+
 def test_queued_revision_rescue_claim_is_detected(monkeypatch) -> None:
     monkeypatch.setattr(worker, "WORKER_BUILD_REVISION", "new123")
 
@@ -266,7 +280,8 @@ def test_transient_supabase_requeue_updates_job(monkeypatch) -> None:
     assert persistence.updates[0]["status"] == "queued"
     assert persistence.updates[0]["progress"] == 42
     assert persistence.updates[0]["worker_name"] is None
-    assert "dispatch_revision" not in persistence.updates[0]["payload"]
+    assert persistence.updates[0]["payload"]["dispatch_revision"] == "oldrev"
+    assert persistence.updates[0]["payload"]["dispatch_revision_pin_released"] is True
     assert persistence.updates[0]["payload"]["transient_supabase_retry"] is True
     assert persistence.updates[0]["payload"]["recovery"]["strategy"] == "checkpoint_retry"
     assert persistence.events[0]["event"] == "worker_transient_supabase_requeued"
@@ -423,7 +438,8 @@ def test_stale_revision_claim_release_requeues_without_running(monkeypatch) -> N
     # Pin is cleared so any current worker can re-claim (not re-pinned to
     # the unreachable web deploy revision that triggered the thrash).
     assert "required_worker_revision" not in persistence.updates[0]["payload"]
-    assert "dispatch_revision" not in persistence.updates[0]["payload"]
+    assert persistence.updates[0]["payload"]["dispatch_revision"] == "new456"
+    assert persistence.updates[0]["payload"]["dispatch_revision_pin_released"] is True
     assert persistence.updates[0]["payload"]["cleared_dispatch_revision"] == "new456"
     assert persistence.updates[0]["payload"]["wait_reason"] == "stale_revision_cleared"
 
