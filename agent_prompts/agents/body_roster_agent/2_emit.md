@@ -55,13 +55,7 @@ Identity only -- no `applies`, no `chr_`, no event grain, no `age_` / `state_` i
 {
   "nodes": [
     {
-      "cid": "xtr_second_clerk",
-      "tags": {
-        "wave": "2.2",
-        "kind": "declare",
-        "authored_by": "body_roster_agent"
-      },
-      "branch": "person",
+      "cid": "xtr_second_clerk", "branch": "person",
       "label": "the second clerk",
       "genotype": "spc_human",
       "appearance": "Narrow-shouldered adult; ink to the second knuckle; short dark wool coat fastened high at the throat.",
@@ -77,13 +71,7 @@ Identity only -- no `applies`, no `chr_`, no event grain, no `age_` / `state_` i
       "from_crowd": "crd_quay_workers"
     },
     {
-      "cid": "crd_quay_workers",
-      "tags": {
-        "wave": "2.2",
-        "kind": "declare",
-        "authored_by": "body_roster_agent"
-      },
-      "branch": "person",
+      "cid": "crd_quay_workers", "branch": "person",
       "label": "quay workers",
       "genotype": "spc_human",
       "appearance": "Recurring working crowd in salt-stiff coats, knit caps and tar-marked gloves; wind-cut faces, tar on the knuckles, dark hair flattened under wool.",
@@ -93,7 +81,6 @@ Identity only -- no `applies`, no `chr_`, no event grain, no `age_` / `state_` i
       "first_seen": "r0018"
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

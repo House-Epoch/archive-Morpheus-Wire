@@ -1,6 +1,8 @@
 """Content-addressed identity of one authoring call.
 
-A receipt is the effective model request, not the fan-out label. `prefix_hash`
+A receipt is the canonical semantic request, not the fan-out label.
+Runtime repair diagnostics are preserved separately with an effective-input hash;
+they cannot reset dependency retry budgets or invalidate accepted artifacts. `prefix_hash`
 covers segments 1–8 and therefore cannot see Viewer `prior_holds` or the
 assigned `chr_` slice. Those live in the user turn; hashing that turn is what
 makes reuse fail closed when the handoff changes.

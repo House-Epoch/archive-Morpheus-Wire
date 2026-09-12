@@ -51,14 +51,7 @@ Agent: `movement_action_agent`.
   "nodes": [
     {
       "cid": "mov_chr_0031_0001",
-      "tags": {
-        "wave": "3.5",
-        "kind": "compose",
-        "scope": "full-feature",
-        "authored_by": "movement_action_agent",
-        "chr": "chr_0031",
-        "actor": "cast_ren"
-      },
+      "tags": {"chr": "chr_0031", "actor": "cast_ren"},
       "chr_events": ["chr_0031", "chr_0032"],
       "kind": "action",
       "actors": ["cast_ren"],
@@ -86,14 +79,7 @@ Agent: `movement_action_agent`.
     },
     {
       "cid": "mov_chr_0033_0001",
-      "tags": {
-        "wave": "3.5",
-        "kind": "compose",
-        "scope": "full-feature",
-        "authored_by": "movement_action_agent",
-        "chr": "chr_0033",
-        "actor": "cast_ren"
-      },
+      "tags": {"chr": "chr_0033", "actor": "cast_ren"},
       "chr_events": ["chr_0033"],
       "kind": "traversal",
       "actors": ["cast_ren"],
@@ -115,15 +101,7 @@ Agent: `movement_action_agent`.
     },
     {
       "cid": "mov_chr_0034_0001",
-      "tags": {
-        "wave": "3.5",
-        "kind": "compose",
-        "scope": "full-feature",
-        "authored_by": "movement_action_agent",
-        "chr": "chr_0034",
-        "actor": "cast_ren",
-        "freedom": "balanced"
-      },
+      "tags": {"chr": "chr_0034", "actor": "cast_ren", "freedom": "balanced"},
       "chr_events": ["chr_0034"],
       "kind": "contact",
       "actors": ["cast_ren", "cast_vale"],
@@ -148,7 +126,6 @@ Agent: `movement_action_agent`.
       ]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

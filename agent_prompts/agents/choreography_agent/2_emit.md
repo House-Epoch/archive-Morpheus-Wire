@@ -46,7 +46,7 @@ Order nodes as the story-space journey, not as a mere source-row extract.
   "nodes": [
     {
       "cid": "cho_0041",
-      "tags": {"wave": "2.7", "kind": "extract", "authored_by": "choreography_agent", "attested": "stated"},
+      "tags": {"attested": "stated"},
       "actors": ["cast_lyra", "cast_sett"],
       "place": "subloc_kitchen",
       "relation": "Lyra at the far side of the table, Sett between her and the hall door.",
@@ -59,7 +59,7 @@ Order nodes as the story-space journey, not as a mere source-row extract.
     },
     {
       "cid": "cho_0042",
-      "tags": {"wave": "2.7", "kind": "extract", "authored_by": "choreography_agent", "attested": "implied"},
+      "tags": {"attested": "implied"},
       "actors": ["cast_lyra", "cast_sett"],
       "from": "subloc_kitchen",
       "to": "subloc_hall",
@@ -73,7 +73,7 @@ Order nodes as the story-space journey, not as a mere source-row extract.
     },
     {
       "cid": "cho_0043",
-      "tags": {"wave": "2.7", "kind": "extract", "authored_by": "choreography_agent", "attested": "required"},
+      "tags": {"attested": "required"},
       "actors": ["cast_lyra"],
       "from": "subloc_hall",
       "to": "subloc_bathroom",
@@ -85,7 +85,7 @@ Order nodes as the story-space journey, not as a mere source-row extract.
     },
     {
       "cid": "cho_0044",
-      "tags": {"wave": "2.7", "kind": "extract", "authored_by": "choreography_agent", "attested": "stated"},
+      "tags": {"attested": "stated"},
       "actors": ["cast_lyra"],
       "place": "subloc_bathroom",
       "relation": "At the sink, facing it.",
@@ -98,7 +98,7 @@ Order nodes as the story-space journey, not as a mere source-row extract.
     },
     {
       "cid": "cho_0045",
-      "tags": {"wave": "2.7", "kind": "extract", "authored_by": "choreography_agent", "attested": "authored", "freedom": "creative"},
+      "tags": {"attested": "authored", "freedom": "creative"},
       "actors": ["cast_bowen"],
       "from": "loc_martonis",
       "to": "loc_united_western",
@@ -113,7 +113,6 @@ Order nodes as the story-space journey, not as a mere source-row extract.
       "evidence": ["loc_martonis", "loc_united_western", "cast_bowen", "cast_sinatra"]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

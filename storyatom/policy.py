@@ -487,7 +487,7 @@ class ScopePolicy:
     # The wave-3 input to chrono_agent. A LOGIC, NEVER A LIMIT: it defines what
     # one event is and says nothing about how many there may be.
     event_grain_directive: str
-    # What has_more means here. "Prefer over-segmentation" is right for a feature
+    # What complete segmentation means here. "Prefer over-segmentation" is right for a feature
     # and contradicts a trailer, which selects rather than covers.
     segmentation_directive: str
     # "Block every spoken line" is right for a feature and wrong for a trailer,
@@ -1346,7 +1346,7 @@ class RunPolicy:
             "## Coverage vs density (do not confuse them)",
             f"- {scope.coverage_rule}",
             "",
-            "## Segmentation — what has_more means here",
+            "## Segmentation — complete scope coverage",
             f"- {scope.segmentation_directive}",
             "",
             "## Pacing (rhythm is not produced by density)",
@@ -1531,7 +1531,7 @@ SCOPES: dict[str, ScopePolicy] = {
             "events per scene is the default. Every movement of the film is placed "
             "somewhere; consecutive events of one continuous sequence share a scene. "
             "Never one scene per chr_ bullet. "
-            "Set has_more=true while the feature still has ungrouped story."
+            "The response is incomplete while the feature still has ungrouped story."
         ),
         dialogue_directive=(
             "Every spoken line is placed, by speaker, on the container that delivers it. "
@@ -1596,7 +1596,7 @@ SCOPES: dict[str, ScopePolicy] = {
             "Read the synopsis and arcs for the story's shape, then group. Fold a "
             "movement into a neighbour when it would not earn its own scene. "
             "If scene count approaches chr_ count, you have not grouped. "
-            "Set has_more=true only while arc-bearing sequences are still missing."
+            "Include every required arc-bearing sequence in this response."
         ),
         dialogue_directive=(
             "Every spoken line is placed, by speaker, on the container that delivers it. "
@@ -1653,7 +1653,7 @@ SCOPES: dict[str, ScopePolicy] = {
             "Prefer fewer containers with more inside them — a scene is a sequence, "
             "several chr_ events thick, never one bullet per scene. Skip tourism; "
             "keep (and group) the hours that charge the center. "
-            "Set has_more=true only while the center is not yet fully realised."
+            "Fully realise the center in this response."
         ),
         dialogue_directive=(
             "Every spoken line is placed, by speaker, on the container that delivers it. "
@@ -1723,7 +1723,7 @@ SCOPES: dict[str, ScopePolicy] = {
         ),
         segmentation_directive=(
             "Segment into pages. Each page is composed as a whole and ends on a turn. "
-            "Set has_more=true while the issue still has pages to run."
+            "Include all pages required for the issue in this response."
         ),
         dialogue_directive=(
             "Place every spoken line by speaker, with a lettering style on each "
@@ -1815,8 +1815,8 @@ SCOPES: dict[str, ScopePolicy] = {
         segmentation_directive=(
             "SELECT, do not cover. Segment by the movements of the cut — hook, promise, "
             "escalation, button — never by the source's chapters, and never to represent "
-            "material just because it exists. has_more=true means another trailer movement "
-            "is needed, NOT that source material remains unrepresented. Do not resolve the story."
+            "material just because it exists. Completeness means no required trailer movement "
+            "is missing, NOT that all source material must be represented. Do not resolve the story."
         ),
         dialogue_directive=(
             "Dialogue is a stinger, not coverage. Most shots carry no spoken line at all; "

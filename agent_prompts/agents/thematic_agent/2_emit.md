@@ -68,7 +68,7 @@ Agent: `thematic_agent`.
 | `evidence[]` | cond | coordinate ranges when attested; empty on graph-authored arguments |
 | `warrant` / `authored_from` | graph | graph-authored themes only |
 
-Envelope is `nodes` / `edges` / `has_more` only.
+Envelope is `nodes` / `edges` only.
 
 ## A worked answer — `thematic_agent`
 
@@ -76,9 +76,7 @@ Envelope is `nodes` / `edges` / `has_more` only.
 {
   "nodes": [
     {
-      "cid": "nar_the_ledger",
-      "tags": {"wave": "2.7", "kind": "interpret", "scope": "full-feature", "authored_by": "thematic_agent"},
-      "title": "the ledger",
+      "cid": "nar_the_ledger", "title": "the ledger",
       "spine": "The book starts as an object one man keeps, becomes a threat on a counter, and ends shut and walked away from. The thread is what it costs to be the only person keeping count.",
       "events": [[412, 437], [891, 940], [1204, 1219], [1655, 1702]],
       "dialogue": ["spk_dlg_0041_0001", "spk_dlg_0042_0001", "spk_dlg_0088_0001"],
@@ -87,9 +85,7 @@ Envelope is `nodes` / `edges` / `has_more` only.
       "resolution": "resolved"
     },
     {
-      "cid": "ke_ledger_refused",
-      "tags": {"wave": "2.7", "kind": "interpret", "scope": "full-feature", "authored_by": "thematic_agent"},
-      "extent": [412, 437],
+      "cid": "ke_ledger_refused", "extent": [412, 437],
       "dialogue": ["spk_dlg_0041_0001", "spk_dlg_0042_0001"],
       "weight": "Hinge of the piece: everything before is deciding to call the debt; everything after is living with not calling it.",
       "narratives": ["nar_the_ledger"],
@@ -97,9 +93,7 @@ Envelope is `nodes` / `edges` / `has_more` only.
       "edges": [{"to": "nar_the_ledger", "type": "belongs_to"}]
     },
     {
-      "cid": "cfl_debt_called_in",
-      "tags": {"wave": "2.7", "kind": "interpret", "scope": "full-feature", "authored_by": "thematic_agent"},
-      "name": "the debt, and whether it is ever called",
+      "cid": "cfl_debt_called_in", "name": "the debt, and whether it is ever called",
       "between": ["cast_ren", "cast_sett"],
       "kind": "interpersonal",
       "over": "prop_ledger",
@@ -112,9 +106,7 @@ Envelope is `nodes` / `edges` / `has_more` only.
       "edges": [{"to": "nar_the_ledger", "type": "belongs_to"}]
     },
     {
-      "cid": "thm_ledger_debt",
-      "tags": {"wave": "2.7", "kind": "interpret", "scope": "full-feature", "authored_by": "thematic_agent"},
-      "name": "keeping count is not the same as collecting",
+      "cid": "thm_ledger_debt", "name": "keeping count is not the same as collecting",
       "statement": "An exact record is a kind of care; acting on it is a kind of violence. The story refuses to pick which is honest.",
       "showcases": [
         {
@@ -140,14 +132,7 @@ Envelope is `nodes` / `edges` / `has_more` only.
     },
     {
       "cid": "ke_ren_chooses_the_cost",
-      "tags": {
-        "wave": "2.7",
-        "kind": "interpret",
-        "scope": "full-feature",
-        "authored_by": "thematic_agent",
-        "attested": "required",
-        "freedom": "balanced"
-      },
+      "tags": {"attested": "required", "freedom": "balanced"},
       "dialogue": [],
       "weight": "The source stages the refusal; the choice that makes the refusal costly is the turn the architecture still needs.",
       "narratives": ["nar_the_ledger"],
@@ -157,7 +142,6 @@ Envelope is `nodes` / `edges` / `has_more` only.
       "edges": [{"to": "nar_the_ledger", "type": "belongs_to"}]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

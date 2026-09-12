@@ -36,9 +36,7 @@ No residue => do not emit.
 {
   "nodes": [
     {
-      "cid": "lore_the_wall",
-      "tags": {"wave": "3", "kind": "interpret", "scope": "full-feature", "authored_by": "lore_agent"},
-      "name": "the night the west wall came down",
+      "cid": "lore_the_wall", "name": "the night the west wall came down",
       "account": "Twenty years before the piece opens, forty feet of the west sea wall went in one night tide. Spring tides then overran the quay; the channel behind the rings was cut; every building in the row carries a green tide-line at four feet over an older two-foot line. Company and town each blame the other; the piece never adjudicates. What is agreed: Company right over the channel has been worth more every year since.",
       "touches": ["loc_harbour", "fac_pilots_company", "cast_sett", "cul_harbour_idiom"],
       "residue": "Rubble at the west wall foot; channel behind quay rings; four-foot green tide-line with older two-foot line under it.",
@@ -52,7 +50,6 @@ No residue => do not emit.
       "contested": "Two spoken accounts from interested parties; audience holds a dispute, not a fact."
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

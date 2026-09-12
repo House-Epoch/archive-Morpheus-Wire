@@ -25,5 +25,5 @@ You have no band. A dense source can produce thousands of edges and that is the
 correct outcome; write every one you can cite. There is no next pass to write them in:
 this is your only call, nothing asks you again, and an edge you do not draw here is one
 no later agent goes back for. If you genuinely reach the end of a response before the end
-of the source, set `has_more: true` and name the row you stopped at — it goes on the run
+of the source, the incomplete response fails validation — it goes on the run
 report as a fault with your name on it rather than buying you a second call.

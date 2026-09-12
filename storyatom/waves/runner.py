@@ -47,6 +47,10 @@ class WaveRunner(_BaseWaveRunner):
         if wave == "8":
             return await self._run_wave_eight()
 
+        if wave == "3":
+            # Recovery may begin at Chrono with a historical speech registry.
+            # Reconcile only mechanical children from preserved paid Dialogue.
+            self._assemble_speech_tags(("dlg_",), "2.5")
         report = await super().run_wave(wave)
         if wave == "2.5":
             self._assemble_speech_tags(("dlg_",), wave)
@@ -64,6 +68,7 @@ class WaveRunner(_BaseWaveRunner):
             parent_prefixes=list(parent_prefixes),
             parents=int(pack.get("parents_processed") or 0),
             nodes_written=int(pack.get("nodes_written") or 0),
+            nodes_retired=list(pack.get("nodes_retired") or []),
         )
 
     async def _run_wave_eight(self):

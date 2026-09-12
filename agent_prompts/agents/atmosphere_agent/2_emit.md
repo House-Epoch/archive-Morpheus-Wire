@@ -186,8 +186,7 @@ Rules:
       "to": "crd_city_pigeons",
       "type": "includes_background"
     }
-  ],
-  "has_more": false
+  ]
 }
 ```
 

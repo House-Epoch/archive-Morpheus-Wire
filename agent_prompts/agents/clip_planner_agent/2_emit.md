@@ -111,7 +111,6 @@ Prefer `prop_state` for prop/mode appearance plates. Do not author `event_ids[]`
         ]
       }
     }
-  ],
-  "has_more": false
+  ]
 }
 ```

@@ -54,14 +54,7 @@ Agent: `species_agent`.
 {
   "nodes": [
     {
-      "cid": "spc_human",
-      "tags": {
-        "wave": "1",
-        "kind": "declare",
-        "scope": "full-feature",
-        "authored_by": "species_agent"
-      },
-      "name": "human",
+      "cid": "spc_human", "name": "human",
       "aliases": [
         {"expression": "the harbour folk", "first_seen": "r0009"},
         {"expression": "men of the quay", "first_seen": "r0041"}
@@ -83,7 +76,6 @@ Agent: `species_agent`.
       "kind": "implied"
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

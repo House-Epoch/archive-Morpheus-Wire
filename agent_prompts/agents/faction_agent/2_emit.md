@@ -11,7 +11,7 @@ Agent: `faction_agent`.
 - Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
-`fac_` only -- named slug from source name or descriptive handle. Never mint `cul_`, `cast_`, `xtr_`, `crd_`, `loc_`. Members point only; they are not nested nodes. If the source names no institution with a purpose, return `"nodes": []` and `"has_more": false`.
+`fac_` only -- named slug from source name or descriptive handle. Never mint `cul_`, `cast_`, `xtr_`, `crd_`, `loc_`. Members point only; they are not nested nodes. If the source names no institution with a purpose, return `"nodes": []`.
 
 ## Structure
 
@@ -39,9 +39,7 @@ Agent: `faction_agent`.
 {
   "nodes": [
     {
-      "cid": "fac_pilots_company",
-      "tags": {"wave": "3", "kind": "declare", "scope": "full-feature", "authored_by": "faction_agent"},
-      "name": "the Pilots' Company",
+      "cid": "fac_pilots_company", "name": "the Pilots' Company",
       "aliases": ["the Company", "the pilots", "them", "the men with the wall"],
       "purpose": "Hold sole right to bring vessels through the channel by keeping the channel unreadable outside the Company.",
       "structure": "Twelve life seats by vote of remaining eleven. No head. Apprenticed pilots hold no seat.",
@@ -69,7 +67,6 @@ Agent: `faction_agent`.
       ]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

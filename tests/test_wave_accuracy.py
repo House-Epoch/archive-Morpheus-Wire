@@ -70,7 +70,7 @@ def run_of(*pairs, known=(), rows: int = 0, prompts: Prompts | None = None) -> R
 
 
 def envelope(*nodes: dict) -> dict:
-    return {"nodes": list(nodes), "has_more": False}
+    return {"nodes": list(nodes)}
 
 
 def examples_run() -> Run:
@@ -267,7 +267,6 @@ class ScriptedClient:
         return LlmResult(
             content=json.dumps({
                 "nodes": [{"cid": cid, "name": agent, "evidence": "(r0003-r0003)"}],
-                "has_more": False,
             }),
             model="fake-model",
             finish_reason="stop",

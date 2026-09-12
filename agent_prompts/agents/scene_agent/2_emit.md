@@ -52,14 +52,7 @@ Do not emit on the scene: long summary, `dialogue[]`, `movements[]`, cast/prop i
 {
   "nodes": [
     {
-      "cid": "scene_0004",
-      "tags": {
-        "wave": "4",
-        "kind": "compose",
-        "scope": "feature-length",
-        "authored_by": "scene_agent"
-      },
-      "number": 4,
+      "cid": "scene_0004", "number": 4,
       "title": "counting-house",
       "events": ["chr_0031", "chr_0032", "chr_0033"],
       "showcase_chr_ids": ["chr_0031", "chr_0032", "chr_0033"],
@@ -81,7 +74,6 @@ Do not emit on the scene: long summary, `dialogue[]`, `movements[]`, cast/prop i
       ]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

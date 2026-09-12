@@ -256,7 +256,7 @@ class PromptSet:
 
         That file is the emit contract — field tables, mint/patch rules, worked
         example. The generated envelope is the shared shape (one JSON object,
-        ``cid``, and ``has_more`` except on Viewer Agent, which has no
+        ``cid``, with no
         continuation flag). What the agent fills is decided above.
         """
         body = _mandate_body(agent)
@@ -407,7 +407,9 @@ _VERBATIM = (
     "Everything you return is stored exactly as you wrote it. No code corrects an "
     "id, coerces a shape, fills a default, dedupes a list or re-asks because an "
     "answer looked wrong. A key nobody named below is kept verbatim; a key that is "
-    "missing stays missing."
+    "missing stays missing. Execution metadata and deterministic relationships "
+    "explicitly named as runtime-owned in your emit contract are the exceptions; "
+    "do not author or duplicate those fields."
 )
 
 
@@ -444,25 +446,14 @@ request for deterministic code to normalize or discard authored data.
 """
 
 
-def _reports_has_more(spec: AgentSpec) -> bool:
-    """Single complete-call agents have no continuation flag in the envelope."""
-    return spec.name != "viewer_agent"
-
-
 def _node_mandate(spec: AgentSpec) -> str:
     minted = ", ".join(f"`{prefix}`" for prefix in spec.namespaces) or "your own prefix"
     wrong = ", ".join(f"`{prefix}id`" for prefix in spec.namespaces) or "`<prefix>_id`"
     envelope_keys = f'  "{NODES_KEY}": [ … ],\n  "{EDGES_KEY}": [ … ]'
-    if _reports_has_more(spec):
-        envelope_keys += f',\n  "{HAS_MORE_KEY}": false'
-        has_more_section = f"""## `{HAS_MORE_KEY}`
+    has_more_section = """## Complete response
 
-**This is your only call.** It must be a JSON boolean. `false` says you finished.
-`true` records that you did not finish; no second call is made."""
-    else:
-        has_more_section = f"""## `{HAS_MORE_KEY}`
-
-Do not emit `{HAS_MORE_KEY}`. This call has no continuation flag. Cover every assigned event in this object, or the call failed."""
+There is no continuation field. Do not emit `has_more`. The runtime validates
+coverage and accepts or rejects this complete response; it never requests a remainder."""
     return f"""# OUTPUT — your emit contract
 
 This segment is the **contract for this call**. It is special to you. The
@@ -502,7 +493,7 @@ re-asks you, and nothing repairs it.
 |---|---|
 | `{CID_KEY}` | **required.** The id you mint, in {minted}. |
 | `{BODY_KEY}` | optional prose. |
-| `{TAGS_KEY}` | optional tags object. |
+| `{TAGS_KEY}` | optional semantic tags; wave, kind, scope, and authored_by are runtime-owned. |
 | `{EDGES_KEY}` | optional edge list. |
 | anything else | **yours.** Stored exactly as written. |
 
@@ -536,8 +527,7 @@ A roster row is planning data, not a graph node. It goes under `{ROSTER_KEY}`:
 ```json
 {{
   "{ROSTER_KEY}": [ {{ "{unit}": 1, … }}, {{ "{unit}": 2, … }} ],
-  "{NODES_KEY}": [],
-  "{HAS_MORE_KEY}": false
+  "{NODES_KEY}": []
 }}
 ```
 
@@ -586,8 +576,7 @@ sibling `video_` leaf.
 {{
   "{PATCHES_KEY}": [
 {rows}
-  ],
-  "{HAS_MORE_KEY}": false
+  ]
 }}
 ```
 
@@ -634,8 +623,7 @@ You patch fields on nodes that already exist. You mint nothing.
 {{
   "{PATCHES_KEY}": [
     {{"{CID_KEY}": "{example_target}", "field": "{example_field}", "value": …}}
-  ],
-  "{HAS_MORE_KEY}": false
+  ]
 }}
 ```
 

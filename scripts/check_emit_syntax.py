@@ -199,8 +199,8 @@ def check_example(agent: str, spec, names: set[str]) -> list[str]:
             faults.append("assistant patches[] missing or empty")
         return faults
 
-    if doc.get(HAS_MORE_KEY) is not False and not (agent == "viewer_agent" and HAS_MORE_KEY not in doc):
-        faults.append(f"has_more is {doc.get(HAS_MORE_KEY)!r}, expected false")
+    if HAS_MORE_KEY in doc:
+        faults.append("has_more is forbidden in a complete-call envelope")
 
     emits_patches = (spec is not None and spec.emits == PATCHES) or (
         spec is None and isinstance(doc.get(PATCHES_KEY), list)
@@ -260,18 +260,9 @@ def check_example(agent: str, spec, names: set[str]) -> list[str]:
                         )
                     tags = node.get("tags")
                     if isinstance(tags, dict) and tags:
-                        if tags.get("wave") != spec.wave:
-                            faults.append(
-                                f"{cid} tags.wave={tags.get('wave')!r} != {spec.wave}"
-                            )
-                        if tags.get("authored_by") != agent:
-                            faults.append(
-                                f"{cid} tags.authored_by={tags.get('authored_by')!r}"
-                            )
-                        if tags.get("kind") != spec.kind:
-                            faults.append(
-                                f"{cid} tags.kind={tags.get('kind')!r} != {spec.kind}"
-                            )
+                        forbidden = set(tags) & {"wave", "kind", "scope", "authored_by"}
+                        if forbidden:
+                            faults.append(f"{cid} repeats runtime-owned tags {sorted(forbidden)}")
                         extra_open = OPEN_TAG_NAMESPACES | tag_namespaces_named(names)
                         for ns, value in tags.items():
                             if ns in canon.TAG_VOCABULARY and value not in canon.TAG_VOCABULARY[ns]:

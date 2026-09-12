@@ -37,7 +37,7 @@ Legacy stored fields remain readable; new extraction does not own those judgment
 A quote interrupted by attribution may be joined without changing its words; cite
 all source rows it spans. No JSON null: omit absent optional fields.
 
-Envelope: `nodes`, `edges`, `coverage`, `has_more`. Coverage records
+Envelope: `nodes`, `edges`, `coverage`. Coverage records
 `last_row_examined` equal to `source_last_row` and `silent` source ranges (empty
 when none). A partial extraction is a failed artifact, not a continuation request.
 
@@ -48,15 +48,12 @@ when none). A partial extraction is a failed artifact, not a continuation reques
 ```json
 {
   "nodes": [{
-    "cid": "dlg_0001",
-    "tags": {"wave": "2.5", "kind": "extract", "authored_by": "dialogue_agent"},
-    "speaker": "cast_ren",
+    "cid": "dlg_0001", "speaker": "cast_ren",
     "line": "Wait for me.",
     "extent": [421, 421],
     "mode": "quoted"
   }],
   "edges": [],
-  "coverage": {"last_row_examined": "r1503", "source_last_row": "r1503", "silent": []},
-  "has_more": false
+  "coverage": {"last_row_examined": "r1503", "source_last_row": "r1503", "silent": []}
 }
 ```

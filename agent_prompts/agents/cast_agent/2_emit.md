@@ -57,14 +57,7 @@ Agent: `cast_agent`.
 {
   "nodes": [
     {
-      "cid": "cast_ren",
-      "tags": {
-        "wave": "2",
-        "kind": "declare",
-        "scope": "full-feature",
-        "authored_by": "cast_agent"
-      },
-      "name": "Ren",
+      "cid": "cast_ren", "name": "Ren",
       "aliases": [
         {"expression": "Ren", "first_seen": "r0009"},
         {"expression": "the harbourmaster", "first_seen": "r0014"}
@@ -98,14 +91,7 @@ Agent: `cast_agent`.
       "edges": [{"to": "spc_human", "type": "belongs_to"}]
     },
     {
-      "cid": "age_ren_adult",
-      "tags": {
-        "wave": "2",
-        "kind": "declare",
-        "scope": "full-feature",
-        "authored_by": "cast_agent"
-      },
-      "band": "adult",
+      "cid": "age_ren_adult", "band": "adult",
       "build": "Heavy through shoulders and forearms; stands square.",
       "height": "A hand taller than most men on the quay.",
       "face": "Long and deep-lined; nose broken once and set badly.",
@@ -114,7 +100,6 @@ Agent: `cast_agent`.
       "edges": [{"to": "cast_ren", "type": "belongs_to"}]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

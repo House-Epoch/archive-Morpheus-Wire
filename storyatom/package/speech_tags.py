@@ -119,18 +119,31 @@ def assemble_speech_tags(
     run_id = (run or "package").strip() or "package"
     written = 0
     parents = 0
+    retired: list[str] = []
+    existing_by_parent: dict[str, list[Any]] = {}
+    for child in store.nodes(prefix="spk_"):
+        parent = str(child.fields.get("parent") or child.fields.get("of") or "")
+        existing_by_parent.setdefault(parent, []).append(child)
 
     for prefix in parent_prefixes:
         for node in store.nodes(prefix=prefix):
             if parent_ids is not None and node.cid not in parent_ids:
                 continue
             fields = dict(node.fields or {})
-            if not is_performable_dialogue(fields):
-                continue
-            parents += 1
+            performable = is_performable_dialogue(fields)
+            if performable:
+                parents += 1
             text = str(fields.get("text") or fields.get("line") or "").strip()
-            chunks = chunk_spoken_text(text)
+            chunks = chunk_spoken_text(text) if performable else []
             chunk_count = len(chunks)
+            expected = {_speech_tag_cid(node.cid, i) for i in range(1, chunk_count + 1)}
+            for child in existing_by_parent.get(node.cid, []):
+                if child.cid not in expected:
+                    from storyatom.store.stale import mark_stale
+                    mark_stale(store, child.cid, scope=None,
+                               reason="Speech child no longer derives from current Dialogue", run=run_id)
+                    if store.retire_speech_tag(child.cid, run=run_id):
+                        retired.append(child.cid)
             for chunk_index, chunk_text in enumerate(chunks, start=1):
                 cid = _speech_tag_cid(node.cid, chunk_index)
                 tag_fields: dict[str, Any] = {
@@ -147,6 +160,15 @@ def assemble_speech_tags(
                     }
                 )
                 tag_wave = _PARENT_WAVE.get(prefix, "2.5")
+                current = store.node(cid, scope=None)
+                if (current is not None and current.fields == tag_fields and not current.stale
+                        and any(edge.to_cid == node.cid and edge.type == "cites"
+                                for edge in store.edges_from(cid))):
+                    continue
+                if current is not None:
+                    from storyatom.store.stale import mark_stale
+                    mark_stale(store, cid, scope=None,
+                               reason="Speech child changed with current Dialogue", run=run_id)
                 store.write_node(
                     cid=cid,
                     type="speech_tag",
@@ -174,4 +196,5 @@ def assemble_speech_tags(
         "parent_prefixes": list(parent_prefixes),
         "parents_processed": parents,
         "nodes_written": written,
+        "nodes_retired": retired,
     }

@@ -148,8 +148,10 @@ class StubPrompts:
         return f"# OUTPUT\n{agent} returns one JSON object."
 
 
-def answer(nodes=(), *, has_more=False, **extra) -> str:
-    payload = {"nodes": list(nodes), "has_more": has_more}
+def answer(nodes=(), *, has_more=None, **extra) -> str:
+    payload = {"nodes": list(nodes)}
+    if has_more is not None:
+        payload["has_more"] = has_more
     payload.update(extra)
     return json.dumps(payload, ensure_ascii=False)
 
@@ -224,7 +226,7 @@ class TestPresenceWorkingSet(RunnerTestCase):
             fields={"line": "The second clerk carries the ledger.", "participants": ["xtr_clerk"]},
         )
         runner = self.runner(
-            lambda _n, _user: json.dumps({"patches": [], "has_more": False})
+            lambda _n, _user: json.dumps({"patches": []})
         )
 
         self.run_async(runner.run_agent(AGENTS["presence_agent"]))
@@ -543,13 +545,12 @@ class TestOneCallPerTarget(RunnerTestCase):
         self.assertTrue(report.calls[0].has_more)
         joined = " ".join(report.problems)
         self.assertIn("chrono_agent", joined)
-        self.assertIn("did not finish", joined)
-        self.assertIn("no second call", joined)
+        self.assertIn("forbidden", joined)
         # A problem and not a note: an agent that says it did not finish its job
         # has not done its job, and the gate reads `problems`.
         self.assertEqual(report.notes, [])
-        # What it did write is still written — the flag reports, it does not undo.
-        self.assertEqual(report.cid_writes, ["chr_0001"])
+        # Invalid envelopes preserve paid bytes but make no graph writes.
+        self.assertEqual(report.cid_writes, [])
 
     def test_dialogue_extracts_whole_source_once_in_source_order(self) -> None:
         self.grid = Grid(
@@ -838,7 +839,6 @@ class TestVerbatim(RunnerTestCase):
                 {"cid": "frame_0001", "field": "position", "value": {"ren": "left"}},
                 {"cid": "frame_0001", "field": "sound", "value": "gulls"},
             ],
-            "has_more": False,
         })
         runner = self.runner(lambda n, user: payload)
         report = self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
@@ -888,7 +888,6 @@ class TestVerbatim(RunnerTestCase):
                     "type": "includes_background",
                 },
             ],
-            "has_more": False,
         })
         runner = self.runner(lambda n, user: payload)
         report = self.run_async(runner.run_agent(AGENTS["atmosphere_agent"]))
@@ -975,8 +974,7 @@ class TestWaveSevenSlice(RunnerTestCase):
 
     def patch(self, cid: str, value: str) -> str:
         return json.dumps(
-            {"patches": [{"cid": cid, "field": "position", "value": value}],
-             "has_more": False}
+            {"patches": [{"cid": cid, "field": "position", "value": value}]}
         )
 
     def test_two_chunk_calls_of_one_lens_assemble_one_prefix(self) -> None:
@@ -1085,7 +1083,7 @@ class TestWaveSevenSlice(RunnerTestCase):
             run="run1", scope=self.policy.scope.name,
             fields={"number": 3, "events": ["chr_0003"]},
         )
-        runner = self.runner(lambda n, user: json.dumps({"patches": [], "has_more": False}))
+        runner = self.runner(lambda n, user: json.dumps({"patches": []}))
 
         self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
 
@@ -1175,8 +1173,7 @@ class TestChunkHandoff(RunnerTestCase):
             ]
             return json.dumps(
                 {"patches": [{"cid": cid, "field": field, "value": value}
-                             for cid in frames],
-                 "has_more": False}
+                             for cid in frames]}
             )
         return responder
 
@@ -1407,7 +1404,7 @@ class TestWorkingSet(RunnerTestCase):
             authored_by="frame_agent", run="run1", scope=self.policy.scope.name,
             fields={"evt_id": "chr_0001", "shot": "wide"},
         )
-        runner = self.runner(lambda n, user: json.dumps({"patches": [], "has_more": False}))
+        runner = self.runner(lambda n, user: json.dumps({"patches": []}))
 
         self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
 
@@ -2126,14 +2123,14 @@ class TestScopedArtifacts(RunnerTestCase):
         self.chrono_run(
             "comic",
             lambda n, user: answer(
-                [{"cid": "chr_0001", "grain": "one legible panel moment"}]
+                [{"cid": "chr_0001", "line": "one legible panel moment"}]
             ),
         )
         self.chrono_run(
             "feature-length",
             lambda n, user: answer([
-                {"cid": "chr_0001", "grain": "one event that advances a thread"},
-                {"cid": "chr_0002 loose", "grain": "one event that discloses"},
+                {"cid": "chr_0001", "line": "one event that advances a thread"},
+                {"cid": "chr_0002 loose", "line": "one event that discloses"},
             ]),
         )
 

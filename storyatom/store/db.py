@@ -660,6 +660,22 @@ class Store:
             self._write_tags(cur, stored_cid, tags)
             return guid
 
+    def retire_speech_tag(self, cid: str, *, run: str) -> bool:
+        """Retire an obsolete mechanical child while retaining its version and audit."""
+        with self._lock, self._conn:
+            cur = self._conn.cursor()
+            row = self._identity_row(cur, cid, None)
+            if row is None:
+                return False
+            if not cid.startswith("spk_") or row["authored_by"] != "speech_tags":
+                raise ValueError("Only mechanically authored speech tags may be retired")
+            if json.loads(row["locked"]):
+                raise LockedFieldError(f"{cid}: locked speech tag requires explicit reconciliation")
+            cur.execute("UPDATE nodes SET is_current = 0 WHERE guid = ?", (row["guid"],))
+            self._patch(cur, cid, "is_current", True, False, author="store:speech_tags",
+                        run=run, kind=WRITE, at=_now())
+            return True
+
     def write_edge(
         self,
         *,

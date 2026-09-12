@@ -20,8 +20,7 @@ Envelope:
 | Field | Req | Contents |
 |------|-----|----------|
 | `patches[]` | yes | one record per roster `xtr_`/`crd_` |
-| `has_more` | yes | false when closed; true only with `missing_upstream` |
-| `missing_upstream[]` | cond | concise source-grounded descriptions of undeclared bodies; only with `has_more: true` |
+| `missing_upstream[]` | cond | concise source-grounded descriptions of undeclared bodies; nonempty means an upstream dependency blocks acceptance |
 
 ### Each patch
 
@@ -53,7 +52,6 @@ Patch set must equal the supplied roster exactly -- no omission, duplicate, or i
       "field": "applies",
       "value": ["chr_0001", "chr_0002"]
     }
-  ],
-  "has_more": false
+  ]
 }
 ```

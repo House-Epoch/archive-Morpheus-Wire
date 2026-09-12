@@ -40,9 +40,7 @@ never defaults.
 {
   "nodes": [
     {
-      "cid": "vw_0031",
-      "tags": {"wave": "3.5", "kind": "interpret", "scope": "full-feature", "authored_by": "viewer_agent"},
-      "chr_id": "chr_0031",
+      "cid": "vw_0031", "chr_id": "chr_0031",
       "holds": [
         "there is a quay account and Ren keeps it",
         "Sett has owed against it for a long time, length unstated",
@@ -63,9 +61,7 @@ never defaults.
       "delivery": "reveal"
     },
     {
-      "cid": "vw_0032",
-      "tags": {"wave": "3.5", "kind": "interpret", "scope": "full-feature", "authored_by": "viewer_agent"},
-      "chr_id": "chr_0032",
+      "cid": "vw_0032", "chr_id": "chr_0032",
       "holds": [
         "there is a quay account and Ren keeps it",
         "Sett has owed against it for a long time, length unstated",

@@ -47,14 +47,7 @@ Described values, not hex/Kelvin/f-stops.
 {
   "nodes": [
     {
-      "cid": "vis_main",
-      "tags": {
-        "wave": "1",
-        "kind": "interpret",
-        "scope": "full-feature",
-        "authored_by": "visuals_agent"
-      },
-      "palette": {
+      "cid": "vis_main", "palette": {
         "ground": {"value": "cold green-grey like harbour water under cloud", "where": "water, wet stone, sky, most exteriors"},
         "flesh": {"value": "weathered and ruddy at hands and face, bloodless elsewhere", "where": "hands and faces"},
         "accent": {"value": "tarnished brass, warm and low", "where": "ledger clasp, counting-house lamp, good-coat buttons"},
@@ -71,7 +64,6 @@ Described values, not hex/Kelvin/f-stops.
       "kind": "implied"
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

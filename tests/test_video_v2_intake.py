@@ -238,7 +238,6 @@ class VideoV2IntakeTests(unittest.TestCase):
                 {"cid": opener, "field": "video_acting_plan_v2", "value": self._acting_plan()},
                 {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
             ],
-            "has_more": False,
         })
         result = asyncio.run(call_agent(
             spec=AGENTS["video_performance_agent"], payload=self._payload(), client=client,
@@ -275,7 +274,6 @@ class VideoV2IntakeTests(unittest.TestCase):
                 {"cid": opener, "field": "video_acting_plan_v2", "value": acting},
                 {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
             ],
-            "has_more": False,
         })
 
         result = asyncio.run(call_agent(
@@ -355,7 +353,6 @@ class VideoV2IntakeTests(unittest.TestCase):
                 {"cid": opener, "field": "video_acting_plan_v2", "value": acting},
                 {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
             ],
-            "has_more": False,
         })
 
         result = asyncio.run(call_agent(
@@ -405,7 +402,6 @@ class VideoV2IntakeTests(unittest.TestCase):
                 {"cid": opener, "field": "video_acting_plan_v2", "value": acting},
                 {"cid": opener, "field": "video_motion_plan_v2", "value": motion},
             ],
-            "has_more": False,
         })
 
         result = asyncio.run(call_agent(
@@ -449,7 +445,6 @@ class VideoV2IntakeTests(unittest.TestCase):
                 {"cid": opener, "field": "video_acting_plan_v2", "value": self._acting_plan()},
                 {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
             ],
-            "has_more": False,
         })
         result = asyncio.run(call_agent(
             spec=AGENTS["video_performance_agent"], payload=self._payload(), client=client,
@@ -571,7 +566,6 @@ class VideoV2IntakeTests(unittest.TestCase):
 
         planner_client = _CapturingClient({
             "patches": [{"cid": opener, "field": "video_clip_plan_v2", "value": self._clip_plan()}],
-            "has_more": False,
         })
         planner = asyncio.run(call_agent(
             spec=AGENTS["clip_planner_agent"], payload=self._payload(), client=planner_client,
@@ -585,7 +579,6 @@ class VideoV2IntakeTests(unittest.TestCase):
                 {"cid": opener, "field": "video_acting_plan_v2", "value": self._acting_plan()},
                 {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
             ],
-            "has_more": False,
         })
         performance = asyncio.run(call_agent(
             spec=AGENTS["video_performance_agent"], payload=self._payload(), client=performance_client,
@@ -620,7 +613,6 @@ class VideoV2IntakeTests(unittest.TestCase):
                 {"cid": opener, "field": "video_acting_plan_v2", "value": self._acting_plan()},
                 {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
             ],
-            "has_more": False,
         })
         performance = asyncio.run(call_agent(
             spec=AGENTS["video_performance_agent"], payload=self._payload(), client=performance_client,
@@ -642,7 +634,6 @@ class VideoV2IntakeTests(unittest.TestCase):
                 {"cid": opener, "field": "video_acting_plan_v2", "value": self._acting_plan()},
                 {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
             ],
-            "has_more": False,
         })
         result = asyncio.run(call_agent(
             spec=AGENTS["video_performance_agent"], payload=self._payload(), client=client,
