@@ -660,6 +660,37 @@ class Store:
             self._write_tags(cur, stored_cid, tags)
             return guid
 
+    def retire_source_dialogue(self, cid: str, *, expected_fields: dict,
+                               authority_proof: dict, run: str) -> None:
+        """Apply an explicitly reviewed source-alias retirement without deleting history.
+
+        The caller owns source/grid proof and cloud fencing. Exact field binding
+        prevents a stale proposal from retiring a subsequently edited record.
+        This operation never creates an accepted semantic/provider receipt.
+        """
+        if (not isinstance(authority_proof, dict)
+                or authority_proof.get('format') != 'storyatom.source_alias_retirement/v1'
+                or authority_proof.get('cid') != cid
+                or authority_proof.get('reason') not in {'derived_wrapper', 'duplicate_source_alias'}
+                or not isinstance(authority_proof.get('canonical_source_sha256'), str)
+                or len(authority_proof['canonical_source_sha256']) != 64
+                or any(char not in '0123456789abcdef' for char in authority_proof['canonical_source_sha256'])):
+            raise ValueError('Reviewed canonical source authority proof required')
+        with self._lock, self._conn:
+            cur = self._conn.cursor()
+            row = self._require_row(cur, cid, None)
+            if (not cid.startswith('dlg_')
+                    or row['authored_by'] not in {'dialogue_agent', 'dialogue_extract_agent'}
+                    or json.loads(row['fields']) != expected_fields):
+                raise ValueError('Source dialogue retirement differs from reviewed current record')
+            if json.loads(row['locked']):
+                raise LockedFieldError(f'{cid}: locked dialogue requires an explicit owner revision')
+            cur.execute('UPDATE nodes SET is_current=0 WHERE guid=?', (row['guid'],))
+            self._patch(cur, cid, 'is_current', True, False, author='store:source_authority',
+                        run=run, kind=WRITE, at=_now())
+            self._patch(cur, cid, 'source_authority_retirement', ABSENT, authority_proof,
+                        author='store:source_authority', run=run, kind=WRITE, at=_now())
+
     def retire_speech_tag(self, cid: str, *, run: str) -> bool:
         """Retire an obsolete mechanical child while retaining its version and audit."""
         with self._lock, self._conn:
