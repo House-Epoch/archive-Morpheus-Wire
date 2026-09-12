@@ -97,3 +97,25 @@ check found zero active Orchid jobs and zero new provider usage rows after the
 release. The configured worker concurrency remains twenty; no capacity change
 or load-test result is claimed. Chrono's replacement-publication repair remains
 separate and no additional authoring call was authorized or purchased.
+# Follow-up live Studio recovery probe
+
+The signed-in owner reopened the existing **Orchid — Fresh Director V2 —
+2026-09-12** through the live Studio project list after the release. The loaded
+workspace displays **story needs repair**, disables Frames and Video, and
+shows **0 project credits used** and **8,018 wallet credits**. Project and World
+surfaces expose no saved-response repair action. No retry, reference purchase,
+or new project was submitted during this probe.
+
+Residual UI defects remain: the World tab says **Creating**, non-speaking
+chronology cards say **Dialogue is still being written**, and the project-list
+tooltip retains **Making reference images · 50%** before the terminal failure
+explanation. The terminal banner is correct; these subordinate labels are not.
+
+A separate authenticated read of this project's `/workers` endpoint returns
+HTTP 409 `authoring_incomplete`, with `gate=entity_review`,
+`required_fact=outline_authored`, and `resolutionAction=repair_authoring`.
+This is API evidence, not browser network instrumentation. The browser probe
+does not establish progression past authoring or any media proof. Progression
+still requires the supported, audited publication of the preserved attempt-three
+response described in [[2026-09-12 Orchid Canonical Source Recovery Proof]],
+without a fourth Chrono purchase.
