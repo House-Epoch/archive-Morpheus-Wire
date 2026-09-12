@@ -6,6 +6,9 @@ from copy import deepcopy
 from storyatom.contracts import ContractError
 from storyatom.contracts.production_authoring import (
     accept_production_authoring,
+    compose_coverage_content,
+    COVERAGE_IDENTITY_FIELDS,
+    COVERAGE_IDENTITY_POLICY,
     prepare_production_authoring,
     production_source,
     production_target_context,
@@ -81,6 +84,78 @@ class ProductionAuthoringTests(unittest.TestCase):
         prepared = self.prepared()
         self.assertEqual(len(prepared['task']['complete_chronology_ids']), 11)
         self.assertEqual(self.accept(self.response())['status'], 'accepted')
+
+    def test_server_owned_schema_excludes_identity_and_restores_exactly(self):
+        self.args['runtime_context']['coverage_identity_policy'] = COVERAGE_IDENTITY_POLICY
+        prepared = self.prepared()
+        coverage = prepared['response_schema']['$defs']['CoveragePlan']
+        self.assertTrue(set(COVERAGE_IDENTITY_FIELDS).isdisjoint(coverage['properties']))
+        self.assertTrue(set(COVERAGE_IDENTITY_FIELDS).isdisjoint(coverage['required']))
+        self.assertIn('server-owned', prepared['instruction'])
+        self.assertEqual(prepare_production_authoring(**self.args), prepared)
+        response = self.response()
+        expected = deepcopy(response['result'])
+        for field in COVERAGE_IDENTITY_FIELDS:
+            del response['result'][field]
+        accepted = self.accept(response)
+        self.assertEqual(accepted['status'], 'accepted')
+        self.assertEqual(accepted['result'], expected)
+
+    def test_server_identity_overrides_untrusted_echo_without_changing_content(self):
+        self.args['runtime_context']['coverage_identity_policy'] = COVERAGE_IDENTITY_POLICY
+        response = self.response()
+        expected = deepcopy(response['result'])
+        for field in COVERAGE_IDENTITY_FIELDS:
+            response['result'][field] = 'model-has-no-authority'
+        raw = json.dumps(response)
+        prepared = self.prepared()
+        accepted = accept_production_authoring(prepared=prepared, raw_response=raw)
+        self.assertEqual(accepted['status'], 'accepted')
+        self.assertEqual(accepted['result'], expected)
+        self.assertEqual(accepted['raw_response'], raw)
+        self.assertEqual(accepted['response']['result'], expected)
+        self.assertEqual(accepted['raw_response_sha256'], hashlib.sha256(raw.encode()).hexdigest())
+        projection = accepted['coverage_identity_projection']
+        self.assertEqual(projection['source_request_sha256'], prepared['request_sha256'])
+        self.assertEqual(projection['discarded_model_fields'], list(COVERAGE_IDENTITY_FIELDS))
+        self.assertEqual(response['result']['coverage_revision'], 'model-has-no-authority')
+
+    def test_archived_strict_acceptance_is_unchanged_but_explicit_content_projection_reuses_response(self):
+        prepared, response = self.prepared(), self.response()
+        expected = deepcopy(response['result'])
+        response['result']['coverage_revision'] = 'wrong-model-revision'
+        raw = json.dumps(response)
+        prior = deepcopy(prepared)
+        self.assertEqual(self.accept(response)['diagnostic']['code'], 'ASSIGNMENT_CHANGED')
+        accepted = compose_coverage_content(prepared=prepared, raw_response=raw)
+        self.assertEqual(accepted['status'], 'accepted')
+        self.assertEqual(accepted['result'], expected)
+        self.assertEqual(accepted['raw_response'], raw)
+        self.assertEqual(prepared, prior)
+        self.assertEqual(self.accept(response)['diagnostic']['code'], 'ASSIGNMENT_CHANGED')
+
+    def test_identity_composition_does_not_bypass_semantic_or_authority_validation(self):
+        prepared = self.prepared()
+        for change, code in (
+            (lambda r: r['result']['frame_intents'][0]['chr_ids'].append('chr_unknown'), 'UNKNOWN_SOURCE_ID'),
+            (lambda r: r['result']['moment_accounts'].pop(), 'COVERAGE_INCOMPLETE'),
+            (lambda r: r['result']['frame_intents'][0]['allowed_changes'].append('camera_axis'), 'DIRECTOR_POLICY_CHANGED'),
+            (lambda r: r['result'].update(unexpected='value'), 'INVALID_SHAPE'),
+            (lambda r: r.update(request_id='another-request'), 'WRONG_REQUEST'),
+        ):
+            with self.subTest(code=code):
+                response = self.response()
+                response['result']['coverage_revision'] = 'wrong-model-revision'
+                change(response)
+                receipt = compose_coverage_content(prepared=prepared, raw_response=json.dumps(response))
+                self.assertEqual(receipt['status'], 'rejected')
+                self.assertEqual(receipt['diagnostic']['code'], code)
+
+    def test_identity_composition_rejects_tampered_preparation(self):
+        prepared = self.prepared()
+        prepared['task']['runtime_context']['assignment']['coverage_revision'] = 'tampered'
+        receipt = compose_coverage_content(prepared=prepared, raw_response=json.dumps(self.response()))
+        self.assertEqual(receipt['diagnostic']['code'], 'STALE_OWNER_REQUEST')
 
     def test_sequential_coverage_does_not_turn_adapter_padding_into_scene_quotas(self):
         runtime = self.args['runtime_context']

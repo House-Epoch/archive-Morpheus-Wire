@@ -26,6 +26,15 @@ from .intent_authoring import _strict_object
 
 FORMAT = 'storyatom.production_authoring/v1'
 PROMPT = Path(__file__).resolve().parents[2] / 'agent_prompts/shared_context/ms_production_authoring.md'
+COVERAGE_IDENTITY_POLICY = 'storyatom.server_owned_coverage/v1'
+COVERAGE_IDENTITY_FIELDS = ('coverage_revision', 'parent_revision', 'budget_revision', 'scene_allocations')
+
+
+def _server_owned_coverage(runtime):
+    policy = runtime.get('coverage_identity_policy')
+    require(policy is None or policy == COVERAGE_IDENTITY_POLICY and runtime.get('phase') == 'coverage',
+            'INVALID_COVERAGE_IDENTITY_POLICY', '/coverage_identity_policy', 'explicit coverage identity policy required')
+    return policy == COVERAGE_IDENTITY_POLICY
 
 
 def _sequential_coverage(runtime):
@@ -65,7 +74,7 @@ def production_source(*, source_files: list, source_grid: dict) -> dict:
         'source_sha256': hashlib.sha256(text.encode('utf-8')).hexdigest(), 'files': spans}
 
 
-def _output_schema(phase):
+def _output_schema(phase, server_owned=False):
     result = {'$ref': '#/$defs/CoveragePlan'} if phase == 'coverage' else {
         'type': 'object', 'additionalProperties': False,
         'properties': {'format': {'const': 'morpheus.clip_lane/v1'},
@@ -77,7 +86,13 @@ def _output_schema(phase):
         'missing_ids': {'type': 'array', 'uniqueItems': True, 'items': {'type': 'string', 'minLength': 1}},
         'errors': {'type': 'array', 'items': {'$ref': '#/$defs/Issue'}},
         'decision_summary': {'type': 'string', 'minLength': 1}}
-    return {'$schema': schema()['$schema'], '$defs': schema()['$defs'], 'type': 'object',
+    definitions = deepcopy(schema()['$defs'])
+    if phase == 'coverage' and server_owned:
+        coverage = definitions['CoveragePlan']
+        for name in COVERAGE_IDENTITY_FIELDS:
+            coverage['properties'].pop(name)
+            coverage['required'].remove(name)
+    return {'$schema': schema()['$schema'], '$defs': definitions, 'type': 'object',
         'additionalProperties': False, 'properties': properties, 'required': list(properties),
         'allOf': [{'if': {'properties': {'status': {'const': 'ready'}}},
             'then': {'properties': {'result': result, 'missing_ids': {'maxItems': 0}, 'errors': {'maxItems': 0}}},
@@ -506,7 +521,8 @@ def prepare_production_authoring(*, projected_graph: dict, source_text: str, run
     require(isinstance(runtime.get('request_id'), str) and runtime['request_id'], 'ASSIGNED_ID_REQUIRED', '/request_id', 'durable owner request ID required')
     context = _manifest(runtime, source_text, source_required, target_id=runtime['request_id'],
         look_snapshot_id=looks[scene_ids[0]]['snapshot_id'])
-    output_schema = _output_schema(phase)
+    owned_identity = _server_owned_coverage(runtime)
+    output_schema = _output_schema(phase, owned_identity)
     task = {'projected_graph': projected_graph, 'source_text': source_text, 'runtime_context': runtime,
         'complete_chronology_ids': chronologies, 'authored_sources': [_source(node) for node in nodes],
         'authored_edges': [edge for edge in projected_graph.get('edges', []) if edge.get('from_cid') in source_required],
@@ -524,6 +540,13 @@ def prepare_production_authoring(*, projected_graph: dict, source_text: str, run
             'requires; do not return FrameBudgetTooSmall because of that padding. production_guidance.desired_frame_count '
             'is pacing guidance only. Combine compatible moments without inventing filler or omitting required moments. '
             'Morpheus reserves each actual provider request under the separate financial authorization.\n')
+    if owned_identity:
+        instruction = instruction.replace('Preserve scene_allocations unchanged only for wire compatibility.',
+            'The server supplies scene_allocations for wire compatibility.')
+        instruction += ('\nCoverage identity policy: server-owned. Author coverage content only. Do not emit '
+            'coverage_revision, parent_revision, budget_revision or scene_allocations in result. '
+            'The server composes those fields from the immutable assignment after semantic validation. '
+            'Scene eligibility, source coverage, editing locks and all frame constraints still apply.\n')
     record = {'format': FORMAT, 'request_id': runtime['request_id'], 'phase': phase,
         'owner': 'coverage_planner' if phase == 'coverage' else 'video_performance_agent',
         'instruction': instruction, 'response_schema': output_schema, 'task': task}
@@ -531,6 +554,21 @@ def prepare_production_authoring(*, projected_graph: dict, source_text: str, run
 
 
 def accept_production_authoring(*, prepared: dict, raw_response: str) -> dict:
+    return _accept_production_authoring(prepared=prepared, raw_response=raw_response)
+
+
+def compose_coverage_content(*, prepared: dict, raw_response: str) -> dict:
+    """Explicit deterministic projection of retained coverage content.
+
+    Archived request/response bytes remain unchanged. This command claims no
+    provider work: only server-owned identity is composed, followed by every
+    normal schema, source, allocation, chronology and authority validation.
+    The legacy acceptance command retains its strict assignment checks.
+    """
+    return _accept_production_authoring(prepared=prepared, raw_response=raw_response, compose_identity=True)
+
+
+def _accept_production_authoring(*, prepared: dict, raw_response: str, compose_identity=False) -> dict:
     receipt = {'format': 'storyatom.production_authoring_receipt/v1', 'request_id': prepared.get('request_id'),
         'raw_response': raw_response, 'raw_response_sha256': hashlib.sha256(raw_response.encode()).hexdigest(),
         'status': 'rejected', 'result': None, 'diagnostic': None}
@@ -538,17 +576,39 @@ def accept_production_authoring(*, prepared: dict, raw_response: str) -> dict:
         original = deepcopy(prepared)
         claimed = original.pop('request_sha256', None)
         require(claimed == digest(original), 'STALE_OWNER_REQUEST', '/request_sha256', 'owner request changed')
-        require(prepared['response_schema'] == _output_schema(prepared['phase']), 'SCHEMA_DRIFT', '/response_schema', 'canonical schema changed')
+        runtime = prepared['task']['runtime_context']
+        native_owned = _server_owned_coverage(runtime)
+        require(not compose_identity or prepared['phase'] == 'coverage',
+                'INVALID_COVERAGE_IDENTITY_POLICY', '/phase', 'identity composition is coverage-only')
+        require(prepared['response_schema'] == _output_schema(prepared['phase'], native_owned), 'SCHEMA_DRIFT', '/response_schema', 'canonical schema changed')
         value = json.loads(raw_response, object_pairs_hook=_strict_object)
         digest(value)
-        error = next(Draft202012Validator(prepared['response_schema']).iter_errors(value), None)
+        owned = native_owned or compose_identity
+        model_value = deepcopy(value)
+        discarded = []
+        if owned and isinstance(model_value, dict) and isinstance(model_value.get('result'), dict):
+            discarded = [name for name in COVERAGE_IDENTITY_FIELDS if name in model_value['result']]
+            for name in COVERAGE_IDENTITY_FIELDS:
+                model_value['result'].pop(name, None)
+        output_schema = _output_schema('coverage', True) if owned else prepared['response_schema']
+        error = next(Draft202012Validator(output_schema).iter_errors(model_value), None)
         require(error is None, 'INVALID_SHAPE', '/', 'owner output must match the complete canonical schema')
         require(value['request_id'] == prepared['request_id'], 'WRONG_REQUEST', '/request_id', 'owner answered another assignment')
         if value['status'] != 'ready':
             require(any(error['severity'] == 'blocking' for error in value['errors']), 'MISSING_ERROR', '/errors', 'non-ready owner output needs blocking diagnostics')
             return {**receipt, 'status': value['status'], 'response': value}
-        runtime = prepared['task']['runtime_context']
-        assignment, result = runtime['assignment'], value['result']
+        assignment, result = runtime['assignment'], deepcopy(model_value['result'])
+        if owned:
+            require(assignment['coverage_revision'] == runtime['revision_stamp']['coverage_revision']
+                and runtime['budget_plan']['budget_revision'] == runtime['revision_stamp']['budget_revision']
+                and assignment['scene_allocations'] == runtime['budget_plan']['scene_allocations'],
+                'STALE_BUDGET', '/assignment', 'server assignment must match its frozen runtime')
+            assigned = {name: deepcopy(assignment[name]) for name in COVERAGE_IDENTITY_FIELDS if name != 'budget_revision'}
+            assigned['budget_revision'] = runtime['budget_plan']['budget_revision']
+            result.update(assigned)
+            receipt['coverage_identity_projection'] = {'format': COVERAGE_IDENTITY_POLICY,
+                'source_request_sha256': claimed, 'source_response_sha256': receipt['raw_response_sha256'],
+                'assigned': assigned, 'discarded_model_fields': discarded}
         variants = {variant['variant_id'] for entry in runtime['catalog']['entries'] for variant in entry['variants']}
         if prepared['phase'] == 'coverage':
             validate('CoveragePlan', result)
@@ -613,6 +673,7 @@ def accept_production_authoring(*, prepared: dict, raw_response: str) -> dict:
                 artifacts.update(asset['artifact']['artifact_id'] for entry in runtime['catalog']['entries'] for variant in entry['variants'] for asset in variant['assets'])
                 require(all(ref['artifact_id'] in artifacts for ref in clip['base_design']['references']),
                         'UNKNOWN_SOURCE_ID', '/clip_intents/base_design/references', 'clip reference must bind actual accepted take or canonical catalog asset')
-        return {**receipt, 'status': 'accepted', 'response': value, 'result': result, 'result_sha256': digest(result)}
+        accepted_response = {**value, 'result': result} if owned else value
+        return {**receipt, 'status': 'accepted', 'response': accepted_response, 'result': result, 'result_sha256': digest(result)}
     except (ContractError, ValueError, TypeError, KeyError) as exc:
         return {**receipt, 'diagnostic': {'code': getattr(exc, 'code', 'INVALID_RESPONSE'), 'pointer': getattr(exc, 'pointer', '/')}}
