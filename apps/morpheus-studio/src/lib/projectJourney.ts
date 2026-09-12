@@ -1,4 +1,16 @@
-import type { ProjectScope, ProjectStatus, TabType } from '../types';
+import type { ExecutionState, ProjectScope, ProjectStatus, TabType } from '../types';
+import { executionStateLabel } from './pipelineDisplay';
+
+/** Execution owns authoring activity even when a persisted project stage is stale. */
+export function journeyAuthoringProgress(execution?: ExecutionState | null): { label: string; working: boolean } | null {
+  if (!execution || (execution.jobKey !== 'atom_outline' && execution.reasonCode !== 'storyatom_authoring_incomplete')) return null;
+  if (execution.requiresUserInput === false && (execution.recoveryMode === 'automatic' || execution.recoveryMode === 'system')) {
+    return { label: execution.recoveryMode === 'automatic' ? 'Repairing story' : 'Story needs repair', working: execution.recoveryMode === 'automatic' };
+  }
+  if (execution.state === 'generating') return { label: 'Writing', working: true };
+  if (execution.state === 'idle' || execution.state === 'complete' || execution.state === 'awaiting_user_gate') return null;
+  return { label: execution.reasonCode === 'storyatom_authoring_incomplete' ? 'Story needs repair' : executionStateLabel(execution) || 'Needs attention', working: false };
+}
 
 export type JourneySectionId = 'project' | 'world' | 'frames' | 'video' | 'pages';
 export type WorldSectionId = 'characters' | 'locations' | 'props';

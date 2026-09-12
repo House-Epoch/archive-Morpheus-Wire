@@ -2,6 +2,7 @@ import { BookOpen, Download, FileText, Globe2, LayoutGrid, Play } from 'lucide-r
 import { useMorpheusStore } from '../store';
 import type { TabType } from '../types';
 import {
+  journeyAuthoringProgress,
   journeyProgressLabel,
   journeySectionAvailable,
   journeySectionForTab,
@@ -37,6 +38,7 @@ export function ProjectJourneyTabs({
     timelineFrames = [],
     comicPages = [],
     currentProject,
+    executionState,
     reports,
     setIsExportWizardOpen,
   } = useMorpheusStore();
@@ -59,15 +61,16 @@ export function ProjectJourneyTabs({
       ? [currentProject.projectScope]
       : undefined;
   const activeSection = journeySectionForTab(activeTab);
-  const workingSection = journeyWorkingSection(currentProject?.status, journeyScopes);
-  const progressLabel = journeyProgressLabel(currentProject?.status, journeyScopes);
+  const authoring = journeyAuthoringProgress(executionState);
+  const workingSection = authoring ? 'project' : journeyWorkingSection(currentProject?.status, journeyScopes);
+  const progressLabel = authoring?.label ?? journeyProgressLabel(currentProject?.status, journeyScopes);
   // Film export remains owned by the existing Video workspace. Comic output has
   // no Video destination, so Pages exposes the same export wizard only after a
   // real comic deliverable exists.
   const pageExportReady = activeSection === 'pages' && Boolean(reports?.comicPagesZip || reports?.comicPdf);
   // One client-facing World cue replaces three glowing mechanical entity tabs.
   // This is the optional moment to add reference images before generation.
-  const worldNeedsAttention = currentProject?.status === 'entity_review' && worldCount > 0;
+  const worldNeedsAttention = !authoring && currentProject?.status === 'entity_review' && worldCount > 0;
 
   return (
     <nav
@@ -79,7 +82,8 @@ export function ProjectJourneyTabs({
         {journeySectionsForScopes(journeyScopes).map((section) => {
           const Icon = ICONS[section.id];
           const active = activeSection === section.id;
-          const working = workingSection === section.id && currentProject?.status !== 'complete';
+          const showProgress = workingSection === section.id && (authoring || currentProject?.status !== 'complete');
+          const working = showProgress && (authoring?.working ?? true);
           const attention = section.id === 'world' && worldNeedsAttention;
           const available = journeySectionAvailable(section.id, {
             status: currentProject?.status,
@@ -117,7 +121,7 @@ export function ProjectJourneyTabs({
             >
               <Icon size={compact ? 14 : 15} aria-hidden="true" />
               <span className="project-journey-label">{section.label}</span>
-              {working ? <span className="project-journey-state">{progressLabel}</span> : null}
+              {showProgress ? <span className="project-journey-state">{progressLabel}</span> : null}
             </button>
           );
         })}

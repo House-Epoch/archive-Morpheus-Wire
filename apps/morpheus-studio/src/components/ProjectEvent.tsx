@@ -74,7 +74,7 @@ export function ProjectEvent({ event, entities }: { event: ProjectEventModel; en
             </div>
           );
         }) : (
-          <p className="project-event-writing">Dialogue is still being written.</p>
+            <p className="project-event-writing">No dialogue in this moment.</p>
         )}
       </div>
 
