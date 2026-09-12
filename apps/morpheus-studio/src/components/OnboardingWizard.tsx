@@ -416,7 +416,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
         });
 
         const savedConcept = await API.concept.set(currentProject.id, {
-          sourceText: sourceTextForSubmit,
+          sourceText: ideaText.trim(),
           mediaStyle: selectedMediaStyle,
           // Legacy single-scope mirror = primary (first selected) scope.
           projectScope: projectScopes[0],

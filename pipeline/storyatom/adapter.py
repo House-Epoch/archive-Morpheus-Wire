@@ -1145,7 +1145,7 @@ def current_authoring_revision(
     return value
 
 
-def select_intake_files(project_dir: Path | str) -> list[Path]:
+def select_intake_files(project_dir: Path | str, *, checkpoint: Path | None = None) -> list[Path]:
     root = Path(project_dir).resolve()
     source_dir = root / "source_files"
     config = read_onboarding_config(root)
@@ -1174,7 +1174,14 @@ def select_intake_files(project_dir: Path | str) -> list[Path]:
         for candidate in sorted(source_dir.iterdir()):
             if candidate.is_file():
                 _add(candidate)
-    return selected
+    from pipeline.source_authority import source_authority_report, require_unique_source_authority, require_checkpoint_source_authority
+
+    report = (require_checkpoint_source_authority(root, checkpoint, selected)
+              if checkpoint is not None else source_authority_report(root, selected))
+    require_unique_source_authority(report)
+    logger.info("storyatom_source_authority %s", json.dumps(report, sort_keys=True))
+    authoritative = set(report["canonical_documents"])
+    return [path for path in selected if path.relative_to(root).as_posix() in authoritative]
 
 
 def wrap_bags_unpaid(result: StoryAtomRunResult) -> bool:
@@ -1384,6 +1391,11 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
     root = Path(project_dir).resolve(); engine = engine or SubprocessStoryAtomEngine(); config = read_onboarding_config(root)
     project_id = storyatom_project_id(root, config); sandbox = sandbox_root(root); sandbox_dir = sandbox / project_id
     scope = project_scope(root, config); budget = project_frame_budget_int(root, config)
+    from pipeline.source_authority import SourceAuthorityError
+    try:
+        files = select_intake_files(root, checkpoint=sandbox_dir)
+    except SourceAuthorityError as exc:
+        raise StoryAtomStageError(f"SOURCE_AUTHORITY_REPAIR: {exc}") from exc
     if intake_complete(sandbox_dir) and stage1_complete(sandbox_dir, scope):
         _clear_retry_checkpoint(sandbox_dir)
         logger.info(
@@ -1400,7 +1412,6 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             stdout_tail="resumed from complete authored checkpoint",
         )
     if not intake_complete(sandbox_dir):
-        files = select_intake_files(root)
         if not files:
             raise StoryAtomStageError(f"no ingestable source files found under {root / 'source_files'}")
         intake_result = engine.intake(
@@ -1415,6 +1426,12 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         )
         if not intake_result.ok:
             return intake_result
+        # Intake is mechanical. Verify/report its coordinate authority before
+        # the first semantic request, including newly generated grid row counts.
+        try:
+            select_intake_files(root, checkpoint=sandbox_dir)
+        except SourceAuthorityError as exc:
+            raise StoryAtomStageError(f"SOURCE_AUTHORITY_REPAIR: {exc}") from exc
     wave_plan = stage1_waves_for_config(scope, config)
     from pipeline.storyatom.authoring_checkpoint import source_repair_frontier, incomplete_authoring_frontier
     waves = (

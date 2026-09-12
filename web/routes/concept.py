@@ -571,7 +571,15 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             if rel_pitch_text not in source_files:
                 onboarding["sourceFiles"] = [*source_files, rel_pitch_text]
             normalized_source = persist_normalized_source(
-                project_dir, pitch_path, pitch_path.read_text(encoding="utf-8")
+                project_dir, pitch_path, pitch_path.read_text(encoding="utf-8"),
+                authority=(
+                    "derived" if any(
+                        isinstance(item, dict)
+                        and item.get("sourcePath") != rel_pitch_text
+                        and item.get("authority", "canonical") == "canonical"
+                        for item in onboarding.get("normalizedSources") or []
+                    ) else "canonical"
+                ),
             )
             normalized_sources = [
                 item

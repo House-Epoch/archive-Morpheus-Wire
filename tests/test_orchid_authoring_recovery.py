@@ -235,7 +235,8 @@ async def test_semantic_receipt_reuses_paid_output_after_cloud_rehydration(monke
 
 @pytest.mark.parametrize('code,reason', [('SEMANTIC_REPAIR_LIMIT', 'storyatom_repair_limit'),
                                       ('SEMANTIC_OUTCOME_UNKNOWN', 'storyatom_outcome_unknown'),
-                                      ('CHRONO_OUTPUT_CAPACITY', 'storyatom_output_capacity')])
+                                      ('CHRONO_OUTPUT_CAPACITY', 'storyatom_output_capacity'),
+                                      ('SOURCE_AUTHORITY_REPAIR', 'storyatom_source_authority')])
 def test_semantic_recovery_fuses_have_terminal_system_owned_projection(code, reason):
     from workers.supabase_pipeline_worker import _classify_failure_cause
     assert _classify_failure_cause([f'{code} at /agents/chrono_agent: stopped'], 2, []) == reason

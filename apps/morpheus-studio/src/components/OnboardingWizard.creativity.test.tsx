@@ -129,4 +129,21 @@ describe('OnboardingWizard creative freedom', () => {
     expect((screen.getByTestId('onboarding-idea') as HTMLTextAreaElement).disabled).toBe(true);
     expect((screen.getByTestId('onboarding-next') as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('uploads the manuscript once and submits only the project instructions as pitch', async () => {
+    vi.spyOn(API.concept, 'uploadFile').mockResolvedValue({ text: 'The canonical manuscript.', path: 'source_files/story.md' });
+    vi.spyOn(API.concept, 'set').mockResolvedValue({ title: '', logline: '', synopsis: '', tone: '', genre: '' });
+    vi.spyOn(API.skeleton, 'generate').mockResolvedValue({ jobId: 'atom_outline', status: 'queued', message: 'Queued' });
+    render(<OnboardingWizard />);
+    await waitFor(() => expect((screen.getByTestId('onboarding-idea') as HTMLTextAreaElement).disabled).toBe(false));
+    fireEvent.change(screen.getByTestId('onboarding-idea'), { target: { value: 'Adapt the uploaded story faithfully.' } });
+    const file = new File(['The canonical manuscript.'], 'story.md', { type: 'text/markdown' });
+    fireEvent.change(screen.getByTestId('onboarding-file-input'), { target: { files: [file] } });
+    fireEvent.click(screen.getByTestId('onboarding-next'));
+    fireEvent.click(screen.getByTestId('onboarding-next'));
+    fireEvent.click(screen.getByTestId('onboarding-submit'));
+    await waitFor(() => expect(API.concept.set).toHaveBeenCalled());
+    expect(API.concept.uploadFile).toHaveBeenCalledExactlyOnceWith('proj-wizard', file);
+    expect(vi.mocked(API.concept.set).mock.calls[0][1].sourceText).toBe('Adapt the uploaded story faithfully.');
+  });
 });

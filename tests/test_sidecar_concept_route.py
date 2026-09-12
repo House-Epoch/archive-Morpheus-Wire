@@ -588,3 +588,21 @@ def test_concept_update_persists_visual_references_manifest(tmp_path: Path) -> N
     assert "type_hint: aesthetic" in manifest_text
     assert (project_dir, Path("source_files/visual_references.md"), "ui_concept_update") in changed_calls
     assert (project_dir, Path("source_files/visual_references.md")) in sync_calls
+
+
+def test_uploaded_manuscript_and_pitch_have_distinct_authority(tmp_path: Path) -> None:
+    from pipeline.storyatom.adapter import select_intake_files
+
+    project = tmp_path / "project-a"
+    client = _client_for(_deps(project))
+    uploaded = client.post("/api/projects/project-a/concept/upload",
+                           files={"file": ("story.md", b"The complete manuscript.", "text/markdown")})
+    assert uploaded.status_code == 200
+    response = client.post("/api/projects/project-a/concept",
+                           json={"sourceText": "Faithful adaptation.\n\nThe complete manuscript."})
+    assert response.status_code == 200
+    index = json.loads((project / "source_files/source_index.json").read_text(encoding="utf-8"))
+    records = {row["sourcePath"]: row for row in index["documents"].values()}
+    assert records["source_files/story.md"]["authority"] == "canonical"
+    assert records["source_files/pitch.md"]["authority"] == "derived"
+    assert [path.name for path in select_intake_files(project)] == ["story.md"]

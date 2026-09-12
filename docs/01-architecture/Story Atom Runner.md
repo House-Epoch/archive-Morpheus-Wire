@@ -6,6 +6,14 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 ---
 # Story Atom Runner
 
+Source-authority recovery uses the audited `Store.retire_source_dialogue`
+operation introduced in Story Atom `6a9c9d2ad162a2c8fcbead985dd1cd0894fed90a`.
+It preserves historical nodes and paid receipts and refuses locked or changed
+records. It does not change wave order, model selection or Chrono's complete
+replacement contract. The host must prove and publish the canonical source,
+grid and checkpoint together; see [[Pipeline Integrity]] and
+[[2026-09-12 Orchid Source Authority Reconciliation Audit]].
+
 The MS production integration pins merged upstream main
 `0cba3ca9962affcc482662c63aaa403a09910ea0` (Story Atom #127). It retains #126's
 whole-source/graph semantic calls and bounded accepted-artifact recovery, removes
