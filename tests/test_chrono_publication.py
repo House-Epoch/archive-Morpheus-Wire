@@ -89,6 +89,17 @@ async def test_pointer_failure_leaves_authority_unchanged(cloud):
 
 
 @pytest.mark.asyncio
+async def test_failed_publication_can_resume_same_identity_from_cloud(cloud):
+    identity = str(uuid4())
+    cloud.fail_publish = True
+    with pytest.raises(ValueError):
+        await repair.run_publication(cloud, publication_id=identity, build_revision=BUILD, apply=True)
+    cloud.fail_publish = False
+    result = await repair.run_publication(cloud, publication_id=identity, build_revision=BUILD, apply=True)
+    assert result['status'] == 'complete' and len(cloud.receipts) == 1
+
+
+@pytest.mark.asyncio
 async def test_terminal_failure_stays_blocked_until_explicit_verification(cloud):
     identity = str(uuid4())
     cloud.fail_terminal = True

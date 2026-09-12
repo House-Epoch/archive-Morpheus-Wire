@@ -132,7 +132,8 @@ async def run_publication(client, *, publication_id, build_revision, apply=False
                 result={'verification_reference': verify_ref, 'proof_reference': records[0]['proof_reference']}), 'Verification fence lost')
         return {'status': 'verified_existing', 'verification': result}
     active = await client.select_rows('morpheuswire_pipeline_jobs', filters={'project_id': 'eq.'+PROJECT, 'status': 'in.(queued,running,cancel_requested)'})
-    require(not active, 'Project has active work')
+    require(not [r for r in active if not (apply and r['job_key'] == job_key and r['status'] in ('queued', 'running'))],
+            'Project has active work')
     try:
         with temporary_scratch('chrono-publication-') as scratch:
             project, rows, inputs = await snapshot(client, Path(scratch)/'review')
