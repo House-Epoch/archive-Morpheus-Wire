@@ -54,6 +54,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[Pipeline Integrity]] — one revision-bound execution contract; source lineage before paid media.
 - [[Security and Multi-tenancy]] — who may read and write what.
 - [[Observability]] — logs, events, traces, alerts.
+- [[Canonical Execution Trace]] — production-run identity, deferred projections, recovery visibility and accounting isolation; implementation in progress.
 
 ## Redesign
 

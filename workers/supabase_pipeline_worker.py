@@ -10297,7 +10297,8 @@ async def _run_claimed_job_body(
                 progress=100 if ms_status == "complete" else min(99, int(100 * counts["done"] / max(1, counts["expected"]))),
                 message=ms_message, active_phase=target_phase, target_phase=target_phase, payload=final_payload,
                 result=ms_result, cancel_requested=False,
-                next_eligible_at=(datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat() if ms_waiting else None)
+                next_eligible_at=((_parse_utc_datetime(ms_result.get('next_check_at'))
+                    or datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat() if ms_waiting else None))
             # Closing usage before the durable queue transition strands a
             # reclaimed job when that transition fails. Keep attribution live
             # through settlement and the terminal CAS; provider waits remain
@@ -12407,6 +12408,9 @@ async def main() -> None:
                     signal=_shutdown_sig_name,
                 )
 
+    from observability.projector import run_projector
+    projector_stop = asyncio.Event()
+    projector_task = asyncio.create_task(run_projector(persistence, projector_stop))
     try:
         while not shutdown_event.is_set():
             _note_claim_loop_tick()
@@ -12593,6 +12597,12 @@ async def main() -> None:
                 for task in list(active_tasks):
                     task.cancel()
             await asyncio.gather(*active_tasks, return_exceptions=True)
+        projector_stop.set()
+        try:
+            await asyncio.wait_for(projector_task, timeout=12)
+        except (TimeoutError, asyncio.CancelledError):
+            projector_task.cancel()
+            await asyncio.gather(projector_task, return_exceptions=True)
         # Let the fire-and-forget persistence syncs (checkpoint, manifest,
         # graph snapshot) finish before asyncio.run() cancels every task on
         # its way out; a sync cut off here is the durable copy a restarted

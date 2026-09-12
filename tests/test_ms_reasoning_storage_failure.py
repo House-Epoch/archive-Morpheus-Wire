@@ -58,6 +58,8 @@ def test_only_exact_bound_storage_failure_parks_recovery(change):
 
 async def setup_service():
     db = StorageDouble()
+    from tests.provider_recovery_double import install_recovery_rpc
+    install_recovery_rpc(db)
     db.attempt = {'id': str(uuid4()), 'run_id': str(uuid4()), 'status': 'submitted', 'category': 'agent',
                   'target_id': 'frame-one:director', 'request_digest': DIGEST, 'provider_request_id': RESPONSE,
                   'usage_job_id': str(uuid4()), 'maximum_micro_usd': 2598304, 'actual_micro_usd': None,
@@ -89,8 +91,10 @@ async def test_first_stream_failure_retains_private_bytes_and_rehydrates_without
     service, transport = fresh()
     original = deepcopy(db.attempt)
     failure = ProviderHTTPFailure(200, storage_failure(), truncated=False, api_key='synthetic-key')
+    from pipeline.production.provider_recovery import ProviderRecovery
+    ids = {'run_id': db.attempt['run_id'], 'user_id': db.user, 'attempt_id': db.attempt['id']}
     result = await service._provider_failure('test-project', db.user,
-        {'run_id': db.attempt['run_id'], 'user_id': db.user, 'attempt_id': db.attempt['id']}, db.attempt, failure)
+        ids, db.attempt, failure, ProviderRecovery(db, ids=ids, job_id=str(uuid4()), fence_token=str(uuid4()), fence_version=1))
     assert result['status'] == 'operator_reconciliation' and result['reason'] == 'provider_storage_limit'
     artifact, raw = await service.cloud.read(project_id='test-project', user_id=db.user,
         artifact_id=result['diagnostic_reference']['artifact_id'], maximum_bytes=100000)

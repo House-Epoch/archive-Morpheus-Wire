@@ -144,3 +144,44 @@ and the cloud frame-to-export/restart canary remain release gates. Additional
 paid canary generation awaits the user's requested spending decision.
 
 Related: [[MS Paid Director]] · [[MS Worker Outcomes]] · [[Reliability Contract]] · [[Deploy]]
+
+## Live recovery proof — 2026-09-11
+
+PRs 763 and 764 merged after all four CI jobs passed. Main and both Railway
+services run `df0911f669a1530031f81019332199e8f2dedaed`. The first rollout
+revealed a Railway configuration type error: `drainingSeconds` requires a
+number, not a string. PR 764 corrected it; the live deployment reports 660
+seconds and no configuration errors.
+
+Post-deploy probe workflow `34657152531` passed: all 20 HTTP checks returned
+200, all three signed-in browser smoke tests passed, and the new gateway logs
+contained zero event-loop stalls. Endpoint p95 values were 219 ms (`/ready`),
+58 ms (`/version`), 70 ms (auth config), and 308 ms (auth lookup).
+
+The Lantern Relay canary run `fd255721-e07a-4bf6-9882-1c1086116f9a` and Blue
+Door run `1c06fe8d-8c19-496f-a69b-23bdde272bba` retained their original
+unavailable-response timestamps across a worker replacement. The replacement
+worker had a different host ID and the same deployed build. Exact cloud
+diagnostics retained first observations at 23:14:29 and 23:14:35 UTC. Later
+real provider GETs produced terminal `provider_response_unavailable` evidence.
+
+The final comparison passed at 23:27 UTC. Both jobs exited `awaiting_provider`
+to `needs_input`; follow-up at 23:32 UTC confirmed their terminal timestamps
+were unchanged (23:25:53 and 23:26:13). No ordinary requeue resumed. Original
+attempt IDs, request IDs, budget totals and holds remained unchanged, and the
+original generated JPEG passed a fresh Storage checksum and decode.
+
+Signed-in Studio verification opened Lantern Relay's replacement controls,
+confirmed the reason and liability acknowledgment gates, and found no browser
+errors or failed requests. The authorization button was never submitted.
+This proves unavailable-response recovery and the reachable authorization
+boundary after worker loss. It does **not** prove a new paid replacement,
+accepted frames, clips, or full source-to-export generation. That paid canary
+remains pending the spending decision.
+
+Local evidence: `output/live-recovery/verified-recovery-comparison.json`,
+`output/live-recovery/deployed-probe/post_deploy_probe.json`,
+`output/live-recovery/verified-browser.txt`, and Studio screenshot
+`output/live-lantern-recovery-verified.png`. These are ignored test artifacts,
+not durable application authority. The new canonical telemetry schema remains
+undeployed while its accounting and lifecycle invariants are verified.

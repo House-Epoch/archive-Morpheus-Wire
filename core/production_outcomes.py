@@ -47,6 +47,7 @@ PAID_STATES = {
     "awaiting_wallet_settlement": ("wallet_settlement_pending", "controlled_pending"),
     "awaiting_actual_cost": ("paid_cost_reconciliation_required", "needs_input"),
     "operator_reconciliation": ("paid_request_reconciliation_required", "needs_input"),
+    "replacement_required": ("provider_replacement_required", "needs_input"),
     "awaiting_reconciliation": ("paid_recovery_failed", "fault"),
 }
 PAID_REASONS = {
@@ -58,6 +59,8 @@ PAID_REASONS = {
     "provider_model_mismatch": ("provider_model_mismatch", "fault"),
     "provider_storage_limit": ("provider_response_storage_limit", "needs_input"),
     "provider_response_unavailable": ("provider_response_unavailable", "needs_input"),
+    "provider_recovery_window_exhausted": ("provider_recovery_window_exhausted", "needs_input"),
+    "provider_recovery_window_active": ("provider_recovery_window_active", "controlled_pending"),
     "database_transaction_retry": ("cloud_transaction_retry", "controlled_pending"),
 }
 DONE_STATES = frozenset(

@@ -30,6 +30,8 @@ async def test_fixed_validation_reason_keeps_exact_paid_response_and_settlement(
     ready_status, model, expected
 ):
     db = StorageDouble()
+    from tests.provider_recovery_double import install_recovery_rpc
+    install_recovery_rpc(db)
     run_id = str(uuid4())
     attempt = {
         "id": str(uuid4()),
