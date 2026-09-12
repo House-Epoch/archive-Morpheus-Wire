@@ -177,6 +177,8 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     p_run = sub.add_parser("run", help="Run waves against an intaken project")
+    p_run.add_argument("--resume-incomplete", action="store_true",
+                       help="Preserve proven complete independent subjects at an incomplete Chrono frontier")
     _project_arg(p_run)
     p_run.add_argument(
         "--waves",
@@ -452,6 +454,7 @@ async def run_waves(
     scope: str | None = None,
     frame_budget: int | None = None,
     on_event: Any = None,
+    resume_incomplete: bool = False,
 ) -> Any:
     """Run these waves against this project and return the `RunReport`.
 
@@ -525,6 +528,7 @@ async def run_waves(
             # so `policy.scope` is always some medium — passing that would give a
             # run nobody scoped a directory named after an answer nobody gave.
             declared_scope=scope,
+            resume_incomplete=resume_incomplete,
         )
         # A retry is a new attempt. Keep the prior failure in durable run/event
         # history, but do not present it as the error of the currently running
@@ -600,6 +604,7 @@ def cmd_run(cfg: Config, args: Any) -> int:
                 scope=args.scope,
                 frame_budget=args.frame_budget,
                 on_event=_event_printer(verbose=args.verbose),
+                resume_incomplete=getattr(args, "resume_incomplete", False),
             )
         )
     except (ValueError, AuthoringWaveFailed) as e:

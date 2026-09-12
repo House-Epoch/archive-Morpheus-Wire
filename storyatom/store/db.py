@@ -355,6 +355,33 @@ class Store:
             """, (self.project, run, agent, wave, scope or '', target or '', json.dumps([problem], ensure_ascii=False)))
             return int(cursor.lastrowid)
 
+    def completed_chrono_sibling_for_recovery(self, *, agent: str, scope: str | None) -> bool:
+        """Reuse an independent wave-3 subject only across an unchanged frontier.
+
+        Chrono's siblings do not consume its concurrent output. Any intervening
+        upstream authoring or stale input invalidates this narrow recovery proof.
+        This is not a general success cache or permission to skip missing calls.
+        """
+        if agent not in {'relation_agent', 'faction_agent', 'lore_agent'}:
+            return False
+        with self._lock:
+            rows = self._conn.execute('''SELECT c.* FROM authoring_calls c
+                WHERE c.project=? AND c.scope IN ('',?) AND c.sequence=(
+                    SELECT MAX(n.sequence) FROM authoring_calls n
+                    WHERE n.project=c.project AND n.agent=c.agent
+                    AND n.scope=c.scope AND n.target=c.target)''',
+                (self.project, scope or '')).fetchall()
+            failed = [r for r in rows if r['agent']=='chrono_agent' and r['status']!='complete']
+            completed = [r for r in rows if r['agent']==agent and r['target']=='' and r['status']=='complete']
+            if not failed or not completed:
+                return False
+            boundary = min(r['sequence'] for r in failed)
+            if any(float(r['wave']) < 3 and (r['status']!='complete' or r['sequence'] > boundary) for r in rows):
+                return False
+            return not self._conn.execute('''SELECT 1 FROM nodes WHERE project=?
+                AND is_current=1 AND stale<>0 AND (scope IS NULL OR scope=?)
+                AND CAST(wave AS REAL)<=3 LIMIT 1''', (self.project, scope)).fetchone()
+
     def unfinished_authoring_calls(self, *, scope: str | None = None) -> list[dict]:
         """Latest result for each exact subject, including interrupted calls.
 

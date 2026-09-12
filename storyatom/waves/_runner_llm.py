@@ -380,6 +380,7 @@ class WaveRunner:
         gate_waves: Sequence[str] | None = None,
         max_concurrency: int | None = None,
         declared_scope: str | None = None,
+        resume_incomplete: bool = False,
     ) -> None:
         self.store = store
         self.grid = grid
@@ -387,6 +388,7 @@ class WaveRunner:
         self.client_pool = client_pool
         self.prompts = prompts
         self.on_event = on_event
+        self.resume_incomplete = resume_incomplete
 
         config = getattr(client_pool, "config", None)
         self.max_concurrency = int(
@@ -485,7 +487,11 @@ class WaveRunner:
         self._emit("run.start", waves=list(order), project=self.store.project)
         try:
             for wave in order:
-                wave_report = await self.run_wave(wave)
+                try:
+                    wave_report = await self.run_wave(wave)
+                except BaseException:
+                    report.stopped_at = wave
+                    raise
                 if wave_report.gate is not None:
                     report.stopped_at = wave
                     break
@@ -504,6 +510,10 @@ class WaveRunner:
         that call is the one that writes them into the cache.
         """
         specs = agents_for(wave, self.policy)
+        if self.resume_incomplete and wave == "3":
+            specs = [spec for spec in specs if not self.store.completed_chrono_sibling_for_recovery(
+                agent=spec.name, scope=self.policy.scope.name
+            )]
         self._emit("wave.start", wave=wave, agents=[spec.name for spec in specs])
         report = WaveReport(wave=wave)
         # Opened before the first call rather than appended after the last: this
@@ -514,9 +524,18 @@ class WaveRunner:
         try:
             if specs:
                 primer = _Primer()
-                await self._parallel(
-                    [self.run_agent(spec, primer=primer) for spec in specs]
-                )
+                # Chronology owns the structural speech frontier. Validate it
+                # before buying sibling work around an incomplete chronology.
+                chrono = next((spec for spec in specs if spec.name == "chrono_agent"), None)
+                if chrono is not None:
+                    await self.run_agent(chrono, primer=primer)
+                    self._fail_on_unparsed_authorship(report)
+                    self._fail_on_incomplete_authorship(report)
+                    specs = [spec for spec in specs if spec is not chrono]
+                if specs:
+                    await self._parallel(
+                        [self.run_agent(spec, primer=primer) for spec in specs]
+                    )
             self._fail_on_unparsed_authorship(report)
             self._fail_on_incomplete_authorship(report)
             self._open_gate_if_due(report)

@@ -861,11 +861,27 @@ async def call_agent(
         problems=blocking_problems,
     )
     if spec.emits != PATCHES:
-        # Read the three speech emits back against their own contracts. Reports
-        # only: the nodes above are already written verbatim.
-        problems.extend(
-            speech_emit_problems(spec.name, raw, store=store, scope=scope, call=call)
-        )
+        # Speech ownership is structural completeness, not a creative verifier.
+        # Preserve the paid answer and its nodes, but never publish an accepted
+        # chronology that silently loses, duplicates, or combines speech units.
+        if spec.name == "chrono_agent":
+            from storyatom.package.speech_emit import chrono_speech_problems
+            counts: dict[str, int] = {}
+            speech_problems = chrono_speech_problems(raw, store, scope=scope, counts=counts)
+            usage["chrono_speech_ownership"] = counts
+            # A repaired answer can be valid while retained current nodes from
+            # an earlier attempt still double-claim speech. Check the effective
+            # graph too; never silently delete or reassign those authored nodes.
+            from storyatom.store.query import registry
+            current = {"nodes": [{**node.fields, "cid": node.cid}
+                                  for node in registry(store, "chr_", scope=scope)]}
+            persisted_counts: dict[str, int] = {}
+            persisted = chrono_speech_problems(current, store, scope=scope, counts=persisted_counts)
+            usage["chrono_persisted_speech_ownership"] = persisted_counts
+            speech_problems = list(dict.fromkeys(speech_problems + persisted))
+            blocking_problems.extend(speech_problems)
+        else:
+            problems.extend(speech_emit_problems(spec.name, raw, store=store, scope=scope, call=call))
     has_more = _has_more(spec, raw, blocking_problems, truncated=truncated)
     problems = blocking_problems + problems
     return AgentResult(

@@ -206,7 +206,8 @@ def dlgx_emit_problems(raw: Any, store: Any, *, scope: str | None = None) -> lis
 # chrono_agent · wave 3
 # --------------------------------------------------------------------------- #
 
-def chrono_speech_problems(raw: Any, store: Any, *, scope: str | None = None) -> list[str]:
+def chrono_speech_problems(raw: Any, store: Any, *, scope: str | None = None,
+                           counts: dict[str, int] | None = None) -> list[str]:
     """Every `spk_` on exactly one happening; one tag per happening; no bare `dlg_`.
 
     The rule is stated in the chrono emit and repeated in the ask. This reads the
@@ -215,23 +216,31 @@ def chrono_speech_problems(raw: Any, store: Any, *, scope: str | None = None) ->
     problems: list[str] = []
     expected = [node.cid for node in registry(store, "spk_", scope=scope)]
     placed: Counter[str] = Counter()
+    malformed: set[int] = set()
     for index, node in _nodes(raw):
         label = _label(node, index)
         dialogue = node.get("dialogue")
         if dialogue is None:
             continue
         if not isinstance(dialogue, list):
+            malformed.add(index)
             problems.append(f"{label}: `dialogue` is not a list")
             continue
+        for tag in dialogue:
+            if not isinstance(tag, str) or not tag.startswith(("spk_", "dlg_")):
+                malformed.add(index)
+                problems.append(f"{label}: malformed speech claim {tag!r}")
         tags = [t for t in dialogue if isinstance(t, str) and t.strip()]
         bare = [t for t in tags if t.startswith("dlg_")]
         for tag in bare:
+            malformed.add(index)
             problems.append(
                 f"{label}: `dialogue[]` holds bare {tag}; a happening holds spk_ speech "
                 "tags, never the parent dlg_ — nothing downstream will speak it"
             )
         speech = [t for t in tags if t.startswith("spk_")]
         if len(speech) > 1:
+            malformed.add(index)
             problems.append(
                 f"{label}: holds {len(speech)} speech tags ({', '.join(speech)}); each "
                 "spk_ is its own dedicated happening"
@@ -244,10 +253,14 @@ def chrono_speech_problems(raw: Any, store: Any, *, scope: str | None = None) ->
                 problems.append(f"{tag} is placed on no happening; the line will never be spoken")
             elif placed[tag] > 1:
                 problems.append(f"{tag} is placed on {placed[tag]} happenings; it must occur exactly once")
-        known = set(expected)
-        for tag in placed:
-            if tag not in known:
-                problems.append(f"{tag} is placed but is not in the speech-tag registry")
+    known = set(expected)
+    for tag in placed:
+        if tag not in known:
+            problems.append(f"{tag} is placed but is not in the speech-tag registry")
+    if counts is not None:
+        counts.update(expected=len(expected), unclaimed=sum(placed[tag] == 0 for tag in expected),
+                      multiply_claimed=sum(placed[tag] > 1 for tag in expected),
+                      malformed_happenings=len(malformed), unknown_claims=len(set(placed) - known))
     return [f"chrono_agent: {p}" for p in problems]
 
 

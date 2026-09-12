@@ -14,6 +14,44 @@ from test_wave_runner import RunnerTestCase, answer
 
 
 class TestIncompleteAuthorship(RunnerTestCase):
+    def test_exact_chrono_recovery_preserves_complete_siblings(self):
+        failed = self.store.begin_authoring_call(run='old', agent='chrono_agent', wave='3', scope='full-feature', target=None)
+        self.store.finish_authoring_call(failed, parsed=True, has_more=True)
+        for agent in ('relation_agent', 'faction_agent', 'lore_agent'):
+            call = self.store.begin_authoring_call(run='old', agent=agent, wave='3', scope=None, target=None)
+            self.store.finish_authoring_call(call, parsed=True, has_more=False)
+        runner = self.runner(lambda n, user: answer([{'cid': 'chr_0001', 'dialogue': []}]))
+        runner.resume_incomplete = True
+        self.run_async(runner.run(['3']))
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(self.store.unfinished_authoring_calls(), [])
+
+    def test_changed_upstream_invalidates_sibling_recovery(self):
+        failed = self.store.begin_authoring_call(run='old', agent='chrono_agent', wave='3', scope='full-feature', target=None)
+        self.store.finish_authoring_call(failed, parsed=True, has_more=True)
+        sibling = self.store.begin_authoring_call(run='old', agent='relation_agent', wave='3', scope=None, target=None)
+        self.store.finish_authoring_call(sibling, parsed=True, has_more=False)
+        changed = self.store.begin_authoring_call(run='new', agent='dialogue_agent', wave='2.5', scope=None, target='slice')
+        self.store.finish_authoring_call(changed, parsed=True, has_more=False)
+        self.assertFalse(self.store.completed_chrono_sibling_for_recovery(agent='relation_agent', scope='full-feature'))
+
+    def test_unclaimed_speech_is_structural_even_when_model_claims_complete(self):
+        for index in range(907):
+            self.store.write_node(
+                cid=f'spk_{index:04d}', type='spk', wave='2.5',
+                authored_by='assemble', run='source', fields={},
+            )
+        runner = self.runner(lambda n, user: answer([
+            {'cid': 'chr_0001', 'line': 'A preserved beginning.', 'dialogue': []},
+        ]))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'chrono_agent:main'):
+            self.run_async(runner.run(['3', '4']))
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual([a.agent for a in runner.report.waves[0].agents], ['chrono_agent'])
+        failed = self.store.unfinished_authoring_calls()[0]
+        self.assertEqual(len(failed['blocking_problems']), 907)
+        self.assertIsNotNone(self.store.node('chr_0001', scope='full-feature'))
+
     def test_rejected_node_stops_downstream_even_with_valid_json_and_false_flag(self):
         raw = answer([{'cid': 'chr_0001', 'line': 'Kept.'}, {'line': 'No usable identity.'}])
         runner = self.runner(lambda n, user: raw)
