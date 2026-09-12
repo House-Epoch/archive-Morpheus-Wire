@@ -293,6 +293,11 @@ def _preserve_pipeline_payload_metadata(
             continue
         if clear_dispatch_revision_metadata and key in _PIPELINE_DISPATCH_REVISION_KEYS:
             continue
+        if key in {"worker_build_revision", "worker_build_claimed_at"} and existing.get(key):
+            # Only the atomic claim RPC replaces execution attribution. A
+            # generic heartbeat may still carry a previous process's payload.
+            payload_out[key] = existing[key]
+            continue
         if key in payload_out and not (
             key in {"worker_build_revision", "web_build_revision"}
             and payload_out[key] in (None, "")

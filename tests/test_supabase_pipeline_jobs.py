@@ -1,4 +1,5 @@
 import asyncio
+import pytest
 
 from persistence.pipeline_jobs import PipelineJobs, _current_service_build_revision
 from persistence import SupabasePersistence, SupabaseSettings
@@ -395,7 +396,8 @@ def test_running_job_payload_can_explicitly_clear_dispatch_metadata():
     assert payload["worker_origin"] == "deploy-hermetic-v2"
 
 
-def test_running_heartbeat_preserves_reclaim_policy_payload_keys():
+@pytest.mark.parametrize('incoming_build', [None, '', 'stale-payload-build'])
+def test_running_heartbeat_preserves_reclaim_policy_payload_keys(incoming_build):
     """W5 regression: the 2s heartbeat payload replacement must not wipe
     last_claim_at / circuit_breaker / attempt bookkeeping, or the worker's
     exponential reclaim backoff (_is_backoff_elapsed) fails open."""
@@ -429,7 +431,7 @@ def test_running_heartbeat_preserves_reclaim_policy_payload_keys():
             message="Generating final frames",
             active_phase=5,
             target_phase=5,
-            payload={"subStage": "generate f_010", "worker_build_revision": None,
+            payload={"subStage": "generate f_010", "worker_build_revision": incoming_build,
                      "web_build_revision": ""},
             worker_name="worker",
         )
