@@ -19,9 +19,9 @@ before(async()=>{
     create table morpheuswire_production_budgets(id uuid primary key,project_id text,owner_user_id uuid,
       held_micro_usd bigint default 2600000,committed_micro_usd bigint default 0,state text default 'authorized');
     create table morpheuswire_production_attempts(id uuid primary key,run_id uuid,status text,category text,created_at timestamptz default now(),updated_at timestamptz default now());
-    create table morpheuswire_production_runs(run_id uuid primary key,project_id text,owner_user_id uuid,status text,context jsonb,updated_at timestamptz default now());
+    create table morpheuswire_production_runs(run_id uuid primary key,project_id text,owner_user_id uuid,status text,context jsonb,created_at timestamptz default now(),updated_at timestamptz default now());
     create table morpheuswire_pipeline_jobs(id uuid primary key,project_id text,owner_user_id uuid,status text,payload jsonb,result jsonb,
-      job_key text default 'frame_generation',created_at timestamptz default now(),updated_at timestamptz default now());
+      job_key text default 'frame_generation',created_at timestamptz default now(),updated_at timestamptz default now(),started_at timestamptz,completed_at timestamptz);
     create table morpheuswire_reasoning_replacements(authorization_id uuid primary key,run_id uuid,original_attempt_id uuid,replacement_attempt_id uuid,
       original_provider_request_id text,original_request_digest text,original_maximum_micro_usd bigint,proof_reference jsonb,created_at timestamptz default clock_timestamp());
     create table morpheuswire_project_execution_fences(project_id text,status text,lease_token uuid,fence_version bigint,owner_job_id uuid,expires_at timestamptz);
@@ -383,12 +383,19 @@ test('reconciliation catches lost recovery and replacement events without an att
 test('delayed projection preserves authoritative occurrence time and immutable event evidence',async()=>{
   const f=await recoveryFixture();
   const occurred='2026-09-10T12:30:00.000Z';
-  await db.query("update morpheuswire_production_attempts set status='complete',actual_micro_usd=1,updated_at=$2 where id=$1",[f.attemptId,occurred]);
+  await db.query("update morpheuswire_production_attempts set status='complete',actual_micro_usd=1,created_at=$2::timestamptz-interval '2 seconds',updated_at=$2 where id=$1",[f.attemptId,occurred]);
   const event=(await db.query("select * from morpheuswire_execution_outbox where entity_id=$1 and to_state='complete'",[f.attemptId])).rows[0];
   await project();
   const transition=(await db.query('select * from morpheuswire_state_transitions where id=$1',[event.id])).rows[0];
   assert.equal(new Date(transition.occurred_at).toISOString(),occurred);
   assert.ok(new Date(transition.observed_at)>new Date(transition.occurred_at));
+  const provider=(await db.query('select * from morpheuswire_execution_spans where id=$1',[f.attemptId])).rows[0];
+  const agent=(await db.query('select * from morpheuswire_execution_spans where id=$1',[provider.parent_span_id])).rows[0];
+  for(const span of [provider,agent]){
+    assert.equal(new Date(span.ended_at).toISOString(),occurred);
+    assert.equal(new Date(span.started_at).toISOString(),'2026-09-10T12:29:58.000Z');
+    assert.equal(span.time_accuracy,'exact');
+  }
   await assert.rejects(db.query('update morpheuswire_execution_outbox set occurred_at=now() where id=$1',[event.id]),/execution_outbox_evidence_immutable/);
 });
 
@@ -396,11 +403,14 @@ test('projection retry is bounded and a successful export finalizes root and job
   const f=await recoveryFixture();
   await db.query("update morpheuswire_production_attempts set status='complete',actual_micro_usd=1,outcome='delivered' where id=$1",[f.attemptId]);
   const assembly={artifact_id:randomUUID(),sha256:'e'.repeat(64),durable_uri:'supabase://project-assets/'+f.projectId+'/assembly'};
-  await db.query("update morpheuswire_pipeline_jobs set status='complete',job_key='video_generation',payload=$2,result=$3 where id=$1",
+  await db.query("update morpheuswire_pipeline_jobs set status='complete',job_key='video_generation',payload=$2,result=$3,started_at=clock_timestamp()-interval '2 seconds',completed_at=clock_timestamp() where id=$1",
     [f.jobId,{ms_director:{run_id:f.runId,operation:'clips'}},{status:'complete',stage:'clips',assembly_reference:assembly}]);
   await project();
   const root=(await db.query('select * from morpheuswire_execution_spans where trace_id=$1 and parent_span_id is null',[f.runId])).rows[0];
   assert.equal(root.status,'complete'); assert.ok(root.ended_at); assert.deepEqual(root.output_reference,assembly);
+  const sourceJob=(await db.query('select started_at,completed_at from morpheuswire_pipeline_jobs where id=$1',[f.jobId])).rows[0];
+  assert.equal(new Date(root.ended_at).getTime(),new Date(sourceJob.completed_at).getTime());
+  assert.equal(root.time_accuracy,'exact');
   const spans=(await db.query("select status from morpheuswire_execution_spans where trace_id=$1 and actor_type='worker'",[f.runId])).rows;
   assert.ok(spans.every(x=>x.status==='complete'));
   const count=(await db.query('select count(*)::int n from morpheuswire_execution_spans where trace_id=$1',[f.runId])).rows[0].n;

@@ -141,6 +141,11 @@ begin
     'target_id',target,'purpose',source->>'purpose','stage',v_stage,'operation',agent_name,
     'provider',source#>>'{tariff_snapshot,provider}','model',source#>>'{tariff_snapshot,model}',
     'input_reference',source->'input_manifest'));
+  update public.morpheuswire_execution_spans set
+    started_at=coalesce((source->>'created_at')::timestamptz,started_at),
+    metadata=metadata||jsonb_build_object('source_created_at',source->'created_at') where id=agent;
+  update public.morpheuswire_agent_runs set created_at=coalesce((source->>'created_at')::timestamptz,created_at)
+    where span_id=agent;
   return agent;
 end $$;
 revoke all on function public.morpheuswire_project_agent_attempt(jsonb) from public,anon,authenticated;
@@ -250,16 +255,19 @@ begin
       pipeline_job_id=(a->>'job_id')::uuid,stage=v_stage,
       parent_span_id=case when a->>'job_id' is not null then extensions.uuid_generate_v5((a->>'job_id')::uuid,'morpheus.execution.job/v1') else root end,
       provider_request_id=a->>'provider_request_id',output_reference=a->'response_manifest',
-      diagnostic_reference=coalesce(recovery->'diagnostic_reference',a->'diagnostic_manifests'->-1),time_accuracy='observed',
+      diagnostic_reference=coalesce(recovery->'diagnostic_reference',a->'diagnostic_manifests'->-1),
+      time_accuracy=case when not p_historical and metadata->>'source_created_at' is not null
+        and a->>'updated_at' is not null then 'exact' else 'observed' end,
       wait_kind=case when state='waiting' then 'provider_response' when lifecycle='response_unavailable' then 'replacement_authorization' end,
       wait_target=case when state in ('running','waiting','blocked') then a->>'provider_request_id' end,
       next_action_at=case when state='waiting' then (recovery->>'next_check_at')::timestamptz end,
       timeout_at=case when state='waiting' then (recovery->>'expires_at')::timestamptz end,
-      ended_at=case when state in ('complete','failed','canceled') then coalesce(ended_at,observed) end,
+      ended_at=case when state in ('complete','failed','canceled') then coalesce((a->>'updated_at')::timestamptz,ended_at,observed) end,
       updated_at=observed where id=agent;
     update public.morpheuswire_agent_runs set status=state,provider_request_id=a->>'provider_request_id',
       pipeline_job_id=(a->>'job_id')::uuid,stage=v_stage,response_reference=a->'response_manifest',
-      response_sha256=a#>>'{response_manifest,sha256}',completed_at=case when state in ('complete','failed','canceled') then coalesce(completed_at,observed) end
+      response_sha256=a#>>'{response_manifest,sha256}',completed_at=case when state in ('complete','failed','canceled')
+        then coalesce((a->>'updated_at')::timestamptz,completed_at,observed) end
       where span_id=agent;
 
   update public.morpheuswire_execution_spans set metadata=metadata||jsonb_build_object('active_attempt_id',leaf,
