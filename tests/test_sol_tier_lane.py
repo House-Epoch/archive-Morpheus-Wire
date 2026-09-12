@@ -231,16 +231,15 @@ class RunnerDispatchTests(unittest.IsolatedAsyncioTestCase):
             )
         return sol, plain
 
-    async def test_expand_prompt_uses_the_sol_lane_with_its_spec_effort(self) -> None:
+    async def test_expand_prompt_uses_one_tier_submission_with_its_effort(self) -> None:
         spec = AGENTS["expand_prompt_agent"]
         self.assertEqual(spec.model, "openai-sol")
         pool = mock.Mock(spec=["explicit_client", "config"])
         sol, plain = await self._dispatch(spec, pool)
-        self.assertEqual(sol.await_count, 1)
-        self.assertEqual(plain.await_count, 0)
-        self.assertIs(sol.await_args.args[0], pool)
-        self.assertEqual(sol.await_args.kwargs["reasoning_effort"], spec.reasoning_effort)
-        self.assertEqual(sol.await_args.kwargs["lane"], "expand_prompt_agent")
+        self.assertEqual(sol.await_count, 0)
+        self.assertEqual(plain.await_count, 1)
+        self.assertEqual(plain.await_args.kwargs["reasoning_effort"], spec.reasoning_effort)
+        self.assertEqual(plain.await_args.kwargs["retry"].attempts, 1)
 
     async def test_a_grok_tier_agent_keeps_the_plain_tier_client(self) -> None:
         spec = AGENTS["synopsis_agent"]

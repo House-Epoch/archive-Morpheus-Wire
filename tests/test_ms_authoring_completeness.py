@@ -74,16 +74,37 @@ class TestIncompleteAuthorship(RunnerTestCase):
         persisted = json.loads((self.tmp / 'run_report.json').read_text(encoding='utf-8'))
         self.assertEqual(persisted['waves'][0]['agents'][0]['by_call'][0]['blocking_problems'], call.blocking_problems)
 
-    def test_missing_or_invalid_completion_is_never_inferred_complete(self):
-        for envelope in ({'nodes': []}, {'nodes': [], 'has_more': 'false'},
-                         {'nodes': [], 'has_more': 0}, {'nodes': [], 'has_more': None}):
-            with self.subTest(envelope=envelope):
-                runner = self.runner(lambda n, user: json.dumps(envelope))
-                with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
-                    self.run_async(runner.run(['3', '4']))
-                self.assertEqual([wave.wave for wave in runner.report.waves], ['3'])
-                self.assertEqual(self.client.attempts, sum(len(agent.calls) for agent in runner.report.waves[0].agents))
-                self.assertEqual(self.store.unfinished_authoring_calls()[0]['status'], 'incomplete')
+    def test_missing_completion_is_never_inferred_complete(self):
+        runner = self.runner(lambda n, user: json.dumps({'nodes': []}))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(['3', '4']))
+        self.assertEqual([wave.wave for wave in runner.report.waves], ['3'])
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(self.store.unfinished_authoring_calls()[0]['status'], 'incomplete')
+
+    def test_string_completion_is_never_inferred_complete(self):
+        runner = self.runner(lambda n, user: json.dumps({'nodes': [], 'has_more': 'false'}))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(['3', '4']))
+        self.assertEqual([wave.wave for wave in runner.report.waves], ['3'])
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(self.store.unfinished_authoring_calls()[0]['status'], 'incomplete')
+
+    def test_integer_completion_is_never_inferred_complete(self):
+        runner = self.runner(lambda n, user: json.dumps({'nodes': [], 'has_more': 0}))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(['3', '4']))
+        self.assertEqual([wave.wave for wave in runner.report.waves], ['3'])
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(self.store.unfinished_authoring_calls()[0]['status'], 'incomplete')
+
+    def test_null_completion_is_never_inferred_complete(self):
+        runner = self.runner(lambda n, user: json.dumps({'nodes': [], 'has_more': None}))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(['3', '4']))
+        self.assertEqual([wave.wave for wave in runner.report.waves], ['3'])
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(self.store.unfinished_authoring_calls()[0]['status'], 'incomplete')
 
     def test_duplicate_node_does_not_silently_supersede_first_authored_row(self):
         runner = self.runner(lambda n, user: answer([

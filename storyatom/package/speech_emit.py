@@ -34,7 +34,6 @@ __all__ = [
 
 WORD_CAP = 15
 PERFORMABLE_MODES = frozenset({"quoted", "thought", "written", "sung"})
-_SLICE_LABEL = re.compile(r"source_rows_(\d+)_(\d+)_dlg_(\d+)_(\d+)")
 _ROW = re.compile(r"^r?(\d+)$")
 
 
@@ -69,13 +68,6 @@ def _extent(value: Any) -> tuple[int, int] | None:
     return None
 
 
-def _slice_rows(call: str) -> tuple[int, int] | None:
-    match = _SLICE_LABEL.search(call or "")
-    if not match:
-        return None
-    return int(match.group(1)), int(match.group(2))
-
-
 def _nodes(raw: Any) -> list[tuple[int, dict]]:
     nodes = raw.get(NODES_KEY) if isinstance(raw, dict) else None
     if not isinstance(nodes, list):
@@ -96,15 +88,10 @@ def _null_keys(node: dict) -> list[str]:
 # dialogue_agent · wave 2.5
 # --------------------------------------------------------------------------- #
 
-def dialogue_emit_problems(raw: Any, *, call: str = "") -> list[str]:
-    """The extractor's own contract, read back against what it wrote.
-
-    `call` is the fan-out label (`source_rows_0001_0016_dlg_0001_1000`); the
-    slice bounds inside it are what `extent` and `coverage` are checked against.
-    Without a label the row checks stay silent rather than guess.
-    """
+def dialogue_emit_problems(raw: Any, *, call: str = "", source_last_row: int | None = None) -> list[str]:
+    """Validate one whole-source extraction; legacy call labels are audit only."""
     problems: list[str] = []
-    rows = _slice_rows(call)
+    rows = (1, source_last_row) if source_last_row is not None else None
     for index, node in _nodes(raw):
         label = _label(node, index)
         mode = node.get("mode")
@@ -113,13 +100,6 @@ def dialogue_emit_problems(raw: Any, *, call: str = "") -> list[str]:
             problems.append(
                 f"{label}: emits JSON null for {', '.join(nulls)}; the contract says omit the key"
             )
-        if mode in PERFORMABLE_MODES:
-            count = _words(node.get("line"))
-            if count > WORD_CAP:
-                problems.append(
-                    f"{label}: `line` is {count} words on mode {mode}; the cap is "
-                    f"{WORD_CAP} — split into consecutive dlg_ ids"
-                )
         extent = _extent(node.get("extent"))
         if node.get("extent") is not None and extent is None:
             problems.append(f"{label}: `extent` {node.get('extent')!r} is not a row range")
@@ -129,7 +109,7 @@ def dialogue_emit_problems(raw: Any, *, call: str = "") -> list[str]:
                 problems.append(f"{label}: `extent` [{lo}, {hi}] runs backwards")
             elif rows is not None and (lo < rows[0] or hi > rows[1]):
                 problems.append(
-                    f"{label}: `extent` [{lo}, {hi}] lies outside the slice "
+                    f"{label}: `extent` [{lo}, {hi}] lies outside the source "
                     f"r{rows[0]:04d}-r{rows[1]:04d} this call was handed; the "
                     "coordinate is not from the source it read"
                 )
@@ -148,7 +128,7 @@ def dialogue_emit_problems(raw: Any, *, call: str = "") -> list[str]:
             problems.append("coverage.last_row_examined is not a row")
         elif rows is not None and examined != rows[1]:
             problems.append(
-                f"coverage.last_row_examined is r{examined:04d}; the slice ends at "
+                f"coverage.last_row_examined is r{examined:04d}; the source ends at "
                 f"r{rows[1]:04d} — the sweep did not attest to the rows it was handed"
             )
         if _row(coverage.get("source_last_row")) is None:
@@ -217,6 +197,7 @@ def chrono_speech_problems(raw: Any, store: Any, *, scope: str | None = None,
     expected = [node.cid for node in registry(store, "spk_", scope=scope)]
     placed: Counter[str] = Counter()
     malformed: set[int] = set()
+    speech_bearing = bare_count = invalid_references = 0
     for index, node in _nodes(raw):
         label = _label(node, index)
         dialogue = node.get("dialogue")
@@ -228,10 +209,12 @@ def chrono_speech_problems(raw: Any, store: Any, *, scope: str | None = None,
             continue
         for tag in dialogue:
             if not isinstance(tag, str) or not tag.startswith(("spk_", "dlg_")):
+                invalid_references += 1
                 malformed.add(index)
                 problems.append(f"{label}: malformed speech claim {tag!r}")
         tags = [t for t in dialogue if isinstance(t, str) and t.strip()]
         bare = [t for t in tags if t.startswith("dlg_")]
+        bare_count += len(bare)
         for tag in bare:
             malformed.add(index)
             problems.append(
@@ -239,6 +222,12 @@ def chrono_speech_problems(raw: Any, store: Any, *, scope: str | None = None,
                 "tags, never the parent dlg_ — nothing downstream will speak it"
             )
         speech = [t for t in tags if t.startswith("spk_")]
+        if speech:
+            if label.startswith('chr_'):
+                speech_bearing += 1
+            else:
+                malformed.add(index)
+                problems.append(f"{label}: speech claims require a chr_ temporal unit")
         if len(speech) > 1:
             malformed.add(index)
             problems.append(
@@ -259,6 +248,9 @@ def chrono_speech_problems(raw: Any, store: Any, *, scope: str | None = None,
             problems.append(f"{tag} is placed but is not in the speech-tag registry")
     if counts is not None:
         counts.update(expected=len(expected), unclaimed=sum(placed[tag] == 0 for tag in expected),
+                      claimed=sum(placed[tag] > 0 for tag in expected),
+                      speech_bearing_happenings=speech_bearing, illegal_bare_dialogue=bare_count,
+                      invalid_speech_references=invalid_references + len(set(placed) - known),
                       multiply_claimed=sum(placed[tag] > 1 for tag in expected),
                       malformed_happenings=len(malformed), unknown_claims=len(set(placed) - known))
     return [f"chrono_agent: {p}" for p in problems]
@@ -278,7 +270,15 @@ def speech_emit_problems(
 ) -> list[str]:
     """Route one call's parsed answer to the check for its agent, or nothing."""
     if agent == "dialogue_agent":
-        return dialogue_emit_problems(raw, call=call)
+        source_last_row = None
+        from pathlib import Path
+        import json
+        if hasattr(store, 'path'):
+            base = Path(store.path).parent / 'source'
+            grids = [p for p in (base / 'grid.json', base / 'source_grid.json') if p.is_file()]
+            if len(grids) == 1:
+                source_last_row = len(json.loads(grids[0].read_text(encoding='utf-8'))['rows'])
+        return dialogue_emit_problems(raw, call=call, source_last_row=source_last_row)
     if agent == "dlgx_agent":
         return dlgx_emit_problems(raw, store, scope=scope)
     if agent == "chrono_agent":

@@ -15,7 +15,7 @@ from storyatom.graph.chrono import (
 )
 from storyatom.waves.receipt import work_receipt_hash
 from storyatom.waves.runner import WaveRunner
-from storyatom.waves.spec import AGENTS, viewer_split_targets
+from storyatom.waves.spec import AGENTS
 from tests.test_viewer_chunks import (
     _assigned_from_prompt,
     _prior_holds_from_prompt,
@@ -115,7 +115,7 @@ class TruncationCommitTests(RunnerTestCase):
         self.assertIn("DELIVERY_INCOMPLETE", joined)
 
 
-class ViewerAdaptiveSplitTests(RunnerTestCase):
+class ViewerSingleCallFailureTests(RunnerTestCase):
     def seed_events(self, count: int) -> list[str]:
         ids = [f"chr_{index:04d}" for index in range(1, count + 1)]
         for cid in ids:
@@ -124,12 +124,8 @@ class ViewerAdaptiveSplitTests(RunnerTestCase):
                 run="run1", scope="full-feature", fields={"cid": cid},
             )
         return ids
-    def test_truncated_interval_splits_and_commits_children(self) -> None:
-        from storyatom.waves import spec as spec_mod
-
+    def test_truncated_global_trace_stops_without_splitting(self) -> None:
         self.seed_events(2)
-        spec_mod.VIEWER_EVENTS_PER_CHUNK = 24
-        self.addCleanup(lambda: setattr(spec_mod, "VIEWER_EVENTS_PER_CHUNK", 24))
 
         class TruncateLarge(FakeClient):
             async def chat_json(self, system, user, **kwargs):
@@ -156,20 +152,10 @@ class ViewerAdaptiveSplitTests(RunnerTestCase):
             client_pool=self.pool, prompts=self.prompts,
         )
         report = self.run_async(runner.run_agent(AGENTS["viewer_agent"]))
-        self.assertGreaterEqual(self.client.attempts, 3)
-        self.assertEqual(
-            [node.cid for node in self.store.nodes(prefix="vw_")],
-            ["vw_0001", "vw_0002"],
-        )
-        self.assertTrue(any(call.superseded and call.truncated for call in report.calls))
-        self.assertEqual(self.store.unfinished_authoring_calls(), [])
-
-    def test_split_math_halves_an_interval(self) -> None:
-        events = ["chr_0001", "chr_0002", "chr_0003", "chr_0004"]
-        self.assertEqual(
-            viewer_split_targets(events, "chr_0001__chr_0004"),
-            ["chr_0001__chr_0002", "chr_0003__chr_0004"],
-        )
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(self.store.nodes(prefix="vw_"), [])
+        self.assertTrue(any(call.truncated for call in report.calls))
+        self.assertTrue(self.store.unfinished_authoring_calls())
 
 
 class ViewerPriorHoldsTests(unittest.TestCase):
@@ -251,15 +237,11 @@ class ViewerReceiptReuseTests(RunnerTestCase):
         )
 
     def test_identical_input_performs_zero_provider_calls(self) -> None:
-        from storyatom.waves import spec as spec_mod
-
         self.seed_events(2)
-        spec_mod.VIEWER_EVENTS_PER_CHUNK = 1
-        self.addCleanup(lambda: setattr(spec_mod, "VIEWER_EVENTS_PER_CHUNK", 24))
 
         first = self.runner(_inherit_viewer)
         first_report = self.run_async(first.run_agent(AGENTS["viewer_agent"]))
-        self.assertEqual(self.client.attempts, 2)
+        self.assertEqual(self.client.attempts, 1)
         self.assertEqual(first_report.problems, [])
 
         second = WaveRunner(
@@ -267,19 +249,15 @@ class ViewerReceiptReuseTests(RunnerTestCase):
             client_pool=self.pool, prompts=self.prompts,
         )
         report = self.run_async(second.run_agent(AGENTS["viewer_agent"]))
-        self.assertEqual(self.client.attempts, 2)
+        self.assertEqual(self.client.attempts, 1)
         self.assertTrue(any("receipt_reuse" in note for note in report.notes))
 
     def test_changed_prior_holds_invalidates_later_reuse(self) -> None:
-        from storyatom.waves import spec as spec_mod
-
         self.seed_events(2)
-        spec_mod.VIEWER_EVENTS_PER_CHUNK = 1
-        self.addCleanup(lambda: setattr(spec_mod, "VIEWER_EVENTS_PER_CHUNK", 24))
 
         first = self.runner(_inherit_viewer)
         self.run_async(first.run_agent(AGENTS["viewer_agent"]))
-        self.assertEqual(self.client.attempts, 2)
+        self.assertEqual(self.client.attempts, 1)
 
         node = self.store.node("vw_0001", scope="full-feature")
         fields = dict(node.fields)
@@ -295,6 +273,5 @@ class ViewerReceiptReuseTests(RunnerTestCase):
             client_pool=self.pool, prompts=self.prompts,
         )
         report = self.run_async(second.run_agent(AGENTS["viewer_agent"]))
-        self.assertEqual(self.client.attempts, 3)
-        self.assertTrue(any("chr_0001__chr_0001" in note and "receipt_reuse" in note for note in report.notes))
-        self.assertFalse(any("chr_0002__chr_0002" in note and "receipt_reuse" in note for note in report.notes))
+        self.assertEqual(self.client.attempts, 2)
+        self.assertFalse(any("receipt_reuse" in note for note in report.notes))

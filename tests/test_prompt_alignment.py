@@ -145,13 +145,13 @@ class ChronoRoleAlignmentTests(unittest.TestCase):
 
 
 class DialogueAgentSegmentCapTests(unittest.TestCase):
-    def test_emit_and_thinking_cap_performable_segments_at_fifteen_words(self) -> None:
+    def test_extraction_leaves_speech_segmentation_to_mechanical_code(self) -> None:
         prompts_dir = default_prompts().prompts_dir / "agents" / "dialogue_agent"
         emit = (prompts_dir / "2_emit.md").read_text(encoding="utf-8")
         thinking = (prompts_dir / "3_thinking.md").read_text(encoding="utf-8")
-        self.assertIn("fifteen words", emit)
-        self.assertIn("fifteen words", thinking)
-        self.assertIn("consecutive `dlg_` ids", emit)
+        self.assertIn("mechanical `spk_` segmentation", emit)
+        self.assertIn("no word-count cap", thinking)
+        self.assertNotIn("maximum per `dlg_`", emit)
 
 
 class BeatLoadBearingTests(unittest.TestCase):

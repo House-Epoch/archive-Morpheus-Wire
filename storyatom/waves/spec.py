@@ -17,11 +17,9 @@ FANOUT_NONE = "none"
 FANOUT_ROSTER_THEN_EACH = "roster_then_each"
 FANOUT_PER_ENTITY = "per_entity"
 FANOUT_PER_CHUNK = "per_chunk"
-FANOUT_PER_SOURCE_CHUNK = "per_source_chunk"
-FANOUT_PER_EVENT_CHUNK = "per_event_chunk"
 FANOUT_SHAPES = (
     FANOUT_NONE, FANOUT_ROSTER_THEN_EACH, FANOUT_PER_ENTITY,
-    FANOUT_PER_CHUNK, FANOUT_PER_SOURCE_CHUNK, FANOUT_PER_EVENT_CHUNK,
+    FANOUT_PER_CHUNK,
 )
 HANDOFF_NONE = "none"
 HANDOFF_BOUNDARY_FRAME = "boundary_frame"
@@ -31,7 +29,6 @@ CHUNK_HANDOFFS = (
     HANDOFF_NONE, HANDOFF_BOUNDARY_FRAME, HANDOFF_EXIT_STATE, HANDOFF_HOLDS,
 )
 CHAINED_HANDOFFS = (HANDOFF_EXIT_STATE, HANDOFF_HOLDS)
-VIEWER_EVENTS_PER_CHUNK = 24
 ROSTER_PLAN = "roster"
 ROSTER_SHAPES = (NODES, ROSTER_PLAN)
 SOURCE = "source"
@@ -107,9 +104,9 @@ def _spec(name, wave, kind, namespaces, load_bearing, *, fanout=FANOUT_NONE,
         raise ValueError(f"{name}: planning rosters must declare roster_unit, and only they may")
     if chunk_handoff not in CHUNK_HANDOFFS:
         raise ValueError(f"{name}: invalid chunk_handoff {chunk_handoff!r}")
-    if chunk_handoff != HANDOFF_NONE and fanout not in (
-        FANOUT_PER_CHUNK, FANOUT_PER_EVENT_CHUNK,
-    ):
+    if fanout not in FANOUT_SHAPES:
+        raise ValueError(f"{name}: unsupported fanout {fanout!r}")
+    if chunk_handoff != HANDOFF_NONE and fanout != FANOUT_PER_CHUNK:
         raise ValueError(f"{name}: only chunked fanout may declare a handoff")
     return AgentSpec(
         name=name, wave=wave, kind=kind, namespaces=namespaces,
@@ -140,18 +137,18 @@ _TABLE = (
     _spec("location_agent","2","declare",("loc_","subloc_"),(SOURCE,"cul_","aes_","vis_")),
     _spec("prop_agent","2","declare",("prop_","mode_"),(SOURCE,"cul_","aes_")),
     _spec("body_roster_agent","2.2","declare",("xtr_","crd_"),(SOURCE,"cast_","spc_","cul_","aes_")),
-    _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_","crd_"),fanout=FANOUT_PER_SOURCE_CHUNK,fanout_over=SOURCE,model="openai-astra",reasoning_effort="low"),
+    _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_","crd_"),model="openai-sol",reasoning_effort="medium"),
     _spec("thematic_agent","2.7","interpret",("nar_","ke_","cfl_","thm_"),(SOURCE,"cast_","loc_","prop_","spk_")),
     _spec("choreography_agent","2.7","extract",("cho_",),(SOURCE,"cast_","xtr_","crd_","spc_","loc_","subloc_","prop_","spk_")),
-    _spec("chrono_agent","3","index",("chr_","lane_"),(SOURCE,"exp_","cast_","xtr_","crd_","loc_","prop_","spk_","nar_","ke_","cfl_","thm_","cho_",SCOPE),scope_sensitive=True),
+    _spec("chrono_agent","3","index",("chr_","lane_"),(SOURCE,"exp_","cast_","xtr_","crd_","loc_","prop_","spk_","nar_","ke_","cfl_","thm_","cho_",SCOPE),scope_sensitive=True,model="openai-sol",reasoning_effort="medium"),
     _spec("relation_agent","3","extract",("rel_",),(SOURCE,"cast_","spk_")),
     _spec("faction_agent","3","declare",("fac_",),(SOURCE,"cast_","xtr_","crd_","cul_","loc_")),
     _spec("lore_agent","3","interpret",("lore_",),(SOURCE,"loc_","prop_","cul_","spk_")),
-    _spec("dlgx_agent","3.2","compose",("dlgx_",),("cast_","spk_","chr_","rel_","cfl_"),fanout=FANOUT_NONE,scope_sensitive=True),
+    _spec("dlgx_agent","3.2","compose",("dlgx_",),("cast_","spk_","chr_","rel_","cfl_"),scope_sensitive=True,model="grok-4.6",reasoning_effort="high"),
     _spec("arc_agent","3.4","interpret",("arc_",),("rel_","chr_","cast_","spk_","dlgx_","fac_"),scope_sensitive=True),
-    _spec("viewer_agent","3.5","interpret",("vw_",),("chr_","nar_","spk_","dlgx_","lore_"),fanout=FANOUT_PER_EVENT_CHUNK,fanout_over="chr_",chunk_handoff=HANDOFF_HOLDS,scope_sensitive=True),
+    _spec("viewer_agent","3.5","interpret",("vw_",),("chr_","nar_","spk_","dlgx_","lore_"),scope_sensitive=True),
     _spec("movement_action_agent","3.5","compose",("mov_",),("chr_","arc_","loc_","subloc_","cast_","xtr_","crd_","prop_","rel_","spk_","dlgx_","cho_"),scope_sensitive=True),
-    _spec("states_agent","3.5","compose",("state_","state_trigger_"),("cast_","age_","cul_","fac_","lane_","chr_","prop_",SOURCE),fanout=FANOUT_PER_ENTITY,fanout_over="cast_",scope_sensitive=True),
+    _spec("states_agent","3.5","compose",("state_","state_trigger_"),("cast_","age_","cul_","fac_","lane_","chr_","prop_",SOURCE),scope_sensitive=True),
     _spec("presence_agent","3.5","compose",(),(SOURCE,"chr_","lane_","cast_","xtr_","crd_","spc_","loc_","subloc_","spk_","dlgx_"),scope_sensitive=True,patches_field="applies"),
     _spec("scene_agent","4","compose",("scene_",),("syn_","chr_","nar_","ke_","arc_","vw_",SCOPE),scope_sensitive=True),
     _spec("cuts_agent","4","compose",("cut_",),("syn_","chr_","nar_","ke_","arc_","vw_","spk_","dlgx_",SCOPE),scope_sensitive=True),
@@ -167,6 +164,10 @@ _TABLE = (
 )
 
 AGENTS = {s.name:s for s in _TABLE}
+GLOBAL_SEMANTIC_AGENTS = frozenset(s.name for s in _TABLE if float(s.wave) < 4)
+for _semantic in _TABLE:
+    if _semantic.name in GLOBAL_SEMANTIC_AGENTS and _semantic.fanout != FANOUT_NONE:
+        raise ValueError(f"{_semantic.name}: global semantic agents must be single-call")
 PATCH_TARGETS = ("frame_","panel_")
 PATCH_FIELDS = tuple(dict.fromkeys(f for s in _TABLE if s.wave == PATCH_WAVE for f in s.patch_fields))
 EXPAND_PROMPT_WAVE = "0.5"
@@ -218,20 +219,6 @@ def agents_for(wave, policy):
     if wave == FRAME_WAVE and picture_wave_for(policy) == "5": return []
     return [_resolved(s,policy) for s in _TABLE if s.wave == wave]
 
-def viewer_chunk_targets(
-    event_cids: list[str], *, size: int | None = None
-) -> list[str]:
-    """Deterministic assigned intervals over a story-order event list."""
-    if not event_cids:
-        return []
-    width = size if isinstance(size, int) and size > 0 else VIEWER_EVENTS_PER_CHUNK
-    labels: list[str] = []
-    for index in range(0, len(event_cids), width):
-        batch = event_cids[index : index + width]
-        labels.append(f"{batch[0]}__{batch[-1]}")
-    return labels
-
-
 def viewer_assigned_cids(event_cids: list[str], subject: str | None) -> list[str]:
     """The exact chr_ ids one Viewer call owns. Unknown labels own nothing."""
     if not subject:
@@ -249,26 +236,15 @@ def viewer_assigned_cids(event_cids: list[str], subject: str | None) -> list[str
     return [subject] if subject in event_cids else []
 
 
-def viewer_split_targets(event_cids: list[str], subject: str | None) -> list[str]:
-    """Halve one assigned interval. Empty when the packet cannot shrink."""
-    assigned = viewer_assigned_cids(event_cids, subject)
-    if len(assigned) < 2:
-        return []
-    mid = len(assigned) // 2
-    left = assigned[:mid]
-    right = assigned[mid:]
-    return [f"{left[0]}__{left[-1]}", f"{right[0]}__{right[-1]}"]
-
-
 def picture_wave_for(policy): return "5" if policy.scope.wave5_agent == "panel_agent" else FRAME_WAVE
 
 def patch_targets_for(policy): return ("panel_",) if policy.scope.wave5_agent == "panel_agent" else ("frame_",)
 
 __all__ = [
-    "AgentSpec","AGENTS","WAVE_ORDER","SCOPE_BRANCHING_WAVES","SCOPE_SHARED_WAVES","DEEPSEEK_WAVES","IMAGE_WAVES","VIDEO_WAVES","VIDEO_AGENT_NAMES",
+    "AgentSpec","AGENTS","GLOBAL_SEMANTIC_AGENTS","WAVE_ORDER","SCOPE_BRANCHING_WAVES","SCOPE_SHARED_WAVES","DEEPSEEK_WAVES","IMAGE_WAVES","VIDEO_WAVES","VIDEO_AGENT_NAMES",
     "FRAME_WAVE","PATCH_WAVE","PACKAGE_WAVE","PACKAGE_AUTHOR","PACKAGE_NAMESPACES","PATCH_TARGETS","PATCH_FIELDS","EXPAND_PROMPT_WAVE","GATED_WAVE","NODES","PATCHES","HANDOFF_NONE",
     "HANDOFF_BOUNDARY_FRAME","HANDOFF_EXIT_STATE","HANDOFF_HOLDS","CHUNK_HANDOFFS","CHAINED_HANDOFFS","FANOUT_NONE","FANOUT_ROSTER_THEN_EACH",
-    "FANOUT_PER_ENTITY","FANOUT_PER_CHUNK","FANOUT_PER_SOURCE_CHUNK","FANOUT_PER_EVENT_CHUNK","FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE","PICTURE_NAMESPACES",
-    "VIEWER_EVENTS_PER_CHUNK","agents_for","agents_at","fanout_over_for","owner_of_namespace","patch_targets_for","picture_wave_for",
-    "viewer_assigned_cids","viewer_chunk_targets","viewer_split_targets",
+    "FANOUT_PER_ENTITY","FANOUT_PER_CHUNK","FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE","PICTURE_NAMESPACES",
+    "agents_for","agents_at","fanout_over_for","owner_of_namespace","patch_targets_for","picture_wave_for",
+    "viewer_assigned_cids",
 ]

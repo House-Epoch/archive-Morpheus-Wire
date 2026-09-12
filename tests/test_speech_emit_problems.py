@@ -31,7 +31,6 @@ from storyatom.package.speech_emit import (
 )
 from storyatom.store.db import Store
 
-SLICE = "source_rows_0001_0016_dlg_0001_1000"
 
 
 def _dlg(cid: str, line: str, extent, mode: str = "quoted", **extra) -> dict:
@@ -63,9 +62,9 @@ def _envelope(nodes: list[dict], coverage: dict | None = ...) -> dict:
 class DialogueEmitTests(unittest.TestCase):
     def test_a_clean_answer_reports_nothing(self) -> None:
         raw = _envelope([_dlg("dlg_0001", "I like the song and we are going to do it.", [4, 5])])
-        self.assertEqual(dialogue_emit_problems(raw, call=SLICE), [])
+        self.assertEqual(dialogue_emit_problems(raw, source_last_row=16), [])
 
-    def test_the_live_wrap_run_answer_reports_three_faults(self) -> None:
+    def test_whole_source_coordinates_and_nulls_fail_but_long_lines_are_legal(self) -> None:
         # 18 words on `quoted`, extent r0451-r0530 on a sixteen-row source, and
         # `overlaps: null` — exactly what strangers-night-wrap shipped with
         # `problems: []`.
@@ -77,26 +76,26 @@ class DialogueEmitTests(unittest.TestCase):
                 overlaps=None,
             )
         ])
-        problems = dialogue_emit_problems(raw, call=SLICE)
+        problems = dialogue_emit_problems(raw, source_last_row=16)
         joined = "\n".join(problems)
-        self.assertIn("18 words", joined)
-        self.assertIn("outside the slice r0001-r0016", joined)
+        self.assertNotIn("18 words", joined)
+        self.assertIn("outside the source r0001-r0016", joined)
         self.assertIn("JSON null for overlaps", joined)
-        self.assertEqual(len(problems), 3, problems)
+        self.assertEqual(len(problems), 2, problems)
 
     def test_reported_modes_are_not_word_capped(self) -> None:
         long = " ".join(["word"] * 30)
         raw = _envelope([_dlg("dlg_0003", long, [2, 3], mode="indirect")])
-        self.assertEqual(dialogue_emit_problems(raw, call=SLICE), [])
+        self.assertEqual(dialogue_emit_problems(raw, source_last_row=16), [])
 
-    def test_coverage_must_attest_to_the_slice_it_was_handed(self) -> None:
+    def test_coverage_must_attest_to_the_whole_source(self) -> None:
         raw = _envelope([], coverage={"last_row_examined": "r1503", "source_last_row": "r1503", "silent": []})
-        problems = dialogue_emit_problems(raw, call=SLICE)
-        self.assertTrue(any("slice ends at r0016" in p for p in problems), problems)
+        problems = dialogue_emit_problems(raw, source_last_row=16)
+        self.assertTrue(any("source ends at r0016" in p for p in problems), problems)
 
     def test_missing_coverage_is_named(self) -> None:
         raw = _envelope([], coverage=None)
-        problems = dialogue_emit_problems(raw, call=SLICE)
+        problems = dialogue_emit_problems(raw, source_last_row=16)
         self.assertTrue(any("no `coverage` object" in p for p in problems), problems)
 
     def test_without_a_slice_label_the_row_checks_stay_silent(self) -> None:

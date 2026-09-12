@@ -13,8 +13,9 @@ and must resolve inside the owning project. Acting remains graph-only.
 from __future__ import annotations
 
 import json
+import re
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +35,6 @@ from storyatom.llm.client import (
     DEFAULT_RETRY,
     ClientPool,
     RetryPolicy,
-    chat_json_chrono,
     chat_json_sol_tier,
     chat_json_with_retry,
 )
@@ -51,7 +51,7 @@ from storyatom.package.video_contract import (
     video_agent_emit_problems,
 )
 from storyatom.store.db import LockedFieldError, Store
-from storyatom.waves.spec import PATCH_TARGETS, PATCHES, ROSTER_PLAN, VIDEO_AGENT_NAMES, AgentSpec
+from storyatom.waves.spec import GLOBAL_SEMANTIC_AGENTS, PATCH_TARGETS, PATCHES, ROSTER_PLAN, VIDEO_AGENT_NAMES, AgentSpec
 
 __all__ = [
     "AgentResult",
@@ -694,6 +694,7 @@ async def call_agent(
     call: str = "",
     subject: str | None = None,
     client_pool: Any = None,
+    authoring_sequence: int | None = None,
 ) -> AgentResult:
     """Send one call and persist only structurally valid authored writes."""
     temperature = _sampling_temperature(temperature)
@@ -717,17 +718,14 @@ async def call_agent(
             )
             images = video_images or None
 
-    if spec.name == "chrono_agent" and callable(
-        getattr(client_pool, "explicit_client", None)
-    ):
-        result = await chat_json_chrono(
-            client_pool,
-            payload.system,
-            user_text,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            images=images,
-            retry=retry,
+    if spec.name in GLOBAL_SEMANTIC_AGENTS:
+        # A semantic attempt is exactly one provider submission. Any replacement
+        # must return through the durable recovery budget, never a hidden lane.
+        result = await chat_json_with_retry(
+            client, payload.system, user_text, temperature=temperature,
+            max_tokens=max_tokens, images=images,
+            reasoning_effort=spec.reasoning_effort,
+            retry=replace(retry, attempts=1),
         )
     elif spec.model == "openai-sol" and callable(
         getattr(client_pool, "explicit_client", None)
@@ -785,6 +783,8 @@ async def call_agent(
             {"path": str(path), "mime": mime} for path, mime in (images or [])
         ]
 
+    if authoring_sequence is not None:
+        store.record_authoring_delivery(authoring_sequence, response_text=result.content, usage=usage)
     truncated = result.finish_reason == TRUNCATED_FINISH_REASON
     problems: list[str] = []
     notes: list[str] = []
@@ -1130,6 +1130,24 @@ def _dialogue_source_problem(spec: AgentSpec, item: dict[str, Any], *, store: St
         grid = json.loads(paths[0].read_text(encoding="utf-8"))
         text = "\n".join(row["text"] for row in grid["rows"])
         _check_source([SimpleNamespace(cid=item["cid"], fields=item)], text, grid)
+        if spec.name == "dialogue_agent" and isinstance(item.get("line"), str):
+            from storyatom.intake.grid import Grid
+            from storyatom.intake.span import Span, parse_spans
+            extent = item["extent"]
+            spans = ([Span(extent[0], None, extent[1], None)]
+                     if isinstance(extent, list) and len(extent) == 2 and all(type(v) is int for v in extent)
+                     else [span for value in extent for span in parse_spans(value)] if isinstance(extent, list)
+                     else parse_spans(extent))
+            source = " ".join(Grid.from_dict(grid).text_at(span) for span in spans)
+            # Attribution may interrupt a quote. Preserve lexical order across
+            # those interruptions; never manufacture words absent from the span.
+            source_words = re.findall(r"\w+|[,.;:!?]", source)
+            position = 0
+            for word in re.findall(r"\w+|[,.;:!?]", item["line"]):
+                try:
+                    position = source_words.index(word, position) + 1
+                except ValueError:
+                    return f"SOURCE_DIALOGUE_MISMATCH at /nodes/{item['cid']}/line: extracted words are absent or reordered in the cited source"
     except Exception as ext:
         return f"{ext}; copy the original words from the cited span; do not invent or clamp coordinates"
     return ""

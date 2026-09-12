@@ -57,6 +57,7 @@ class ModelMapTests(unittest.TestCase):
             cfg.model_map,
             {
                 "grok-4.3": "grok-4.3",
+                "grok-4.6": "grok-4.6",
                 "deepseek-v4": "deepseek-v4-flash",
                 "openai-sol": "gpt-5.6-sol",
                 "openai-astra": "gpt-6-astra",
