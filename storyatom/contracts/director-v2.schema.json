@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:storyatom:director-semantics:2.0.0",
+  "$defs": {
+    "SemanticConstraintListV2": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1, "pattern": "\\S"},
+      "uniqueItems": true
+    },
+    "NegativeConstraintsV2": {
+      "description": "Mandatory provider-independent prohibitions. A consumer must compile every item or capability-block before paid execution.",
+      "$ref": "#/$defs/SemanticConstraintListV2"
+    },
+    "ReferenceBindingV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": "2.0.0"},
+        "binding_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"},
+        "artifact_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"},
+        "variant_id": {"anyOf": [{"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"}, {"type": "null"}]},
+        "role": {"type": "string", "minLength": 1, "pattern": "\\S"},
+        "reason": {"type": "string", "minLength": 1, "pattern": "\\S"},
+        "preserve": {"$ref": "#/$defs/SemanticConstraintListV2"},
+        "allow_change": {"$ref": "#/$defs/SemanticConstraintListV2"},
+        "exclude_inheritance": {"$ref": "#/$defs/SemanticConstraintListV2"}
+      },
+      "required": ["schema_version", "binding_id", "artifact_id", "variant_id", "role", "reason"]
+    }
+  }
+}

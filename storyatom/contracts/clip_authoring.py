@@ -16,35 +16,48 @@ from storyatom.package.director_context import _source
 from . import ContractError, digest, require, schema, validate
 from .intent_authoring import _strict_object
 from .production_authoring import _intent_locks, _manifest, _source_context
+from .director_semantics import VERSION, contract_type, selected_version, validate_duration_choice, duration_range_intersects
 
 FORMAT = 'storyatom.clip_authoring/v1'
 PLAN_FORMAT = 'storyatom.clip_plan/v1'
 PROMPT = Path(__file__).resolve().parents[2] / 'agent_prompts/shared_context/ms_clip_authoring.md'
 
 
-def plan_schema():
+def plan_schema(director_contract_version=None):
+    from . import director_v2_schema
+    contract_type("ClipIntent", director_contract_version)
+    source = director_v2_schema() if director_contract_version else schema()
     identity = {'type': 'string', 'minLength': 1}
     identities = {'type': 'array', 'uniqueItems': True, 'items': identity}
     fields = {key: identity for key in ('clip_id', 'delivery_plan_id', 'scene_id', 'lane_id', 'narrative_purpose')}
     fields.update(frame_ids={**identities, 'minItems': 1}, chr_ids={**identities, 'minItems': 1}, utterance_ids=identities,
         target_duration_ms={'type': 'integer', 'minimum': 1}, existing_clock_id={'anyOf': [identity, {'type': 'null'}]})
-    props = {'format': {'const': PLAN_FORMAT}, 'plan_id': identity,
+    if director_contract_version:
+        fields['duration_authority'] = {'$ref': '#/$defs/DurationAuthorityV2'}
+    props = {'format': {'const': 'storyatom.clip_plan/v2' if director_contract_version else PLAN_FORMAT}, 'plan_id': identity,
         'revision_stamp': {'$ref': '#/$defs/RevisionStamp'}, 'coverage_sha256': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
         'clips': {'type': 'array', 'minItems': 1, 'items': {'type': 'object', 'additionalProperties': False,
             'properties': fields, 'required': list(fields)}}}
-    return {'$schema': schema()['$schema'], '$defs': schema()['$defs'], 'type': 'object',
+    if director_contract_version:
+        props['director_contract_version'] = {'const': VERSION}
+    return {'$schema': source['$schema'], '$defs': source['$defs'], 'type': 'object',
         'additionalProperties': False, 'properties': props, 'required': list(props)}
 
 
-def _output_schema(phase):
-    result = plan_schema() if phase == 'clip_planning' else {'type': 'object', 'additionalProperties': False,
-        'properties': {'format': {'const': 'morpheus.clip_lane/v1'},
-            'clip_intents': {'type': 'array', 'minItems': 1, 'items': {'$ref': '#/$defs/ClipIntent'}}},
+def _output_schema(phase, director_contract_version=None):
+    from . import director_v2_schema
+    source = director_v2_schema() if director_contract_version else schema()
+    result = plan_schema(director_contract_version) if phase == 'clip_planning' else {'type': 'object', 'additionalProperties': False,
+        'properties': {'format': {'const': 'morpheus.clip_lane/v2' if director_contract_version else 'morpheus.clip_lane/v1'},
+            'clip_intents': {'type': 'array', 'minItems': 1, 'items': {'$ref': '#/$defs/' + contract_type('ClipIntent', director_contract_version)}}},
         'required': ['format', 'clip_intents']}
+    if director_contract_version and phase != 'clip_planning':
+        result['properties']['director_contract_version'] = {'const': VERSION}
+        result['required'].append('director_contract_version')
     props = {'request_id': {'type': 'string', 'minLength': 1}, 'status': {'enum': ['ready', 'needs_context', 'needs_replan', 'blocked']},
         'result': {'anyOf': [result, {'type': 'null'}]}, 'missing_ids': {'type': 'array', 'uniqueItems': True, 'items': {'type': 'string'}},
         'errors': {'type': 'array', 'items': {'$ref': '#/$defs/Issue'}}, 'decision_summary': {'type': 'string', 'minLength': 1}}
-    return {'$schema': schema()['$schema'], '$defs': schema()['$defs'], 'type': 'object', 'additionalProperties': False,
+    return {'$schema': source['$schema'], '$defs': source['$defs'], 'type': 'object', 'additionalProperties': False,
         'properties': props, 'required': list(props), 'allOf': [{'if': {'properties': {'status': {'const': 'ready'}}},
             'then': {'properties': {'result': result, 'missing_ids': {'maxItems': 0}, 'errors': {'maxItems': 0}}},
             'else': {'properties': {'result': {'type': 'null'}, 'errors': {'minItems': 1}}}}]}
@@ -87,10 +100,11 @@ def _clocks(nodes):
 
 def prepare_clip_authoring(*, projected_graph, source_text, source_grid, runtime_context):
     runtime = deepcopy(runtime_context)
+    version = selected_version(runtime)
     require(runtime['phase'] in ('clip_planning', 'clip_performance'), 'WRONG_OWNER', '/phase', 'clip planner or performance stage required')
     nodes, required = _source_context(projected_graph, source_text, source_grid, runtime)
     for kind, key in [('BudgetPlan', 'budget_plan'), ('EntityCatalog', 'catalog'), ('CoveragePlan', 'coverage_plan')]:
-        validate(kind, runtime[key])
+        validate(contract_type(kind, version) if kind == 'CoveragePlan' else kind, runtime[key])
     revision, coverage = runtime['revision_stamp'], runtime['coverage_plan']
     require(coverage['coverage_revision'] == revision['coverage_revision']
         and coverage['budget_revision'] == runtime['budget_plan']['budget_revision'] == revision['budget_revision']
@@ -139,13 +153,17 @@ def prepare_clip_authoring(*, projected_graph, source_text, source_grid, runtime
         validate_clip_plan(runtime['clip_plan'], task=task)
     prepared = {'format': FORMAT, 'phase': runtime['phase'], 'request_id': runtime['request_id'],
         'owner': 'clip_planner_agent' if runtime['phase'] == 'clip_planning' else 'video_performance_agent',
-        'instruction': PROMPT.read_text(encoding='utf-8'), 'response_schema': _output_schema(runtime['phase']), 'task': task}
+        'instruction': PROMPT.read_text(encoding='utf-8'), 'response_schema': _output_schema(runtime['phase'], version), 'task': task}
+    if version:
+        prepared['director_contract_version'] = version
+        prepared['instruction'] += '\n' + PROMPT.with_name('ms_director_semantics_v2.md').read_text(encoding='utf-8')
     return {**prepared, 'request_sha256': digest(prepared)}
 
 
 def validate_clip_plan(plan, *, task):
-    require(not list(Draft202012Validator(plan_schema()).iter_errors(plan)), 'INVALID_SHAPE', '/', 'exact ClipPlan schema required')
     runtime = task['runtime_context']
+    version = selected_version(runtime)
+    require(not list(Draft202012Validator(plan_schema(version)).iter_errors(plan)), 'INVALID_SHAPE', '/', 'exact ClipPlan schema required')
     require(plan['plan_id'] == runtime['plan_id'] and plan['revision_stamp'] == runtime['revision_stamp']
         and plan['coverage_sha256'] == digest(runtime['coverage_plan']), 'STALE_CONTEXT', '/clip_plan', 'plan must bind the exact accepted coverage and revision')
     clips, frames = plan['clips'], runtime['coverage_plan']['frame_intents']
@@ -166,9 +184,11 @@ def validate_clip_plan(plan, *, task):
         require(set(clip['utterance_ids']) <= set(task['required_utterance_ids']), 'UNKNOWN_SOURCE_ID', '/utterance_ids', 'only canonical covered utterances may be performed')
         require(any(option.get('enabled') is True and option.get('eligibility') == 'eligible'
             and option['capability']['max_input_images'] >= len(clip['frame_ids'])
-            and (option['capability']['min_output_duration_ms'] is not None and option['capability']['min_output_duration_ms'] <= clip['target_duration_ms'])
-            and (option['capability']['max_output_duration_ms'] is not None and clip['target_duration_ms'] <= option['capability']['max_output_duration_ms'])
-            for option in runtime['operation_options']), 'VIDEO_CAPABILITY_REPLAN', '/clips', 'complete image-grounded clip must fit an actual eligible rendering capability')
+            and (duration_range_intersects(clip['duration_authority'], option['capability']) if version else
+                (option['capability']['min_output_duration_ms'] is not None and option['capability']['min_output_duration_ms'] <= clip['target_duration_ms']
+                 and option['capability']['max_output_duration_ms'] is not None and clip['target_duration_ms'] <= option['capability']['max_output_duration_ms']))
+            for option in runtime['operation_options']), 'CAPABILITY_BLOCK' if version else 'VIDEO_CAPABILITY_REPLAN',
+            '/clips', 'complete image-grounded clip must fit an actual eligible rendering capability')
         if clip['existing_clock_id'] is not None:
             clock = clocks.get(clip['existing_clock_id'])
             require(clock is not None and clock['scene_id'] == clip['scene_id'] and clock['duration_ms'] == clip['target_duration_ms']
@@ -178,6 +198,11 @@ def validate_clip_plan(plan, *, task):
         else:
             existing_speech = {row['utterance_id'] for clock in clocks.values() for row in clock['dialogue_timing']}
             require(not set(clip['utterance_ids']) & existing_speech, 'CLOCK_CHANGED', '/clips', 'existing spoken timing cannot become newly authored timing')
+        if version:
+            validate_duration_choice(clip['duration_authority'], clip['target_duration_ms'],
+                dialogue_timing=clocks[clip['existing_clock_id']]['dialogue_timing'] if clip['existing_clock_id'] else ())
+            require(not clip['existing_clock_id'] or clip['duration_authority']['mode'] == 'fixed',
+                    'CLOCK_CHANGED', '/duration_authority', 'an existing authored clock cannot become delegated timing')
         spoken.extend(clip['utterance_ids'])
     require(len(claimed_clocks) == len(set(claimed_clocks)) and set(claimed_clocks) == set(clocks),
             'CLOCK_CHANGED', '/clips', 'preserve every existing authored clock exactly once, including silent intervals')
@@ -191,6 +216,7 @@ def validate_clip_plan(plan, *, task):
 
 def _validate_performance(result, task):
     runtime, plan = task['runtime_context'], task['runtime_context']['clip_plan']
+    version = selected_version(runtime)
     clips = result['clip_intents']
     require([row['clip_id'] for row in clips] == [row['clip_id'] for row in plan['clips']], 'CLIP_PARTITION', '/clip_intents', 'preserve complete accepted clip plan order')
     clocks = {clock['clock_id']: clock for clock in task['existing_clocks']}
@@ -201,7 +227,10 @@ def _validate_performance(result, task):
     catalog_artifacts = {asset['artifact']['artifact_id'] for entry in runtime['catalog']['entries'] for variant in entry['variants'] for asset in variant['assets']}
     sources = {row['object_id']: row['fields'] for row in task['authored_sources']}
     for clip, assigned in zip(clips, plan['clips'], strict=True):
-        validate('ClipIntent', clip)
+        validate(contract_type('ClipIntent', version), clip)
+        if version:
+            require(clip['duration_authority'] == assigned['duration_authority'], 'DURATION_AUTHORITY_CHANGED',
+                    '/duration_authority', 'performance must retain the exact accepted planner envelope')
         _intent_locks(clip, known)
         require(all(clip[key] == assigned[key] for key in ('clip_id', 'delivery_plan_id', 'scene_id', 'lane_id', 'chr_ids', 'narrative_purpose'))
             and clip['base_design']['selected_frame_ids'] == assigned['frame_ids'] == clip['required_frame_ids']
@@ -246,7 +275,9 @@ def accept_clip_authoring(*, prepared, raw_response):
         original = deepcopy(prepared)
         claimed = original.pop('request_sha256', None)
         require(original['format'] == FORMAT and digest(original) == claimed, 'STALE_OWNER_REQUEST', '/request_sha256', 'clip owner request changed')
-        require(original['response_schema'] == _output_schema(original['phase']), 'SCHEMA_DRIFT', '/response_schema', 'clip owner schema changed')
+        version = selected_version(original['task']['runtime_context'])
+        require(selected_version(original) == version, 'DIRECTOR_CONTRACT_MISMATCH', '/director_contract_version', 'saved request version changed')
+        require(original['response_schema'] == _output_schema(original['phase'], version), 'SCHEMA_DRIFT', '/response_schema', 'clip owner schema changed')
         value = json.loads(raw_response, object_pairs_hook=_strict_object)
         digest(value)
         require(not list(Draft202012Validator(original['response_schema']).iter_errors(value)), 'INVALID_SHAPE', '/', 'exact owner response schema required')
