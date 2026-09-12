@@ -6,12 +6,29 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 ---
 # Story Atom Runner
 
-The MS production integration now pins merged upstream main
-`84fbb573f3fc6c1a925ba1ac76a8f2558fe346bb` (Story Atom #126). This restores
-whole-source/graph semantic calls, exact Chrono speech ownership, bounded
-accepted-artifact recovery, and the reviewed legacy sibling input fence.
-The integration details are in the Orchid recovery section below. Deployment
-and same-project live proof remain pending; a repository pin is not a live build.
+The MS production integration pins merged upstream main
+`0cba3ca9962affcc482662c63aaa403a09910ea0` (Story Atom #127). It retains #126's
+whole-source/graph semantic calls and bounded accepted-artifact recovery, removes
+model completion flags, and compacts Chrono's output contract. Runtime owns
+execution tags and derived relationship edges; the scope policy owns grain once.
+An empirical capacity gate blocks unaffordable output shapes before submission.
+Morpheus projects that stop as system-owned contract repair, without a Retry action.
+See [[2026-09-12 Orchid Release Verification and First Recovery]] for release
+and live proof status; a repository pin is not evidence of a deployed build.
+
+## Semantic authority and derived artifacts
+
+A semantic artifact change may invalidate its semantic dependents. A stale derived
+mechanical artifact must instead be reconciled from its current semantic authority;
+it must not automatically regenerate its semantic parent.
+
+For speech, accepted Dialogue remains authoritative. Mechanical speech children
+are reconciled from its current text, mode, and speaker. Obsolete children retire
+with retained versions and audit, unchanged children remain unchanged, and accepted
+Dialogue receipt fingerprints remain intact. Changed speech children can require
+Chrono replacement because Chrono depends on them; they do not justify a new
+Dialogue purchase. Cloud checkpoint persistence must preserve this distinction
+through upload, scratch deletion, and restoration by a replacement worker.
 
 ## Historical integration at the preceding pin
 

@@ -7,7 +7,9 @@ updated: 2026-09-12
 This is a work-in-progress release record, not the completed end-to-end report.
 The only recovery target is
 `orchid__fresh_director_v2__20260912_1789198112557_48wptyg0gy2nzfer91f8n7832a`.
-No replacement project or paid recovery has been started during this repair.
+No replacement project was created. The subsequent deployed release and first
+paid recovery are recorded in [[2026-09-12 Orchid Release Verification and First Recovery]].
+The sections below retain the earlier implementation and review checkpoint.
 
 ## Implemented for review
 
