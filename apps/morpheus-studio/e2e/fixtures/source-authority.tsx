@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { OnboardingWizard } from '../../src/components/OnboardingWizard';
 import API from '../../src/services/api';
@@ -29,9 +29,12 @@ const project = { id: 'source-authority-fixture', name: 'Source authority fixtur
   creativityLevel: 'strict', progress: 0 } as Project;
 useMorpheusStore.setState({ currentProject: project, projects: [project], currentView: 'onboarding' });
 
-function Proof() {
+export function Proof() {
   const [result, setResult] = useState('No submission yet.');
-  report = setResult;
+  useEffect(() => {
+    report = setResult;
+    return () => { report = () => undefined; };
+  }, []);
   return <main>
     <p>Synthetic browser verification. No paid work or cloud writes.</p>
     <button onClick={() => {
