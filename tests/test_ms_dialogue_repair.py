@@ -93,14 +93,14 @@ def test_recovery_frontier_keeps_completed_source_prefix_out_of_plan(source_chec
         origin = source_checkpoint.parent.resolve()
         for file in origin.rglob('*'):
             if file.is_file():
-                asset = await cloud.put(project_id='story', user_id=db.user,
+                asset = await cloud.put(project_id='test-project', user_id=db.user,
                     content=file.read_bytes(), media_type='application/octet-stream', role='checkpoint')
                 saved[str(file.relative_to(origin))] = asset.artifact_id
         assert origin.is_relative_to(tmp_path.resolve())
         shutil.rmtree(origin)
         assert not origin.exists()
         for name, artifact_id in saved.items():
-            _, content = await cloud.read(project_id='story', user_id=db.user, artifact_id=artifact_id)
+            _, content = await cloud.read(project_id='test-project', user_id=db.user, artifact_id=artifact_id)
             target = replacement / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
