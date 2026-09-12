@@ -724,7 +724,7 @@ def test_run_stage4_comic_requires_stage3_pages(
     assert list(result.phases) == ["7", "8"]
 
 
-def test_select_intake_files_declared_plus_pitch_and_exclusions(tmp_path: Path) -> None:
+def test_select_intake_files_declared_source_excludes_derived_pitch(tmp_path: Path) -> None:
     project = _make_project(tmp_path, source_files=["source_files/story.txt"])
     source_dir = project / "source_files"
     (source_dir / "story.txt").write_text("Story.", encoding="utf-8")
@@ -738,7 +738,7 @@ def test_select_intake_files_declared_plus_pitch_and_exclusions(tmp_path: Path) 
 
     selected = select_intake_files(project)
     names = [item.name for item in selected]
-    assert names == ["story.txt", "pitch.md"]
+    assert names == ["story.txt"]
     assert all(item.is_absolute() for item in selected)
 
 

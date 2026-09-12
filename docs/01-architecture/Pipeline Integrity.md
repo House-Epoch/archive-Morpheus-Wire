@@ -10,6 +10,29 @@ preparation from an invalid graph. No paid media from unverified preparation.
 
 ## Source coordinates (`cho_` and every `extent`)
 
+One logical source revision contributes authoritative coordinates once. Uploaded
+manuscripts are canonical source; project pitches, notes and other derived
+documents do not gain source authority by containing manuscript text. A
+prompt-only project's submitted pitch is its canonical seed. An additional
+document participates only when its source-index record explicitly declares
+canonical authority. Legacy composite pitches accompanying manuscript uploads
+are derived by provenance, regardless of text equality.
+
+The source-index `authority` field distinguishes `canonical` from `derived`.
+Intake reports document hashes, authority and complete-body containment before
+authoring. Multiple authoritative documents containing the same complete body
+stop the purchase. A preserved grid containing material now identified as
+derived stops with `SOURCE_AUTHORITY_REPAIR`; selecting the right files on a
+new intake does not repair an existing checkpoint.
+
+Semantic artifact changes may invalidate semantic dependents. A stale mechanical
+artifact is reconciled from its current semantic parent; it does not by itself
+authorize regenerating that parent. Source-authority reconciliation preserves
+paid responses and history, proves each retained record's canonical revision and
+range, and requires a cloud checkpoint publication and fresh restoration before
+recovery. A failed Chrono response remains failed even if a later source repair
+would make some of its placements usable.
+
 Story Atom intake writes a 1-based, width-72 `source/grid.json`. Agents emit
 integer row pairs. Those numbers are never clamped.
 

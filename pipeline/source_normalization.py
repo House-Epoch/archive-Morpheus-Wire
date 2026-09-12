@@ -237,8 +237,12 @@ def persist_normalized_source(
     project_dir: Path,
     source_path: Path,
     text: str,
+    *,
+    authority: str = "canonical",
 ) -> dict[str, Any]:
     """Persist normalized text and a content-addressed coordinate index."""
+    if authority not in {"canonical", "derived"}:
+        raise ValueError("source authority must be canonical or derived")
     root = Path(project_dir).resolve()
     source = Path(source_path).resolve()
     try:
@@ -257,6 +261,7 @@ def persist_normalized_source(
         "sourcePath": rel_source,
         "lineCount": normalized.text.count("\n") + 1,
         "tabWidth": DEFAULT_TAB_WIDTH,
+        "authority": authority,
     }
     index_path = root / "source_files" / "source_index.json"
     try:
