@@ -1,8 +1,9 @@
 begin;
-create function public.morpheuswire_project_execution_lifecycle(p_run_id uuid)
+create function public.morpheuswire_project_execution_lifecycle(p_run_id uuid,p_historical boolean default false)
 returns void language plpgsql security definer set search_path=pg_catalog,public as $$
 declare r jsonb; b jsonb; j jsonb; current_job jsonb; result jsonb; s text; reason text;
   owner uuid; project text; root uuid; child uuid; diagnostic jsonb; t timestamptz:=clock_timestamp();
+  source_start timestamptz; source_end timestamptz;
 begin
   select to_jsonb(x) into r from public.morpheuswire_production_runs x where run_id=p_run_id;
   if r is null then return; end if;
@@ -29,10 +30,19 @@ begin
         'pipeline_job_id',j->>'id','stage',j#>>'{payload,ms_director,operation}','operation',j->>'job_key',
         'actor_type','worker','actor_name','pipeline_worker','time_accuracy','observed'));
     end if;
-    update public.morpheuswire_execution_spans set status=s,reason_code=reason,time_accuracy='observed',duration_ms=null,
+    source_start:=(j->>'started_at')::timestamptz;
+    source_end:=case when s in ('complete','blocked','failed','canceled') then (j->>'completed_at')::timestamptz end;
+    update public.morpheuswire_execution_spans set status=s,reason_code=reason,
+      started_at=coalesce(source_start,started_at),
+      time_accuracy=case when not p_historical and source_start is not null
+        and (s not in ('complete','blocked','failed','canceled') or source_end is not null) then 'exact' else 'observed' end,
+      duration_ms=case when not p_historical and source_end>=source_start then (extract(epoch from source_end-source_start)*1000)::bigint end,
       output_reference=coalesce(result->'assembly_reference',result->'result_reference',result->'output_reference'),
       diagnostic_reference=case when s in ('blocked','waiting') then result->'diagnostic_reference' end,
-      ended_at=case when s in ('complete','blocked','failed','canceled') then coalesce(ended_at,t) end,
+      ended_at=case when s in ('complete','blocked','failed','canceled') then coalesce(source_end,ended_at,t) end,
+      metadata=metadata||jsonb_build_object('observed_at',t,'source_updated_at',j->'updated_at',
+        'source_started_at',source_start,'source_completed_at',source_end)
+        ||case when p_historical then jsonb_build_object('historical_projection',true) else '{}'::jsonb end,
       wait_kind=case when s='waiting' then 'provider_response' when s='blocked' then 'owner_or_operator' when s='pending' then 'worker_claim' end,
       wait_target=case when s in ('waiting','pending','blocked') then j->>'id' end,
       next_action_at=case when s in ('waiting','pending') then (j->>'next_eligible_at')::timestamptz end,
@@ -57,8 +67,17 @@ begin
       s:='blocked'; reason:='provider_recovery_requires_action';
     else s:='waiting'; reason:='provider_recovery_window_active'; end if;
   end if;
-  update public.morpheuswire_execution_spans set status=s,reason_code=reason,time_accuracy='observed',duration_ms=null,
-    ended_at=case when s in ('complete','blocked','failed','canceled') then coalesce(ended_at,t) end,
+  source_start:=(r->>'created_at')::timestamptz;
+  source_end:=case when s='canceled' then (r->>'closed_at')::timestamptz
+    when s in ('complete','blocked','failed') then (current_job->>'completed_at')::timestamptz end;
+  update public.morpheuswire_execution_spans set status=s,reason_code=reason,
+    started_at=coalesce(source_start,started_at),
+    time_accuracy=case when not p_historical and source_start is not null
+      and (s not in ('complete','blocked','failed','canceled') or source_end is not null) then 'exact' else 'observed' end,
+    duration_ms=case when not p_historical and source_end>=source_start then (extract(epoch from source_end-source_start)*1000)::bigint end,
+    ended_at=case when s in ('complete','blocked','failed','canceled') then coalesce(source_end,ended_at,t) end,
+    metadata=metadata||jsonb_build_object('observed_at',t,'source_created_at',source_start,'source_ended_at',source_end)
+      ||case when p_historical then jsonb_build_object('historical_projection',true) else '{}'::jsonb end,
     output_reference=case when s='complete' then result->'assembly_reference' end,
     diagnostic_reference=diagnostic->'diagnostic_reference',
     wait_kind=case when s='waiting' then case when reason='awaiting_next_production_stage' then 'stage_dispatch' else 'provider_response' end
@@ -137,29 +156,49 @@ begin
           perform public.morpheuswire_project_attempt_trace(related.id,true);
         end loop;
       end if;
-      perform public.morpheuswire_project_execution_lifecycle(e.production_run_id);
+      perform public.morpheuswire_project_execution_lifecycle(e.production_run_id,e.entity_type='reconcile_run');
       root:=extensions.uuid_generate_v5(e.production_run_id,'morpheus.execution.root/v1');
       insert into public.morpheuswire_state_transitions(id,trace_id,project_id,owner_user_id,production_run_id,
-        entity_type,entity_id,from_state,to_state,reason_code,reason_reference,span_id,created_at,source_sequence)
+        entity_type,entity_id,from_state,to_state,reason_code,reason_reference,span_id,created_at,source_sequence,occurred_at,observed_at)
       values(e.id,e.production_run_id,e.project_id,e.owner_user_id,e.production_run_id,e.entity_type,e.entity_id,
         e.from_state,e.to_state,e.reason_code,e.reason_reference,
         case when e.entity_type='pipeline_job' then extensions.uuid_generate_v5(e.entity_id::uuid,'morpheus.execution.job/v1')
-          when e.entity_type in ('production_attempt','provider_recovery','reasoning_replacement') then e.entity_id::uuid else root end,e.created_at,e.sequence)
+          when e.entity_type in ('production_attempt','provider_recovery','reasoning_replacement') then e.entity_id::uuid else root end,e.created_at,e.sequence,e.occurred_at,clock_timestamp())
       on conflict(id) do nothing;
       if e.entity_type='provider_recovery' and e.to_state='response_unavailable' then
         insert into public.morpheuswire_state_transitions(id,trace_id,project_id,owner_user_id,production_run_id,
-          entity_type,entity_id,from_state,to_state,reason_code,reason_reference,span_id,created_at)
+          entity_type,entity_id,from_state,to_state,reason_code,reason_reference,span_id,created_at,occurred_at,observed_at)
         values(extensions.uuid_generate_v5(e.id,'replacement_required'),e.production_run_id,e.project_id,e.owner_user_id,e.production_run_id,
-          'provider_replacement',e.entity_id,'response_unavailable','replacement_required','provider_replacement_required',e.reason_reference,e.entity_id::uuid,e.created_at)
+          'provider_replacement',e.entity_id,'response_unavailable','replacement_required','provider_replacement_required',e.reason_reference,e.entity_id::uuid,e.created_at,e.occurred_at,clock_timestamp())
           on conflict(id) do nothing;
       end if;
       perform public.morpheuswire_check_execution_invariants(e.production_run_id);
       update public.morpheuswire_execution_outbox set projected_at=clock_timestamp(),projection_attempts=projection_attempts+1,error_code=null where id=e.id;
+      update public.morpheuswire_observability_anomalies set resolved_at=clock_timestamp()
+        where trace_id=e.production_run_id and entity_type='execution_outbox' and entity_id=e.id::text
+          and reason_code='execution_projection_parked' and resolved_at is null;
       done:=done+1;
     exception when others then
       failed:=failed+1;
       update public.morpheuswire_execution_outbox set projection_attempts=projection_attempts+1,
-        error_code=SQLSTATE,next_attempt_at=clock_timestamp()+interval '60 seconds' where id=e.id;
+        error_code=SQLSTATE,last_projection_error_at=clock_timestamp(),next_attempt_at=clock_timestamp()+interval '60 seconds' where id=e.id;
+      if e.projection_attempts+1>=5 then
+        begin
+          insert into public.morpheuswire_observability_anomalies(trace_id,project_id,owner_user_id,production_run_id,
+            entity_type,entity_id,reason_code,severity,details)
+          values(e.production_run_id,e.project_id,e.owner_user_id,e.production_run_id,'execution_outbox',e.id::text,
+            'execution_projection_parked',case when e.entity_type='reasoning_replacement'
+              or e.reason_code in ('provider_response_unavailable','provider_recovery_window_exhausted','provider_replacement_authorized')
+              or (e.entity_type='production_attempt' and e.to_state in ('submitted','reconcile_required'))
+              then 'critical' else 'warning' end,
+            jsonb_build_object('source_entity_type',e.entity_type,'source_entity_id',e.entity_id,
+              'source_reason_code',e.reason_code,'projection_attempts',e.projection_attempts+1,'error_code',SQLSTATE))
+          on conflict(trace_id,entity_type,entity_id,reason_code) do update set last_seen_at=clock_timestamp(),resolved_at=null;
+        exception when others then
+          -- Even the failure-reporting path is isolated from the batch.
+          raise warning 'execution_projection_parked_anomaly_failed sqlstate=%',SQLSTATE;
+        end;
+      end if;
       -- This subtransaction has rolled back only read-model writes. The source
       -- transaction committed before this consumer started.
     end;
@@ -167,10 +206,10 @@ begin
   perform set_config('morpheus.observability_projection',coalesce(old_projection,''),true);
   return jsonb_build_object('projected',done,'failed',failed);
 end $$;
-revoke all on function public.morpheuswire_project_execution_lifecycle(uuid) from public,anon,authenticated;
+revoke all on function public.morpheuswire_project_execution_lifecycle(uuid,boolean) from public,anon,authenticated;
 revoke all on function public.morpheuswire_check_execution_invariants(uuid) from public,anon,authenticated;
 revoke all on function public.morpheuswire_project_execution_outbox(integer) from public,anon,authenticated;
-grant execute on function public.morpheuswire_project_execution_lifecycle(uuid) to service_role;
+grant execute on function public.morpheuswire_project_execution_lifecycle(uuid,boolean) to service_role;
 grant execute on function public.morpheuswire_check_execution_invariants(uuid) to service_role;
 grant execute on function public.morpheuswire_project_execution_outbox(integer) to service_role;
 
@@ -181,7 +220,9 @@ begin
   if p_limit not between 1 and 50 then raise exception 'execution_projection_batch_invalid'; end if;
   for r in select pr.run_id,pr.project_id,pr.owner_user_id,
       greatest(pr.updated_at,coalesce((select max(a.updated_at) from public.morpheuswire_production_attempts a where a.run_id=pr.run_id),pr.updated_at),
-        coalesce((select max(j.updated_at) from public.morpheuswire_pipeline_jobs j where j.payload#>>'{ms_director,run_id}'=pr.run_id::text),pr.updated_at)) source_updated_at
+        coalesce((select max(j.updated_at) from public.morpheuswire_pipeline_jobs j where j.payload#>>'{ms_director,run_id}'=pr.run_id::text),pr.updated_at),
+        coalesce((select max(rec.updated_at) from public.morpheuswire_provider_recovery rec where rec.trace_id=pr.run_id),pr.updated_at),
+        coalesce((select max(rr.created_at) from public.morpheuswire_reasoning_replacements rr where rr.run_id=pr.run_id),pr.updated_at)) source_updated_at
     from public.morpheuswire_production_runs pr
     left join public.morpheuswire_execution_spans root on root.id=extensions.uuid_generate_v5(pr.run_id,'morpheus.execution.root/v1')
     where not exists(select 1 from public.morpheuswire_execution_outbox e where e.production_run_id=pr.run_id and e.projected_at is null)
@@ -191,7 +232,12 @@ begin
         or exists(select 1 from public.morpheuswire_pipeline_jobs j left join public.morpheuswire_execution_spans s
           on s.id=extensions.uuid_generate_v5(j.id,'morpheus.execution.job/v1')
           where j.payload#>>'{ms_director,run_id}'=pr.run_id::text and j.job_key in ('production_prepare','frame_generation','video_generation')
-          and (s.id is null or j.updated_at>s.updated_at)))
+          and (s.id is null or j.updated_at>s.updated_at))
+        or exists(select 1 from public.morpheuswire_provider_recovery rec left join public.morpheuswire_execution_spans s on s.id=rec.attempt_id
+          where rec.trace_id=pr.run_id and (s.id is null or rec.updated_at>s.updated_at))
+        or exists(select 1 from public.morpheuswire_reasoning_replacements rr left join public.morpheuswire_execution_spans s on s.id=rr.original_attempt_id
+          where rr.run_id=pr.run_id and (s.id is null or rr.created_at>s.updated_at
+            or s.metadata->>'replacement_attempt_id' is distinct from rr.replacement_attempt_id::text)))
     order by pr.updated_at desc,pr.run_id limit p_limit loop
     insert into public.morpheuswire_execution_outbox(id,production_run_id,project_id,owner_user_id,entity_type,entity_id,
       to_state,reason_code,facts)

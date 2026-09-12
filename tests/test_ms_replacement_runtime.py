@@ -12,12 +12,16 @@ from pipeline.production.recovery import recover_paid_requests
 from web.routes.production_runs import storage_replacement_target
 
 
-def test_missing_response_action_requires_exact_classified_pending_or_recovery_shape():
+@pytest.mark.parametrize('status', ['operator_reconciliation', 'replacement_required'])
+def test_missing_response_action_requires_exact_classified_pending_or_recovery_shape(status):
     attempt = str(uuid4())
     detail = {'format': 'ms.paid_recovery/v1', 'results': [{'attempt_id': attempt,
-        'result': {'status': 'operator_reconciliation', 'reason': 'provider_response_unavailable'}}]}
+        'result': {'status': status, 'reason': 'provider_response_unavailable'}}]}
     assert storage_replacement_target(detail, failure_kind='provider_response_unavailable') == attempt
     assert storage_replacement_target(detail) is None
+    ambiguous = deepcopy(detail)
+    ambiguous['results'][0]['result']['reason'] = 'provider_recovery_window_exhausted'
+    assert storage_replacement_target(ambiguous, failure_kind='provider_response_unavailable') is None
     assert storage_replacement_target({'format': 'ms.director_pending/v1', 'attempt_id': attempt,
         'provider_reason': 'provider_response_unavailable'}, failure_kind='provider_response_unavailable') == attempt
     assert storage_replacement_target({'message': 'provider_response_unavailable', 'attempt_id': attempt},

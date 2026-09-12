@@ -11,7 +11,8 @@ _BEARER = re.compile(r'\bBearer\s+[^\s,;"\']+', re.I)
 _KEY = re.compile(r'\b(?:sk|xai|sb_secret|sb_publishable)[-_][A-Za-z0-9_-]{12,}\b')
 _URL = re.compile(r'https?://[^\s<>"\']+')
 _BODY_KEYS = frozenset({'prompt', 'context', 'response_body', 'request_body', 'body', 'body_base64', 'headers', 'messages',
-    'reasoning', 'chain_of_thought', 'analysis', 'scratchpad', 'reasoning_content'})
+    'reasoning', 'chain_of_thought', 'analysis', 'scratchpad', 'reasoning_content',
+    'check_token', 'fence_token', 'lease_token', 'project_fence_token'})
 
 
 def redact_observability_payload(value, *, secrets: tuple[str, ...] | None = None, text_limit: int | None = 4000):

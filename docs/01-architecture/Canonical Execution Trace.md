@@ -51,7 +51,21 @@ soft, reports a redacted SQLSTATE warning, and is repaired by reconciliation.
 A broken projector must never roll back a reservation, response receipt,
 settlement, recovery decision or replacement authorization. Observability may
 be incomplete; financial state must remain correct. Outbox lag/failures are
-visible instead of being misrepresented as an up-to-date trace.
+visible instead of being misrepresented as an up-to-date trace. Five failed
+projection attempts park an immutable event and emit `execution_projection_parked`.
+Ordinary projection failures are warnings; submitted financial uncertainty,
+replacement authorization and terminal recovery evidence are critical. Failed
+anomaly persistence cannot abort the batch or an authoritative transaction.
+
+Reconciliation compares runs, production jobs, attempts, provider recovery
+`updated_at` and replacement `created_at` (the immutable authorization table has
+no `updated_at`). It also detects absent replacement lineage. A pending or parked
+event suppresses duplicate reconciliation work for that run.
+
+The projector initially runs as an independent task in the worker service.
+This is an implementation phase, not the final deployment topology. Its interface
+accepts only a database client, stop event and timing configuration; it has no
+worker globals, job claims or fences. It can run as a separate workload later.
 
 The diagnostic is a read model. Refreshing it may update only observability
 records; it cannot authorize replacement or mutate a job, run, recovery or
@@ -60,15 +74,28 @@ deterministic stage/creation ordering for terminal fallback. Maintenance jobs
 and historical heartbeat updates cannot displace it.
 
 Do not infer authoritative history from stdout or invent historical span
-durations. Projected spans expose `time_accuracy = observed`, `observed_at`
-and `historical_projection` when backfilled. Awaited SDK spans may expose
-`time_accuracy = exact`; outbox transition timestamps are captured at the
-source transaction. An unknown duration stays null.
+durations. Backfills expose `time_accuracy = observed` and
+`historical_projection = true`. Transitions preserve nullable source
+`occurred_at` separately from projector `observed_at`; enqueue `created_at`
+and immutable sequence retain capture/replay order. New provider attempt spans
+use authoritative attempt creation and lifecycle timestamps. Jobs use their
+recorded start/completion timestamps when available. A source without a usable
+timestamp remains explicitly observed, with an unknown duration left null.
 
 Provider recovery and replacement authorization are first-class projection
 inputs. Original provider spans retain their request identity and uncertain
 liability after supersession. Replacement attempts get separate spans and
-explicit original-attempt lineage. Root and job lifecycle projections finish
+explicit original-attempt lineage. Authorized replacements share one logical
+agent span determined by the original attempt; each provider retains its own
+span. A semantic rerun without replacement lineage gets a new agent span.
+Replaying an original attempt refreshes the logical agent from its latest
+replacement leaf, not from the superseded request. `agent_role` describes the
+agent; `purpose` separately records normal, contract repair or semantic replan,
+and `target_id` identifies the frame or other work target.
+
+The attempt projector delegates identity/context loading, root/job creation,
+logical agent projection, provider projection and logical-agent refresh to
+internal helpers. None of these helpers mutate authority. Root and job lifecycle projections finish
 terminal spans. Open spans expose `wait_kind`, `wait_target`, `next_action_at`
 and `timeout_at` when their authority provides those facts.
 
@@ -77,7 +104,12 @@ and `timeout_at` when their authority provides those facts.
 Provider recovery retains the attempt and exact provider request, first and
 last unavailable checks, next eligible check, expiry and check count. Scheduling
 honors the durable next check and has a terminal outcome. Expiry requires an
-explicit replacement authorization; the original liability remains unresolved.
+explicit recovery classification; the original liability remains unresolved.
+`provider_response_unavailable` requires supported evidence for the exact
+original request and exposes `replacement_required`, subject to existing explicit
+authorization checks. `provider_recovery_window_exhausted` means the bounded
+window expired with ambiguous evidence and exposes `operator_reconciliation`.
+Expiry alone does not constitute evidence that replacement is safe.
 
 Current spending repair policy does not read legacy repair holds. Existing
 `repair_policy.py`, append validation and machine-look classification are reused
@@ -101,6 +133,12 @@ OpenTelemetry mapping is optional and uses the canonical identity. No external
 collector or account is required to execute or inspect a run.
 
 ## Implementation and acceptance
+
+Broad Story Atom/validator/Storage instrumentation and Inspector work are held
+until existing paid reasoning, recovery, worker and Director suites pass and one
+real canary proves prepare, frame, unavailable provider, authorized replacement
+and completion in a consistent trace. Bounded recovery and Studio authorization
+visibility have separate live proof; they do not establish replacement completion.
 
 1. Deploy and live-prove bounded unavailable-response recovery and preserved
    financial/artifact state, including worker replacement.

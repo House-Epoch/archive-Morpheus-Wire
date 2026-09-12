@@ -18,12 +18,12 @@ before(async()=>{
     create table user_projects(id text primary key,owner_user_id uuid);
     create table morpheuswire_production_budgets(id uuid primary key,project_id text,owner_user_id uuid,
       held_micro_usd bigint default 2600000,committed_micro_usd bigint default 0,state text default 'authorized');
-    create table morpheuswire_production_attempts(id uuid primary key,run_id uuid,status text,category text,updated_at timestamptz default now());
+    create table morpheuswire_production_attempts(id uuid primary key,run_id uuid,status text,category text,created_at timestamptz default now(),updated_at timestamptz default now());
     create table morpheuswire_production_runs(run_id uuid primary key,project_id text,owner_user_id uuid,status text,context jsonb,updated_at timestamptz default now());
     create table morpheuswire_pipeline_jobs(id uuid primary key,project_id text,owner_user_id uuid,status text,payload jsonb,result jsonb,
       job_key text default 'frame_generation',created_at timestamptz default now(),updated_at timestamptz default now());
     create table morpheuswire_reasoning_replacements(authorization_id uuid primary key,run_id uuid,original_attempt_id uuid,replacement_attempt_id uuid,
-      original_provider_request_id text,original_request_digest text,original_maximum_micro_usd bigint,proof_reference jsonb);
+      original_provider_request_id text,original_request_digest text,original_maximum_micro_usd bigint,proof_reference jsonb,created_at timestamptz default clock_timestamp());
     create table morpheuswire_project_execution_fences(project_id text,status text,lease_token uuid,fence_version bigint,owner_job_id uuid,expires_at timestamptz);
     create table morpheuswire_teams(id uuid primary key);
     create table morpheuswire_team_members(team_id uuid,user_id uuid);
@@ -74,6 +74,8 @@ test('committed reservation, agent and provider converge through the outbox with
   assert.equal(provider.status,'pending'); assert.equal(provider.trace_id,run);
   const agent=(await db.query('select * from morpheuswire_agent_runs where span_id=$1',[provider.parent_span_id])).rows[0];
   assert.equal(agent.attempt_id,attempt); assert.equal(agent.status,'pending');
+  assert.equal(agent.agent_role,'observer'); assert.equal(agent.agent_name,'frame_observer');
+  assert.equal(agent.purpose,'normal'); assert.equal(agent.target_id,'scene_1');
   await db.query(`insert into morpheuswire_pipeline_jobs(id,project_id,owner_user_id,status,payload)
     values($1,'project',$2,'running',$3)`,[job,owner,{ms_director:{run_id:run,operation:'frames'},dispatch_revision:'sha',worker_build_revision:'sha'}]);
   await db.query("update morpheuswire_production_attempts set status='submitting',job_id=$2 where id=$1",[attempt,job]);
@@ -265,7 +267,7 @@ test('cold recovery keeps its deadline, suppresses early checks, and projects ex
   await project();
   span=(await db.query('select * from morpheuswire_execution_spans where id=$1',[f.attemptId])).rows[0];
   assert.equal(span.status,'blocked'); assert.equal(span.metadata.replacement_status,'replacement_required');
-  assert.equal(span.reason_code,'provider_response_unavailable'); assert.equal(span.time_accuracy,'observed');
+  assert.equal(span.reason_code,'provider_response_unavailable'); assert.equal(span.time_accuracy,'exact');
   const agent=(await db.query('select * from morpheuswire_execution_spans where id=$1',[span.parent_span_id])).rows[0];
   assert.equal(agent.status,'blocked');
   let diagnostic=(await db.query('select * from morpheuswire_run_diagnostics where production_run_id=$1',[f.runId])).rows[0];
@@ -276,7 +278,7 @@ test('cold recovery keeps its deadline, suppresses early checks, and projects ex
   assert.ok(transitions.some(x=>x.to_state==='response_unavailable')); assert.ok(transitions.some(x=>x.to_state==='replacement_required'));
   const replacementId=randomUUID();
   const originalBefore=(await db.query('select * from morpheuswire_production_attempts where id=$1',[f.attemptId])).rows[0];
-  await db.query(`insert into morpheuswire_reasoning_replacements values($1,$2,$3,$4,'original-request',$5,2600000,$6)`,
+  await db.query(`insert into morpheuswire_reasoning_replacements(authorization_id,run_id,original_attempt_id,replacement_attempt_id,original_provider_request_id,original_request_digest,original_maximum_micro_usd,proof_reference) values($1,$2,$3,$4,'original-request',$5,2600000,$6)`,
     [randomUUID(),f.runId,f.attemptId,replacementId,'d'.repeat(64),f.reference]);
   await project();
   const originalAfter=(await db.query('select * from morpheuswire_production_attempts where id=$1',[f.attemptId])).rows[0];
@@ -290,6 +292,19 @@ test('cold recovery keeps its deadline, suppresses early checks, and projects ex
   await project();
   const replacement=(await db.query('select * from morpheuswire_execution_spans where id=$1',[replacementId])).rows[0];
   assert.equal(replacement.metadata.original_attempt_id,f.attemptId); assert.notEqual(replacement.id,span.id);
+  assert.equal(replacement.parent_span_id,span.parent_span_id);
+  assert.equal((await db.query("select count(*)::int n from morpheuswire_execution_spans where trace_id=$1 and actor_type='agent'",[f.runId])).rows[0].n,1);
+  // Replaying the original event must not overwrite the current logical agent.
+  await rpc('project_attempt_trace',[f.attemptId,false]);
+  assert.equal((await db.query('select status from morpheuswire_execution_spans where id=$1',[span.parent_span_id])).rows[0].status,'pending');
+  await db.query("update morpheuswire_production_attempts set status='complete',actual_micro_usd=1,provider_request_id='replacement-request' where id=$1",[replacementId]);
+  await project();
+  assert.equal((await db.query('select status from morpheuswire_execution_spans where id=$1',[span.parent_span_id])).rows[0].status,'complete');
+  const rerun=randomUUID();
+  await db.query(`insert into morpheuswire_production_attempts(id,run_id,status,category,job_id,target_id,tariff_snapshot,purpose)
+    values($1,$2,'reserved','agent',$3,'frame:observer',$4,'semantic_replan')`,[rerun,f.runId,f.jobId,{provider:'xai',model:'test',operation:'responses'}]);
+  await project();
+  assert.notEqual((await db.query('select parent_span_id from morpheuswire_execution_spans where id=$1',[rerun])).rows[0].parent_span_id,span.parent_span_id);
   assert.equal((await db.query('select provider_request_id from morpheuswire_execution_spans where id=$1',[span.id])).rows[0].provider_request_id,'original-request');
 });
 
@@ -313,7 +328,7 @@ test('invariants detect conflicting recovery, liability, completion and evidence
   await f.step('unavailable',f.observation);
   await project();
   const replacement=randomUUID();
-  await db.query(`insert into morpheuswire_reasoning_replacements values($1,$2,$3,$4,'wrong-request',$5,999,$6)`,
+  await db.query(`insert into morpheuswire_reasoning_replacements(authorization_id,run_id,original_attempt_id,replacement_attempt_id,original_provider_request_id,original_request_digest,original_maximum_micro_usd,proof_reference) values($1,$2,$3,$4,'wrong-request',$5,999,$6)`,
     [randomUUID(),f.runId,f.attemptId,replacement,'wrong-digest',f.reference]);
   // A different recovery remains active so a completed diagnostic is contradictory.
   const second=randomUUID();
@@ -338,6 +353,43 @@ test('invariants detect conflicting recovery, liability, completion and evidence
   assert.deepEqual((await db.query('select * from morpheuswire_production_attempts where run_id=$1 order by id',[f.runId])).rows,before);
   const event=(await db.query('select id from morpheuswire_execution_outbox where production_run_id=$1 limit 1',[f.runId])).rows[0];
   await assert.rejects(db.query('update morpheuswire_execution_outbox set reason_reference=$2 where id=$1',[event.id,{artifact_id:randomUUID()}]),/execution_outbox_evidence_immutable/);
+});
+
+test('reconciliation catches lost recovery and replacement events without an attempt update',async()=>{
+  const f=await recoveryFixture();
+  await project();
+  const attemptBefore=(await db.query('select * from morpheuswire_production_attempts where id=$1',[f.attemptId])).rows[0];
+  // Simulate enqueue failure, then restore it before the independent sweep.
+  await db.exec('alter table morpheuswire_provider_recovery disable trigger execution_projection_outbox');
+  try { await f.step('unavailable',f.observation); }
+  finally { await db.exec('alter table morpheuswire_provider_recovery enable trigger execution_projection_outbox'); }
+  assert.ok(await rpc('reconcile_execution_projection',[10])>=1);
+  await project();
+  assert.equal((await db.query('select status from morpheuswire_execution_spans where id=$1',[f.attemptId])).rows[0].status,'waiting');
+  const replacement=randomUUID();
+  await db.exec('alter table morpheuswire_reasoning_replacements disable trigger execution_projection_outbox');
+  try {
+    await db.query(`insert into morpheuswire_reasoning_replacements(authorization_id,run_id,original_attempt_id,replacement_attempt_id,
+      original_provider_request_id,original_request_digest,original_maximum_micro_usd,proof_reference)
+      values($1,$2,$3,$4,'original-request',$5,2600000,$6)`,[randomUUID(),f.runId,f.attemptId,replacement,'d'.repeat(64),f.reference]);
+  } finally { await db.exec('alter table morpheuswire_reasoning_replacements enable trigger execution_projection_outbox'); }
+  assert.ok(await rpc('reconcile_execution_projection',[10])>=1);
+  await project();
+  assert.equal((await db.query('select metadata from morpheuswire_execution_spans where id=$1',[f.attemptId])).rows[0].metadata.replacement_attempt_id,replacement);
+  assert.deepEqual((await db.query('select * from morpheuswire_production_attempts where id=$1',[f.attemptId])).rows[0],attemptBefore);
+  assert.equal(await rpc('reconcile_execution_projection',[10]),0);
+});
+
+test('delayed projection preserves authoritative occurrence time and immutable event evidence',async()=>{
+  const f=await recoveryFixture();
+  const occurred='2026-09-10T12:30:00.000Z';
+  await db.query("update morpheuswire_production_attempts set status='complete',actual_micro_usd=1,updated_at=$2 where id=$1",[f.attemptId,occurred]);
+  const event=(await db.query("select * from morpheuswire_execution_outbox where entity_id=$1 and to_state='complete'",[f.attemptId])).rows[0];
+  await project();
+  const transition=(await db.query('select * from morpheuswire_state_transitions where id=$1',[event.id])).rows[0];
+  assert.equal(new Date(transition.occurred_at).toISOString(),occurred);
+  assert.ok(new Date(transition.observed_at)>new Date(transition.occurred_at));
+  await assert.rejects(db.query('update morpheuswire_execution_outbox set occurred_at=now() where id=$1',[event.id]),/execution_outbox_evidence_immutable/);
 });
 
 test('projection retry is bounded and a successful export finalizes root and job',async()=>{
@@ -366,5 +418,8 @@ test('projection retry is bounded and a successful export finalizes root and job
   assert.equal((await rpc('project_execution_outbox',[100])).failed,0);
   const parked=(await db.query('select projection_attempts,error_code,projected_at from morpheuswire_execution_outbox where entity_id=$1',[broken])).rows[0];
   assert.equal(parked.projection_attempts,5); assert.ok(parked.error_code); assert.equal(parked.projected_at,null);
+  const anomaly=(await db.query("select severity,details from morpheuswire_observability_anomalies where trace_id=$1 and reason_code='execution_projection_parked' and resolved_at is null",[f.runId])).rows[0];
+  assert.equal(anomaly.severity,'critical'); assert.equal(anomaly.details.source_entity_id,broken);
+  assert.equal(anomaly.details.projection_attempts,5);
   assert.equal((await db.query('select status from morpheuswire_production_attempts where id=$1',[broken])).rows[0].status,'submitted');
 });

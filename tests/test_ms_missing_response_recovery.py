@@ -60,7 +60,7 @@ async def test_missing_deadline_survives_discard_and_parks_without_refunding_or_
     service, transport = fresh()
     transport.retrieve.side_effect = missing()
     result = await service.execute(**opts)
-    assert result['status'] == 'operator_reconciliation'
+    assert result['status'] == 'replacement_required'
     assert result['reason'] == 'provider_response_unavailable'
     transport.retrieve.assert_awaited_once_with(RESPONSE)
     transport.submit.assert_not_called()

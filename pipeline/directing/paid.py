@@ -553,9 +553,8 @@ class PaidImageDirector:
                     evidence = await self._read(project_id, user_id, reference, 'observation')
                     if _unavailable_response(evidence, request_digest=request_digest,
                                              provider_request_id=attempt['provider_request_id']):
-                        await recovery.unavailable(evidence, reference)
-                        return {'status': 'operator_reconciliation', 'reason': 'provider_response_unavailable',
-                                'attempt': attempt, 'http_status': 404, 'diagnostic_reference': reference}
+                        schedule = await recovery.unavailable(evidence, reference)
+                        return {**recovery.pending(schedule, attempt), 'http_status': 404}
                     if _provider_storage_limit(evidence, request_digest=request_digest,
                                                provider_request_id=attempt['provider_request_id']):
                         return {'status': 'operator_reconciliation', 'reason': 'provider_storage_limit',

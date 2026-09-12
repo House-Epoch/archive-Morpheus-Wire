@@ -13,11 +13,13 @@ create table public.morpheuswire_execution_outbox (
   reason_code text not null,
   reason_reference jsonb,
   facts jsonb not null default '{}'::jsonb,
+  occurred_at timestamptz,
   created_at timestamptz not null default clock_timestamp(),
   projected_at timestamptz,
   projection_attempts integer not null default 0,
   next_attempt_at timestamptz not null default clock_timestamp(),
   error_code text,
+  last_projection_error_at timestamptz,
   check(jsonb_typeof(facts)='object' and octet_length(facts::text)<8192)
 );
 create index execution_outbox_pending on public.morpheuswire_execution_outbox(next_attempt_at,created_at)
@@ -31,8 +33,8 @@ create policy service_all on public.morpheuswire_execution_outbox for all to ser
 create function public.morpheuswire_execution_outbox_immutable() returns trigger
 language plpgsql set search_path=pg_catalog,public as $$
 begin
-  if (to_jsonb(new)-array['projected_at','projection_attempts','next_attempt_at','error_code'])
-    is distinct from (to_jsonb(old)-array['projected_at','projection_attempts','next_attempt_at','error_code']) then
+  if (to_jsonb(new)-array['projected_at','projection_attempts','next_attempt_at','error_code','last_projection_error_at'])
+    is distinct from (to_jsonb(old)-array['projected_at','projection_attempts','next_attempt_at','error_code','last_projection_error_at']) then
     raise exception 'execution_outbox_evidence_immutable';
   end if;
   return new;
@@ -45,7 +47,7 @@ create function public.morpheuswire_enqueue_execution_projection() returns trigg
 language plpgsql security definer set search_path=pg_catalog,public as $$
 declare n jsonb:=to_jsonb(new); o jsonb:=case when tg_op='UPDATE' then to_jsonb(old) else '{}'::jsonb end;
   run uuid; project text; owner uuid; kind text; identity text; before_state text; after_state text;
-  reason text; reference jsonb; facts jsonb;
+  reason text; reference jsonb; facts jsonb; occurred timestamptz;
 begin
   -- Tiny bounded facts only. No prompts, provider bodies, credentials or fences.
   if tg_table_name='morpheuswire_pipeline_jobs' then
@@ -91,9 +93,22 @@ begin
       when 'response_unavailable' then 'provider_response_unavailable' when 'recovered' then 'provider_response_recovered'
       else 'provider_recovery_window_exhausted' end
     else kind||'_'||after_state end;
+  -- Source occurrence and projector observation are separate facts. Unknown
+  -- source time stays null; enqueue time never impersonates lifecycle time.
+  occurred:=case kind
+    when 'provider_recovery' then case when tg_op='INSERT' then (n->>'first_unavailable_at')::timestamptz
+      when n->'check_count' is distinct from o->'check_count' or n->'status' is distinct from o->'status'
+        then coalesce((n->>'last_checked_at')::timestamptz,(n->>'updated_at')::timestamptz)
+      else (n->>'updated_at')::timestamptz end
+    when 'reasoning_replacement' then (n->>'created_at')::timestamptz
+    when 'pipeline_job' then case
+      when after_state in ('complete','error','canceled','cancelled') then coalesce((n->>'completed_at')::timestamptz,(n->>'updated_at')::timestamptz)
+      when after_state='running' and before_state is distinct from after_state then coalesce((n->>'started_at')::timestamptz,(n->>'updated_at')::timestamptz)
+      else coalesce((n->>'updated_at')::timestamptz,(n->>'created_at')::timestamptz) end
+    else coalesce((n->>'updated_at')::timestamptz,(n->>'created_at')::timestamptz) end;
   insert into public.morpheuswire_execution_outbox(production_run_id,project_id,owner_user_id,entity_type,entity_id,
-    from_state,to_state,reason_code,reason_reference,facts)
-  values(run,project,owner,kind,identity,before_state,after_state,reason,reference,facts);
+    from_state,to_state,reason_code,reason_reference,facts,occurred_at)
+  values(run,project,owner,kind,identity,before_state,after_state,reason,reference,facts,occurred);
   return new;
 exception when others then
   -- Deliberately no SQLERRM: it may contain sensitive row data. A later

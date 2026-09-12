@@ -25,9 +25,11 @@ class ProviderRecovery:
 
     @staticmethod
     def pending(schedule: dict, attempt: dict) -> dict:
-        blocked = schedule.get('status') in {'response_unavailable', 'reconciliation_required'}
-        return {'status': 'operator_reconciliation' if blocked else 'awaiting_same_response',
-            'reason': ('provider_response_unavailable' if schedule.get('status') == 'response_unavailable'
-                else 'provider_recovery_window_exhausted' if blocked else 'provider_recovery_window_active'),
+        confirmed_unavailable = schedule.get('status') == 'response_unavailable'
+        ambiguous = schedule.get('status') == 'reconciliation_required'
+        return {'status': ('replacement_required' if confirmed_unavailable
+                else 'operator_reconciliation' if ambiguous else 'awaiting_same_response'),
+            'reason': ('provider_response_unavailable' if confirmed_unavailable
+                else 'provider_recovery_window_exhausted' if ambiguous else 'provider_recovery_window_active'),
             'attempt': attempt, 'diagnostic_reference': schedule.get('diagnostic_reference'),
             'next_check_at': schedule.get('next_check_at')}
