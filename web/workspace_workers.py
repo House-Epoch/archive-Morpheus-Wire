@@ -216,12 +216,6 @@ def apply_worker_revision_overlay(
         # expiry and blocking job key are member-facing diagnostics.
         _sanitize_worker_capabilities(worker)
 
-        # Terminal attempts cannot be projected as active package refreshes.
-        # Their server-classified recovery action remains authoritative even
-        # when this reader observes a newer revision or no expected revision.
-        if str(worker.get("status") or "").lower() in {"error", "failed"}:
-            continue
-
         expected = _worker_expected_revision(worker)
         if not expected:
             continue
@@ -281,6 +275,19 @@ def apply_worker_revision_overlay(
         worker["currentAuthoringRevision"] = current or None
         worker["revisionState"] = revision_state
         worker["replanRequired"] = revision_state == "stale"
+
+        if status in {"error", "failed"}:
+            # Retain revision diagnostics without turning a terminal attempt
+            # into an active refresh or replacing its classified repair action.
+            worker["execution"] = {
+                **execution,
+                "revisions": revisions,
+                "revisionState": revision_state,
+                "replanRequired": revision_state == "stale",
+            }
+            if "resolutionAction" in execution:
+                worker["resolutionAction"] = execution["resolutionAction"]
+            continue
 
         wait_reason = str(worker.get("waitReason") or "").strip().lower()
         project_fence_wait = bool(

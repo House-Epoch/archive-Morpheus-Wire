@@ -22,6 +22,26 @@ def test_terminal_revision_refusal_is_not_an_automatic_refresh(status, action, r
         assert 'refreshing' not in result['displayMessage'].lower()
 
 
+@pytest.mark.parametrize('current', [None, 'revision-before', 'revision-after'])
+def test_revision_overlay_preserves_system_owned_terminal_repair(current):
+    from web.workspace_workers import apply_worker_revision_overlay
+
+    execution = pipeline_execution_state_from_row({
+        'job_key': 'atom_outline', 'status': 'error',
+        'payload': {'failure_cause': 'storyatom_authoring_incomplete'},
+    })
+    worker = {'id': 'atom_outline', 'status': 'error',
+              'expectedAuthoringRevision': 'revision-before', 'execution': execution}
+    apply_worker_revision_overlay([worker], current_revision=current)
+    assert worker['currentAuthoringRevision'] == current
+    assert worker['execution']['state'] == 'failed'
+    assert worker['execution']['action'] == 'none'
+    assert worker['execution']['retryable'] is False
+    assert worker['execution']['requiresUserInput'] is False
+    assert worker['execution']['recoveryMode'] == 'system'
+    assert worker['resolutionAction'] == 'system_contract_repair'
+
+
 @pytest.mark.parametrize('gate', ['outline', 'skeleton', 'entity_review', 'references'])
 @pytest.mark.parametrize('complete,revision', [(False, 'sha256:partial'), (True, '')])
 def test_gate_requires_complete_authoring_and_revision(monkeypatch, tmp_path, gate, complete, revision):

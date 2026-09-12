@@ -428,9 +428,9 @@ async def test_worker_runtime_preserves_canonical_revision_resolution_action(
 
     assert workers[0]["currentAuthoringRevision"] == "rev-b"
     assert workers[0]["revisionState"] == "stale"
-    assert workers[0]["resolutionAction"] == "wait_current_revision"
-    assert workers[0]["execution"]["action"] == "wait"
-    assert workers[0]["execution"]["resolutionAction"] == "wait_current_revision"
+    assert workers[0]["resolutionAction"] == "retry_current_revision"
+    assert workers[0]["execution"]["action"] == "retry"
+    assert workers[0]["execution"]["resolutionAction"] == "retry_current_revision"
 
 
 @pytest.mark.asyncio
