@@ -97,3 +97,13 @@ and the historical Viewer packet as incomplete, and retains 1,229 dlg_ records,
 recovery frontier, not successful repair of chronology. The new repair-budget
 and unresolved-submission exit codes have explicit terminal worker classes;
 both project to system ownership with no user retry action.
+
+## Upstream merge and pin
+
+With explicit user authorization for admin bypass, #126 merged on 2026-09-12
+at `84fbb573f3fc6c1a925ba1ac76a8f2558fe346bb`. Both parent pin authorities are
+updated to that exact published main commit. The legacy sibling review fix is
+included. Final upstream full tests: 1,833 tests, the same 167 failures and
+20 errors present on baseline, no newly failing identity. Parent backend CI
+with the published pin, deployment and all live recovery/media proof remain
+pending. Earlier review-blocked entries above describe the historical gate.
