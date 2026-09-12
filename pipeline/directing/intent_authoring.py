@@ -262,7 +262,7 @@ async def accept_story_owner(*, cloud, project_id: str, user_id: str,
     """Persist exact raw response even on rejection before exposing typed output."""
     request = json.loads(prepared.assembled.task_json)['OWNER_REQUEST']
     visual = request.get('phase') == 'visuals'
-    operation = 'accept_visual_development' if visual else 'accept_clip_authoring' if request.get('phase') in {'clip_planning', 'clip_performance'} else 'accept_production_authoring'
+    operation = owner_acceptance_operation(request)
     response = await contract_call({'operation': operation,
         'prepared': request, 'raw_response': raw_response})
     receipt = response['result']
@@ -299,6 +299,17 @@ async def accept_story_owner(*, cloud, project_id: str, user_id: str,
     return outcome
 
 
+def owner_acceptance_operation(request: dict) -> str:
+    phase = request.get('phase')
+    if phase == 'coverage':
+        return 'compose_coverage_content'
+    if phase == 'visuals':
+        return 'accept_visual_development'
+    if phase in {'clip_planning', 'clip_performance'}:
+        return 'accept_clip_authoring'
+    return 'accept_production_authoring'
+
+
 class PaidStoryOwner(PaidImageDirector):
     request_format = 'morpheus.paid_story_owner/v1'
     target_suffix = ':owner'
@@ -310,8 +321,7 @@ class PaidStoryOwner(PaidImageDirector):
 
     async def validate_output(self, prepared, envelope):
         request = json.loads(prepared.assembled.task_json)['OWNER_REQUEST']
-        phase = request.get('phase')
-        operation = 'accept_visual_development' if phase == 'visuals' else 'accept_clip_authoring' if phase in {'clip_planning', 'clip_performance'} else 'accept_production_authoring'
+        operation = owner_acceptance_operation(request)
         response = await contract_call({'operation': operation, 'prepared': request, 'raw_response': _json(envelope)})
         if response['result']['status'] != 'accepted':
             raise DirectorInputError('Story Atom owner result needs input; paid response remains retained')
@@ -493,6 +503,7 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
         owner_runtime['clip_capacity_repair'] = clip_capacity_repair
     if phase == 'coverage':
         from pipeline.directing.coverage_capacity import coverage_constraints
+        owner_runtime['coverage_identity_policy'] = 'storyatom.server_owned_coverage/v1'
         if runtime.context['plan'].get('format') == 'ms.spend_authorization/v1':
             owner_runtime['coverage_policy'] = 'ms.sequential_coverage/v1'
             owner_runtime['production_guidance'] = dict(runtime.context.get('production_guidance') or {})

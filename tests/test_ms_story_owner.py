@@ -156,6 +156,45 @@ async def test_existing_attempt_recovers_before_loading_source_or_mutable_board(
 
 
 @pytest.mark.asyncio
+async def test_coverage_composition_retains_raw_response_and_persists_separate_accepted_result(monkeypatch):
+    db = StorageDouble()
+    cloud = CloudArtifacts(db, namespace='test-owner')
+    raw = '{"result":{"coverage_revision":"model-cannot-assign-this"}}'
+    original = (await cloud.put(project_id='test-project', user_id=db.user, role='observation',
+        media_type='application/json', content=raw.encode())).reference()
+    accepted = {'coverage_revision': 'server-assignment', 'frame_intents': []}
+    request = {'phase': 'coverage', 'task': {'runtime_context': {}}}
+    prepared = SimpleNamespace(assembled=SimpleNamespace(task_json=json.dumps({'OWNER_REQUEST': request})))
+    receipt = {'status': 'accepted', 'raw_response': raw, 'result': accepted,
+        'coverage_identity_projection': {'format': 'storyatom.server_owned_coverage/v1'}}
+    sdk = AsyncMock(return_value={'result': receipt})
+    monkeypatch.setattr(owner, 'contract_call', sdk)
+    result = await owner.accept_story_owner(cloud=cloud, project_id='test-project', user_id=db.user,
+        prepared=prepared, raw_response=raw)
+    assert sdk.await_args.args[0] == {'operation': 'compose_coverage_content', 'prepared': request, 'raw_response': raw}
+    # Discard the client-side wrapper and rehydrate every result from Storage.
+    del cloud
+    restored = CloudArtifacts(db, namespace='test-owner')
+    _, raw_bytes = await restored.read(project_id='test-project', user_id=db.user, artifact_id=original['artifact_id'])
+    _, result_bytes = await restored.read(project_id='test-project', user_id=db.user, artifact_id=result['result_reference']['artifact_id'])
+    _, receipt_bytes = await restored.read(project_id='test-project', user_id=db.user, artifact_id=result['receipt_reference']['artifact_id'])
+    assert raw_bytes == raw.encode()
+    assert json.loads(result_bytes) == accepted
+    assert json.loads(receipt_bytes) == receipt
+
+
+@pytest.mark.asyncio
+async def test_paid_coverage_validation_uses_pure_composition_without_transport(monkeypatch):
+    prepared = SimpleNamespace(assembled=SimpleNamespace(task_json=json.dumps({'OWNER_REQUEST': {
+        'phase': 'coverage', 'task': {'runtime_context': {}}}})))
+    sdk = AsyncMock(return_value={'result': {'status': 'accepted'}})
+    monkeypatch.setattr(owner, 'contract_call', sdk)
+    paid = owner.PaidStoryOwner(StorageDouble(), transport=object(), limits=LIMITS)
+    await paid.validate_output(prepared, {'result': {'coverage_revision': 'wrong-model-echo'}})
+    assert sdk.await_args.args[0]['operation'] == 'compose_coverage_content'
+
+
+@pytest.mark.asyncio
 async def test_visual_owner_receives_actual_pending_plate_bytes_and_exact_mapping(monkeypatch):
     db, cloud, runtime, _sdk = await inputs(monkeypatch)
     raw = pixels(size=(32, 24))
