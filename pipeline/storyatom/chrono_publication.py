@@ -65,6 +65,9 @@ async def sdk(project, mode, publication_id, authority):
         if proc.returncode is None:
             proc.kill(); await proc.wait()
     require(proc.returncode == 0, 'Saved response publication refused: '+error.decode(errors='replace')[-1000:])
+    from pipeline.storyatom.authoring_checkpoint import preserved_chrono_frontier, OUTLINE_WAVES
+    require(preserved_chrono_frontier(project/BASE, OUTLINE_WAVES, 'feature-length') == ('3.2','3.4','3.5'),
+            'Published checkpoint would replay paid Dialogue or Chrono')
     return json.loads(out)
 
 
@@ -203,3 +206,10 @@ async def require_verified_publication(client, project_id):
                 (job.get('result') or {}).get('verification_reference') and
                 (job.get('result') or {}).get('proof_reference') == record['proof_reference'],
                 'Cold verification of preserved chronology is required before downstream execution')
+        current = {row['logical_path']: row for row in await client.list_project_assets(project_id)}
+        for expected in record['source_inputs']:
+            path = expected['logical_path']
+            if path.endswith('/status.json') or '/agents/' in path:
+                continue  # Execution output is not source or policy authority.
+            require(path in current and pointer(current[path]) == expected,
+                    'Published source or policy changed; automatic provider continuation is prohibited')

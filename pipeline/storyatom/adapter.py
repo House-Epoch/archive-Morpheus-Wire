@@ -1433,9 +1433,10 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         except SourceAuthorityError as exc:
             raise StoryAtomStageError(f"SOURCE_AUTHORITY_REPAIR: {exc}") from exc
     wave_plan = stage1_waves_for_config(scope, config)
-    from pipeline.storyatom.authoring_checkpoint import source_repair_frontier, incomplete_authoring_frontier
+    from pipeline.storyatom.authoring_checkpoint import source_repair_frontier, incomplete_authoring_frontier, preserved_chrono_frontier
     waves = (
-        source_repair_frontier(sandbox_dir, tuple(wave_plan), scope)
+        preserved_chrono_frontier(sandbox_dir, tuple(wave_plan), scope)
+        or source_repair_frontier(sandbox_dir, tuple(wave_plan), scope)
         or incomplete_authoring_frontier(sandbox_dir, tuple(wave_plan), scope)
         or _checkpointed_waves(sandbox_dir, wave_plan)
     )
