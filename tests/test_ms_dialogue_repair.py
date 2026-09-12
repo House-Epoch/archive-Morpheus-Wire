@@ -51,6 +51,7 @@ def test_exact_source_recovery_preserves_history_and_invalidates_dependents(sour
     assert nodes['dlg_0001']['fields']['line'] == 'Wait, I will return.'
     assert nodes['dlg_0001']['fields']['speaker'] == 'cast_mara'
     assert nodes['chr_0001']['stale']
+    assert nodes['chr_0001']['stale_reason'].startswith('Dialogue source claim restored;')
     assert not nodes['spk_dlg_0001_0001']['stale']
     assert nodes['spk_dlg_0001_0001']['fields']['text'] == 'Wait, I will return.'
     assert before['proposal']['dependency_edges'] == [dict(from_cid='spk_dlg_0001_0001', to_cid='dlg_0001', type='cites')]
@@ -79,12 +80,31 @@ def test_changed_proposal_cannot_apply(source_checkpoint):
 
 def test_recovery_frontier_keeps_completed_source_prefix_out_of_plan(source_checkpoint, tmp_path):
     import shutil
+    from pipeline.production.artifacts import CloudArtifacts
     from pipeline.storyatom.authoring_checkpoint import source_repair_frontier
+    from tests.test_ms_cloud_artifacts import StorageDouble
     before = call(source_checkpoint)
     call(source_checkpoint, apply=True, proposal=before['proposal'], repair_id='source-repair')
     replacement = tmp_path/'replacement-worker'/'story'
-    replacement.mkdir(parents=True)
-    shutil.copy2(source_checkpoint, replacement/'store.db')
+    db = StorageDouble()
+    cloud = CloudArtifacts(db, namespace='source-repair-frontier')
+    async def restore_after_discard():
+        saved = {}
+        origin = source_checkpoint.parent.resolve()
+        for file in origin.rglob('*'):
+            if file.is_file():
+                asset = await cloud.put(project_id='test-project', user_id=db.user,
+                    content=file.read_bytes(), media_type='application/octet-stream', role='checkpoint')
+                saved[str(file.relative_to(origin))] = asset.artifact_id
+        assert origin.is_relative_to(tmp_path.resolve())
+        shutil.rmtree(origin)
+        assert not origin.exists()
+        for name, artifact_id in saved.items():
+            _, content = await cloud.read(project_id='test-project', user_id=db.user, artifact_id=artifact_id)
+            target = replacement / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+    asyncio.run(restore_after_discard())
     assert source_repair_frontier(replacement, ('1','2','2.5','3','3.2'), 'feature-length') == ('3','3.2')
     assert source_repair_frontier(replacement, ('1','2','2.5','3','3.2'), 'comic') is None
 

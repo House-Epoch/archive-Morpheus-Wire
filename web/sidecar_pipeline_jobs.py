@@ -560,6 +560,7 @@ _REASON_ALIASES = {
 }
 
 _REASON_COPY = {
+    "storyatom_output_capacity": "Story authoring needs a capacity repair before another request can be purchased.",
     "storyatom_repair_limit": "Story repair stopped at its spending limit. Preserved work needs system review.",
     "storyatom_outcome_unknown": "A previous story request needs reconciliation before work can continue.",
     "storyatom_authoring_incomplete": "Story authoring needs repair. Chronology or another story section is incomplete. Automatic continuation stopped. Preserved work is available for system repair.",
@@ -622,6 +623,7 @@ _STORY_ATOM_FAILURE_REASONS = frozenset(
         "storyatom_authoring_problem",
         "storyatom_authoring_incomplete",
         "storyatom_repair_limit",
+        "storyatom_output_capacity",
         "storyatom_outcome_unknown",
         "storyatom_package_incomplete",
         "storyatom_wrap_incomplete",
@@ -897,7 +899,7 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         action = "retry"
     requires_user_input = payload.get("requires_user_input", payload.get("requiresUserInput"))
     recovery_mode = payload.get("recovery_mode", payload.get("recoveryMode"))
-    if reason_code in {"storyatom_authoring_incomplete", "storyatom_repair_limit", "storyatom_outcome_unknown"} and state == "failed":
+    if reason_code in {"storyatom_authoring_incomplete", "storyatom_repair_limit", "storyatom_outcome_unknown", "storyatom_output_capacity"} and state == "failed":
         requires_user_input = False
         recovery_mode = recovery_mode if recovery_mode in {"automatic", "system"} else "system"
     if requires_user_input is False and recovery_mode in {"automatic", "system"}:

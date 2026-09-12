@@ -6505,6 +6505,8 @@ def _classify_failure_cause(
     # 2026-09-10 Viewer traces died as ``unknown`` because the vendor wording
     # changed to ``AuthoringWaveFailed: authoring_incomplete: wave 3.5: ...``
     # without ``exact outputs are preserved`` or ``problem [agent]``.
+    if return_code == 2 and "chrono_output_capacity" in joined_all:
+        return "storyatom_output_capacity"
     if return_code == 2 and "semantic_repair_limit" in joined_all:
         return "storyatom_repair_limit"
     if return_code == 2 and "semantic_outcome_unknown" in joined_all:
@@ -11598,15 +11600,23 @@ async def _run_claimed_job_body(
                         "The story package was not ready for this step. "
                         "Retry after Story Atom finishes authoring it."
                     )
-                elif failure_cause in {"storyatom_repair_limit", "storyatom_outcome_unknown"}:
+                elif failure_cause in {"storyatom_repair_limit", "storyatom_outcome_unknown", "storyatom_output_capacity"}:
+                    classification, failure_message = {
+                        "storyatom_repair_limit": (
+                            "repair_budget_exhausted",
+                            "Story repair stopped at its spending limit. Preserved work needs system review.",
+                        ),
+                        "storyatom_outcome_unknown": (
+                            "outcome_reconciliation",
+                            "A previous story request needs reconciliation. Preserved work will not be purchased again.",
+                        ),
+                        "storyatom_output_capacity": (
+                            "output_contract_capacity",
+                            "Story authoring needs a capacity repair before another request can be purchased.",
+                        ),
+                    }[failure_cause]
                     failure_payload.update({"requires_user_input": False, "recovery_mode": "system",
-                        "retryable": False, "repair_classification": "repair_budget_exhausted"
-                        if failure_cause == "storyatom_repair_limit" else "outcome_reconciliation"})
-                    failure_message = (
-                        "Story repair stopped at its spending limit. Preserved work needs system review."
-                        if failure_cause == "storyatom_repair_limit" else
-                        "A previous story request needs reconciliation. Preserved work will not be purchased again."
-                    )
+                        "retryable": False, "repair_classification": classification})
                 elif failure_cause == "storyatom_authoring_incomplete":
                     detail = _story_atom_authoring_incomplete_detail(
                         stderr_tail, stdout_tail

@@ -184,7 +184,7 @@ async def test_semantic_receipt_reuses_paid_output_after_cloud_rehydration(monke
     class Provider:
         async def chat_json(self, system, user, **kwargs):
             purchased.append(user)
-            return LlmResult(content='{"nodes": [], "has_more": false}', model='gpt-5.6-sol',
+            return LlmResult(content='{"nodes": []}', model='gpt-5.6-sol',
                 finish_reason='stop', input_tokens=1000, output_tokens=100, provider='openai',
                 usage_raw={'prompt_tokens': 1000, 'completion_tokens': 100})
     pool = SimpleNamespace(config=SimpleNamespace(max_concurrency=1, gate_waves=()),
@@ -201,7 +201,7 @@ async def test_semantic_receipt_reuses_paid_output_after_cloud_rehydration(monke
         assert not report.calls[0].blocking_problems
         receipt = dict(store._conn.execute('SELECT * FROM authoring_calls').fetchone())
         assert receipt['accepted_artifact'] and receipt['actual_cost'] > 0
-        assert receipt['response_text'] == '{"nodes": [], "has_more": false}'
+        assert receipt['response_text'] == '{"nodes": []}'
     db = StorageDouble()
     cloud = CloudArtifacts(db, namespace='semantic-receipt')
     # Every resumable input and output goes through the application Storage interface.
@@ -234,7 +234,8 @@ async def test_semantic_receipt_reuses_paid_output_after_cloud_rehydration(monke
 
 
 @pytest.mark.parametrize('code,reason', [('SEMANTIC_REPAIR_LIMIT', 'storyatom_repair_limit'),
-                                      ('SEMANTIC_OUTCOME_UNKNOWN', 'storyatom_outcome_unknown')])
+                                      ('SEMANTIC_OUTCOME_UNKNOWN', 'storyatom_outcome_unknown'),
+                                      ('CHRONO_OUTPUT_CAPACITY', 'storyatom_output_capacity')])
 def test_semantic_recovery_fuses_have_terminal_system_owned_projection(code, reason):
     from workers.supabase_pipeline_worker import _classify_failure_cause
     assert _classify_failure_cause([f'{code} at /agents/chrono_agent: stopped'], 2, []) == reason

@@ -89,7 +89,7 @@ else:
                     return LlmResult(content=json.dumps({'nodes': [
                         {'cid': 'prop_key', 'description': 'A fictional brass key.'},
                         {'description': 'A fictional prop with no identity; this write must be refused.'}],
-                        'has_more': False}), model='synthetic', finish_reason='stop',
+                        'edges': []}), model='synthetic', finish_reason='stop',
                         input_tokens=0, output_tokens=0, provider='synthetic')
             call = store.begin_authoring_call(run='synthetic', agent='prop_agent',
                     wave='2', scope=None, target=None)
