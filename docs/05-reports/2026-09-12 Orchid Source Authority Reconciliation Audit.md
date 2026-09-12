@@ -89,3 +89,47 @@ A production read at 14:56:24 UTC confirmed that both Orchid jobs remain in
 their previous error states, the only recovery-two usage row is unchanged,
 customer project transactions and holds are empty, project credits remain zero,
 and the owner's wallet remains 8,018 credits.
+
+## Disposable reconciliation rehearsal
+
+The proposed repair was subsequently exercised against a disposable copy of the
+exact cloud checkpoint through Story Atom's audited Store API. It produced:
+
+| Measurement | Rehearsal result |
+|---|---:|
+| Active Dialogue records | 613 |
+| Active speech units | 406 |
+| Canonical-source speech units | 406 |
+| Orphan speech units | 0 |
+| Derived-source speech units | 0 |
+| Original canonical Dialogue records unchanged | 603 |
+| Authoring-call records unchanged | 73 |
+| Retired Dialogue aliases/wrapper records | 616 |
+| Retired mechanical speech children | 397 |
+| Additional provider calls | 0 |
+| Estimated next Chrono output tokens | 60,067 |
+| Existing safety allowance | 102,400 |
+
+The ten retained clauses were remapped through audited extent patches. Their
+wording and speakers were preserved. The existing host recovery frontier is
+`3 → 3.2 → 3.4 → 3.5`; it excludes Dialogue. Dependent stale records are confined
+to waves 3, 3.4 and 3.5. The original cloud checkpoint remains unchanged.
+
+A secondary source-alias audit found a speaker disagreement at canonical row
+1097: copied `dlg_12039` assigns “One thousand.” to Commander Zhao, while
+canonical `dlg_5043` assigns it to Min Zhu. The proposal preserves the canonical
+record's existing interpretation. Word-inventory comparison is supporting
+evidence for alias review, not a general semantic deduplication algorithm.
+
+Story Atom #128 merged at `6a9c9d2ad162a2c8fcbead985dd1cd0894fed90a` with the narrow
+audited retirement operation; its four focused tests and 81 existing Store tests
+passed. Morpheus #771 at `bd4a09da` passed its full CI: 4,689 backend tests, five
+skips, one deselection, ten frozen package/Studio checks, frontend, Playwright,
+SQL contracts and dependency audit. Updating the host pin requires a new CI run.
+
+The seven-pointer publication migration has nine passing PostgreSQL contract
+tests. These cover atomic Store/graph/manifest/grid/index/config publication,
+each individual pointer conflict, immutable source changes, stale fences,
+owner Stop, permissions, replay and incorrect media types. The migration has
+not been applied to production. The cloud operator and fresh-worker restoration
+proof remain required before attempt three.
