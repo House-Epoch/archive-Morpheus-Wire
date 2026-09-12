@@ -25,9 +25,10 @@ def project_runtime_projection(project: dict[str, Any], jobs: list[dict[str, Any
             anomalies.append("authoring_with_reference_progress")
     elif any(job.get("job_key") == "atom_outline" and job.get("status") in {"error", "failed", "cancelled"} for job in jobs):
         result["status"] = "needs_repair"
+        if project.get("status") in {"ready", "complete"}:
+            anomalies.append("ready_with_failed_authoring")
     for job in active:
         payload = job.get("payload") or {}
         if str(payload.get("dispatch_revision") or "").lower() in {"", "dev"} and payload.get("worker_build_revision") not in {None, "", "dev"}:
             anomalies.append("deployed_job_missing_dispatch_revision")
     return result, sorted(set(anomalies))
-

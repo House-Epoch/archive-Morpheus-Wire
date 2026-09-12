@@ -18,6 +18,7 @@ def test_active_authoring_overrides_artifact_ready_and_reports_contradictions():
     assert set(anomalies) == {'ready_with_active_authoring', 'authoring_with_reference_progress', 'deployed_job_missing_dispatch_revision'}
     row['status'] = 'error'
     assert project_runtime_projection(original, [row])[0]['status'] == 'needs_repair'
+    assert 'ready_with_failed_authoring' in project_runtime_projection(original, [row])[1]
 
 
 def test_outline_execution_cannot_inherit_reference_stage(tmp_path, monkeypatch):
@@ -57,3 +58,24 @@ def test_runtime_anomaly_types_have_distinct_persistent_dedup_keys():
     base = {'event': 'project_runtime_inconsistency', 'level': 'WARNING', 'project_id': 'orchid'}
     kinds = ['ready_with_active_authoring', 'authoring_with_reference_progress', 'deployed_job_missing_dispatch_revision']
     assert len({_dedup_key({**base, 'fields': {'error_type': kind}}) for kind in kinds}) == 3
+
+
+def test_admin_project_query_projects_durable_execution(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from web import admin_console_api as api
+    monkeypatch.setattr(api, '_require_admin_viewer', AsyncMock(return_value={'token': 'test-token'}))
+    monkeypatch.setattr(api, '_ensure_team_member', AsyncMock())
+    async def read(table, *, params):
+        if table == 'morpheuswire_projects':
+            return [{'id': 'orchid', 'name': 'Orchid', 'status': 'ready'}]
+        assert table == 'morpheuswire_pipeline_jobs'
+        assert params['project_id'] == 'in.(orchid)'
+        return [{'project_id': 'orchid', 'job_key': 'atom_outline', 'status': 'running'}]
+    monkeypatch.setattr(api, '_pgrest_service_get', read)
+    request = SimpleNamespace(json=AsyncMock(return_value={'tables': ['projects']}))
+    response = asyncio.run(api.agent_query('team', request))
+    item = json.loads(response.body)['results'][0]
+    assert item['status'] == 'authoring'
+    assert item['data']['artifactStatus'] == 'ready'

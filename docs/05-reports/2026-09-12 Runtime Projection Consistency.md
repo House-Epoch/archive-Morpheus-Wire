@@ -12,6 +12,8 @@ The authoring result and its failed publication are documented separately in
 resume Orchid, alter its Story Atom artifacts, or authorize a provider call.
 
 `Projects.fetch_project` derives its returned status from durable job rows.
+The Admin agent-query project results apply the same projection using batched
+job reads scoped to the returned project IDs.
 Active outline execution projects `authoring`; terminal outline failure
 projects `needs_repair`. `artifactStatus` retains the old manifest-derived
 mirror for diagnostics. The raw `morpheuswire_projects.status` column remains
