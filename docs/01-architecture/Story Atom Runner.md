@@ -485,3 +485,15 @@ Studio also waits at most twice for an explicit pending idempotent command,
 using its original key and the server's bounded delay. Other conflicts retain
 their existing recovery meanings. Lantern Relay exposed the race when its
 resume queued successfully after a duplicate had already displayed an error.
+# Preserved Chrono response publication
+
+Story Atom main `e8b8dc7fcf9e3b3dbdb936840af29eeb88375d21` adds an explicit
+publication operation for an already-delivered, exact Chrono replacement. It
+records acceptance independently of unchanged paid-call history, preserves
+retired node/edge history, and invalidates actual semantic dependents. Receipt
+reuse checks the current semantic request and output fingerprint. Prompts,
+models, semantic call topology and output allowances are unchanged.
+
+Morpheus exposes the scoped operator in [[Preserved Chrono Publication]]. Both
+cloud pointers publish in one fenced transaction; worker continuation requires
+the durable cold-verification receipt. This is recovery of paid output, not retry.
