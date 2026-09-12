@@ -188,7 +188,7 @@ async def test_semantic_receipt_reuses_paid_output_after_cloud_rehydration(monke
                 finish_reason='stop', input_tokens=1000, output_tokens=100, provider='openai',
                 usage_raw={'prompt_tokens': 1000, 'completion_tokens': 100})
     pool = SimpleNamespace(config=SimpleNamespace(max_concurrency=1, gate_waves=()),
-        retry=RetryPolicy(attempts=1), for_model=lambda _: Provider())
+        retry=RetryPolicy(attempts=1), for_agent=lambda _: Provider())
     source = 'No relationships are described.'
     grid = Grid(rows=reflow(source, 'source.txt'), files=['source.txt'])
     policy = resolve_policy('strict', 'feature-length', project='test-project', run='first')
