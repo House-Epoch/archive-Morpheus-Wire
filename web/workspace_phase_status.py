@@ -738,6 +738,9 @@ def pipeline_runtime_progress(
     # left by a prior run. A repaired outline cannot be rendering references.
     if int(target_phase) == 1:
         job = pipeline_job_status or {}
+        if str(job.get("status") or "").lower() == "complete":
+            return {"activePhase": 1, "progress": 20,
+                    "message": "Story outline ready for review.", "subProgress": None}
         terminal = str(job.get("status") or "").lower() in {"error", "failed", "cancelled"}
         return {
             "activePhase": 1,

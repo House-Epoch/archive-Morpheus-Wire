@@ -26,6 +26,9 @@ def test_outline_execution_cannot_inherit_reference_stage(tmp_path, monkeypatch)
     assert view['activePhase'] == 1
     assert 'reference' not in view['message'].lower()
     assert view['progress'] < 20
+    complete = pipeline_runtime_progress(tmp_path, {}, 1, {'status': 'complete'})
+    assert complete['progress'] == 20
+    assert 'ready for review' in complete['message']
 
 
 def test_outline_watchdog_follows_provider_with_save_margin(monkeypatch):
