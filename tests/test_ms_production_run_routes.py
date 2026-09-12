@@ -47,6 +47,7 @@ def harness(monkeypatch):
     monkeypatch.setattr(routes, 'ProductionRuns', lambda _: service)
     spawn = AsyncMock(return_value={'status': 'queued'})
     deps = routes.ProductionRunRouteDependencies(assert_project=lambda _: Path('test-project'), current_actor_id=lambda: user,
+        web_build_revision=lambda: 'web123456789',
         get_client=lambda: persistence, current_authoring_revision=AsyncMock(return_value='revision-1'),
         spawn_pipeline_phase_job=spawn, bootstrap=AsyncMock(return_value={'prerequisites': [], 'scenes': [{'scene_id': 'scene-1'}],
             'tariff_revision': 'tariff-1', 'capability_revision': 'capability-1'}))
@@ -258,7 +259,6 @@ def test_production_mode_routes_comics_to_page_packages(harness, monkeypatch, sc
 @pytest.mark.parametrize('timing', [False, True])
 def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness, monkeypatch, timing):
     client, service, spawn, run_id, deps = harness
-    monkeypatch.setattr('persistence.pipeline_jobs.service_build_revision', lambda: 'web123456789')
     monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
