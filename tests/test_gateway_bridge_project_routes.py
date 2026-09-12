@@ -935,6 +935,8 @@ def test_bridge_list_projects_includes_latest_pipeline_job_health(tmp_path: Path
             "readiness": None,
             "reasonCode": "execution_failed",
             "failureOwner": None,
+            "requiresUserInput": None,
+            "recoveryMode": None,
             "displayMessage": "This step stopped before it finished.",
             "action": "retry",
             "retryable": True,
