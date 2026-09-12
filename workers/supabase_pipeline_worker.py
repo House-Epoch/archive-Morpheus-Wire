@@ -8233,6 +8233,9 @@ async def _run_claimed_job_body(
     improvement_capture_decision: dict[str, Any] | None = None,
 ) -> None:
 
+    from pipeline.storyatom.chrono_publication import require_verified_publication
+    await require_verified_publication(persistence, project_id)
+
     # Attribution inputs for every LLM / Replicate call this job will make.
     # owner_user_id lives on the job row (migration
     # 20260422040000_pipeline_owner_attribution); team_id has to be
