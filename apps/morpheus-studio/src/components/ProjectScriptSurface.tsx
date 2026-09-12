@@ -9,6 +9,7 @@ import {
   scriptsContainerTitle,
 } from '../lib/storyAtomPackets';
 import { useMorpheusStore } from '../store';
+import { projectExecutionForDisplay } from './workerActivityState';
 import type { OutlineMoment, StoryAtomPacketRecord } from '../types';
 import { ProjectEvent, type ProjectDialogueLine, type ProjectEventModel } from './ProjectEvent';
 
@@ -86,6 +87,7 @@ export function ProjectScriptSurface() {
   const {
     currentProject,
     executionState,
+    workers = [],
     entities,
     outlineSockets,
     outlinePackage,
@@ -93,7 +95,7 @@ export function ProjectScriptSurface() {
     scriptText,
   } = useMorpheusStore();
 
-  const authoring = journeyAuthoringProgress(executionState);
+  const authoring = journeyAuthoringProgress(projectExecutionForDisplay(workers, executionState));
   const isWorking = authoring?.working ?? (currentProject?.status === 'generating_assets' || currentProject?.status === 'generating_script');
 
   const events = useMemo(() => {

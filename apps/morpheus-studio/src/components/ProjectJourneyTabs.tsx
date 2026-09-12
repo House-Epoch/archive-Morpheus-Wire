@@ -1,5 +1,6 @@
 import { BookOpen, Download, FileText, Globe2, LayoutGrid, Play } from 'lucide-react';
 import { useMorpheusStore } from '../store';
+import { projectExecutionForDisplay } from './workerActivityState';
 import type { TabType } from '../types';
 import {
   journeyAuthoringProgress,
@@ -39,6 +40,7 @@ export function ProjectJourneyTabs({
     comicPages = [],
     currentProject,
     executionState,
+    workers = [],
     reports,
     setIsExportWizardOpen,
   } = useMorpheusStore();
@@ -61,7 +63,7 @@ export function ProjectJourneyTabs({
       ? [currentProject.projectScope]
       : undefined;
   const activeSection = journeySectionForTab(activeTab);
-  const authoring = journeyAuthoringProgress(executionState);
+  const authoring = journeyAuthoringProgress(projectExecutionForDisplay(workers, executionState));
   const workingSection = authoring ? 'project' : journeyWorkingSection(currentProject?.status, journeyScopes);
   const progressLabel = authoring?.label ?? journeyProgressLabel(currentProject?.status, journeyScopes);
   // Film export remains owned by the existing Video workspace. Comic output has

@@ -12,13 +12,14 @@ import type { Project, WorkerStatus } from '../../src/types';
 
 const failed: WorkerStatus = {
   id: 'atom_outline', name: 'Story authoring', status: 'error', progress: 42, targetPhase: 1,
-  message: 'Story authoring needs repair. Chronology incomplete. Automatic continuation stopped.',
-  execution: { state: 'failed', reasonCode: 'storyatom_authoring_incomplete',
-    displayMessage: 'Story authoring needs repair. Chronology incomplete. Automatic continuation stopped.',
+  message: 'A previous story request needs reconciliation before work can continue.',
+  execution: { state: 'failed', reasonCode: 'storyatom_outcome_unknown',
+    displayMessage: 'A previous story request needs reconciliation before work can continue.',
     action: 'none', retryable: false, requiresUserInput: false, recoveryMode: 'system', jobKey: 'atom_outline' },
 };
 
-useMorpheusStore.setState({ currentProject: { id: 'synthetic-recovery-proof', name: 'Preserved story', status: 'generating_references', progress: 71 } as Project, workers: [failed], executionState: failed.execution ?? null,
+useMorpheusStore.setState({ currentProject: { id: 'synthetic-recovery-proof', name: 'Preserved story', status: 'generating_references', progress: 71 } as Project, workers: [failed],
+  executionState: { state: 'generating', jobKey: 'reference_build', action: 'wait', retryable: false, displayMessage: 'Making references' },
   outlineSockets: { surface: 'outline', ready: true, labels: {}, unresolved: [], values: {
     'outline.items': [{ id: 'chr_0001', lane_seq: 1, line: 'The pavilion stands silent.', dialogueLines: [] }],
   } },
