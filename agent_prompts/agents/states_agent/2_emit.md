@@ -61,7 +61,7 @@ Every featured `(chr_, cast_)` in the working set must resolve to exactly one wa
   "nodes": [
     {
       "cid": "state_ren_harbourmaster_walked_the_sea_wall",
-      "tags": {"wave": "3.5", "kind": "compose", "scope": "full-feature", "authored_by": "states_agent", "dress_source": "cultural"},
+      "tags": {"dress_source": "cultural"},
       "cast_id": "cast_ren_harbourmaster",
       "age_id": "age_ren_harbourmaster_adult",
       "name": "in the rain after the squall",
@@ -90,7 +90,7 @@ Every featured `(chr_, cast_)` in the working set must resolve to exactly one wa
     },
     {
       "cid": "state_ren_harbourmaster_after_the_all_night_count",
-      "tags": {"wave": "3.5", "kind": "compose", "scope": "full-feature", "authored_by": "states_agent", "dress_source": "stated"},
+      "tags": {"dress_source": "stated"},
       "cast_id": "cast_ren_harbourmaster",
       "age_id": "age_ren_harbourmaster_adult",
       "name": "after the all-night count",
@@ -117,7 +117,6 @@ Every featured `(chr_, cast_)` in the working set must resolve to exactly one wa
       ]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

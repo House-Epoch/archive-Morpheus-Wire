@@ -45,14 +45,7 @@ Agent: `cultures_agent`.
 {
   "nodes": [
     {
-      "cid": "cul_harbour_idiom",
-      "tags": {
-        "wave": "1",
-        "kind": "interpret",
-        "scope": "full-feature",
-        "authored_by": "cultures_agent"
-      },
-      "name": "the harbour idiom",
+      "cid": "cul_harbour_idiom", "name": "the harbour idiom",
       "definition": "People who live off the tide and the traffic it brings. Crews work the ebb and flood; ashore lives off rope, salt, carting, ledgers. Build in reused ship timber and tarred board on piles. Two meals keyed to the working tide. Households are crews as often as families. Debt spoken openly, settled privately. Dead go out on the tide; a tide-bell stops every hand for its length.",
       "registers": {
         "everyday": {
@@ -89,7 +82,6 @@ Agent: `cultures_agent`.
       "kind": "implied"
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

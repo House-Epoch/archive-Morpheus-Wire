@@ -56,9 +56,7 @@ Neutral base only -- no light/weather/mood/sound/blocking.
 {
   "nodes": [
     {
-      "cid": "frame_scene_0012_0001",
-      "tags": {"wave": "6", "kind": "render", "scope": "full-feature", "authored_by": "frame_agent"},
-      "container_id": "scene_0012",
+      "cid": "frame_scene_0012_0001", "container_id": "scene_0012",
       "delivery_order": 1,
       "evt_id": "evt_beat_scene_0012_0003_0001",
       "chr_ids": ["chr_0031"],
@@ -88,7 +86,6 @@ Neutral base only -- no light/weather/mood/sound/blocking.
       ]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

@@ -700,6 +700,16 @@ async def call_agent(
     temperature = _sampling_temperature(temperature)
     user_text = payload.user
     images = payload.images or None
+    repair_diagnostic = ""
+    if spec.name == "chrono_agent":
+        from storyatom.store.query import registry
+        from storyatom.waves.chrono_contract import previous_chrono_response, replacement_diagnostic
+        # This diagnostic cannot reset the dependency-based retry budget or
+        # invalidate accepted work. Preserve it separately with the paid input.
+        repair_diagnostic = replacement_diagnostic(
+            previous_chrono_response(store, scope), len(registry(store, "spk_", scope=scope))
+        )
+        user_text += repair_diagnostic
     if spec.name in VIDEO_AGENT_NAMES:
         user_text = _video_graph_context(
             store, subject, scope, user_text, spec.name
@@ -769,6 +779,10 @@ async def call_agent(
         "prefix_hash": payload.prefix_hash,
         "raw": raw,
     }
+    if repair_diagnostic:
+        import hashlib
+        usage["repair_diagnostic"] = repair_diagnostic
+        usage["effective_user_sha256"] = hashlib.sha256(user_text.encode("utf-8")).hexdigest()
     if raw.get("fallback_from"):
         usage["fallback"] = True
         usage["fallback_from"] = raw.get("fallback_from")
@@ -820,6 +834,24 @@ async def call_agent(
         )
 
     blocking_problems: list[str] = []
+    if HAS_MORE_KEY in raw:
+        _has_more(spec, raw, blocking_problems)
+        return AgentResult(
+            [], raw, usage, payload.prefix_hash, True, result.content,
+            True, blocking_problems, blocking_problems=list(blocking_problems),
+        )
+    if spec.name == "chrono_agent" and raw.get(EDGES_KEY) not in (None, []):
+        blocking_problems.append("chrono_agent: relationship edges are derived by the runtime; envelope edges must be empty")
+        return AgentResult([], raw, usage, payload.prefix_hash, False, result.content,
+            True, blocking_problems, blocking_problems=list(blocking_problems))
+    if spec.name == "presence_agent" and raw.get("missing_upstream"):
+        blocking_problems.append(
+            "presence_agent: missing_upstream; declared source bodies require upstream repair"
+        )
+        return AgentResult(
+            [], raw, usage, payload.prefix_hash, False, result.content,
+            True, blocking_problems, blocking_problems=list(blocking_problems),
+        )
     roster = _read_roster(spec, raw, problems=blocking_problems)
     cid_writes: list[str] = []
     patch_writes: list[str] = []
@@ -957,7 +989,27 @@ def _write_nodes(
         if not isinstance(item, dict):
             problems.append(f"{spec.name}: nodes[{index}] is not an object")
             continue
+        item = dict(item)
         cid = item.get(CID_KEY)
+        if spec.name == "chrono_agent" and isinstance(cid, str) and cid.startswith("chr_"):
+            forbidden = set(item) & {"grain", "sweep_close", "edges"}
+            if forbidden:
+                problems.append(f"chrono_agent: {cid} emits runtime-owned fields {sorted(forbidden)}; node refused")
+                continue
+            participants = item.get("participants", [])
+            dialogue = item.get("dialogue", [])
+            if not isinstance(participants, list) or any(not isinstance(x, str) for x in participants):
+                problems.append(f"chrono_agent: {cid} participants must be an id list; node refused")
+                continue
+            if not isinstance(dialogue, list) or any(not isinstance(x, str) for x in dialogue):
+                problems.append(f"chrono_agent: {cid} dialogue must be an id list; node refused")
+                continue
+            item["edges"] = [
+                {"to": ref, "type": "delivers"} for ref in dialogue
+            ] + [
+                {"to": ref, "type": "participates_in"}
+                for ref in participants if not ref.startswith("mode_")
+            ]
         if not isinstance(cid, str) or not cid.strip():
             problems.append(f"{spec.name}: nodes[{index}] has no usable cid")
             continue
@@ -1613,30 +1665,14 @@ def _has_more(
     *,
     truncated: bool = False,
 ) -> bool:
-    if truncated:
+    # Retain the internal result flag for historical receipt readers; new
+    # authored envelopes never contain a model-controlled completion flag.
+    if HAS_MORE_KEY in raw:
+        problems.append(
+            f"{spec.name}: `{HAS_MORE_KEY}` is forbidden; return one complete response"
+        )
         return True
-    if spec.name == "viewer_agent":
-        if HAS_MORE_KEY not in raw:
-            return False
-        value = raw[HAS_MORE_KEY]
-        if value is True:
-            problems.append(
-                f"{spec.name}: `{HAS_MORE_KEY}` is not part of this agent's contract; "
-                "true records a failed call and does not schedule another"
-            )
-            return True
-        if value is False:
-            return False
-        problems.append(f"{spec.name}: has_more is not boolean")
-        return True
-    if HAS_MORE_KEY not in raw:
-        problems.append(f"{spec.name}: response has no `{HAS_MORE_KEY}` completion flag")
-        return True
-    value = raw[HAS_MORE_KEY]
-    if isinstance(value, bool):
-        return value
-    problems.append(f"{spec.name}: has_more is not boolean")
-    return True
+    return truncated
 
 
 def _tags(
@@ -1655,6 +1691,8 @@ def _tags(
     given = item.get(TAGS_KEY)
     if isinstance(given, dict):
         for key, value in given.items():
+            if key in {_WAVE_TAG, _KIND_TAG, _AUTHOR_TAG, _SCOPE_TAG, _FREEDOM_TAG}:
+                continue
             tags[str(key)] = (
                 value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
             )

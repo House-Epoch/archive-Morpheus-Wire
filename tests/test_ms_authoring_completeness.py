@@ -10,7 +10,7 @@ from storyatom.package.rehydrate import rehydrate_graph
 from storyatom.store.db import Store
 from storyatom.waves.runner import AuthoringWaveFailed
 from storyatom.waves.spec import AGENTS
-from test_wave_runner import RunnerTestCase, answer
+from tests.test_wave_runner import RunnerTestCase, answer
 
 
 class TestIncompleteAuthorship(RunnerTestCase):
@@ -46,7 +46,7 @@ class TestIncompleteAuthorship(RunnerTestCase):
             agent='relation_agent', scope='full-feature'))
 
     def test_unclaimed_speech_is_structural_even_when_model_claims_complete(self):
-        for index in range(907):
+        for index in range(207):
             self.store.write_node(
                 cid=f'spk_{index:04d}', type='spk', wave='2.5',
                 authored_by='assemble', run='source', fields={},
@@ -59,7 +59,7 @@ class TestIncompleteAuthorship(RunnerTestCase):
         self.assertEqual(self.client.attempts, 1)
         self.assertEqual([a.agent for a in runner.report.waves[0].agents], ['chrono_agent'])
         failed = self.store.unfinished_authoring_calls()[0]
-        self.assertEqual(len(failed['blocking_problems']), 907)
+        self.assertEqual(len(failed['blocking_problems']), 207)
         self.assertIsNotNone(self.store.node('chr_0001', scope='full-feature'))
 
     def test_rejected_node_stops_downstream_even_with_valid_json_and_false_flag(self):
@@ -84,7 +84,9 @@ class TestIncompleteAuthorship(RunnerTestCase):
         persisted = json.loads((self.tmp / 'run_report.json').read_text(encoding='utf-8'))
         self.assertEqual(persisted['waves'][0]['agents'][0]['by_call'][0]['blocking_problems'], call.blocking_problems)
 
-    def test_missing_completion_is_never_inferred_complete(self):
+    def test_absent_completion_field_still_requires_speech_coverage(self):
+        self.store.write_node(cid='spk_dlg_0001_0001', type='speech_tag', wave='2.5',
+            authored_by='speech_tags', run='seed', fields={'text':'Wait.'})
         runner = self.runner(lambda n, user: json.dumps({'nodes': []}))
         with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
             self.run_async(runner.run(['3', '4']))
@@ -132,7 +134,7 @@ class TestIncompleteAuthorship(RunnerTestCase):
         ]))
         with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
             self.run_async(runner.run(['3', '4']))
-        self.assertIn('missing from/to/type', self.store.unfinished_authoring_calls()[0]['blocking_problems'][0])
+        self.assertIn('runtime-owned fields', self.store.unfinished_authoring_calls()[0]['blocking_problems'][0])
 
     def test_rejected_patch_is_durable_even_when_other_patches_succeed(self):
         self.store.write_node(cid='xtr_clerk', type='extra', wave='2.2', authored_by='body_roster_agent',

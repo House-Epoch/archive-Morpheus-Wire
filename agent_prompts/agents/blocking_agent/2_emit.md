@@ -149,7 +149,6 @@ now turned toward Lyron; the lantern is lifted to shoulder height."*
         }
       }
     }
-  ],
-  "has_more": false
+  ]
 }
 ```

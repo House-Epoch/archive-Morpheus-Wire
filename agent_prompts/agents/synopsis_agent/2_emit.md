@@ -35,13 +35,7 @@ Every field answers with a **state**, never a sequence. No coordinates anywhere.
 {
   "nodes": [
     {
-      "cid": "syn_main",
-      "tags": {
-        "wave": "1",
-        "kind": "interpret",
-        "authored_by": "synopsis_agent"
-      },
-      "premise": "A girl on a forested world is offered passage off-planet at the price of six years away. Nobody opposes her. She has one day to learn what the answer costs.",
+      "cid": "syn_main", "premise": "A girl on a forested world is offered passage off-planet at the price of six years away. Nobody opposes her. She has one day to learn what the answer costs.",
       "follows": "Lyra throughout; with Kirya and Bok. Everyone else is known from where she stands.",
       "turns_on": "Whether wanting something enormous obliges you to take it, and what taking it does to the ordinary lives being left.",
       "changes": "She begins as someone for whom leaving is a plan and ends as someone who has left.",
@@ -50,7 +44,6 @@ Every field answers with a **state**, never a sequence. No coordinates anywhere.
       "not_this": "Not a girl escaping a small life -- she loves it. Not a parent to forgive or friends who obstruct; nobody is at fault. Not a triumph that settles on the open sky."
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

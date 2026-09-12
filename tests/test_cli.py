@@ -71,7 +71,6 @@ class _FakeClient:
         body = json.dumps(
             {
                 "nodes": [{"cid": cid, "name": cid, "body": f"written by {agent}"}],
-                "has_more": False,
             }
         )
         return LlmResult(
@@ -550,7 +549,7 @@ class _NamelessClient:
         return LlmResult(
             content=json.dumps(
                 {"nodes": [{'note': 'declared without an id'}] if self.reject_writes
-                 else [{'cid': f'aes_Bad{len(self.calls)}'}], "has_more": False}
+                 else [{'cid': f'aes_Bad{len(self.calls)}'}]}
             ),
             model=f"fake-{self.tier}",
             finish_reason="stop",

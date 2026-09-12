@@ -39,9 +39,7 @@ Agent: `arc_agent`.
 {
   "nodes": [
     {
-      "cid": "arc_ren",
-      "tags": {"wave": "3.4", "kind": "interpret", "scope": "full-feature", "authored_by": "arc_agent"},
-      "cast_id": "cast_ren",
+      "cid": "arc_ren", "cast_id": "cast_ren",
       "from": "Holds that keeping an exact account is the same as being owed, and that the two settle together.",
       "to": "Holds that the record was for him rather than against Sett, and that it stopped being exact years before he noticed. Ends able to leave it shut.",
       "progression": [
@@ -80,7 +78,6 @@ Agent: `arc_agent`.
       ]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

@@ -51,9 +51,7 @@ Agent: `panel_agent`.
 {
   "nodes": [
     {
-      "cid": "panel_page_0021_0001",
-      "tags": {"wave": "5", "kind": "compose", "scope": "comic", "authored_by": "panel_agent"},
-      "page_id": "page_0021",
+      "cid": "panel_page_0021_0001", "page_id": "page_0021",
       "delivery_order": 1,
       "size": "the top third, full width",
       "shape": "wide",
@@ -80,9 +78,7 @@ Agent: `panel_agent`.
       ]
     },
     {
-      "cid": "panel_page_0021_0003",
-      "tags": {"wave": "5", "kind": "compose", "scope": "comic", "authored_by": "panel_agent"},
-      "page_id": "page_0021",
+      "cid": "panel_page_0021_0003", "page_id": "page_0021",
       "delivery_order": 3,
       "size": "the bottom third, full width",
       "shape": "bleed",
@@ -105,7 +101,6 @@ Agent: `panel_agent`.
       ]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

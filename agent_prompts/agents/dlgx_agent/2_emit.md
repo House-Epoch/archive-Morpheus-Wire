@@ -51,7 +51,7 @@ You judge every `chr_` in this one call, so there is no roster verdict to write;
   "nodes": [
     {
       "cid": "dlgx_chr_0005_0001",
-      "tags": {"wave": "3.2", "kind": "compose", "scope": "short-film", "authored_by": "dlgx_agent", "freedom": "creative"},
+      "tags": {"freedom": "creative"},
       "speaker": "cast_bowen",
       "addressee": ["cast_dean"],
       "text": "Frank needs the room. Give me an hour.",
@@ -66,7 +66,7 @@ You judge every `chr_` in this one call, so there is no roster verdict to write;
     },
     {
       "cid": "dlgx_chr_0006_0001",
-      "tags": {"wave": "3.2", "kind": "compose", "scope": "short-film", "authored_by": "dlgx_agent", "freedom": "creative"},
+      "tags": {"freedom": "creative"},
       "speaker": "cast_dean",
       "addressee": ["cast_bowen"],
       "text": "Take it. One hour.",
@@ -81,7 +81,7 @@ You judge every `chr_` in this one call, so there is no roster verdict to write;
     },
     {
       "cid": "dlgx_chr_0007_0001",
-      "tags": {"wave": "3.2", "kind": "compose", "scope": "short-film", "authored_by": "dlgx_agent", "freedom": "balanced"},
+      "tags": {"freedom": "balanced"},
       "speaker": "cast_dean",
       "addressee": ["cast_frank"],
       "text": "Tape's still rolling. Keep going.",
@@ -96,7 +96,6 @@ You judge every `chr_` in this one call, so there is no roster verdict to write;
       "edges": [{"to": "chr_0007", "type": "belongs_to"}]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

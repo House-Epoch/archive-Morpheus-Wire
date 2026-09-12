@@ -65,7 +65,6 @@ Do not use `ambience` / `effects` / `silence` / `sound_bed` as the patch `field`
         }
       }
     }
-  ],
-  "has_more": false
+  ]
 }
 ```

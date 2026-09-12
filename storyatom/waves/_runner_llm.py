@@ -886,6 +886,18 @@ class WaveRunner:
                         result = reused
                         authoring_call = reused.usage.get('accepted_sequence')
                     else:
+                        if ctx.spec.name == "chrono_agent":
+                            from storyatom.config import load_config
+                            from storyatom.waves.chrono_contract import previous_chrono_response, estimate_chrono_output
+                            estimate = estimate_chrono_output(
+                                len(registry(self.store, "spk_", scope=ctx.scope)),
+                                load_config().openai_max_output_tokens,
+                                previous_chrono_response(self.store, ctx.scope),
+                            )
+                            self._emit("call.output_feasibility", agent=ctx.spec.name, **estimate)
+                            if not estimate["fits"]:
+                                raise ContractError("CHRONO_OUTPUT_CAPACITY", "/agents/chrono_agent",
+                                    "Output contract requires repair before purchase: " + json.dumps(estimate, sort_keys=True))
                         authoring_call = self.store.begin_authoring_call(
                             run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
                             scope=ctx.scope, target=target,
@@ -2390,8 +2402,8 @@ class WaveRunner:
             "This is your only call and there is no second one. Read the whole source "
             "and answer for all of it — nothing continues you, nothing asks you again, "
             "and no later call goes back for what you leave out. Do not budget the "
-            "answer and do not stop early meaning to carry on. `has_more: true` asks "
-            "for nothing; it records against this run that you did not finish."
+            "answer and do not stop early meaning to carry on. Return the complete "
+            "answer without a continuation field; partial coverage is rejected."
         )
 
     def _image_parts(self) -> list[tuple[Path, str]]:

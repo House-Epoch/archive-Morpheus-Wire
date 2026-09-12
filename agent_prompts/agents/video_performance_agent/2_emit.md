@@ -124,7 +124,6 @@ Prefer `prop_state` for prop/mode appearance plates.
         ]
       }
     }
-  ],
-  "has_more": false
+  ]
 }
 ```
