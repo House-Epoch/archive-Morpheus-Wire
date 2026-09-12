@@ -19,6 +19,8 @@ from PIL import Image, UnidentifiedImageError
 
 from pipeline.directing.prompts import AssembledDirector, DirectorInputError, assemble
 from pipeline.production.artifacts import Artifact, CloudArtifacts
+from pipeline.directing.contract_version import type_for, require_same_version
+from pipeline.directing.observed_state import validate_observation
 from pipeline.storyatom.contracts import contract_call
 
 _IMAGE_TYPES = {'PNG': 'image/png', 'JPEG': 'image/jpeg', 'WEBP': 'image/webp'}
@@ -104,7 +106,12 @@ class PreparedImageDirector:
             parts = director_user_content(task)
         else:
             parts = [{'type': 'text', 'text': self.assembled.task_json}]
+        chronicle = task.get('BOARDS', {}).get('rolling_scene', {})
+        represented = ({row['source_artifact_id'] for row in chronicle.get('accepted_panels', [])}
+            - set(chronicle.get('direct_image_artifact_ids', []))) if chronicle.get('format') == 'ms.visual_chronicle/v1' else set()
         for image in self.attachments:
+            if image.artifact.artifact_id in represented:
+                continue
             parts.append({'type': 'text', 'text': _json({'MEDIA_ATTACHMENT': image.manifest()})})
             parts.append({'type': 'image_url', 'image_url': {
                 'url': 'data:' + image.artifact.media_type + ';base64,' + base64.b64encode(image.content).decode('ascii'),
@@ -165,12 +172,33 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     if not manifest['complete'] or manifest['unresolved_required_ids']:
         raise DirectorInputError('Required director context is incomplete')
     intent = value['TARGET_FRAME'].get('intent')
-    await contract_call({'operation': 'validate', 'type': 'FrameIntent', 'value': intent})
+    require_same_version(value['CALL'], intent)
+    await contract_call({'operation': 'validate', 'type': type_for('FrameIntent', intent), 'value': intent})
     if (manifest['target_id'] != intent['frame_id']
             or value['TARGET_FRAME'].get('intent_sha256') != _sha(_json(intent).encode('utf-8'))):
         raise DirectorInputError('Director target identity/hash does not match its pinned intent')
     if manifest['look_snapshot_id'] != intent['look_snapshot_id']:
         raise DirectorInputError('Director intent and context name different look snapshots')
+    chronicle = value.get('BOARDS', {}).get('rolling_scene', {})
+    if chronicle.get('format') == 'ms.visual_chronicle/v1':
+        require_same_version(value['CALL'], chronicle)
+        reference = value['BOARDS'].get('context_reference') or {}
+        artifact, raw = await cloud.read(project_id=project_id, user_id=user_id,
+            artifact_id=reference.get('artifact_id'), maximum_bytes=limits.max_total_bytes)
+        if artifact.reference() != reference or json.loads(raw) != chronicle:
+            raise DirectorInputError('Visual Chronicle differs from its immutable cloud context')
+        panels = chronicle['accepted_panels']
+        sources = [row['source_artifact_id'] for row in panels]
+        if (chronicle['panel_order'] != [row['frame_id'] for row in panels]
+                or len(set(sources)) != len(sources)
+                or any(row['status'] != 'accepted' for row in panels)
+                or not set(chronicle['direct_image_artifact_ids']) <= set(sources)):
+            raise DirectorInputError('Visual Chronicle requires ordered accepted lineage and deliberate direct references')
+        if panels and chronicle['board']['artifact_id'] not in [item.reference.get('artifact_id') for item in selected]:
+            raise DirectorInputError('Visual Chronicle image representation is missing')
+    if value['CALL'].get('director_contract_version'):
+        from pipeline.directing.reference_bindings import validate_candidates
+        validate_candidates(value['CALL'], selected)
     ids = [item.reference.get('artifact_id') for item in selected]
     if any(not isinstance(identity, str) or not identity for identity in ids) or len(ids) != len(set(ids)):
         raise DirectorInputError('Director attachments require unique exact artifact identities')
@@ -207,7 +235,7 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
         if artifact.reference() != reference or artifact.role != 'observation' or artifact.media_type != 'application/json':
             raise DirectorInputError('Director observation differs from its pinned cloud reference')
         observation = json.loads(content)
-        await contract_call({'operation': 'validate', 'type': 'ArtifactObservation', 'value': observation})
+        await validate_observation(observation)
         observed = next((image for image in attached if image.artifact.artifact_id == observation['artifact_id']), None)
         if (observed is None or observation['modality'] != 'still'
                 or observation['intent_id'] not in observed.source_ids

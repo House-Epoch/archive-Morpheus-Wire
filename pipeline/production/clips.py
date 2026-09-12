@@ -20,6 +20,8 @@ from pipeline.production.media_contract import (
     MediaContractError,
     require_clean_media_contract,
 )
+from pipeline.directing.contract_version import type_for, require_same_version, lane_format
+from pipeline.directing.observed_state import validate_observation
 from pipeline.storyatom.contracts import contract_call
 
 
@@ -41,11 +43,12 @@ class ClipAcceptance(ProductionBoard):
         await contract_call({'operation': 'validate', 'type': 'RevisionStamp', 'value': revision_stamp})
         lane = await self._json(project_id, user_id, intent_reference, 'intent')
         intents = lane.get('clip_intents')
-        if (lane.get('format') != 'morpheus.clip_lane/v1' or not isinstance(intents, list) or not intents
+        if (lane.get('format') != lane_format(lane) or not isinstance(intents, list) or not intents
                 or len({item['clip_id'] for item in intents}) != len(intents)):
             raise ClipAcceptanceError('Clip lane must contain unique authored clip intents in exact order')
         for intent in intents:
-            await contract_call({'operation': 'validate', 'type': 'ClipIntent', 'value': intent})
+            require_same_version(lane, intent)
+            await contract_call({'operation': 'validate', 'type': type_for('ClipIntent', intent), 'value': intent})
             if not intent['required_frame_ids']:
                 raise ClipAcceptanceError('Every authored clip requires accepted frame grounding')
         return await self.client.rpc('morpheuswire_register_clip_lane', {
@@ -147,7 +150,17 @@ class ClipAcceptance(ProductionBoard):
                 or [row['role'] for row in request['references']] != [row['role'] for row in direction['references']]):
             raise ClipAcceptanceError('Rendered request differs from the selected direction and revision')
         timing = request['timing']
-        if (timing['target_duration_ms'] != direction['target_duration_ms']
+        semantic_duration = timing['target_duration_ms']
+        if direction.get('director_contract_version'):
+            from pipeline.directing.duration import normalize_duration, profile_durations
+            from pipeline.directing.video_routes import get_video_profile
+            expected_duration = normalize_duration(intent=intent, target_duration_ms=direction['target_duration_ms'],
+                duration_reason=direction['duration_reason'],
+                provider_supported_ms=profile_durations(get_video_profile(request['request_profile_id'])))
+            if request.get('duration_execution') != expected_duration:
+                raise ClipAcceptanceError('Provider timing differs from the exact accepted intent and Director decision')
+            semantic_duration = expected_duration['director_target_duration_ms']
+        if (semantic_duration != direction['target_duration_ms']
                 or delivered_start_ms != timing['delivered_start_ms']
                 or not request.get('output_timing_policy') and delivered_end_ms != timing['delivered_end_ms']):
             raise ClipAcceptanceError('Delivery differs from the compiled timeline mapping')
@@ -205,7 +218,7 @@ class ClipAcceptance(ProductionBoard):
             if sample_artifact.reference() != sample['artifact'] or sample_artifact.role != 'video_sample':
                 raise ClipAcceptanceError('Observer sample differs from its exact cloud identity')
         observation = await self._json(project_id, user_id, observation_reference, 'observation')
-        await contract_call({'operation': 'validate', 'type': 'ArtifactObservation', 'value': observation})
+        await validate_observation(observation, require_state=bool(intent.get('director_contract_version')))
         if (observation['artifact_id'] != artifact.artifact_id or observation['intent_id'] != clip_id
                 or observation['context_manifest_id'] != context['context_manifest_id']
                 or observation['modality'] != 'sampled_video' or not observation['uncertainties']

@@ -10,6 +10,7 @@ import json
 
 from pipeline.directing.decision import validate_video_direction
 from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.contract_version import version
 from pipeline.directing.video_media import PreparedVideoDirector
 from pipeline.directing.video_routes import (
     VideoProfileError,
@@ -144,7 +145,8 @@ def _fixed(task, direction, variant_ids):
         raise DirectorInputError('Renderer compilation requires the exact approved look snapshot')
     dialogue = _dialogue(task, direction['dialogue_timing'])
     return {'authored_intent': {key: intent[key] for key in ('narrative_purpose', 'required_start_facts',
-        'required_progression', 'required_end_facts', 'constraints', 'offscreen_entity_ids')},
+        'required_progression', 'required_end_facts', 'constraints', 'offscreen_entity_ids')} |
+        ({'negative_constraints': intent['negative_constraints']} if version(intent) else {}),
         'dialogue_verbatim': dialogue, 'approved_look': look['values'], 'render_locks': _locks(task, variant_ids, dialogue)}
 
 
@@ -218,6 +220,8 @@ async def compile_video_direction(prepared: PreparedVideoDirector, decision: dic
         item = {'input_index': index+1, **provider_visual_binding(selection['request_profile_id'], index, binding['role']),
             'role': binding['role'], 'reason': binding['reason'], 'pictured_subjects': subjects,
             'canonical_source_ids': metadata['source_ids'], 'state_ids': metadata.get('state_ids', [])}
+        if version(direction):
+            item.update({key: binding[key] for key in ('preserve', 'allow_change', 'exclude_inheritance') if key in binding})
         if board:
             cells = {cell['cell_id']: cell for cell in board['cells']}
             ordered = []
@@ -233,6 +237,18 @@ async def compile_video_direction(prepared: PreparedVideoDirector, decision: dic
         'visual_inputs_in_order': visual_map, 'creative_direction': {key: direction[key] for key in (
             'start_condition', 'end_condition', 'camera_motion', 'performance', 'preserve', 'change', 'transition')},
         **_fixed(task, direction, selected_variants)}
+    duration_execution = None
+    provider_duration = direction['target_duration_ms']
+    if version(direction):
+        from pipeline.directing.duration import normalize_duration, profile_durations
+        duration_execution = normalize_duration(intent=task['TARGET_CLIP']['intent'],
+            target_duration_ms=direction['target_duration_ms'], duration_reason=direction['duration_reason'],
+            provider_supported_ms=profile_durations(get_video_profile(selection['request_profile_id'])))
+        provider_duration = duration_execution['provider_execution_duration_ms']
+        body['negative_constraints'] = direction['negative_constraints']
+        body['execution_duration_ms'] = provider_duration
+        if 'director_renderer_prompt' in task['EXECUTION'] or 'renderer_projection' in task['EXECUTION']:
+            raise DirectorInputError('New semantic compiler cannot silently use a legacy prompt projection')
     projection, prompt = None, _json(body)
     if 'director_renderer_prompt' in task['EXECUTION']:
         from pipeline.directing.director_renderer_prompt import project_director_prompt
@@ -246,7 +262,8 @@ async def compile_video_direction(prepared: PreparedVideoDirector, decision: dic
             decision_digest=digest(decision), references=references)
     compiled = compile_video_request(request_profile_id=selection['request_profile_id'], prompt=prompt,
         references=references, selected_frame_ids=direction['selected_frame_ids'],
-        target_duration_ms=direction['target_duration_ms'],
+        target_duration_ms=provider_duration,
+        duration_execution=duration_execution,
         expected_artifact_ids=[row['artifact_id'] for row in direction['references']],
         branch_revision=direction['revision'], visual_input_mode=selection['visual_input_mode'],
         renderer_projection=projection)

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pipeline.directing.observer import PaidObserver
+from pipeline.directing.observer import PaidObserver, RELEASE
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.directing.video_samples import VideoEvidenceLimits
 from tests.test_ms_cloud_artifacts import StorageDouble
@@ -17,7 +17,7 @@ async def test_decoded_sample_citations_bind_the_actual_image_to_its_source_time
         'intent_id': 'clip_1', 'modality': 'sampled_video'},
         'CALL': {'context_manifest': {'context_manifest_id': 'ctx1'}},
         'EVIDENCE': {'samples': [{'artifact': {'artifact_id': 'sample1'}, 'timestamp_ms': 1500}]}}
-    prepared = SimpleNamespace(assembled=SimpleNamespace(task_json=json.dumps(task)),
+    prepared = SimpleNamespace(assembled=SimpleNamespace(task_json=json.dumps(task), prompt_release=RELEASE),
         attachments=(SimpleNamespace(artifact=SimpleNamespace(artifact_id='sample1')),))
     result = fixture('observation')
     result.update(observation_id='o1', artifact_id='clip1', intent_id='clip_1', context_manifest_id='ctx1',

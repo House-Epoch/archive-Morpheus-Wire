@@ -7,12 +7,20 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 # Story Atom Runner
 
 The MS production integration pins upstream main
-`4979f1218f7fa6cc63f6c021487e20b7140982ac`. Coverage authoring opts into
+`cb2d530a925207399036ee53aa3b7d855b1a05ae`. Coverage authoring opts into
 `storyatom.server_owned_coverage/v1`; its model schema excludes four immutable
 assignment fields. The pure `compose_coverage_content` contract restores them
 from the frozen server assignment and then runs full acceptance validation.
 It also accepts retained legacy response bytes through this explicit composition
 path; legacy strict acceptance remains unchanged. See [[Coverage Identity Ownership]].
+
+Story Atom #125 adds explicit `storyatom.director_semantics/v2` types through
+the existing subprocess operations. Default schemas and existing objects remain
+legacy. New coverage/clip objects must opt in when authored; saved requests carry
+that selection through recovery. Story Atom owns fixed timing or the delegated
+legal envelope. Morpheus must validate provider duration before paid reservation.
+This published pin alone does not activate the new consumer contract or prove
+native execution. See [[Director Semantics V2]].
 
 This includes the Story Atom #123
 integration and validates every extent-bearing node before canonical writes.

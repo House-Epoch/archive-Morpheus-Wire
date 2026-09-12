@@ -51,6 +51,13 @@ PAID_STATES = {
     "awaiting_reconciliation": ("paid_recovery_failed", "fault"),
 }
 PAID_REASONS = {
+    # Closed machine codes only; never copy free-form vendor messages to logs.
+    "storyatom_assignment_changed": ("storyatom_assignment_changed", "needs_input"),
+    "storyatom_binding_id": ("storyatom_binding_id", "needs_input"),
+    "storyatom_reference_authority_expanded": ("storyatom_reference_authority_expanded", "needs_input"),
+    "storyatom_invalid_shape": ("storyatom_invalid_shape", "needs_input"),
+    "capability_block": ("capability_block", "needs_input"),
+    "provider_execution_failed": ("provider_execution_failed", "needs_input"),
     "observation_validation_failed": ("observation_validation_failed", "needs_input"),
     "paid_response_validation_failed": (
         "paid_response_validation_failed",
@@ -128,6 +135,8 @@ def _uuid(value):
 
 
 def _failure(value):
+    if _allowed(value.get("reason_code"), PAID_REASONS):
+        return PAID_REASONS[value["reason_code"]]
     code = value.get("error_code")
     if isinstance(code, str) and code in APPLICATION_CODES:
         return (

@@ -2,12 +2,14 @@
 from copy import deepcopy
 
 from pipeline.directing.media import ImageSelection
+from pipeline.directing.contract_version import version, require_same_version
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.production.visual_board import build_visual_board
+from pipeline.directing.observed_state import validate_observation
 from pipeline.storyatom.contracts import contract_call
 
 
-async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index: int) -> dict:
+async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index: int, *, completed_frame_sequence: bool = False) -> dict:
     """Keep full originals alongside an analysis-only ordered contact sheet.
 
     This prepares new work only. Recovery must restore the original paid input
@@ -17,25 +19,45 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
     """
     identity, revision = runtime.identity, deepcopy(state['revision_stamp'])
     slots = state['slots']
-    target, scene = intent['frame_id'], intent['scene_id']
-    if (type(index) is not int or not 0 <= index < len(slots)
-            or slots[index]['frame_id'] != target or slots[index]['scene_id'] != scene
+    target, scene = intent['clip_id' if completed_frame_sequence else 'frame_id'], intent['scene_id']
+    if completed_frame_sequence:
+        if not version(runtime.context) or index != len(slots) or not slots:
+            raise DirectorInputError('Clip Chronicle requires the complete accepted frame sequence')
+        valid_target = True
+    else:
+        valid_target = (type(index) is int and 0 <= index < len(slots)
+            and slots[index]['frame_id'] == target and slots[index]['scene_id'] == scene)
+    if (not valid_target or type(index) is not int
             or state.get('project_id') != identity['project_id'] or state.get('run_id') != identity['run_id']):
         raise DirectorInputError('Rolling storyboard requires the exact owned authored target and slot')
     previous = slots[:index]
     if any(not slot.get('accepted_take_id') or not slot.get('acceptance')
             or slot['acceptance']['id'] != slot['accepted_take_id'] for slot in previous):
         raise DirectorInputError('Rolling storyboard cannot skip an unaccepted predecessor')
-    scene_slots = [slot for slot in previous if slot['scene_id'] == scene]
+    require_same_version(runtime.context, intent)
+    native = bool(version(runtime.context))
+    scene_slots = list(previous) if native else [slot for slot in previous if slot['scene_id'] == scene]
     record = {'format': 'ms.rolling_scene_storyboard/v1', 'scene_id': scene, 'target_frame_id': target,
         'revision_stamp': revision, 'predecessor_acceptance_id': previous[-1]['accepted_take_id'] if previous else None,
         'panel_order': [slot['frame_id'] for slot in scene_slots], 'accepted_panels': [],
         'board': None, 'provenance_reference': None,
         'guidance': 'Analysis only. Use the full original images and their observations for continuity. '
             'Panel borders and labels are not scene composition or approved renderer references.'}
+    if native:
+        record.update(format='ms.visual_chronicle/v1',
+            director_contract_version=version(runtime.context), representation='ordered_accepted_images_and_observations',
+            direct_image_artifact_ids=([slot['acceptance']['record']['artifact']['artifact_id'] for slot in previous
+                if slot['frame_id'] in intent['required_frame_ids']] if completed_frame_sequence
+                else [previous[-1]['acceptance']['record']['artifact']['artifact_id']] if previous else []),
+            direct_reference_reason='Immediate accepted predecessor for full-resolution continuity; older sources remain selectable from Chronicle lineage.',
+            guidance='Derived visual history, not workflow authority. Inspect the ordered board alongside each accepted observation. '
+                'Older images are represented by their labelled board cells, not repeated full-image transport. '
+                'Selected generation references use the exact original source pixels. Uncertainty remains uncertainty.')
     result = {'selections': [], 'observations': [], 'observation_references': [],
         'prior_accepted_artifact_ids': [], 'scene_storyboard': record, 'context_reference': None}
     if not scene_slots:
+        if native:
+            result['context_reference'] = await runtime.put(record)
         return result
     derived = await build_visual_board(board=runtime.board, **identity, expected_revision=revision,
         frame_ids=record['panel_order'], catalog_reference=runtime.context['refs']['catalog'],
@@ -49,7 +71,7 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
             raise DirectorInputError('Rolling storyboard panel differs from its accepted original')
         observation_ref = accepted['observation']
         observation = await runtime.read(observation_ref, 'observation')
-        await contract_call({'operation': 'validate', 'type': 'ArtifactObservation', 'value': observation})
+        await validate_observation(observation, require_state=native)
         if (observation['artifact_id'] != reference['artifact_id'] or observation['intent_id'] != slot['frame_id']
                 or observation['modality'] != 'still'
                 or not any(item['artifact_id'] == reference['artifact_id'] for item in observation['evidence'])):
@@ -59,7 +81,8 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
         result['observation_references'].append(observation_ref)
         result['prior_accepted_artifact_ids'].append(reference['artifact_id'])
         record['accepted_panels'].append({**cell, 'artifact_reference': reference,
-            'observation_reference': observation_ref, 'observation_id': observation['observation_id']})
+            'observation_reference': observation_ref, 'observation_id': observation['observation_id'],
+            **({'scene_id': slot['scene_id'], 'accepted_observation': observation, 'status': 'accepted'} if native else {})})
     result['prior_accepted_artifact_ids'] = list(dict.fromkeys(result['prior_accepted_artifact_ids']))
     board_reference = {key: derived['board'][key] for key in ('artifact_id', 'sha256', 'media_type', 'durable_uri')}
     result['selections'].append(ImageSelection(board_reference, tuple(record['panel_order']), ()))

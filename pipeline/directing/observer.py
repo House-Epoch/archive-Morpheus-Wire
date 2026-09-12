@@ -23,6 +23,7 @@ from pipeline.production.artifacts import CloudArtifacts
 from pipeline.storyatom.contracts import contract_call
 
 RELEASE = 'morpheus.observer/1.0.0'
+STATE_RELEASE = 'morpheus.observer/2.0.0'
 
 
 @dataclass(frozen=True)
@@ -176,8 +177,21 @@ async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: s
         seen.add(image.artifact_id)
         total += len(pixels)
     schema = json.loads((ROOT/'vendors/story_atom/storyatom/contracts/handoff-v1.schema.json').read_text(encoding='utf-8'))
+    from pipeline.directing.contract_version import version
+    from pipeline.directing.observed_state import output_schema as state_output_schema
+    selected_release = STATE_RELEASE if version(intent) else RELEASE
+    if version(intent):
+        schema = state_output_schema(schema)
     output_schema = {'$ref': '#/$defs/ArtifactObservation', '$defs': schema['$defs']}
     instruction = (SPEC/'prompts/OBSERVER.md').read_text(encoding='utf-8')+'\n\n'+_json(output_schema)
+    if version(intent):
+        instruction += ('\nReturn observed_state as Morpheus generated-media evidence, not Story Atom authority. '
+            'For stills record visible character position/orientation/gaze/expression, props, camera, lighting and continuity. '
+            'For clips record only the observed ending state and cite ending evidence. Every claim cites actual supplied evidence. '
+            'Use certainty uncertain and retain uncertainties when evidence is ambiguous; never turn uncertainty into fact. '
+            'Use empty property maps when not observable. Preserve explicit do_not_assume for actions not established by evidence. '
+            'A prior prompt does not prove an action happened. Do not claim dialogue or touching occurred without evidence. '
+            'Keep blocking differences in the existing observation contract for acceptance; this state does not approve media.')
     if evidence.get('full_av_report'):
         instruction += ('\nCompare the full_av_report timestamped visual findings and audible dialogue with the authored '
             'story and selected delivery interval. Report blocking identity, story, missing dialogue, or technical '
@@ -185,7 +199,7 @@ async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: s
             'as nonblocking findings. This is indirect full-source audiovisual evidence, not direct listening by you; '
             'do not claim complete per-frame attention or remove sampled-video uncertainties.')
     task = {'CALL': {'agent_role': 'observer', 'execution_mode': director_task['CALL']['execution_mode'],
-        'prompt_release': RELEASE, 'context_manifest': director_task['CALL']['context_manifest']},
+        'prompt_release': selected_release, 'context_manifest': director_task['CALL']['context_manifest']},
         'TARGET': {'intent_id': identity, 'intent': intent, 'artifact': artifact_reference,
             'observation_id': observation_id, 'modality': modality},
         'director_input_reference': director_input_reference,
@@ -193,7 +207,7 @@ async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: s
         'SOURCE_CONTEXT': director_task, 'EVIDENCE': evidence,
         'MEDIA': {'artifacts': [image.manifest() for image in attached]}}
     task_json = _json(task)
-    assembled = AssembledDirector(instruction, task_json, RELEASE,
+    assembled = AssembledDirector(instruction, task_json, selected_release,
         hashlib.sha256(instruction.encode()).hexdigest(), hashlib.sha256(task_json.encode()).hexdigest())
     digest = hashlib.sha256(_json({'instruction_sha256': assembled.instruction_sha256,
                                   'task_sha256': assembled.task_sha256}).encode()).hexdigest()
@@ -234,7 +248,10 @@ class PaidObserver(PaidImageDirector):
             input_reference=input_reference, limits=self.video_limits)
 
     async def validate_output(self, prepared, observation: dict) -> None:
-        await contract_call({'operation': 'validate', 'type': 'ArtifactObservation', 'value': observation})
+        from pipeline.directing.observed_state import validate_observation
+        await validate_observation(observation, require_state=prepared.assembled.prompt_release == STATE_RELEASE)
+        if prepared.assembled.prompt_release == RELEASE and 'observed_state' in observation:
+            raise DirectorInputError('Legacy observation schema cannot gain new fields')
         task = json.loads(prepared.assembled.task_json)
         target = task['TARGET']
         if (observation['observation_id'] != target['observation_id'] or observation['artifact_id'] != target['artifact']['artifact_id']
@@ -244,6 +261,16 @@ class PaidObserver(PaidImageDirector):
         timestamps = {row['timestamp_ms'] for row in task['EVIDENCE'].get('samples', [])}
         samples = {row['artifact']['artifact_id']: row['timestamp_ms']
                    for row in task['EVIDENCE'].get('samples', []) if 'artifact' in row}
+        if prepared.assembled.prompt_release == STATE_RELEASE and target['modality'] == 'sampled_video':
+            ending = observation['observed_state']['ending_evidence_artifact_ids']
+            last = max(samples.values(), default=None)
+            allowed = {identity for identity, at in samples.items() if at == last}
+            # A source-video citation is ending evidence only at the last sampled time.
+            if any(row['artifact_id'] == target['artifact']['artifact_id'] and row['timestamp_ms'] == last
+                   for row in observation['evidence']) and last is not None:
+                allowed.add(target['artifact']['artifact_id'])
+            if not set(ending) <= allowed:
+                raise DirectorInputError('Ending state must cite the actual final sampled evidence')
         # The observer compares the generated take with the exact visual
         # context it received. Those original pixels are legitimate comparison
         # evidence; mentioning an artifact in prose is not evidence of seeing it.

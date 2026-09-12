@@ -399,3 +399,18 @@ async def test_protocol_and_verification_faults_never_claim_unverified_artifacts
         for row in records
     )
     assert SECRET not in logs.getvalue()
+
+
+@pytest.mark.parametrize('code,expected', [
+    ('storyatom_assignment_changed', 'storyatom_assignment_changed'),
+    ('capability_block', 'capability_block'),
+    ('storyatom_' + SECRET, 'source_contract_invalid'),
+])
+def test_runtime_cause_keeps_known_machine_code_without_logging_vendor_text(code, expected):
+    value = terminal()
+    diagnostic = {'format': 'ms.director_runtime_diagnostic/v1', 'run_id': RUN, 'stage': 'frames',
+        'error_type': 'HandoffContractError', 'reason_code': code, 'message': SECRET,
+        'source_error': {'system': 'story_atom', 'code': SECRET, 'pointer': SECRET}}
+    result = worker_outcome(BINDING, value, diagnostic=diagnostic, verified=True)
+    assert result['error_code'] == expected
+    assert SECRET not in json.dumps(result)

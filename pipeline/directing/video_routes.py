@@ -221,6 +221,7 @@ def compile_video_request(
     source_duration_ms: int | None = None, delivered_start_ms: int = 0,
     delivered_end_ms: int | None = None, include_output_timing_policy: bool = True,
     include_output_geometry_policy: bool = True, renderer_projection: dict | None = None,
+    duration_execution: dict | None = None,
 ) -> dict:
     """Compile exact already-hydrated inputs. Does not authorize or submit.
 
@@ -370,6 +371,13 @@ def compile_video_request(
             'on_mismatch': 'retain_settle_and_require_operator_review'}
         if include_output_geometry_policy:
             request['output_geometry_policy'] = _output_geometry(profile, refs)
+    if duration_execution is not None:
+        from pipeline.directing.duration import validate_duration_execution
+        validate_duration_execution(duration_execution, profile)
+        if target_duration_ms != duration_execution['provider_execution_duration_ms']:
+            raise VideoProfileError('Provider request duration differs from normalized authority')
+        request['format'] = 'ms.compiled-video/5.0.0'
+        request['duration_execution'] = duration_execution
     request = json.loads(_canonical(request))
     request['request_digest'] = hashlib.sha256(_canonical(request).encode('utf-8')).hexdigest()
     return request
@@ -387,7 +395,8 @@ def validate_compiled_video_request(request: Mapping[str, Any], *, for_submissio
             source_duration_ms=timing['source_duration_ms'], delivered_start_ms=timing['delivered_start_ms'],
             delivered_end_ms=timing['delivered_end_ms'], include_output_timing_policy='output_timing_policy' in request,
             include_output_geometry_policy='output_geometry_policy' in request,
-            renderer_projection=request.get('renderer_projection'))
+            renderer_projection=request.get('renderer_projection'),
+            duration_execution=request.get('duration_execution'))
     except (KeyError, TypeError) as exc:
         raise VideoProfileError('Malformed compiled renderer request') from exc
     if _canonical(compiled) != _canonical(request):

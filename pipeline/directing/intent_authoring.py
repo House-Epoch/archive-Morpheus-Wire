@@ -26,6 +26,7 @@ from pipeline.directing.visual_capacity import (
 )
 from pipeline.directing.visual_preflight import preflight_visual_bible
 from pipeline.production.board import canonical
+from pipeline.directing.contract_version import version_fields, version
 from pipeline.storyatom.contracts import contract_call
 from pipeline.storyatom.source_lineage import SourceLineageError, validate_projected_graph_lineage
 
@@ -324,7 +325,10 @@ class PaidStoryOwner(PaidImageDirector):
         operation = owner_acceptance_operation(request)
         response = await contract_call({'operation': operation, 'prepared': request, 'raw_response': _json(envelope)})
         if response['result']['status'] != 'accepted':
-            raise DirectorInputError('Story Atom owner result needs input; paid response remains retained')
+            from pipeline.storyatom.contracts import HandoffContractError
+            diagnostic = response['result'].get('diagnostic') or {}
+            raise HandoffContractError('Story Atom rejected the retained owner output',
+                code=diagnostic.get('code', 'INVALID_RESPONSE'), pointer=diagnostic.get('pointer', '/'))
         if request['task']['runtime_context'].get('clip_capacity_repair'):
             from pipeline.directing.clip_capacity_repair import validate_repair
             validate_repair(request['task'], response['result']['result'])
@@ -474,7 +478,9 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
     assignment = {'coverage_revision': revision['coverage_revision'], 'parent_revision': None,
         'scene_allocations': vendor_plan['scene_allocations'],
         'frame_policy': authorization.get('frame_policy', FRAME_POLICY),
-        'clip_policy': authorization.get('clip_policy', CLIP_POLICY),
+        'clip_policy': authorization.get('clip_policy',
+            {**CLIP_POLICY, 'allowed_changes': [*CLIP_POLICY['allowed_changes'], 'target_duration_ms']}
+            if version(runtime.context) else CLIP_POLICY),
         'approved_omission_chr_ids': authorization.get('approved_omission_chr_ids', []),
         'permitted_treatments_by_chr': authorization.get('permitted_treatments_by_chr', {})}
     if phase in {'clip_planning', 'clip_performance'}:
@@ -495,6 +501,8 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
         'budget_snapshot_id': revision['budget_revision'], 'catalog': catalog, 'look_snapshots': looks,
         'budget_plan': vendor_plan, 'spend_authorization': runtime.context['plan'], 'assignment': assignment,
         'source_reference': refs['source'], 'graph_reference': refs['graph']}
+    if phase in {'coverage', 'clip_planning', 'clip_performance'}:
+        owner_runtime.update(version_fields(runtime.context))
     if authorization:
         owner_runtime['owner_preparation_instruction'] = authorization['reason']
     if runtime.context.get('review_policy') == 'automatic_clear':

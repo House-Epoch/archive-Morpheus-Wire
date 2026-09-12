@@ -153,7 +153,8 @@ async def test_selected_board_requires_actual_pixels_and_current_cell_provenance
 
 
 @pytest.mark.asyncio
-async def test_temporal_samples_and_observation_are_paired_without_audio_claim(monkeypatch):
+@pytest.mark.parametrize('director_v2', [False, True])
+async def test_temporal_samples_and_observation_are_paired_without_audio_claim(monkeypatch, director_v2):
     db, _, _, _, _, _, options, put = await setup(monkeypatch)
     clip = await put(b'only a byte identity test, decoder tested separately', 'clip', 'video/mp4')
     sample = await put(pixels('blue', (64, 48)), 'video_sample', 'image/png')
@@ -164,6 +165,35 @@ async def test_temporal_samples_and_observation_are_paired_without_audio_claim(m
     observation = fixture('observation')
     observation.update(artifact_id=clip.artifact_id, intent_id='prior_clip', modality='sampled_video')
     observation['evidence'][0].update(artifact_id=clip.artifact_id, timestamp_ms=2900)
+    if director_v2:
+        from pipeline.directing.contract_version import DIRECTOR_V2
+        from pipeline.directing.observed_state import FORMAT
+        from pipeline.directing.prompts import SEMANTICS_RELEASE
+        from pipeline.directing.reference_bindings import scheduler_bindings
+        from pipeline.storyatom.contracts import contract_call
+        task = options['task']
+        intent = task['TARGET_CLIP']['intent']
+        duration = intent['base_design']['target_duration_ms']
+        intent.update(schema_version='2.0.0', director_contract_version=DIRECTOR_V2,
+            negative_constraints=[], duration_authority={'mode': 'fixed', 'fixed_ms': duration,
+                'minimum_ms': duration, 'maximum_ms': duration, 'locked_dialogue_ms': 0})
+        intent['base_design']['director_contract_version'] = DIRECTOR_V2
+        for binding in intent['base_design']['references']:
+            binding['schema_version'] = '2.0.0'
+        task['TARGET_CLIP']['intent_sha256'] = digest(intent)
+        lane = await put({'format': 'morpheus.clip_lane/v2', 'director_contract_version': DIRECTOR_V2,
+                          'clip_intents': [intent]}, 'intent')
+        db.clip_snapshot['lane']['intent_reference'] = lane.reference()
+        candidates = scheduler_bindings(options['selections'])
+        task['CALL'].update(prompt_release=SEMANTICS_RELEASE, director_contract_version=DIRECTOR_V2,
+            reference_candidates=candidates, reference_binding_ids=[row['binding_id'] for row in candidates])
+        task['EXECUTION']['director_response_schema'] = (await contract_call(
+            {'operation': 'schema', 'type': 'VideoToolDecisionV2'}))['result']
+        observation['observed_state'] = {'format': FORMAT, 'kind': 'clip_ending',
+            'characters': {}, 'props': {'key': {'location': {'value': None, 'certainty': 'uncertain',
+                'evidence_artifact_ids': [clip.artifact_id]}}}, 'camera': {}, 'lighting': {}, 'continuity': {},
+            'uncertainties': ['The key is hidden.'], 'do_not_assume': ['The character touched the key.'],
+            'ending_evidence_artifact_ids': [clip.artifact_id]}
     obs = await put(observation, 'observation')
     db.clip_snapshot['slots'].insert(0, {'clip_id': 'prior_clip', 'accepted_take_id': 'accepted-prior',
         'acceptance': {'id': 'accepted-prior', 'record': {'artifact': clip.reference(), 'observation': obs.reference()}}})
@@ -174,11 +204,28 @@ async def test_temporal_samples_and_observation_are_paired_without_audio_claim(m
     context['required_ids'] += [clip.artifact_id, observation['observation_id']]
     context['loaded_ids'] = context['required_ids'][:]
     options.update(video_sample_references=[sample_manifest.reference()], observation_references=[obs.reference()])
+    if director_v2:
+        options['task']['CONTINUITY']['accepted_predecessor_state'] = {
+            'artifact': clip.reference(), 'observation_reference': obs.reference(),
+            'state': deepcopy(observation['observed_state'])}
     prepared = await prepare_video_director(**options)
     media = json.loads(prepared.assembled.task_json)['MEDIA']['artifacts'][-1]
     assert media['representation'] == 'temporal_samples' and media['audio_inspected'] is False
     assert media['samples'][0]['timestamp_ms'] == 2900
     assert len(prepared.attachments) == 2
+    if director_v2:
+        ref = await put(prepared.record(), 'manifest')
+        del prepared
+        restored = await restore_video_director(cloud=CloudArtifacts(db, namespace='test-video'),
+            project_id='test-project', user_id=db.user, input_reference=ref.reference(), limits=LIMITS)
+        state = json.loads(restored.assembled.task_json)['CONTINUITY']['accepted_predecessor_state']['state']
+        assert state == observation['observed_state']
+        assert state['props']['key']['location']['value'] is None
+        assert state['do_not_assume'] == ['The character touched the key.']
+        options['task']['CONTINUITY']['accepted_predecessor_state']['state']['props']['key']['location'].update(
+            value='on the desk', certainty='observed')
+        with pytest.raises(DirectorInputError, match='exact accepted observation'):
+            await prepare_video_director(**options)
     options['video_sample_references'] = []
     with pytest.raises(DirectorInputError):
         await prepare_video_director(**options)
