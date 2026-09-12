@@ -23,6 +23,7 @@ from storyatom.package.scoped import scoped
 from . import ContractError, digest, require, schema, validate
 from .direction import pointer
 from .intent_authoring import _strict_object
+from .director_semantics import VERSION, contract_type, selected_version
 
 FORMAT = 'storyatom.production_authoring/v1'
 PROMPT = Path(__file__).resolve().parents[2] / 'agent_prompts/shared_context/ms_production_authoring.md'
@@ -74,8 +75,11 @@ def production_source(*, source_files: list, source_grid: dict) -> dict:
         'source_sha256': hashlib.sha256(text.encode('utf-8')).hexdigest(), 'files': spans}
 
 
-def _output_schema(phase, server_owned=False):
-    result = {'$ref': '#/$defs/CoveragePlan'} if phase == 'coverage' else {
+def _output_schema(phase, server_owned=False, director_contract_version=None):
+    from . import director_v2_schema
+    contract_type("FrameIntent", director_contract_version)
+    source = director_v2_schema() if director_contract_version else schema()
+    result = {'$ref': '#/$defs/' + contract_type('CoveragePlan', director_contract_version)} if phase == 'coverage' else {
         'type': 'object', 'additionalProperties': False,
         'properties': {'format': {'const': 'morpheus.clip_lane/v1'},
             'clip_intents': {'type': 'array', 'minItems': 1, 'items': {'$ref': '#/$defs/ClipIntent'}}},
@@ -86,9 +90,9 @@ def _output_schema(phase, server_owned=False):
         'missing_ids': {'type': 'array', 'uniqueItems': True, 'items': {'type': 'string', 'minLength': 1}},
         'errors': {'type': 'array', 'items': {'$ref': '#/$defs/Issue'}},
         'decision_summary': {'type': 'string', 'minLength': 1}}
-    definitions = deepcopy(schema()['$defs'])
+    definitions = deepcopy(source['$defs'])
     if phase == 'coverage' and server_owned:
-        coverage = definitions['CoveragePlan']
+        coverage = definitions[contract_type('CoveragePlan', director_contract_version)]
         for name in COVERAGE_IDENTITY_FIELDS:
             coverage['properties'].pop(name)
             coverage['required'].remove(name)
@@ -288,7 +292,7 @@ def _target_clip_plan(runtime, intent):
     plan, reference = runtime.get('clip_plan'), runtime.get('clip_plan_reference')
     require(isinstance(plan, dict) and isinstance(reference, dict),
             'CLIP_PLAN_REQUIRED', '/runtime_context/clip_plan', 'accepted clip plan and artifact reference required')
-    require(not list(Draft202012Validator(plan_schema()).iter_errors(plan)),
+    require(not list(Draft202012Validator(plan_schema(selected_version(runtime))).iter_errors(plan)),
             'INVALID_CLIP_PLAN', '/runtime_context/clip_plan', 'accepted clip plan must satisfy its contract')
     validate('ArtifactRef', reference)
     require(reference['media_type'] == 'application/json' and digest(plan) == reference['sha256'],
@@ -308,6 +312,11 @@ def _target_clip_plan(runtime, intent):
         if lock['source_id'] == plan['plan_id']:
             require(lock['pointer'] in ('/base_design/target_duration_ms', '/base_design/selected_frame_ids'),
                     'CLIP_PLAN_AUTHORITY', '/locks', 'clip plan authority covers selected frames and duration')
+    require(selected_version(plan) == selected_version(intent) == selected_version(runtime),
+            'DIRECTOR_CONTRACT_MISMATCH', '/director_contract_version', 'plan, intent and runtime must share their frozen contract')
+    if selected_version(runtime):
+        require(intent['duration_authority'] == assigned['duration_authority'],
+                'DURATION_AUTHORITY_CHANGED', '/duration_authority', 'target must retain exact accepted duration authority')
     return plan, reference
 
 
@@ -319,8 +328,10 @@ def production_target_context(*, projected_graph: dict, source_text: str, source
     This pure operation verifies source closure, exact utterances and revisions.
     """
     runtime = deepcopy(runtime_context)
+    version = selected_version(runtime)
     kind, key = ('ClipIntent', 'clip_id') if 'clip_id' in intent else ('FrameIntent', 'frame_id')
-    validate(kind, intent)
+    require(selected_version(intent) == version, 'DIRECTOR_CONTRACT_MISMATCH', '/director_contract_version', 'target must retain its authored contract')
+    validate(contract_type(kind, version), intent)
     nodes, required = _source_context(projected_graph, source_text, source_grid, runtime)
     by_id = {node.cid: node for node in nodes}
     plan_evidence = None
@@ -464,6 +475,7 @@ def _clip_assignments(nodes, runtime):
 
 def prepare_production_authoring(*, projected_graph: dict, source_text: str, runtime_context: dict) -> dict:
     runtime = deepcopy(runtime_context)
+    version = selected_version(runtime)
     require(runtime.get('format') == 'storyatom.director_runtime/v1' and runtime.get('phase') in ('coverage', 'clips'),
             'INVALID_RUNTIME', '/runtime_context', 'explicit coverage or clips runtime required')
     phase = runtime['phase']
@@ -522,7 +534,8 @@ def prepare_production_authoring(*, projected_graph: dict, source_text: str, run
     context = _manifest(runtime, source_text, source_required, target_id=runtime['request_id'],
         look_snapshot_id=looks[scene_ids[0]]['snapshot_id'])
     owned_identity = _server_owned_coverage(runtime)
-    output_schema = _output_schema(phase, owned_identity)
+    require(not version or phase == 'coverage', 'WRONG_OWNER', '/phase', 'new clip contracts use the accepted-frame clip authoring stages')
+    output_schema = _output_schema(phase, owned_identity, version)
     task = {'projected_graph': projected_graph, 'source_text': source_text, 'runtime_context': runtime,
         'complete_chronology_ids': chronologies, 'authored_sources': [_source(node) for node in nodes],
         'authored_edges': [edge for edge in projected_graph.get('edges', []) if edge.get('from_cid') in source_required],
@@ -550,6 +563,9 @@ def prepare_production_authoring(*, projected_graph: dict, source_text: str, run
     record = {'format': FORMAT, 'request_id': runtime['request_id'], 'phase': phase,
         'owner': 'coverage_planner' if phase == 'coverage' else 'video_performance_agent',
         'instruction': instruction, 'response_schema': output_schema, 'task': task}
+    if version:
+        record['director_contract_version'] = version
+        record['instruction'] += '\n' + PROMPT.with_name('ms_director_semantics_v2.md').read_text(encoding='utf-8')
     return {**record, 'request_sha256': digest(record)}
 
 
@@ -577,10 +593,12 @@ def _accept_production_authoring(*, prepared: dict, raw_response: str, compose_i
         claimed = original.pop('request_sha256', None)
         require(claimed == digest(original), 'STALE_OWNER_REQUEST', '/request_sha256', 'owner request changed')
         runtime = prepared['task']['runtime_context']
+        version = selected_version(runtime)
+        require(selected_version(prepared) == version, 'DIRECTOR_CONTRACT_MISMATCH', '/director_contract_version', 'saved request contract changed')
         native_owned = _server_owned_coverage(runtime)
         require(not compose_identity or prepared['phase'] == 'coverage',
                 'INVALID_COVERAGE_IDENTITY_POLICY', '/phase', 'identity composition is coverage-only')
-        require(prepared['response_schema'] == _output_schema(prepared['phase'], native_owned), 'SCHEMA_DRIFT', '/response_schema', 'canonical schema changed')
+        require(prepared['response_schema'] == _output_schema(prepared['phase'], native_owned, version), 'SCHEMA_DRIFT', '/response_schema', 'canonical schema changed')
         value = json.loads(raw_response, object_pairs_hook=_strict_object)
         digest(value)
         owned = native_owned or compose_identity
@@ -590,7 +608,7 @@ def _accept_production_authoring(*, prepared: dict, raw_response: str, compose_i
             discarded = [name for name in COVERAGE_IDENTITY_FIELDS if name in model_value['result']]
             for name in COVERAGE_IDENTITY_FIELDS:
                 model_value['result'].pop(name, None)
-        output_schema = _output_schema('coverage', True) if owned else prepared['response_schema']
+        output_schema = _output_schema('coverage', True, version) if owned else prepared['response_schema']
         error = next(Draft202012Validator(output_schema).iter_errors(model_value), None)
         require(error is None, 'INVALID_SHAPE', '/', 'owner output must match the complete canonical schema')
         require(value['request_id'] == prepared['request_id'], 'WRONG_REQUEST', '/request_id', 'owner answered another assignment')
@@ -611,7 +629,7 @@ def _accept_production_authoring(*, prepared: dict, raw_response: str, compose_i
                 'assigned': assigned, 'discarded_model_fields': discarded}
         variants = {variant['variant_id'] for entry in runtime['catalog']['entries'] for variant in entry['variants']}
         if prepared['phase'] == 'coverage':
-            validate('CoveragePlan', result)
+            validate(contract_type('CoveragePlan', version), result)
             require(result['coverage_revision'] == assignment['coverage_revision'] and result['parent_revision'] == assignment['parent_revision']
                 and result['budget_revision'] == runtime['budget_plan']['budget_revision'] and result['scene_allocations'] == assignment['scene_allocations'],
                 'ASSIGNMENT_CHANGED', '/result', 'coverage revisions and numerical allocation changed')
@@ -631,7 +649,7 @@ def _accept_production_authoring(*, prepared: dict, raw_response: str, compose_i
                         and [frame['ordinal'] for frame in group] == list(range(1, len(group) + 1)),
                         'FRAME_ALLOCATION', '/frame_intents', 'scene count/order differs from authorized allocation')
             for frame in frames:
-                validate('FrameIntent', frame)
+                validate(contract_type('FrameIntent', version), frame)
                 _intent_locks(frame, set(prepared['task']['context_manifest']['loaded_ids']),
                     runtime['look_snapshots'].get(frame['scene_id']))
                 require(frame['scene_id'] in runtime['look_snapshots'] and frame['look_snapshot_id'] == runtime['look_snapshots'][frame['scene_id']]['snapshot_id'],

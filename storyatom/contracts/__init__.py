@@ -52,11 +52,22 @@ def video_tool_schema() -> dict[str, Any]:
     return value
 
 
+@lru_cache(maxsize=1)
+def director_v2_schema() -> dict[str, Any]:
+    """Opt-in semantic definitions; never replace or widen the v1 schema."""
+    value = json.loads(Path(__file__).with_name("director-v2.schema.json").read_text(encoding="utf-8"))
+    from .director_semantics import build_schema
+    value = build_schema(value, schema(), video_tool_schema())
+    Draft202012Validator.check_schema(value)
+    return value
+
+
 @lru_cache(maxsize=64)
 def validator(name: str) -> Draft202012Validator:
     if name == "VideoToolDecision":
         return Draft202012Validator(video_tool_schema(), format_checker=FormatChecker())
-    source = schema()
+    from .director_semantics import TYPES
+    source = director_v2_schema() if name in TYPES else schema()
     if name not in source["$defs"]:
         raise ContractError("UNKNOWN_CONTRACT", "/", name)
     return Draft202012Validator({"$schema": source["$schema"],
@@ -109,6 +120,19 @@ def require(condition: bool, code: str, pointer: str, message: str) -> None:
 
 
 def _semantics(name: str, value: dict) -> None:
+    from .director_semantics import TYPES, validate_new_intent
+    if name == 'DurationAuthorityV2':
+        from .director_semantics import duration_authority_semantics
+        duration_authority_semantics(value)
+    if name in TYPES and name not in {'ReferenceBindingV2', 'NegativeConstraintsV2', 'DurationAuthorityV2'}:
+        validate_new_intent(name, value)
+        name = name.removesuffix('V2')
+    if name == "ReferenceBindingV2":
+        preserve = set(value.get("preserve", []))
+        require(not preserve.intersection(value.get("allow_change", [])),
+                "REFERENCE_CONSTRAINT_CONFLICT", "/allow_change", "a preserved property cannot also change")
+        require(not preserve.intersection(value.get("exclude_inheritance", [])),
+                "REFERENCE_CONSTRAINT_CONFLICT", "/exclude_inheritance", "a preserved property cannot also be excluded")
     if name == "VideoToolDecision":
         _semantics("AgentEnvelope", value["envelope"])
     if name == "ContextManifest":

@@ -23,16 +23,22 @@ def pointer(value: Any, path: str) -> Any:
 
 def validate_direction(envelope: dict, *, intent: dict, context: dict,
                        decision_id: str, binding_ids: list[str],
-                       pinned_references: list[dict] | None = None) -> None:
-    validate("AgentEnvelope", envelope)
+                       pinned_references: list[dict] | None = None,
+                       director_contract_version: str | None = None) -> None:
+    from .director_semantics import contract_type, selected_version, validate_new_direction
+    require(selected_version(intent) == director_contract_version,
+            'DIRECTOR_CONTRACT_MISMATCH', '/director_contract_version', 'runtime must retain the authored version')
+    validate(contract_type("AgentEnvelope", director_contract_version), envelope)
     validate("ContextManifest", context)
     image = envelope["agent_role"] == "image_director"
     require(image or envelope["agent_role"] == "video_director", "WRONG_ROLE", "/agent_role", "director required")
-    validate("FrameIntent" if image else "ClipIntent", intent)
+    validate(contract_type("FrameIntent" if image else "ClipIntent", director_contract_version), intent)
     require(envelope["context_id"] == context["context_manifest_id"], "STALE_CONTEXT", "/context_id", "context identity mismatch")
     if envelope["status"] != "ready":
         return
     result = envelope["result"]
+    if director_contract_version:
+        validate_new_direction(result, intent, pinned_references)
     require(context["complete"], "INCOMPLETE_CONTEXT", "/complete", "required context is incomplete")
     for key, expected in (("context_manifest_id", context["context_manifest_id"]),
                           ("decision_id", decision_id), ("revision", context["revision"]),

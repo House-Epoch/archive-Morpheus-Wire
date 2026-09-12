@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import sys
 
-from . import VERSION, ContractError, schema, validate, video_tool_schema
+from . import VERSION, ContractError, director_v2_schema, schema, validate, video_tool_schema
 from .allocation import Candidate, allocate
 from .direction import validate_direction
 
@@ -72,7 +72,8 @@ def main() -> int:
             result = accept_clip_authoring(prepared=request["prepared"], raw_response=request["raw_response"])
         elif operation == "clip_plan_schema":
             from .clip_authoring import plan_schema
-            result = plan_schema()
+            from .director_semantics import selected_version
+            result = plan_schema(selected_version(request))
         elif operation == "accept_production_authoring":
             from .production_authoring import accept_production_authoring
             result = accept_production_authoring(prepared=request["prepared"], raw_response=request["raw_response"])
@@ -83,7 +84,11 @@ def main() -> int:
             slots, reserve = allocate(request["count"], [Candidate(**c) for c in request["candidates"]], request.get("mode", "banded"))
             result = {"frame_ids": slots, "reserve_slots": reserve}
         elif operation == "schema":
-            result = video_tool_schema() if request.get("type") == "VideoToolDecision" else schema()
+            from .director_semantics import TYPES
+            if request.get("type") in TYPES:
+                result = director_v2_schema()
+            else:
+                result = video_tool_schema() if request.get("type") == "VideoToolDecision" else schema()
         else:
             raise ContractError("UNKNOWN_OPERATION", "/operation", "unsupported contract operation")
         print(json.dumps({"schema_version": VERSION, "ok": True, "result": result}, ensure_ascii=False))

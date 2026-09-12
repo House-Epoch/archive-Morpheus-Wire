@@ -42,7 +42,8 @@ def validate_options(options: list[dict]) -> None:
 def validate_video_tool_decision(decision: dict, *, intent: dict, context: dict,
         decision_id: str, binding_ids: list[str], operation_options: list[dict],
         media: list[dict], boards: list[dict], continuity: dict,
-        pinned_references: list[dict] | None = None) -> None:
+        pinned_references: list[dict] | None = None,
+        director_contract_version: str | None = None) -> None:
     """Validate the outer selection and unchanged inner direction together.
 
     MEDIA rows describe bytes actually supplied to the director. `accepted`
@@ -50,9 +51,11 @@ def validate_video_tool_decision(decision: dict, *, intent: dict, context: dict,
     predecessor row uses its sample artifact ID; its source video is a separate
     row with `representation=temporal_samples` and no provider-input roles.
     """
-    validate("VideoToolDecision", decision)
+    from .director_semantics import contract_type
+    validate(contract_type("VideoToolDecision", director_contract_version), decision)
     validate_direction(decision["envelope"], intent=intent, context=context,
-        decision_id=decision_id, binding_ids=binding_ids, pinned_references=pinned_references)
+        decision_id=decision_id, binding_ids=binding_ids, pinned_references=pinned_references,
+        director_contract_version=director_contract_version)
     if decision["envelope"]["status"] != "ready":
         return
     validate_options(operation_options)
@@ -67,7 +70,14 @@ def validate_video_tool_decision(decision: dict, *, intent: dict, context: dict,
     mode = selection["visual_input_mode"]
     require(mode in option["permitted_visual_modes"], "UNSUPPORTED_VISUAL_MODE", "/selection/visual_input_mode", "profile does not support selected mode")
     duration = result["target_duration_ms"]
-    require(capability["min_output_duration_ms"] <= duration <= capability["max_output_duration_ms"], "DURATION_RANGE", "/target_duration_ms", "generation duration outside selected capability")
+    if not director_contract_version:
+        require(capability["min_output_duration_ms"] <= duration <= capability["max_output_duration_ms"], "DURATION_RANGE", "/target_duration_ms", "generation duration outside selected capability")
+    else:
+        from .director_semantics import duration_range_intersects
+        require(duration_range_intersects(intent['duration_authority'], capability),
+                'CAPABILITY_BLOCK', '/selection', 'provider range has no duration inside Story Atom authority')
+    # V2 semantic target remains distinct from provider execution duration.
+    # The consumer must prove a legal supported duration before reservation.
 
     attached = _index(media, "artifact_id", "INVALID_MEDIA")
     board_index = _index(boards, "artifact_id", "INVALID_BOARD")
