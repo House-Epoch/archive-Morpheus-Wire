@@ -70,6 +70,10 @@ passed afterward (23 total in the recovery file). Package and dispatch group:
 plus terminal Chrono and preproduction errors; clicking Resume story calls
 atom_outline retry and neither approval nor production start. TypeScript and
 production build passed. Lint passed with one existing TimelineBar hook warning.
+All 508 SQL budget contract tests passed. The full backend run was stopped after
+confirming the published-pin guard rejects the paired-but-unmerged vendor
+checkout (`Story Atom installed revision does not match vendors/STORY_ATOM_REF`).
+It is not an all-green backend result; rerun against the upstream main pin.
 Vendor focused completeness/speech group: 33 passed, 4 subtests. Broader vendor
 runner has the same 19 failing test identities on untouched pinned main; includes
 pre-existing fake-provider signature and prompt/roster drift. Release checks remain
@@ -89,6 +93,7 @@ attempt remains blocked. User authorization to commit/push/merge is recorded,
 but does not constitute a GitHub approving review. The paired Morpheus draft
 deliberately keeps the published vendor pin unchanged until upstream lands.
 Its recovery flag and integration test depend on that pending pin update.
+Paired draft: [Morpheus PR #769](https://github.com/House-Epoch/morpheus-wire/pull/769).
 
 Land the reviewed Story Atom change on main, update both Morpheus pin authorities,
 pass applicable vendor/backend/frontend/CI checks, deploy matching web and worker
