@@ -126,11 +126,15 @@ async def test_current_spend_auth_human_rejected_frame_does_not_require_repair_h
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('stage,slot_key', [('frames', 'frame_id'), ('clips', 'clip_id')])
-async def test_current_spend_auth_machine_take_repair_ignores_missing_repair_hold(monkeypatch, stage, slot_key):
+@pytest.mark.parametrize('director_v2', [False, True])
+async def test_current_spend_auth_machine_take_repair_ignores_missing_repair_hold(monkeypatch, stage, slot_key, director_v2):
     runtime, row, candidate, state = setup_runtime()
     row['stage'] = stage
     candidate['stage'] = stage
     state['slots'] = [{slot_key: 'frame-1', 'accepted_take_id': None}]
+    if director_v2:
+        from pipeline.directing.contract_version import DIRECTOR_V2
+        runtime.context['director_contract_version'] = DIRECTOR_V2
     runtime.context['review_policy'] = 'automatic_clear'
     runtime.context['plan'] = {'format': 'ms.spend_authorization/v1', 'max_attempts': 4}
     runtime.put = AsyncMock(return_value={'artifact_id': 'blocked-diagnostic'})
@@ -150,7 +154,10 @@ async def test_current_spend_auth_machine_take_repair_ignores_missing_repair_hol
             return review_row, cand
         monkeypatch.setattr('pipeline.directing.clip_candidate_lineage.recover', recover)
     assert await runtime._review(stage, state) is None
-    assert runtime.repair['purpose'] == 'contract_repair'
+    assert runtime.repair['purpose'] == ('semantic_replan' if director_v2 else 'contract_repair')
+    assert runtime.repair['repair_classification'] == 'semantic_replan'
+    runtime.board.commit.assert_not_awaited()
+    runtime.clips.commit.assert_not_awaited()
     assert 'repair_hold_micro_usd' not in runtime.context['plan']
 
 

@@ -37,6 +37,9 @@ def frozen_revisions(run_id: str, revision_stamp: dict) -> dict:
     return value
 
 
+from pipeline.directing.contract_version import (version, type_for, version_fields, require_same_version, lane_format)
+
+
 class ProductionRunError(ValueError):
     pass
 
@@ -111,13 +114,16 @@ class ProductionRuns:
         if not isinstance(value, dict):
             raise ProductionRunError('Production artifact must be an object')
         if type_name:
-            await contract_call({'operation': 'validate', 'type': type_name, 'value': value})
+            await contract_call({'operation': 'validate', 'type': type_for(type_name, value), 'value': value})
         return value
 
     async def validate_refs(self, *, project_id: str, user_id: str, revision_stamp: dict, refs: dict,
-                            current_revision_stamp: dict | None = None, budget_plan: dict | None = None) -> list[str]:
+                            current_revision_stamp: dict | None = None, budget_plan: dict | None = None,
+                            director_contract_version: str | None = None) -> list[str]:
         if set(refs) - {'coverage', 'catalog', 'catalog_draft', 'catalog_sources', 'looks', 'source', 'graph', 'visual_bible', 'clip_plan', 'clip_lane', 'executor_config', 'authoring_authorization'}:
             raise ProductionRunError('Unknown runtime artifact role')
+        authority = {'director_contract_version': director_contract_version} if director_contract_version else {}
+        version(authority)
         missing = []
         coverage = catalog = config = None
         for key, role, type_name, pins in (
@@ -136,6 +142,7 @@ class ProductionRuns:
             if key == 'catalog':
                 catalog = value
             if key == 'coverage':
+                require_same_version(authority, value)
                 coverage = value
                 if value['unmet_required_chr_ids']:
                     missing.extend('coverage.required:' + item for item in value['unmet_required_chr_ids'])
@@ -165,16 +172,19 @@ class ProductionRuns:
                 raise ProductionRunError('Server executor configuration format required')
         if refs.get('clip_lane') is not None:
             lane = await self._json(project_id, user_id, refs['clip_lane'], 'intent')
-            if lane.get('format') != 'morpheus.clip_lane/v1' or not lane.get('clip_intents'):
+            require_same_version(authority, lane)
+            if lane.get('format') != lane_format(lane) or not lane.get('clip_intents'):
                 raise ProductionRunError('Authored clip lane required')
             for intent in lane['clip_intents']:
-                await contract_call({'operation': 'validate', 'type': 'ClipIntent', 'value': intent})
+                require_same_version(authority, intent)
+                await contract_call({'operation': 'validate', 'type': type_for('ClipIntent', intent), 'value': intent})
         if refs.get('clip_plan') is not None:
             import hashlib
 
             from jsonschema import Draft202012Validator
             clip_plan = await self._json(project_id, user_id, refs['clip_plan'], 'intent')
-            plan_schema = (await contract_call({'operation': 'clip_plan_schema'}))['result']
+            require_same_version(authority, clip_plan)
+            plan_schema = (await contract_call({'operation': 'clip_plan_schema', **version_fields(authority)}))['result']
             if list(Draft202012Validator(plan_schema).iter_errors(clip_plan)):
                 raise ProductionRunError('Authored Story Atom clip plan schema required')
             if (coverage is None or clip_plan['coverage_sha256'] != hashlib.sha256(canonical(coverage)).hexdigest()
@@ -212,7 +222,8 @@ class ProductionRuns:
 
     async def create(self, *, project_id: str, user_id: str, run_id: str, authoring_revision: str,
                      plan: dict, revision_stamp: dict, review_policy: str = 'automatic_clear', refs: dict | None = None,
-                     desired_frame_count: int | None = None, web_build_revision: str | None = None) -> dict:
+                     desired_frame_count: int | None = None, web_build_revision: str | None = None,
+                     director_contract_version: str | None = None) -> dict:
         await self.cloud.authorize(project_id, user_id)
         run_id = str(UUID(run_id))
         if not authoring_revision or review_policy not in POLICIES:
@@ -224,13 +235,17 @@ class ProductionRuns:
         await contract_call({'operation': 'validate', 'type': 'RevisionStamp', 'value': revision_stamp})
         if revision_stamp['budget_revision'] != plan['budget_revision']:
             raise ProductionRunError('Budget revision does not match authorization')
+        authority = {'director_contract_version': director_contract_version} if director_contract_version else {}
+        version(authority)
         refs = json.loads(canonical(refs or {}))
         missing = await self.validate_refs(
             project_id=project_id, user_id=user_id,
-            revision_stamp=revision_stamp, refs=refs, budget_plan=plan)
+            revision_stamp=revision_stamp, refs=refs, budget_plan=plan,
+            director_contract_version=director_contract_version)
         context = {'format': 'ms.director_runtime/v1', 'mode': 'ms.director', 'run_id': run_id,
             'project_id': project_id, 'authoring_revision': authoring_revision, 'revision_stamp': revision_stamp,
             'review_policy': review_policy, 'refs': refs, 'prerequisites': missing,
+            **version_fields(authority),
             'production_guidance': {
                 'desired_frame_count': desired_frame_count,
                 'accepted_frames': 0,
@@ -243,6 +258,7 @@ class ProductionRuns:
             'run_id': 'eq.' + run_id, 'project_id': 'eq.' + project_id,
             'owner_user_id': 'eq.' + str(UUID(user_id)), 'limit': '1'})
         if existing:
+            require_same_version(existing[0]['context'], authority)
             web_build_revision = existing[0]['context'].get('web_build_revision')
         if web_build_revision and web_build_revision != 'dev':
             context['web_build_revision'] = web_build_revision
@@ -282,6 +298,7 @@ class ProductionRuns:
         context['prerequisites'] = await self.validate_refs(
             project_id=project_id, user_id=user_id,
             revision_stamp=context['revision_stamp'], refs=context['refs'], current_revision_stamp=current_stamp,
+            director_contract_version=version(context),
             # Clip owner checkpoints occur after frame acceptance. Their
             # purchased work must not be reclassified by a prospective still
             # plan bound. First frame dispatch independently enforces it.

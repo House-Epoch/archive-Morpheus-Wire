@@ -162,3 +162,91 @@ async def test_unaccepted_foreign_or_mismatched_history_cannot_become_context(mo
         state['slots'][0]['acceptance']['record']['observation'] = updated.reference()
     with pytest.raises(DirectorInputError):
         await prepare_rolling_frame_board(runtime,target,state,2)
+
+
+@pytest.mark.asyncio
+async def test_accepted_renderer_prompt_extension_does_not_break_next_frame_board(monkeypatch):
+    runtime, state, target, cloud, put, first, second = await history(monkeypatch)
+    slot = state['slots'][0]
+    reference = slot['acceptance']['record']['direction']
+    envelope = await runtime.board._json(runtime.identity['project_id'], runtime.identity['user_id'], reference, 'observation')
+    envelope['result']['renderer_prompt'] = 'Preserve the accepted scene.'
+    stored = await cloud.put(project_id=runtime.identity['project_id'], user_id=runtime.identity['user_id'],
+        content=canonical(envelope), role='observation', media_type='application/json')
+    slot['acceptance']['record']['direction'] = stored.reference()
+    original = deepcopy(envelope)
+    result = await prepare_rolling_frame_board(runtime, target, state, 2)
+    assert result['prior_accepted_artifact_ids'] == [first.artifact_id, second.artifact_id]
+    _, raw = await cloud.read(project_id=runtime.identity['project_id'], user_id=runtime.identity['user_id'], artifact_id=stored.artifact_id)
+    assert json.loads(raw) == original
+
+
+@pytest.mark.asyncio
+async def test_native_chronicle_keeps_exact_history_without_duplicate_full_image_transport(monkeypatch):
+    from pipeline.directing.contract_version import DIRECTOR_V2
+    from pipeline.directing.prompts import SEMANTICS_RELEASE
+    from pipeline.directing.observed_state import FORMAT
+    from pipeline.storyatom.contracts import contract_call
+    runtime, state, target, cloud, _, first, second = await history(monkeypatch)
+    async def put(value, role):
+        return (await cloud.put(project_id=runtime.identity['project_id'], user_id=runtime.identity['user_id'],
+            content=canonical(value), role=role, media_type='application/json')).reference()
+    runtime.context['director_contract_version'] = DIRECTOR_V2
+    coverage = await runtime.read(state['lane']['coverage_reference'], 'intent')
+    coverage.update(schema_version='2.0.0', director_contract_version=DIRECTOR_V2)
+    for intent in coverage['frame_intents']:
+        intent.update(schema_version='2.0.0', director_contract_version=DIRECTOR_V2, negative_constraints=[])
+    state['lane']['coverage_reference'] = await put(coverage, 'intent')
+    target = coverage['frame_intents'][-1]
+    for slot, intent in zip(state['slots'][:2], coverage['frame_intents'][:2], strict=True):
+        record = slot['acceptance']['record']
+        envelope = await runtime.read(record['direction'], 'observation')
+        direction = envelope['result']
+        direction.update(schema_version='2.0.0', director_contract_version=DIRECTOR_V2,
+            intent_sha256=digest(intent), strategy='new_generation', negative_constraints=[])
+        for binding in direction['references']:
+            binding['schema_version'] = '2.0.0'
+        record['direction'] = await put(envelope, 'observation')
+        observation = await runtime.read(record['observation'], 'observation')
+        observation['observed_state'] = {'format': FORMAT, 'kind': 'frame', 'characters': {}, 'props': {},
+            'camera': {}, 'lighting': {}, 'continuity': {}, 'uncertainties': ['Hands not visible.'],
+            'do_not_assume': ['The character touched the key.'], 'ending_evidence_artifact_ids': []}
+        record['observation'] = await put(observation, 'observation')
+    result = await prepare_rolling_frame_board(runtime, target, state, 2)
+    assert result == await prepare_rolling_frame_board(runtime, target, state, 2)
+    chronicle = result['scene_storyboard']
+    assert chronicle['format'] == 'ms.visual_chronicle/v1'
+    assert chronicle['panel_order'] == ['frame_0002', 'frame_0003']
+    assert chronicle['direct_image_artifact_ids'] == [second.artifact_id]
+    assert all(row['status'] == 'accepted' for row in chronicle['accepted_panels'])
+    value = task('image_director')
+    value['PROJECT'] = {'project_id': 'test-project'}
+    value['TARGET_FRAME'] = {'intent': target, 'intent_sha256': digest(target), 'pinned_references': None}
+    manifest = fixture('context')
+    manifest.update(target_id=target['frame_id'], required_ids=[target['frame_id']], loaded_ids=[target['frame_id']],
+        prior_accepted_artifact_ids=result['prior_accepted_artifact_ids'],
+        observation_ids=[row['observation_id'] for row in result['observations']])
+    value['CALL'].update(context_manifest=manifest, prompt_release=SEMANTICS_RELEASE, director_contract_version=DIRECTOR_V2)
+    from pipeline.directing.reference_bindings import scheduler_bindings
+    candidates = scheduler_bindings(result['selections'])
+    value['CALL']['reference_candidates'] = candidates
+    value['CALL']['reference_binding_ids'] = [row['binding_id'] for row in candidates]
+    value['EXECUTION']['director_response_schema'] = (await contract_call({'operation': 'schema', 'type': 'AgentEnvelopeV2'}))['result']
+    value['BOARDS'] = {'rolling_scene': chronicle, 'context_reference': result['context_reference']}
+    limits = DirectorMediaLimits(12, 2_000_000, 8_000_000, 2_000_000)
+    prepared = await prepare_image_director(cloud=cloud, project_id='test-project', user_id=runtime.identity['user_id'],
+        task=value, selections=result['selections'], required_visual_artifact_ids=[],
+        observation_references=result['observation_references'], limits=limits)
+    images = image_parts(prepared.messages()[1]['content'])
+    assert len(images) == 2  # chosen immediate predecessor plus Chronicle board
+    assert base64.b64decode(images[0]['image_url']['url'].split(',', 1)[1]) == pixels('blue', (64, 48))
+    assert len(prepared.attachments) == 3  # exact originals remain available to provider selection
+    ref = await runtime.put(prepared.record())
+    expected = prepared.messages()
+    del prepared
+    restored = await restore_image_director(cloud=CloudArtifacts(cloud.client, namespace=cloud.namespace),
+        project_id='test-project', user_id=runtime.identity['user_id'], input_reference=ref, limits=limits)
+    assert restored.messages() == expected
+    state['slots'][0]['accepted_take_id'] = None
+    with pytest.raises(DirectorInputError, match='unaccepted predecessor'):
+        await prepare_rolling_frame_board(runtime, target, state, 2)

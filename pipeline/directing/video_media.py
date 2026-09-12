@@ -23,6 +23,8 @@ from pipeline.directing.media import (
 from pipeline.directing.prompts import AssembledDirector, DirectorInputError, assemble
 from pipeline.directing.video_samples import VideoEvidenceLimits
 from pipeline.production.artifacts import CloudArtifacts
+from pipeline.directing.contract_version import type_for, require_same_version
+from pipeline.directing.observed_state import validate_observation
 from pipeline.storyatom.contracts import contract_call
 
 
@@ -65,11 +67,12 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
     if 'renderer_projection' in value['EXECUTION']:
         from pipeline.directing.renderer_projection import validate_policy
         validate_policy(value['EXECUTION']['renderer_projection'])
-    if value['CALL']['prompt_release'] != 'ms.video-tools/2.0.0' or value['PROJECT'].get('project_id') != project_id:
+    if value['CALL']['prompt_release'] not in {'ms.video-tools/2.0.0', 'ms.director-semantics/2.0.0'} or value['PROJECT'].get('project_id') != project_id:
         raise DirectorInputError('Video preparation requires v2 and the exact authorized project')
     context, intent = value['CALL']['context_manifest'], value['TARGET_CLIP'].get('intent')
     await contract_call({'operation': 'validate', 'type': 'ContextManifest', 'value': context})
-    await contract_call({'operation': 'validate', 'type': 'ClipIntent', 'value': intent})
+    require_same_version(value['CALL'], intent)
+    await contract_call({'operation': 'validate', 'type': type_for('ClipIntent', intent), 'value': intent})
     if (not context['complete'] or context['unresolved_required_ids'] or context['target_id'] != intent['clip_id']
             or context['look_snapshot_id'] != intent['look_snapshot_id']
             or value['TARGET_CLIP'].get('intent_sha256') != hashlib.sha256(_json(intent).encode()).hexdigest()):
@@ -79,6 +82,9 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
         raise DirectorInputError('Video required visual IDs must be exact and unique')
     selected = tuple(ImageSelection(dict(row.reference), tuple(row.source_ids), tuple(row.allowed_reference_roles))
                      for row in selections)
+    if value['CALL'].get('director_contract_version'):
+        from pipeline.directing.reference_bindings import validate_candidates
+        validate_candidates(value['CALL'], selected)
     sample_refs = tuple(json.loads(_json(row)) for row in video_sample_references)
     board_refs = tuple(json.loads(_json(row)) for row in board_provenance_references)
     observation_refs = tuple(json.loads(_json(row)) for row in observation_references)
@@ -96,6 +102,16 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
         total += len(raw)
         return json.loads(raw)
 
+    chronicle = value['BOARDS'].get('rolling_scene', {})
+    if chronicle.get('format') == 'ms.visual_chronicle/v1':
+        require_same_version(value['CALL'], chronicle)
+        if await read_json(value['BOARDS']['context_reference'], 'manifest') != chronicle:
+            raise DirectorInputError('Video Chronicle differs from its exact cloud context')
+        panels = chronicle['accepted_panels']
+        if (chronicle['panel_order'] != [row['frame_id'] for row in panels]
+                or any(row['status'] != 'accepted' for row in panels)
+                or not set(chronicle['direct_image_artifact_ids']) <= {row['source_artifact_id'] for row in panels}):
+            raise DirectorInputError('Video Chronicle requires exact accepted ordering and selected direct references')
     catalog_reference = value['CATALOG'].get('reference')
     look_reference = value['LOOK'].get('reference')
     if not isinstance(catalog_reference, dict) or not isinstance(look_reference, dict):
@@ -236,7 +252,7 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
     if len(media_by_id) != len(media):
         raise DirectorInputError('Video evidence contains duplicate source identities')
     for observation in observations:
-        await contract_call({'operation': 'validate', 'type': 'ArtifactObservation', 'value': observation})
+        await validate_observation(observation)
         actual = media_by_id.get(observation['artifact_id'])
         if (not actual or observation['intent_id'] not in actual['source_ids']
                 or not any(row['artifact_id'] == actual['artifact_id'] for row in observation['evidence'])):
@@ -260,6 +276,16 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
                        for row in observations)
             or not any(row['source']['artifact_id'] == previous_clip for row in source_evidence)):
         raise DirectorInputError('Previous accepted clip requires its exact temporal evidence and observation')
+    if value['CALL'].get('director_contract_version'):
+        expected_state = None
+        if predecessor:
+            accepted_reference = predecessor['record']['observation']
+            accepted_observation = observations[observation_refs.index(accepted_reference)]
+            await validate_observation(accepted_observation, require_state=True)
+            expected_state = {'artifact': predecessor['record']['artifact'],
+                'observation_reference': accepted_reference, 'state': accepted_observation['observed_state']}
+        if value['CONTINUITY'].get('accepted_predecessor_state') != expected_state:
+            raise DirectorInputError('Video predecessor state differs from its exact accepted observation')
     manifests = []
     for reference in board_refs:
         derived = await read_json(reference, 'manifest')

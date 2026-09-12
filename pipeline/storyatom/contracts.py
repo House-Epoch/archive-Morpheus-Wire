@@ -14,7 +14,9 @@ from core.vendor_pins import STORY_ATOM_PINNED_REF, story_atom_installed_ref, ve
 
 
 class HandoffContractError(ValueError):
-    pass
+    def __init__(self, message, *, code=None, pointer=None):
+        self.code, self.pointer = code, pointer
+        super().__init__(message)
 
 
 async def contract_call(request: dict) -> dict:
@@ -43,5 +45,6 @@ async def contract_call(request: dict) -> dict:
         raise HandoffContractError("Story Atom contract subprocess returned an invalid response") from exc
     if proc.returncode or not response.get("ok"):
         # Return rule/pointer only; rejected values can be private source data.
-        raise HandoffContractError(f"{response.get('code', 'CONTRACT_ERROR')} at {response.get('pointer', '/')}")
+        raise HandoffContractError(f"{response.get('code', 'CONTRACT_ERROR')} at {response.get('pointer', '/')}",
+            code=response.get("code", "CONTRACT_ERROR"), pointer=response.get("pointer", "/"))
     return response

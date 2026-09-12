@@ -139,7 +139,8 @@ async def commit_repair(runtime, prepared, attempt, receipt):
     context['refs']['clip_lane'] = receipt['result_reference']
     context['prerequisites'] = await runtime.runs.validate_refs(project_id=runtime.identity['project_id'],
         user_id=runtime.identity['user_id'], revision_stamp=context['revision_stamp'], refs=context['refs'],
-        current_revision_stamp=runtime.context['revision_stamp'])
+        current_revision_stamp=runtime.context['revision_stamp'],
+        director_contract_version=context.get('director_contract_version'))
     context_reference = await runtime.put(context)
     receipt_value = await runtime.read(receipt['receipt_reference'], 'observation')
     provider_response = await runtime.read(attempt['response_manifest'], 'observation')

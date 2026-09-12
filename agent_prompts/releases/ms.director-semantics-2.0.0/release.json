@@ -1,0 +1,17 @@
+{
+  "release": "ms.director-semantics/2.0.0",
+  "files": [
+    {
+      "path": "shared.md",
+      "sha256": "020b08775800a66135d8f40f37cd557a14f005a7740bf9f1fea6d2f17765db0e"
+    },
+    {
+      "path": "frame.md",
+      "sha256": "2a931bedf178709ff5d0026379e066e9f632e84176e7f7a71591442446700600"
+    },
+    {
+      "path": "video.md",
+      "sha256": "0f14e72a0165a1b9a836495e575e1f7655cc7be648daf04899654b7734c40953"
+    }
+  ]
+}

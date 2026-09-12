@@ -34,7 +34,7 @@ from pipeline.directing.paid import (
     PaidVideoDirector,
     XaiResponsesTransport,
 )
-from pipeline.directing.prompts import RELEASE, VIDEO_RELEASE, DirectorInputError
+from pipeline.directing.prompts import RELEASE, VIDEO_RELEASE, SEMANTICS_RELEASE, DirectorInputError
 from pipeline.production.retry_policy import MAX_ATTEMPTS
 from pipeline.directing.video_compile import (
     compile_video_direction,
@@ -231,6 +231,8 @@ class DirectorRuntime:
     def reasoning_reservation_options(self, attempt_id: str, *, purpose: str = 'normal') -> dict:
         if attempt_id in getattr(self, 'replacement_attempt_ids', set()):
             return {'repair': True, 'purpose': 'contract_repair'}
+        if self.context.get('director_contract_version') and self.repair and purpose == 'normal':
+            purpose = self.repair['purpose']
         return {'repair': bool(self.repair), 'purpose': purpose}
 
     async def _ensure_observer_affordability(self, **identities) -> dict:
@@ -244,12 +246,15 @@ class DirectorRuntime:
         reason = paid['status']
         status = 'awaiting_provider' if reason in {'awaiting_same_response', 'awaiting_terminal_status',
             'awaiting_same_artifact', 'submission_already_started', 'awaiting_wallet_settlement'} else 'needs_input'
-        reference = await self.put({'format': 'ms.director_pending/v1', 'target_id': target,
+        cause = {key: paid[key] for key in ('source_error', 'runtime_classification', 'reason_code',
+            'upstream_code', 'field_path', 'requires_user_input') if key in paid}
+        reference = await self.put({'format': 'ms.director_pending/v1', 'target_id': target, **cause,
             'reason': reason, 'attempt_id': paid.get('attempt', {}).get('id'),
             'provider_reason': paid.get('reason'),
             'output_reference': paid.get('output_reference'), 'diagnostic_reference': paid.get('diagnostic_reference')})
         return self.result(status, stage=stage, target_id=target, completed=completed, total=total,
-            diagnostic_reference=reference, next_check_at=paid.get('next_check_at'))
+            diagnostic_reference=reference, reason=paid.get('reason', reason), **cause,
+            next_check_at=paid.get('next_check_at'))
 
     async def _review(self, stage: str, state: dict) -> dict | None:
         self.repair = None
@@ -329,7 +334,8 @@ class DirectorRuntime:
                 completed=sum(bool(slot.get('accepted_take_id')) for slot in state['slots']), total=len(state['slots']),
                 diagnostic_reference=diagnostic, reason=value['reason'])
         from pipeline.production.repair_policy import repair_authorization
-        auth = repair_authorization(plan=self.context['plan'], purpose='contract_repair')
+        repair_purpose = 'semantic_replan' if self.context.get('director_contract_version') else 'contract_repair'
+        auth = repair_authorization(plan=self.context['plan'], purpose=repair_purpose)
         if not auth.allowed:
             diagnostic = await self.put({'format': 'ms.machine_take_blocked/v1',
                 'stage': stage, 'target_id': row['target_id'], 'actor': 'machine',
@@ -339,7 +345,8 @@ class DirectorRuntime:
                 total=len(state['slots']), diagnostic_reference=diagnostic, reason=auth.reason_code)
         self.repair = {'id': verdict['id'], 'actor': 'machine', 'candidate': candidate,
             'target_id': row['target_id'], 'reason': value['reason'],
-            'verdict_reference': verdict['verdict_reference'], 'purpose': 'contract_repair',
+            'verdict_reference': verdict['verdict_reference'], 'purpose': repair_purpose,
+            'repair_classification': 'semantic_replan',
             'repair_verdict_id': verdict['id']}
         return None
 
@@ -413,13 +420,19 @@ class DirectorRuntime:
             observations.append(observation)
             observation_refs.append(record['observation'])
             prior_ids.append(record['artifact']['artifact_id'])
+            if self.context.get('director_contract_version'):
+                from pipeline.directing.observed_state import validate_observation
+                await validate_observation(observation, require_state=True)
+                continuity['accepted_predecessor_state'] = {'artifact': record['artifact'],
+                    'observation_reference': record['observation'], 'state': observation['observed_state']}
             if stage == 'frames':
                 selected.append(ImageSelection(record['artifact'], (previous['frame_id'],), ('previous_frame',)))
             else:
                 sample_refs.append(record['observation_evidence'])
-                continuity = {'previous_clip_artifact_id': record['artifact']['artifact_id'],
+                continuity = {**continuity, 'previous_clip_artifact_id': record['artifact']['artifact_id'],
                               'previous_observation_id': observation['observation_id']}
-        if stage == 'frames' and self.context.get('review_policy') == 'automatic_clear':
+        if stage == 'frames' and (self.context.get('review_policy') == 'automatic_clear'
+                or self.context.get('director_contract_version')):
             from pipeline.directing.rolling_frame_board import (
                 prepare_rolling_frame_board,
             )
@@ -456,11 +469,22 @@ class DirectorRuntime:
                 selected.append(ImageSelection(accepted[frame_id]['acceptance']['record']['artifact'], (frame_id,),
                     ('opening_anchor', 'closing_anchor', 'action_beat', 'montage_cut', 'previous_frame')))
             selected.extend(_clip_predecessor_inputs(intent, accepted, frames))
-            derived = await build_visual_board(board=self.board, **self.identity, expected_revision=revision,
-                frame_ids=frames, catalog_reference=refs['catalog'], purpose='provider_guidance')
-            board_refs.append(derived['provenance'])
-            board_ref = {key: derived['board'][key] for key in ('artifact_id', 'sha256', 'media_type', 'durable_uri')}
-            selected.append(ImageSelection(board_ref, tuple(frames), ('storyboard',)))
+            if self.context.get('director_contract_version'):
+                from pipeline.directing.rolling_frame_board import prepare_rolling_frame_board
+                rolling = await prepare_rolling_frame_board(self, intent, frame_state, len(frame_state['slots']),
+                    completed_frame_sequence=True)
+                selected.extend(rolling['selections'])
+                observations.extend(rolling['observations'])
+                observation_refs.extend(rolling['observation_references'])
+                prior_ids.extend(rolling['prior_accepted_artifact_ids'])
+                board_refs.append(rolling['scene_storyboard']['provenance_reference'])
+                boards = {'rolling_scene': rolling['scene_storyboard'], 'context_reference': rolling['context_reference']}
+            else:
+                derived = await build_visual_board(board=self.board, **self.identity, expected_revision=revision,
+                    frame_ids=frames, catalog_reference=refs['catalog'], purpose='provider_guidance')
+                board_refs.append(derived['provenance'])
+                board_ref = {key: derived['board'][key] for key in ('artifact_id', 'sha256', 'media_type', 'durable_uri')}
+                selected.append(ImageSelection(board_ref, tuple(frames), ('storyboard',)))
         if self.repair:
             rejected = self.repair['candidate']
             observation = await self.read(rejected['observation_reference'], 'observation')
@@ -490,15 +514,19 @@ class DirectorRuntime:
         target = intent['frame_id' if stage == 'frames' else 'clip_id']
         source, graph = await self.read(refs['source'], 'source'), await self.read(refs['graph'], 'graph')
         from pipeline.storyatom.budget_plan_adapter import story_atom_budget_plan
+        from pipeline.directing.observed_state import story_atom_observation
         runtime_context = {'project_id': self.identity['project_id'], 'revision_stamp': revision,
             'context_manifest_id': 'context_' + self.id(target, 'context', revision),
             'scope': intent['scene_id'], 'catalog': catalog, 'look_snapshots': {intent['scene_id']: look},
             'budget_plan': story_atom_budget_plan(self.context['plan']), 'source_reference': refs['source'],
             'graph_reference': refs['graph'], 'source_sha256': source['source_sha256'],
-            'prior_accepted_artifact_ids': prior_ids, 'observations': observations,
+            'prior_accepted_artifact_ids': prior_ids, 'observations': [story_atom_observation(row) for row in observations],
             'board_id': 'board_' + self.context['run_id'], 'capability_id': revision['capability_revision'],
             'budget_snapshot_id': revision['budget_revision'],
             'visual_artifact_ids': [row.reference['artifact_id'] for row in selected]}
+        from pipeline.directing.contract_version import version, version_fields, require_same_version
+        require_same_version(self.context, intent)
+        runtime_context.update(version_fields(self.context))
         if stage == 'clips':
             runtime_context['clip_plan'] = await self.read(refs['clip_plan'], 'intent')
             runtime_context['clip_plan_reference'] = refs['clip_plan']
@@ -511,7 +539,8 @@ class DirectorRuntime:
         if self.repair and self.repair.get('actor') != 'machine':
             notes['retake_request'] = self.repair['reason']
         task = {'CALL': {'agent_role': 'image_director' if stage == 'frames' else 'video_director',
-            'prompt_release': RELEASE if stage == 'frames' else VIDEO_RELEASE, 'execution_mode': 'production',
+            'prompt_release': SEMANTICS_RELEASE if version(self.context) else RELEASE if stage == 'frames' else VIDEO_RELEASE,
+            **version_fields(self.context), 'execution_mode': 'production',
             'decision_id': 'direction_' + self.id(target, 'decision', revision),
             'reference_binding_ids': ['ref_' + str(index) for index in range(1, len(selected)+1)],
             'context_manifest': projection['context_manifest']},
@@ -525,7 +554,15 @@ class DirectorRuntime:
                 for row in self.config['videos']})},
             'USER_NOTES': notes,
             'TARGET_FRAME' if stage == 'frames' else 'TARGET_CLIP': {'intent': intent, 'intent_sha256': digest(intent), 'pinned_references': None}}
-        if stage == 'clips':
+        if version(self.context):
+            from pipeline.directing.reference_bindings import scheduler_bindings
+            candidates = scheduler_bindings(selected)
+            task['CALL']['reference_candidates'] = candidates
+            task['CALL']['reference_binding_ids'] = [row['binding_id'] for row in candidates]
+            task['CALL']['repair_classification'] = self.repair.get('repair_classification', self.repair['purpose']) if self.repair else None
+            task['EXECUTION']['director_response_schema'] = (await contract_call({'operation': 'schema',
+                'type': 'AgentEnvelopeV2' if stage == 'frames' else 'VideoToolDecisionV2'}))['result']
+        if stage == 'clips' and not version(self.context):
             from pipeline.directing.renderer_projection import POLICY
             from pipeline.directing.director_renderer_prompt import POLICY as DIRECTOR_PROMPT_POLICY
             task['EXECUTION']['renderer_projection'] = dict(POLICY)
@@ -597,6 +634,9 @@ class DirectorRuntime:
                 if director_needs_capacity:
                     preflight_still_observer_capacity(prepared, limits=self.limits)
             else:
+                if director_needs_capacity and self.context.get('director_contract_version') == 'storyatom.director_semantics/v2':
+                    from pipeline.directing.duration import preflight_duration_capacity
+                    preflight_duration_capacity(prepared)
                 # Locked facts cannot be shortened by another paid director
                 # call. Refuse impossible renderer floors before reserving it.
                 try:
@@ -936,15 +976,27 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
         else:
             message = str(exc)[:8000] if isinstance(exc, (DirectorInputError, HandoffContractError, VideoProfileError,
                 AVAuditError, ClipAcceptanceError, ProductionOutputError)) else type(exc).__name__
+        cause = {}
+        from pipeline.directing.duration import DurationBlock
+        if isinstance(exc, DurationBlock):
+            cause = {**exc.details, 'reason': exc.reason_code, 'repair_classification': 'capability_block'
+                if exc.reason_code == 'capability_block' else 'contract_repair'}
+        elif isinstance(exc, HandoffContractError) and exc.code:
+            code = 'storyatom_' + str(exc.code).lower()
+            cause = {'reason': code, 'reason_code': code, 'requires_user_input': False,
+                'source_error': {'system': 'story_atom', 'code': exc.code, 'pointer': exc.pointer},
+                'upstream_code': exc.code, 'field_path': exc.pointer,
+                'runtime_classification': {'code': code, 'class': 'contract_validation',
+                    'requires_user_input': False, 'repairability': 'contract_repair_required'}}
         artifact = await ProductionRuns(persistence).cloud.put(project_id=identity['project_id'], user_id=identity['user_id'],
             content=canonical({'format': 'ms.director_runtime_diagnostic/v1', 'run_id': identity['run_id'],
                 'stage': binding['operation'], 'revision_stamp': context['revision_stamp'] if context else None,
                 'paid_recovery': recovery,
                 'error_type': type(exc).__name__, 'message': message,
                 **exception_fields(exc),
-                'failure_details': _safe_failure_details(exc)}), media_type='application/json', role='manifest')
+                'failure_details': _safe_failure_details(exc), **cause}), media_type='application/json', role='manifest')
         return {'format': 'ms.director_runtime_result/v1', 'status': 'needs_input', 'run_id': identity['run_id'],
-            'stage': binding['operation'], 'completed': 0, 'total': 0, 'diagnostic_reference': artifact.reference()}
+            'stage': binding['operation'], 'completed': 0, 'total': 0, 'diagnostic_reference': artifact.reference(), **cause}
 
 
 async def _recover_before_authoring(persistence, *, project_dir: Path):

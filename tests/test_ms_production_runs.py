@@ -78,7 +78,8 @@ async def setup():
 @pytest.mark.asyncio
 @pytest.mark.parametrize('policy', ['automatic_clear', 'automatic_clear_after_scene_opening'])
 @pytest.mark.parametrize('original_build', [None, 'a' * 12])
-async def test_creation_replay_keeps_original_web_build_and_authorization(monkeypatch, policy, original_build):
+@pytest.mark.parametrize('semantics', [None, 'storyatom.director_semantics/v2'])
+async def test_creation_replay_keeps_original_web_build_and_authorization(monkeypatch, policy, original_build, semantics):
     import json
 
     class ReplayRuns(RunsDouble):
@@ -101,7 +102,8 @@ async def test_creation_replay_keeps_original_web_build_and_authorization(monkey
     stamp = fixture('context')['revision']
     stamp['budget_revision'] = db.plan['budget_revision']
     inputs = dict(project_id='test-project', user_id=db.user, run_id=str(uuid4()),
-        authoring_revision='authoring-v1', plan=db.plan, revision_stamp=stamp, review_policy=policy)
+        authoring_revision='authoring-v1', plan=db.plan, revision_stamp=stamp, review_policy=policy,
+        director_contract_version=semantics)
     first = await ProductionRuns(db).create(**inputs, web_build_revision=original_build)
     # A new process hydrates cloud authority; deployment B cannot relabel A or
     # fill an unknown historical build. Original RPC identity checks still run.

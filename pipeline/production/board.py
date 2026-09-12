@@ -25,6 +25,8 @@ from pipeline.production.media_contract import (
     require_clean_media_contract,
 )
 from pipeline.production.tariffs import _integer
+from pipeline.directing.contract_version import type_for, require_same_version, lane_format
+from pipeline.directing.observed_state import validate_observation
 from pipeline.storyatom.contracts import contract_call
 
 
@@ -74,7 +76,7 @@ class ProductionBoard:
         revision_stamp, coverage_reference = json.loads(canonical([revision_stamp, coverage_reference]))
         await contract_call({'operation': 'validate', 'type': 'RevisionStamp', 'value': revision_stamp})
         coverage = await self._json(project_id, user_id, coverage_reference, 'intent')
-        await contract_call({'operation': 'validate', 'type': 'CoveragePlan', 'value': coverage})
+        await contract_call({'operation': 'validate', 'type': type_for('CoveragePlan', coverage), 'value': coverage})
         if (coverage['coverage_revision'] != revision_stamp['coverage_revision']
                 or coverage['budget_revision'] != revision_stamp['budget_revision']
                 or coverage['unmet_required_chr_ids']):
@@ -83,7 +85,8 @@ class ProductionBoard:
         if not intents or len({item['frame_id'] for item in intents}) != len(intents):
             raise FrameAcceptanceError('Coverage must contain unique authored frame slots')
         for intent in intents:
-            await contract_call({'operation': 'validate', 'type': 'FrameIntent', 'value': intent})
+            require_same_version(coverage, intent)
+            await contract_call({'operation': 'validate', 'type': type_for('FrameIntent', intent), 'value': intent})
         return await self.client.rpc('morpheuswire_register_frame_lane', {
             **ProductionBudget._ids(run_id, user_id), 'p_revision_stamp': revision_stamp,
             'p_coverage_reference': coverage_reference, 'p_review_policy': review_policy,
@@ -162,7 +165,7 @@ class ProductionBoard:
             raise FrameAcceptanceError('Accepted media must be an exact clean cloud frame')
         await asyncio.to_thread(_dimensions, pixels, artifact.media_type, self.limits.max_pixels)
         observation = await self._json(project_id, user_id, observation_reference, 'observation')
-        await contract_call({'operation': 'validate', 'type': 'ArtifactObservation', 'value': observation})
+        await validate_observation(observation, require_state=bool(intent.get('director_contract_version')))
         if (observation['artifact_id'] != artifact.artifact_id or observation['intent_id'] != frame_id
                 or observation['modality'] != 'still'
                 or observation['context_manifest_id'] != context['context_manifest_id']

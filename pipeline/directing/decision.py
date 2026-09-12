@@ -5,7 +5,8 @@ import json
 from copy import deepcopy
 
 from pipeline.directing.media import PreparedImageDirector
-from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE
+from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE, SEMANTICS_RELEASE
+from pipeline.directing.contract_version import version_fields, require_same_version
 from pipeline.storyatom.contracts import contract_call
 
 
@@ -44,7 +45,10 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     result = envelope.get("result")
     if not isinstance(result, dict):
         raise DirectorInputError("Ready image direction requires one complete result")
-    if prepared.assembled.prompt_release != LEGACY_RELEASE:
+    contract_version = require_same_version(task["CALL"], task["TARGET_FRAME"]["intent"], envelope, result)
+    if contract_version and "renderer_prompt" in result:
+        raise DirectorInputError("V2 frame semantics cannot author the legacy renderer_prompt extension")
+    if prepared.assembled.prompt_release not in {LEGACY_RELEASE, SEMANTICS_RELEASE}:
         _validate_renderer_prompt(result)
 
     await contract_call(
@@ -52,6 +56,7 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
             "operation": "direction",
             "envelope": _story_atom_frame_envelope(envelope),
             "context": {
+                **version_fields(task["CALL"]),
                 "intent": task["TARGET_FRAME"]["intent"],
                 "context": task["CALL"]["context_manifest"],
                 "decision_id": task["CALL"]["decision_id"],
@@ -61,6 +66,9 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
         }
     )
 
+    if task['CALL'].get('director_contract_version'):
+        from pipeline.directing.reference_bindings import validate_selected_bindings
+        validate_selected_bindings(task['CALL'], result['references'])
     attached = {item.artifact.artifact_id: item for item in prepared.attachments}
     if not set(result["observed_artifact_ids"]).issubset(attached):
         raise DirectorInputError("Direction claims to observe an image absent from its actual input")
@@ -81,10 +89,12 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
 async def validate_video_direction(prepared, decision: dict) -> dict:
     """Keep route selection and direction together through the shared boundary."""
     from pipeline.directing.prompts import VIDEO_RELEASE
-    if prepared.assembled.prompt_release != VIDEO_RELEASE:
+    if prepared.assembled.prompt_release not in {VIDEO_RELEASE, SEMANTICS_RELEASE}:
         raise DirectorInputError('Video tool decisions require their exact v2 prompt release')
     task = json.loads(prepared.assembled.task_json)
+    require_same_version(task['CALL'], task['TARGET_CLIP']['intent'], decision)
     await contract_call({'operation': 'video_direction', 'decision': decision, 'context': {
+        **version_fields(task['CALL']),
         'intent': task['TARGET_CLIP']['intent'], 'context': task['CALL']['context_manifest'],
         'decision_id': task['CALL']['decision_id'], 'binding_ids': task['CALL']['reference_binding_ids'],
         'operation_options': task['EXECUTION']['operation_options'],
@@ -93,4 +103,7 @@ async def validate_video_direction(prepared, decision: dict) -> dict:
         'pinned_references': task['TARGET_CLIP'].get('pinned_references')}})
     if decision['envelope']['status'] != 'ready':
         raise DirectorInputError('Only a ready video tool decision can dispatch a clip')
+    if task['CALL'].get('director_contract_version'):
+        from pipeline.directing.reference_bindings import validate_selected_bindings
+        validate_selected_bindings(task['CALL'], decision['envelope']['result']['references'])
     return decision

@@ -47,6 +47,7 @@ class RunRequest(StrictRequest):
     authoring_revision: str = Field(min_length=1, max_length=220)
     review_policy: Literal['automatic_clear'] = 'automatic_clear'
     refs: dict[str, Any] = Field(default_factory=dict)
+    director_contract_version: Literal['storyatom.director_semantics/v2'] | None = None
     authorize_clip_timing: bool = True
     scope: str = Field(min_length=1, max_length=120)
 
@@ -318,7 +319,8 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                 authoring_revision=req.authoring_revision, plan=plan, revision_stamp=stamp,
                 review_policy=req.review_policy, refs=refs,
                 desired_frame_count=draft.get('desired_frame_count'),
-                web_build_revision=deps.web_build_revision())
+                web_build_revision=deps.web_build_revision(),
+                **({"director_contract_version": req.director_contract_version} if req.director_contract_version else {}))
         except HTTPException:
             raise
         except Exception as exc:

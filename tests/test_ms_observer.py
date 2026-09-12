@@ -67,7 +67,7 @@ async def test_sampled_observer_cannot_claim_full_video_or_automatic_acceptance(
                        'modality': 'sampled_video'},
         'CALL': {'context_manifest': {'context_manifest_id': 'ctx1'}},
         'EVIDENCE': {'samples': [{'timestamp_ms': 1000}]}}
-    prepared = SimpleNamespace(assembled=SimpleNamespace(task_json=json.dumps(task)),
+    prepared = SimpleNamespace(assembled=SimpleNamespace(task_json=json.dumps(task), prompt_release='morpheus.observer/1.0.0'),
         attachments=(SimpleNamespace(artifact=SimpleNamespace(artifact_id='cast_reference')),))
     result = fixture('observation')
     result.update(observation_id='o1', artifact_id='clip1', intent_id='clip_1', context_manifest_id='ctx1',
@@ -101,7 +101,7 @@ async def test_observation_citations_require_actual_pixels_and_target_evidence(c
     task = {'TARGET': {'observation_id': 'o1', 'artifact': {'artifact_id': 'target'},
         'intent_id': 'frame_1', 'modality': 'still'},
         'CALL': {'context_manifest': {'context_manifest_id': 'ctx1'}}, 'EVIDENCE': {}}
-    prepared = SimpleNamespace(assembled=SimpleNamespace(task_json=json.dumps(task)),
+    prepared = SimpleNamespace(assembled=SimpleNamespace(task_json=json.dumps(task), prompt_release='morpheus.observer/1.0.0'),
         attachments=tuple(SimpleNamespace(artifact=SimpleNamespace(artifact_id=identity))
                           for identity in ('target', 'cast_reference')))
     result = fixture('observation')

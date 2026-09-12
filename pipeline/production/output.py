@@ -131,7 +131,8 @@ class ProductionOutput:
         clip_intents = lane.get('clip_intents', [])
         if coverage and (coverage.get('unmet_required_chr_ids') or coverage.get('coverage_revision') != context['revision_stamp']['coverage_revision']):
             stale = True
-        if lane and lane.get('format') != 'morpheus.clip_lane/v1':
+        from pipeline.directing.contract_version import lane_format
+        if lane and lane.get('format') != lane_format(lane):
             raise ProductionOutputError('Output clip authority is not an authored lane')
         output = {'format': 'ms.production_output/v1', 'project_id': project_id, 'run_id': run['run_id'],
             'machine_managed': context.get('review_policy') == 'automatic_clear',
