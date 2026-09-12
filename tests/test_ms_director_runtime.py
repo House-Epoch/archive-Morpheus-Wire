@@ -481,3 +481,23 @@ async def test_clip_review_uses_full_cloud_measured_delivery_and_rejects_excess(
         assert request['payload']['duration'] == 4
         assert renderer.reserve.await_args.kwargs['maximum_quantities']['generated_ms'] == 4042
     runtime.clips.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('paid,classification', [
+    ({'status': 'needs_input', 'reason': 'paid_response_validation_failed'}, 'contract_repair'),
+    ({'status': 'awaiting_same_response', 'transport_failure_type': 'ReadTimeout'}, 'provider_execution_repair'),
+    ({'status': 'provider_failed'}, 'provider_execution_repair'),
+    ({'status': 'needs_input', 'reason': 'provider_response_unavailable'}, 'provider_execution_repair'),
+    ({'status': 'operator_reconciliation', 'reason': 'provider_recovery_window_exhausted'}, 'provider_execution_repair'),
+    ({'status': 'needs_input', 'reason': 'capability_block'}, 'capability_block'),
+    ({'status': 'awaiting_same_response'}, None),
+])
+async def test_pending_taxonomy_reports_cause_without_authorizing_retry(paid, classification):
+    runtime, _, _, _ = setup_runtime()
+    runtime.put = AsyncMock(return_value={'artifact_id': 'diagnostic'})
+    result = await runtime._pending(paid, 'frames', 'frame-1', 0, 2)
+    assert result.get('repair_classification') == classification
+    assert runtime.put.await_args.args[0].get('repair_classification') == classification
+    assert runtime.repair is None
+    runtime.board.commit.assert_not_awaited()

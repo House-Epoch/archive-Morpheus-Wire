@@ -82,7 +82,13 @@ extension so it cannot override structured semantic compilation.
 New selection is copied from frozen authority, never inferred from the installed
 vendor. Existing creation retries cannot change contract version. Saved inputs,
 accepted intents and compiled request digests retain their original semantics.
-No database/run backfill or in-place migration is part of this change.
+No database/run backfill or in-place object migration is part of this change.
+Before deploying the consumer, apply the additive projection migration
+`20260912054628_director_diagnostic_causes.sql` after the existing build-provenance
+migration. It replaces only the current diagnostic function, preserving owner
+scoping, service-role grants and the existing financial/recovery read boundary.
+It adds structured causes and derived execution_state to the diagnostic snapshot;
+it never changes run lifecycle or grants recovery authority.
 
 Compiled video v5 adds `duration_execution` with the accepted intent hash,
 Story Atom envelope, semantic target/rationale, supported values, actual provider
@@ -95,6 +101,23 @@ projection of the original observation is passed to Story Atom. Structured state
 never writes narrative facts. Claims retain evidence IDs and observed/uncertain
 classification; unknown cannot be promoted to observed. Legacy observer output
 cannot acquire this extension.
+
+## Repair and diagnostic boundaries
+
+Malformed retained Director output is `contract_repair`; a failed provider receipt
+or transport failure is `provider_execution_repair`; a machine-observed visual
+failure requiring a different strategy is `semantic_replan`; known unavailable
+capability is `capability_block`. Normal provider waiting is not classified as a
+failure. These labels do not authorize replacement, reservation, or semantic
+changes. Existing recovery and financial purposes remain authoritative.
+
+Tests now carry a structured Story Atom rejection through paid settlement,
+cold replay, runtime result and durable pending diagnostic. Worker logs retain
+known machine codes through their closed vocabulary and never emit vendor prose.
+The SQL diagnostic projection prefers the specific reason_code, retains the
+source code/pointer, runtime classification, user-input flag and artifact link,
+and clears stale causes when the job runs again. SQL tests compare authoritative
+run/job/attempt/budget rows before and after refresh to prove it is a read model.
 
 ## Evidence
 
@@ -126,7 +149,10 @@ boundary, production-run, paid reasoning, replacement, worker, observer and vide
 route regressions passed together: **136 tests**. Counts overlap and must not be
 summed. A final video-media/consumer batch passed **19 tests**, including
 accepted ending-state cold restore and rejection of invented certainty.
-Full hosted CI is still required.
+Authoring/coverage/acceptance/output regressions: **91 passed**. Taxonomy and
+paid/worker cause and architecture checks: **92 passed**, including the final
+closed-log-vocabulary guard. Full production SQL suite: **508 passed**, including **21 execution
+trace tests**. Full hosted CI is still required.
 
 ### PROVEN BY STATIC TRACE
 

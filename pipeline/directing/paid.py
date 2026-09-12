@@ -635,6 +635,10 @@ class PaidImageDirector:
             artifact_id=result_artifact.artifact_id, provider_usage=usage,
             terminal_receipt={'request_id': response['id'], 'status': 'failed' if failed else 'succeeded',
                 'response_digest': raw_artifact.sha256, 'actual_micro_usd': cost, 'actual_generated_ms': 0})
+        if failed:
+            return {'status': 'needs_input', 'reason': 'provider_execution_failed',
+                    'repair_classification': 'provider_execution_repair',
+                    'attempt': attempt, 'output_reference': result_artifact.reference()}
         if response.get('model') != attempt['tariff_snapshot']['model']:
             return {'status': 'needs_input', 'reason': 'provider_model_mismatch',
                     'attempt': attempt, 'output_reference': result_artifact.reference()}
@@ -645,10 +649,10 @@ class PaidImageDirector:
         except (HandoffContractError, DirectorInputError) as exc:
             reason = ('observation_validation_failed' if self.ready_status == 'observation_ready'
                       else 'paid_response_validation_failed')
-            details = {}
+            details = {'repair_classification': 'contract_repair'}
             if isinstance(exc, HandoffContractError) and exc.code:
                 code = 'storyatom_' + str(exc.code).lower()
-                details = {'source_error': {'system': 'story_atom', 'code': exc.code, 'pointer': exc.pointer},
+                details = {**details, 'source_error': {'system': 'story_atom', 'code': exc.code, 'pointer': exc.pointer},
                     'runtime_classification': {'code': code, 'class': 'contract_validation',
                         'requires_user_input': False, 'repairability': 'contract_repair_required'},
                     'reason_code': code, 'upstream_code': exc.code, 'field_path': exc.pointer,

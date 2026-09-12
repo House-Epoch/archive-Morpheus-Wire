@@ -161,3 +161,22 @@ def look_repair_stop(*, authorization: RepairAuthorization, classification: dict
     if not authorization.allowed:
         return authorization.reason_code
     return None
+
+
+def execution_repair_classification(result: dict) -> str | None:
+    """Describe a stopped operation; this never grants a retry or reserves money."""
+    if result.get('repair_classification') in {
+            'contract_repair', 'provider_execution_repair', 'semantic_replan', 'capability_block'}:
+        return result['repair_classification']
+    reason = result.get('reason_code') or result.get('reason')
+    if reason == 'capability_block':
+        return 'capability_block'
+    if (result.get('transport_failure_type') or result.get('status') == 'provider_failed'
+            or (result.get('attempt') or {}).get('outcome') == 'provider_failed'
+            or reason in {'provider_response_unavailable', 'provider_recovery_window_exhausted',
+                'provider_storage_limit', 'provider_model_mismatch', 'provider_execution_failed'}):
+        return 'provider_execution_repair'
+    if (result.get('source_error', {}).get('system') == 'story_atom'
+            or reason in {'paid_response_validation_failed', 'observation_validation_failed'}):
+        return 'contract_repair'
+    return None

@@ -17,18 +17,22 @@ SECRET = "PRIVATE_OBSERVER_CONTRACT_DETAIL_123"
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("structured", [False, True])
 @pytest.mark.parametrize(
-    "ready_status,model,expected",
+    "ready_status,model,expected,provider_status",
     [
-        ("observation_ready", "original-model", "observation_validation_failed"),
-        ("direction_ready", "original-model", "paid_response_validation_failed"),
-        ("authoring_ready", "original-model", "paid_response_validation_failed"),
-        ("observation_ready", "other-model", "provider_model_mismatch"),
+        ("observation_ready", "original-model", "observation_validation_failed", "completed"),
+        ("direction_ready", "original-model", "paid_response_validation_failed", "completed"),
+        ("authoring_ready", "original-model", "paid_response_validation_failed", "completed"),
+        ("observation_ready", "other-model", "provider_model_mismatch", "completed"),
+        ("direction_ready", "original-model", "provider_execution_failed", "failed"),
     ],
 )
 async def test_fixed_validation_reason_keeps_exact_paid_response_and_settlement(
-    ready_status, model, expected
+    ready_status, model, expected, provider_status, structured
 ):
+    if structured and model == "original-model" and provider_status == "completed":
+        expected = "storyatom_assignment_changed"
     db = StorageDouble()
     from tests.provider_recovery_double import install_recovery_rpc
     install_recovery_rpc(db)
@@ -49,7 +53,7 @@ async def test_fixed_validation_reason_keeps_exact_paid_response_and_settlement(
     output = {"exact_original_output": SECRET}
     response = {
         "id": "original-response",
-        "status": "completed",
+        "status": provider_status,
         "model": model,
         "usage": {"cost_in_usd_ticks": 30000},
         "output": [
@@ -87,6 +91,9 @@ async def test_fixed_validation_reason_keeps_exact_paid_response_and_settlement(
 
     async def rejected(*args):
         events.append("validated")
+        if structured:
+            from pipeline.storyatom.contracts import HandoffContractError
+            raise HandoffContractError(SECRET, code="ASSIGNMENT_CHANGED", pointer="/result/coverage_revision")
         raise DirectorInputError(SECRET)
 
     def fresh():
@@ -116,8 +123,22 @@ async def test_fixed_validation_reason_keeps_exact_paid_response_and_settlement(
     }
     result = await service.execute(**args)
     assert result["status"] == "needs_input" and result["reason"] == expected
+    if structured and model == "original-model" and provider_status == "completed":
+        from tests.test_ms_director_runtime import setup_runtime
+        runtime, _, _, _ = setup_runtime()
+        runtime.put = AsyncMock(return_value={'artifact_id': 'diagnostic'})
+        final = await runtime._pending(result, 'prepare', 'authoring_coverage', 0, 1)
+        assert final['source_error'] == {'system': 'story_atom', 'code': 'ASSIGNMENT_CHANGED',
+                                         'pointer': '/result/coverage_revision'}
+        assert final['reason'] == expected
+        assert final['requires_user_input'] is False
+        assert final['repair_classification'] == 'contract_repair'
+        assert runtime.put.await_args.args[0]['source_error'] == final['source_error']
     assert settlements[0]["actual_micro_usd"] == 3
-    assert settlements[0]["outcome"] == "delivered"
+    assert settlements[0]["outcome"] == ("provider_failed" if provider_status == "failed" else "delivered")
+    if provider_status == "failed":
+        assert result["repair_classification"] == "provider_execution_repair"
+        assert "validated" not in events
     assert events[:2] == ["response-saved", "settled"]
     transport.submit.assert_not_called()
     artifact, raw = await service.cloud.read(
@@ -133,7 +154,8 @@ async def test_fixed_validation_reason_keeps_exact_paid_response_and_settlement(
         artifact_id=result["output_reference"]["artifact_id"],
     )
     assert artifact.reference() == result["output_reference"]
-    assert json.loads(raw) == output
+    assert json.loads(raw) == (output if provider_status == "completed" else {
+        'format': 'morpheus.unusable_director_response/v1', 'response': attempt['response_manifest']})
 
     # A new service instance reads the saved provider response. The mock ledger
     # asserts exact settlement replay; this is not a hosted wallet proof.

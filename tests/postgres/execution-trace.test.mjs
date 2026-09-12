@@ -48,6 +48,7 @@ before(async()=>{
   await db.exec(await migration('20260911235000_execution_projection_outbox.sql'));
   await db.exec(await migration('20260911235500_execution_projection_lifecycle.sql'));
   await db.exec(await migration('20260912012559_preserve_provider_build_provenance.sql'));
+  await db.exec(await migration('20260912054628_director_diagnostic_causes.sql'));
 });
 after(async()=>{await db.close();});
 
@@ -512,4 +513,35 @@ test('historical unknown builds are exempt and never filled from a later claim',
   const span=(await db.query('select * from morpheuswire_execution_spans where id=$1',[f.attemptId])).rows[0];
   assert.equal(span.worker_build_revision,null); assert.equal(span.metadata.historical_projection,true);
   assert.equal((await db.query("select 1 from morpheuswire_observability_anomalies where entity_id=$1 and reason_code='native_execution_build_missing' and resolved_at is null",[f.attemptId])).rows.length,0);
+});
+
+
+test('structured rejection survives final diagnostic without changing authoritative state',async()=>{
+  const {runId:run,jobId:job,projectId}=await recoveryFixture();
+  const cause={status:'needs_input',stage:'prepare',reason:'production_input_required',
+    reason_code:'storyatom_assignment_changed', requires_user_input:false,
+    source_error:{system:'story_atom',code:'ASSIGNMENT_CHANGED',pointer:'/result/coverage_revision'},
+    runtime_classification:{code:'storyatom_assignment_changed',class:'contract_validation',
+      requires_user_input:false,repairability:'deterministic_server_repair'},
+    repair_classification:'contract_repair',diagnostic_reference:{artifact_id:randomUUID()}};
+  await db.query("update morpheuswire_pipeline_jobs set status='error',payload=$2 where id=$1",
+    [job,{ms_director:{run_id:run,operation:'prepare'},ms_director_result:cause}]);
+  const authority=async()=>({
+    jobs:(await db.query('select * from morpheuswire_pipeline_jobs where id=$1',[job])).rows,
+    run:(await db.query('select * from morpheuswire_production_runs where run_id=$1',[run])).rows,
+    budget:(await db.query('select * from morpheuswire_production_budgets where id=$1',[run])).rows,
+    attempts:(await db.query('select * from morpheuswire_production_attempts where run_id=$1 order by id',[run])).rows,
+  });
+  const before=await authority();
+  const diagnostic=await rpc('refresh_run_diagnostic',[projectId,owner,run]);
+  assert.equal(diagnostic.reason_code,cause.reason_code);
+  for(const key of ['source_error','runtime_classification','requires_user_input','repair_classification','diagnostic_reference'])
+    assert.deepEqual(diagnostic.snapshot[key],cause[key]);
+  assert.equal(diagnostic.snapshot.execution_state,'blocked');
+  assert.deepEqual(await authority(),before);
+  await db.query("update morpheuswire_pipeline_jobs set status='running' where id=$1",[job]);
+  const resumed=await rpc('refresh_run_diagnostic',[projectId,owner,run]);
+  assert.equal(resumed.snapshot.source_error,null);
+  assert.equal(resumed.snapshot.runtime_classification,null);
+  assert.equal(resumed.reason_code,'execution_running');
 });

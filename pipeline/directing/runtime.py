@@ -247,7 +247,11 @@ class DirectorRuntime:
         status = 'awaiting_provider' if reason in {'awaiting_same_response', 'awaiting_terminal_status',
             'awaiting_same_artifact', 'submission_already_started', 'awaiting_wallet_settlement'} else 'needs_input'
         cause = {key: paid[key] for key in ('source_error', 'runtime_classification', 'reason_code',
-            'upstream_code', 'field_path', 'requires_user_input') if key in paid}
+            'upstream_code', 'field_path', 'requires_user_input', 'repair_classification') if key in paid}
+        from pipeline.production.repair_policy import execution_repair_classification
+        classification = execution_repair_classification(paid)
+        if classification:
+            cause['repair_classification'] = classification
         reference = await self.put({'format': 'ms.director_pending/v1', 'target_id': target, **cause,
             'reason': reason, 'attempt_id': paid.get('attempt', {}).get('id'),
             'provider_reason': paid.get('reason'),
@@ -979,7 +983,7 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
         cause = {}
         from pipeline.directing.duration import DurationBlock
         if isinstance(exc, DurationBlock):
-            cause = {**exc.details, 'reason': exc.reason_code, 'repair_classification': 'capability_block'
+            cause = {**exc.details, 'reason': exc.reason_code, 'reason_code': exc.reason_code, 'repair_classification': 'capability_block'
                 if exc.reason_code == 'capability_block' else 'contract_repair'}
         elif isinstance(exc, HandoffContractError) and exc.code:
             code = 'storyatom_' + str(exc.code).lower()
