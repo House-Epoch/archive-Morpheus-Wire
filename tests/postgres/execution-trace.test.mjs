@@ -128,6 +128,15 @@ test('even an outbox insertion failure never rolls back the authoritative attemp
   const recovered=(await db.query('select metadata,time_accuracy from morpheuswire_execution_spans where id=$1',[attempt])).rows[0];
   assert.equal(recovered.metadata.historical_projection,true); assert.equal(recovered.time_accuracy,'observed');
   assert.equal(await rpc('reconcile_execution_projection',[10]),0);
+  const newJob=randomUUID();
+  await db.query("insert into morpheuswire_pipeline_jobs(id,project_id,owner_user_id,status,payload) values($1,'project',$2,'running',$3)",
+    [newJob,owner,{ms_director:{run_id:run,operation:'frames'},worker_build_revision:'new-worker',dispatch_revision:'new-worker'}]);
+  await db.query("update morpheuswire_production_attempts set status='submitted',provider_request_id='historical-request',updated_at=clock_timestamp(),job_id=$2 where id=$1",[attempt,newJob]);
+  await project();
+  const later=(await db.query('select metadata,time_accuracy,build_revision,worker_build_revision from morpheuswire_execution_spans where id=$1',[attempt])).rows[0];
+  assert.equal(later.metadata.historical_projection,true);
+  assert.equal(later.time_accuracy,'observed');
+  assert.equal(later.build_revision,null); assert.equal(later.worker_build_revision,null);
 });
 
 async function start(extra={}){

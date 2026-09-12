@@ -167,7 +167,8 @@ begin
     when lifecycle in ('recovery_window_active','response_unavailable','recovery_window_exhausted')
       then (recovery->>'last_checked_at')::timestamptz else (a->>'updated_at')::timestamptz end;
   started:=coalesce(prior.started_at,case when not p_historical then (a->>'created_at')::timestamptz end,observed);
-  accuracy:=case when p_historical then coalesce(prior.time_accuracy,'observed')
+  accuracy:=case when prior.metadata->>'historical_projection'='true' then 'observed'
+    when p_historical then coalesce(prior.time_accuracy,'observed')
     when a->>'created_at' is not null and occurred is not null then 'exact' else 'observed' end;
   finished:=case when state in ('complete','failed','canceled') then coalesce(prior.ended_at,
     case when accuracy='exact' then occurred end,observed) end;
@@ -191,8 +192,10 @@ begin
     wait_target=case when state in ('running','waiting','blocked') then a->>'provider_request_id' end,
     next_action_at=case when state='waiting' then (recovery->>'next_check_at')::timestamptz end,
     timeout_at=case when state='waiting' then (recovery->>'expires_at')::timestamptz end,
-    build_revision=revisions->>'worker_build_revision',dispatch_revision=revisions->>'dispatch_revision',
-    worker_build_revision=revisions->>'worker_build_revision',web_build_revision=revisions->>'web_build_revision',
+    build_revision=case when p_historical or prior.metadata->>'historical_projection'='true' then prior.build_revision else revisions->>'worker_build_revision' end,
+    dispatch_revision=case when p_historical or prior.metadata->>'historical_projection'='true' then prior.dispatch_revision else revisions->>'dispatch_revision' end,
+    worker_build_revision=case when p_historical or prior.metadata->>'historical_projection'='true' then prior.worker_build_revision else revisions->>'worker_build_revision' end,
+    web_build_revision=case when p_historical or prior.metadata->>'historical_projection'='true' then prior.web_build_revision else revisions->>'web_build_revision' end,
     source_revision=revisions->>'source_revision',project_revision=revisions->>'project_revision',
     ended_at=finished,
     duration_ms=case when accuracy='exact' and finished>=started then (extract(epoch from finished-started)*1000)::bigint end,
@@ -256,7 +259,8 @@ begin
       parent_span_id=case when a->>'job_id' is not null then extensions.uuid_generate_v5((a->>'job_id')::uuid,'morpheus.execution.job/v1') else root end,
       provider_request_id=a->>'provider_request_id',output_reference=a->'response_manifest',
       diagnostic_reference=coalesce(recovery->'diagnostic_reference',a->'diagnostic_manifests'->-1),
-      time_accuracy=case when not p_historical and metadata->>'source_created_at' is not null
+      time_accuracy=case when not p_historical and metadata->>'historical_projection' is distinct from 'true'
+        and metadata->>'source_created_at' is not null
         and a->>'updated_at' is not null then 'exact' else 'observed' end,
       wait_kind=case when state='waiting' then 'provider_response' when lifecycle='response_unavailable' then 'replacement_authorization' end,
       wait_target=case when state in ('running','waiting','blocked') then a->>'provider_request_id' end,
