@@ -76,6 +76,9 @@ def main() -> int:
         elif operation == "accept_production_authoring":
             from .production_authoring import accept_production_authoring
             result = accept_production_authoring(prepared=request["prepared"], raw_response=request["raw_response"])
+        elif operation == "compose_coverage_content":
+            from .production_authoring import compose_coverage_content
+            result = compose_coverage_content(prepared=request["prepared"], raw_response=request["raw_response"])
         elif operation == "allocate":
             slots, reserve = allocate(request["count"], [Candidate(**c) for c in request["candidates"]], request.get("mode", "banded"))
             result = {"frame_ids": slots, "reserve_slots": reserve}
