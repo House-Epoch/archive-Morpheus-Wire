@@ -443,7 +443,10 @@ class Store:
             completed = [r for r in rows if r['agent']==agent and r['target']=='' and r['status']=='complete']
             if not failed or not completed:
                 return False
-            boundary = min(r['sequence'] for r in failed)
+            # A sibling's inputs are frozen when that sibling ran, not when a
+            # later Chrono attempt failed. Intervening upstream work invalidates
+            # the sibling even if it predates the Chrono failure.
+            boundary = min(r['sequence'] for r in completed)
             if any(float(r['wave']) < 3 and (r['status']!='complete' or r['sequence'] > boundary) for r in rows):
                 return False
             return not self._conn.execute('''SELECT 1 FROM nodes WHERE project=?

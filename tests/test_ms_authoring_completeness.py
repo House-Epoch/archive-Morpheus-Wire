@@ -35,6 +35,16 @@ class TestIncompleteAuthorship(RunnerTestCase):
         self.store.finish_authoring_call(changed, parsed=True, has_more=False)
         self.assertFalse(self.store.completed_chrono_sibling_for_recovery(agent='relation_agent', scope='full-feature'))
 
+    def test_upstream_change_before_chrono_failure_invalidates_older_sibling(self):
+        for agent, wave, complete in [('relation_agent', '3', True),
+                                      ('dialogue_agent', '2.5', True),
+                                      ('chrono_agent', '3', False)]:
+            call = self.store.begin_authoring_call(run='repair', agent=agent, wave=wave,
+                scope='full-feature' if agent == 'chrono_agent' else None, target=None)
+            self.store.finish_authoring_call(call, parsed=True, has_more=not complete)
+        self.assertFalse(self.store.completed_chrono_sibling_for_recovery(
+            agent='relation_agent', scope='full-feature'))
+
     def test_unclaimed_speech_is_structural_even_when_model_claims_complete(self):
         for index in range(907):
             self.store.write_node(

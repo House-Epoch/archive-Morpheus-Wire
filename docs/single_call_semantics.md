@@ -67,3 +67,10 @@ Verification at this review: focused suite 147 tests / 2,350 subtests passed;
 full unittest suite 1,832 tests, 167 failures and 20 errors. Unchanged main baseline
 is 1,822 tests, 179 failures and 30 errors; every current failing identity also
 fails on baseline. This documents existing failures; it does not call the suite green.
+
+Review follow-up: legacy sibling reuse compares intervening upstream calls with
+the completed sibling's sequence, not the later Chrono failure. A successful
+Dialogue rerun between those events invalidates the retained sibling. The exact
+review counterexample is a regression test; the preserved Orchid checkpoint's
+valid recovery frontier remains unchanged. Full suite after this fix: 1,833
+tests, 167 failures and 20 errors, with no newly failing identity against main.
