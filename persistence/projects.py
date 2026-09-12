@@ -176,7 +176,7 @@ class Projects(SupabaseClient):
         projected, anomalies = project_runtime_projection(rows[0], jobs)
         for anomaly in anomalies:
             log_event(LOGGER, logging.WARNING, "project_runtime_inconsistency",
-                      project_id=project_id, anomaly_type=anomaly)
+                      project_id=project_id, anomaly_type=anomaly, error_type=anomaly)
         return projected
 
     # ---- gate waiting / reminders (migration 20260811140000) --------------

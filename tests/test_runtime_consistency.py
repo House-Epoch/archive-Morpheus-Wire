@@ -50,3 +50,10 @@ def test_uvicorn_preserves_real_log_severity():
     for level in (logging.INFO, logging.ERROR):
         record = logging.LogRecord('uvicorn.error', level, '', 0, 'startup or failure', (), None)
         assert json.loads(formatter.format(record))['level'] == logging.getLevelName(level)
+
+
+def test_runtime_anomaly_types_have_distinct_persistent_dedup_keys():
+    from core.logging import _dedup_key
+    base = {'event': 'project_runtime_inconsistency', 'level': 'WARNING', 'project_id': 'orchid'}
+    kinds = ['ready_with_active_authoring', 'authoring_with_reference_progress', 'deployed_job_missing_dispatch_revision']
+    assert len({_dedup_key({**base, 'fields': {'error_type': kind}}) for kind in kinds}) == 3
