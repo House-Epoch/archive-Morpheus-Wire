@@ -138,6 +138,17 @@ def _client(provider: str = "xai", **kwargs: Any) -> OpenAICompatClient:
 
 
 class ClientPoolTests(unittest.TestCase):
+    def test_global_viewer_has_one_bounded_whole_graph_window(self) -> None:
+        from storyatom.waves.spec import AGENTS
+        pool = ClientPool(make_config(), conv_id='test-project')
+        ordinary = pool.for_model(AGENTS['viewer_agent'].model)
+        viewer = pool.for_agent(AGENTS['viewer_agent'])
+        self.assertEqual(viewer.timeout, 1800.0)
+        self.assertEqual(ordinary.timeout, 180.0)
+        self.assertEqual(viewer.model, ordinary.model)
+        self.assertEqual(viewer.max_output_tokens, ordinary.max_output_tokens)
+        self.assertIs(pool.for_agent(AGENTS['viewer_agent']), viewer)
+
     def test_default_transport_tree_fits_the_durable_recovery_window(self) -> None:
         self.assertLessEqual(
             client_module.transport_tree_budget_seconds(

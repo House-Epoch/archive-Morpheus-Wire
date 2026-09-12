@@ -283,6 +283,9 @@ class ScriptedPool:
         self.config = SimpleNamespace(max_concurrency=4, gate_waves=())
         self.retry = RetryPolicy(attempts=1, base_delay=0.0, max_delay=0.0)
 
+    def for_agent(self, spec):
+        return self.for_model(spec.model)
+
     def for_model(self, model: str) -> ScriptedClient:
         return self.client
 

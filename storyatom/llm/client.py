@@ -73,6 +73,7 @@ SOL_FALLBACK_MODEL = CHRONO_FALLBACK_MODEL
 # provider lanes (OpenAI, then xAI), so a single request cannot be allowed to
 # consume most of the parent's checkpoint lease by itself.
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 180.0
+GLOBAL_VIEWER_TIMEOUT_SECONDS = 1800.0
 DEFAULT_RETRY_ATTEMPTS = 3
 MAX_SEQUENTIAL_PROVIDER_LANES = 2
 MAX_DEFAULT_TRANSPORT_TREE_SECONDS = 1_200.0
@@ -286,16 +287,20 @@ class OpenAICompatClient:
 
         url = f"{self.base_url}/chat/completions"
         client = self._http_client()
-        resp = await client.post(url, headers=headers, json=body)
-        if resp.status_code >= 400:
-            detail = (resp.text or "")[:800]
-            raise LlmError(
-                f"{self.provider} HTTP {resp.status_code}: {detail}",
-                status_code=resp.status_code,
-                provider=self.provider,
-                body=detail,
-            )
-        data = resp.json()
+        from storyatom.llm.submissions import current_submission, deliver
+        if current_submission() is not None:
+            data = await deliver(self, body, headers, url)
+        else:
+            resp = await client.post(url, headers=headers, json=body)
+            if resp.status_code >= 400:
+                detail = (resp.text or "")[:800]
+                raise LlmError(
+                    f"{self.provider} HTTP {resp.status_code}: {detail}",
+                    status_code=resp.status_code,
+                    provider=self.provider,
+                    body=detail,
+                )
+            data = resp.json()
 
         choice = (data.get("choices") or [{}])[0]
         message = choice.get("message") or {}
@@ -404,6 +409,9 @@ async def chat_json_with_retry(
             deadline = float(
                 getattr(client, "timeout", DEFAULT_REQUEST_TIMEOUT_SECONDS)
             )
+            from storyatom.llm.submissions import current_submission, PERSISTENCE_MARGIN_SECONDS
+            if current_submission() is not None:
+                deadline += 2 * PERSISTENCE_MARGIN_SECONDS
             async with asyncio.timeout(max(0.001, deadline)):
                 call_kwargs: dict[str, Any] = {
                     "temperature": temperature,
@@ -699,6 +707,14 @@ class ClientPool:
         )
         self._clients[cache_key] = client
         return client
+
+    def for_agent(self, spec) -> OpenAICompatClient:
+        client = self.for_model(spec.model)
+        if spec.name != 'viewer_agent':
+            return client
+        return self.explicit_client(provider=client.provider, model=client.model,
+            api_key=client.api_key, base_url=client.base_url, max_output_tokens=client.max_output_tokens,
+            service_tier=client.service_tier, timeout=GLOBAL_VIEWER_TIMEOUT_SECONDS)
 
     def for_model(self, model: str) -> OpenAICompatClient:
         cached = self._clients.get(model)

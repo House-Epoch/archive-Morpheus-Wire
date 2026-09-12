@@ -678,6 +678,10 @@ def _rendered_video_context(
     return user_text + "\n\n" + "\n".join(lines), parts
 
 
+from storyatom.llm.submissions import journaled
+
+
+@journaled
 async def call_agent(
     *,
     spec: AgentSpec,
