@@ -143,7 +143,8 @@ export function executionStateLabel(execution?: ExecutionState | null): string |
   if (!execution) return null;
   switch (execution.state) {
     case 'awaiting_user_gate': return 'Ready for review';
-    case 'replanning': return 'Refreshing changes';
+    case 'replanning': return execution.retryable && execution.action === 'retry'
+      ? 'Needs a new plan' : 'Refreshing changes';
     case 'blocked':
       if (execution.reasonCode === 'project_execution_fence_busy') return 'Waiting for project';
       if (execution.reasonCode === 'worker_build_revision_mismatch') return 'Waiting for worker';

@@ -223,8 +223,8 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     .filter((value) => !isHistoricalPipelineFailure(value))
     .sort((left, right) => {
       const priority: Record<string, number> = {
-        replanning: 90,
-        failed: 80,
+        replanning: 80,
+        failed: 90,
         generating: 70,
         queued: 60,
         blocked: 50,
@@ -252,19 +252,19 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
         !isStatusUnavailableWorker(w),
     ) || null;
   const revisionRetryWorker =
-    visibleWorkers.find((worker) => isRetryCurrentRevisionExecution(worker.execution)) || null;
+    !failedWorker ? visibleWorkers.find((worker) => isRetryCurrentRevisionExecution(worker.execution)) || null : null;
   const revisionWaitWorker =
     visibleWorkers.find((worker) => isPipelineRecoveryWait(worker.execution)) || null;
   const revisionRetryExecution =
-    revisionRetryWorker?.execution ||
-    (isRetryCurrentRevisionExecution(shellExecution) ? shellExecution : null);
+    !failedWorker ? revisionRetryWorker?.execution ||
+    (isRetryCurrentRevisionExecution(shellExecution) ? shellExecution : null) : null;
   const revisionRetryWorkerId =
     revisionRetryWorker?.id || revisionRetryExecution?.jobKey || null;
   const hasRevisionRetryAction = Boolean(
     revisionRetryExecution && revisionRetryWorkerId,
   );
   const isRevisionWait =
-    Boolean(revisionWaitWorker) || isPipelineRecoveryWait(shellExecution);
+    !failedWorker && (Boolean(revisionWaitWorker) || isPipelineRecoveryWait(shellExecution));
   // An explicit revision fence is not a historical worker failure: the queued
   // transport is exactly the attempt that cannot run against the new story.
   // Its refresh-and-retry action therefore outranks raw queued/running rows.
@@ -693,7 +693,8 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   // approve dead-end survived two fixes: progressButtonState said approve,
   // canApprove said interactive, and the click handler still retried.
   const gateOpen =
-    Boolean(continueGate) && finalFramesReady && !showExportAction && !isStagePaused;
+    Boolean(continueGate) && finalFramesReady && !showExportAction && !isStagePaused
+    && shellExecution?.state !== 'failed' && !hasRevisionRetryAction;
 
   // A retained diagnostic can outlive the next stage's start. It must never
   // take over the active Pause/Stop control or an explicitly paused transport.

@@ -85,7 +85,7 @@ export function projectPipelineAttention(
   }
   if (execution?.state === 'replanning') {
     return {
-      tone: 'waiting',
+      tone: execution.retryable && execution.action === 'retry' ? 'error' : 'waiting',
       label: executionStateLabel(execution) || 'Refreshing changes',
       detail: execution.displayMessage,
     };

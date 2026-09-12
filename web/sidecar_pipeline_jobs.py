@@ -560,6 +560,7 @@ _REASON_ALIASES = {
 }
 
 _REASON_COPY = {
+    "storyatom_authoring_incomplete": "Story authoring needs repair. Chronology or another story section is incomplete. Automatic continuation stopped; resume the preserved work to continue.",
     "authoring_revision_mismatch": REVISION_RETRACK_WAIT_COPY,
     "worker_build_revision_mismatch": "Waiting for an updated worker to become available.",
     "project_execution_fence_busy": "Waiting for another task in this project to finish.",
@@ -863,11 +864,10 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         "resolutionAction",
     )
     if state == "replanning" and reason_code == "authoring_revision_mismatch":
-        # Story Atom recovery is expected to move the fingerprint. The
-        # client waits; the worker/retry path retraces the current revision.
-        retryable = False
-        if resolution_action in {"", "retry_current_revision", "replan_retry"}:
-            resolution_action = "wait_current_revision"
+        # A terminal attempt has no worker left to perform an implicit replan.
+        # Preserve the supported action instead of inventing active recovery.
+        retryable = status in {"error", "failed"} and not bool(payload.get("dead_lettered"))
+        resolution_action = "retry_current_revision" if retryable else "wait_current_revision"
     if reason_code == "provider_transient":
         from core.replicate_retry_window import WAIT_PROVIDER_RETRY
 
@@ -889,6 +889,8 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         "failed": "retry",
         "paused": "resume",
     }.get(state, "wait" if state in {"queued", "generating", "blocked"} else "none")
+    if state == "replanning" and retryable:
+        action = "retry"
     current_revision = _row_payload_text(
         row,
         payload,
@@ -967,7 +969,9 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
             else safe_failure[1]
             if safe_failure is not None
             else (
-                "Things are busy right now. Try again when provider capacity recovers."
+                "Story changes need a new plan. Resume this step to continue."
+                if state == "replanning" and retryable
+                else "Things are busy right now. Try again when provider capacity recovers."
                 if reason_code == "provider_transient" and state == "failed"
                 else _REASON_COPY.get(reason_code)
             )

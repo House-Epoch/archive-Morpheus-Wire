@@ -3694,6 +3694,16 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     )
     state = _workspace_state()
 
+    # The earliest boundary applies even if a partial graph has enough nodes
+    # to make a later review surface visible. Check before approval or pricing.
+    normalized_authoring_gate = str(gate or "").strip().lower()
+    accepted_revision = None
+    if normalized_authoring_gate in {"skeleton", "outline", "entity", "entity_review", "pre_asset", "pre_assets", "references", "reference"}:
+        from web.authoring_gate import require_authoring_gate
+        accepted_revision = await asyncio.to_thread(
+            require_authoring_gate, project_dir, normalized_authoring_gate
+        )
+
     # Active projects have a real human approval ladder. Story Atom's early
     # waves can contain facts (notably movement nodes) that a stale Studio or
     # read model once mistook for a later stage. Fail closed before spend
@@ -3701,8 +3711,14 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     # Retained projects keep the historical high-water/backfill behavior.
     from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-    story_atom = open_story_atom_graph(project_dir)
-    if story_atom.ready:
+    def approval_graph_facts():
+        from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+        with story_atom_graph_read_scope():
+            graph = open_story_atom_graph(project_dir)
+            return graph.ready, graph.gate_facts() if graph.ready else {}
+
+    story_ready, approval_facts = await asyncio.to_thread(approval_graph_facts)
+    if story_ready:
         if _queue_execution_enabled():
             state = await _refresh_checkpoint_state_from_supabase(project_id, state)
         stored_approvals = state.get("approvals")
@@ -3736,7 +3752,13 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             normalized_for_prerequisite = str(gate or "").strip().lower()
             producer_keys: tuple[str, ...] = ()
             required_fact = ""
-            if normalized_for_prerequisite in {"script", "script_review"}:
+            if normalized_for_prerequisite in {"outline", "skeleton"}:
+                producer_keys = ("atom_outline",)
+                required_fact = "outline_authored"
+            elif normalized_for_prerequisite in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
+                producer_keys = ("preproduction_build",)
+                required_fact = "stage3_authored"
+            elif normalized_for_prerequisite in {"script", "script_review"}:
                 producer_keys = ("script_generation",)
                 required_fact = "beats_compiled"
             elif normalized_for_prerequisite == "timeline":
@@ -3758,7 +3780,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                         rows[producer_key] = await get_pipeline_job(
                             project_id, producer_key
                         )
-                facts = story_atom.gate_facts()
+                facts = approval_facts
                 fact_true = bool(facts.get(required_fact))
                 blockers = [
                     {
@@ -3900,6 +3922,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             "preproduction_build",
             3,
             display_name="Spatial Scene Plan",
+            expected_authoring_revision=accepted_revision,
         )
     elif normalized_gate in {"script", "script_review"}:
         # Same inactive-scope skip the timeline gate above applies to clips and
@@ -4298,6 +4321,14 @@ async def _spawn_pipeline_phase_job(
     # authored Story Atom checkpoint. Legacy/non-Story-Atom projects have no
     # revision and retain their existing behavior; an active Story Atom project
     # whose vendor cannot name a revision fails closed before any hold is placed.
+    if job_name in {"preproduction_build", "reference_build"}:
+        from web.authoring_gate import require_authoring_gate
+        accepted = await asyncio.to_thread(
+            require_authoring_gate, project_dir,
+            "outline" if job_name == "preproduction_build" else "entity_review",
+        )
+        if expected_authoring_revision is None:
+            expected_authoring_revision = accepted
     resolved_authoring_revision = str(expected_authoring_revision or "").strip()
     if expected_authoring_revision is None:
         inherited = await _authoring_revision_from_completed_jobs(project_id)

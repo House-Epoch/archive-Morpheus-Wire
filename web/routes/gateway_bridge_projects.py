@@ -1081,7 +1081,9 @@ async def _latest_pipeline_jobs_for_projects(
         preferred_error = next(
             (
                 row
-                for row in latest_by_key.values()
+                for row in sorted(latest_by_key.values(), key=lambda item: (
+                    0 if isinstance(item.get("payload"), dict) and item["payload"].get("failure_cause") == "storyatom_authoring_incomplete" else 1
+                ))
                 if str(row.get("status") or "").strip().lower() in {"error", "failed"}
                 and not bool(row.get("cancel_requested"))
             ),

@@ -150,7 +150,7 @@ export function ProgressButton({
     // A raw queued sibling cannot make an explicit revision retry disappear:
     // that queued attempt is fenced until the plan is refreshed.
     hasFailed: hasFailed && (!running.length || revisionRetryRequested) && !isPaused,
-    forceRetry: forceRetry || revisionRetryRequested,
+    forceRetry: forceRetry || revisionRetryRequested || (hasFailed && execution?.state === 'failed'),
     isPaused,
     hasActiveWorkers,
     // Disambiguates the ladder's two `generating_assets` points:
@@ -222,6 +222,7 @@ export function ProgressButton({
     state.mode === 'retry' &&
       revisionRetryRequested,
   );
+  const isAuthoringRepair = state.mode === 'retry' && execution?.reasonCode === 'storyatom_authoring_incomplete';
   const clickable =
     !disabled &&
     !isBusy &&
@@ -254,6 +255,8 @@ export function ProgressButton({
             : 'approving'
       : isRevisionRetry
         ? 'refresh & retry'
+      : isAuthoringRepair
+        ? 'resume story'
       // A revision refresh is supporting work inside the active production
       // phase. Keep the button on that phase (scripting/framing/rendering)
       // instead of making the whole run appear to have changed stages.
@@ -345,7 +348,7 @@ export function ProgressButton({
         state.transport === 'playing' ? true : state.transport === 'paused' ? false : undefined
       }
       aria-label={
-        ariaLabel ||
+        ariaLabel || (isAuthoringRepair ? 'Resume story authoring from preserved work' : null) ||
         (uploadLocked ? uploadLockTitle : '') ||
         (reviewLabel && state.mode === 'approve' ? reviewLabel : '') ||
         (isRevisionRetry

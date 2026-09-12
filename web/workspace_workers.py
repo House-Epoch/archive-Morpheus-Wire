@@ -216,6 +216,12 @@ def apply_worker_revision_overlay(
         # expiry and blocking job key are member-facing diagnostics.
         _sanitize_worker_capabilities(worker)
 
+        # Terminal attempts cannot be projected as active package refreshes.
+        # Their server-classified recovery action remains authoritative even
+        # when this reader observes a newer revision or no expected revision.
+        if str(worker.get("status") or "").lower() in {"error", "failed"}:
+            continue
+
         expected = _worker_expected_revision(worker)
         if not expected:
             continue

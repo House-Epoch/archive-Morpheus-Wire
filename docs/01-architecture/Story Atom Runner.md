@@ -95,6 +95,17 @@ the retry checkpoint that lets a timed-out run resume at the unfinished wave.
 
 ## Subcommands Morpheus uses
 
+### Pending Orchid recovery integration
+
+Story Atom PR #126 adds `run --resume-incomplete`. The paired Morpheus
+recovery change selects the earliest unfinished wave from the latest durable
+authoring ledger after hydrating the cloud checkpoint. In this mode the vendor
+may reuse completed independent Wave 3 siblings only when the same checkpoint
+proves unchanged upstream inputs and no stale earlier nodes. Chrono speech
+ownership is blocking and is checked before additional Wave 3 calls. Outputs
+remain preserved for repair. This integration requires the upstream main pin
+before release; the currently published pin above does not provide that flag.
+
 | Subcommand | When |
 |---|---|
 | `intake <files…> --name --project-id [--scope] [--expand-prompt]` | project creation: sources, pitch, reference images |

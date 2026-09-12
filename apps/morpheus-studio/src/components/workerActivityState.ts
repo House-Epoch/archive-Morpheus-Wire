@@ -199,6 +199,9 @@ export function isPipelineRecoveryWait(
  */
 export function workerWithRuntimeExecution(worker: WorkerStatus): WorkerStatus {
   const base = worker.execution;
+  // The server classifies terminal attempts and their supported action. A
+  // retained revision marker cannot turn that failure back into live work.
+  if (worker.status === 'error' && base) return worker;
   const current = worker.currentAuthoringRevision || base?.revisions?.current || null;
   const expected = worker.expectedAuthoringRevision || base?.revisions?.expected || null;
   const revisions = {
@@ -413,6 +416,9 @@ export function getWorkerDisplayState(
       worker.status === 'running' || worker.status === 'queued' || worker.status === 'idle',
   );
   const failureIsSuperseded = (worker: WorkerStatus): boolean => {
+    // An inferred later stage cannot accept an incomplete source. Only a
+    // newer durable execution result can clear this structural failure.
+    if (worker.execution?.reasonCode === 'storyatom_authoring_incomplete') return false;
     const failedPhase = worker.targetPhase ?? 0;
     if (failedPhase > 0 && failedPhase < statusPhaseFrontier) {
       return true;
@@ -428,7 +434,8 @@ export function getWorkerDisplayState(
       isStatusUnavailableWorker(worker) ||
       worker.status !== 'error' ||
       (
-        isPipelineFailureActionable(currentProject?.status ?? 'draft', worker.status) &&
+        (worker.execution?.state === 'failed' || isRetryCurrentRevisionExecution(worker.execution)
+          || isPipelineFailureActionable(currentProject?.status ?? 'draft', worker.status)) &&
         !failureIsSuperseded(worker)
       ),
   );

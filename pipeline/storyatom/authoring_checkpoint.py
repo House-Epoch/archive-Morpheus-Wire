@@ -10,6 +10,45 @@ OUTLINE_WAVES: tuple[str, ...] = (
 )
 
 
+def incomplete_authoring_frontier(
+    sandbox: Path, waves: tuple[str, ...], scope: str | None = None,
+) -> tuple[str, ...] | None:
+    """Recover from the ledger in cloud-hydrated scratch, never file timestamps.
+
+    Reaching an incomplete later wave proves the runner passed earlier wave
+    barriers. Any newer incomplete call or stale earlier output moves/invalidates
+    that frontier. Legacy checkpoints cannot authorize skipping paid work.
+    """
+    if not (sandbox / 'store.db').is_file():
+        return None
+    try:
+        con = _readonly_checkpoint(sandbox / 'store.db')
+        try:
+            rows = con.execute('''SELECT c.wave,c.status FROM authoring_calls c
+                WHERE c.project=? AND (? IS NULL OR c.scope IN ('',?))
+                AND c.sequence=(SELECT MAX(n.sequence) FROM authoring_calls n
+                    WHERE n.project=c.project AND n.agent=c.agent
+                    AND n.scope=c.scope AND n.target=c.target)''',
+                (sandbox.name, scope, scope)).fetchall()
+            failed = {str(wave) for wave, status in rows if status != 'complete'} & set(waves)
+            if not failed:
+                return None
+            first = min(waves.index(wave) for wave in failed)
+            prior = set(waves[:first])
+            if not prior.issubset({str(wave) for wave, status in rows if status == 'complete'}):
+                return None
+            stale = con.execute('''SELECT wave FROM nodes WHERE project=?
+                AND is_current=1 AND stale<>0 AND (? IS NULL OR scope IS NULL OR scope=?)''',
+                (sandbox.name, scope, scope)).fetchall()
+            if any(str(row[0]) in prior for row in stale):
+                return None
+            return waves[first:]
+        finally:
+            con.close()
+    except sqlite3.DatabaseError:
+        return None
+
+
 def source_repair_frontier(sandbox: Path, waves: tuple[str, ...], scope: str | None = None) -> tuple[str, ...] | None:
     """Resume the exact suffix invalidated by an audited dialogue repair.
 
