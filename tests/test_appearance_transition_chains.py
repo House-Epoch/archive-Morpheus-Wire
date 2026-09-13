@@ -1,120 +1,241 @@
-"""Public resolver regressions; run in the complete installed StoryAtom checkout."""
+"""Exercise the public appearance resolver with complete projection fixtures.
+
+No provider calls or guessed transition timestamps. The authored from/to edges
+establish an unambiguous chain; each declared before/after side selects a cut.
+"""
 from copy import deepcopy
-import json
-import os
-import subprocess
-import sys
+from itertools import product
 import unittest
 
 from storyatom.contracts import ContractError
 from storyatom.contracts.appearance import resolve_appearances
 
 
-def fixture(kind='wardrobe'):
-    def node(cid, fields, scope='short-film'):
-        return {'cid': cid, 'fields': fields, 'scope': scope, 'stale': False}
-    rows = [node('cast_ren', {'ages': ['age_ren_adult']}, None),
-            node('age_ren_adult', {}, None), node('lane_present', {}),
-            node('chr_event', {'lane': 'lane_present'})]
-    for name in ('a', 'b', 'c'):
-        rows.append(node('state_'+name, {'cast_id': 'cast_ren', 'age_id': 'age_ren_adult',
-            'lane': 'lane_present', 'applies': ['chr_event'], 'kind': kind}))
-    if kind == 'condition':
-        rows.append(node('state_coat', {'cast_id': 'cast_ren', 'age_id': 'age_ren_adult',
-            'lane': 'lane_present', 'applies': ['chr_event'], 'kind': 'wardrobe'}))
-        rows.append(node('state_mud', {'cast_id': 'cast_ren', 'age_id': 'age_ren_adult',
-            'lane': 'lane_present', 'applies': ['chr_event'], 'kind': 'condition'}))
-    rows += [node('state_trigger_first', {'on': 'chr_event', 'from': 'state_a', 'to': 'state_b'}),
-             node('state_trigger_second', {'on': 'chr_event', 'from': 'state_b', 'to': 'state_c'})]
-    return {'nodes': rows, 'edges': [], 'unfinished_authoring_calls': []}
+SCOPE = 'short-film'
 
 
-def appearance(first, second, *, start=0, end=1000):
-    return {'cast_id': 'cast_ren', 'age_id': 'age_ren_adult', 'chr_id': 'chr_event',
-            'lane_id': 'lane_present', 'start_ms': start, 'end_ms': end, 'visible': True,
-            'trigger_sides': {'state_trigger_first': first, 'state_trigger_second': second}}
+def node(cid, fields=None, scope=SCOPE):
+    return {'cid': cid, 'scope': scope, 'fields': fields or {}, 'stale': False}
+
+
+def state(cid, kind='condition'):
+    return node(cid, {'cast_id': 'cast_ren', 'age_id': 'age_ren_adult',
+                      'kind': kind, 'lane': 'lane_now', 'applies': ['chr_now']})
+
+
+def graph():
+    return {'nodes': [node('cast_ren', {'ages': ['age_ren_adult']}, None),
+                      node('age_ren_adult', {}, None), node('lane_now'),
+                      node('chr_now', {'lane': 'lane_now'}),
+                      state('state_coat', 'wardrobe'), state('state_scar')],
+            'edges': [], 'unfinished_authoring_calls': []}
+
+
+def chain(value, names=('clean', 'wet', 'dry'), *, kind='condition', prefix='surface'):
+    ids = ['state_' + name for name in names]
+    value['nodes'].extend(state(cid, kind) for cid in ids)
+    triggers = []
+    for index, (before, after) in enumerate(zip(ids, ids[1:])):
+        # Deliberately reverse lexical names; order comes from edges, not IDs.
+        trigger = f'state_trigger_{prefix}_{len(ids)-index}'
+        value['nodes'].append(node(trigger, {'on': 'chr_now', 'from': before, 'to': after}))
+        triggers.append(trigger)
+    return ids, triggers
+
+
+def appearance(sides=None, **changes):
+    return {'cast_id': 'cast_ren', 'age_id': 'age_ren_adult', 'chr_id': 'chr_now',
+            'lane_id': 'lane_now', 'start_ms': 0, 'end_ms': 1000, 'visible': True,
+            'trigger_sides': sides or {}, **changes}
+
+
+def resolve(value, sides=None, *, appearances=None):
+    return resolve_appearances(projected_graph=value, scope=SCOPE, duration_ms=1000,
+                               appearances=[appearance(sides)] if appearances is None else appearances)
 
 
 class AppearanceTransitionChainTests(unittest.TestCase):
-    def resolve(self, row, graph=None):
-        return resolve_appearances(projected_graph=fixture() if graph is None else graph,
-            scope='short-film', duration_ms=1000, appearances=[row])
+    def assert_chain_position(self, cut, count=3, kind='condition'):
+        value = graph()
+        if kind == 'wardrobe':
+            value['nodes'] = [n for n in value['nodes'] if n['cid'] != 'state_coat']
+        ids, triggers = chain(value, tuple(f'stage_{i}' for i in range(count)), kind=kind)
+        sides = {trigger: 'after' if i < cut else 'before' for i, trigger in enumerate(triggers)}
+        result = resolve(value, sides)
+        row = result['appearances'][0]
+        if kind == 'condition':
+            self.assertEqual(row['base_state_id'], 'state_coat')
+            self.assertEqual(row['condition_state_ids'], sorted(['state_scar', ids[cut]]))
+        else:
+            self.assertEqual(row['base_state_id'], ids[cut])
+            self.assertEqual(row['condition_state_ids'], ['state_scar'])
+        self.assertEqual(set(result['required_state_ids']), set([row['base_state_id'], *row['condition_state_ids']]))
 
-    def test_before_both_resolves_initial_state(self):
-        self.assertEqual(self.resolve(appearance('before', 'before'))['required_state_ids'], ['state_a'])
+    def test_before_two_changes_resolves_original_state(self):
+        self.assert_chain_position(0)
 
-    def test_between_changes_resolves_middle_state(self):
-        self.assertEqual(self.resolve(appearance('after', 'before'))['required_state_ids'], ['state_b'])
+    def test_between_two_changes_resolves_middle_state(self):
+        self.assert_chain_position(1)
 
-    def test_after_both_resolves_final_state(self):
-        self.assertEqual(self.resolve(appearance('after', 'after'))['required_state_ids'], ['state_c'])
+    def test_after_two_changes_resolves_final_state(self):
+        self.assert_chain_position(2)
 
-    def test_contradictory_instant_stays_a_contract_error(self):
+    def test_every_boundary_of_long_condition_chain(self):
+        for cut in range(6):
+            with self.subTest(cut=cut):
+                self.assert_chain_position(cut, 6)
+
+    def test_every_boundary_of_wardrobe_chain(self):
+        for cut in range(4):
+            with self.subTest(cut=cut):
+                self.assert_chain_position(cut, 4, 'wardrobe')
+
+    def test_every_side_combination_accepts_only_a_consistent_cut(self):
+        value = graph()
+        ids, triggers = chain(value, ('one', 'two', 'three', 'four', 'five'))
+        for bits in product((False, True), repeat=len(triggers)):
+            sides = {trigger: 'after' if bit else 'before' for trigger, bit in zip(triggers, bits)}
+            valid = list(bits) == sorted(bits, reverse=True)
+            with self.subTest(bits=bits):
+                if valid:
+                    row = resolve(value, sides)['appearances'][0]
+                    self.assertIn(ids[sum(bits)], row['condition_state_ids'])
+                    self.assertEqual(len(set(ids) & set(row['condition_state_ids'])), 1)
+                else:
+                    with self.assertRaisesRegex(ContractError, 'APPEARANCE_INSTANT_REQUIRED'):
+                        resolve(value, sides)
+
+    def test_disconnected_condition_chains_select_independently(self):
+        value = graph()
+        _, first = chain(value, ('clean', 'wet', 'dry'), prefix='surface')
+        _, second = chain(value, ('intact', 'torn'), prefix='fabric')
+        sides = {**{t: 'before' for t in first}, second[0]: 'after'}
+        self.assertEqual(resolve(value, sides)['appearances'][0]['condition_state_ids'],
+                         ['state_clean', 'state_scar', 'state_torn'])
+
+    def test_non_transition_condition_is_preserved(self):
+        self.assertIn('state_scar', resolve(graph())['required_state_ids'])
+
+    def test_single_trigger_before_stays_compatible(self):
+        value = graph(); _, triggers = chain(value, ('clean', 'wet'))
+        self.assertEqual(resolve(value, {triggers[0]: 'before'})['appearances'][0]['condition_state_ids'],
+                         ['state_clean', 'state_scar'])
+
+    def test_single_trigger_after_stays_compatible(self):
+        value = graph(); _, triggers = chain(value, ('clean', 'wet'))
+        self.assertEqual(resolve(value, {triggers[0]: 'after'})['appearances'][0]['condition_state_ids'],
+                         ['state_scar', 'state_wet'])
+
+    def test_no_trigger_stays_compatible(self):
+        self.assertEqual(resolve(graph())['required_state_ids'], ['state_coat', 'state_scar'])
+
+    def test_node_and_trigger_dictionary_order_do_not_author_timing(self):
+        value = graph(); _, triggers = chain(value)
+        sides = {t: 'after' for t in triggers}
+        original = resolve(value, sides)
+        value['nodes'].reverse()
+        self.assertEqual(resolve(value, dict(reversed(list(sides.items())))), original)
+
+    def test_missing_trigger_side_is_not_guessed(self):
+        value = graph(); _, triggers = chain(value)
         with self.assertRaisesRegex(ContractError, 'APPEARANCE_INSTANT_REQUIRED'):
-            self.resolve(appearance('before', 'after'))
+            resolve(value, {triggers[0]: 'before'})
 
-    def test_condition_chain_keeps_unrelated_condition_and_base(self):
-        for first, second, state in (('before', 'before', 'state_a'),
-                                      ('after', 'before', 'state_b'), ('after', 'after', 'state_c')):
-            with self.subTest(state=state):
-                result = self.resolve(appearance(first, second), fixture('condition'))
-                self.assertEqual(result['appearances'][0]['base_state_id'], 'state_coat')
-                self.assertEqual(result['appearances'][0]['condition_state_ids'], [state, 'state_mud'])
-
-    def test_projection_order_does_not_change_resolution(self):
-        graph = fixture(); graph['nodes'].reverse()
-        self.assertEqual(self.resolve(appearance('after', 'after'), graph),
-                         self.resolve(appearance('after', 'after')))
-
-    def test_graph_and_requested_appearance_are_not_rewritten(self):
-        graph, row = fixture('condition'), appearance('before', 'before')
-        original = deepcopy((graph, row))
-        self.resolve(row, graph)
-        self.assertEqual((graph, row), original)
-
-    def test_overlapping_different_chain_instants_remain_invalid(self):
+    def test_unknown_trigger_side_is_rejected(self):
+        value = graph(); _, triggers = chain(value)
         with self.assertRaisesRegex(ContractError, 'APPEARANCE_INSTANT_REQUIRED'):
-            resolve_appearances(projected_graph=fixture(), scope='short-film', duration_ms=1000,
-                appearances=[appearance('before', 'before'), appearance('after', 'after')])
+            resolve(value, {**{t: 'before' for t in triggers}, 'state_trigger_other': 'before'})
 
-    def test_adjacent_instants_keep_their_distinct_states(self):
-        result = resolve_appearances(projected_graph=fixture(), scope='short-film', duration_ms=1000,
-            appearances=[appearance('before', 'before', end=400),
-                         appearance('after', 'before', start=400, end=700),
-                         appearance('after', 'after', start=700)])
-        self.assertEqual(result['required_state_ids'], ['state_a', 'state_b', 'state_c'])
+    def test_invalid_side_value_is_rejected(self):
+        value = graph(); _, triggers = chain(value)
+        for bad in ('during', True, None, 1):
+            with self.subTest(value=bad), self.assertRaisesRegex(ContractError, 'APPEARANCE_INSTANT_REQUIRED'):
+                resolve(value, {triggers[0]: bad, triggers[1]: 'before'})
 
-    def test_branching_state_change_requires_input(self):
-        graph = fixture()
-        graph['nodes'][-1]['fields']['from'] = 'state_a'
+    def test_branch_without_occurrence_order_is_not_guessed(self):
+        value = graph(); ids, triggers = chain(value, ('clean', 'wet'))
+        value['nodes'].extend([state('state_dry'), node('state_trigger_branch',
+                              {'on': 'chr_now', 'from': ids[0], 'to': 'state_dry'})])
         with self.assertRaisesRegex(ContractError, 'APPEARANCE_INPUT_REQUIRED'):
-            self.resolve(appearance('before', 'before'), graph)
+            resolve(value, {triggers[0]: 'before', 'state_trigger_branch': 'before'})
 
-    def test_cyclic_state_change_requires_occurrence_ordering(self):
-        graph = fixture()
-        graph['nodes'].append({'cid': 'state_trigger_return', 'scope': 'short-film',
-            'fields': {'on': 'chr_event', 'from': 'state_c', 'to': 'state_a'}})
-        row = appearance('after', 'after'); row['trigger_sides']['state_trigger_return'] = 'after'
+    def test_merge_without_occurrence_order_is_not_guessed(self):
+        value = graph(); ids, triggers = chain(value, ('clean', 'wet'))
+        value['nodes'].extend([state('state_dry'), node('state_trigger_merge',
+                              {'on': 'chr_now', 'from': 'state_dry', 'to': ids[1]})])
         with self.assertRaisesRegex(ContractError, 'APPEARANCE_INPUT_REQUIRED'):
-            self.resolve(row, graph)
+            resolve(value, {triggers[0]: 'after', 'state_trigger_merge': 'after'})
 
-    def test_voice_only_stays_nonvisual(self):
-        row = appearance('before', 'before'); row.update(visible=False, trigger_sides={})
-        result = self.resolve(row)
+    def test_cycle_without_occurrence_order_is_not_guessed(self):
+        value = graph(); ids, triggers = chain(value)
+        value['nodes'].append(node('state_trigger_return', {'on': 'chr_now', 'from': ids[-1], 'to': ids[0]}))
+        with self.assertRaisesRegex(ContractError, 'APPEARANCE_INPUT_REQUIRED'):
+            resolve(value, {**{t: 'after' for t in triggers}, 'state_trigger_return': 'after'})
+
+    def test_duplicate_transition_endpoints_need_explicit_occurrences(self):
+        value = graph(); ids, triggers = chain(value, ('clean', 'wet'))
+        value['nodes'].append(node('state_trigger_duplicate', {'on': 'chr_now', 'from': ids[0], 'to': ids[1]}))
+        with self.assertRaisesRegex(ContractError, 'APPEARANCE_INPUT_REQUIRED'):
+            resolve(value, {triggers[0]: 'before', 'state_trigger_duplicate': 'before'})
+
+    def test_duplicate_applicable_trigger_identity_cannot_be_overwritten(self):
+        value = graph(); _, triggers = chain(value, ('clean', 'wet'))
+        duplicate = deepcopy(next(n for n in value['nodes'] if n['cid'] == triggers[0]))
+        duplicate['scope'] = None
+        value['nodes'].append(duplicate)
+        with self.assertRaisesRegex(ContractError, 'APPEARANCE_INPUT_REQUIRED'):
+            resolve(value, {triggers[0]: 'before'})
+
+    def test_transition_in_another_scope_is_not_selected(self):
+        value = graph(); _, triggers = chain(value, ('clean', 'wet'))
+        other = deepcopy(next(n for n in value['nodes'] if n['cid'] == triggers[0]))
+        other['scope'] = 'comic'; value['nodes'].append(other)
+        self.assertIn('state_clean', resolve(value, {triggers[0]: 'before'})['required_state_ids'])
+
+    def test_stale_endpoint_is_rejected(self):
+        value = graph(); ids, triggers = chain(value)
+        next(n for n in value['nodes'] if n['cid'] == ids[-1])['stale'] = True
+        with self.assertRaisesRegex(ContractError, 'APPEARANCE_INPUT_REQUIRED'):
+            resolve(value, {t: 'before' for t in triggers})
+
+    def test_missing_endpoint_is_not_generated(self):
+        value = graph(); ids, triggers = chain(value)
+        value['nodes'] = [n for n in value['nodes'] if n['cid'] != ids[-1]]
+        with self.assertRaisesRegex(ContractError, 'APPEARANCE_INPUT_REQUIRED'):
+            resolve(value, {t: 'before' for t in triggers})
+
+    def test_cross_kind_transition_is_not_reinterpreted(self):
+        value = graph(); ids, triggers = chain(value, ('clean', 'wet'))
+        next(n for n in value['nodes'] if n['cid'] == ids[1])['fields']['kind'] = 'wardrobe'
+        with self.assertRaisesRegex(ContractError, 'APPEARANCE_INPUT_REQUIRED'):
+            resolve(value, {triggers[0]: 'before'})
+
+    def test_overlapping_different_chain_positions_still_fail(self):
+        value = graph(); _, triggers = chain(value)
+        rows = [appearance({t: 'before' for t in triggers}), appearance({t: 'after' for t in triggers})]
+        with self.assertRaisesRegex(ContractError, 'APPEARANCE_INSTANT_REQUIRED'):
+            resolve(value, appearances=rows)
+
+    def test_adjacent_chain_positions_preserve_every_used_state(self):
+        value = graph(); ids, triggers = chain(value)
+        rows = [appearance({t: 'after' if i < cut else 'before' for i, t in enumerate(triggers)},
+                           start_ms=cut*300, end_ms=(cut+1)*300) for cut in range(3)]
+        result = resolve(value, appearances=rows)
+        self.assertEqual([r['condition_state_ids'] for r in result['appearances']],
+                         [sorted(['state_scar', s]) for s in ids])
+        self.assertEqual(set(result['required_state_ids']), {'state_coat', 'state_scar', *ids})
+
+    def test_voice_only_does_not_create_a_visual_state_requirement(self):
+        value = graph(); chain(value)
+        result = resolve(value, appearances=[appearance(visible=False)])
         self.assertEqual(result['required_state_ids'], [])
         self.assertIsNone(result['appearances'][0]['base_state_id'])
 
-    def test_contract_subprocess_resolves_full_chain_without_provider_credentials(self):
-        env = {key: value for key, value in os.environ.items() if key in
-               {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL'}}
-        env['PYTHONUTF8'] = '1'
-        request = {'operation': 'resolve_appearances', 'context': {
-            'projected_graph': fixture(), 'scope': 'short-film', 'duration_ms': 1000,
-            'appearances': [appearance('after', 'after')]}}
-        proc = subprocess.run([sys.executable, '-m', 'storyatom.contracts'],
-            input=json.dumps(request), capture_output=True, text=True, env=env, timeout=30)
-        self.assertEqual(proc.returncode, 0, proc.stdout)
-        self.assertEqual(json.loads(proc.stdout)['result']['required_state_ids'], ['state_c'])
+    def test_resolution_does_not_modify_source_graph_or_appearances(self):
+        value = graph(); _, triggers = chain(value)
+        rows = [appearance({t: 'after' for t in triggers})]
+        before = deepcopy((value, rows)); resolve(value, appearances=rows)
+        self.assertEqual((value, rows), before)
 
 
 if __name__ == '__main__':

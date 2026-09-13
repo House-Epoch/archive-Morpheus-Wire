@@ -6,7 +6,53 @@ lookup participates. Returned state IDs are requirements, not attached pixels.
 """
 from . import require
 from storyatom.package.projected_store import ProjectedStore
-from storyatom.graph.state_transitions import StateTransitionError, active_transition_states
+
+
+def _active_transition_states(states, triggers, trigger_sides):
+    """Resolve a cut through each authored, unambiguous transition chain.
+
+    A -> B -> C means B is active only between the two changes. Selecting an
+    endpoint independently for every trigger would incorrectly require both A
+    and B before the chain, and both B and C after it. From/to links establish
+    order without inventing timestamps or relying on lexical trigger IDs.
+
+    Disconnected condition chains stay independent. Branches, merges, repeated
+    edges and cycles need explicit occurrence ordering outside this contract;
+    never pick one interpretation by dictionary or node order.
+    """
+    outgoing, incoming, endpoints = {}, {}, set()
+    for trigger_id, (before, after) in triggers.items():
+        require(trigger_sides[trigger_id] in ('before', 'after'),
+                'APPEARANCE_INSTANT_REQUIRED', '/trigger_sides', 'before or after required')
+        require(before not in outgoing and after not in incoming,
+                'APPEARANCE_INPUT_REQUIRED', '/triggers',
+                'branching, merging or repeated state transitions need explicit occurrence ordering')
+        outgoing[before] = (trigger_id, after)
+        incoming[after] = before
+        endpoints.update((before, after))
+
+    active = set(states) - endpoints
+    visited = set()
+    for root in sorted(endpoints - set(incoming)):
+        current = chosen = root
+        before_seen = False
+        while current in outgoing:
+            trigger_id, after = outgoing[current]
+            require(trigger_id not in visited, 'APPEARANCE_INPUT_REQUIRED', '/triggers',
+                    'cyclic state transitions need explicit occurrence ordering')
+            visited.add(trigger_id)
+            side = trigger_sides[trigger_id]
+            if side == 'after':
+                require(not before_seen, 'APPEARANCE_INSTANT_REQUIRED', '/trigger_sides',
+                        'a later transition cannot have happened before an earlier transition')
+                chosen = after
+            else:
+                before_seen = True
+            current = after
+        active.add(chosen)
+    require(len(visited) == len(triggers), 'APPEARANCE_INPUT_REQUIRED', '/triggers',
+            'cyclic state transitions need explicit occurrence ordering')
+    return active
 
 
 def resolve_appearances(*, projected_graph, scope, duration_ms, appearances):
@@ -85,17 +131,13 @@ def resolve_appearances(*, projected_graph, scope, duration_ms, appearances):
                     'APPEARANCE_INPUT_REQUIRED', '/triggers', 'trigger endpoints must resolve on exact event and lane')
             require(states[before].fields['kind'] == states[after].fields['kind'],
                     'APPEARANCE_INPUT_REQUIRED', '/triggers', 'ambiguous cross-kind transition')
+            require(trigger.cid not in triggers, 'APPEARANCE_INPUT_REQUIRED', '/triggers',
+                    'ambiguous scoped trigger identity')
             triggers[trigger.cid] = (before, after)
         require(set(appearance['trigger_sides']) == set(triggers), 'APPEARANCE_INSTANT_REQUIRED',
                 '/trigger_sides', 'declare the exact side of every applicable mid-event trigger')
-        try:
-            selected = active_transition_states(triggers, appearance['trigger_sides'])
-        except StateTransitionError as exc:
-            require(False, exc.code, exc.path, str(exc))
-        # A chain has one current state, not one current endpoint per trigger.
-        # Conditions outside every transition remain concurrently applicable.
-        linked = {cid for endpoints in triggers.values() for cid in endpoints}
-        active = [s for cid, s in states.items() if cid not in linked or cid in selected]
+        active_ids = _active_transition_states(states, triggers, appearance['trigger_sides'])
+        active = [s for cid, s in states.items() if cid in active_ids]
         bases = [s.cid for s in active if s.fields['kind'] == 'wardrobe']
         conditions = sorted(s.cid for s in active if s.fields['kind'] == 'condition')
         require(len(bases) == 1, 'APPEARANCE_INPUT_REQUIRED', '/states', 'exactly one wardrobe base required')
