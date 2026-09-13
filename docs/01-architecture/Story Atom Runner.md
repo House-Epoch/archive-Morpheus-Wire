@@ -7,7 +7,7 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 # Story Atom Runner
 
 The current integration pins merged Story Atom main
-`a8d665436b55c73cf99561a31208381b98977ecf` (consumer-profile follow-up to #130).
+`a8d665436b55c73cf99561a31208381b98977ecf` (appearance transition chains + Morpheus consumer roster).
 Morpheus runs its ordinary CLI
 through the cloud submission journal: exact request/checkpoint persistence before
 POST, acknowledgement before deferred retrieval, and raw response before semantic
