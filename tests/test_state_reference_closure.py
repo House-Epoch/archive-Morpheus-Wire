@@ -23,37 +23,47 @@ def selected(call):
             for row in call['reference_candidates']]
 
 
+def validate(call, bindings, *, depicted=None):
+    # Independent exact depiction fixtures, not a union of candidate lineage.
+    if depicted is None:
+        depicted = {'image-1': ('state_ren_work',), 'image-2': ('state_ada_work',)}
+    return validate_selected_bindings(call, bindings, depicted_states_by_artifact=depicted)
+
+
 class StateReferenceClosureTests(unittest.TestCase):
     def test_all_clip_appearances_must_be_selected_even_when_in_catalog(self):
         call=fixture()
         with self.assertRaisesRegex(DirectorInputError,'state_ada_work'):
-            validate_selected_bindings(call,selected(call)[:1])
-        validate_selected_bindings(call,selected(call))
+            validate(call,selected(call)[:1])
+        validate(call,selected(call))
 
     def test_identity_role_cannot_replace_required_state_role(self):
         call=fixture();rows=selected(call);rows[1]['role']='identity'
         with self.assertRaisesRegex(DirectorInputError,'state_ada_work'):
-            validate_selected_bindings(call,rows)
+            validate(call,rows)
 
     def test_state_variant_is_required_for_new_policy(self):
         call=fixture();rows=selected(call);rows[1]['variant_id']=None
         with self.assertRaisesRegex(DirectorInputError,'explicit state'):
-            validate_selected_bindings(call,rows)
+            validate(call,rows)
 
     def test_composite_state_reference_can_preserve_its_condition_overlay(self):
         call=fixture();call['required_state_ids'].append('state_ren_wet')
         call['reference_candidates'][0]['source_ids'].append('state_ren_wet')
-        validate_selected_bindings(call,selected(call))
+        with self.assertRaisesRegex(DirectorInputError,'state_ren_wet'):
+            validate(call,selected(call))
+        validate(call,selected(call), depicted={
+            'image-1': ('state_ren_work','state_ren_wet'), 'image-2': ('state_ada_work',)})
 
     def test_historical_policy_does_not_gain_new_requirements(self):
         call=fixture();call.pop('reference_policy')
-        validate_selected_bindings(call,[])
+        validate(call,[])
 
     def test_unknown_or_missing_new_policy_data_fails_closed(self):
         call=fixture();call['reference_policy']='future'
-        with self.assertRaises(DirectorInputError):validate_selected_bindings(call,selected(call))
+        with self.assertRaises(DirectorInputError):validate(call,selected(call))
         call=fixture();call.pop('required_state_ids')
-        with self.assertRaises(DirectorInputError):validate_selected_bindings(call,selected(call))
+        with self.assertRaises(DirectorInputError):validate(call,selected(call))
 
     def test_duplicate_hydrated_artifacts_cannot_hide_behind_a_dict(self):
         call=fixture()
@@ -70,11 +80,11 @@ class StateReferenceClosureTests(unittest.TestCase):
                             ('variant_id','state_wrong'),('role','storyboard')):
             call=fixture();rows=selected(call);rows[0][field]=value
             with self.subTest(field=field),self.assertRaises(DirectorInputError):
-                validate_selected_bindings(call,rows)
+                validate(call,rows)
 
     def test_validation_does_not_modify_the_saved_request(self):
         call=fixture();rows=selected(call);before=deepcopy((call,rows))
-        validate_selected_bindings(call,rows)
+        validate(call,rows)
         self.assertEqual((call,rows),before)
 
 

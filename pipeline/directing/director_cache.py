@@ -182,12 +182,16 @@ def director_user_text_parts(task: dict) -> tuple[dict[str, Any], ...]:
         raise ValueError("Unsupported saved Director context layout")
     story = cached_story_body(task)
     catalog = story.pop("CATALOG")
+    project = story.pop("PROJECT")
     # A growing asset catalog used to sort before the story inside the first
     # JSON block. New references then invalidated the whole semantic prefix.
     # Keep every catalog field, but place it after the stable story/look blocks.
     return (
         {"CACHED_STORY_CONTEXT": story},
         {"CACHED_SCENE_CONTEXT": cached_scene_body(task)},
+        # Full project metadata is retained, but progress/status must not
+        # invalidate the preceding whole-story semantic prefix.
+        {"CACHED_PROJECT_CONTEXT": project},
         {"CACHED_MEDIA_CATALOG": catalog},
         {"LIVE_DIRECTOR_CALL": live_director_call(task)},
     )

@@ -1,4 +1,6 @@
 """Scheduler-owned v2 reference identities over exact cloud input candidates."""
+from collections.abc import Mapping
+
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.directing.sequential_contract import (
     SequentialContractError, validate_state_reference_coverage,
@@ -60,13 +62,23 @@ def validate_candidates(call: dict, selections=None) -> dict[str, dict]:
     return {row['binding_id']: row for row in candidates}
 
 
-def validate_selected_bindings(call: dict, bindings: list[dict]) -> None:
+def validate_selected_bindings(call: dict, bindings: list[dict], *,
+                               depicted_states_by_artifact: Mapping[str, tuple[str, ...]] | None = None) -> None:
+    """Check selection against runtime-verified depiction evidence.
+
+    For the new state policy, callers must derive depiction bindings from the
+    exact authorized immutable artifacts. This is a separate input, never a
+    model-authored field or inferred union of source/provenance identities.
+    The pure validator does not inspect pixels or authenticate the caller.
+    """
     candidates = validate_candidates(call)
     policy = call.get('reference_policy')
     if policy not in (None, STATE_REFERENCE_POLICY):
         raise DirectorInputError('Unsupported saved state-reference policy')
     if not isinstance(bindings, list) or any(not isinstance(row, dict) for row in bindings):
         raise DirectorInputError('Selected bindings must be a list of objects')
+    if policy == STATE_REFERENCE_POLICY and not isinstance(depicted_states_by_artifact, Mapping):
+        raise DirectorInputError('State-reference policy requires verified depiction bindings')
     supplied_states = set()
     for binding in bindings:
         original = candidates.get(binding.get('binding_id'))
@@ -82,10 +94,18 @@ def validate_selected_bindings(call: dict, bindings: list[dict]) -> None:
             variant = binding.get('variant_id')
             if not isinstance(variant, str) or not variant.startswith('state_'):
                 raise DirectorInputError('State reference requires its explicit state variant')
-            # A verified composite may carry base and condition together. These
-            # source IDs come from the selected immutable artifact, not a path
-            # merely listed in the overall catalog.
-            supplied_states.update(item for item in original['source_ids'] if item.startswith('state_'))
+            depicted = depicted_states_by_artifact.get(binding['artifact_id'])
+            try:
+                # This also rejects strings, empty IDs, and duplicate IDs.
+                validate_state_reference_coverage([variant], depicted)
+            except SequentialContractError as exc:
+                raise DirectorInputError('Selected state lacks verified depiction evidence: ' + str(exc)) from exc
+            if not set(depicted) <= set(original['source_ids']):
+                raise DirectorInputError('Depicted states differ from the selected artifact source binding')
+            # A composite may cover several states only when its verified
+            # depiction manifest says so. An image's ancestors are not proof
+            # that those people or conditions are visible in the result.
+            supplied_states.update(depicted)
     if policy == STATE_REFERENCE_POLICY:
         try:
             validate_state_reference_coverage(call.get('required_state_ids'), sorted(supplied_states))
