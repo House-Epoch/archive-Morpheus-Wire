@@ -1,0 +1,2 @@
+3.12.14 (main, Aug 13 2026, 19:43:20) [GCC 14.2.0]
+Linux-6.18.33.2-microsoft-standard-WSL2-aarch64-with-glibc2.41

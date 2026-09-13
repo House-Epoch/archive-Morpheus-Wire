@@ -1,0 +1,1428 @@
+{
+  "consumer_code_head": "cc3053cf44d50e0e619ea3e82872d7e74cb5d9f2",
+  "consumer_integration_base": "aa801f2fe8629fe0175bcede6397af80421b16bc",
+  "consumer_main": "5cf1f70c5621ca9eed765035de5f22b6abc4340e",
+  "vendor_head": "e96a60ec305d6df540ab86e9870c9b663d6de124",
+  "vendor_base": "d050322f5b1fcf96f141b0a1b4e1cd1e837e0251",
+  "vendor_pin": "e96a60ec305d6df540ab86e9870c9b663d6de124",
+  "consumer_changes_from_stack": [
+    {
+      "status": "M",
+      "path": ".github/workflows/ci.yml",
+      "sha256": "40e6efe5c27b3cb2e0849a4bd49645caeaa92ef607e4abfb236986ebdb218c2f",
+      "git_blob": "a3beb9d480854177967d92f60efdf93202455fdb"
+    },
+    {
+      "status": "A",
+      "path": "docs/03-runbooks/Sequential Director Developer Handoffs.md",
+      "sha256": "515c2806cf3ce4b417f75d5b05bbb24ee0faaf7ec6a54ec65099374ca40c3800",
+      "git_blob": "82861a7ed35206df61aeecd7aefcbb607eade110"
+    },
+    {
+      "status": "A",
+      "path": "docs/03-runbooks/Sequential Director Integration Handoff.md",
+      "sha256": "e8f71293837728ca7e0c0baf411aaa900bf5bc3f19249399e3debb6db6b2456e",
+      "git_blob": "b73333cb12128c6668dc84481eda619a50513bb0"
+    },
+    {
+      "status": "A",
+      "path": "docs/03-runbooks/Sequential Director Quality Addendum.md",
+      "sha256": "65f6a2522e6807cd2d816ce065241f656e8c88566f4fd2fe6ebfee5b2d6acd75",
+      "git_blob": "cdf22d04805e67ca09f4ae313fa295a39a9b4042"
+    },
+    {
+      "status": "A",
+      "path": "docs/03-runbooks/Sequential Director Read-only Snapshot.sql",
+      "sha256": "735aae85b9e9e263d932a451b8e73b0fe562e3400a1e5ce9813717bf8708b4af",
+      "git_blob": "5b20a360eec0e1f93e59ba47e0ecd1a35504067f"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/2026-09-13 Director Self-Audit and Release Gaps.md",
+      "sha256": "803e911ca59c020952517fae3fce3936e6f259e1cfaa5cf173a174b98a5c721a",
+      "git_blob": "4f7aa477c69041394a3a29b2e324c1af691a81b9"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/2026-09-13 Reference Input Alignment.md",
+      "sha256": "ceb58dec3cbaf7161c0ed35376ac66cd348b6c1280218c72cfe7cad0c0aeb4ae",
+      "git_blob": "56d381a94279973d7e8e4f211a84baf9c51fea10"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/2026-09-13 Sequential Director Foundation.md",
+      "sha256": "807820f4f4bcb2bf986481d7612dd78927a8fed649209deb4e6667ec03541c06",
+      "git_blob": "563b1fbab16d7a5847c09edb0ba260f4f6492851"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-reference-inputs/verification.json",
+      "sha256": "28804aa8dd2fa7e87bec33d4925de02d885953fd7a9d7775df26b83eec7e8d6e",
+      "git_blob": "3cb9810e687b41f728872a27561339778248457f"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-sequential-foundation/morpheus-contract-tests.txt",
+      "sha256": "32c395e3cf833c14607ea53b0d9a295c5f9690c292f5cbce87a4404af2ab2a2e",
+      "git_blob": "699bb22a2203ba4291bb0fb158a15b4b5a0d9101"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-sequential-foundation/source-manifest.json",
+      "sha256": "68098f4d8a5b1e8fe9d691ba0dd8e43fd3b1d3b82b1e152a094e2797021fa7bd",
+      "git_blob": "2e08344d3873d7e8e2e6ff519d773a2e3ef1dd69"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/directing/director_cache.py",
+      "sha256": "b622875c12d789ca5c73ecb8492079b81e31e5a5751411a09ecbd19a424ed8b1",
+      "git_blob": "07eb9442172e7460401cc1794535a032cb363351"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/directing/reference_bindings.py",
+      "sha256": "c05451adf855159a17ffe3e24333499b9961e7854562af4a0a94244a3860cc6c",
+      "git_blob": "94ef7eb9dd57cec8aecad2ad724c79fa751ad223"
+    },
+    {
+      "status": "A",
+      "path": "pipeline/directing/reference_inputs.py",
+      "sha256": "54987bd03a46690bc40542602ab91a62b4665364daa865052c89aff06eb477f2",
+      "git_blob": "0d63ca89ffa8a7a8d178b4edb2c8c3ee11ee3f26"
+    },
+    {
+      "status": "A",
+      "path": "pipeline/directing/sequential_contract.py",
+      "sha256": "f351a33d7d59e71f1b31c261388ab46255823878eb65d5e7055da2bd15a69eb0",
+      "git_blob": "21a4686138374792e49f72c66581f442914821fb"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/production/runs.py",
+      "sha256": "0910e257aa1b9227d8b343e4dcf30730cc9003fac114bdee28c0ed1a249f2918",
+      "git_blob": "972992954e19850e56a46183dec6e51aee9ce50c"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/storyatom/adapter.py",
+      "sha256": "a0e43d7682d152fc5aa45551e9cc32b02d09d32f18f1e0d9fafb9e7da419067f",
+      "git_blob": "a7459ce61fa771c561d6607a61c1d9abc3b76022"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/storyatom/contracts.py",
+      "sha256": "c7ac4941dee5099d1ef7928437a0b33255e773666ab883c1993be55e852e0901",
+      "git_blob": "fa3b77f9dae6fca95a12161a1b948babca52f420"
+    },
+    {
+      "status": "A",
+      "path": "pipeline/storyatom/semantic_profile.py",
+      "sha256": "f4709ac39177a6b0e4647ead578cc0c48f0d6e373090f5ab8e197633ae4df8e6",
+      "git_blob": "d08d16a2d31ea8e6c8af900b1304a2457e389cd1"
+    },
+    {
+      "status": "A",
+      "path": "supabase/migrations/20260913105750_ms_sequential_frame_position_guard.sql",
+      "sha256": "97083eca64b7055b52d2e11b97d7322a2c66e1d908d2067c9e072efab5f17cde",
+      "git_blob": "f18a8baa5cf5eda9de38569e6b8b33910db3f417"
+    },
+    {
+      "status": "A",
+      "path": "tests/postgres/sequential_frame_position_probe.py",
+      "sha256": "08c27ac59d9f6eba562fce39fbcc9b8181b8aa6d2ab96c60fe817cf6e192bc1d",
+      "git_blob": "fec5462cb2d709ca910d210328103b531184f6f7"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_catalog_reference_inputs.py",
+      "sha256": "e6b1dab968659524a0d3dc4aa1bf848d66aa0cadc24cafe3230a3b709fcbc2a8",
+      "git_blob": "b78fc3a59d2eea771142e1781439ae6447a9cfaa"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_director_cache_layout_v2.py",
+      "sha256": "66bb2329929c281be52bad669c453a781a14ea90c52b54d936ad0043f444beb4",
+      "git_blob": "2636b444eb9e129a10be187f9622a6536bd65c9e"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_director_foundation_self_audit.py",
+      "sha256": "38d96214bd555ad904025232ce1f3e748b4e4439ed84acc2bf94be017de9b8d7",
+      "git_blob": "112bca1bb9a09d544b4789d61b334defb9cd9f03"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_semantic_profile_vendor_boundary.py",
+      "sha256": "5c6d6bc09fce4f9e3832e81f479e98036a0b2c52831e32940b7f01b7bfa049c4",
+      "git_blob": "97d23f0c17e242f7376eea5b4c5dac417b3edcb2"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_sequential_direction_contract.py",
+      "sha256": "924b50e28da611a90ddf37860673e06ce7d59cf5f2cd69f3ed863baa9b64d47c",
+      "git_blob": "aabeb7150f6d7e7179fa10777a59648743da56d1"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_sequential_run_policy.py",
+      "sha256": "a073cef5a0a263982d7e837368220763423f583f30489674ae6306f91f18c319",
+      "git_blob": "06bfc584fe01221fa6ef1e594b84333ebd35da4a"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_state_reference_closure.py",
+      "sha256": "49470a9207af7763f663d0cbc24ff0da554c6e052acf73c8c1a3a2c43497819b",
+      "git_blob": "ef0a06b29cbad4819c27c7f5ad929d6da635ffa3"
+    },
+    {
+      "status": "M",
+      "path": "vendors/STORY_ATOM_REF",
+      "sha256": "1c8947c70efaa513cf5abbe3c9e9fb154f146fc1c03cf5ba9861ef7937954621",
+      "git_blob": "c41b94dff4f4d4cc8be63cdb027810f016159f28"
+    },
+    {
+      "status": "M",
+      "path": "vendors/story_atom"
+    }
+  ],
+  "consumer_changes_from_main": [
+    {
+      "status": "M",
+      "path": ".dockerignore"
+    },
+    {
+      "status": "M",
+      "path": ".github/workflows/ci.yml"
+    },
+    {
+      "status": "M",
+      "path": "Dockerfile"
+    },
+    {
+      "status": "A",
+      "path": "agent_prompts/releases/ms.director-semantics-2.0.1/frame.md"
+    },
+    {
+      "status": "A",
+      "path": "agent_prompts/releases/ms.director-semantics-2.0.1/release.json"
+    },
+    {
+      "status": "A",
+      "path": "agent_prompts/releases/ms.director-semantics-2.0.1/shared.md"
+    },
+    {
+      "status": "A",
+      "path": "agent_prompts/releases/ms.director-semantics-2.0.1/video.md"
+    },
+    {
+      "status": "A",
+      "path": "apps/morpheus-studio/e2e/fixtures/production-recovery.html"
+    },
+    {
+      "status": "A",
+      "path": "apps/morpheus-studio/e2e/fixtures/production-recovery.tsx"
+    },
+    {
+      "status": "A",
+      "path": "apps/morpheus-studio/e2e/fixtures/studio-recovery.html"
+    },
+    {
+      "status": "A",
+      "path": "apps/morpheus-studio/e2e/fixtures/studio-recovery.tsx"
+    },
+    {
+      "status": "A",
+      "path": "apps/morpheus-studio/e2e/studio-recovery.spec.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/morpheus-studio/e2e/workspace-rendering.spec.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/morpheus-studio/src/components/Navigation.revisionRetry.test.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/morpheus-studio/src/components/Navigation.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/morpheus-studio/src/components/ProductionRunModal.test.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/morpheus-studio/src/components/ProductionRunModal.tsx"
+    },
+    {
+      "status": "A",
+      "path": "apps/morpheus-studio/src/lib/productionRecovery.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/morpheus-studio/src/services/api.ts"
+    },
+    {
+      "status": "M",
+      "path": "docs/01-architecture/Story Atom Runner.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/03-runbooks/MS Executor Renewal.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/03-runbooks/Sequential Director Developer Handoffs.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/03-runbooks/Sequential Director Integration Handoff.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/03-runbooks/Sequential Director Quality Addendum.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/03-runbooks/Sequential Director Read-only Snapshot.sql"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/2026-09-13 Director Acceptance Handoff.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/2026-09-13 Director Self-Audit and Release Gaps.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/05-reports/2026-09-13 Fresh Orchid Regression.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/2026-09-13 Reference Input Alignment.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/2026-09-13 Sequential Director Foundation.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/2026-09-13 Three-way Production Contract Alignment.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/backend-baseline.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/backend-frozen.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/backend-full.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/candidate-source-identity.json"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/checkpoint-policy-evidence.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/checkpoint-policy-tests.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/dependency-comparison.json"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/e2e-baseline.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/e2e-frozen-workspace.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/e2e-gateway.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/e2e-vite.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/ffmpeg-identity.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/frontend-build.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/frontend-dependencies.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/frontend-lint.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/frontend-node-identity.json"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/frontend-typecheck.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/frontend-unit.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/github-candidate-annotation.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/github-candidate-jobs.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/github-check-annotation.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/github-check-jobs.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/github-protection.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-all-checks-finished"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-backend-environment.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-backend-full.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-backend-junit.xml"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-backend.exit"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-dependency-comparison.json"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-final-delta.exit"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-final-delta.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-frozen-package.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-preflight.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-python-audit.exit"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-python-audit.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-python-dependencies.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/linux-setup.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/node-identity.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/package-repeat.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/prompt-build.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/prompt-validation.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/python-audit.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/python-dependencies.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/sql-full-f82-repair-cap.log"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/sql-real-pg17-f82-repair-cap.log"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/sql-repair-admission-f82.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/studio-recovery-e2e.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/studio-recovery-modal-tests.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/studio-recovery.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/tour-review-before.log"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/tour-review-final.log"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/tour-review-ready.log"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/vendor-pin.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/worker-checkpoint-test.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/worker-style-order-isolated.log"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/worker-style-order-review.log"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-director-review/worker-style-order-review.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-reference-inputs/verification.json"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-sequential-foundation/morpheus-contract-tests.txt"
+    },
+    {
+      "status": "A",
+      "path": "docs/05-reports/evidence/2026-09-13-sequential-foundation/source-manifest.json"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/directing/clip_candidate_lineage.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/directing/clip_capacity_repair.py"
+    },
+    {
+      "status": "A",
+      "path": "pipeline/directing/contract_repair.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/directing/decision.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/directing/director_cache.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/directing/image_compile.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/directing/prompts.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/directing/reference_bindings.py"
+    },
+    {
+      "status": "A",
+      "path": "pipeline/directing/reference_inputs.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/directing/runtime.py"
+    },
+    {
+      "status": "A",
+      "path": "pipeline/directing/sequential_contract.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/directing/video_direction_repair.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/directing/video_media.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/production/autonomous_av.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/production/execution_state.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/production/retry_policy.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/production/runs.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/production/spend_envelope.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/storyatom/adapter.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/storyatom/contracts.py"
+    },
+    {
+      "status": "A",
+      "path": "pipeline/storyatom/semantic_profile.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/storyatom/submissions.py"
+    },
+    {
+      "status": "M",
+      "path": "pipeline/storyatom/viewer_capacity.py"
+    },
+    {
+      "status": "A",
+      "path": "scripts/ms_executor_renewal.py"
+    },
+    {
+      "status": "A",
+      "path": "supabase/migrations/20260913052829_align_current_spend_duration_contract.sql"
+    },
+    {
+      "status": "A",
+      "path": "supabase/migrations/20260913055133_ms_director_contract_repair.sql"
+    },
+    {
+      "status": "A",
+      "path": "supabase/migrations/20260913063802_ms_shared_director_repair_admission.sql"
+    },
+    {
+      "status": "A",
+      "path": "supabase/migrations/20260913105750_ms_sequential_frame_position_guard.sql"
+    },
+    {
+      "status": "A",
+      "path": "tests/fixtures/spend-authorization.json"
+    },
+    {
+      "status": "A",
+      "path": "tests/postgres/docker-postgres.mjs"
+    },
+    {
+      "status": "M",
+      "path": "tests/postgres/observer-affordability.test.mjs"
+    },
+    {
+      "status": "A",
+      "path": "tests/postgres/sequential_frame_position_probe.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/postgres/spend-authorization.test.mjs"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_catalog_reference_inputs.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_checkpoint_policy_vendor_boundary.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_current_repair_retry_limits.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_director_cache_layout_v2.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_director_foundation_self_audit.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/test_ms_autonomous_av.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/test_ms_clip_candidate_lineage.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/test_ms_clip_capacity_repair.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_ms_director_contract_repair.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/test_ms_director_semantics_consumer.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_ms_production_close_cleanup.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/test_ms_production_execution_state.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/test_ms_production_run_routes.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/test_ms_recovery_display.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/test_ms_video_direction_repair.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_semantic_profile_vendor_boundary.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_sequential_direction_contract.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_sequential_run_policy.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/test_spend_plan_compat.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_state_reference_closure.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/test_storyatom_adapter.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/test_storyatom_readiness.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/test_strict_authoring_frontier.py"
+    },
+    {
+      "status": "M",
+      "path": "tests/test_viewer_purchase_capacity.py"
+    },
+    {
+      "status": "M",
+      "path": "vendors/STORY_ATOM_REF"
+    },
+    {
+      "status": "M",
+      "path": "vendors/story_atom"
+    },
+    {
+      "status": "A",
+      "path": "web/director_contract_recovery.py"
+    },
+    {
+      "status": "M",
+      "path": "web/production_recovery.py"
+    },
+    {
+      "status": "M",
+      "path": "web/routes/production_runs.py"
+    },
+    {
+      "status": "M",
+      "path": "web/sidecar_pipeline_jobs.py"
+    },
+    {
+      "status": "M",
+      "path": "workers/supabase_pipeline_worker.py"
+    }
+  ],
+  "vendor_changes": [
+    {
+      "status": "M",
+      "path": "agent_prompts/PHILOSOPHY.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/2026-09-13-semantic-registry-review.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/director_content_composition.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/director_content_review_evidence.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/sequential-consumer-integration.md"
+    },
+    {
+      "status": "A",
+      "path": "docs/sequential-integration-evidence/baseline-body-registry.txt.gz"
+    },
+    {
+      "status": "A",
+      "path": "docs/sequential-integration-evidence/focused-candidate.txt.gz"
+    },
+    {
+      "status": "A",
+      "path": "docs/sequential-integration-evidence/focused-final.txt.gz"
+    },
+    {
+      "status": "A",
+      "path": "docs/sequential-integration-evidence/full-baseline.txt.gz"
+    },
+    {
+      "status": "A",
+      "path": "docs/sequential-integration-evidence/full-candidate.txt.gz"
+    },
+    {
+      "status": "M",
+      "path": "storyatom/cli.py"
+    },
+    {
+      "status": "M",
+      "path": "storyatom/context/registries.py"
+    },
+    {
+      "status": "M",
+      "path": "storyatom/contracts/__main__.py"
+    },
+    {
+      "status": "A",
+      "path": "storyatom/contracts/appearance.py"
+    },
+    {
+      "status": "A",
+      "path": "storyatom/contracts/direction_content.py"
+    },
+    {
+      "status": "A",
+      "path": "storyatom/contracts/semantic_profile.py"
+    },
+    {
+      "status": "M",
+      "path": "storyatom/sandbox/project.py"
+    },
+    {
+      "status": "M",
+      "path": "storyatom/waves/runner.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_body_registry_sqlite.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_body_registry_visibility.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_ms_direction_content.py"
+    },
+    {
+      "status": "A",
+      "path": "tests/test_sequential_consumer_contracts.py"
+    }
+  ],
+  "overlap": [
+    {
+      "number": 787,
+      "head": "a601adc94fb7bdeceb7db9af5581b03ce3f45ad0",
+      "base": "aa801f2fe8629fe0175bcede6397af80421b16bc",
+      "disposition": "Merged initial foundation and latest Q01-Q03 corrections once; remaining runtime gates open.",
+      "files": [
+        "docs/03-runbooks/Sequential Director Developer Handoffs.md",
+        "docs/03-runbooks/Sequential Director Integration Handoff.md",
+        "docs/03-runbooks/Sequential Director Quality Addendum.md",
+        "docs/03-runbooks/Sequential Director Read-only Snapshot.sql",
+        "docs/05-reports/2026-09-13 Director Self-Audit and Release Gaps.md",
+        "docs/05-reports/2026-09-13 Reference Input Alignment.md",
+        "docs/05-reports/2026-09-13 Sequential Director Foundation.md",
+        "docs/05-reports/evidence/2026-09-13-reference-inputs/verification.json",
+        "docs/05-reports/evidence/2026-09-13-sequential-foundation/morpheus-contract-tests.txt",
+        "docs/05-reports/evidence/2026-09-13-sequential-foundation/source-manifest.json",
+        "pipeline/directing/director_cache.py",
+        "pipeline/directing/reference_bindings.py",
+        "pipeline/directing/reference_inputs.py",
+        "pipeline/directing/sequential_contract.py",
+        "tests/test_catalog_reference_inputs.py",
+        "tests/test_director_cache_layout_v2.py",
+        "tests/test_director_foundation_self_audit.py",
+        "tests/test_sequential_direction_contract.py",
+        "tests/test_state_reference_closure.py"
+      ],
+      "migrations": [],
+      "prompt_paths": []
+    },
+    {
+      "number": 785,
+      "head": "aa801f2fe8629fe0175bcede6397af80421b16bc",
+      "base": "5cf1f70c5621ca9eed765035de5f22b6abc4340e",
+      "disposition": "Integration base; retain recovery/contract fixes and historical prompt releases.",
+      "files": [
+        ".dockerignore",
+        "Dockerfile",
+        "agent_prompts/releases/ms.director-semantics-2.0.1/frame.md",
+        "agent_prompts/releases/ms.director-semantics-2.0.1/release.json",
+        "agent_prompts/releases/ms.director-semantics-2.0.1/shared.md",
+        "agent_prompts/releases/ms.director-semantics-2.0.1/video.md",
+        "apps/morpheus-studio/e2e/fixtures/production-recovery.html",
+        "apps/morpheus-studio/e2e/fixtures/production-recovery.tsx",
+        "apps/morpheus-studio/e2e/fixtures/studio-recovery.html",
+        "apps/morpheus-studio/e2e/fixtures/studio-recovery.tsx",
+        "apps/morpheus-studio/e2e/studio-recovery.spec.ts",
+        "apps/morpheus-studio/e2e/workspace-rendering.spec.ts",
+        "apps/morpheus-studio/src/components/Navigation.revisionRetry.test.tsx",
+        "apps/morpheus-studio/src/components/Navigation.tsx",
+        "apps/morpheus-studio/src/components/ProductionRunModal.test.tsx",
+        "apps/morpheus-studio/src/components/ProductionRunModal.tsx",
+        "apps/morpheus-studio/src/lib/productionRecovery.ts",
+        "apps/morpheus-studio/src/services/api.ts",
+        "docs/01-architecture/Story Atom Runner.md",
+        "docs/03-runbooks/MS Executor Renewal.md",
+        "docs/05-reports/2026-09-13 Director Acceptance Handoff.md",
+        "docs/05-reports/2026-09-13 Fresh Orchid Regression.md",
+        "docs/05-reports/2026-09-13 Three-way Production Contract Alignment.md",
+        "docs/05-reports/evidence/2026-09-13-director-review/backend-baseline.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/backend-frozen.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/backend-full.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/candidate-source-identity.json",
+        "docs/05-reports/evidence/2026-09-13-director-review/checkpoint-policy-evidence.md",
+        "docs/05-reports/evidence/2026-09-13-director-review/checkpoint-policy-tests.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/dependency-comparison.json",
+        "docs/05-reports/evidence/2026-09-13-director-review/e2e-baseline.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/e2e-frozen-workspace.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/e2e-gateway.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/e2e-vite.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/ffmpeg-identity.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/frontend-build.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/frontend-dependencies.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/frontend-lint.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/frontend-node-identity.json",
+        "docs/05-reports/evidence/2026-09-13-director-review/frontend-typecheck.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/frontend-unit.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/github-candidate-annotation.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/github-candidate-jobs.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/github-check-annotation.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/github-check-jobs.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/github-protection.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-all-checks-finished",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-backend-environment.md",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-backend-full.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-backend-junit.xml",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-backend.exit",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-dependency-comparison.json",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-final-delta.exit",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-final-delta.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-frozen-package.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-preflight.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-python-audit.exit",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-python-audit.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-python-dependencies.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/linux-setup.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/node-identity.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/package-repeat.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/prompt-build.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/prompt-validation.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/python-audit.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/python-dependencies.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/sql-full-f82-repair-cap.log",
+        "docs/05-reports/evidence/2026-09-13-director-review/sql-real-pg17-f82-repair-cap.log",
+        "docs/05-reports/evidence/2026-09-13-director-review/sql-repair-admission-f82.md",
+        "docs/05-reports/evidence/2026-09-13-director-review/studio-recovery-e2e.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/studio-recovery-modal-tests.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/studio-recovery.md",
+        "docs/05-reports/evidence/2026-09-13-director-review/tour-review-before.log",
+        "docs/05-reports/evidence/2026-09-13-director-review/tour-review-final.log",
+        "docs/05-reports/evidence/2026-09-13-director-review/tour-review-ready.log",
+        "docs/05-reports/evidence/2026-09-13-director-review/vendor-pin.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/worker-checkpoint-test.md",
+        "docs/05-reports/evidence/2026-09-13-director-review/worker-style-order-isolated.log",
+        "docs/05-reports/evidence/2026-09-13-director-review/worker-style-order-review.log",
+        "docs/05-reports/evidence/2026-09-13-director-review/worker-style-order-review.md",
+        "pipeline/directing/clip_candidate_lineage.py",
+        "pipeline/directing/clip_capacity_repair.py",
+        "pipeline/directing/contract_repair.py",
+        "pipeline/directing/decision.py",
+        "pipeline/directing/image_compile.py",
+        "pipeline/directing/prompts.py",
+        "pipeline/directing/runtime.py",
+        "pipeline/directing/video_direction_repair.py",
+        "pipeline/directing/video_media.py",
+        "pipeline/production/autonomous_av.py",
+        "pipeline/production/execution_state.py",
+        "pipeline/production/retry_policy.py",
+        "pipeline/production/runs.py",
+        "pipeline/production/spend_envelope.py",
+        "pipeline/storyatom/adapter.py",
+        "pipeline/storyatom/submissions.py",
+        "pipeline/storyatom/viewer_capacity.py",
+        "scripts/ms_executor_renewal.py",
+        "supabase/migrations/20260913052829_align_current_spend_duration_contract.sql",
+        "supabase/migrations/20260913055133_ms_director_contract_repair.sql",
+        "supabase/migrations/20260913063802_ms_shared_director_repair_admission.sql",
+        "tests/fixtures/spend-authorization.json",
+        "tests/postgres/docker-postgres.mjs",
+        "tests/postgres/observer-affordability.test.mjs",
+        "tests/postgres/spend-authorization.test.mjs",
+        "tests/test_checkpoint_policy_vendor_boundary.py",
+        "tests/test_current_repair_retry_limits.py",
+        "tests/test_ms_autonomous_av.py",
+        "tests/test_ms_clip_candidate_lineage.py",
+        "tests/test_ms_clip_capacity_repair.py",
+        "tests/test_ms_director_contract_repair.py",
+        "tests/test_ms_director_semantics_consumer.py",
+        "tests/test_ms_production_close_cleanup.py",
+        "tests/test_ms_production_execution_state.py",
+        "tests/test_ms_production_run_routes.py",
+        "tests/test_ms_recovery_display.py",
+        "tests/test_ms_video_direction_repair.py",
+        "tests/test_spend_plan_compat.py",
+        "tests/test_storyatom_adapter.py",
+        "tests/test_storyatom_readiness.py",
+        "tests/test_strict_authoring_frontier.py",
+        "tests/test_viewer_purchase_capacity.py",
+        "vendors/STORY_ATOM_REF",
+        "vendors/story_atom",
+        "web/director_contract_recovery.py",
+        "web/production_recovery.py",
+        "web/routes/production_runs.py",
+        "web/sidecar_pipeline_jobs.py",
+        "workers/supabase_pipeline_worker.py"
+      ],
+      "migrations": [
+        "supabase/migrations/20260913052829_align_current_spend_duration_contract.sql",
+        "supabase/migrations/20260913055133_ms_director_contract_repair.sql",
+        "supabase/migrations/20260913063802_ms_shared_director_repair_admission.sql"
+      ],
+      "prompt_paths": [
+        "agent_prompts/releases/ms.director-semantics-2.0.1/frame.md",
+        "agent_prompts/releases/ms.director-semantics-2.0.1/release.json",
+        "agent_prompts/releases/ms.director-semantics-2.0.1/shared.md",
+        "agent_prompts/releases/ms.director-semantics-2.0.1/video.md",
+        "docs/05-reports/evidence/2026-09-13-director-review/prompt-build.txt",
+        "docs/05-reports/evidence/2026-09-13-director-review/prompt-validation.txt",
+        "pipeline/directing/prompts.py"
+      ]
+    },
+    {
+      "number": 783,
+      "head": "80f3015fb2594e8c43a7a3f7555dac89251800f3",
+      "base": "5cf1f70c5621ca9eed765035de5f22b6abc4340e",
+      "disposition": "Already ancestor of #785; do not integrate again.",
+      "files": [
+        "docs/01-architecture/Story Atom Runner.md",
+        "docs/05-reports/2026-09-13 Fresh Orchid Regression.md",
+        "pipeline/storyatom/submissions.py",
+        "pipeline/storyatom/viewer_capacity.py",
+        "tests/test_viewer_purchase_capacity.py",
+        "vendors/STORY_ATOM_REF",
+        "vendors/story_atom"
+      ],
+      "migrations": [],
+      "prompt_paths": []
+    },
+    {
+      "number": 760,
+      "head": "5afd3f8ff4bc1499ab28e316dbb091123816645a",
+      "base": "0c2313c52f9cba58d888afd1c4651465a594e2ae",
+      "disposition": "Inspected; defer useful reasoning to NEW immutable release, do not restore scene prerequisites.",
+      "files": [
+        ".github/workflows/director-prompt-integrity.yml",
+        "docs/02-redesign/ms-handoff/amendments/frame-director-v2/SHARED-CONTRACT.md",
+        "docs/02-redesign/ms-handoff/amendments/frame-director-v2/agent_prompts/agents/frame_director_agent/1_role.md",
+        "docs/02-redesign/ms-handoff/amendments/frame-director-v2/agent_prompts/agents/frame_director_agent/2_emit.md",
+        "docs/02-redesign/ms-handoff/amendments/frame-director-v2/agent_prompts/agents/frame_director_agent/3_thinking.md",
+        "docs/02-redesign/ms-handoff/amendments/frame-director-v2/agent_prompts/agents/frame_director_agent/4_model_playbook.md",
+        "docs/02-redesign/ms-handoff/amendments/frame-director-v2/release.json",
+        "pipeline/directing/decision.py",
+        "pipeline/directing/frame_goal.py",
+        "pipeline/directing/media.py",
+        "pipeline/directing/prompts.py",
+        "pipeline/production/board.py",
+        "tests/test_frame_director_prompt_authority.py",
+        "tests/test_ms_director_release.py"
+      ],
+      "migrations": [],
+      "prompt_paths": [
+        ".github/workflows/director-prompt-integrity.yml",
+        "docs/02-redesign/ms-handoff/amendments/frame-director-v2/agent_prompts/agents/frame_director_agent/1_role.md",
+        "docs/02-redesign/ms-handoff/amendments/frame-director-v2/agent_prompts/agents/frame_director_agent/2_emit.md",
+        "docs/02-redesign/ms-handoff/amendments/frame-director-v2/agent_prompts/agents/frame_director_agent/3_thinking.md",
+        "docs/02-redesign/ms-handoff/amendments/frame-director-v2/agent_prompts/agents/frame_director_agent/4_model_playbook.md",
+        "pipeline/directing/prompts.py",
+        "tests/test_frame_director_prompt_authority.py"
+      ]
+    },
+    {
+      "number": 762,
+      "head": "b8b719d2b6d31e60698ff070c13f4647cf88b0b4",
+      "base": "1eca74cdeb51913b12e4330866a770b2bd6f39c0",
+      "disposition": "Inspected; authenticated streaming exports and projection useful but not ported in this increment.",
+      "files": [
+        "apps/morpheus-studio/e2e/fixtures/project-document.html",
+        "apps/morpheus-studio/e2e/fixtures/project-document.tsx",
+        "apps/morpheus-studio/e2e/fixtures/project-documents.json",
+        "apps/morpheus-studio/e2e/project-document.spec.ts",
+        "apps/morpheus-studio/src/components/ProjectEvent.tsx",
+        "apps/morpheus-studio/src/components/ProjectScriptSurface.test.tsx",
+        "apps/morpheus-studio/src/components/ProjectScriptSurface.tsx",
+        "apps/morpheus-studio/src/components/VideoExportWizard.auth.test.tsx",
+        "apps/morpheus-studio/src/components/VideoExportWizard.tsx",
+        "apps/morpheus-studio/src/lib/legacyProjectEvents.ts",
+        "apps/morpheus-studio/src/services/api.workspaceSequence.test.ts",
+        "apps/morpheus-studio/src/store/index.ts",
+        "apps/morpheus-studio/src/types/index.ts",
+        "docs/05-reports/MS Persisted Project Probe.md",
+        "pipeline/storyatom/presentation.py",
+        "tests/fixtures/project_document/completed-comic-mixed-event-ids.json",
+        "tests/fixtures/project_document/completed-film-current.json",
+        "tests/fixtures/project_document/completed-film-mixed-event-ids.json",
+        "tests/fixtures/project_document/completed-video-export.json",
+        "tests/fixtures/project_document/legacy-film.json",
+        "tests/fixtures/project_document/partial-generating-film.json",
+        "tests/test_export_download_auth.py",
+        "tests/test_project_document.py",
+        "tests/test_workspace_snapshot.py",
+        "web/proxy.py",
+        "web/workspace_snapshot.py"
+      ],
+      "migrations": [],
+      "prompt_paths": []
+    },
+    {
+      "number": 692,
+      "head": "c7159e324fa640d979f9eed3073d4aa9c0f6bf60",
+      "base": "1e9504febc3cfbf49ee1dc1df086ae42f8f9ddc3",
+      "disposition": "Inspected AV migrations/runtime overlap; do not replay historical migrations.",
+      "files": [
+        "docs/01-architecture/MS Multivideo Audiovisual Audit.md",
+        "persistence/pipeline_jobs.py",
+        "pipeline/directing/av_multivideo.py",
+        "pipeline/directing/av_multivideo_paid.py",
+        "pipeline/directing/av_multivideo_profile.py",
+        "pipeline/directing/av_sample_pixels.py",
+        "pipeline/directing/av_transport.py",
+        "pipeline/production/av_multivideo.py",
+        "pipeline/production/av_multivideo_archive.py",
+        "pipeline/production/av_multivideo_observation.py",
+        "pipeline/production/av_multivideo_operator.py",
+        "pipeline/production/av_observation.py",
+        "pipeline/production/av_operator.py",
+        "scripts/ms_av_operator.py",
+        "supabase/migrations/20260907050000_ms_multivideo_av_observation.sql",
+        "tests/postgres/multivideo-av.test.mjs",
+        "tests/test_ms_av_multivideo.py",
+        "tests/test_ms_av_multivideo_worker.py",
+        "tests/test_ms_av_operator.py",
+        "tests/test_ms_av_sample_pixels.py",
+        "workers/av_audit.py"
+      ],
+      "migrations": [
+        "supabase/migrations/20260907050000_ms_multivideo_av_observation.sql"
+      ],
+      "prompt_paths": []
+    },
+    {
+      "number": 708,
+      "head": "b1c0713f7e99ed601ddc25680b1eddbdfb879ce7",
+      "base": "d4c2b24819ce5b43934258a15a35a0b3a0d7d508",
+      "disposition": "Inspected audit/admission overlap; no blind removal or duplicated policy changes.",
+      "files": [
+        "apps/morpheus-studio/src/components/Navigation.revisionRetry.test.tsx",
+        "apps/morpheus-studio/src/components/Navigation.tsx",
+        "apps/morpheus-studio/src/components/ProductionRunModal.test.tsx",
+        "apps/morpheus-studio/src/components/ProductionRunModal.tsx",
+        "apps/morpheus-studio/src/services/api.ts",
+        "core/event_registry.py",
+        "docs/01-architecture/MS Machine AV Affordability.md",
+        "docs/01-architecture/MS Machine Frame Decisions.md",
+        "docs/01-architecture/MS Machine Look Decisions.md",
+        "docs/01-architecture/MS Production Run Approval.md",
+        "docs/01-architecture/MS Rolling Scene Context.md",
+        "docs/README.md",
+        "pipeline/directing/coverage_capacity.py",
+        "pipeline/directing/intent_authoring.py",
+        "pipeline/directing/machine_visual_review.py",
+        "pipeline/directing/rolling_frame_board.py",
+        "pipeline/directing/runtime.py",
+        "pipeline/directing/visual_preparation.py",
+        "pipeline/production/automatic_continuation.py",
+        "pipeline/production/automatic_policy.py",
+        "pipeline/production/board.py",
+        "pipeline/production/machine_av_affordability.py",
+        "pipeline/production/machine_reviews.py",
+        "pipeline/production/runs.py",
+        "supabase/migrations/20260907045000_ms_automatic_production_policy.sql",
+        "supabase/migrations/20260907051000_ms_machine_av_affordability.sql",
+        "tests/postgres/automatic-policy.test.mjs",
+        "tests/postgres/machine-av-affordability.test.mjs",
+        "tests/test_ms_automatic_continuation.py",
+        "tests/test_ms_automatic_policy.py",
+        "tests/test_ms_coverage_capacity.py",
+        "tests/test_ms_machine_av_affordability.py",
+        "tests/test_ms_machine_reviews.py",
+        "tests/test_ms_machine_visual_review.py",
+        "tests/test_ms_production_run_routes.py",
+        "tests/test_ms_rolling_frame_board.py",
+        "tests/test_ms_still_observer_capacity.py",
+        "tests/test_ms_visual_capacity.py",
+        "web/routes/production_runs.py",
+        "workers/supabase_pipeline_worker.py"
+      ],
+      "migrations": [
+        "supabase/migrations/20260907045000_ms_automatic_production_policy.sql",
+        "supabase/migrations/20260907051000_ms_machine_av_affordability.sql"
+      ],
+      "prompt_paths": []
+    },
+    {
+      "number": 780,
+      "head": "a6605922054ae57e3e23a7174ad6aa645b088a70",
+      "base": "e1351953e29e6c6bce6c6350c41782829f359eba",
+      "disposition": "Historical report preserved as dated evidence, not current execution proof.",
+      "files": [
+        "docs/05-reports/2026-09-13 Production Readiness Assessment.md",
+        "docs/README.md"
+      ],
+      "migrations": [],
+      "prompt_paths": []
+    },
+    {
+      "number": 784,
+      "head": "260a7a48c649ee1300c7d4dca03c9de7c52a950c",
+      "base": "5cf1f70c5621ca9eed765035de5f22b6abc4340e",
+      "disposition": "Historical report preserved as dated evidence, not current execution proof.",
+      "files": [
+        "docs/02-redesign/Implementation Handoff Execution.md",
+        "docs/05-reports/2026-09-13 Backend Privilege Correction.md"
+      ],
+      "migrations": [],
+      "prompt_paths": []
+    }
+  ],
+  "new_prompt_release": null,
+  "prompt_note": "Existing immutable releases retained; new sequential release is missing.",
+  "new_migration": "supabase/migrations/20260913105750_ms_sequential_frame_position_guard.sql",
+  "production_migration_applied": false,
+  "artifacts": [
+    {
+      "path": "baseline-adapter.txt.gz",
+      "bytes": 1972,
+      "sha256": "ca5e993304db64de99c2083eab19b7457be0b39d60a9a400cec1edaec30386c2"
+    },
+    {
+      "path": "baseline-pin-environment-failure.txt.gz",
+      "bytes": 2647,
+      "sha256": "58e017402b19f045a4f86cc9817e52abefa01a01556094fdf6c42cb969639bf6"
+    },
+    {
+      "path": "baseline-portable-python.txt.gz",
+      "bytes": 75,
+      "sha256": "0ee5de744a2b24deed938176213557bd31721ee643017b59069ed0ec703a17e6"
+    },
+    {
+      "path": "baseline-python.txt.gz",
+      "bytes": 55,
+      "sha256": "05743a4b6ed5ca1abee1407f5fc70fb143a74c3d0ad2c6dfccf8c722932ca422"
+    },
+    {
+      "path": "candidate-portable-python.txt.gz",
+      "bytes": 75,
+      "sha256": "86710dab4a021fcb400429880b24b5c6337312680365edbceca3808ac8d77f2e"
+    },
+    {
+      "path": "candidate-python.txt.gz",
+      "bytes": 1982,
+      "sha256": "752dd79fa9d5c62ae66eb39df7ecd4e2c304ef210efa2a303e07d6008b3d2bf9"
+    },
+    {
+      "path": "ffmpeg.txt",
+      "bytes": 1875,
+      "sha256": "e3379e95264b2189b027f0fae31698e1f6ce48dbac76548a3cb6fc65d1cc7f87"
+    },
+    {
+      "path": "final-catalog-focused.txt.gz",
+      "bytes": 81,
+      "sha256": "e9f5a878a869ec4fc9dac768bf705a0a245a68fda768e0cdbc55571e829c13d2"
+    },
+    {
+      "path": "final-head-focused-corrected-env.txt.gz",
+      "bytes": 79,
+      "sha256": "c163f566742e1986ac650bc9bab528b63d055521ad35a65d1bec6a681281d430"
+    },
+    {
+      "path": "final-head-focused.txt.gz",
+      "bytes": 1441,
+      "sha256": "ff179f4cd0ba03ba445bca9a12ed1d40aa9c3d29ae30d4804194189a4ecc1059"
+    },
+    {
+      "path": "foundation-python.txt.gz",
+      "bytes": 78,
+      "sha256": "7918a1776ce690e499c4025fa2bfeff605283e97ea2ff013878b4fc8c1303e4f"
+    },
+    {
+      "path": "platform.txt",
+      "bytes": 114,
+      "sha256": "7258d65e30b9ff75a51e0b4ba7ade8b9d8166310d7d8e9d620c6a5329975f82d"
+    },
+    {
+      "path": "postgres-frame-position.txt.gz",
+      "bytes": 354,
+      "sha256": "898ccf4766a6cfb5dc1c436a313c13cf53434d75744e8964f604b3a1a1f86d3f"
+    },
+    {
+      "path": "postgres-image.txt.gz",
+      "bytes": 368,
+      "sha256": "4210efd569967acb8ea61405935a66c0b3da71ad39e3089235bb6a99ebfd20ce"
+    },
+    {
+      "path": "prompt-build.txt.gz",
+      "bytes": 98,
+      "sha256": "5adf6f385de279173b22de7481f649e76061350433e203332a90620e2ab9244e"
+    },
+    {
+      "path": "prompt-validate.txt.gz",
+      "bytes": 1597,
+      "sha256": "77ca893478a5e88482dea449649460999f08aa60a60b5575bb0928592c114e57"
+    },
+    {
+      "path": "python-packages.txt",
+      "bytes": 1891,
+      "sha256": "e65fa531c726d2fdd66ebf0774952a9a9d5213be4a4baa09ec41850bebcd2ae3"
+    },
+    {
+      "path": "run-policy.txt.gz",
+      "bytes": 53,
+      "sha256": "c3a194cbd8590aa4d72eedba7389b3b7ccf2ac27e1b8ea6770f4751c4d80d5f4"
+    },
+    {
+      "path": "runtime-readonly.json",
+      "bytes": 9726,
+      "sha256": "3f911460737fb5ac5d01cfeddb44b5b46c85b342b73ceb5d2628d1d8a75b135e"
+    },
+    {
+      "path": "sql-baseline-install.txt.gz",
+      "bytes": 46,
+      "sha256": "f0056b3c533b8e27f68deeb2e918343ecf3e65671c17c8ee1404953923d108d9"
+    },
+    {
+      "path": "sql-baseline.txt.gz",
+      "bytes": 14246,
+      "sha256": "309da1bfd205dd809b739af75bf85f52f747e78104d33156e9f9e4eeaecf396a"
+    },
+    {
+      "path": "sql-candidate.txt.gz",
+      "bytes": 14205,
+      "sha256": "608cbd57179788a17997498001b0e671501895a0c0de0c83a63009f53091a764"
+    },
+    {
+      "path": "sql-install.txt.gz",
+      "bytes": 45,
+      "sha256": "d3485cf7fcf0ff0bb1d0fe590be009c02fd4a9c53b1a3b9616e1e43b1505e9bd"
+    },
+    {
+      "path": "studio-baseline-unit.txt.gz",
+      "bytes": 5137,
+      "sha256": "d9e630e290012aca58cd62097c6be8c3ff552a6d0f7519b9e64bb871a5e45bc9"
+    },
+    {
+      "path": "studio-build.txt.gz",
+      "bytes": 1136,
+      "sha256": "8e022416a3f3690370da46c07c2f7cd383994f427efc7c167398395276e8b03a"
+    },
+    {
+      "path": "studio-image.txt.gz",
+      "bytes": 1563,
+      "sha256": "09564f75553ae9a190a37d3a6a6cf2b6bd46925fce2267c7a0e07eae73dce160"
+    },
+    {
+      "path": "studio-unit-corrected-env.txt.gz",
+      "bytes": 4849,
+      "sha256": "c883b62adf92645ed439444ef718ec4ea7706f45113babeccf87c4f50f99a1aa"
+    },
+    {
+      "path": "studio-unit.txt.gz",
+      "bytes": 4713,
+      "sha256": "d771529b05a098ad7cfece386eb2c20dd3126d947ad9e54785be683f01affebc"
+    },
+    {
+      "path": "test-results.md",
+      "bytes": 6601,
+      "sha256": "59eedda47260cf606f37cf78523be7aa34f019f7909e300b2551729514922c8d"
+    }
+  ]
+}
