@@ -4,6 +4,7 @@ import type { ProductionDiagnostic } from '../services/api';
 export function productionRecoveryAction(diagnostic?: ProductionDiagnostic | null) {
   if (!diagnostic) return null;
   const resolution = diagnostic.resolution;
+  if (resolution?.action === 'review_production_plan') return 'review_plan';
   if (resolution && resolution.action !== 'operator_attention') {
     const stages: Record<string, readonly string[]> = {
       resume_authorized_contract_repair: ['frames', 'clips'],

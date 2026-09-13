@@ -2060,6 +2060,7 @@ export interface ProductionDiagnostic {
     | { action: 'resume_authorized_look_repair'; stage: 'prepare' }
     | { action: 'resume_authorized_coverage_repair'; stage: 'prepare' }
     | { action: 'resume_authorized_contract_repair'; stage: 'frames' | 'clips' }
+    | { action: 'review_production_plan'; stage: 'frames' | 'clips' }
     | { action: 'resume_verified_frame_context'; stage: 'frames' };
 }
 

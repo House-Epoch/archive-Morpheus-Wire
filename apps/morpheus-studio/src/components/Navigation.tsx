@@ -380,8 +380,8 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
               && Boolean(full.diagnostic);
             setDirectorNeedsInputProject(needsInput ? projectId : null);
             setDirectorRecoveryAction(needsInput ? productionRecoveryAction(full.diagnostic) : null);
-            setDirectorReplacement(needsInput && full.diagnostic?.replacement
-              ? { projectId, stage: full.diagnostic.replacement.stage === 'clips' ? 'clips' : 'frames' } : null);
+            setDirectorReplacement(needsInput && (full.diagnostic?.replacement || full.diagnostic?.resolution?.action === 'review_production_plan')
+              ? { projectId, stage: (full.diagnostic.replacement?.stage || full.diagnostic.stage) === 'clips' ? 'clips' : 'frames' } : null);
             const reason = String(full.diagnostic?.reason || '');
             setDirectorNeedsInputMessage(needsInput && !full.diagnostic?.replacement
               ? (full.diagnostic?.message || formatBlockedReason(reason))
@@ -721,7 +721,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const handleProgressButtonClick = () => {
     if (directorCompleted) return;
     if (directorNeedsInputAction && directorRecoveryAction === 'operator_attention') return;
-    if (directorNeedsInputAction && directorRecoveryAction === 'review_replacement' && directorReplacement?.projectId === directorProjectId) {
+    if (directorNeedsInputAction && (directorRecoveryAction === 'review_replacement' || directorRecoveryAction === 'review_plan') && directorReplacement?.projectId === directorProjectId) {
       setReplacementDialog(directorReplacement);
       return;
     }
@@ -896,7 +896,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   isBusy={isContinuing || isRetrying || isTransportBusy}
                   isPaused={isStagePaused && !hasRevisionRetryAction}
                   disabled={
-                    directorCompleted || (directorNeedsInputAction && directorRecoveryAction !== 'resume' && directorRecoveryAction !== 'review_replacement') ? true : directorNeedsInputAction || directorReadyAction || directorReviewAction ? isContinuing : hasRevisionRetryAction
+                    directorCompleted || (directorNeedsInputAction && directorRecoveryAction !== 'resume' && directorRecoveryAction !== 'review_replacement' && directorRecoveryAction !== 'review_plan') ? true : directorNeedsInputAction || directorReadyAction || directorReviewAction ? isContinuing : hasRevisionRetryAction
                       ? isRetrying
                       : isStagePaused
                         ? isTransportBusy

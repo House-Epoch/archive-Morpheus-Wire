@@ -52,3 +52,13 @@ Added a narrow automatic successor for the observed paid Director summary disagr
 The Docker context now retains versioned Director Markdown releases, and image construction verifies both supported semantic releases. Without this, local prompt tests could pass while deployment omits their files.
 
 Validation before deployment: 143 focused backend tests; 30 Director/vendor tests; 557 full PostgreSQL tests (plus the final 75-test observer suite after extending clip successor lineage); 94 focused frontend tests, TypeScript and frontend build. Live deployment and full product proof are still pending at this checkpoint.
+
+## Live deployment and executor renewal
+
+PR #785 is open; protected main refused the merge. Per user authorization to proceed without CI, the reviewed branch was uploaded directly to Railway. Direct uploads omit Git revision metadata; `SOURCE_COMMIT` is supplied as the existing startup fallback so automatic continuation can identify the deployed worker, while future Git deployments still prefer their own Git SHA. Frontend Docker now forwards the same fallback.
+
+Web/worker revision 4468cd08 and pinned Story Atom d050322f were verified live. The gateway latency/event-loop portion of post_deploy_probe passed with zero gateway stalls. Dedicated-account login smoke was not run; the existing signed-in Studio session opened the workspace and dispatched the explicit repair action.
+
+The attempt stopped before another purchase because all configured executor releases had expired on September 13 UTC. Fresh authenticated provider GETs matched the stored account identity, model metadata and exact image schema. Official image/reasoning/video pricing matched the installed rates. The new committed renewal command checked seven existing paid transport proofs against cloud artifacts, one usage row each, and settled wallet/ledger records; it published a new immutable release without generation calls or wallet mutations.
+
+New executor: `ms-executor-20260913-jpeg-xai-context32-v1`, SHA `e3eae375a7cac38608fa0a118d886f61eb2e506fbe24be6c38686cf6c6487159`, expiry September 20 2026 06:17:02 UTC. Configuration artifact `4ff0ed27-21f7-5d43-a6a7-0c1cae8d58ad`; review artifact `7c622e0c-fd0f-5a9b-b7af-051343675751`. Old releases, historical requests and unresolved unrelated holds remain unchanged. Renewed evidence requires a new plan; Studio now offers plan review for the exact expired-executor diagnosis instead of a disabled dead end. Full production/output proof is still in progress.

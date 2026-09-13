@@ -7,6 +7,8 @@ FROM node:22-bookworm-slim AS frontend-build
 # footer reads "dev" in prod. Local `docker build` without the flag
 # falls back to "dev" via the vite config default.
 ARG RAILWAY_GIT_COMMIT_SHA=""
+ARG SOURCE_COMMIT=""
+ENV SOURCE_COMMIT=${SOURCE_COMMIT}
 ENV RAILWAY_GIT_COMMIT_SHA=${RAILWAY_GIT_COMMIT_SHA}
 
 WORKDIR /app/apps/morpheus-studio

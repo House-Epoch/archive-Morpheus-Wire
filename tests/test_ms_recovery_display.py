@@ -393,3 +393,16 @@ def test_summary_mismatch_names_machine_repair_without_claiming_revision_drift()
     assert 'private' not in message
     detail['source_error']['pointer'] = '/context_id'
     assert _operator_message(detail, run_id='run', stage='frames') == OPERATOR_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_expired_executor_opens_plan_review_without_dispatch_authority():
+    runs,args,_,_=await fixture()
+    args['detail']={'format':'ms.director_runtime_diagnostic/v1','run_id':args['run']['run_id'],
+        'stage':'frames','error_type':'DirectorInputError',
+        'message':'Executor capability and tariff evidence expired or lacks bounded validity'}
+    result=await saved_media_recovery(runs,**args)
+    assert result['resolution']=={'action':'review_production_plan','stage':'frames'}
+    assert runs.client.calls==[]
+    args['job']['status']='running'
+    assert (await saved_media_recovery(runs,**args))['resolution']['action']=='operator_attention'

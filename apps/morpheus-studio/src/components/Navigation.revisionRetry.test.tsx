@@ -161,6 +161,17 @@ function enableDirectorDiagnostic(run = directorRun, stage: 'prepare' | 'frames'
 }
 
 describe('Navigation production recovery', () => {
+  it('opens expired plan review without dispatching paid work', async () => {
+    enableDirectorDiagnostic();
+    vi.mocked(API.productionRuns.get).mockResolvedValue({ run: directorRun, budget: {}, reviews: [],
+      diagnostic: { job_id: 'job_1', stage: 'frames', message: 'Review this production plan.',
+        resolution: { action: 'review_production_plan', stage: 'frames' } } });
+    render(<Navigation />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review this production plan.' }));
+    expect(await screen.findByRole('dialog', { name: 'Production recovery' })).toBeTruthy();
+    expect(API.productionRuns.startFromProject).not.toHaveBeenCalled();
+  });
+
   it.each([undefined, { action: 'operator_attention' as const }])('blocks unapproved diagnostic recovery %j', async (resolution) => {
     enableDirectorDiagnostic();
     vi.mocked(API.productionRuns.get).mockResolvedValue({ run: directorRun, budget: {}, reviews: [],

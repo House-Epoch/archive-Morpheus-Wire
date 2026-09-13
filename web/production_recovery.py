@@ -238,6 +238,16 @@ async def saved_media_recovery(
         or job.get("status") != "error"
     ):
         return blocked
+    if (detail.get('format') == 'ms.director_runtime_diagnostic/v1'
+            and detail.get('run_id') == run['run_id'] and detail.get('stage') == stage
+            and detail.get('error_type') == 'DirectorInputError'
+            and detail.get('message') in {
+                'Executor capability and tariff evidence expired or lacks bounded validity',
+                'Run executor is no longer enabled by the server registry',
+                'Executor capability or prices changed; run reapproval is required'}):
+        return {'message': 'Review this production plan. Its provider evidence needs renewal; '
+                    'after renewal, end this plan and approve a new one. Saved results and charges remain recorded.',
+                'resolution': {'action': 'review_production_plan', 'stage': stage}}
     from web.director_contract_recovery import saved_director_contract
     contract = await saved_director_contract(runs, project_id=project_id, user_id=user_id,
         run=run, result=result, detail=detail)
