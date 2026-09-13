@@ -136,6 +136,7 @@ from storyatom.graph.chrono import ordered_chrono_events
 from storyatom.store.query import registry
 from storyatom.waves.gates import GatePayload, is_resumed, open_gate, sandbox_of, write_gate
 from storyatom.waves.spec import (
+    AGENTS,
     GLOBAL_SEMANTIC_AGENTS,
     FANOUT_NONE,
     FANOUT_PER_CHUNK,
@@ -1282,7 +1283,7 @@ class WaveRunner:
                     for node in registry(self.store, prefix, scope=self.policy.scope.name):
                         if prefix == "exp_" and (node.stale or (node.run and node.run != getattr(self, "_expansion_run", self.run_id))):
                             continue
-                        lines.extend(self._node_lines(node))
+                        lines.extend(self._source_body_lines(node))
                 cached = [Segment(3, "declared semantic dependencies", "\n".join(lines), "agent")]
             else:
                 cached = assembly.registry_segments(
@@ -1478,7 +1479,7 @@ class WaveRunner:
         ]
         for prefix in ("cast_", "xtr_", "crd_"):
             for node in registry(self.store, prefix, scope=self.policy.scope.name):
-                lines.extend(self._node_lines(node))
+                lines.extend(self._source_body_lines(node))
         return "\n".join(lines)
 
     def _presence_working_set(self) -> str:
@@ -1489,9 +1490,8 @@ class WaveRunner:
         existed in the shared registries, but hundreds of thousands of characters away
         from the ask; a live call returned an empty patch list for a non-empty roster.
 
-        This is mechanical proximity only. Every stored field is rendered by
-        ``_node_lines`` unchanged; no field selection, inference, validation, filtering,
-        or identity repair occurs here.
+        Source body fields are repeated unchanged. Presence's own downstream
+        assignment fields are outputs, not inputs to this whole-scope call.
         """
         scope = self.policy.scope.name
         roster = [
@@ -1507,7 +1507,7 @@ class WaveRunner:
         ]
         if roster:
             for node in roster:
-                lines.extend(self._node_lines(node))
+                lines.extend(self._source_body_lines(node))
                 lines.append("")
         else:
             lines.append("(empty)")
@@ -1521,8 +1521,8 @@ class WaveRunner:
     def _chrono_working_set(self) -> str:
         """Repeat exact identity and speech-tag registries beside Chrono's ask.
 
-        This is mechanical proximity only. Every stored field and id is rendered
-        unchanged, with no validation, selection, inference, renaming, or repair.
+        Source fields and IDs are unchanged. Later Presence assignments are not
+        source identity inputs to Chrono.
         """
         from storyatom.package.speech_tags import speech_tags_for_dialogue
 
@@ -1573,7 +1573,7 @@ class WaveRunner:
         lines.append(f"Canonical entity identities ({len(identities)}):")
         if identities:
             for node in identities:
-                lines.extend(self._node_lines(node))
+                lines.extend(self._source_body_lines(node))
                 lines.append("")
         else:
             lines.extend(["(empty)", ""])
@@ -1861,6 +1861,16 @@ class WaveRunner:
             lines.extend(self._node_lines(node))
             lines.append("")
         return lines
+
+    def _source_body_lines(self, node: Any) -> list[str]:
+        """Pre-presence authors read body identity, never later assignments.
+
+        Wave 3.5's Presence patches must not invalidate earlier requests or its
+        concurrent siblings. The fields remain in the Store and in downstream
+        production context; genuine changes to body identity still invalidate.
+        """
+        held = ('applies', 'applies_by_scope') if node.cid.startswith(AGENTS['presence_agent'].patch_targets) else ()
+        return self._node_lines(node, withhold=held)
 
     def _node_lines(self, node: Any, *, withhold: Sequence[str] = ()) -> list[str]:
         """One node, as the store holds it: its id, its fields, its edges.
