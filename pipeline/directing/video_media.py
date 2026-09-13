@@ -20,7 +20,7 @@ from pipeline.directing.media import (
     _dimensions,
     _json,
 )
-from pipeline.directing.prompts import AssembledDirector, DirectorInputError, assemble
+from pipeline.directing.prompts import SEMANTICS_RELEASES, AssembledDirector, DirectorInputError, assemble
 from pipeline.directing.video_samples import VideoEvidenceLimits
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.directing.contract_version import type_for, require_same_version
@@ -67,7 +67,7 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
     if 'renderer_projection' in value['EXECUTION']:
         from pipeline.directing.renderer_projection import validate_policy
         validate_policy(value['EXECUTION']['renderer_projection'])
-    if value['CALL']['prompt_release'] not in {'ms.video-tools/2.0.0', 'ms.director-semantics/2.0.0'} or value['PROJECT'].get('project_id') != project_id:
+    if value['CALL']['prompt_release'] not in {'ms.video-tools/2.0.0', *SEMANTICS_RELEASES} or value['PROJECT'].get('project_id') != project_id:
         raise DirectorInputError('Video preparation requires v2 and the exact authorized project')
     context, intent = value['CALL']['context_manifest'], value['TARGET_CLIP'].get('intent')
     await contract_call({'operation': 'validate', 'type': 'ContextManifest', 'value': context})

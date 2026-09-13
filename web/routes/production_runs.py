@@ -409,7 +409,8 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                         diagnostic['repair_causes'] = result.get('repair_causes') or []
                         diagnostic['repairability'] = result.get('repairability')
                         diagnostic['stage'] = result.get('stage')
-                        diagnostic['message'] = look_repair_message(reason)
+                        if reason.startswith('automatic_look_repair_'):
+                            diagnostic['message'] = look_repair_message(reason)
                     from web.production_recovery import saved_look_repair
                     look_detail = detail
                     replay_conflict = (detail.get('format') == 'ms.director_runtime_diagnostic/v1'

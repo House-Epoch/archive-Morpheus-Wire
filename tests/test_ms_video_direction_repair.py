@@ -9,7 +9,8 @@ from tests.test_ms_video_media import compiler_input
 
 
 @pytest.mark.asyncio
-async def test_overflow_rewrite_is_paid_once_then_restored_from_cloud(monkeypatch):
+@pytest.mark.parametrize('current', [False, True])
+async def test_overflow_rewrite_is_paid_once_then_restored_from_cloud(monkeypatch, current):
     prepared, decision = await compiler_input(monkeypatch)
     original = '11111111-1111-4111-8111-111111111111'
     successor = str(uuid5(UUID(original), 'renderer-prompt-repair/v1'))
@@ -17,7 +18,7 @@ async def test_overflow_rewrite_is_paid_once_then_restored_from_cloud(monkeypatc
     repaired = {'status': 'direction_ready', 'attempt': {'id': successor}, 'output_reference': {'artifact_id': 'shortened'}}
     director = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value=repaired))
     runtime = SimpleNamespace(identity={'project_id': 'project', 'user_id': 'owner', 'run_id': 'run'},
-        context={'plan': {'contract_repair_call_cap': 2}, 'review_policy': 'automatic_clear', 'usage_job_id': 'usage'},
+        context={'plan': {'format': 'ms.spend_authorization/v1', 'max_attempts': 4} if current else {'contract_repair_call_cap': 2}, 'review_policy': 'automatic_clear', 'usage_job_id': 'usage'},
         fence={'job_id': 'job', 'fence_token': 'fence', 'fence_version': 1}, cloud=object(), limits=object(),
         client=SimpleNamespace(rpc=AsyncMock()),
         directors={'clips': director}, read=AsyncMock(return_value=decision), put=AsyncMock(return_value={'artifact_id': 'input'}),

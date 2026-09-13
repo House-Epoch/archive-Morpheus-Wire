@@ -116,12 +116,13 @@ async def test_capacity_owner_restores_only_from_exact_cloud_records(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_measured_capacity_feedback_advances_a_durable_paid_lineage(monkeypatch):
+@pytest.mark.parametrize('current', [False, True])
+async def test_measured_capacity_feedback_advances_a_durable_paid_lineage(monkeypatch, current):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
     from pipeline.directing import clip_capacity_repair as module, intent_authoring
     runtime = SimpleNamespace(identity={'run_id': 'run'}, context={'refs': {'clip_lane': {'artifact_id': 'original'}},
-        'plan': {'semantic_replan_cap': 2}}, clips=SimpleNamespace(snapshot=AsyncMock(return_value={
+        'plan': {'format': 'ms.spend_authorization/v1', 'max_attempts': 4} if current else {'semantic_replan_cap': 2}}, clips=SimpleNamespace(snapshot=AsyncMock(return_value={
             'slots': [{'clip_id': 'clip-1', 'accepted_take_id': None}]})),
         client=SimpleNamespace(select_rows=AsyncMock(return_value=[])), read=AsyncMock(return_value={'original': True}))
     prepared = SimpleNamespace(assembled=SimpleNamespace(task_json=json.dumps({'EXECUTION': {'operation_options': [

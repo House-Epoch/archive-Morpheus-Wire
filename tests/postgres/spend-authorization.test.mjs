@@ -17,13 +17,8 @@ const legacy = {
   contract_repair_call_cap: 2, semantic_replan_cap: 2, upper_frames: 24,
   scene_allocations: [{ scene_id: 'scene-a' }, { scene_id: 'scene-b' }],
 };
-const current = {
-  format: 'ms.spend_authorization/v1',
-  budget_revision: 'budget-v1', tariff_revision: 'tariff-v1',
-  authorized_micro_usd: 5000, scene_ids: ['scene-a', 'scene-b'],
-  max_attempts: 4, video_enabled: true, runaway_request_fuse: 10000,
-  generated_video_ms_fuse: 3600000, delivered_video_ms_fuse: 3600000,
-};
+// The identical fixture is minted by Python and validated at the vendor boundary.
+const current = JSON.parse(await readFile(new URL('../fixtures/spend-authorization.json', import.meta.url), 'utf8'));
 
 async function assertPlan(plan, stamp = revision) {
   return db.query('select public.morpheuswire_assert_production_plan($1,$2)', [plan, stamp]);
@@ -56,6 +51,7 @@ before(async () => {
   await db.exec(await readFile(new URL('20260905120000_ms_production_budget.sql', dir), 'utf8'));
   await db.exec(await readFile(new URL('20260911070000_ms_spend_plan_classification.sql', dir), 'utf8'));
   await db.exec(await readFile(new URL('20260911180000_ms_current_spend_repair_contract.sql', dir), 'utf8'));
+  await db.exec(await readFile(new URL('20260913052829_align_current_spend_duration_contract.sql', dir), 'utf8'));
   await db.exec('set role service_role');
 });
 after(async () => { if (db) await db.close(); });
@@ -109,4 +105,18 @@ test('current plans reject hybrid legacy fields and non-canonical max_attempts',
   await assert.rejects(assertPlan({ ...current, max_attempts: 999 }), /production_plan_current_invalid/);
   assert.equal(asNumber((await db.query(
     "select public.morpheuswire_plan_max_attempts($1,'agent','contract_repair') n", [current])).rows[0].n), 4);
+});
+
+for (const field of ['authorized_micro_usd','max_attempts','runaway_request_fuse','generated_video_ms_fuse','delivered_video_ms_fuse']) {
+  test(`current numeric contract rejects missing, wrong type, negative and overflowing ${field}`, async () => {
+    for (const invalid of [undefined, null, '4', true, -1, 1.5, 1e30, '9223372036854775808']) {
+      const plan = {...current, [field]: invalid};
+      if (invalid === undefined) delete plan[field];
+      await assert.rejects(assertPlan(plan), /production_plan_current_invalid/);
+    }
+  });
+}
+test('duration fuses permit explicit zero and preserve the exact current video limit', async () => {
+  await assertPlan({...current, generated_video_ms_fuse: 0, delivered_video_ms_fuse: 0});
+  assert.equal(Number((await db.query('select morpheuswire_plan_video_ms_fuse($1) n', [current])).rows[0].n), current.generated_video_ms_fuse);
 });

@@ -1,6 +1,8 @@
 """Read-only production progress derived from current cloud jobs and accepted slots."""
 from __future__ import annotations
 
+from pipeline.production.spend_envelope import SPEND_AUTHORIZATION_FORMAT
+
 
 async def execution_state(client, *, run, budget, jobs, reviews, diagnostic):
     run_id = run['run_id']
@@ -55,7 +57,10 @@ async def execution_state(client, *, run, budget, jobs, reviews, diagnostic):
             state.update(status='queued', message='Production queued')
     else:
         finished_frames = lanes['frames']['total'] > 0 and lanes['frames']['accepted'] == lanes['frames']['total']
-        video_included = budget['plan'].get('video_attempt_cap', 0) > 0
+        plan = budget['plan']
+        video_included = (plan.get('video_enabled') is not False
+            if plan.get('format') == SPEND_AUTHORIZATION_FORMAT
+            else plan.get('video_attempt_cap', 0) > 0)
         finished_clips = lanes['clips']['total'] > 0 and lanes['clips']['accepted'] == lanes['clips']['total']
         if finished_frames and (not video_included or finished_clips) and job.get('status') == 'complete':
             state.update(status='completed', message='Completed')

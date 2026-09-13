@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMorpheusStore } from '../store';
 import API, { isPipelineWaitConflict } from '../services/api';
+import { productionRecoveryAction } from '../lib/productionRecovery';
 import { bridgeService } from '../services';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import {
@@ -166,6 +167,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const [directorAutomatic, setDirectorAutomatic] = useState(false);
   const [directorNeedsInputProject, setDirectorNeedsInputProject] = useState<string | null>(null);
   const [directorNeedsInputMessage, setDirectorNeedsInputMessage] = useState<string | null>(null);
+  const [directorRecoveryAction, setDirectorRecoveryAction] = useState<ReturnType<typeof productionRecoveryAction>>(null);
   const [directorReplacement, setDirectorReplacement] = useState<{ projectId: string; stage: 'frames' | 'clips' } | null>(null);
   const [replacementDialog, setReplacementDialog] = useState<{ projectId: string; stage: 'frames' | 'clips' } | null>(null);
   const [directorRefresh, setDirectorRefresh] = useState(0);
@@ -344,15 +346,18 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     setDirectorReviewStage(null);
     setDirectorNeedsInputProject(null);
     setDirectorNeedsInputMessage(null);
+    setDirectorRecoveryAction(null);
     setDirectorReadyPlan(null);
     setDirectorReplacement(null);
     if (!directorProjectId) return;
     const projectId = directorProjectId;
+    let pollEnabled = true;
     const refresh = async () => {
       try {
         const mode = await API.productionRuns.mode(projectId);
         if (!active) return;
         if (!mode.enabled) {
+          pollEnabled = false;
           setDirectorReplacement(null);
           setDirectorReviewStage(null);
           setDirectorNeedsInputProject(null);
@@ -374,10 +379,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
               && full.run.context.project_id === projectId
               && Boolean(full.diagnostic);
             setDirectorNeedsInputProject(needsInput ? projectId : null);
+            setDirectorRecoveryAction(needsInput ? productionRecoveryAction(full.diagnostic) : null);
             setDirectorReplacement(needsInput && full.diagnostic?.replacement
               ? { projectId, stage: full.diagnostic.replacement.stage === 'clips' ? 'clips' : 'frames' } : null);
             const reason = String(full.diagnostic?.reason || '');
-            setDirectorNeedsInputMessage(needsInput && reason.startsWith('automatic_look_repair_')
+            setDirectorNeedsInputMessage(needsInput && !full.diagnostic?.replacement
               ? (full.diagnostic?.message || formatBlockedReason(reason))
               : null);
             setDirectorReadyPlan(readyDirectorPlan(projectId, current.run.run_id, full));
@@ -389,10 +395,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
           setDirectorNeedsInputMessage(null);
           setDirectorReadyPlan(null);
         }
-        if (active && current.enabled) timer = setTimeout(() => void refresh(), 10000);
+        pollEnabled = current.enabled;
       } catch {
-        // An older deployment has no director endpoint. Existing gates keep
-        // their behavior; a configured run still fails closed on the server.
+        // A transient request failure is not evidence that this API is absent.
+        // Keep the last owned state and retry while the workspace is mounted.
+      } finally {
+        if (active && pollEnabled) timer = setTimeout(() => void refresh(), 10000);
       }
     };
     void refresh();
@@ -712,7 +720,8 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
 
   const handleProgressButtonClick = () => {
     if (directorCompleted) return;
-    if (directorNeedsInputAction && directorReplacement?.projectId === directorProjectId) {
+    if (directorNeedsInputAction && directorRecoveryAction === 'operator_attention') return;
+    if (directorNeedsInputAction && directorRecoveryAction === 'review_replacement' && directorReplacement?.projectId === directorProjectId) {
       setReplacementDialog(directorReplacement);
       return;
     }
@@ -887,7 +896,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   isBusy={isContinuing || isRetrying || isTransportBusy}
                   isPaused={isStagePaused && !hasRevisionRetryAction}
                   disabled={
-                    directorCompleted ? true : directorNeedsInputAction || directorReadyAction || directorReviewAction ? isContinuing : hasRevisionRetryAction
+                    directorCompleted || (directorNeedsInputAction && directorRecoveryAction !== 'resume' && directorRecoveryAction !== 'review_replacement') ? true : directorNeedsInputAction || directorReadyAction || directorReviewAction ? isContinuing : hasRevisionRetryAction
                       ? isRetrying
                       : isStagePaused
                         ? isTransportBusy

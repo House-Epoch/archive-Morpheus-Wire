@@ -16,6 +16,28 @@ def test_current_spend_contract_is_the_normal_path():
     assert classify_spend_plan(plan) == 'current'
 
 
+@pytest.mark.asyncio
+async def test_python_sql_and_pinned_vendor_share_the_same_current_authorization():
+    import json
+    from pathlib import Path
+    from pipeline.storyatom.budget_plan_adapter import story_atom_budget_plan
+    from pipeline.storyatom.contracts import contract_call
+    from pipeline.production.retry_policy import repair_retry_limit
+    from pipeline.production.spend_envelope import remaining_video_timing
+    expected = json.loads((Path(__file__).parent / 'fixtures/spend-authorization.json').read_text())
+    actual = build_spend_authorization(budget_revision='budget-v1', tariff_revision='tariff-v1',
+        scene_ids=['scene-a', 'scene-b'], authorized_micro_usd=5000)
+    assert actual == expected  # Also consumed by the real PostgreSQL test suite.
+    assert classify_spend_plan(actual) == 'current'
+    adapted = story_atom_budget_plan(actual)
+    await contract_call({'operation': 'validate', 'type': 'BudgetPlan', 'value': adapted})
+    assert adapted['generated_video_ms_cap'] == actual['generated_video_ms_fuse']
+    assert adapted['delivered_video_ms_cap'] == actual['delivered_video_ms_fuse']
+    assert repair_retry_limit(actual) == 3
+    assert remaining_video_timing(actual, {'generated_video_ms_cap': 0}, delivered_ms=0) == {
+        'generated_ms': actual['generated_video_ms_fuse'], 'delivered_ms': actual['delivered_video_ms_fuse']}
+
+
 def test_legacy_spending_cap_remains_readable():
     plan = {
         'budget_revision': 'legacy-1',

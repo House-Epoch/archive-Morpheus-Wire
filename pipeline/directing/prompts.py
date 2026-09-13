@@ -11,8 +11,9 @@ SPEC = ROOT / "docs/02-redesign/ms-handoff"
 RELEASE = "ms.directors/1.1.0"
 LEGACY_RELEASE = "ms.directors/1.0.0"
 VIDEO_RELEASE = "ms.video-tools/2.0.0"
-SEMANTICS_RELEASE = "ms.director-semantics/2.0.0"
-SEMANTICS_SPEC = ROOT / "agent_prompts/releases/ms.director-semantics-2.0.0"
+SEMANTICS_RELEASE = "ms.director-semantics/2.0.1"
+SEMANTICS_RELEASES = frozenset({"ms.director-semantics/2.0.0", SEMANTICS_RELEASE})
+SEMANTICS_SPEC = ROOT / "agent_prompts/releases/ms.director-semantics-2.0.1"
 VIDEO_SPEC = SPEC / "amendments/video-tools-v2"
 LEGACY_FRAME_ROOT = ROOT / "agent_prompts/releases/ms.directors-1.0.0/frame_director_agent"
 AGENTS = {"image_director": "frame_director_agent", "video_director": "video_director_agent"}
@@ -37,13 +38,14 @@ def release_path(relative: str, prompt_release: str = RELEASE) -> Path:
 
 
 def verify_release(prompt_release: str = RELEASE) -> dict:
-    if prompt_release == SEMANTICS_RELEASE:
-        release = json.loads((SEMANTICS_SPEC / 'release.json').read_text(encoding='utf-8'))
+    if prompt_release in SEMANTICS_RELEASES:
+        spec = ROOT / ('agent_prompts/releases/' + prompt_release.replace('/', '-'))
+        release = json.loads((spec / 'release.json').read_text(encoding='utf-8'))
         if release['release'] != prompt_release:
             raise DirectorInputError('Unexpected semantics prompt release')
         for entry in release['files']:
-            path = (SEMANTICS_SPEC / entry['path']).resolve()
-            if not path.is_relative_to(SEMANTICS_SPEC.resolve()):
+            path = (spec / entry['path']).resolve()
+            if not path.is_relative_to(spec.resolve()):
                 raise DirectorInputError('Invalid semantics release leaf')
             if hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest() != entry['sha256']:
                 raise DirectorInputError('Director semantics prompt release drift')
@@ -98,7 +100,7 @@ def assemble(role: str, task: dict) -> AssembledDirector:
     if (
         call.get("agent_role") != role
         or role == "image_director"
-        and prompt_release not in {RELEASE, LEGACY_RELEASE, SEMANTICS_RELEASE}
+        and prompt_release not in {RELEASE, LEGACY_RELEASE, *SEMANTICS_RELEASES}
     ):
         raise DirectorInputError("CALL release/role mismatch")
     if call.get("execution_mode") not in ("production", "evaluation"):
@@ -111,7 +113,7 @@ def assemble(role: str, task: dict) -> AssembledDirector:
     if len(bindings) != len(set(bindings)):
         raise DirectorInputError("Duplicate scheduler binding IDs")
     options = task["EXECUTION"].get("operation_options", [])
-    if prompt_release == VIDEO_RELEASE or prompt_release == SEMANTICS_RELEASE and role == "video_director":
+    if prompt_release == VIDEO_RELEASE or prompt_release in SEMANTICS_RELEASES and role == "video_director":
         identities = [(option.get("route_id"), option.get("request_profile_id")) for option in options]
         if any(not all(isinstance(value, str) and value for value in identity) for identity in identities):
             raise DirectorInputError("Video route/profile identities required")
@@ -143,17 +145,18 @@ def assemble(role: str, task: dict) -> AssembledDirector:
                 for leaf in ("1_role", "3_thinking", "2_emit")
             ),
         ]
-    if prompt_release == SEMANTICS_RELEASE:
+    if prompt_release in SEMANTICS_RELEASES:
         from pipeline.directing.contract_version import DIRECTOR_V2, require_same_version
         if require_same_version(call, task[target]['intent']) != DIRECTOR_V2:
             raise DirectorInputError('New prompt requires explicit frozen v2 authority')
         from pipeline.directing.reference_bindings import validate_candidates
         validate_candidates(call)
-        paths = [SEMANTICS_SPEC / 'shared.md', SEMANTICS_SPEC / ('frame.md' if role == 'image_director' else 'video.md')]
+        spec = ROOT / ('agent_prompts/releases/' + prompt_release.replace('/', '-'))
+        paths = [spec / 'shared.md', spec / ('frame.md' if role == 'image_director' else 'video.md')]
         if not isinstance(task['EXECUTION'].get('director_response_schema'), dict):
             raise DirectorInputError('New Director prompt requires its exact versioned response schema')
     instruction = "\n\n".join(path.read_text(encoding="utf-8") for path in paths)
-    if role == "video_director" and prompt_release != SEMANTICS_RELEASE:
+    if role == "video_director" and prompt_release not in SEMANTICS_RELEASES:
         from pipeline.directing.director_renderer_prompt import instruction_for
         instruction += instruction_for(task)
     task_json = json.dumps(task, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)

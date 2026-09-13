@@ -16,6 +16,23 @@ RUNAWAY_REQUEST_FUSE = 10_000
 VIDEO_MS_FUSE = 3_600_000
 
 
+def remaining_video_timing(plan: dict, counters: dict, *, delivered_ms: int) -> dict:
+    """Read capability fuses; persisted SQL counter names stay unchanged."""
+    if plan.get('format') not in (None, '', SPEND_AUTHORIZATION_FORMAT):
+        raise ValueError('Unsupported production duration contract')
+    current = plan.get('format') == SPEND_AUTHORIZATION_FORMAT
+    result = {}
+    for kind, used in (('delivered', delivered_ms), ('generated', counters['generated_video_ms_cap'])):
+        key = kind + '_video_ms_' + ('fuse' if current else 'cap')
+        limit = plan.get(key)
+        if type(limit) is not int or limit < 0 or type(used) is not int or used < 0:
+            raise ValueError('Production duration limits and counters must be nonnegative integers')
+        if current and plan.get('video_enabled') is not True:
+            limit = 0
+        result[kind + '_ms'] = max(0, limit - used)
+    return result
+
+
 def credits_to_authorized_micro_usd(balance_credits: float) -> int:
     if balance_credits <= 0:
         return 0
@@ -100,6 +117,10 @@ def validate_spend_authorization(plan: dict) -> None:
     forbidden = CURRENT_SPEND_FORBIDDEN_FIELDS
     if forbidden & set(plan):
         raise ValueError('Spend authorization must not carry creative allocation fields')
+    for key in ('authorized_micro_usd', 'max_attempts', 'runaway_request_fuse',
+                'generated_video_ms_fuse', 'delivered_video_ms_fuse'):
+        if plan[key] > 2**63 - 1:
+            raise ValueError('Spend authorization exceeds the database integer range: ' + key)
 
 
 def build_spend_authorization(

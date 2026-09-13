@@ -383,3 +383,13 @@ async def test_classified_runtime_explanations_survive_without_becoming_paid_act
     )  # classified blocked reads need no extra ledger lookups
     args["detail"]["run_id"] = str(uuid4())
     assert (await saved_media_recovery(runs, **args))["message"] == OPERATOR_MESSAGE
+def test_summary_mismatch_names_machine_repair_without_claiming_revision_drift():
+    from web.production_recovery import _operator_message, OPERATOR_MESSAGE
+    detail = {'format': 'ms.director_pending/v1', 'repair_classification': 'contract_repair',
+        'source_error': {'system': 'story_atom', 'code': 'STALE_CONTEXT', 'pointer': '/decision_summary'},
+        'message': 'private provider error'}
+    message = _operator_message(detail, run_id='run', stage='frames')
+    assert 'Morpheus must repair' in message and 'summaries disagree' in message
+    assert 'private' not in message
+    detail['source_error']['pointer'] = '/context_id'
+    assert _operator_message(detail, run_id='run', stage='frames') == OPERATOR_MESSAGE

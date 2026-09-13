@@ -161,6 +161,44 @@ function enableDirectorDiagnostic(run = directorRun, stage: 'prepare' | 'frames'
 }
 
 describe('Navigation production recovery', () => {
+  it.each([undefined, { action: 'operator_attention' as const }])('blocks unapproved diagnostic recovery %j', async (resolution) => {
+    enableDirectorDiagnostic();
+    vi.mocked(API.productionRuns.get).mockResolvedValue({ run: directorRun, budget: {}, reviews: [],
+      diagnostic: { job_id: 'job_1', reason: 'storyatom_stale_context',
+        message: 'Morpheus must repair the saved Director response.', resolution } });
+    render(<Navigation />);
+    const button = await screen.findByRole('button', { name: 'Morpheus must repair the saved Director response.' });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(button);
+    expect(API.productionRuns.startFromProject).not.toHaveBeenCalled();
+    expect(API.workers.retry).not.toHaveBeenCalled();
+  });
+
+  it('resumes only the exact recovery authorized by the server', async () => {
+    enableDirectorDiagnostic();
+    vi.mocked(API.productionRuns.get).mockResolvedValue({ run: directorRun, budget: {}, reviews: [],
+      diagnostic: { job_id: 'job_1', message: 'Resume the saved observation.',
+        resolution: { action: 'resume_saved_work', stage: 'frames', attempt_ids: ['attempt_1'] } } });
+    render(<Navigation />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume the saved observation.' }));
+    await waitFor(() => expect(API.productionRuns.startFromProject).toHaveBeenCalledWith('project_1', 'frames'));
+  });
+
+  it('retries a failed status poll and cancels subsequent polls on unmount', async () => {
+    vi.useFakeTimers();
+    try {
+      enableDirectorDiagnostic();
+      vi.mocked(API.productionRuns.mode).mockRejectedValueOnce(new Error('temporary network failure'));
+      const view = render(<Navigation />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+      expect(API.productionRuns.mode).toHaveBeenCalledTimes(2);
+      expect(API.productionRuns.get).toHaveBeenCalledTimes(1);
+      view.unmount();
+      await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+      expect(API.productionRuns.mode).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+
   const readyRun: ProductionRun = { ...directorRun, status: 'ready' };
   const completedJob = { id: 'current_job', job_key: 'production_prepare', status: 'complete', run_id: readyRun.run_id };
   const legacyVideo: WorkerStatus = { id: 'video_generation', name: 'Film render', status: 'error', progress: 100,

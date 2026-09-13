@@ -11,6 +11,7 @@ from pipeline.directing.av_media import prepare_av_inputs
 from pipeline.directing.av_profiles import AV, EVIDENCE, EVIDENCE_SHA, AVAuditError
 from pipeline.production.av_observation import PaidAVObservation
 from pipeline.production.board import canonical
+from pipeline.production.retry_policy import repair_retry_limit
 
 
 class ProductionAVObservation(PaidAVObservation):
@@ -42,7 +43,7 @@ async def observe_clip(runtime, *, artifact_reference, input_reference, request_
     service = runtime.av_observer
     attempt_id = str(uuid5(UUID(runtime.identity['run_id']),
         'production-av:'+artifact_reference['artifact_id']+':'+request_reference['artifact_id']))
-    for _ in range(runtime.context['plan']['contract_repair_call_cap'] + 1):
+    for _ in range(repair_retry_limit(runtime.context['plan']) + 1):
         if not await runtime._attempt_exists(attempt_id):
             break
         existing = await service.execute(**runtime.identity, **runtime.fence, attempt_id=attempt_id)

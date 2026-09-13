@@ -2,6 +2,7 @@
 from uuid import UUID, uuid5
 
 from pipeline.directing.prompts import DirectorInputError
+from pipeline.production.retry_policy import repair_retry_limit
 
 
 async def recover(runtime, row, candidate):
@@ -20,7 +21,7 @@ async def recover(runtime, row, candidate):
             or not actual.get('provider_request_id') or wrapper.get('input_reference') != acceptance['input_reference']):
         raise DirectorInputError('Rewritten clip direction differs from its paid input')
     cursor = actual['id']
-    for _ in range(runtime.context['plan']['contract_repair_call_cap']):
+    for _ in range(repair_retry_limit(runtime.context['plan'])):
         links = await runtime.client.select_rows('morpheuswire_clip_director_rewrites',
             filters={'attempt_id': 'eq.' + cursor, 'limit': '1'})
         if len(links) != 1:

@@ -7,6 +7,23 @@ from pipeline.production.execution_state import execution_state
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('video_enabled,clip_accepted,expected', [
+    (True, False, 'continuing'), (True, True, 'completed'), (False, False, 'completed'),
+])
+async def test_current_authorization_never_finishes_a_film_at_frames(video_enabled, clip_accepted, expected):
+    client = SimpleNamespace(select_rows=AsyncMock(side_effect=[
+        [{'frame_id': 'frame', 'accepted_take_id': 'accepted-frame'}],
+        [{'clip_id': 'clip', 'accepted_take_id': 'accepted-clip'}] if clip_accepted else [],
+    ]))
+    state = await execution_state(client,
+        run={'run_id': 'run', 'status': 'ready', 'context': {'review_policy': 'automatic_clear'}},
+        budget={'plan': {'format': 'ms.spend_authorization/v1', 'video_enabled': video_enabled}},
+        reviews=[], diagnostic=None,
+        jobs=[{'status': 'complete', 'job_key': 'frame_generation', 'payload': {}}])
+    assert state['status'] == expected
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('job_key, message', [
     ('video_generation', 'Preparing video production'),
     ('frame_generation', 'Preparing frame production'),

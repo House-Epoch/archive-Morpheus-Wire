@@ -1,0 +1,44 @@
+---
+tags: [type/report, contracts, reliability]
+updated: 2026-09-13
+---
+# Three-way production contract alignment
+
+Status: corrections prepared in `codex/pipeline-contract-alignment`; application and new schema migration are not deployed. Branch includes main `5cf1f70c` and Viewer candidate `80f3015f` (PR #783). Production readiness is not established.
+
+## Causal findings and corrections
+
+| Boundary | Failure | Correction |
+| --- | --- | --- |
+| Supabase authorization → Morpheus repair | Current authorizations omit retired per-purpose caps; repair readers raised errors or stopped early. | Read current `max_attempts` through a shared policy helper; preserve legacy persisted limits. SQL remains the authority for every paid reservation. |
+| Authorization → Director timing | Runtime read retired duration caps from current plans, yielding zero remaining duration. | Read current duration fuses while retaining the existing durable counter name. |
+| Authorization → completion | Current plans omit `video_attempt_cap`; execution could declare completion after frames. | Use current `video_enabled` to require accepted clips before completion. |
+| Python → PostgreSQL validation | SQL accepted missing duration fuses and numeric strings rejected by Python. | Staged migration `20260913052829` validates all five current numeric fields, including bigint range; Python applies the same upper bound. |
+| Morpheus → pinned Story Atom | Contract compatibility was tested separately with duplicate fixtures. | One tracked authorization fixture exercises Python construction, real pinned SDK validation after adaptation, runtime timing/retry policy, and PostgreSQL admission. |
+| Director → Story Atom | Saved paid response has differing top-level and nested decision summaries; Story Atom rejects it. | New immutable prompt release 2.0.1 explicitly requires identical copied summaries. Old 2.0.0 remains available for exact restoration. No saved response is rewritten and validation stays strict. |
+| Recovery API → Studio | Raw error replaced useful recovery guidance; Studio offered resume for an operator-only diagnostic. | Preserve server guidance, dispatch only explicitly supported recovery actions, disable non-actionable recovery, and retry transient polling failures. |
+
+## Live evidence
+
+The signed-in browser reproduced the misleading enabled resume action on the Director V2 Lamp canary. The local browser fixture then verified the real Navigation component: operator attention is disabled with specific guidance; an authorized saved-work resume invokes its action once. The fixture uses synthetic read responses and is not an end-to-end production run.
+
+Live database inspection found all 68 extracted literal RPC names. This proves name coverage, not every signature or transaction contract. Five current plans had numeric duration fuses. The migration ledger contained a differently timestamped privileges migration with matching normalized SQL; its canonical version was recorded after hash verification, preserving the historical entry. No privilege function or project payload was changed by that reconciliation. The new duration-validation migration remains unapplied.
+
+The Director canary's response is durably completed and settled. Replaying it cannot correct its disagreement. New prompting improves new responses but cannot repair that historical response by itself.
+
+## Decision required: completed-response repair
+
+Recommended direction is a bounded automatic contract repair within existing authorization: preserve the paid predecessor and cost; create an immutable successor under the same target authority; reserve through SQL; fence the transition; retain deterministic identity across restart; and stop at the existing retry limit. This must be distinct from replacing an unresolved provider request. Never edit the saved response to manufacture agreement, change source extent, or infer cloud progress from local files.
+
+The user's choice between automatic repair and per-repair approval is pending. The completed-response successor path has not been implemented or claimed fixed. It needs transaction tests covering duplicate dispatch, exhausted allowance, stale fence, settled cost, and discard-scratch/cloud rehydration before live use.
+
+## Verification and release gates
+
+- Broad backend regression: 4,742 passed, 10 skipped; two unawaited-coroutine warnings. This run began before the last edits, which receive focused final-tree checks.
+- Frontend: 632 tests passed; production build passed.
+- Final PostgreSQL contract suite: 547 passed, including the staged migration.
+- Browser: live symptom reproduced; corrected recovery behavior verified in local component fixture.
+
+GitHub Actions for PR #783 did not start because the account has failed payments or a spending limit restriction. Required CI must be restored; no bypass is proposed. After the remaining repair decision and implementation, require CI, migration deployment, matching web/worker/vendor versions, signed-in live smoke and post-deploy probe, then a full cloud-backed product run and restart/rehydration verification through final export. Until these pass, this is a reviewed repair candidate, not a production-ready release.
+
+Final-tree focused backend verification: 173 passed across the changed spend, retry, Director, completion, route, and recovery contracts.

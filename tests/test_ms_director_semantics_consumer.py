@@ -2,7 +2,7 @@ from copy import deepcopy
 import pytest
 
 from pipeline.directing.contract_version import DIRECTOR_V2, require_same_version, type_for, version
-from pipeline.directing.prompts import DirectorInputError, SEMANTICS_RELEASE, assemble, verify_release
+from pipeline.directing.prompts import DirectorInputError, SEMANTICS_RELEASE, SEMANTICS_RELEASES, assemble, verify_release
 from tests.test_ms_director_release import task
 
 
@@ -24,11 +24,12 @@ def test_new_version_restores_exactly_and_mixed_context_rejected():
         version({'director_contract_version': None})
 
 
+@pytest.mark.parametrize('prompt_release', sorted(SEMANTICS_RELEASES))
 @pytest.mark.parametrize('role', ['image_director', 'video_director'])
-def test_v2_prompt_teaches_authority_and_requires_explicit_input_version(role):
+def test_v2_prompt_teaches_authority_and_requires_explicit_input_version(role, prompt_release):
     value = task(role)
     target = 'TARGET_FRAME' if role == 'image_director' else 'TARGET_CLIP'
-    value['CALL'].update(prompt_release=SEMANTICS_RELEASE, director_contract_version=DIRECTOR_V2)
+    value['CALL'].update(prompt_release=prompt_release, director_contract_version=DIRECTOR_V2)
     value[target]['intent'] = {'director_contract_version': DIRECTOR_V2}
     value['EXECUTION']['operation_options'] = []
     value['CALL']['reference_candidates'] = []
@@ -50,11 +51,16 @@ def test_v2_prompt_teaches_authority_and_requires_explicit_input_version(role):
     del value['CALL']['director_contract_version']
     with pytest.raises(DirectorInputError):
         assemble(role, value)
-    assert verify_release(SEMANTICS_RELEASE)['release'] == SEMANTICS_RELEASE
+    assert verify_release(prompt_release)['release'] == prompt_release
+    if prompt_release == SEMANTICS_RELEASE:
+        assert 'Write decision_summary once and copy that exact string' in instruction
+    else:
+        assert 'Write decision_summary once and copy that exact string' not in instruction
 
 
 @pytest.mark.asyncio
-async def test_v2_frame_cloud_restore_and_semantic_provider_compilation():
+@pytest.mark.parametrize('prompt_release', sorted(SEMANTICS_RELEASES))
+async def test_v2_frame_cloud_restore_and_semantic_provider_compilation(prompt_release):
     import json
     from pipeline.production.artifacts import CloudArtifacts
     from pipeline.production.board import canonical, digest
@@ -68,7 +74,7 @@ async def test_v2_frame_cloud_restore_and_semantic_provider_compilation():
     intent.update(schema_version='2.0.0', director_contract_version=DIRECTOR_V2,
                   negative_constraints=['no direct eye contact'])
     value['TARGET_FRAME']['intent_sha256'] = digest(intent)
-    value['CALL'].update(prompt_release=SEMANTICS_RELEASE, director_contract_version=DIRECTOR_V2,
+    value['CALL'].update(prompt_release=prompt_release, director_contract_version=DIRECTOR_V2,
                          decision_id='decision_frame_0002')
     alternative = await cloud.put(project_id='test-project', user_id=db.user, content=pixels('blue'),
                                   role='frame', media_type='image/png')
@@ -124,6 +130,12 @@ async def test_v2_frame_cloud_restore_and_semantic_provider_compilation():
         assert actual[key] == binding[key]
     assert [row['artifact_id'] for row in compiled['references']] == [prior.artifact_id]
     assert len(compiled['payload']['input']['image_input']) == 1
+    malformed = deepcopy(retained)
+    malformed['result']['decision_summary'] = 'A different summary'
+    original_malformed = deepcopy(malformed)
+    with pytest.raises(HandoffContractError, match='STALE_CONTEXT'):
+        await compile_image_direction(restored, malformed)
+    assert malformed == original_malformed  # Validation never rewrites paid evidence.
     forged = deepcopy(retained)
     forged['result']['references'][0]['binding_id'] = 'never_issued'
     with pytest.raises(HandoffContractError, match='BINDING_ID'):
@@ -152,7 +164,8 @@ async def test_v2_frame_cloud_restore_and_semantic_provider_compilation():
 
 
 @pytest.mark.asyncio
-async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch):
+@pytest.mark.parametrize('prompt_release', sorted(SEMANTICS_RELEASES))
+async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch, prompt_release):
     import json
     from pipeline.production.board import digest
     from pipeline.production.artifacts import CloudArtifacts
@@ -176,7 +189,7 @@ async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch):
     lane = await put({'format': 'morpheus.clip_lane/v2', 'director_contract_version': DIRECTOR_V2,
                       'clip_intents': [intent]}, 'intent')
     db.clip_snapshot['lane']['intent_reference'] = lane.reference()
-    value['CALL'].update(prompt_release=SEMANTICS_RELEASE, director_contract_version=DIRECTOR_V2,
+    value['CALL'].update(prompt_release=prompt_release, director_contract_version=DIRECTOR_V2,
         reference_binding_ids=['ref_1'])
     from pipeline.directing.reference_bindings import scheduler_bindings
     candidates = scheduler_bindings(options['selections'])

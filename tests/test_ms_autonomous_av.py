@@ -54,7 +54,8 @@ async def test_machine_av_uses_run_authority_and_recovers_original_paid_id(clip)
     finally:
         await old.transport.aclose()
 @pytest.mark.asyncio
-async def test_worker_recovers_failed_audit_chain_without_repeating_paid_work():
+@pytest.mark.parametrize('current', [False, True])
+async def test_worker_recovers_failed_audit_chain_without_repeating_paid_work(current):
     from types import SimpleNamespace
     from uuid import UUID, uuid5
     from pipeline.production.autonomous_av import observe_clip
@@ -64,12 +65,12 @@ async def test_worker_recovers_failed_audit_chain_without_repeating_paid_work():
     service = SimpleNamespace(execute=AsyncMock(side_effect=[{'status': 'provider_failed'},
         {'status': 'quality_report_ready', 'output_reference': {'artifact_id': 'report'}}]))
     runtime = SimpleNamespace(identity={'run_id': run}, fence={}, av_observer=service,
-        context={'plan': {'contract_repair_call_cap': 2}}, _attempt_exists=AsyncMock(return_value=True))
+        context={'plan': {'format': 'ms.spend_authorization/v1', 'max_attempts': 4} if current else {'contract_repair_call_cap': 2}}, _attempt_exists=AsyncMock(return_value=True))
     result = await observe_clip(runtime, artifact_reference={'artifact_id': 'clip'},
         input_reference={}, request_reference={'artifact_id': 'request'})
     assert result == {'status': 'ready', 'attempt_id': second, 'report_reference': {'artifact_id': 'report'}}
     assert [call.kwargs['attempt_id'] for call in service.execute.await_args_list] == [first, second]
-    runtime.context['plan']['contract_repair_call_cap'] = 0
+    runtime.context['plan'] = {'contract_repair_call_cap': 0}
     service.execute.side_effect = [{'status': 'provider_failed'}]
     with pytest.raises(AVAuditError, match='exhausted'):
         await observe_clip(runtime, artifact_reference={'artifact_id': 'clip'},

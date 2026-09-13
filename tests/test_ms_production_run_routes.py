@@ -461,7 +461,8 @@ def test_replacement_rpc_conflicts_offer_a_safe_action_without_exposing_database
 
 
 @pytest.mark.parametrize('known', [True, False])
-def test_get_projects_exact_saved_recovery_or_safe_operator_action_without_raw_errors(harness, known):
+@pytest.mark.parametrize('reason', [None, 'storyatom_stale_context'])
+def test_get_projects_exact_saved_recovery_or_safe_operator_action_without_raw_errors(harness, known, reason):
     from tests.test_ms_recovery_display import fixture
     from web.production_recovery import OPERATOR_MESSAGE, SAVED_MESSAGE
 
@@ -484,6 +485,8 @@ def test_get_projects_exact_saved_recovery_or_safe_operator_action_without_raw_e
     service._json = AsyncMock(return_value=detail)
     job = {**args['job'], 'message': 'private job error', 'payload': {'ms_director_result': {
         **args['result'], 'status': 'needs_input', 'diagnostic_reference': ref}}}
+    if reason:
+        job['payload']['ms_director_result']['reason'] = reason
     original_select = service.client.select_rows
     async def select(table, **kwargs):
         if table in {'morpheuswire_production_frame_slots', 'morpheuswire_production_clip_slots'}:

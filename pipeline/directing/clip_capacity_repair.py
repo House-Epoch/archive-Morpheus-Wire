@@ -117,7 +117,8 @@ async def repair_capacity(runtime, prepared, error):
             for row in task['EXECUTION']['operation_options'] if row.get('enabled') and row.get('eligibility') == 'eligible']}
     # Each next identity includes its settled failed predecessor. A cold worker
     # walks the same chain; SQL budget purpose caps are enforced on reservation.
-    for _ in range(runtime.context['plan']['semantic_replan_cap'] + 1):
+    from pipeline.production.retry_policy import repair_retry_limit
+    for _ in range(repair_retry_limit(runtime.context['plan'], purpose='semantic_replan') + 1):
         result = await prepare_claimed_production(runtime, clip_capacity_repair=repair)
         result['stage'] = 'clips'
         feedback = await _capacity_feedback(runtime, result)

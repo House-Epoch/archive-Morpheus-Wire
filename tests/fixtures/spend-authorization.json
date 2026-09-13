@@ -1,0 +1,12 @@
+{
+  "format": "ms.spend_authorization/v1",
+  "budget_revision": "budget-v1",
+  "tariff_revision": "tariff-v1",
+  "authorized_micro_usd": 5000,
+  "scene_ids": ["scene-a", "scene-b"],
+  "max_attempts": 4,
+  "video_enabled": true,
+  "runaway_request_fuse": 10000,
+  "generated_video_ms_fuse": 3600000,
+  "delivered_video_ms_fuse": 3600000
+}

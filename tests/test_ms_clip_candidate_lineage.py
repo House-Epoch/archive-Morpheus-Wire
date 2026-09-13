@@ -29,8 +29,11 @@ def fixture():
 
 
 @pytest.mark.asyncio
-async def test_recovery_publishes_new_candidate_without_rewriting_paid_media_or_observations():
+@pytest.mark.parametrize('current', [False, True])
+async def test_recovery_publishes_new_candidate_without_rewriting_paid_media_or_observations(current):
     runtime, row, candidate, paid, _ = fixture()
+    if current:
+        runtime.context['plan'] = {'format': 'ms.spend_authorization/v1', 'max_attempts': 4}
     before = deepcopy(candidate)
     new_row, new_candidate = await recover(runtime, row, candidate)
     assert candidate == before

@@ -77,6 +77,12 @@ _SAFE_CLOUD_MESSAGES = {
 
 def _operator_message(detail: dict, *, run_id: str, stage: str) -> str:
     """Preserve the worker's classified contract diagnosis, never raw HTTP errors."""
+    if (stage in {'frames', 'clips'} and detail.get('format') == 'ms.director_pending/v1'
+            and detail.get('repair_classification') == 'contract_repair'
+            and detail.get('source_error') == {'system': 'story_atom', 'code': 'STALE_CONTEXT',
+                                               'pointer': '/decision_summary'}):
+        return ('Morpheus must repair the saved Director response: its two summaries disagree. '
+                'The original response and cost are preserved. Resuming unchanged work cannot fix this.')
     message = detail.get("message")
     if (
         detail.get("format") != "ms.director_runtime_diagnostic/v1"

@@ -5,7 +5,7 @@ import json
 from copy import deepcopy
 
 from pipeline.directing.media import PreparedImageDirector
-from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE, SEMANTICS_RELEASE
+from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE, SEMANTICS_RELEASES
 from pipeline.directing.contract_version import version_fields, require_same_version
 from pipeline.storyatom.contracts import contract_call
 
@@ -48,7 +48,7 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     contract_version = require_same_version(task["CALL"], task["TARGET_FRAME"]["intent"], envelope, result)
     if contract_version and "renderer_prompt" in result:
         raise DirectorInputError("V2 frame semantics cannot author the legacy renderer_prompt extension")
-    if prepared.assembled.prompt_release not in {LEGACY_RELEASE, SEMANTICS_RELEASE}:
+    if prepared.assembled.prompt_release not in {LEGACY_RELEASE, *SEMANTICS_RELEASES}:
         _validate_renderer_prompt(result)
 
     await contract_call(
@@ -89,7 +89,7 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
 async def validate_video_direction(prepared, decision: dict) -> dict:
     """Keep route selection and direction together through the shared boundary."""
     from pipeline.directing.prompts import VIDEO_RELEASE
-    if prepared.assembled.prompt_release not in {VIDEO_RELEASE, SEMANTICS_RELEASE}:
+    if prepared.assembled.prompt_release not in {VIDEO_RELEASE, *SEMANTICS_RELEASES}:
         raise DirectorInputError('Video tool decisions require their exact v2 prompt release')
     task = json.loads(prepared.assembled.task_json)
     require_same_version(task['CALL'], task['TARGET_CLIP']['intent'], decision)
