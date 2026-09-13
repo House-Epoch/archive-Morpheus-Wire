@@ -42,3 +42,13 @@ The user's choice between automatic repair and per-repair approval is pending. T
 GitHub Actions for PR #783 did not start because the account has failed payments or a spending limit restriction. Required CI must be restored; no bypass is proposed. After the remaining repair decision and implementation, require CI, migration deployment, matching web/worker/vendor versions, signed-in live smoke and post-deploy probe, then a full cloud-backed product run and restart/rehydration verification through final export. Until these pass, this is a reviewed repair candidate, not a production-ready release.
 
 Final-tree focused backend verification: 173 passed across the changed spend, retry, Director, completion, route, and recovery contracts.
+
+## Authorized completion work
+
+The user authorized proceeding without GitHub Actions as a blocker and prioritized a complete product run with correctly displayed output. Local verification replaces the unavailable CI execution for this candidate; no repository protection setting is changed.
+
+Added a narrow automatic successor for the observed paid Director summary disagreement. Both frame and clip repair use immutable Supabase artifacts, a deterministic predecessor-derived identity, a fenced SQL binding, the existing observer allocation, and bounded paid reservation. Unknown context failures remain blocked. A crash after binding but before reserve restores the same cloud input. Completed successors are restored rather than repurchased. Studio exposes the explicit Director repair action for the matching saved failure.
+
+The Docker context now retains versioned Director Markdown releases, and image construction verifies both supported semantic releases. Without this, local prompt tests could pass while deployment omits their files.
+
+Validation before deployment: 143 focused backend tests; 30 Director/vendor tests; 557 full PostgreSQL tests (plus the final 75-test observer suite after extending clip successor lineage); 94 focused frontend tests, TypeScript and frontend build. Live deployment and full product proof are still pending at this checkpoint.

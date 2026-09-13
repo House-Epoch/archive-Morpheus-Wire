@@ -72,3 +72,4 @@ docs/01-architecture/*
 !docs/01-architecture/ms-full-av-primary-evidence.json
 !agent_prompts/agents/frame_director_agent/*.md
 !agent_prompts/agents/video_director_agent/*.md
+!agent_prompts/releases/**/*.md

@@ -113,6 +113,7 @@ describe('production approval behavior', () => {
     ['resume_authorized_replacement', 'Resume authorized replacement', 'prepare'],
     ['resume_authorized_look_repair', 'Resume visual repair', 'prepare'],
     ['resume_authorized_coverage_repair', 'Resume coverage repair', 'prepare'],
+    ['resume_authorized_contract_repair', 'Resume Director repair', 'frames'],
     ['resume_verified_frame_context', 'Resume frame generation', 'frames'],
   ] as const)('resumes %s without authorizing a second replacement', async (action, label, stage) => {
     vi.mocked(API.productionRuns.current).mockResolvedValue({ enabled: true, run });

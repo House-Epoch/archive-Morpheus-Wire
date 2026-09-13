@@ -667,6 +667,11 @@ class DirectorRuntime:
                     route=director_route(self.config), usage_job_id=self.context['usage_job_id'],
                     **self.reasoning_reservation_options(director_id))
             directed = await director.execute(**self.identity, **self.fence, attempt_id=director_id)
+            if directed['status'] == 'needs_input' and directed.get('repair_classification') == 'contract_repair':
+                from pipeline.directing.contract_repair import repair_contract
+                prepared, directed = await repair_contract(self, prepared, directed, stage=stage,
+                    target=target, route=director_route(self.config))
+                input_ref = await self.put(prepared.record())
             if directed['status'] != 'direction_ready':
                 return await self._pending(directed, stage, target, completed, total)
             decision_ref = directed['output_reference']

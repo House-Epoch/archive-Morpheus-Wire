@@ -88,6 +88,7 @@ RUN chmod +x /tmp/restore_story_atom.sh \
 # Fail the image build if Docker filtering removed a required director leaf,
 # input contract or schema. Local-checkout success is not sufficient.
 RUN python -c "from pipeline.directing.prompts import verify_release; verify_release()"
+RUN python -c "from pipeline.directing.prompts import verify_release, SEMANTICS_RELEASES; [verify_release(release) for release in SEMANTICS_RELEASES]"
 RUN python -c "from pipeline.directing.av_profiles import AV, AUDIO, profile; profile(AV); profile(AUDIO)"
 
 RUN chmod +x /app/bin/start-service.sh \

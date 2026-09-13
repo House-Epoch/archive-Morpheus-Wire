@@ -238,6 +238,11 @@ async def saved_media_recovery(
         or job.get("status") != "error"
     ):
         return blocked
+    from web.director_contract_recovery import saved_director_contract
+    contract = await saved_director_contract(runs, project_id=project_id, user_id=user_id,
+        run=run, result=result, detail=detail)
+    if contract:
+        return contract
     saved = await _saved_observation(runs, project_id=project_id, user_id=user_id,
                                     run=run, result=result, detail=detail)
     if saved:

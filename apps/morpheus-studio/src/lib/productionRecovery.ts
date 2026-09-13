@@ -6,6 +6,7 @@ export function productionRecoveryAction(diagnostic?: ProductionDiagnostic | nul
   const resolution = diagnostic.resolution;
   if (resolution && resolution.action !== 'operator_attention') {
     const stages: Record<string, readonly string[]> = {
+      resume_authorized_contract_repair: ['frames', 'clips'],
       resume_saved_work: ['frames', 'clips'],
       resume_authorized_replacement: ['prepare', 'frames', 'clips'],
       resume_authorized_look_repair: ['prepare'],
