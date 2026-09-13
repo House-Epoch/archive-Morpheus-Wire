@@ -154,9 +154,27 @@ def test_accepted_global_artifact_retires_legacy_packet_obligation(checkpoint):
         c.execute("alter table authoring_calls add column superseded_by text default ''")
         c.execute("insert into authoring_calls values(4,'story','viewer_agent','comic','chr_0001__chr_0024','incomplete','3.5','')")
     assert unfinished_authorship(checkpoint, 'comic') == ('viewer_agent:chr_0001__chr_0024',)
-    assert not stage3_authorship_complete(checkpoint, 'comic')
+    # Morpheus ignores Viewer for stage-three recovery; unfinished Viewer alone
+    # must not keep stage3_authorship_complete false.
+    assert stage3_authorship_complete(checkpoint, 'comic')
     with sqlite3.connect(checkpoint/'store.db') as c:
         c.execute("insert into authoring_calls values(5,'story','viewer_agent','comic','','complete','3.5','')")
         c.execute("update authoring_calls set superseded_by='global:5' where sequence=4")
     assert unfinished_authorship(checkpoint, 'comic') == ()
     assert stage3_authorship_complete(checkpoint, 'comic')
+
+
+def test_incomplete_viewer_does_not_block_script_tail_resume(checkpoint, monkeypatch):
+    """Legacy incomplete Viewer must not deny stage-three tail recovery."""
+    with sqlite3.connect(checkpoint/'store.db') as c:
+        c.execute("alter table authoring_calls add column superseded_by text default ''")
+        c.execute("insert into authoring_calls values(4,'story','viewer_agent','comic','chr_0001__chr_0024','incomplete','3.5','')")
+        c.execute("insert into authoring_calls values(5,'story','blocking_agent','comic','page_0001','incomplete','7','')")
+    monkeypatch.setattr(adapter,'read_onboarding_config',lambda _: {})
+    monkeypatch.setattr(adapter,'storyatom_project_id',lambda *_: 'story')
+    monkeypatch.setattr(adapter,'sandbox_root',lambda _: checkpoint.parent)
+    monkeypatch.setattr(adapter,'project_scope',lambda *_: 'comic')
+    monkeypatch.setattr(adapter,'_stage3_package_complete',lambda *_: True)
+    assert stage3_authorship_complete(checkpoint, 'comic')
+    assert adapter.script_tail_resume_ready(checkpoint.parent) is True
+

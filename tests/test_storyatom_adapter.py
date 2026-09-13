@@ -332,6 +332,8 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
     wave_end = run["command"].index("--gate")
     assert run["command"][7:wave_end] == list(STAGE1_WAVES)
     assert run["command"][wave_end : wave_end + 2] == ["--gate", "none"]
+    consumer_index = run["command"].index("--consumer")
+    assert run["command"][consumer_index : consumer_index + 2] == ["--consumer", "morpheus"]
     assert package["command"][:4] == [sys.executable, "-m", "pipeline.storyatom.hosted_cli", "package"]
     assert package["command"][4:6] == ["--project", "blue_door_001"]
 

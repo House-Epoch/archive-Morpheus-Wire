@@ -133,7 +133,14 @@ def stage3_authorship_complete(sandbox: Path, scope: str) -> bool:
         if not con.execute("select 1 from sqlite_master where type='table' and name='authoring_calls'").fetchone():
             return False
         rows = effective_calls(con, sandbox.name, scope)
-        stage_rows = [row for row in rows if row['wave'] not in {'6','7','8','9','10','11'}]
+        # Morpheus has zero Viewer obligation (handoff §6 / consumer=morpheus).
+        # Unfinished viewer_agent must not poison stage-three recovery or
+        # script_tail_resume_ready the way required outline agents still do.
+        stage_rows = [
+            row for row in rows
+            if row['wave'] not in {'6','7','8','9','10','11'}
+            and row['agent'] != 'viewer_agent'
+        ]
         if not stage_rows or any(row['status'] != 'complete' for row in stage_rows):
             return False
         if con.execute('''select 1 from nodes where project=? and is_current=1
@@ -168,11 +175,12 @@ def later_authorship_started(sandbox: Path, scope: str) -> bool:
 
 def has_unfinished_authorship(sandbox: Path, scope: str) -> bool:
     """Current paid-call state outranks the presence of projected image leaves."""
-    return bool(unfinished_authorship(sandbox, scope))
+    return bool(unfinished_authorship(sandbox, scope, exclude_agents=frozenset({"viewer_agent"})))
 
 
 def unfinished_authorship(
     sandbox: Path, scope: str | None, waves: tuple[str, ...] | None = None,
+    *, exclude_agents: frozenset[str] = frozenset(),
 ) -> tuple[str, ...]:
     """Name unfinished latest calls from the cloud-hydrated vendor checkpoint.
 
@@ -195,7 +203,9 @@ def unfinished_authorship(
         rows = effective_calls(con, sandbox.name, scope)
         return tuple(
             f"{r['agent']}:{r['target'] or 'main'}" for r in rows
-            if r['status'] != 'complete' and (waves is None or str(r['wave']) in waves)
+            if r['status'] != 'complete'
+            and r['agent'] not in exclude_agents
+            and (waves is None or str(r['wave']) in waves)
         )
     except sqlite3.DatabaseError:
         return ()

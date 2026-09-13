@@ -1,18 +1,26 @@
 ---
 aliases: [story atom runner, vendor subprocess, storyatom adapter]
 tags: [type/concept, area/pipeline, project/morpheus-wire, project/story-atom]
-updated: 2026-09-12
+updated: 2026-09-13
 source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · vendors/STORY_ATOM_REF · scripts/restore_story_atom.sh
 ---
 # Story Atom Runner
 
 The current integration pins merged Story Atom main
-`5dfacb8cd4a848d08f1e06c8ad1db454f0e28b29` (#130). Morpheus runs its ordinary CLI
+`a8d665436b55c73cf99561a31208381b98977ecf` (consumer-profile follow-up to #130).
+Morpheus runs its ordinary CLI
 through the cloud submission journal: exact request/checkpoint persistence before
 POST, acknowledgement before deferred retrieval, and raw response before semantic
 validation. Existing unresolved legacy attempts stay blocked. Global Viewer gets
 one 1,800-second provider window and a measured output-capacity check. See
 [[Semantic Submission Recovery]] for provider limitations and cold-restore proof.
+
+Morpheus invokes the vendor with the explicit `morpheus` consumer profile. The
+vendor roster still registers `viewer_agent` for standalone Story Atom and other
+consumers, but `agents_for` excludes it from Morpheus dispatch at wave 3.5; the
+wave remains active for movement, states and Presence. Morpheus readiness likewise
+ignores only unfinished Viewer calls, so legacy Viewer work cannot block the
+outline while unfinished required authorship remains a hard failure.
 
 Source-authority recovery uses the audited `Store.retire_source_dialogue`
 operation introduced in Story Atom `6a9c9d2ad162a2c8fcbead985dd1cd0894fed90a`.
