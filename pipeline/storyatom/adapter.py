@@ -1392,10 +1392,41 @@ def _clear_retry_checkpoint(sandbox_dir: Path) -> None:
         _retry_checkpoint_path(sandbox_dir).unlink()
 
 
+def _checkpoint_stage1_config(sandbox_dir: Path, config: dict, scope: str) -> dict:
+    """Use the same hydrated intake policy as the vendor's resumed invocation.
+
+    Missing policy cannot authorize a new freedom tier through environment or
+    onboarding defaults. Historical absent expand_prompt means false in the
+    vendor resolver; a present value must be an actual boolean.
+    """
+    try:
+        status = json.loads((sandbox_dir / "status.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: intake policy is unavailable; restore its cloud checkpoint") from exc
+    if not isinstance(status, dict) or status.get("project_id") != sandbox_dir.name:
+        raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: checkpoint policy identity is invalid")
+    freedom = status.get("creative_freedom")
+    saved_scope = status.get("scope")
+    expand = status.get("expand_prompt", False)
+    if (
+        not isinstance(freedom, str)
+        or freedom not in {"strict", "balanced", "creative"}
+        or not isinstance(saved_scope, str)
+        or saved_scope not in _SCOPE_STAGE_WAVES
+        or type(expand) is not bool
+    ):
+        raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: checkpoint policy is missing or invalid")
+    if saved_scope != scope:
+        raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: scope differs from intake; restore the original scope or create a new revision")
+    return {**config, "creativeFreedom": freedom, "expandPrompt": expand}
+
+
 def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -> StoryAtomRunResult:
     root = Path(project_dir).resolve(); engine = engine or SubprocessStoryAtomEngine(); config = read_onboarding_config(root)
     project_id = storyatom_project_id(root, config); sandbox = sandbox_root(root); sandbox_dir = sandbox / project_id
     scope = project_scope(root, config); budget = project_frame_budget_int(root, config)
+    if intake_complete(sandbox_dir):
+        config = _checkpoint_stage1_config(sandbox_dir, config, scope)
     from pipeline.source_authority import SourceAuthorityError
     try:
         files = select_intake_files(root, checkpoint=sandbox_dir)

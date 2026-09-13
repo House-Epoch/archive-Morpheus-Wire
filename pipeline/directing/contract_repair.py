@@ -8,7 +8,7 @@ from pipeline.production.board import canonical
 from pipeline.production.retry_policy import repair_retry_limit
 
 
-async def repair_contract(runtime, prepared, directed, *, stage, target, route):
+async def repair_contract(runtime, prepared, directed, *, stage, target, route, allow_new=True):
     """Walk cloud records from the original; never edit or repurchase a receipt."""
     if runtime.context.get('review_policy') != 'automatic_clear':
         return prepared, directed
@@ -28,6 +28,10 @@ async def repair_contract(runtime, prepared, directed, *, stage, target, route):
             break
         predecessor = directed['attempt']['id']
         successor = str(uuid5(UUID(predecessor), 'director-contract-repair/v1'))
+        exists = await runtime._attempt_exists(successor)
+        if not exists and not allow_new:
+            from pipeline.directing.prompts import DirectorInputError
+            raise DirectorInputError('Purchased media requires its original durable Director contract repair')
         bindings = await runtime.client.select_rows('morpheuswire_director_contract_repairs',
             filters={'attempt_id': 'eq.' + successor, 'limit': '1'})
         if bindings:
@@ -63,7 +67,7 @@ async def repair_contract(runtime, prepared, directed, *, stage, target, route):
                               else prepare_video_director(**kwargs))
             reference = await runtime.put(prepared.record())
         # Revalidate the live claim even when binding survived a crash before reserve.
-        if not await runtime._attempt_exists(successor):
+        if not exists:
             await runtime.client.rpc('morpheuswire_bind_director_contract_repair', {
             'p_run_id': runtime.identity['run_id'], 'p_owner_user_id': runtime.identity['user_id'],
             'p_predecessor_id': predecessor, 'p_attempt_id': successor,

@@ -8,6 +8,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {uuid_ossp} from '@electric-sql/pglite/contrib/uuid_ossp';
 
 let db;
+const currentPlan = JSON.parse(await readFile(new URL('../fixtures/spend-authorization.json', import.meta.url), 'utf8'));
 const owner=randomUUID(), other=randomUUID(), sha='a'.repeat(64);
 const revision={story_revision:'story-v1',coverage_revision:'coverage-v1',look_revision:'look-v1',
   catalog_revision:'catalog-v1',board_revision:'board-v1',capability_revision:'cap-v1',budget_revision:'budget-v1',branch_id:'main'};
@@ -21,7 +22,9 @@ async function migration(file) {
   await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));
 }
 before(async()=>{
-  db=await PGlite.create({extensions:{uuid_ossp}});
+  db=process.env.MW_TEST_POSTGRES_DOCKER==='1'
+    ? await (await import('./docker-postgres.mjs')).DockerPostgres.create()
+    : await PGlite.create({extensions:{uuid_ossp}});
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema extensions; create extension "uuid-ossp" with schema extensions; create schema auth; create table auth.users(id uuid primary key);
     create table user_projects(id text primary key,owner_user_id uuid);
@@ -65,7 +68,13 @@ before(async()=>{
   await migration('20260907060000_ms_av_input_failure_recovery.sql');
   await migration('20260907063000_ms_full_av_commitment.sql');
   await migration('20260907064000_ms_reserved_av_capacity.sql');
+  await db.exec('create table morpheuswire_machine_look_verdicts(id uuid primary key)');
+  await migration('20260911055406_ms_spend_authorization_with_legacy_caps.sql');
+  await migration('20260911070000_ms_spend_plan_classification.sql');
+  await migration('20260911180000_ms_current_spend_repair_contract.sql');
+  await migration('20260913052829_align_current_spend_duration_contract.sql');
   await migration('20260913055133_ms_director_contract_repair.sql');
+  await migration('20260913063802_ms_shared_director_repair_admission.sql');
   await db.exec('set role service_role');
 });
 after(async()=>{await db.close();});
@@ -139,7 +148,7 @@ async function asset(project) {
     [id,project,sha,key,{role:'manifest',namespace:'production'}]);
   return {artifact_id:id,sha256:sha,media_type:'application/json',durable_uri:'supabase://assets/'+key};
 }
-async function fresh({category='image',overrides={},slot=true,repair=false,purpose='normal'}={}) {
+async function fresh({category='image',overrides={},slot=true,repair=false,purpose='normal',current=false}={}) {
   const f={run:randomUUID(),director:randomUUID(),media:randomUUID(),observer:randomUUID(),job:randomUUID(),usage:randomUUID(),
     fence:randomUUID(),category,repair,purpose,target:'target-1'};
   f.project='observation-'+f.run;f.stage=category==='image'?'frames':'clips';
@@ -150,7 +159,7 @@ async function fresh({category='image',overrides={},slot=true,repair=false,purpo
   await db.query(`insert into morpheuswire_usage_jobs(id,project_id,user_id,pipeline_job_id,status,run_id,created_at,started_at,completed_at)
     values($1,$2,$3,$4,'running',$5,now()-interval '1 minute',now()-interval '1 minute',null)`,[f.usage,f.project,owner,f.job,job]);
   await db.query(`insert into morpheuswire_project_execution_fences values($1,'held',$2,1,$3,now()+interval '1 hour')`,[f.project,f.fence,f.job]);
-  await rpc('create_production_budget',[f.run,f.project,owner,{...plan,...overrides},revision]);
+  await rpc('create_production_budget',[f.run,f.project,owner,{...(current?currentPlan:plan),...overrides},revision]);
   f.input=await asset(f.project);
   if(slot) await addSlot(f);
   f.ensure=[f.run,owner,f.stage,f.target,f.director,f.media,f.observer,revision,tariff,repair,purpose,f.job,f.fence,1,repair,purpose];
@@ -517,8 +526,8 @@ test('an unapproved replacement cannot take over an observer allocation',async()
   assert.deepEqual(await facts(f),before);
 });
 
-async function contractFixture(category='image') {
-  const f=await fresh({category,overrides:{authorized_micro_usd:7000000,repair_hold_micro_usd:500000}});
+async function contractFixture(category='image',current=false) {
+  const f=await fresh({category,current,overrides:{authorized_micro_usd:7000000,...(current?{}:{repair_hold_micro_usd:500000})}});
   const allocation=await rpc('ensure_observer_commitment',f.ensure);
   await rpc('reserve_director_request',reasoning(f));await beginDirector(f);
   const provider=randomUUID();
@@ -578,4 +587,123 @@ test('contract repair rejects exhausted shared repair allowance',async()=>{
   const {f,args,allocation}=await contractFixture();
   await db.query("update morpheuswire_production_budgets set plan=jsonb_set(plan,'{contract_repair_call_cap}','0') where id=$1",[f.run]);
   await assert.rejects(rpc('bind_director_contract_repair',args),/production_rewrite_retry_limit/);
+});
+
+async function nextMixedRepair(f,predecessor,kind) {
+  const paid=(await db.query('select * from morpheuswire_production_attempts where id=$1',[predecessor])).rows[0];
+  const outputRow=(await db.query('select * from morpheuswire_project_assets where id=$1',[paid.artifact_id])).rows[0];
+  const output={artifact_id:outputRow.id,sha256:outputRow.checksum_sha256,media_type:outputRow.content_type,
+    durable_uri:'supabase://'+outputRow.storage_bucket+'/'+outputRow.storage_object_path};
+  await db.exec('reset role');
+  const successor=(await db.query('select extensions.uuid_generate_v5($1,$2) id',[predecessor,kind==='summary'?'director-contract-repair/v1':'renderer-prompt-repair/v1'])).rows[0].id;
+  await db.exec('set role service_role');
+  const rejected={envelope:{decision_summary:'a',result:{decision_summary:'b'}}};
+  const feedback=kind==='summary'?{contract_feedback:{format:'ms.director_contract_repair/v1',actor:'machine',previous_attempt_id:predecessor,
+    previous_decision_reference:output,previous_decision_canonical:JSON.stringify(rejected),
+    source_error:{system:'story_atom',code:'STALE_CONTEXT',pointer:'/decision_summary'}}}:
+    {compiler_feedback:{format:'ms.renderer_prompt_repair/v1',actor:'machine',previous_attempt_id:predecessor,
+      previous_decision_reference:output,measurement:'Prompt has 4590 Unicode characters; profile permits 4096.'}};
+  const input={format:'morpheus.video_director_input/v2',task_json:JSON.stringify({CALL:{decision_id:'direction_'+successor},EXECUTION:feedback})};
+  const raw=JSON.stringify(input),ref=await asset(f.project),hash=createHash('sha256').update(raw).digest('hex');
+  await db.query('update morpheuswire_project_assets set checksum_sha256=$2 where id=$1',[ref.artifact_id,hash]);ref.sha256=hash;
+  return {kind,successor,args:[f.run,owner,predecessor,successor,ref,raw,f.job,f.fence,1]};
+}
+const bindMixed=r=>rpc(r.kind==='summary'?'bind_director_contract_repair':'bind_clip_director_rewrite',r.args);
+async function settleMixed(f,r) {
+  const reserve=reasoning(f);reserve[2]=r.successor;reserve[5]=true;reserve[11]='contract_repair';reserve[12]=r.args[4];
+  await rpc('reserve_director_request',reserve);
+  await rpc('begin_director_request',[f.run,owner,r.successor,f.job,f.fence,1,sha]);
+  const provider=randomUUID();
+  await rpc('record_production_receipt',[f.run,owner,r.successor,sha,provider,
+    {provider:'xai',model:'grok-test',operation:'responses',request_id:provider,response_digest:sha}]);
+  const output=await asset(f.project),rejected={envelope:{decision_summary:'a',result:{decision_summary:'b'}}};
+  const hash=createHash('sha256').update(JSON.stringify(rejected)).digest('hex');
+  await db.query("update morpheuswire_project_assets set checksum_sha256=$2,metadata=jsonb_set(metadata,'{role}','\"observation\"') where id=$1",[output.artifact_id,hash]);output.sha256=hash;
+  await rpc('record_production_response',[f.run,owner,r.successor,sha,provider,output]);
+  await rpc('settle_director_request',[f.run,owner,r.successor,1000,0,'delivered',output.artifact_id,
+    {request_id:provider,status:'succeeded',response_digest:hash,actual_micro_usd:1000,actual_generated_ms:0},
+    {input_tokens:100,output_tokens:10,cost_in_usd_ticks:10000000}]);
+}
+async function bindingFacts(f) {
+  return (await db.query(`select 'summary' kind,r.* from morpheuswire_director_contract_repairs r
+    join morpheuswire_observer_commitments c on c.id=r.commitment_id where c.run_id=$1
+    union all select 'renderer' kind,r.* from morpheuswire_clip_director_rewrites r
+    join morpheuswire_observer_commitments c on c.id=r.commitment_id where c.run_id=$1 order by created_at,attempt_id`,[f.run])).rows;
+}
+for(const current of [false,true]) for(const first of ['summary','renderer'])
+test(`${current?'current':'legacy'} ${first} first shares durable repair allowance across both orders and cold replays`,async()=>{
+  const {f,allocation}=await contractFixture('video',current),original=(await facts(f)).attempts[0];
+  const limit=current?3:2,repairs=[];
+  let previous=f.director;
+  for(let i=0;i<limit;i++) {
+    const kind=i%2===0?first:(first==='summary'?'renderer':'summary');
+    const r=await nextMixedRepair(f,previous,kind),binding=await bindMixed(r);
+    assert.equal(binding.commitment_id,allocation.id);
+    // Replay from serialized durable arguments, with no in-memory lineage cache.
+    assert.deepEqual(await bindMixed(JSON.parse(JSON.stringify(r))),binding);
+    await settleMixed(f,r);repairs.push(r);previous=r.successor;
+  }
+  const before=await facts(f),bindings=await bindingFacts(f);
+  assert.ok(before.budget.committed_micro_usd+before.budget.held_micro_usd<before.budget.plan.authorized_micro_usd);
+  for(const kind of ['summary','renderer']) {
+    const excess=await nextMixedRepair(f,previous,kind);
+    await assert.rejects(bindMixed(excess),/production_rewrite_retry_limit/);
+    const bypass=reasoning(f);bypass[2]=excess.successor;bypass[5]=true;bypass[11]='contract_repair';bypass[12]=excess.args[4];
+    await assert.rejects(rpc('reserve_director_request',bypass),/production_(observer_commitment_required|run_purpose_limit|target_attempt_limit)/);
+  }
+  assert.deepEqual(await facts(f),before);assert.deepEqual(await bindingFacts(f),bindings);
+  assert.deepEqual(before.attempts.find(a=>a.id===f.director),original);
+  for(const r of repairs) await bindMixed(JSON.parse(JSON.stringify(r)));
+  assert.deepEqual(await facts(f),before);assert.deepEqual(await bindingFacts(f),bindings);
+});
+for(const current of [false,true]) for(const kind of ['summary','renderer']) for(const failure of ['fence','cancel','unknown'])
+test(`${current?'current':'legacy'} mixed ${kind} rejects ${failure} without admitting or charging`,async()=>{
+  const {f}=await contractFixture('video',current),first=await nextMixedRepair(f,f.director,kind==='summary'?'renderer':'summary');
+  await bindMixed(first);await settleMixed(f,first);
+  const next=await nextMixedRepair(f,first.successor,kind);
+  if(failure==='fence') next.args[7]=randomUUID();
+  if(failure==='cancel')await db.query('update morpheuswire_pipeline_jobs set cancel_requested=true where id=$1',[f.job]);
+  if(failure==='unknown')await db.query("update morpheuswire_production_attempts set status='submitted',outcome=null,actual_micro_usd=null where id=$1",[first.successor]);
+  const before=await facts(f),bindings=await bindingFacts(f);
+  await assert.rejects(bindMixed(next),/production_(claim|rewrite|execution|stale_fence)/);
+  assert.deepEqual(await facts(f),before);assert.deepEqual(await bindingFacts(f),bindings);
+});
+for(const current of [false,true]) test(`${current?'current':'legacy'} competing repair admissions cannot consume the last allowance twice`,async()=>{
+  const {f}=await contractFixture('video',current),limit=current?3:2;
+  let previous=f.director;
+  for(let i=0;i<limit-1;i++){const r=await nextMixedRepair(f,previous,'summary');await bindMixed(r);await settleMixed(f,r);previous=r.successor;}
+  const candidates=await Promise.all(['summary','renderer'].map(kind=>nextMixedRepair(f,previous,kind)));
+  // PGlite serializes submitted queries. This proves both entry points use the
+  // same atomic admission/count; it is not a two-server lock-contention test.
+  const results=await Promise.allSettled(candidates.map(bindMixed));
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.match(results.find(r=>r.status==='rejected').reason.message,/production_rewrite_retry_limit/);
+  assert.equal((await bindingFacts(f)).length,limit);
+});
+test('shared capacity helper is private, and both bindings lock the same budget before admission',async()=>{
+  assert.equal((await db.query("select has_function_privilege('service_role','morpheuswire_assert_director_repair_capacity(uuid,jsonb)','execute') allowed")).rows[0].allowed,false);
+  for(const name of ['morpheuswire_bind_director_contract_repair','morpheuswire_bind_clip_director_rewrite']) {
+    const body=(await db.query("select prosrc from pg_proc where proname=$1",[name])).rows[0].prosrc;
+    assert.ok(body.indexOf('where id=p_run_id for update')<body.indexOf('morpheuswire_assert_director_repair_capacity'));
+  }
+});
+
+for(const current of [false,true]) test(`real PostgreSQL ${current?'current':'legacy'} concurrent last-slot admission`,
+  {skip:process.env.MW_TEST_POSTGRES_DOCKER!=='1'},async()=>{
+  const {f}=await contractFixture('video',current),limit=current?3:2;
+  let previous=f.director;
+  for(let i=0;i<limit-1;i++){const r=await nextMixedRepair(f,previous,'summary');await bindMixed(r);await settleMixed(f,r);previous=r.successor;}
+  const candidates=[];
+  for(const kind of ['summary','renderer'])candidates.push(await nextMixedRepair(f,previous,kind));
+  const before=await facts(f),release=await db.lockBudget(f.run);
+  let pending;
+  try {
+    pending=Promise.allSettled(candidates.map(bindMixed));
+    await db.waitForBlockedAdmissions(2);
+  } finally {await release();}
+  const results=await pending;
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.match(results.find(r=>r.status==='rejected').reason.message,/production_rewrite_retry_limit/);
+  assert.equal((await bindingFacts(f)).length,limit);
+  assert.deepEqual(await facts(f),before);
 });

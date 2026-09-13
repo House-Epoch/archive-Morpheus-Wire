@@ -375,6 +375,7 @@ def test_run_stage1_skips_intake_when_source_grid_exists(
     grid = sandbox_root(project) / "blue_door_001" / "source" / "grid.json"
     grid.parent.mkdir(parents=True)
     grid.write_text("{}", encoding="utf-8")
+    (grid.parent.parent / "status.json").write_text(json.dumps({"project_id": "blue_door_001", "creative_freedom": "balanced", "scope": "feature-length", "expand_prompt": False}), encoding="utf-8")
     recorder = _RunRecorder()
     monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
 
@@ -413,6 +414,7 @@ def test_run_stage1_requests_wrap_authoring_after_unpaid_bags(tmp_path: Path) ->
     grid = sandbox_root(project) / "blue_door_001" / "source" / "grid.json"
     grid.parent.mkdir(parents=True)
     grid.write_text("{}", encoding="utf-8")
+    (grid.parent.parent / "status.json").write_text(json.dumps({"project_id": "blue_door_001", "creative_freedom": "balanced", "scope": "feature-length", "expand_prompt": False}), encoding="utf-8")
     calls: list[tuple[str, ...]] = []
 
     class _WrapRecoveryEngine(StoryAtomEngine):

@@ -55,12 +55,17 @@ async def test_contract_successor_rehydrates_cloud_and_never_repurchases(crash_b
         assert len(bindings) == 1 and not attempts
         director.reserve.reset_mock(side_effect=True)
         director.reserve.side_effect = reserve
+    if not crash_before_reserve:
+        from pipeline.directing.prompts import DirectorInputError
+        with pytest.raises(DirectorInputError, match='Purchased media'):
+            await repair_contract(worker(), prepared, stopped, stage='frames', target='frame', route='route', allow_new=False)
+        assert not bindings and not attempts
     updated, result = await repair_contract(worker(), prepared, stopped, stage='frames', target='frame', route='route')
     assert result['status'] == 'direction_ready'
     assert json.loads(updated.assembled.task_json)['TARGET_FRAME'] == task['TARGET_FRAME']
     assert rejected['decision_summary'] != rejected['result']['decision_summary']
     del updated  # A replacement worker restores the successor from cloud bytes.
-    updated, result = await repair_contract(worker(), prepared, stopped, stage='frames', target='frame', route='route')
+    updated, result = await repair_contract(worker(), prepared, stopped, stage='frames', target='frame', route='route', allow_new=False)
     assert result['status'] == 'direction_ready'
     assert director.reserve.await_count == 1
     assert director.restore_input.await_count == 1 + int(crash_before_reserve)

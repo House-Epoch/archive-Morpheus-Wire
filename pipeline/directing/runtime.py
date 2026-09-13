@@ -670,7 +670,8 @@ class DirectorRuntime:
             if directed['status'] == 'needs_input' and directed.get('repair_classification') == 'contract_repair':
                 from pipeline.directing.contract_repair import repair_contract
                 prepared, directed = await repair_contract(self, prepared, directed, stage=stage,
-                    target=target, route=director_route(self.config))
+                    target=target, route=director_route(self.config),
+                    allow_new=not await self._attempt_exists(prospective_media_id))
                 input_ref = await self.put(prepared.record())
             if directed['status'] != 'direction_ready':
                 return await self._pending(directed, stage, target, completed, total)
