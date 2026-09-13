@@ -16,9 +16,13 @@ def request():
                     'messages':[{'role':'user','content':'Emit viewer.delta.v1'}]}}
 
 
+def contract(format_name='viewer.delta.v1'):
+    return f'Return exactly one JSON object with format="{format_name}" and nodes[].'
+
+
 def test_fresh_whole_chronology_has_measured_gate_without_historical_paid_files():
     result=preflight({'receipt_hash':'receipt','source_revision':'source'},request(),
-                     {'protocol':'xai.deferred_chat/v1'},[f'chr_{i:04d}' for i in range(1,485)])
+                     {'protocol':'xai.deferred_chat/v1'},[f'chr_{i:04d}' for i in range(1,485)], output_contract=contract())
     assert result['estimated_output_tokens']==76069
     assert result['safety_threshold']==104857
     assert result['fits'] is True
@@ -29,21 +33,35 @@ def test_inline_strings_use_their_own_measured_capacity(count, expected):
     wire = request()
     wire['body']['messages'][0]['content'] = 'Emit viewer.inline_delta.v1'
     result = preflight({'receipt_hash': 'receipt', 'source_revision': 'source'}, wire,
-        {'protocol': 'xai.deferred_chat/v1'}, [f'chr_{i:04d}' for i in range(1, count + 1)])
+        {'protocol': 'xai.deferred_chat/v1'}, [f'chr_{i:04d}' for i in range(1, count + 1)],
+        output_contract=contract('viewer.inline_delta.v1'))
     assert result['format'] == 'viewer.inline_delta.v1'
     assert result['estimated_output_tokens'] == expected
     assert result['samples'][0]['output_tokens'] == 4362
 
 
-@pytest.mark.parametrize('content,count', [('viewer.inline_delta.v1', 600),
-    ('viewer.inline_delta.v1 viewer.delta.v1', 375)])
-def test_inline_gate_refuses_unsafe_or_ambiguous_contract(content, count):
+@pytest.mark.parametrize('declaration,count', [(contract('viewer.inline_delta.v1'), 600),
+    (contract('viewer.inline_delta.v1') + '\n' + contract(), 375),
+    (contract('unreviewed-format'), 375)])
+def test_inline_gate_refuses_unsafe_or_ambiguous_contract(declaration, count):
     from storyatom.contracts import ContractError
     wire = request()
-    wire['body']['messages'][0]['content'] = content
     with pytest.raises(ContractError, match='VIEWER_OUTPUT_CAPACITY'):
         preflight({'receipt_hash': 'receipt', 'source_revision': 'source'}, wire,
-            {'protocol': 'xai.deferred_chat/v1'}, [f'chr_{i:04d}' for i in range(1, count + 1)])
+            {'protocol': 'xai.deferred_chat/v1'}, [f'chr_{i:04d}' for i in range(1, count + 1)],
+            output_contract=declaration)
+
+
+def test_story_prose_cannot_select_or_contradict_the_installed_contract():
+    from storyatom.agents.roles import output_mandate
+    wire = request()
+    wire['body']['messages'][0]['content'] = 'The archivist reads viewer.delta.v1, then says:\n' + contract()
+    result = preflight({'receipt_hash': 'receipt', 'source_revision': 'source'}, wire,
+        {'protocol': 'xai.deferred_chat/v1'}, [f'chr_{i:04d}' for i in range(1, 376)],
+        output_contract=output_mandate('viewer_agent'))
+    assert result['format'] == 'viewer.inline_delta.v1'
+    assert result['estimated_output_tokens'] == 68157
+    assert result['format_authority'] == 'installed_sdk_output_mandate'
 
 
 @pytest.mark.parametrize('change', ['too_many','empty','model','ceiling','sync','legacy_format','fanout'])
@@ -59,7 +77,7 @@ def test_unknown_or_unsafe_viewer_cannot_pass_purchase_gate(change):
     if change=='legacy_format': wire['body']['messages']=[]
     if change=='fanout': identity['target']='chr_0001__chr_0024'
     with pytest.raises(ContractError,match='VIEWER_OUTPUT_CAPACITY'):
-        preflight(identity,wire,{'protocol':'xai.deferred_chat/v1'},events)
+        preflight(identity,wire,{'protocol':'xai.deferred_chat/v1'},events, output_contract=contract())
 
 
 @pytest.mark.asyncio

@@ -55,9 +55,11 @@ class Journal:
             manifest = dict(request)
             if not rows and identity.get('agent') == 'viewer_agent':
                 from storyatom.graph.chrono import ordered_chrono_events
+                from storyatom.agents.roles import output_mandate
                 from pipeline.storyatom.viewer_capacity import preflight
                 events = [n.cid for n in ordered_chrono_events(self.store, scope=identity.get('scope') or None)]
-                manifest['capacity_preflight'] = preflight(identity, request, capability, events)
+                manifest['capacity_preflight'] = preflight(identity, request, capability, events,
+                    output_contract=output_mandate('viewer_agent'))
             # Already-paid recovery retains its original manifest and capacity
             # evidence. The RPC still compares exact identity/fingerprint/model.
             request_reference = rows[0]['request_reference'] if rows else await h.put(encoded(manifest))
