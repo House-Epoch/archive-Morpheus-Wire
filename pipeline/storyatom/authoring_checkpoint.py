@@ -19,6 +19,7 @@ OUTLINE_WAVES: tuple[str, ...] = (
 
 def incomplete_authoring_frontier(
     sandbox: Path, waves: tuple[str, ...], scope: str | None = None,
+    *, freedom: str | None = None,
 ) -> tuple[str, ...] | None:
     """Recover from the ledger in cloud-hydrated scratch, never file timestamps.
 
@@ -37,7 +38,12 @@ def incomplete_authoring_frontier(
                 return None
             first = min(waves.index(wave) for wave in failed)
             prior = set(waves[:first])
-            if not prior.issubset({str(wave) for wave, status in rows if status == 'complete'}):
+            # STRICT never dispatches DLGX. Its empty wave has no paid receipt;
+            # requiring one drops a later repair back to the entire outline.
+            # Existing failed calls still determine `first` above, and unknown
+            # policy or any other missing wave remains fail-closed.
+            inactive = {'3.2'} if freedom == 'strict' else set()
+            if not prior.issubset({str(wave) for wave, status in rows if status == 'complete'} | inactive):
                 return None
             stale = con.execute('''SELECT wave FROM nodes WHERE project=?
                 AND is_current=1 AND stale<>0 AND (? IS NULL OR scope IS NULL OR scope=?)''',
