@@ -64,8 +64,19 @@ class Journal:
             data = {**{k: request[k] for k in ('request_fingerprint','provider','model','conversation_id')},
                     'identity': identity, 'request_reference': request_reference, 'capability': capability}
             if not rows:
+                logical = 'story_atom/'+identity['project']+'/store.db'
                 pointers = await h.client.select_rows('morpheuswire_project_assets', filters={
-                    'project_id': 'eq.'+h.project, 'logical_path': 'eq.story_atom/'+identity['project']+'/store.db', 'limit':'1'})
+                    'project_id': 'eq.'+h.project, 'logical_path': 'eq.'+logical, 'limit':'1'})
+                # Fresh projects can race the first paid call against the initial
+                # store.db cloud sync (live 2026-09-13 orchid v3). Wait briefly
+                # for the exact pointer; stay fail-closed if it never appears.
+                if len(pointers) != 1:
+                    for _ in range(20):
+                        await asyncio.sleep(0.5)
+                        pointers = await h.client.select_rows('morpheuswire_project_assets', filters={
+                            'project_id': 'eq.'+h.project, 'logical_path': 'eq.'+logical, 'limit':'1'})
+                        if len(pointers) == 1:
+                            break
                 if len(pointers) != 1:
                     raise RuntimeError('Cloud checkpoint authority required before semantic submission')
                 # Read the pointer before snapshotting; CAS rejects any intervening
