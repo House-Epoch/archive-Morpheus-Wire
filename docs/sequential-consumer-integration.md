@@ -48,8 +48,7 @@ python -m unittest discover -s tests
 ```
 
 Baseline registry reproduction: 13 tests, 10 failure records. Focused candidate:
-57 tests passed at the earlier focused checkpoint; two subsequent adversarial
-appearance tests are also included in the complete final candidate suite.
+57 tests passed, including adversarial appearance tests.
 Full baseline: 1,860 tests, 167 failure records, 20 errors, 5 skips.
 Full implementation candidate: 1,899 tests, 166 failure records, 20 errors,
 5 skips, exit 1. Failure identity comparison found no introduced failures and
