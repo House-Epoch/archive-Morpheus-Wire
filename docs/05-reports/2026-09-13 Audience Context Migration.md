@@ -1,5 +1,7 @@
 # Audience context migration verification
 
+Draft reviews: [Story Atom #137](https://github.com/House-Epoch/story-atom/pull/137) and [Morpheus #789](https://github.com/House-Epoch/morpheus-wire/pull/789).
+
 Candidate work only; no protected-main merge, production deployment, database migration or paid canary was performed.
 
 Frozen comparison revisions: Story Atom `d9438e1f2ca211553c9360845e029eedeb173814`; Morpheus `cab1385e34027a1518db43c798969e24ac0029d3`. Published Story Atom candidate: `e395db5a011ad6bbff8089cee2e8014db5e9476c`. Implementation branch in both repositories: `codex/audience-context-migration-20260913`.
@@ -17,8 +19,9 @@ Semantic acceptance now rolls back rejected response batches atomically, retaini
 - Story Atom focused regression and migration suite: 120 passed (CLI, scorecards, diagnostics, routing, optional context, atomic acceptance, single-call behavior, historical Chrono publication and body reference validation).
 - Story Atom Store, retirement, routing and production/visual boundary suite: 126 passed.
 - Morpheus historical package and package smoke suite: 79 passed.
+- Vendor pin checks: 15 passed; pin file, committed gitlink and submodule HEAD agree.
 - Studio `npm run build:web`: TypeScript and production Vite build passed.
-- Baseline full Story Atom suite: 1,927 tests, 166 failures and 20 errors. Candidate full comparison: 1,912 tests, 166 failures and 22 errors. Five newly failing cases were then corrected and passed in the 120-test focused run. The unchanged baseline failures are not a green full-suite claim.
+- Baseline full Story Atom suite: 1,927 tests, 166 failures and 20 errors. Final candidate full suite: 1,913 tests, 164 failures and 19 errors, with zero newly failing case names relative to baseline. The 183 remaining failures/errors also fail on the frozen baseline. Exact failure sets and log hashes are recorded in `evidence/2026-09-13-audience-context/suite-comparison.json`; this is not a green full-suite claim.
 
 ## Browser proof
 
