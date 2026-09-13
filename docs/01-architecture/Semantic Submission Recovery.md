@@ -93,3 +93,22 @@ explicit reconciliation policy authorizes a bounded replacement. This protocol
 cannot manufacture a retrieval identity for a past synchronous request.
 
 Related: [[Reliability Contract]] · [[Story Atom Runner]] · [[Media Layer]]
+
+## Legacy unknown policy under implementation
+
+The operator selected a minimum cooling period of **24 hours after the original
+submission**. Selecting this duration does not authorize a replacement. Expiry
+alone never permits a provider call, and ordinary Retry remains blocked.
+
+If the original submission timestamp cannot be proven, a durable timestamp
+known to be later than that submission may provide a conservative cooling basis.
+Do not infer a start time by subtracting a configured timeout. Reject missing,
+malformed or timezone-free timestamps. For Orchid #76, the terminal job timestamp
+is `2026-09-12T19:28:17.202519Z`; using that conservative basis gives an earliest
+policy boundary of `2026-09-13T19:28:17.202519Z` (12:28 p.m. Phoenix).
+
+This boundary is one prerequisite, not scheduled work or an approval. Capacity
+review, unchanged source/dependencies, absence of response/cost/retrieval evidence,
+no later Viewer submission, and explicit authorization of exactly one separate
+replacement are still required. The original unknown outcome and unknown cost
+must remain immutable. The policy is not yet exposed or enabled in production.

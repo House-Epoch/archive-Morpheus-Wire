@@ -106,3 +106,17 @@ changes. The activity strip also retains unresolved authoring failures instead
 of treating them as superseded by an inferred reference phase. Its stopped
 status is independently tested. This correction requires its own CI, deployment
 and live Orchid check.
+
+[#777](https://github.com/House-Epoch/morpheus-wire/pull/777) subsequently passed
+all four PR checks and deployed `83c27c0fe6b327980b466550ce584b33af3cbc37` to
+both web and worker. Both report actual Story Atom equal to the expected
+`5dfacb8cd4a848d08f1e06c8ad1db454f0e28b29` pin. The
+[post-deploy probe](https://github.com/House-Epoch/morpheus-wire/actions/runs/34726797142)
+passed three signed-in checks with zero gateway stalls across 110 log lines;
+the highest route p95 was 418 ms against a 1,500 ms budget.
+
+The owner-signed-in browser reopened the same Orchid project on this exact
+revision. Header, Project tab and document all showed “Story needs repair.”
+World had no “Creating” cue; Frames and Video remained disabled. The silent
+event showed “No dialogue in this moment.” Credits used remained 0 and the
+wallet displayed 8,018. No recovery or provider action was invoked.
