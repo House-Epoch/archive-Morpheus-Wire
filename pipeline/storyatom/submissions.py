@@ -49,13 +49,19 @@ class Journal:
     async def prepare(self, identity, request, capability):
         h = self.host
         async with h.prepare_lock:
-            # The immutable wire request contains no credentials. Conversation
-            # identity participates in this hash even when carried in a header.
-            request_reference = await h.put(encoded(request))
-            data = {**{k: request[k] for k in ('request_fingerprint','provider','model','conversation_id')},
-                    'identity': identity, 'request_reference': request_reference, 'capability': capability}
             rows = await h.client.select_rows('morpheuswire_semantic_submissions',
                 filters={'id': 'eq.'+identity['attempt_id'], 'project_id': 'eq.'+h.project, 'limit': '1'})
+            manifest = dict(request)
+            if not rows and identity.get('agent') == 'viewer_agent':
+                from storyatom.graph.chrono import ordered_chrono_events
+                from pipeline.storyatom.viewer_capacity import preflight
+                events = [n.cid for n in ordered_chrono_events(self.store, scope=identity.get('scope') or None)]
+                manifest['capacity_preflight'] = preflight(identity, request, capability, events)
+            # Already-paid recovery retains its original manifest and capacity
+            # evidence. The RPC still compares exact identity/fingerprint/model.
+            request_reference = rows[0]['request_reference'] if rows else await h.put(encoded(manifest))
+            data = {**{k: request[k] for k in ('request_fingerprint','provider','model','conversation_id')},
+                    'identity': identity, 'request_reference': request_reference, 'capability': capability}
             if not rows:
                 pointers = await h.client.select_rows('morpheuswire_project_assets', filters={
                     'project_id': 'eq.'+h.project, 'logical_path': 'eq.story_atom/'+identity['project']+'/store.db', 'limit':'1'})

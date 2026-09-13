@@ -100,7 +100,18 @@ Story Atom #131 is merged as `f609fbcd5a1379746f35a9912668bff075060bf5`.
 The pending Morpheus branch pins this published commit in both authorities.
 It introduces the compact whole-chronology Viewer wire contract and optional
 SDK policy checks, but no host resolver is configured in production. The
-operational authorization/dispatch transaction remains a release prerequisite.
+operational authorization/dispatch transaction remains a prerequisite for the
+legacy replacement, independent of a fresh-project regression.
+
+Fresh Viewer purchases also pass a Morpheus journal preflight, even without
+project-local historical usage files. It uses the two reviewed compact xAI
+tokenizer samples against the actual current chronology and request output
+ceiling. An unmeasured model/format, synchronous transport, empty chronology,
+partitioned target or estimate above 80% of the ceiling stops before durable
+submission preparation and before any provider POST. The exact event-order hash,
+request fingerprint, source/receipt identity and estimate are saved in the
+immutable request manifest. An existing paid submission retains its original
+manifest and can be recovered without re-running a new-purchase capacity gate.
 
 The operator selected a minimum cooling period of **24 hours after the original
 submission**. Selecting this duration does not authorize a replacement. Expiry
