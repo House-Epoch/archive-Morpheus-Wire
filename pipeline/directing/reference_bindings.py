@@ -6,6 +6,13 @@ from pipeline.directing.sequential_contract import (
     SequentialContractError, validate_state_reference_coverage,
 )
 
+from pipeline.directing.reference_inputs import (
+    CATALOG_REFERENCE_POLICY, CatalogReferenceError, CatalogReferenceInputs,
+    validate_catalog_selection,
+)
+
+# Retained for exact saved experimental-request compatibility. New sequential
+# requests use CATALOG_REFERENCE_POLICY and the existing reference catalog.
 STATE_REFERENCE_POLICY = 'ms.state_reference_closure/v1'
 
 
@@ -63,22 +70,34 @@ def validate_candidates(call: dict, selections=None) -> dict[str, dict]:
 
 
 def validate_selected_bindings(call: dict, bindings: list[dict], *,
-                               depicted_states_by_artifact: Mapping[str, tuple[str, ...]] | None = None) -> None:
-    """Check selection against runtime-verified depiction evidence.
+                               depicted_states_by_artifact: Mapping[str, tuple[str, ...]] | None = None,
+                               catalog_inputs: CatalogReferenceInputs | None = None) -> None:
+    """Check selected images against the explicitly saved reference policy.
 
-    For the new state policy, callers must derive depiction bindings from the
-    exact authorized immutable artifacts. This is a separate input, never a
-    model-authored field or inferred union of source/provenance identities.
-    The pure validator does not inspect pixels or authenticate the caller.
+    New catalog policy uses the existing approved cast/location/prop plates and
+    actual attachments. It does not require a new depiction-certification pass.
+    The earlier state policy retains its exact evidence argument for recovery.
+    Neither runtime input may be populated from model-authored provenance.
     """
     candidates = validate_candidates(call)
     policy = call.get('reference_policy')
-    if policy not in (None, STATE_REFERENCE_POLICY):
+    if policy not in (None, STATE_REFERENCE_POLICY, CATALOG_REFERENCE_POLICY):
         raise DirectorInputError('Unsupported saved state-reference policy')
     if not isinstance(bindings, list) or any(not isinstance(row, dict) for row in bindings):
         raise DirectorInputError('Selected bindings must be a list of objects')
+    if any(not isinstance(row.get('binding_id'), str) or not row['binding_id'] for row in bindings):
+        raise DirectorInputError('Selected bindings require explicit binding identities')
     if policy == STATE_REFERENCE_POLICY and not isinstance(depicted_states_by_artifact, Mapping):
         raise DirectorInputError('State-reference policy requires verified depiction bindings')
+    if policy == CATALOG_REFERENCE_POLICY:
+        try:
+            validate_catalog_selection(
+                bindings, inputs=catalog_inputs,
+                required_state_ids=call.get('required_state_ids'),
+                required_variant_ids=call.get('required_reference_variant_ids'),
+            )
+        except CatalogReferenceError as exc:
+            raise DirectorInputError(str(exc)) from exc
     supplied_states = set()
     for binding in bindings:
         original = candidates.get(binding.get('binding_id'))
