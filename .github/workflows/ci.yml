@@ -5,7 +5,9 @@ on:
   push:
     branches: [main, master, dev]
   pull_request:
-    branches: [main, master, dev]
+    # The sequential integration is reviewed on the recovery/contract stack.
+    # Include its target so draft integration PRs receive the same checks.
+    branches: [main, master, dev, codex/pipeline-contract-alignment]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
