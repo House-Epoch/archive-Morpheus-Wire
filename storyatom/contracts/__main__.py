@@ -18,13 +18,27 @@ def main() -> int:
         request = json.load(sys.stdin)
         operation = request["operation"]
         result = None
-        if operation == "validate":
+        if operation == "resolve_appearances":
+            from .appearance import resolve_appearances
+            result = resolve_appearances(**request['context'])
+        elif operation == "semantic_profile":
+            from .semantic_profile import semantic_profile
+            result = semantic_profile(**request['context'])
+        elif operation == "validate":
             validate(request["type"], request["value"])
         elif operation == "direction":
             validate_direction(request["envelope"], **request["context"])
         elif operation == "video_direction":
             from .video import validate_video_tool_decision
             validate_video_tool_decision(request["decision"], **request["context"])
+        elif operation == "prepare_direction_content":
+            from .direction_content import prepare_direction_content
+            result = prepare_direction_content(**request["context"])
+        elif operation == "compose_direction_content":
+            from .direction_content import compose_direction_content
+            if set(request) != {"operation", "prepared", "raw_response"}:
+                raise ContractError("INVALID_REQUEST", "/", "only new single-summary content is accepted")
+            result = compose_direction_content(prepared=request["prepared"], raw_response=request["raw_response"])
         elif operation == "director_context":
             from storyatom.package.director_context import compile_director_context
             from storyatom.package.projected_store import ProjectedStore

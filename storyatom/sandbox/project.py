@@ -52,7 +52,17 @@ class SandboxProject:
         expand_prompt: bool = False,
         waves: list[str] | None = None,
         project_id: str | None = None,
+        story_profile: str | None = None,
     ) -> "SandboxProject":
+        profile_fields = {}
+        if story_profile is not None:
+            from storyatom.contracts.semantic_profile import semantic_profile
+            selected = semantic_profile(profile=story_profile, freedom=creative_freedom,
+                scope=scope, expand_prompt=expand_prompt)
+            profile_fields = {'story_profile': story_profile, 'output_contract': selected['output_contract']}
+            if waves is not None and waves != selected['waves']:
+                raise SandboxError('Semantic-only intake waves must match the executable profile')
+            waves = selected['waves']
         sandbox_root = sandbox_root.resolve()
         sandbox_root.mkdir(parents=True, exist_ok=True)
         pid = project_id or f"{_slug(name)}-{uuid.uuid4().hex[:10]}"
@@ -73,6 +83,7 @@ class SandboxProject:
                 "scope": scope,
                 "frame_budget": int(frame_budget or 0),
                 "expand_prompt": bool(expand_prompt),
+                **profile_fields,
                 # The wave order, not a per-scope plan. Where a scope branches —
                 # the exclusive wave-4 agent, the wave 5 a trailer skips, the
                 # wave a STRICT tier does not call — the branch is resolved by
