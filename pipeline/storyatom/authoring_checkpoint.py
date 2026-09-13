@@ -133,7 +133,14 @@ def stage3_authorship_complete(sandbox: Path, scope: str) -> bool:
         if not con.execute("select 1 from sqlite_master where type='table' and name='authoring_calls'").fetchone():
             return False
         rows = effective_calls(con, sandbox.name, scope)
-        stage_rows = [row for row in rows if row['wave'] not in {'6','7','8','9','10','11'}]
+        # Morpheus has zero Viewer obligation (handoff §6 / consumer=morpheus).
+        # Unfinished viewer_agent must not poison stage-three recovery or
+        # script_tail_resume_ready the way required outline agents still do.
+        stage_rows = [
+            row for row in rows
+            if row['wave'] not in {'6','7','8','9','10','11'}
+            and row['agent'] != 'viewer_agent'
+        ]
         if not stage_rows or any(row['status'] != 'complete' for row in stage_rows):
             return False
         if con.execute('''select 1 from nodes where project=? and is_current=1
