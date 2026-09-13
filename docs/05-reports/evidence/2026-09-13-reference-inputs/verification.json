@@ -1,0 +1,55 @@
+{
+  "base_sha": "5fe5d2ae1f0c3812df4ea58fdbfad204a6c00c40",
+  "python": "3.13.5",
+  "platform": "Linux",
+  "verification_scope": "Selected-module unit tests with metadata fixtures; not full application, cloud, browser, provider, or visual evidence",
+  "tests": {
+    "baseline": 60,
+    "new": 37,
+    "total": 97,
+    "failures": 0,
+    "skips": 0,
+    "exit_code": 0,
+    "command": "python -m unittest discover -s tests -p 'test_*.py' -v",
+    "log_sha256": "528c2f0959b21f35895517b53d1eefc256d23b2aaaea8f61ab980ee85e34a05d"
+  },
+  "compileall_exit_code": 0,
+  "files": [
+    {
+      "path": "pipeline/directing/reference_inputs.py",
+      "bytes": 9310,
+      "git_blob_sha": "0d63ca89ffa8a7a8d178b4edb2c8c3ee11ee3f26",
+      "sha256": "91c8630311c042863917fc50fe54dc917a28af8dcd14edded53483015c6f794a"
+    },
+    {
+      "path": "pipeline/directing/reference_bindings.py",
+      "bytes": 7830,
+      "git_blob_sha": "94ef7eb9dd57cec8aecad2ad724c79fa751ad223",
+      "sha256": "cfba208c0bae66b4495adb75c3da8cc46181e9126c53c26026e49f0556699609"
+    },
+    {
+      "path": "tests/test_catalog_reference_inputs.py",
+      "bytes": 13089,
+      "git_blob_sha": "b78fc3a59d2eea771142e1781439ae6447a9cfaa",
+      "sha256": "4a5667d140aded0686e2f4f6970ea14d68315e4d85028c926682232ba3bd9397"
+    },
+    {
+      "path": "docs/03-runbooks/Sequential Director Developer Handoffs.md",
+      "bytes": 20978,
+      "git_blob_sha": "82861a7ed35206df61aeecd7aefcbb607eade110",
+      "sha256": "04e13e5231fee0748e26c5ef441ef98b7a907cc36f90c7bcbadcfc1999aa45e5"
+    },
+    {
+      "path": "docs/03-runbooks/Sequential Director Quality Addendum.md",
+      "bytes": 2149,
+      "git_blob_sha": "cdf22d04805e67ca09f4ae313fa295a39a9b4042",
+      "sha256": "2424ae7fde090b7338429818722bc59af0d40299826aa6c72e07a051d9e694d9"
+    },
+    {
+      "path": "docs/05-reports/2026-09-13 Reference Input Alignment.md",
+      "bytes": 7197,
+      "git_blob_sha": "56d381a94279973d7e8e4f211a84baf9c51fea10",
+      "sha256": "de956a39e3d04c0bc1cf9b8793fc5d87971eda3cf5dedd1f7444b6e3ee092a9a"
+    }
+  ]
+}
