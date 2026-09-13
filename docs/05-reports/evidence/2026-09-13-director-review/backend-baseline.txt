@@ -1,0 +1,18 @@
+{
+  "head": "fed20a1a2f402203aa0e8a03adfc53e15ef6d8e9",
+  "command": [
+    "<HOME>\\AppData\\Local\\Programs\\Python\\Python312-arm64\\python.exe",
+    "scripts/ci_compare_failures.py",
+    "--junitxml",
+    ".local/backend-junit.xml"
+  ],
+  "cwd": ".",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:31:18) [MSC v.1943 64 bit (ARM64)]",
+  "exit_code": 1,
+  "seconds": 0.2
+}
+Unexpected pytest failures:
+  - tests/test_storyatom_readiness.py::test_run_stage1_resumes_complete_checkpoint_without_provider_calls
+  - tests/test_supabase_pipeline_worker_ops.py::test_media_style_change_completes_before_subprocess_spawn
+  - tests/test_worker_pipeline_command.py::test_stalled_authoring_recovery_persists_storyatom_store_checkpoint

@@ -1,0 +1,10 @@
+
+ RUN  v3.2.7 <studio-worktree>
+
+ ✓ src/components/ProductionRunModal.refresh.test.tsx (9 tests) 355ms
+ ✓ src/components/ProductionRunModal.test.tsx (43 tests) 1185ms
+
+ Test Files  2 passed (2)
+      Tests  52 passed (52)
+   Start at  00:53:33
+   Duration  2.95s (transform 249ms, setup 0ms, collect 1.12s, tests 1.54s, environment 953ms, prepare 166ms)

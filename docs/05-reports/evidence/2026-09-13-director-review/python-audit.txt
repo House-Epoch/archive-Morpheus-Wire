@@ -1,0 +1,18 @@
+{
+  "head": "f82f020a0a0d74e74f306dbfe841038283ce6a2c",
+  "command": [
+    "<HOME>\\AppData\\Local\\Programs\\Python\\Python312-arm64\\python.exe",
+    "-m",
+    "pip_audit",
+    "--strict",
+    "--desc",
+    "--path",
+    "<HOME>\\AppData\\Local\\Programs\\Python\\Python312-arm64\\Lib\\site-packages"
+  ],
+  "cwd": ".",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:31:18) [MSC v.1943 64 bit (ARM64)]",
+  "exit_code": 1,
+  "seconds": 2.52
+}
+ERROR:pip_audit._cli:directional-engine: Dependency not found on PyPI and could not be audited: directional-engine (0.1.0)

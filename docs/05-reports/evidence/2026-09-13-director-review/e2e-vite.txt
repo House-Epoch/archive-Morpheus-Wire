@@ -1,0 +1,10 @@
+
+  VITE v7.3.6  ready in 617 ms
+
+  ➜  Local:   http://127.0.0.1:5188/
+Browserslist: browsers data (caniuse-lite) is 9 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+12:58:01 AM [vite] (client) page reload playwright-report/index.html
+12:58:01 AM [vite] (client) page reload playwright-report/index.html
+12:59:50 AM [vite] (client) page reload playwright-report/index.html

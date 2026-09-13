@@ -1,0 +1,45 @@
+
+Running 1 test using 1 worker
+
+(node:14596) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:14596) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  1 [chromium] › e2e\workspace-rendering.spec.ts:1000:3 › @smoke timeline media-tools context menus › timeline tour launch walks the Select and Gap tools and switches the live cursor (8.0s)
+
+
+  1) [chromium] › e2e\workspace-rendering.spec.ts:1000:3 › @smoke timeline media-tools context menus › timeline tour launch walks the Select and Gap tools and switches the live cursor
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByText(/every frame and rendered video clip/i)
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" with timeout 5000ms
+      - waiting for getByText(/every frame and rendered video clip/i)
+
+
+      1043 |     // "(n/total)" to the primary button, so match its label loosely.
+      1044 |     const next = page.getByRole('button', { name: /Next/i });
+    > 1045 |     await expect(page.getByText(/every frame and rendered video clip/i)).toBeVisible();
+           |                                                                          ^
+      1046 |     await next.click();
+      1047 |     await expect(page.getByText(/Switch the strip between/i)).toBeVisible();
+      1048 |     await next.click();
+        at <WORKTREE>\apps\morpheus-studio\e2e\workspace-rendering.spec.ts:1045:74
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    output\tour-review-before\workspace-rendering--smoke-bf651-nd-switches-the-live-cursor-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    output\tour-review-before\workspace-rendering--smoke-bf651-nd-switches-the-live-cursor-chromium\video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: output\tour-review-before\workspace-rendering--smoke-bf651-nd-switches-the-live-cursor-chromium\error-context.md
+
+  1 failed
+    [chromium] › e2e\workspace-rendering.spec.ts:1000:3 › @smoke timeline media-tools context menus › timeline tour launch walks the Select and Gap tools and switches the live cursor

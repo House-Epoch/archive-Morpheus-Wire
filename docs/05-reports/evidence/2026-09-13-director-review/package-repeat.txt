@@ -1,0 +1,36 @@
+{
+  "head": "fed20a1a2f402203aa0e8a03adfc53e15ef6d8e9",
+  "command": [
+    "<HOME>\\AppData\\Local\\Programs\\Python\\Python312-arm64\\python.exe",
+    "-m",
+    "pipeline.storyatom.package_smoke",
+    "tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818",
+    ".local/orchid-review-smoke",
+    "--scope",
+    "short-film",
+    "--state",
+    "tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/smoke_production_state.json",
+    "--expectations",
+    "tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/expectations.json",
+    "--expect-trace-hash",
+    "2d93bbc7d15d9a6830b0de1fb00e43db375dd6a5c3e0bab29045b9b91d885649",
+    "--verify-repeat"
+  ],
+  "cwd": ".",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:31:18) [MSC v.1943 64 bit (ARM64)]",
+  "exit_code": 0,
+  "seconds": 1.75
+}
+STORY ATOM PACKAGE SMOKE TRACE
+schema: morpheus.storyatom.package_smoke.v1
+revision: sha256:31653bbfd95f91db405e9f9f63379d395f865e2588898f66bc7b3d424b0d19d8
+lane: video_v2_package
+provider calls: 0
+packages: 328 (cast_base=8, cast_variant=21, clip=30, frame=134, location_base=15, location_variant=96, prop_base=8, prop_variant=16)
+reference branches: gen_reference=31
+readiness: ready_for_generation=23, waiting_for_parent=141, waiting_for_reference=134, waiting_for_story_atom=30
+gaps: 272
+drops: none
+graph handoff: complete
+trace hash: 2d93bbc7d15d9a6830b0de1fb00e43db375dd6a5c3e0bab29045b9b91d885649

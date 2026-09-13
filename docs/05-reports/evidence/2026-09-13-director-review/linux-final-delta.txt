@@ -1,0 +1,10 @@
+Previous HEAD position was fed20a1a Prove offline recovery boundaries and clarify stopped-plan guidance
+HEAD is now at 3a98a9ca Include saved intake policy in completed-checkpoint fixture
+3a98a9ca1ef2712f450229b6f516336ec7552789
+ tests/test_storyatom_readiness.py | 5 +++++
+ 1 file changed, 5 insertions(+)
+Command: python -m pytest -q tests/test_storyatom_readiness.py tests/test_supabase_pipeline_worker_ops.py tests/test_worker_pipeline_command.py --tb=short
+........................................................................ [ 52%]
+.................................................................        [100%]
+137 passed in 1.92s
+Final delta exit code: 0

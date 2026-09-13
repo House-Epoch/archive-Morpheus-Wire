@@ -1,0 +1,18 @@
+{
+  "head": "fed20a1a2f402203aa0e8a03adfc53e15ef6d8e9",
+  "command": [
+    "npx.cmd",
+    "eslint",
+    "."
+  ],
+  "cwd": "apps\\morpheus-studio",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:31:18) [MSC v.1943 64 bit (ARM64)]",
+  "exit_code": 0,
+  "seconds": 24.01
+}
+
+<WORKTREE>\apps\morpheus-studio\src\components\TimelineBar.tsx
+  593:6  warning  React Hook useMemo has a missing dependency: 'getFrameTiming'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+✖ 1 problem (0 errors, 1 warning)

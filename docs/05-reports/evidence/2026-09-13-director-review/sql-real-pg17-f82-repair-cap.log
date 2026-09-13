@@ -1,0 +1,19 @@
+✔ legacy mixed summary rejects fence without admitting or charging (37582.7644ms)
+✔ legacy mixed summary rejects cancel without admitting or charging (11721.8988ms)
+✔ legacy mixed renderer rejects fence without admitting or charging (11353.7341ms)
+✔ legacy mixed renderer rejects cancel without admitting or charging (11808.0519ms)
+✔ current mixed summary rejects fence without admitting or charging (11615.1545ms)
+✔ current mixed summary rejects cancel without admitting or charging (11813.216ms)
+✔ current mixed renderer rejects fence without admitting or charging (11555.3928ms)
+✔ current mixed renderer rejects cancel without admitting or charging (11790.1661ms)
+✔ real PostgreSQL legacy concurrent last-slot admission (18166.1421ms)
+✔ real PostgreSQL current concurrent last-slot admission (17260.0187ms)
+✔ current run-wide four repair cap survives multiple target commitments with remaining money (27778.9479ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 184567.7556

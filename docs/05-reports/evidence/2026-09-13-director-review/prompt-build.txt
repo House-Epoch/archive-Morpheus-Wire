@@ -1,0 +1,14 @@
+{
+  "head": "fed20a1a2f402203aa0e8a03adfc53e15ef6d8e9",
+  "command": [
+    "<HOME>\\AppData\\Local\\Programs\\Python\\Python312-arm64\\python.exe",
+    "docs/02-redesign/ms-handoff/checks/build_director_prompts.py",
+    "--check"
+  ],
+  "cwd": ".",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:31:18) [MSC v.1943 64 bit (ARM64)]",
+  "exit_code": 0,
+  "seconds": 0.16
+}
+{"prompt_release": "ms.directors/1.1.0", "generated_emit_leaves": 2, "drift": []}

@@ -1,0 +1,17 @@
+{
+  "head": "fed20a1a2f402203aa0e8a03adfc53e15ef6d8e9",
+  "command": [
+    "<HOME>\\AppData\\Local\\Programs\\Python\\Python312-arm64\\python.exe",
+    "scripts/bump_story_atom.py",
+    "--check"
+  ],
+  "cwd": ".",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:31:18) [MSC v.1943 64 bit (ARM64)]",
+  "exit_code": 0,
+  "seconds": 0.23
+}
+  submodule HEAD    : d050322f5b1fcf96f141b0a1b4e1cd1e837e0251
+  committed gitlink : d050322f5b1fcf96f141b0a1b4e1cd1e837e0251
+  STORY_ATOM_REF    : d050322f5b1fcf96f141b0a1b4e1cd1e837e0251
+agreed

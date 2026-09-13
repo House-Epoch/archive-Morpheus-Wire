@@ -1,0 +1,58 @@
+{
+  "candidate": "3a98a9ca1ef2712f450229b6f516336ec7552789",
+  "production_code_candidate": "fed20a1a2f402203aa0e8a03adfc53e15ef6d8e9",
+  "parent": "f82f020a0a0d74e74f306dbfe841038283ce6a2c",
+  "vendor": "d050322f5b1fcf96f141b0a1b4e1cd1e837e0251",
+  "files": [
+    {
+      "path": "apps/morpheus-studio/e2e/fixtures/studio-recovery.html",
+      "git_blob": "d150e82bfa63fcb730395de911cd94b671a78a54",
+      "sha256_lf": "6f04dadc967fc1648216b8d1eb3a3eb53625ccdf7072883e27ae54d5f6c192bd"
+    },
+    {
+      "path": "apps/morpheus-studio/e2e/fixtures/studio-recovery.tsx",
+      "git_blob": "60c44584b4ebe9abcff79af374b48f5d7b476dc7",
+      "sha256_lf": "76da3ca5e18ab8e34b67d2090fe4c047b330ebab7ca612d4d759bf4922b11346"
+    },
+    {
+      "path": "apps/morpheus-studio/e2e/studio-recovery.spec.ts",
+      "git_blob": "a0f96a1f4521ea77ba170752cc6e8f073f6467aa",
+      "sha256_lf": "1dacd4a6b0972e1d2ee2097bb97cb117c1b6520c78f64249e89000389e7449bd"
+    },
+    {
+      "path": "apps/morpheus-studio/e2e/workspace-rendering.spec.ts",
+      "git_blob": "9a7f1e7cebfeee6285598e014e661cd5c021928a",
+      "sha256_lf": "e02fe85981a9596a63979c27823734ea117143d1169f34481ad10c2d24690778"
+    },
+    {
+      "path": "apps/morpheus-studio/src/components/ProductionRunModal.tsx",
+      "git_blob": "c2bc8a88e400a1b22e07e3d31a3d631928622bdb",
+      "sha256_lf": "2ad613f850dfd95aa4f031fa11120525256d0045b4cff3cccd92a7ba3d30ec8b"
+    },
+    {
+      "path": "tests/postgres/observer-affordability.test.mjs",
+      "git_blob": "a8d40d8fd94b15c61fc4d201f57415625a08edb0",
+      "sha256_lf": "2f83e1d3a75de8923dc1ed4c79ec27d087b53b625bab3acbc406901c88e5b94b"
+    },
+    {
+      "path": "tests/test_checkpoint_policy_vendor_boundary.py",
+      "git_blob": "6c44c6e66ce9a3dbfdb72fdcb2e91d05013df7d0",
+      "sha256_lf": "be2110a206e5786d68ebcc3b9208f490f34410f15f0f6fa1b287692e1d24293e"
+    },
+    {
+      "path": "tests/test_storyatom_readiness.py",
+      "git_blob": "d66f8932e151f9da7c0aac5dd455aada8ceffe9d",
+      "sha256_lf": "d79291a3a6a072d0c340ec0ddcf41f5c7afced9447615ff902fc28091bca80b5"
+    },
+    {
+      "path": "web/sidecar_pipeline_jobs.py",
+      "git_blob": "45372356dd691b9cbf26d372906ee18b8a1be5c0",
+      "sha256_lf": "c57c08c414e53186cb1978eb278465664f8432254969326a36566c12bc89e7cd"
+    },
+    {
+      "path": "workers/supabase_pipeline_worker.py",
+      "git_blob": "c328f60181d267526e54bc087f3d366fdb31f7c5",
+      "sha256_lf": "093b8f981b66f0f66bf733f3a68e449ca224ec1763d02d6308f8fc3515e01e89"
+    }
+  ]
+}

@@ -1,0 +1,203 @@
+  submodule HEAD    : d050322f5b1fcf96f141b0a1b4e1cd1e837e0251
+  committed gitlink : d050322f5b1fcf96f141b0a1b4e1cd1e837e0251
+  STORY_ATOM_REF    : d050322f5b1fcf96f141b0a1b4e1cd1e837e0251
+agreed
+{"prompt_release": "ms.directors/1.1.0", "generated_emit_leaves": 2, "drift": []}
+{
+  "scope": "Prompt-file, generated-emit and selected contract checks only. No model, media, cost engine or production application was exercised.",
+  "prompt_release": "ms.directors/1.1.0",
+  "checks": 26,
+  "expected_valid": 14,
+  "expected_rejected": 12,
+  "future_model_media_scenarios": 28,
+  "model_media_scenarios_run": 0,
+  "failures": [],
+  "cases": [
+    {
+      "case": "example:frame-needs-context.json",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "example:frame-ready.json",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "example:video-blocked.json",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "example:video-needs-replan.json",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "example:video-ready.json",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "generated:agent_prompts/agents/frame_director_agent/2_emit.md",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "embedded:agent_prompts/agents/frame_director_agent/2_emit.md:0",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "generated:agent_prompts/agents/video_director_agent/2_emit.md",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "embedded:agent_prompts/agents/video_director_agent/2_emit.md:0",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "release content hashes",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "ClipIntent schema",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "reject missing locked reference baseline",
+      "expected_valid": false,
+      "observed_valid": false,
+      "issues": [
+        "missing locked reference baseline"
+      ]
+    },
+    {
+      "case": "allow exact pinned reference baseline",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "reject changed pinned reference baseline",
+      "expected_valid": false,
+      "observed_valid": false,
+      "issues": [
+        "locked references changed"
+      ]
+    },
+    {
+      "case": "reject locked frame axis change",
+      "expected_valid": false,
+      "observed_valid": false,
+      "issues": [
+        "locked frame field camera_axis"
+      ]
+    },
+    {
+      "case": "reject missing required visible variant",
+      "expected_valid": false,
+      "observed_valid": false,
+      "issues": [
+        "invalid visible variants"
+      ]
+    },
+    {
+      "case": "reject reuse with a requested change",
+      "expected_valid": false,
+      "observed_valid": false,
+      "issues": [
+        "reuse must be unchanged"
+      ]
+    },
+    {
+      "case": "reject changed exact selection",
+      "expected_valid": false,
+      "observed_valid": false,
+      "issues": [
+        "locked clip field selected_frame_ids",
+        "exact selection changed",
+        "unselected frame added",
+        "required selected frame dropped",
+        "opening frame dropped"
+      ]
+    },
+    {
+      "case": "reject changed authored dialogue timing",
+      "expected_valid": false,
+      "observed_valid": false,
+      "issues": [
+        "locked clip field dialogue_timing",
+        "explicit clip lock /base_design/dialogue_timing"
+      ]
+    },
+    {
+      "case": "reject unpaired predecessor evidence",
+      "expected_valid": false,
+      "observed_valid": false,
+      "issues": [
+        "unpaired predecessor"
+      ]
+    },
+    {
+      "case": "reject explicit clip lock even when field editable",
+      "expected_valid": false,
+      "observed_valid": false,
+      "issues": [
+        "explicit clip lock /base_design/camera_motion"
+      ]
+    },
+    {
+      "case": "allow one opening image with no cast ending image or dialogue",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "allow ordered subset retaining required opening",
+      "expected_valid": true,
+      "observed_valid": true,
+      "issues": []
+    },
+    {
+      "case": "reject reordered candidate subset",
+      "expected_valid": false,
+      "observed_valid": false,
+      "issues": [
+        "candidate order changed"
+      ]
+    },
+    {
+      "case": "reject executable result on blocked output",
+      "expected_valid": false,
+      "observed_valid": false,
+      "issues": [
+        "{'schema_version': '1.0.0', 'decision_id': 'direction_clip_0001', 'clip_id': 'clip_0001', 'revision': {'story_revision': 'story_v1', 'coverage_revision': 'coverage_v1', 'look_revision': 'look_v1', 'catalog_revision': 'catalog_v1', 'board_revision': 'board_v1', 'capability_revision': 'cap_fixture_v1', 'budget_revision': 'budget_v1', 'branch_id': 'branch_main'}, 'context_manifest_id': 'context_clip_0001', 'chr_ids': ['chr_0002'], 'selected_frame_ids': ['frame_0002'], 'previous_clip_artifact_id': None, 'previous_observation_id': None, 'operation': 'image_to_video', 'references': [{'binding_id': 'opening', 'artifact_id': 'asset_frame_0002', 'variant_id': None, 'role': 'opening_anchor', 'reason': 'Animate the accepted reaction frame.'}], 'target_duration_ms': 5000, 'start_condition': 'Mara looks toward the key.', 'end_condition': 'Recognition settles; no reaching yet.', 'camera_motion': 'Hold the established viewpoint; no camera movement is needed for recognition to register.', 'performance': \"Let Mara's gaze settle on the key and recognition become readable through the approved restrained animation language. Hold that recognition without reaching for the key or adding speech.\", 'dialogue_timing': [], 'preserve': [{'subject_id': 'prop_key', 'property': 'location', 'instruction': 'Keep key on table.'}], 'change': [], 'look_snapshot_id': 'look_scene_01_v1', 'transition': 'cut', 'decision_summary': 'Use the single accepted reaction image as the opening anchor for image-to-video. A held viewpoint gives recognition time to register while the key stays on the table; no closing image, extra cast reference or added action is needed.'} is not of type 'null'"
+      ]
+    },
+    {
+      "case": "reject needs-context without missing object IDs",
+      "expected_valid": false,
+      "observed_valid": false,
+      "issues": [
+        "needs_context lacks known object IDs"
+      ]
+    }
+  ]
+}
+Preflight exit code: 0

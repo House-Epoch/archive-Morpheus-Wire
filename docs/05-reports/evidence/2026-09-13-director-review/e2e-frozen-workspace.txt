@@ -1,0 +1,55 @@
+{
+  "head": "fed20a1a2f402203aa0e8a03adfc53e15ef6d8e9",
+  "command": [
+    "npx.cmd",
+    "playwright",
+    "test",
+    "e2e/package-smoke.spec.ts",
+    "e2e/workspace-rendering.spec.ts",
+    "e2e/timeline-player.spec.ts",
+    "e2e/studio-recovery.spec.ts",
+    "--project=chromium"
+  ],
+  "cwd": "apps\\morpheus-studio",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:31:18) [MSC v.1943 64 bit (ARM64)]",
+  "exit_code": 0,
+  "seconds": 108.29
+}
+
+Running 24 tests using 1 worker
+
+(node:29300) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:29300) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  1 [chromium] › e2e\package-smoke.spec.ts:3:1 › frozen Story Atom graph walks every Studio gate without provider work @package-smoke (2.3s)
+  ok  2 [chromium] › e2e\studio-recovery.spec.ts:8:1 › stopped plan closes, creates a new plan and resumes once while accepted output stays visible (2.8s)
+  ok  3 [chromium] › e2e\studio-recovery.spec.ts:27:1 › exhausted allowance retains server guidance and disables further dispatch (954ms)
+  ok  4 [chromium] › e2e\studio-recovery.spec.ts:33:1 › expired evidence permits plan review with the exact actionable explanation (1.3s)
+  ok  5 [chromium] › e2e\workspace-rendering.spec.ts:548:3 › @smoke new project workspace rendering › script review avoids duplicate raw text and cast tab renders deduped state cards (1.7s)
+  ok  6 [chromium] › e2e\workspace-rendering.spec.ts:602:3 › @smoke new project workspace rendering › props tab renders one card per prop, never one per state (1.1s)
+  ok  7 [chromium] › e2e\workspace-rendering.spec.ts:627:3 › @smoke new project workspace rendering › script keeps a linked line when its primaryVisualFrameId drifts off the shown frames (4.9s)
+  ok  8 [chromium] › e2e\workspace-rendering.spec.ts:676:3 › @smoke new project workspace rendering › reference-upload checkpoint green-highlights cast/locations/props and shows the optional nudge (1.3s)
+  ok  9 [chromium] › e2e\workspace-rendering.spec.ts:697:3 › @smoke timeline media-tools context menus › select-tool menu follows the visible media item type (3.7s)
+  ok 10 [chromium] › e2e\workspace-rendering.spec.ts:720:3 › @smoke timeline media-tools context menus › double-left opens the frame media viewer while right-click owns actions (2.6s)
+  ok 11 [chromium] › e2e\workspace-rendering.spec.ts:733:3 › @smoke timeline media-tools context menus › regenerate modal submits selected and uploaded reference assets (5.6s)
+  ok 12 [chromium] › e2e\workspace-rendering.spec.ts:880:3 › @smoke timeline media-tools context menus › add frame modal uses surrounding references and submits selected assets (3.4s)
+  ok 13 [chromium] › e2e\workspace-rendering.spec.ts:1000:3 › @smoke timeline media-tools context menus › timeline tour launch walks the Select and Gap tools and switches the live cursor (2.5s)
+  ok 14 [chromium] › e2e\workspace-rendering.spec.ts:1064:3 › @smoke landing brand animation › uses the reusable ribbon animation in the hero (3.1s)
+  ok 15 [chromium] › e2e\workspace-rendering.spec.ts:1079:3 › @smoke landing brand animation › drifts the demo glow in response to scroll speed (4.8s)
+  ok 16 [chromium] › e2e\workspace-rendering.spec.ts:1142:3 › @smoke landing brand animation › locks vertical scroll while the storyboard timeline edge-scrolls (22.0s)
+  ok 17 [chromium] › e2e\workspace-rendering.spec.ts:1190:3 › @smoke landing brand animation › plays the landing preview video through project clips (7.0s)
+  ok 18 [chromium] › e2e\workspace-rendering.spec.ts:1253:3 › @smoke home project loading › manage mode renames projects and offers cover regeneration (3.8s)
+  ok 19 [chromium] › e2e\workspace-rendering.spec.ts:1357:3 › @smoke home project loading › manage mode includes the only project in all film builds (2.7s)
+  ok 20 [chromium] › e2e\workspace-rendering.spec.ts:1395:3 › @smoke home project loading › keeps the loading page visible until the project list completes (3.3s)
+(node:41488) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:41488) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 21 [chromium] › e2e\timeline-player.spec.ts:45:3 › timeline clip player › header camera toggle starts play-through and walks every clip to the end (8.7s)
+  ok 22 [chromium] › e2e\timeline-player.spec.ts:73:3 › timeline clip player › repeat replays one clip and single mode stops after it (5.9s)
+  ok 23 [chromium] › e2e\timeline-player.spec.ts:102:3 › timeline clip player › transport, scrubber and keyboard drive the sequence (2.5s)
+  ok 24 [chromium] › e2e\timeline-player.spec.ts:143:3 › timeline clip player › play-through waits for a clip that is still rendering instead of skipping it (3.8s)
+
+  24 passed (1.7m)

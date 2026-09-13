@@ -1,0 +1,12 @@
+
+Running 3 tests using 1 worker
+
+(node:41816) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:41816) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 [chromium] � e2e\studio-recovery.spec.ts:8:1 � stopped plan closes, creates a new plan and resumes once while accepted output stays visible (2.3s)
+  ok 2 [chromium] � e2e\studio-recovery.spec.ts:27:1 � exhausted allowance retains server guidance and disables further dispatch (794ms)
+  ok 3 [chromium] � e2e\studio-recovery.spec.ts:33:1 � expired evidence permits plan review with the exact actionable explanation (1.0s)
+
+  3 passed (5.2s)

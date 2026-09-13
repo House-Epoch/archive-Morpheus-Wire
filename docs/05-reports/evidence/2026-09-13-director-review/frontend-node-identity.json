@@ -1,0 +1,8 @@
+{
+  "candidate": "fed20a1a2f402203aa0e8a03adfc53e15ef6d8e9",
+  "version": "v22.23.2",
+  "exit_code": 0,
+  "method": "npm exec --yes --package=node@22 -- node -p process.execPath; prepend returned executable directory to PATH for frontend and E2E commands",
+  "host": "Windows ARM64",
+  "dependency_install": "Existing lockfile dependency tree; npm ls --depth=0 exit0. No npm ci against the shared worktree node_modules junction."
+}

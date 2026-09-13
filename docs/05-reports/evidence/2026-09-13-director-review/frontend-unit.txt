@@ -1,0 +1,547 @@
+{
+  "head": "fed20a1a2f402203aa0e8a03adfc53e15ef6d8e9",
+  "command": [
+    "npm.cmd",
+    "test"
+  ],
+  "cwd": "apps\\morpheus-studio",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:31:18) [MSC v.1943 64 bit (ARM64)]",
+  "exit_code": 0,
+  "seconds": 24.83
+}
+
+> morpheus-studio@0.4.13 test
+> vitest run src
+
+
+ RUN  v3.2.7 C:/Users/thriv/Documents/Project Box/0.creation engine/morpheuse-wire-contract-alignment/apps/morpheus-studio
+
+stderr | src/lib/projectDeleteQueue.test.ts > enqueueProjectDeletes > reports a failure instead of throwing — no dialog is left to catch it
+Background project delete failed: a Error: boom
+    at Object.deleteProject (<WORKTREE>\apps\morpheus-studio\src\lib\projectDeleteQueue.test.ts:105:59)
+    at <WORKTREE>\apps\morpheus-studio\src\lib\projectDeleteQueue.ts:137:19
+
+stderr | src/lib/projectDeleteQueue.test.ts > enqueueProjectDeletes > clears the pending id before reporting, so a restore is not filtered back out
+Background project delete failed: a Error: nope
+    at Object.deleteProject (<WORKTREE>\apps\morpheus-studio\src\lib\projectDeleteQueue.test.ts:119:43)
+    at <WORKTREE>\apps\morpheus-studio\src\lib\projectDeleteQueue.ts:137:19
+
+ ✓ src/lib/projectDeleteQueue.test.ts (8 tests) 78ms
+stderr | src/store/recoveryHydration.test.ts > workspace recovery hydration > preserves stale lane and revision execution state
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at Function.api.setState (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:366:12)
+    at <WORKTREE>\apps\morpheus-studio\src\store\recoveryHydration.test.ts:15:22
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)
+    at runHook (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1436:51)
+
+stderr | src/store/recoveryHydration.test.ts > workspace recovery hydration > preserves stale lane and revision execution state
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:371:14
+    at Object.hydrateWorkspace (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:874:9)
+    at <WORKTREE>\apps\morpheus-studio\src\store\recoveryHydration.test.ts:61:33
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+
+stderr | src/store/overlayLock.test.ts > overlay registry > reports nothing open to start with
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at Function.api.setState (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:366:12)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:13:22
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)
+    at runHook (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1436:51)
+
+ ✓ src/store/recoveryHydration.test.ts (1 test) 15ms
+stderr | src/store/overlayLock.test.ts > overlay registry > tracks an overlay from open to close
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at Function.api.setState (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:366:12)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:13:22
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)
+    at runHook (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1436:51)
+
+ ✓ src/services/api.pendingCommand.test.ts (2 tests) 16ms
+stderr | src/store/overlayLock.test.ts > overlay registry > tracks an overlay from open to close
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:371:14
+    at pushOverlay (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:1009:9)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:23:5
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:371:14
+    at popOverlay (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:1015:9)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:26:5
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+
+stderr | src/store/overlayLock.test.ts > overlay registry > survives a double open with a single close
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at Function.api.setState (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:366:12)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:13:22
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)
+    at runHook (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1436:51)
+
+ ✓ src/services/api.conflictContract.test.ts (5 tests) 19ms
+ ✓ src/services/api.outputDownloads.test.ts (7 tests) 18ms
+stderr | src/store/overlayLock.test.ts > overlay registry > survives a double open with a single close
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:371:14
+    at pushOverlay (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:1009:9)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:35:5
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:371:14
+    at pushOverlay (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:1009:9)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:36:5
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:371:14
+    at popOverlay (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:1015:9)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:39:5
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+
+ ✓ src/services/api.chatDeadline.test.ts (4 tests) 22ms
+stderr | src/store/overlayLock.test.ts > overlay registry > ignores a close for something that was never open
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at Function.api.setState (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:366:12)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:13:22
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)
+    at runHook (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1436:51)
+
+stderr | src/store/overlayLock.test.ts > overlay registry > ignores a close for something that was never open
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:371:14
+    at popOverlay (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:1015:9)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:46:5
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+
+stderr | src/store/overlayLock.test.ts > overlay registry > keeps Back down until the last of several overlays closes
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at Function.api.setState (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:366:12)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:13:22
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)
+    at runHook (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1436:51)
+
+stderr | src/store/overlayLock.test.ts > overlay registry > keeps Back down until the last of several overlays closes
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:371:14
+    at pushOverlay (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:1009:9)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:55:5
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:371:14
+    at pushOverlay (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:1009:9)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:56:5
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:371:14
+    at popOverlay (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:1015:9)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:59:5
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:371:14
+    at popOverlay (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:1015:9)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:62:5
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+
+stderr | src/store/overlayLock.test.ts > overlay registry > is not persisted, so a reload can never come back with a phantom overlay
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at Function.api.setState (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:366:12)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:13:22
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)
+    at runHook (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1436:51)
+
+stderr | src/store/overlayLock.test.ts > overlay registry > is not persisted, so a reload can never come back with a phantom overlay
+morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session ReferenceError: window is not defined
+    at Object.setItem (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:106:7)
+    at Object.setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:298:42)
+    at setItem (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:358:20)
+    at Function.api.setState (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/zustand/esm/middleware.mjs:366:12)
+    at <WORKTREE>\apps\morpheus-studio\src\store\overlayLock.test.ts:67:22
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)
+
+ ✓ src/store/overlayLock.test.ts (6 tests) 20ms
+ ✓ src/components/workerActivityState.test.ts (24 tests) 14ms
+ ✓ src/lib/projectTabs.output.test.ts (4 tests) 4ms
+ ✓ src/lib/projectTabs.scope.test.ts (36 tests) 10ms
+ ✓ src/components/propCard.styles.test.ts (6 tests) 7ms
+ ✓ src/components/comicPageCard.styles.test.ts (8 tests) 6ms
+ ✓ src/lib/fetchWithTimeout.test.ts (4 tests) 9ms
+ ✓ src/lib/pipelineDisplay.progressButton.test.ts (43 tests) 9ms
+ ✓ src/lib/sessionLoss.test.ts (8 tests) 7ms
+ ✓ src/lib/pipelineDisplay.phasePanel.test.ts (22 tests) 7ms
+ ✓ src/lib/videoClipSegments.test.ts (9 tests) 7ms
+ ✓ src/lib/projectScopes.test.ts (16 tests) 8ms
+ ✓ src/lib/deepLinkProject.test.ts (6 tests) 7ms
+ ✓ src/lib/comicPageStrip.test.ts (13 tests) 7ms
+ ✓ src/services/api.productionRecovery.test.ts (3 tests) 6ms
+ ✓ src/lib/humanizeStoryText.test.ts (7 tests) 6ms
+ ✓ src/lib/entityDisplayNames.test.ts (12 tests) 6ms
+ ✓ src/components/applyReferenceToStates.test.ts (13 tests) 6ms
+ ✓ src/lib/bootWatchdog.test.ts (1 test) 4ms
+ ✓ src/lib/clipPlayback.test.ts (12 tests) 7ms
+ ✓ src/components/castAgePages.test.ts (5 tests) 6ms
+ ✓ src/lib/projectPipelineState.test.ts (11 tests) 6ms
+ ✓ src/services/api.archiveDownloadAuth.test.ts (18 tests) 5ms
+ ✓ src/lib/dialogueDisplay.comicPage.test.ts (4 tests) 5ms
+ ✓ src/lib/pipelineDisplay.scope.test.ts (13 tests) 5ms
+ ✓ src/lib/referenceUploads.test.ts (8 tests) 5ms
+ ✓ src/lib/projectJourney.test.ts (6 tests) 5ms
+ ✓ src/services/api.frameExports.test.ts (2 tests) 4ms
+ ✓ src/services/api.gatewayRouting.test.ts (3 tests) 3ms
+ ✓ src/services/api.reportObjects.test.ts (2 tests) 3ms
+ ✓ src/lib/storyAtomPackets.test.ts (3 tests) 4ms
+ ✓ src/services/api.problemDetails.test.ts (3 tests) 3ms
+ ✓ src/services/api.comicPageUrls.test.ts (2 tests) 3ms
+ ✓ src/services/api.assetUrlIdempotency.test.ts (2 tests) 3ms
+ ✓ src/lib/prepareImageUpload.test.ts (3 tests) 4ms
+ ✓ src/services/api.deadLetter.test.ts (5 tests) 3ms
+ ✓ src/services/api.mediaRouting.test.ts (2 tests) 3ms
+ ✓ src/lib/packetEntityPills.test.ts (1 test) 3ms
+ ✓ src/lib/pipelineControlPlane.test.ts (3 tests) 3ms
+ ✓ src/services/api.workspaceSource.test.ts (6 tests) 4204ms
+   ✓ workspace authority stays put across polls > falls back to the runtime on a cold open the gateway has never served  511ms
+   ✓ workspace authority stays put across polls > does not answer a proven project from the runtime when the gateway blips  525ms
+   ✓ workspace authority stays put across polls > degrades to the runtime once the gateway outage is sustained  1545ms
+   ✓ workspace authority stays put across polls > forgets the outage as soon as the gateway answers again  1583ms
+ ✓ src/components/PackageSmokeStudio.test.tsx (2 tests) 410ms
+   ✓ frozen package smoke surface > shows canonical state and advances only through returned snapshots  329ms
+ ✓ src/components/MorpheusAgreementForm.test.tsx (7 tests) 293ms
+ ✓ src/components/MobileReferenceUpload.test.tsx (3 tests) 414ms
+   ✓ requires an image and locks the spending gate until one exact base upload is saved  305ms
+ ✓ src/components/OnboardingSummary.mediaStylePending.test.tsx (3 tests) 633ms
+   ✓ OnboardingSummary queued media-style mutation > reattaches to an active style worker after a component refresh  300ms
+Browserslist: browsers data (caniuse-lite) is 9 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+ ✓ src/components/ProductionRunModal.refresh.test.tsx (9 tests) 979ms
+   ✓ polls owned summaries and renews access before five minutes without losing exact-review notes  367ms
+ ✓ src/components/OnboardingWizard.creativity.test.tsx (6 tests) 753ms
+ ✓ src/components/projectTabStrips.scope.test.tsx (13 tests) 796ms
+stderr | src/components/Navigation.revisionRetry.test.tsx > Navigation production recovery > retains the exact running transport when workers update after a ready-plan read
+Runtime pause failed, falling back to bridge: Error: The runtime paused no jobs.
+    at handleTransportToggle (<WORKTREE>\apps\morpheus-studio\src\components\Navigation.tsx:650:19)
+    at runNextTicks (node:internal/process/task_queues:64:5)
+    at processTimers (node:internal/timers:518:9)
+
+stderr | src/components/Navigation.revisionRetry.test.tsx > Navigation production recovery > retains the exact queued transport when workers update after a ready-plan read
+Runtime pause failed, falling back to bridge: Error: The runtime paused no jobs.
+    at handleTransportToggle (<WORKTREE>\apps\morpheus-studio\src\components\Navigation.tsx:650:19)
+
+ ✓ src/components/ProductionRunModal.test.tsx (43 tests) 2904ms
+stderr | src/components/Navigation.revisionRetry.test.tsx > Navigation production recovery > names the active queued preparation while retaining a legacy video failure and the same transport
+Runtime pause failed, falling back to bridge: Error: The runtime paused no jobs.
+    at handleTransportToggle (<WORKTREE>\apps\morpheus-studio\src\components\Navigation.tsx:650:19)
+
+stderr | src/components/Navigation.revisionRetry.test.tsx > Navigation production recovery > names the active running preparation while retaining a legacy video failure and the same transport
+Runtime pause failed, falling back to bridge: Error: The runtime paused no jobs.
+    at handleTransportToggle (<WORKTREE>\apps\morpheus-studio\src\components\Navigation.tsx:650:19)
+
+ ✓ src/components/MobileDetailView.preview.test.tsx (11 tests) 2168ms
+   ✓ mobile image previews > keeps later reference uploads available with an explicit target and no automatic save  703ms
+stderr | src/components/Navigation.revisionRetry.test.tsx > Navigation production recovery > retains Pause when a review response is stale after preparation resumed
+Runtime pause failed, falling back to bridge: Error: The runtime paused no jobs.
+    at handleTransportToggle (<WORKTREE>\apps\morpheus-studio\src\components\Navigation.tsx:650:19)
+
+stderr | src/components/ProjectWorkspace.loading.test.tsx > ProjectWorkspace initial hydration > aborts a timed-out request and leaves a stable recoverable error surface
+Failed to hydrate workspace: Error: Workspace fetch timed out after 75s
+    at <WORKTREE>\apps\morpheus-studio\src\components\ProjectWorkspace.tsx:246:20
+    at callTimer (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/vi.bdSIJ99Y.js:2211:25)
+    at doTickInner (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/vi.bdSIJ99Y.js:2814:30)
+    at doTick (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/vi.bdSIJ99Y.js:2895:21)
+    at Immediate.<anonymous> (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/vi.bdSIJ99Y.js:2915:30)
+    at processImmediate (node:internal/timers:484:21)
+
+ ✓ src/components/MediaLightbox.source.test.tsx (1 test) 219ms
+stderr | src/components/ProjectWorkspace.loading.test.tsx > ProjectWorkspace initial hydration > bounds the status fallback without hiding the retry surface
+Failed to hydrate workspace: Error: Workspace fetch timed out after 75s
+    at <WORKTREE>\apps\morpheus-studio\src\components\ProjectWorkspace.tsx:246:20
+    at callTimer (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/vi.bdSIJ99Y.js:2211:25)
+    at doTickInner (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/vi.bdSIJ99Y.js:2814:30)
+    at doTick (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/vi.bdSIJ99Y.js:2895:21)
+    at Immediate.<anonymous> (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/vi.bdSIJ99Y.js:2915:30)
+    at processImmediate (node:internal/timers:484:21)
+
+stderr | src/components/ProjectWorkspace.loading.test.tsx > ProjectWorkspace initial hydration > bounds the status fallback without hiding the retry surface
+Bridge projects fallback failed: DOMException {}
+
+ ✓ src/components/comicPageStripNavigation.test.tsx (7 tests) 194ms
+stderr | src/components/ProjectWorkspace.loading.test.tsx > ProjectWorkspace initial hydration > surfaces an exhausted gateway timeout without multiplying it through retries
+Failed to hydrate workspace: Error: Request failed with status 504
+    at <WORKTREE>\apps\morpheus-studio\src\components\ProjectWorkspace.loading.test.tsx:235:42
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)
+    at runTest (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1574:12)
+    at runSuite (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1729:8)
+    at runSuite (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1729:8)
+    at runFiles (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/@vitest/runner/dist/chunk-hooks.js:1787:3)
+
+ ✓ src/components/ProjectWorkspace.loading.test.tsx (5 tests) 533ms
+   ✓ ProjectWorkspace initial hydration > aborts a timed-out request and leaves a stable recoverable error surface  406ms
+ ✓ src/components/BillingModal.test.tsx (1 test) 261ms
+ ✓ src/components/ErrorBoundary.test.tsx (5 tests) 213ms
+stderr | src/components/ProjectWorkspace.gateRefresh.test.tsx > ProjectWorkspace gate refresh on worker completion > reads the gate when the script worker completes and keeps reading until the wave closes
+precacheWorkspaceMedia failed: Error: [vitest] No "precacheWorkspaceMedia" export is defined on the "../services/api" mock. Did you forget to return it from "vi.mock"?
+If you need to partially mock a module, you can use "importOriginal" helper inside:
+
+    at VitestMocker.createError (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:284:17)
+    at Object.get (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:330:16)
+    at hydrateWorkspace (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:984:11)
+    at <WORKTREE>\apps\morpheus-studio\src\components\ProjectWorkspace.tsx:257:11
+    at processTicksAndRejections (node:internal/process/task_queues:103:5) {
+  codeFrame: 'vi.mock(import("../services/api"), async (importOriginal) => {\n' +
+    '  const actual = await importOriginal()\n' +
+    '  return {\n' +
+    '    ...actual,\n' +
+    '    // your mocked methods\n' +
+    '  }\n' +
+    '})'
+}
+
+ ✓ src/components/Navigation.revisionRetry.test.tsx (53 tests) 4120ms
+stderr | src/components/ProjectWorkspace.gateRefresh.test.tsx > ProjectWorkspace gate refresh on worker completion > reads the gate when the script worker completes and keeps reading until the wave closes
+precacheWorkspaceMedia failed: Error: [vitest] No "precacheWorkspaceMedia" export is defined on the "../services/api" mock. Did you forget to return it from "vi.mock"?
+If you need to partially mock a module, you can use "importOriginal" helper inside:
+
+    at VitestMocker.createError (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:284:17)
+    at Object.get (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:330:16)
+    at hydrateWorkspace (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:984:11)
+    at Object.current (<WORKTREE>\apps\morpheus-studio\src\components\ProjectWorkspace.tsx:257:11) {
+  codeFrame: 'vi.mock(import("../services/api"), async (importOriginal) => {\n' +
+    '  const actual = await importOriginal()\n' +
+    '  return {\n' +
+    '    ...actual,\n' +
+    '    // your mocked methods\n' +
+    '  }\n' +
+    '})'
+}
+
+stderr | src/components/ProjectWorkspace.gateRefresh.test.tsx > ProjectWorkspace gate refresh on worker completion > reads the gate when the script worker completes and keeps reading until the wave closes
+precacheWorkspaceMedia failed: Error: [vitest] No "precacheWorkspaceMedia" export is defined on the "../services/api" mock. Did you forget to return it from "vi.mock"?
+If you need to partially mock a module, you can use "importOriginal" helper inside:
+
+    at VitestMocker.createError (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:284:17)
+    at Object.get (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:330:16)
+    at hydrateWorkspace (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:984:11)
+    at Object.current (<WORKTREE>\apps\morpheus-studio\src\components\ProjectWorkspace.tsx:257:11) {
+  codeFrame: 'vi.mock(import("../services/api"), async (importOriginal) => {\n' +
+    '  const actual = await importOriginal()\n' +
+    '  return {\n' +
+    '    ...actual,\n' +
+    '    // your mocked methods\n' +
+    '  }\n' +
+    '})'
+}
+
+stderr | src/components/ProjectWorkspace.gateRefresh.test.tsx > ProjectWorkspace gate refresh on worker completion > reads the gate when the script worker completes and keeps reading until the wave closes
+precacheWorkspaceMedia failed: Error: [vitest] No "precacheWorkspaceMedia" export is defined on the "../services/api" mock. Did you forget to return it from "vi.mock"?
+If you need to partially mock a module, you can use "importOriginal" helper inside:
+
+    at VitestMocker.createError (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:284:17)
+    at Object.get (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:330:16)
+    at hydrateWorkspace (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:984:11)
+    at Object.current (<WORKTREE>\apps\morpheus-studio\src\components\ProjectWorkspace.tsx:257:11) {
+  codeFrame: 'vi.mock(import("../services/api"), async (importOriginal) => {\n' +
+    '  const actual = await importOriginal()\n' +
+    '  return {\n' +
+    '    ...actual,\n' +
+    '    // your mocked methods\n' +
+    '  }\n' +
+    '})'
+}
+
+stderr | src/components/ProjectWorkspace.gateRefresh.test.tsx > ProjectWorkspace gate refresh on worker completion > reads the gate when the script worker completes and keeps reading until the wave closes
+precacheWorkspaceMedia failed: Error: [vitest] No "precacheWorkspaceMedia" export is defined on the "../services/api" mock. Did you forget to return it from "vi.mock"?
+If you need to partially mock a module, you can use "importOriginal" helper inside:
+
+    at VitestMocker.createError (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:284:17)
+    at Object.get (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:330:16)
+    at hydrateWorkspace (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:984:11)
+    at Object.current (<WORKTREE>\apps\morpheus-studio\src\components\ProjectWorkspace.tsx:257:11) {
+  codeFrame: 'vi.mock(import("../services/api"), async (importOriginal) => {\n' +
+    '  const actual = await importOriginal()\n' +
+    '  return {\n' +
+    '    ...actual,\n' +
+    '    // your mocked methods\n' +
+    '  }\n' +
+    '})'
+}
+
+stderr | src/components/ProjectWorkspace.gateRefresh.test.tsx > ProjectWorkspace gate refresh on worker completion > does not mistake running progress for completion, but keeps progressive refresh active
+precacheWorkspaceMedia failed: Error: [vitest] No "precacheWorkspaceMedia" export is defined on the "../services/api" mock. Did you forget to return it from "vi.mock"?
+If you need to partially mock a module, you can use "importOriginal" helper inside:
+
+    at VitestMocker.createError (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:284:17)
+    at Object.get (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:330:16)
+    at hydrateWorkspace (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:984:11)
+    at <WORKTREE>\apps\morpheus-studio\src\components\ProjectWorkspace.tsx:257:11 {
+  codeFrame: 'vi.mock(import("../services/api"), async (importOriginal) => {\n' +
+    '  const actual = await importOriginal()\n' +
+    '  return {\n' +
+    '    ...actual,\n' +
+    '    // your mocked methods\n' +
+    '  }\n' +
+    '})'
+}
+
+stderr | src/components/ProjectWorkspace.gateRefresh.test.tsx > ProjectWorkspace gate refresh on worker completion > does not mistake running progress for completion, but keeps progressive refresh active
+precacheWorkspaceMedia failed: Error: [vitest] No "precacheWorkspaceMedia" export is defined on the "../services/api" mock. Did you forget to return it from "vi.mock"?
+If you need to partially mock a module, you can use "importOriginal" helper inside:
+
+    at VitestMocker.createError (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:284:17)
+    at Object.get (file:///C:/Users/thriv/Documents/Project%20Box/0.creation%20engine/morpheuse-wire/apps/morpheus-studio/node_modules/vitest/dist/chunks/execute.B7h3T_Hc.js:330:16)
+    at hydrateWorkspace (<WORKTREE>\apps\morpheus-studio\src\store\index.ts:984:11)
+    at Object.current (<WORKTREE>\apps\morpheus-studio\src\components\ProjectWorkspace.tsx:257:11) {
+  codeFrame: 'vi.mock(import("../services/api"), async (importOriginal) => {\n' +
+    '  const actual = await importOriginal()\n' +
+    '  return {\n' +
+    '    ...actual,\n' +
+    '    // your mocked methods\n' +
+    '  }\n' +
+    '})'
+}
+
+ ✓ src/components/ProjectWorkspace.gateRefresh.test.tsx (2 tests) 203ms
+ ✓ src/components/LoadingScreen.back.test.tsx (2 tests) 306ms
+ ✓ src/components/AdminConsoleWorkspace.test.tsx (2 tests) 441ms
+   ✓ ends loading for an empty team list and keeps account-wide wallet tools reachable  367ms
+ ✓ src/components/ProgressButton.test.tsx (4 tests) 160ms
+ ✓ src/hooks/useLongPress.test.tsx (4 tests) 248ms
+ ✓ src/components/ProjectSpendTracker.test.tsx (2 tests) 236ms
+ ✓ src/components/CastContextMenu.test.tsx (2 tests) 57ms
+ ✓ src/services/api.lightboxSource.test.ts (1 test) 161ms
+ ✓ src/components/packetDocumentViews.test.tsx (3 tests) 123ms
+ ✓ src/components/ProjectScriptSurface.test.tsx (5 tests) 194ms
+ ✓ src/components/ScriptsPackageView.test.tsx (2 tests) 250ms
+ ✓ src/components/DualClipPlayer.test.tsx (2 tests) 95ms
+ ✓ src/components/progressButtonUploadLock.test.tsx (8 tests) 302ms
+ ✓ src/components/dialogueCoverageNotice.test.tsx (4 tests) 393ms
+ ✓ src/components/OutlinePackageView.test.tsx (1 test) 61ms
+ ✓ src/components/outlineScriptViews.test.tsx (3 tests) 64ms
+ ✓ src/components/MorpheusLogo.loop.test.tsx (3 tests) 154ms
+ ✓ src/components/progressButtonClipActivity.test.tsx (2 tests) 109ms
+ ✓ src/components/workerActivityRevisionRetry.test.tsx (2 tests) 41ms
+ ✓ src/components/PlaybackModeToggle.test.tsx (3 tests) 195ms
+ ✓ src/hooks/useWindowSize.test.ts (4 tests) 60ms
+ ✓ src/lib/reducedMotion.test.tsx (6 tests) 53ms
+ ✓ src/hooks/useChatFocusSync.test.ts (3 tests) 28ms
+ ✓ src/store/creativityLevel.test.ts (4 tests) 7ms
+ ✓ src/store/navigationPersistence.test.ts (3 tests) 4ms
+ ✓ src/lib/ribbonLoop.test.ts (5 tests) 12ms
+ ✓ src/hooks/useStaffPipelineStream.test.ts (2 tests) 32ms
+
+ Test Files  88 passed (88)
+      Tests  635 passed (635)
+   Start at  00:58:15
+   Duration  21.58s (transform 17.30s, setup 0ms, collect 54.04s, tests 23.48s, environment 80.88s, prepare 15.63s)

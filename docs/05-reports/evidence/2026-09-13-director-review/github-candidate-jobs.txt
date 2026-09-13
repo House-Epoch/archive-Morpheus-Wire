@@ -1,0 +1,19 @@
+{
+  "head": "fed20a1a2f402203aa0e8a03adfc53e15ef6d8e9",
+  "command": [
+    "gh",
+    "api",
+    "repos/House-Epoch/morpheus-wire/actions/runs/34746799294/jobs",
+    "--jq",
+    ".jobs[] | {id,name,conclusion,steps,check_run_url}"
+  ],
+  "cwd": ".",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:31:18) [MSC v.1943 64 bit (ARM64)]",
+  "exit_code": 0,
+  "seconds": 0.89
+}
+{"check_run_url":"https://api.github.com/repos/House-Epoch/morpheus-wire/check-runs/103696098586","conclusion":"failure","id":103696098586,"name":"E2E Smoke Tests (Playwright)","steps":[]}
+{"check_run_url":"https://api.github.com/repos/House-Epoch/morpheus-wire/check-runs/103696098669","conclusion":"failure","id":103696098669,"name":"Production budget SQL contracts","steps":[]}
+{"check_run_url":"https://api.github.com/repos/House-Epoch/morpheus-wire/check-runs/103696098707","conclusion":"failure","id":103696098707,"name":"Backend (Python 3.12)","steps":[]}
+{"check_run_url":"https://api.github.com/repos/House-Epoch/morpheus-wire/check-runs/103696098759","conclusion":"failure","id":103696098759,"name":"Frontend (Node 22)","steps":[]}

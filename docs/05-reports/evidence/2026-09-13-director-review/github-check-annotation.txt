@@ -1,0 +1,16 @@
+{
+  "head": "f82f020a0a0d74e74f306dbfe841038283ce6a2c",
+  "command": [
+    "gh",
+    "api",
+    "repos/House-Epoch/morpheus-wire/check-runs/103688531509/annotations",
+    "--jq",
+    ".[] | {message,annotation_level}"
+  ],
+  "cwd": ".",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:31:18) [MSC v.1943 64 bit (ARM64)]",
+  "exit_code": 0,
+  "seconds": 1.01
+}
+{"annotation_level":"failure","message":"The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing \u0026 plans' section in your settings"}
