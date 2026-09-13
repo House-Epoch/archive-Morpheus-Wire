@@ -20,6 +20,9 @@ MAX_TEXT_BYTES = 4096
 
 def decode(raw: dict, events: list[str]) -> list[dict]:
     """Validate the entire compact replacement before returning any nodes."""
+    if raw.get('format') == 'viewer.inline_delta.v1':
+        from storyatom.agents.viewer_inline_delta import decode as decode_inline
+        return decode_inline(raw, events)
     if raw.get('format') != FORMAT or set(raw) - {'format', 'text', 'nodes', 'edges'}:
         raise ValueError('Viewer requires the exact viewer.delta.v1 envelope')
     if raw.get('edges') not in (None, []):

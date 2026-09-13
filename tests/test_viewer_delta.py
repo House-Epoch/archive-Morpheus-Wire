@@ -13,7 +13,7 @@ from storyatom.waves.spec import AGENTS
 
 class ViewerDeltaTests(unittest.TestCase):
     def setUp(self):
-        self.raw = json.loads(example_document('viewer_agent'))
+        self.raw = encode(decode(json.loads(example_document('viewer_agent')), ['chr_0031', 'chr_0032']))
         self.events = ['chr_0031', 'chr_0032']
 
     def test_real_example_decodes_to_unchanged_canonical_schema(self):
@@ -23,7 +23,7 @@ class ViewerDeltaTests(unittest.TestCase):
         self.assertEqual(nodes[0]['withheld'], nodes[1]['withheld'])
         self.assertEqual(nodes[1]['disclosed'], [])
         self.assertEqual(decode(encode(nodes), self.events), nodes)
-        self.assertIn(FORMAT, output_mandate('viewer_agent'))
+        self.assertIn('viewer.inline_delta.v1', output_mandate('viewer_agent'))
 
     def test_explicit_edits_preserve_corrections_and_order_without_inference(self):
         raw = copy.deepcopy(self.raw)
