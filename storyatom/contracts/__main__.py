@@ -25,6 +25,14 @@ def main() -> int:
         elif operation == "video_direction":
             from .video import validate_video_tool_decision
             validate_video_tool_decision(request["decision"], **request["context"])
+        elif operation == "prepare_direction_content":
+            from .direction_content import prepare_direction_content
+            result = prepare_direction_content(**request["context"])
+        elif operation == "compose_direction_content":
+            from .direction_content import compose_direction_content
+            if set(request) != {"operation", "prepared", "raw_response"}:
+                raise ContractError("INVALID_REQUEST", "/", "only new single-summary content is accepted")
+            result = compose_direction_content(prepared=request["prepared"], raw_response=request["raw_response"])
         elif operation == "director_context":
             from storyatom.package.director_context import compile_director_context
             from storyatom.package.projected_store import ProjectedStore
