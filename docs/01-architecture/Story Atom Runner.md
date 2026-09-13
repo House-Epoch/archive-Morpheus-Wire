@@ -507,3 +507,18 @@ models, semantic call topology and output allowances are unchanged.
 Morpheus exposes the scoped operator in [[Preserved Chrono Publication]]. Both
 cloud pointers publish in one fenced transaction; worker continuation requires
 the durable cold-verification receipt. This is recovery of paid output, not retry.
+
+## Viewer recovery input ownership (2026-09-13)
+
+Story Atom `df2a148f4ed392f03664b559bf53633aac0eaf31` keeps Presence-owned
+`applies` and `applies_by_scope` on body identities out of predecessor and
+concurrent semantic request views. They remain durable graph outputs and
+available downstream. Real source identity edits still invalidate requests.
+This prevents later mechanical assignment fields from repurchasing accepted
+Dialogue, Chrono, movement, or Presence during a Viewer repair.
+
+Known-invalid compact Viewer results can supply bounded numeric diagnostics
+only to an exact matching receipt/source/scope/target replacement. Original
+responses and cost records remain immutable. Model topology, output ceiling,
+and retry limits are unchanged. STRICT recovery ignores the intentionally
+inactive DLGX wave when selecting the earliest incomplete authoring frontier.

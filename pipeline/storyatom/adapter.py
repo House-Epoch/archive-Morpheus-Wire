@@ -1442,7 +1442,8 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
     waves = (
         preserved_chrono_frontier(sandbox_dir, tuple(wave_plan), scope)
         or source_repair_frontier(sandbox_dir, tuple(wave_plan), scope)
-        or incomplete_authoring_frontier(sandbox_dir, tuple(wave_plan), scope)
+        or incomplete_authoring_frontier(sandbox_dir, tuple(wave_plan), scope,
+            freedom=map_creative_freedom(str(config.get("creativeFreedom") or "")))
         or _checkpointed_waves(sandbox_dir, wave_plan)
     )
     _write_execution_frontier(
