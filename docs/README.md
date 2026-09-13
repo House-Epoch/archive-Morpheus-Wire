@@ -1,7 +1,7 @@
 ---
 aliases: [Home, Morpheus Wire Vault]
 tags: [type/map, project/morpheus-wire]
-updated: 2026-09-10
+updated: 2026-09-13
 ---
 # Morpheus Wire — Engineering Vault
 
@@ -91,6 +91,8 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[ADR-014 Progressive Studio project journey]]
 
 ## Reports
+
+- [[2026-09-13 Production Readiness Assessment]] — exact-revision Railway/Supabase evidence, story and media failure analysis, privilege findings, target architecture and ordered release gates.
 
 - [[2026-09-11 Runtime Failure Audit]] — current revision/schema checks, unavailable
   provider responses blocking frames, asset-index evidence and repair acceptance criteria.
