@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 import sys
+import subprocess
 
 from core.vendor_pins import STORY_ATOM_PINNED_REF, story_atom_installed_ref, vendors_root
 
@@ -17,6 +18,31 @@ class HandoffContractError(ValueError):
     def __init__(self, message, *, code=None, pointer=None):
         self.code, self.pointer = code, pointer
         super().__init__(message)
+
+
+def contract_call_sync(request: dict) -> dict:
+    """Mechanical boundary for the synchronous authoring worker only.
+
+    Never use on the gateway event loop. The same pin and credential isolation
+    as contract_call apply; this does not execute semantic or provider work.
+    """
+    if story_atom_installed_ref() != STORY_ATOM_PINNED_REF:
+        raise HandoffContractError('Story Atom installed revision does not match vendors/STORY_ATOM_REF')
+    env = {key: value for key, value in os.environ.items() if key in
+           {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL'}}
+    env['PYTHONUTF8'] = '1'
+    try:
+        proc = subprocess.run([sys.executable, '-m', 'storyatom.contracts'],
+            cwd=str(vendors_root() / 'story_atom'), env=env,
+            input=json.dumps(request, ensure_ascii=False, allow_nan=False).encode(),
+            capture_output=True, timeout=30)
+        response = json.loads(proc.stdout)
+    except (subprocess.TimeoutExpired, ValueError, UnicodeError) as exc:
+        raise HandoffContractError('Story Atom mechanical contract did not return a complete response') from exc
+    if proc.returncode or not response.get('ok'):
+        raise HandoffContractError(f"{response.get('code', 'CONTRACT_ERROR')} at {response.get('pointer', '/')}",
+            code=response.get('code', 'CONTRACT_ERROR'), pointer=response.get('pointer', '/'))
+    return response
 
 
 async def contract_call(request: dict) -> dict:

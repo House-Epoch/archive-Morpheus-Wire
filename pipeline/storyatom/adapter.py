@@ -237,6 +237,10 @@ def project_expand_prompt(config: dict | None) -> bool:
 
 def stage1_waves_for_config(storyatom_scope: str, config: dict | None) -> tuple[str, ...]:
     """Stage 1 waves, with optional wave 0.5 when expand-prompt is on and not STRICT."""
+    from pipeline.storyatom.semantic_profile import saved_semantic_plan
+    plan = saved_semantic_plan(config or {}, storyatom_scope)
+    if plan is not None:
+        return tuple(plan['waves'])
     waves = stage_phases(storyatom_scope)[0]
     if not project_expand_prompt(config):
         return waves
@@ -880,7 +884,7 @@ def _spawn_streaming(
 
 class StoryAtomEngine(ABC):
     @abstractmethod
-    def intake(self, *, sandbox_root: Path, project_id: str, name: str, files: Sequence[Path], freedom: str = "", scope: str = "", frame_budget: int | None = None, expand_prompt: bool = False) -> StoryAtomRunResult:
+    def intake(self, *, sandbox_root: Path, project_id: str, name: str, files: Sequence[Path], freedom: str = "", scope: str = "", frame_budget: int | None = None, expand_prompt: bool = False, story_profile: str | None = None) -> StoryAtomRunResult:
         pass
 
     @abstractmethod
@@ -1030,7 +1034,7 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             stdout_tail=_tail(out_text), stderr_tail=_tail(err_text),
         )
 
-    def intake(self, *, sandbox_root: Path, project_id: str, name: str, files: Sequence[Path], freedom: str = "", scope: str = "", frame_budget: int | None = None, expand_prompt: bool = False) -> StoryAtomRunResult:
+    def intake(self, *, sandbox_root: Path, project_id: str, name: str, files: Sequence[Path], freedom: str = "", scope: str = "", frame_budget: int | None = None, expand_prompt: bool = False, story_profile: str | None = None) -> StoryAtomRunResult:
         args: list[str] = ["intake", *[str(Path(item).resolve()) for item in files], "--name", name, "--project-id", project_id]
         if freedom:
             args += ["--freedom", freedom]
@@ -1040,6 +1044,11 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             args += ["--frame-budget", str(int(frame_budget))]
         if expand_prompt:
             args += ["--expand-prompt"]
+        if story_profile is not None:
+            from pipeline.directing.sequential_contract import STORY_PROFILE
+            if story_profile != STORY_PROFILE:
+                raise StoryAtomStageError('Unsupported saved semantic profile')
+            args += ['--story-profile', story_profile]
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id)
 
     def run_waves(self, *, sandbox_root: Path, project_id: str, waves: Sequence[str], frame_budget: int | None = None) -> StoryAtomRunResult:
@@ -1418,6 +1427,12 @@ def _checkpoint_stage1_config(sandbox_dir: Path, config: dict, scope: str) -> di
         raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: checkpoint policy is missing or invalid")
     if saved_scope != scope:
         raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: scope differs from intake; restore the original scope or create a new revision")
+    saved_profile = status.get('story_profile')
+    if saved_profile != config.get('storyProfile'):
+        raise StoryAtomStageError('CHECKPOINT_POLICY_REPAIR: story profile differs from intake; restore the cloud policy')
+    if saved_profile is not None and (status.get('output_contract') != config.get('semanticOutputContract')
+            or status.get('output_contract') != 'single_complete_output'):
+        raise StoryAtomStageError('CHECKPOINT_POLICY_REPAIR: semantic output contract differs from intake')
     return {**config, "creativeFreedom": freedom, "expandPrompt": expand}
 
 
@@ -1450,6 +1465,9 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
     if not intake_complete(sandbox_dir):
         if not files:
             raise StoryAtomStageError(f"no ingestable source files found under {root / 'source_files'}")
+        # Validate the installed roster before intake and before any paid call.
+        stage1_waves_for_config(scope, config)
+        profile_args = {'story_profile': config['storyProfile']} if config.get('storyProfile') is not None else {}
         intake_result = engine.intake(
             sandbox_root=sandbox,
             project_id=project_id,
@@ -1459,6 +1477,7 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             scope=scope,
             frame_budget=budget,
             expand_prompt=project_expand_prompt(config),
+            **profile_args,
         )
         if not intake_result.ok:
             return intake_result
@@ -1490,7 +1509,7 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         waves != tuple(str(wave) for wave in wave_plan),
     )
     result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=budget)
-    if not result.ok and wrap_bags_unpaid(result):
+    if not result.ok and not config.get('storyProfile') and wrap_bags_unpaid(result):
         # Location_agent declared places and the write layer refused them.
         # Ask Story Atom again from wave 2 so it can author the owed interiors
         # and exteriors. Morpheus does not invent wrap prose.
