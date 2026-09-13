@@ -7,6 +7,16 @@ updated: 2026-09-13
 This note tracks the owner's WP0–WP10 handoff, separately from historical
 [[Execution Plan]] numbering. Film and comic readiness remain unproven.
 
+## Owner correction: production only
+
+The owner explicitly directed this task to work only against production after
+the initial dev probe. Do not perform further dev/staging operations or treat
+that probe as production evidence. The earlier dev mutation and rolled-back
+fixture test remain historical facts. Production catalog verification, reviewed
+additive migrations and safe production readback are the operational path.
+Local isolated contract tests do not establish live behavior. Staging restoration
+is removed from this task's active scope by this later owner instruction.
+
 ## Refreshed baseline and ownership
 
 At the initial read on September 13, main was

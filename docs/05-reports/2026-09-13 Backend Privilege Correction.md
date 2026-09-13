@@ -67,6 +67,11 @@ does not certify the entire database.
 
 ## Remaining gates
 
+The owner subsequently directed production-only work. No further dev/staging
+operations are authorized for this task; the preceding evidence is retained as
+history and is not production proof. Staging restoration is no longer an active
+dependency. Production verification remains required.
+
 Hosted CI on the final PR head, production installation, live grant/advisor
 readback and unchanged-definition verification are outstanding. Full staging
 migration-chain repair remains WP0: both branches still report migration failure.
