@@ -2,6 +2,13 @@
 
 ## Sequential Director collaboration: current owner instruction
 
+Owner follow-up on 2026-09-13 authorizes this task's agent to continue repairs
+and bypass the absent leads' workflow STOPs. The verifier-only restriction
+below no longer blocks implementation in this task. Preserve concurrent work,
+saved request contracts, cloud authority, ownership and spending safeguards.
+This reassignment does not itself authorize protected-main merge, production
+migrations/deployment, or paid live canaries.
+
 For the sequential-director effort in #788 / StoryAtom #136, read
 `docs/03-runbooks/Lead Implementation and Local Verification.md` first.
 The chat technical lead owns all implementation and PR corrections. Local agents

@@ -25,6 +25,7 @@ from pipeline.directing.video_samples import VideoEvidenceLimits
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.directing.contract_version import type_for, require_same_version
 from pipeline.directing.observed_state import validate_observation
+from pipeline.directing.reference_inputs import CatalogReferenceInputs
 from pipeline.storyatom.contracts import contract_call
 
 
@@ -37,6 +38,7 @@ class PreparedVideoDirector:
     selection_records: tuple[dict, ...]
     video_sample_references: tuple[dict, ...]
     board_provenance_references: tuple[dict, ...]
+    catalog_inputs: CatalogReferenceInputs | None = None
 
     def messages(self) -> list[dict]:
         # Same image transport, different prepared type, task, provenance and
@@ -60,7 +62,8 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
                                  selections: Sequence[ImageSelection], required_visual_artifact_ids: Sequence[str],
                                  limits: VideoEvidenceLimits, observation_references: Sequence[dict] = (),
                                  video_sample_references: Sequence[dict] = (),
-                                 board_provenance_references: Sequence[dict] = ()) -> PreparedVideoDirector:
+                                 board_provenance_references: Sequence[dict] = (),
+                                 _restoring: bool = False) -> PreparedVideoDirector:
     limits.validate()
     value = json.loads(_json(task))
     assemble('video_director', value)
@@ -172,11 +175,15 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
     from pipeline.production.board import ProductionBoard
     board = ProductionBoard(cloud.client, namespace=cloud.namespace, limits=limits.images)
     snapshot = await board.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
-    if snapshot['revision_stamp'] != context['revision']:
-        raise DirectorInputError('Video context differs from the current production revision')
     from pipeline.production.clips import ClipAcceptance
     clip_board = ClipAcceptance(cloud.client, namespace=cloud.namespace, limits=limits)
     clip_state = await clip_board.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
+    if _restoring:
+        from pipeline.production.board_history import restore_boards
+        snapshot, clip_state = await restore_boards(cloud.client, frames=snapshot,
+            clips=clip_state, revision=context['revision'])
+    if snapshot['revision_stamp'] != context['revision']:
+        raise DirectorInputError('Video context differs from the current production revision')
     if clip_state['revision_stamp'] != context['revision']:
         raise DirectorInputError('Clip lane changed before director preparation')
     clip_lane = await read_json(clip_state['lane']['intent_reference'], 'intent')
@@ -316,7 +323,11 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
         'attachments': [image.manifest() for image in attached], 'required_visual_artifact_ids': required}).encode()).hexdigest()
     selection_records = tuple({'reference': row.reference, 'source_ids': list(row.source_ids),
                                'allowed_reference_roles': list(row.allowed_reference_roles)} for row in selected)
-    return PreparedVideoDirector(assembled, tuple(attached), digest, required, selection_records, sample_refs, board_refs)
+    from pipeline.directing.catalog_preparation import prepare_catalog_inputs
+    catalog_inputs = await prepare_catalog_inputs(cloud=cloud, project_id=project_id,
+        user_id=user_id, task=value, attachments=attached, maximum_bytes=limits.images.max_total_bytes, restoring=_restoring)
+    return PreparedVideoDirector(assembled, tuple(attached), digest, required, selection_records, sample_refs, board_refs,
+                                 catalog_inputs)
 
 
 async def restore_video_director(*, cloud: CloudArtifacts, project_id: str, user_id: str,
@@ -333,7 +344,8 @@ async def restore_video_director(*, cloud: CloudArtifacts, project_id: str, user
         selections=[ImageSelection(row['reference'], tuple(row['source_ids']), tuple(row['allowed_reference_roles']))
                     for row in record['selections']], required_visual_artifact_ids=record['required_visual_artifact_ids'],
         limits=limits, observation_references=task['CONTINUITY']['observation_artifacts'],
-        video_sample_references=record['video_sample_references'], board_provenance_references=record['board_provenance_references'])
+        video_sample_references=record['video_sample_references'], board_provenance_references=record['board_provenance_references'],
+        _restoring=True)
     if prepared.record() != record:
         raise DirectorInputError('Restored video director input changed; no provider call was made')
     return prepared

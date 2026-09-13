@@ -4,3 +4,6 @@
 {"path": "/runtime/browser-proof/api/projects/browser-proof/video/export.mp4", "authorized": true, "export_route": true}
 127.0.0.1 - - [13/Sep/2026 13:26:47] "OPTIONS /runtime/browser-proof/api/projects/browser-proof/video/export.mp4 HTTP/1.1" 204 -
 127.0.0.1 - - [13/Sep/2026 13:26:47] "GET /runtime/browser-proof/api/projects/browser-proof/video/export.mp4 HTTP/1.1" 200 -
+127.0.0.1 - - [13/Sep/2026 14:01:30] "OPTIONS /runtime/browser-proof/api/projects/browser-proof/video/export.mp4 HTTP/1.1" 204 -
+{"path": "/runtime/browser-proof/api/projects/browser-proof/video/export.mp4", "authorized": true, "export_route": true}
+127.0.0.1 - - [13/Sep/2026 14:01:30] "GET /runtime/browser-proof/api/projects/browser-proof/video/export.mp4 HTTP/1.1" 200 -

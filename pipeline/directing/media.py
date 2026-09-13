@@ -21,6 +21,7 @@ from pipeline.directing.prompts import AssembledDirector, DirectorInputError, as
 from pipeline.production.artifacts import Artifact, CloudArtifacts
 from pipeline.directing.contract_version import type_for, require_same_version
 from pipeline.directing.observed_state import validate_observation
+from pipeline.directing.reference_inputs import CatalogReferenceInputs
 from pipeline.storyatom.contracts import contract_call
 from pipeline.directing.frame_prompt_contract import (
     FramePromptContractError, authored_frame_prompt_enabled, frame_prompt_response_schema,
@@ -85,6 +86,7 @@ class PreparedImageDirector:
     attachments: tuple[AttachedImage, ...]
     input_digest: str
     required_visual_artifact_ids: tuple[str, ...]
+    catalog_inputs: CatalogReferenceInputs | None = None
 
     def record(self) -> dict:
         """Durable exact input; no expiring URLs or developer-local paths."""
@@ -147,7 +149,8 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
                                  task: dict, selections: Sequence[ImageSelection],
                                  required_visual_artifact_ids: Sequence[str],
                                  limits: DirectorMediaLimits,
-                                 observation_references: Sequence[dict] = ()) -> PreparedImageDirector:
+                                 observation_references: Sequence[dict] = (),
+                                 _restoring: bool = False) -> PreparedImageDirector:
     """Resolve supplied IDs exactly. A missing prior image never falls back.
 
     Required visual IDs come from the scheduler's full required-reference
@@ -274,7 +277,10 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
                         'ordered_images': [image.manifest() for image in attached],
                         'required_visual_artifact_ids': list(required_visual),
                         'transport': 'chat-images-high/v1'}).encode('utf-8'))
-    return PreparedImageDirector(assembled, tuple(attached), digest, required_visual)
+    from pipeline.directing.catalog_preparation import prepare_catalog_inputs
+    catalog_inputs = await prepare_catalog_inputs(cloud=cloud, project_id=project_id,
+        user_id=user_id, task=value, attachments=attached, maximum_bytes=limits.max_total_bytes, restoring=_restoring)
+    return PreparedImageDirector(assembled, tuple(attached), digest, required_visual, catalog_inputs)
 
 
 async def restore_image_director(*, cloud: CloudArtifacts, project_id: str, user_id: str,
@@ -298,7 +304,7 @@ async def restore_image_director(*, cloud: CloudArtifacts, project_id: str, user
             {key: row[key] for key in ('artifact_id', 'sha256', 'media_type', 'durable_uri')},
             tuple(row['source_ids']), tuple(row['allowed_reference_roles'])) for row in record['attachments']],
         required_visual_artifact_ids=record['required_visual_artifact_ids'], limits=limits,
-        observation_references=task['CONTINUITY']['observation_artifacts'])
+        observation_references=task['CONTINUITY']['observation_artifacts'], _restoring=True)
     if restored.record() != record:
         raise DirectorInputError('Restored director input differs from the recorded exact input')
     return restored

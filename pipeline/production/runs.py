@@ -289,6 +289,13 @@ class ProductionRuns:
         if existing:
             require_same_version(existing[0]['context'], authority)
             web_build_revision = existing[0]['context'].get('web_build_revision')
+        # Freeze new construction rules once. A retry of an older creation must
+        # reproduce its original context, not inherit the installed defaults.
+        from pipeline.directing.request_policy import POLICY, saved_request_policy
+        if existing and 'direction_request_policy' in existing[0]['context']:
+            context['direction_request_policy'] = saved_request_policy(existing[0]['context']['direction_request_policy'])
+        elif not existing and director_contract_version:
+            context['direction_request_policy'] = saved_request_policy(POLICY)
         if web_build_revision and web_build_revision != 'dev':
             context['web_build_revision'] = web_build_revision
         artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(context),

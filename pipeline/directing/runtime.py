@@ -565,6 +565,12 @@ class DirectorRuntime:
             task['CALL']['repair_classification'] = self.repair.get('repair_classification', self.repair['purpose']) if self.repair else None
             task['EXECUTION']['director_response_schema'] = (await contract_call({'operation': 'schema',
                 'type': 'AgentEnvelopeV2' if stage == 'frames' else 'VideoToolDecisionV2'}))['result']
+        from pipeline.directing.request_policy import apply_request_policy
+        from pipeline.directing.frame_prompt_contract import authored_frame_prompt_enabled, frame_prompt_response_schema
+        apply_request_policy(task, self.context)
+        if authored_frame_prompt_enabled(task['CALL']):
+            task['EXECUTION']['director_response_schema'] = frame_prompt_response_schema(
+                task['EXECUTION']['director_response_schema'])
         if stage == 'clips' and not version(self.context):
             from pipeline.directing.renderer_projection import POLICY
             from pipeline.directing.director_renderer_prompt import POLICY as DIRECTOR_PROMPT_POLICY

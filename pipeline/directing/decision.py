@@ -79,7 +79,7 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
 
     if task['CALL'].get('director_contract_version'):
         from pipeline.directing.reference_bindings import validate_selected_bindings
-        validate_selected_bindings(task['CALL'], result['references'])
+        validate_selected_bindings(task['CALL'], result['references'], catalog_inputs=getattr(prepared, 'catalog_inputs', None))
     attached = {item.artifact.artifact_id: item for item in prepared.attachments}
     if not set(result["observed_artifact_ids"]).issubset(attached):
         raise DirectorInputError("Direction claims to observe an image absent from its actual input")
@@ -116,5 +116,6 @@ async def validate_video_direction(prepared, decision: dict) -> dict:
         raise DirectorInputError('Only a ready video tool decision can dispatch a clip')
     if task['CALL'].get('director_contract_version'):
         from pipeline.directing.reference_bindings import validate_selected_bindings
-        validate_selected_bindings(task['CALL'], decision['envelope']['result']['references'])
+        validate_selected_bindings(task['CALL'], decision['envelope']['result']['references'],
+                                   catalog_inputs=getattr(prepared, 'catalog_inputs', None))
     return decision
