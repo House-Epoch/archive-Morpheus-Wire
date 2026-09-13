@@ -170,6 +170,7 @@ def _parser() -> argparse.ArgumentParser:
         "--frame-budget", type=int, default=None, metavar="N", help=FRAME_BUDGET_HELP
     )
     p_intake.add_argument("--project-id", default=None, help="Reuse a stable id (re-intake)")
+    p_intake.add_argument('--story-profile', choices=['storyatom.semantic_only/v1'], default=None)
     p_intake.add_argument(
         "--expand-prompt",
         action="store_true",
@@ -373,6 +374,11 @@ def cmd_intake(cfg: Config, args: Any) -> int:
 
     freedom = args.freedom or cfg.creative_freedom
     scope = args.scope or cfg.scope
+    profile = getattr(args, 'story_profile', None)
+    if profile is not None:
+        from storyatom.contracts.semantic_profile import semantic_profile
+        semantic_profile(profile=profile, freedom=freedom, scope=scope,
+                         expand_prompt=bool(getattr(args, 'expand_prompt', False)))
     # This project's default budget, for every later invocation that names none.
     # `is not None` so `--frame-budget 0` records "no budget" rather than falling
     # through to the environment's.
@@ -387,6 +393,13 @@ def cmd_intake(cfg: Config, args: Any) -> int:
         candidate = (cfg.sandbox_root.resolve() / str(args.project_id)).resolve()
         if candidate.is_dir():
             project = SandboxProject.open(cfg.sandbox_root, args.project_id)
+            saved = project.read_json(P.STATUS)
+            if profile != saved.get('story_profile') and (profile or saved.get('story_profile')):
+                raise ValueError('Saved story profile cannot change during re-intake')
+            if profile and (saved.get('creative_freedom') != freedom or saved.get('scope') != scope
+                    or saved.get('expand_prompt') != bool(getattr(args, 'expand_prompt', False))
+                    or saved.get('frame_budget') != budget):
+                raise ValueError('Saved semantic-only policy cannot change during re-intake')
     if project is None:
         project = SandboxProject.create(
             cfg.sandbox_root,
@@ -396,6 +409,7 @@ def cmd_intake(cfg: Config, args: Any) -> int:
             frame_budget=budget,
             expand_prompt=bool(getattr(args, "expand_prompt", False)),
             project_id=args.project_id,
+            story_profile=profile,
         )
     elif args.frame_budget is not None or getattr(args, "expand_prompt", False):
         # A re-intake that names a budget updates the project's default. One that
@@ -585,6 +599,11 @@ def cmd_run(cfg: Config, args: Any) -> int:
 
     project = SandboxProject.open(cfg.sandbox_root, args.project_id)
     waves = list(args.waves) if args.waves else list(WAVE_ORDER)
+    if not args.waves and project.read_json(P.STATUS).get('story_profile') is not None:
+        from storyatom.contracts.semantic_profile import semantic_profile
+        saved = project.read_json(P.STATUS)
+        waves = semantic_profile(profile=saved['story_profile'], freedom=saved['creative_freedom'],
+            scope=saved['scope'], expand_prompt=saved['expand_prompt'])['waves']
     gate_waves = _gate_waves(cfg, args.gate)
 
     print(
@@ -1859,8 +1878,17 @@ def _resolve_policy(
     else:
         resolved_expand = bool(expand_prompt)
     run_id = canon.new_guid()
+    resolver = resolve_policy
+    if status.get('story_profile') is not None:
+        from storyatom.contracts.semantic_profile import FORMAT, resolve_semantic_policy
+        if status['story_profile'] != FORMAT or status.get('output_contract') != 'single_complete_output':
+            raise ValueError('Unsupported saved semantic profile')
+        if (resolved_freedom != status.get('creative_freedom') or resolved_scope != status.get('scope')
+                or resolved_expand != status.get('expand_prompt') or resolved_budget != status.get('frame_budget')):
+            raise ValueError('Saved semantic-only policy cannot be overridden')
+        resolver = resolve_semantic_policy
     return (
-        resolve_policy(
+        resolver(
             resolved_freedom,
             resolved_scope,
             project=project.project_id,

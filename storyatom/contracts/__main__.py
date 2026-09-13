@@ -18,7 +18,13 @@ def main() -> int:
         request = json.load(sys.stdin)
         operation = request["operation"]
         result = None
-        if operation == "validate":
+        if operation == "resolve_appearances":
+            from .appearance import resolve_appearances
+            result = resolve_appearances(**request['context'])
+        elif operation == "semantic_profile":
+            from .semantic_profile import semantic_profile
+            result = semantic_profile(**request['context'])
+        elif operation == "validate":
             validate(request["type"], request["value"])
         elif operation == "direction":
             validate_direction(request["envelope"], **request["context"])
