@@ -30,7 +30,7 @@ observations, not permission to promote a later head without checking it.
 | Package | Status | Dependency and next action |
 |---|---|---|
 | WP0 baseline/staging/release | Not started (baseline investigation underway) | Verify staging migration failures and release graph; retain one operator per recovery. |
-| WP1 privilege isolation | Implemented (migration only; untested) | Role tests, composed-schema proof, hosted CI, apply exact migration and live grant readback. |
+| WP1 privilege isolation | Staging verified | [PR #782](https://github.com/House-Epoch/morpheus-wire/pull/782); hosted CI, then production migration and grant readback. |
 | WP2 recovery frontier | Not started (review underway) | Reconcile active #781 owner and independently prove cloud recovery without accepted sibling purchases. |
 | WP3 Viewer validity | Not started | Verify retained bytes and exact installed decoder before selecting semantic correction. |
 | WP4 Director ownership | Not started | Replay retained Lamp response; preserve real identity validation and original contract. |
@@ -60,7 +60,24 @@ backup RLS without client policies. It does not update any financial or historic
 rows or replace a function body. Existing application versions remain compatible.
 Rollback must retain restrictions; any correction is a forward migration.
 
-Tests, staging proof, hosted CI and live installation are still outstanding.
-No security fix, film readiness or comic readiness is claimed from this draft.
+All 541 local PostgreSQL tests passed, including six new privilege/billing checks.
+The exact migration applied to staging `srnruvuqzwnqlrwjivmq` under Management API
+version `20260913023943` (repository version `20260913023502`). Record that
+equivalence during migration-history reconciliation; do not rerun SQL blindly.
+Hosted role and financial replay proof passed in a rolled-back transaction with
+synthetic users. All six functions deny anon/authenticated and retain service
+execution. Backup RLS is enabled. See [[2026-09-13 Backend Privilege Correction]].
+
+Both development branches still report `MIGRATIONS_FAILED`. The persistent dev
+database has 185 earlier migration records through build provenance; the rebuild
+branch has only 59 through August 21 and lacks these media functions. A passing
+WP1 staging test is not proof of a clean full migration chain. WP0 remains open.
+
+The push-triggered probe currently waits for the pushed SHA on Railway. It must
+not become a pre-deploy check under a Wait-for-CI rule. Pre-deploy CI and the
+post-deploy probe must remain distinct gates; no Railway setting was changed.
+
+Full hosted CI and production installation remain outstanding. No film or comic
+readiness is claimed.
 
 Related: [[Security and Multi-tenancy]] · [[Deploy]] · [[Definition of Done]]
