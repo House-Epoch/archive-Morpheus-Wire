@@ -29,7 +29,10 @@ def _minted_at(wave:str)->tuple[str,...]:
     return tuple(p for p in canon.NAMESPACES if _execution_wave(p)==wave)
 
 WAVE_1_PREFIXES=_minted_at("1")
-WAVE_2_PREFIXES=_minted_at("2")
+# Body declarations are minted at 2.2, not 2. Including that namespace in
+# the entity segment exposes it after 2.2; _available still excludes a
+# producer's own wave, so the body roster cannot read its own new output.
+WAVE_2_PREFIXES=_minted_at("2")+_minted_at("2.2")
 # Downstream of wave 2.5 consumes mechanical `spk_` tags (and later `dlgx_`).
 # Parent `dlg_` stays store provenance and is not dumped into later payloads.
 DIALOGUE_PREFIXES=("spk_",)+("dlgx_",)
