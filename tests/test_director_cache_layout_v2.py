@@ -51,9 +51,9 @@ class DirectorCacheLayoutTests(unittest.TestCase):
         before = director_user_content(value)
         value['CATALOG']['entries'].append({'entity_id': 'prop_parcel', 'artifact_id': 'image-2'})
         after = director_user_content(value)
-        self.assertEqual(before[:2], after[:2])
-        self.assertNotEqual(before[2], after[2])
-        self.assertEqual(json.loads(after[2]['text'])['CACHED_MEDIA_CATALOG'], value['CATALOG'])
+        self.assertEqual(before[:3], after[:3])
+        self.assertNotEqual(before[3], after[3])
+        self.assertEqual(json.loads(after[3]['text'])['CACHED_MEDIA_CATALOG'], value['CATALOG'])
 
     def test_live_frame_and_board_changes_leave_the_semantic_prefix_unchanged(self):
         value = task(); value['CALL']['context_layout'] = CACHE_LAYOUT
@@ -61,8 +61,8 @@ class DirectorCacheLayoutTests(unittest.TestCase):
         value['TARGET_FRAME']['intent']['frame_id'] = 'frame-2'
         value['BOARDS']['last_frame'] = 'image-1'
         after = director_user_content(value)
-        self.assertEqual(before[:3], after[:3])
-        self.assertNotEqual(before[3], after[3])
+        self.assertEqual(before[:4], after[:4])
+        self.assertNotEqual(before[4], after[4])
 
     def test_real_story_changes_invalidate_the_prefix(self):
         value = task(); value['CALL']['context_layout'] = CACHE_LAYOUT

@@ -145,6 +145,7 @@ def required_visible_states(appearances: Sequence[Mapping], *, duration_ms: int,
     if not isinstance(state_nodes, Mapping) or not isinstance(cast_ages, Mapping):
         raise SequentialContractError('Resolved state and cast-age registries required')
     required = []
+    resolved_intervals = {}
     for appearance in appearances:
         if not isinstance(appearance, Mapping) or set(appearance) != {
                 'cast_id', 'age_id', 'base_state_id', 'condition_state_ids',
@@ -170,6 +171,12 @@ def required_visible_states(appearances: Sequence[Mapping], *, duration_ms: int,
         overlays = _identities(appearance['condition_state_ids'], 'condition_state_ids', 'state_')
         if base in overlays:
             raise SequentialContractError('Wardrobe base cannot also be its condition overlay')
+        identity = (cast, event, lane)
+        realization = (age, base, frozenset(overlays))
+        for previous_start, previous_end, previous_realization in resolved_intervals.get(identity, ()):
+            if max(start, previous_start) < min(end, previous_end) and realization != previous_realization:
+                raise SequentialContractError('Conflicting appearance states overlap for the same cast, event, and lane')
+        resolved_intervals.setdefault(identity, []).append((start, end, realization))
         for state_id, kind in ((base, 'wardrobe'), *((item, 'condition') for item in overlays)):
             node = state_nodes.get(state_id)
             if not isinstance(node, Mapping) or node.get('cid') != state_id:
