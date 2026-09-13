@@ -12,7 +12,8 @@ from storyatom.waves.spec import AGENTS
 
 class ViewerEmitContractTests(unittest.TestCase):
     def setUp(self):
-        self.nodes = json.loads(example_document("viewer_agent"))["nodes"]
+        from storyatom.agents.viewer_delta import decode
+        self.nodes = decode(json.loads(example_document("viewer_agent")), ["chr_0031", "chr_0032"])
         self.events = {"chr_0031", "chr_0032"}
 
     def test_prompt_example_satisfies_runtime_contract(self):

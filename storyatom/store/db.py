@@ -307,17 +307,27 @@ class Store:
     def begin_authoring_call(self, *, run: str, agent: str, wave: str,
                              scope: str | None, target: str | None,
                              receipt_hash: str = '', prefix_hash: str = '',
-                             source_revision: str = '') -> int:
+                             source_revision: str = '', replacement_grant: dict | None = None) -> int:
         with self._lock, self._conn:
             from storyatom.llm.submissions import journal_enabled
             journaled = journal_enabled()
+            if replacement_grant is not None and not journaled:
+                from storyatom.contracts import ContractError
+                raise ContractError('SEMANTIC_RECONCILIATION_REFUSED', '/provider/reconciliation',
+                                    'Legacy replacement requires a durable host submission journal')
+            exempt = None
             if journaled:
                 self._conn.execute('''CREATE TABLE IF NOT EXISTS submission_intents (
                     project TEXT NOT NULL, sequence INTEGER NOT NULL, id TEXT NOT NULL UNIQUE,
                     PRIMARY KEY(project,sequence))''')
+                if replacement_grant is not None:
+                    from storyatom.store.legacy_outcome import validate
+                    exempt = validate(self, replacement_grant, agent=agent, scope=scope, target=target,
+                                      receipt_hash=receipt_hash, source_revision=source_revision)
                 pending = self._conn.execute('''SELECT * FROM authoring_calls WHERE project=?
                     AND agent=? AND scope=? AND (target=? OR ?=1) AND status='started' ORDER BY sequence DESC''',
                     (self.project,agent,scope or '',target or '',int(bool(source_revision)))).fetchall()
+                pending = [row for row in pending if row['sequence'] != exempt]
                 if pending:
                     from storyatom.contracts import ContractError
                     marker = self._conn.execute('SELECT id FROM submission_intents WHERE project=? AND sequence=?',
@@ -335,7 +345,7 @@ class Store:
                     ORDER BY sequence DESC''', (self.project, agent, scope or '', source_revision)).fetchall()
                 matching = [row for row in prior if row['dependency_revision'] == receipt_hash]
                 attempt = len(matching) + 1
-                if any(row['status'] == 'started' for row in prior):
+                if any(row['status'] == 'started' and row['sequence'] != exempt for row in prior):
                     raise ContractError('SEMANTIC_OUTCOME_UNKNOWN', f'/agents/{agent}',
                         'A preserved semantic submission has no terminal receipt; reconcile it before replacement')
                 if attempt > 3 or len(prior) >= 6:
@@ -344,6 +354,8 @@ class Store:
                 reason = ('initial_authoring' if not prior else 'dependencies_changed' if not matching
                           else 'accepted_artifact_changed' if matching[0]['status'] == 'complete'
                           else 'contract_repair')
+            if exempt is not None:
+                reason = 'legacy_unknown_reconciliation_policy'
             cursor = self._conn.execute("""
                 INSERT INTO authoring_calls(
                     project, run, agent, wave, scope, target, status, receipt_hash, prefix_hash,
@@ -354,6 +366,9 @@ class Store:
                   receipt_hash or '', prefix_hash or '', source_revision,
                   receipt_hash if source_revision else '', attempt, reason))
             sequence = int(cursor.lastrowid)
+            if exempt is not None:
+                from storyatom.store.legacy_outcome import record
+                record(self, replacement_grant, sequence)
             if journaled:
                 from uuid import uuid4
                 self._conn.execute('INSERT INTO submission_intents(project,sequence,id) VALUES (?,?,?)',
@@ -406,7 +421,8 @@ class Store:
                 raise ValueError('Authoring call is absent or already finished')
             if status == 'complete' and accepted_artifact:
                 current = self._conn.execute('SELECT * FROM authoring_calls WHERE sequence=?', (sequence,)).fetchone()
-                if current['source_revision'] and not current['target']:
+                from storyatom.store.legacy_outcome import mapping
+                if current['source_revision'] and not current['target'] and mapping(self, sequence) is None:
                     # A complete global artifact replaces historical partition
                     # obligations only after validation, preserving their audit.
                     self._conn.execute('''UPDATE authoring_calls SET superseded_by=?
@@ -531,6 +547,7 @@ class Store:
         is not evidence of source coverage, and this method does not invent it.
         """
         with self._lock:
+            from storyatom.store.legacy_outcome import superseded_partition
             rows = self._conn.execute("""
                 SELECT c.* FROM authoring_calls c
                 WHERE c.project = ? AND (? IS NULL OR c.scope IN ('', ?))
@@ -544,6 +561,7 @@ class Store:
             """, (self.project, scope, scope)).fetchall()
             return [dict(row, blocking_problems=(['Chrono publication changed semantic dependencies']
                         if self._invalidated_by_publication(row) else json.loads(row['blocking_problems']))) for row in rows
+                    if not superseded_partition(self, row)
                     if (row['status'] != 'complete' or self._invalidated_by_publication(row))
                     if self._published_authoring_receipt(agent=row['agent'], scope=row['scope'] or None,
                         target=row['target'], receipt_hash=row['receipt_hash']) is None]

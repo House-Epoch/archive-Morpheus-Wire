@@ -910,12 +910,31 @@ class WaveRunner:
                             if estimate['fits_observed_rates'] is False:
                                 raise ContractError('VIEWER_OUTPUT_CAPACITY', '/agents/viewer_agent',
                                     'Measured output capacity requires review before purchase: '+json.dumps(estimate,sort_keys=True))
+                        from storyatom.llm.submissions import legacy_reconciliation
+                        replacement_grant = await legacy_reconciliation(self.store, {
+                            'agent':ctx.spec.name, 'scope':ctx.scope or '', 'target':target or '',
+                            'receipt_hash':receipt_hash, 'prefix_hash':payload.prefix_hash,
+                            'shared_prefix_hash':payload.shared_prefix_hash,
+                            'source_revision':digest_text(self.grid.render()) if ctx.spec.name in GLOBAL_SEMANTIC_AGENTS else '',
+                        })
+                        if replacement_grant is not None:
+                            from storyatom.waves.viewer_capacity import reviewed_compact_capacity
+                            from storyatom.config import load_config
+                            try:
+                                estimate = reviewed_compact_capacity(replacement_grant.get('capacity'),
+                                    expected_events=len(self.store.nodes(scope=ctx.scope, prefix='chr_')),
+                                    ceiling=load_config().xai_max_output_tokens, receipt_hash=receipt_hash,
+                                    shared_prefix_hash=payload.shared_prefix_hash)
+                            except (ValueError, TypeError) as exc:
+                                raise ContractError('VIEWER_OUTPUT_CAPACITY', '/agents/viewer_agent', str(exc)) from exc
+                            self._emit('call.output_feasibility', agent=ctx.spec.name, **estimate)
                         authoring_call = self.store.begin_authoring_call(
                             run=self.run_id, agent=ctx.spec.name, wave=ctx.spec.wave,
                             scope=ctx.scope, target=target,
                             receipt_hash=receipt_hash, prefix_hash=payload.prefix_hash,
                             source_revision=digest_text(self.grid.render())
                             if ctx.spec.name in GLOBAL_SEMANTIC_AGENTS else '',
+                            **({'replacement_grant':replacement_grant} if replacement_grant is not None else {}),
                         )
                         result = await call_agent(
                             spec=ctx.spec,
