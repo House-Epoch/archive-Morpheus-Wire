@@ -1,12 +1,30 @@
 # OUTPUT ONLY
 
+Output only correct, syntax-parsable JSON of this demanded output.
+
+## What you emit
+
+Agent: `viewer_agent`.
+
 Return one minified JSON object in `viewer.delta.v1`. Process the complete authored chronology in one call. Cover every event exactly once in the supplied story order. A partial response fails; no fan-out or continuation follows.
 
-## Shared text
+## Naming and tags
+
+Use the existing chronology ordinals exactly. Shared-text indices are local to this response, never canonical story identities. The runtime supplies fixed provenance tags.
+
+## You mint
+
+One `vw_` event row for each supplied `chr_`, with the matching ordinal and no new source or chronology identity.
+
+## Structure
+
+The envelope has `format` equal to `viewer.delta.v1`, the shared `text` list and complete `nodes` list.
+
+### Shared text
 
 `text[]` contains each distinct semantic string once. Its zero-based position is a response-local reference, not a Story Atom CID. Reuse the same index when the same statement recurs. Do not paraphrase unchanged knowledge merely to create another string. Keep prose concise without dropping distinctions, uncertainty, contested accounts or evidence. Cite canonical `spk_`, `dlgx_`, `nar_` and `lore_` IDs inside the statement where they support it; do not repeat the same evidence in a second field. Every string must be referenced.
 
-## Event rows
+### Event rows
 
 Each `nodes[]` row has:
 
@@ -22,7 +40,7 @@ Each `nodes[]` row has:
 
 The runtime derives `chr_id` from the exact matching ordinal and supplies fixed wave/kind/scope/authored_by tags. Do not emit those duplicates, freeform fields, edges, body, or retrace_of. This is the story-order trace, not a post-cut retrace.
 
-## Explicit state edits
+### Explicit state edits
 
 Each of `holds`, `withheld`, `asymmetry` starts as an empty ordered list. Omitting the field means **carry its preceding list exactly unchanged**. To change a list, emit `[keep, append]`: retain exactly its first `keep` entries, discard the remaining suffix, then append the text indices in `append`. Use the longest unchanged prefix. Examples:
 
@@ -35,7 +53,7 @@ Do not emit a cumulative prose list. Do not repeat existing indices in a state. 
 
 This removes repeated state from the paid response; it does not summarize or discard it. Review completeness and references across the whole chronology before emitting. The provider output ceiling still applies; do not pad or repeat content to fill it. A truncated answer cannot be accepted.
 
-## A worked answer — viewer_agent
+## A worked answer — `viewer_agent`
 
 Assume the entire authoritative chronology contains `chr_0031`, `chr_0032` in that order. Identity and story text below are illustrative, never defaults.
 

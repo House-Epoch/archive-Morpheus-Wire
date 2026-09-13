@@ -401,7 +401,7 @@ def _mandate_body(agent: str) -> str:
     if spec.emits == PATCHES:
         return _patch_mandate(spec)
     if agent == 'viewer_agent':
-        return '''# OUTPUT — compact Viewer contract
+        return '''# OUTPUT — your emit contract
 Return exactly one JSON object with format="viewer.delta.v1", text[], nodes[].
 Do not emit `has_more`. No continuation, prose outside JSON, edges or metadata.
 Each event row requires `cid`, spelled exactly that; `vw_id` is not its identity
