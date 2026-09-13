@@ -59,12 +59,18 @@ def test_accepted_revision_is_returned_for_dispatch(monkeypatch, tmp_path):
     assert require_authoring_gate(tmp_path, 'outline') == 'sha256:accepted'
 
 
-def test_casting_cannot_skip_failed_preparation(monkeypatch, tmp_path):
+def test_entity_gate_allows_outline_without_beats(monkeypatch, tmp_path):
+    monkeypatch.setattr('pipeline.storyatom.readiness.inspect_project', lambda _: SimpleNamespace(outline=SimpleNamespace(complete=True), script=SimpleNamespace(complete=False)))
+    monkeypatch.setattr('pipeline.storyatom.consumption.resolve_presentation_revision', lambda _: ('sha256:outline', 'package', True))
+    assert require_authoring_gate(tmp_path, 'entity_review') == 'sha256:outline'
+
+
+def test_script_gate_still_requires_beats(monkeypatch, tmp_path):
     monkeypatch.setattr('pipeline.storyatom.readiness.inspect_project', lambda _: SimpleNamespace(outline=SimpleNamespace(complete=True), script=SimpleNamespace(complete=False)))
     monkeypatch.setattr('pipeline.storyatom.consumption.resolve_presentation_revision', lambda _: ('sha256:outline', 'package', True))
     with pytest.raises(HTTPException) as error:
-        require_authoring_gate(tmp_path, 'entity_review')
-    assert error.value.detail['jobKey'] == 'preproduction_build'
+        require_authoring_gate(tmp_path, 'script')
+    assert error.value.detail['jobKey'] == 'script_generation'
 
 
 @pytest.mark.asyncio
