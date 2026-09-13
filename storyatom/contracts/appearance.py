@@ -6,6 +6,7 @@ lookup participates. Returned state IDs are requirements, not attached pixels.
 """
 from . import require
 from storyatom.package.projected_store import ProjectedStore
+from storyatom.graph.state_transitions import StateTransitionError, active_transition_states
 
 
 def resolve_appearances(*, projected_graph, scope, duration_ms, appearances):
@@ -87,14 +88,14 @@ def resolve_appearances(*, projected_graph, scope, duration_ms, appearances):
             triggers[trigger.cid] = (before, after)
         require(set(appearance['trigger_sides']) == set(triggers), 'APPEARANCE_INSTANT_REQUIRED',
                 '/trigger_sides', 'declare the exact side of every applicable mid-event trigger')
-        excluded, selected = set(), set()
-        for trigger_id, (before, after) in triggers.items():
-            side = appearance['trigger_sides'][trigger_id]
-            require(side in ('before', 'after'), 'APPEARANCE_INSTANT_REQUIRED', '/trigger_sides', 'before or after required')
-            selected.add(before if side == 'before' else after)
-            excluded.add(after if side == 'before' else before)
-        require(not selected & excluded, 'APPEARANCE_INSTANT_REQUIRED', '/trigger_sides', 'trigger sides contradict each other')
-        active = [s for cid, s in states.items() if cid not in excluded]
+        try:
+            selected = active_transition_states(triggers, appearance['trigger_sides'])
+        except StateTransitionError as exc:
+            require(False, exc.code, exc.path, str(exc))
+        # A chain has one current state, not one current endpoint per trigger.
+        # Conditions outside every transition remain concurrently applicable.
+        linked = {cid for endpoints in triggers.values() for cid in endpoints}
+        active = [s for cid, s in states.items() if cid not in linked or cid in selected]
         bases = [s.cid for s in active if s.fields['kind'] == 'wardrobe']
         conditions = sorted(s.cid for s in active if s.fields['kind'] == 'condition')
         require(len(bases) == 1, 'APPEARANCE_INPUT_REQUIRED', '/states', 'exactly one wardrobe base required')
