@@ -551,7 +551,13 @@ class ScopePolicy:
 
 @dataclass(frozen=True)
 class RunPolicy:
-    """Resolved freedom x scope for one run, and the budget it was submitted with."""
+    """Resolved freedom x scope for one run, and the budget it was submitted with.
+
+    ``consumer`` is an explicit execution profile.  The default is Story Atom's
+    standalone roster; Morpheus uses its own profile because Viewer remains a
+    valid Story Atom author for other consumers but is not part of Morpheus's
+    outline contract.
+    """
 
     freedom: FreedomPolicy
     scope: ScopePolicy
@@ -569,6 +575,7 @@ class RunPolicy:
     # unset — a short seed should become story surface before world/index.
     # STRICT never runs it, even when the flag is set.
     expand_prompt: bool = False
+    consumer: str = "storyatom"
 
     def runs_expand_prompt(self) -> bool:
         """Whether wave 0.5 `expand_prompt_agent` is dispatched.
@@ -1946,6 +1953,7 @@ def resolve_policy(
     run: str = "",
     frame_budget: object = 0,
     expand_prompt: bool = False,
+    consumer: str = "storyatom",
 ) -> RunPolicy:
     """Resolve one run's freedom x scope, and the budget it was submitted with.
 
@@ -1964,4 +1972,5 @@ def resolve_policy(
         run=run,
         frame_budget=resolve_frame_budget(frame_budget),
         expand_prompt=bool(expand_prompt),
+        consumer=(consumer or "storyatom").strip().lower(),
     )

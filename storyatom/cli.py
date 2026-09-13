@@ -179,6 +179,8 @@ def _parser() -> argparse.ArgumentParser:
     p_run = sub.add_parser("run", help="Run waves against an intaken project")
     p_run.add_argument("--resume-incomplete", action="store_true",
                        help="Preserve proven complete independent subjects at an incomplete Chrono frontier")
+    p_run.add_argument("--consumer", choices=("storyatom", "morpheus"), default="storyatom",
+                       help="Execution profile; Morpheus excludes Viewer from its outline contract")
     _project_arg(p_run)
     p_run.add_argument(
         "--waves",
@@ -455,6 +457,7 @@ async def run_waves(
     frame_budget: int | None = None,
     on_event: Any = None,
     resume_incomplete: bool = False,
+    consumer: str = "storyatom",
 ) -> Any:
     """Run these waves against this project and return the `RunReport`.
 
@@ -483,7 +486,12 @@ async def run_waves(
         )
 
     policy, run_id = _resolve_policy(
-        cfg, project, freedom=freedom, scope=scope, frame_budget=frame_budget
+        cfg,
+        project,
+        freedom=freedom,
+        scope=scope,
+        frame_budget=frame_budget,
+        consumer=consumer,
     )
     grid = _grid(project)
 
@@ -605,6 +613,7 @@ def cmd_run(cfg: Config, args: Any) -> int:
                 frame_budget=args.frame_budget,
                 on_event=_event_printer(verbose=args.verbose),
                 resume_incomplete=getattr(args, "resume_incomplete", False),
+                consumer=getattr(args, "consumer", "storyatom"),
             )
         )
     except (ValueError, AuthoringWaveFailed) as e:
@@ -1816,6 +1825,7 @@ def _resolve_policy(
     scope: str | None = None,
     frame_budget: int | None = None,
     expand_prompt: bool | None = None,
+    consumer: str = "storyatom",
 ) -> tuple[Any, str]:
     """The run's resolved freedom x scope x budget, and the id it writes under.
 
@@ -1867,6 +1877,7 @@ def _resolve_policy(
             run=run_id,
             frame_budget=resolved_budget,
             expand_prompt=resolved_expand,
+            consumer=consumer,
         ),
         run_id,
     )
@@ -1881,6 +1892,7 @@ def _policy(cfg: Config, project: SandboxProject, args: Any) -> tuple[Any, str]:
         scope=getattr(args, "scope", None),
         frame_budget=getattr(args, "frame_budget", None),
         expand_prompt=getattr(args, "expand_prompt", None) if hasattr(args, "expand_prompt") and args.expand_prompt else None,
+        consumer=getattr(args, "consumer", "storyatom"),
     )
 
 

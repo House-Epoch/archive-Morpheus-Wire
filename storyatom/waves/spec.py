@@ -217,7 +217,13 @@ def agents_for(wave, policy):
         if spec is None: raise ValueError(f"scope {policy.scope.name!r} names unknown wave-5 agent")
         return [_resolved(spec,policy)]
     if wave == FRAME_WAVE and picture_wave_for(policy) == "5": return []
-    return [_resolved(s,policy) for s in _TABLE if s.wave == wave]
+    specs = [_resolved(s,policy) for s in _TABLE if s.wave == wave]
+    # Viewer is a Story Atom capability, but it is outside Morpheus's outline
+    # contract. Keep it in the global roster for standalone Story Atom and
+    # other consumers; the consumer profile is the dispatch authority.
+    if getattr(policy, "consumer", "storyatom") == "morpheus":
+        specs = [spec for spec in specs if spec.name != "viewer_agent"]
+    return specs
 
 def viewer_assigned_cids(event_cids: list[str], subject: str | None) -> list[str]:
     """The exact chr_ ids one Viewer call owns. Unknown labels own nothing."""
