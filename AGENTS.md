@@ -1,5 +1,17 @@
 # Working in this repository
 
+## Sequential Director collaboration: current owner instruction
+
+For the sequential-director effort in #788 / StoryAtom #136, read
+`docs/03-runbooks/Lead Implementation and Local Verification.md` first.
+The chat technical lead owns all implementation and PR corrections. Local agents
+pull exact candidates, independently test and report without silently changing
+candidate code, prompts, migrations, pins, dependencies or tests to obtain a pass.
+This supersedes earlier A/B/C/D coding assignments, not product or Q01-Q22
+requirements. Preserve unpublished work and report its branch/diff. Protected-main
+merge, production migrations/deployment and paid live proof still require separate
+exact-operation clearance under #786. A local test pass is not release approval.
+
 Read `docs/README.md` first. The `docs/` folder is an Obsidian vault and the
 only documentation surface; every architectural fact, runbook and decision
 lives there. Do not generate or commit concatenated repository snapshots.
