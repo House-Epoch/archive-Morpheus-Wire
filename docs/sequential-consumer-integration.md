@@ -3,8 +3,7 @@
 This owned branch combines #135 and #134 once, then adds an opt-in
 `storyatom.semantic_only/v1` boundary. Base is
 `d050322f5b1fcf96f141b0a1b4e1cd1e837e0251`. Implementation commit is
-`322d7dbbc3c4888a8138f0e20453f96360d59444`; later documentation does not
-change the tested source. Morpheus #786 controls release operations.
+`322d7dbbc3c4888a8138f0e20453f96360d59444`; a later resolver correction also rejects incompatible overlapping appearances. Morpheus #786 controls release operations.
 
 ## Implemented and tested
 
@@ -48,9 +47,9 @@ python -m unittest discover -s tests
 ```
 
 Baseline registry reproduction: 13 tests, 10 failure records. Focused candidate:
-57 tests passed, including adversarial appearance tests.
+58 tests passed after the overlap correction, including adversarial appearance tests.
 Full baseline: 1,860 tests, 167 failure records, 20 errors, 5 skips.
-Full implementation candidate: 1,899 tests, 166 failure records, 20 errors,
+Full implementation candidate at 322d7dbb (before the final overlap check): 1,899 tests, 166 failure records, 20 errors,
 5 skips, exit 1. Failure identity comparison found no introduced failures and
 one resolved frame-presence prefix failure. Failure counts include subtests and
 are not interchangeable with numbers of failed test methods. The suite remains

@@ -36,6 +36,7 @@ def resolve_appearances(*, projected_graph, scope, duration_ms, appearances):
                 and event in fields['applies'])
 
     result, required_states = [], []
+    resolved_intervals = {}
     keys = {'cast_id', 'age_id', 'chr_id', 'lane_id', 'start_ms', 'end_ms', 'visible', 'trigger_sides'}
     for appearance in appearances:
         require(isinstance(appearance, dict) and set(appearance) == keys,
@@ -97,6 +98,12 @@ def resolve_appearances(*, projected_graph, scope, duration_ms, appearances):
         bases = [s.cid for s in active if s.fields['kind'] == 'wardrobe']
         conditions = sorted(s.cid for s in active if s.fields['kind'] == 'condition')
         require(len(bases) == 1, 'APPEARANCE_INPUT_REQUIRED', '/states', 'exactly one wardrobe base required')
+        key = (cast, event, lane)
+        realization = (age, bases[0], tuple(conditions))
+        for previous_start, previous_end, previous_realization in resolved_intervals.get(key, []):
+            require(max(start, previous_start) >= min(end, previous_end) or realization == previous_realization,
+                    'APPEARANCE_INSTANT_REQUIRED', '/appearances', 'incompatible simultaneous appearances')
+        resolved_intervals.setdefault(key, []).append((start, end, realization))
         for state_id in [bases[0], *conditions]:
             if state_id not in required_states:
                 required_states.append(state_id)

@@ -147,6 +147,16 @@ class AppearanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ContractError, 'APPEARANCE_INPUT_REQUIRED'):
             self.resolve([self.appearance()])
 
+    def test_trigger_sides_cannot_overlap_with_incompatible_realizations(self):
+        self.state('state_clean', 'condition')
+        self.write('state_trigger_rain', {'on': 'chr_now', 'from': 'state_clean', 'to': 'state_wet'})
+        before = self.appearance(trigger_sides={'state_trigger_rain': 'before'})
+        after = self.appearance(trigger_sides={'state_trigger_rain': 'after'})
+        with self.assertRaisesRegex(ContractError, 'APPEARANCE_INSTANT_REQUIRED'):
+            self.resolve([before, after])
+        before.update(start_ms=0, end_ms=500)
+        self.assertIn('state_wet', self.resolve([before, after])['required_state_ids'])
+
     def test_duplicate_projection_and_conflicting_ownership_fail_closed(self):
         graph = rehydrate_graph(self.store)
         graph['nodes'].append(copy.deepcopy(graph['nodes'][0]))
