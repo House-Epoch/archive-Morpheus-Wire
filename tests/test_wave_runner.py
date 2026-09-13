@@ -159,6 +159,11 @@ def answer(nodes=(), *, has_more=None, **extra) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
+def wave_one_answer(number, user):
+    name = re.search(r'^# (\w+_agent)$', user, re.MULTILINE).group(1)
+    return answer([{'cid': AGENTS[name].namespaces[0] + f'fixture_{number}'}])
+
+
 # --------------------------------------------------------------------------- #
 # Shared fixture
 # --------------------------------------------------------------------------- #
@@ -394,7 +399,7 @@ class TestPriming(RunnerTestCase):
         Wave 1 is five lenses over the same source. Launch them together and all
         five pay for the manuscript.
         """
-        runner = self.runner(lambda n, user: answer([{"cid": f"aes_{n}"}]))
+        runner = self.runner(wave_one_answer)
 
         report = self.run_async(runner.run_wave("1"))
 
@@ -609,15 +614,6 @@ class TestOneCallPerTarget(RunnerTestCase):
         self.assertIn("output token ceiling", joined)
         self.assertIn("did not finish", joined)
 
-    def test_viewer_ask_uses_authored_events_without_promising_chunks(self) -> None:
-        runner = self.runner(lambda n, user: answer([]))
-        ask = runner._ask(AGENTS["viewer_agent"], "chr_0001__chr_0024")
-        self.assertIn("complete authored chronology", ask)
-        self.assertIn("not raw source", ask)
-        self.assertIn("exactly once", ask)
-        self.assertIn("no continuation call", ask)
-        self.assertNotIn("Set has_more", ask)
-        self.assertNotIn("Read the whole source", ask)
 
     def test_the_ask_tells_the_agent_there_is_no_second_call(self) -> None:
         runner = self.runner(lambda n, user: answer([{"cid": "chr_0001"}]))
@@ -754,14 +750,13 @@ class TestVerbatim(RunnerTestCase):
         self.assertEqual(node.authored_by, "cast_agent")
         self.assertEqual(node.wave, "2")
 
-    def test_a_malformed_id_is_stored_malformed_and_reported(self) -> None:
+    def test_a_malformed_id_is_rejected_without_repair(self) -> None:
         """No slugging, no repair. `query.dangling` is what reports it later."""
         runner = self.runner(lambda n, user: answer([{"cid": "cast_Ren Smith"}]))
         report = self.run_async(runner.run_agent(AGENTS["cast_agent"]))
 
         node = self.store.node("cast_Ren Smith")
-        self.assertIsNotNone(node)
-        self.assertEqual(node.cid, "cast_Ren Smith")
+        self.assertIsNone(node)
         self.assertTrue(any("cast_Ren Smith" in problem for problem in report.problems))
 
     def test_the_response_bytes_survive_on_disk(self) -> None:
@@ -815,7 +810,7 @@ class TestVerbatim(RunnerTestCase):
         self.assertEqual(self.client.attempts, 1)
         self.assertEqual(self.store.nodes(prefix="cast_"), [])
 
-    def test_edges_are_written_wherever_the_agent_pointed_them(self) -> None:
+    def test_edges_to_undeclared_targets_are_rejected(self) -> None:
         node = {
             "cid": "rel_0001",
             "edges": [{"to": "cast_nobody", "type": "cites", "span": [1, 2]}],
@@ -824,9 +819,8 @@ class TestVerbatim(RunnerTestCase):
         self.run_async(runner.run_agent(AGENTS["relation_agent"]))
 
         edges = self.store.edges_from("rel_0001")
-        self.assertEqual(len(edges), 1)
-        self.assertEqual(edges[0].to_cid, "cast_nobody")
-        self.assertEqual(edges[0].span, (1, 2))
+        self.assertEqual(edges, [])
+        self.assertIsNone(self.store.node("rel_0001"))
 
     def test_a_wave_seven_lens_patches_only_its_own_field(self) -> None:
         self.store.write_node(
@@ -1598,7 +1592,7 @@ class TestGates(RunnerTestCase):
 
     def test_a_gate_halts_the_run_and_writes_its_payload(self) -> None:
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"aes_{n}", "note": "declared"}]),
+            wave_one_answer,
             gate_waves=("1",),
         )
 
@@ -1616,7 +1610,7 @@ class TestGates(RunnerTestCase):
         self.assertEqual(stored["wave"], "1")
         self.assertFalse(stored["resumed"])
         self.assertEqual(len(stored["new_nodes"]), 5)
-        self.assertIn("declared", stored["new_nodes"][0])
+        self.assertIn("fixture", stored["new_nodes"][0])
         # With `assistant.gate_report` not yet importable the gate still opens,
         # and says in one sentence what it could not show.
         self.assertTrue(stored["report"] is not None or stored["report_error"])
@@ -1651,7 +1645,7 @@ class TestGates(RunnerTestCase):
                     "name": "the harbour",
                     "aliases": [{"expression": "the quay", "first_seen": "r0011"}],
                 }])
-            if "# cast_agent" in user:
+            if "# body_roster_agent" in user:
                 return answer([{
                     "cid": "crd_quay_morning",
                     "label": "the quay at the morning tide",
@@ -1659,8 +1653,8 @@ class TestGates(RunnerTestCase):
                 }])
             return answer([])
 
-        report = self.run_async(self.runner(script, gate_waves=("2",)).run(["2"]))
-        gate = report.waves[0].gate
+        report = self.run_async(self.runner(script, gate_waves=("2.2",)).run(["2", "2.2"]))
+        gate = report.waves[-1].gate
 
         joined = [ref for ref in gate.references if ref.source_cid == "crd_quay_morning"]
         self.assertEqual([ref.cid for ref in joined], ["loc_harbour"])
@@ -1674,7 +1668,7 @@ class TestGates(RunnerTestCase):
         )
 
     def test_a_resumed_gate_lets_the_next_run_through(self) -> None:
-        script = lambda n, user: answer([{"cid": f"aes_{n}"}])
+        script = wave_one_answer
         runner = self.runner(script, gate_waves=("1",))
         self.run_async(runner.run(["1", "2"]))
 
@@ -1820,11 +1814,19 @@ class TestDiagnosticsSurvive(RunnerTestCase):
     #: write. One problem per call, and the sentence is the agent's own.
     NAMELESS = {"note": "declared without an id"}
 
+    def runner(self, *args, **kwargs):
+        from unittest.mock import patch
+        advisory = patch('storyatom.agents.runner.speech_emit_problems', return_value=['Fixture quality observation.'])
+        if 'advisory_answer' in repr(args[0]) or kwargs.pop('advisory', False):
+            advisory.start()
+            self.addCleanup(advisory.stop)
+        return super().runner(*args, **kwargs)
+
     @staticmethod
-    def advisory_answer(n):
+    def advisory_answer(n, user):
         # Stored unchanged with one naming diagnostic. Unlike NAMELESS this
         # does not refuse a write, so later-wave report tests can advance.
-        return answer([{'cid': f'aes_Bad{n}'}])
+        return wave_one_answer(n, user)
 
     def test_a_run_that_raises_leaves_the_earlier_waves_problems_on_disk(self) -> None:
         """Wave 1's diagnostics survive wave 2 dying on top of them.
@@ -1837,9 +1839,9 @@ class TestDiagnosticsSurvive(RunnerTestCase):
             if "cast_agent" in user:
                 return LlmError("that request was malformed", status_code=400,
                                 provider="fake")
-            return self.advisory_answer(n)
+            return self.advisory_answer(n, user)
 
-        runner = self.runner(responder)
+        runner = self.runner(responder, advisory=True)
 
         with self.assertRaises(LlmError):
             self.run_async(runner.run(["1", "2"]))
@@ -1853,7 +1855,7 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         ]
         # Five lenses at wave 1, each told the same thing about the same fault.
         self.assertEqual(len(recorded), 5)
-        self.assertTrue(all("lowercase ASCII" in problem for problem in recorded))
+        self.assertTrue(all("Fixture quality observation." in problem for problem in recorded))
         self.assertEqual(
             sorted(agent["agent"] for agent in wave_one["agents"]),
             ["aesthetic_agent", "cultures_agent", "species_agent",
@@ -1879,7 +1881,7 @@ class TestDiagnosticsSurvive(RunnerTestCase):
             document = json.loads(path.read_text(encoding="utf-8"))
             seen.append((event["wave"], event["problems"], document["problem_count"]))
 
-        runner = self.runner(lambda n, user: self.advisory_answer(n), on_event=watch)
+        runner = self.runner(lambda n, user: self.advisory_answer(n, user), on_event=watch, advisory=True)
         self.run_async(runner.run(["1", "2"]))
 
         # At each wave boundary the file already holds every problem the run has
@@ -1910,7 +1912,7 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         self.assertEqual(stored["agent"], "cast_agent")
         self.assertIsNone(stored["target"])
         self.assertEqual(stored["output"], "main.output.json")
-        self.assertEqual(stored["writes"], ["cast_Ren Smith"])
+        self.assertEqual(stored["writes"], [])
 
     def test_a_clean_call_still_writes_an_empty_problems_file(self) -> None:
         """Absent must not be able to mean either "clean" or "never recorded"."""
@@ -1977,7 +1979,7 @@ class TestDiagnosticsSurvive(RunnerTestCase):
 
     def test_the_report_records_the_gate_a_run_stopped_at(self) -> None:
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"aes_{n}"}]), gate_waves=("1",)
+            wave_one_answer, gate_waves=("1",)
         )
         self.run_async(runner.run(["1", "2"]))
 
@@ -1997,9 +1999,9 @@ class TestDiagnosticsSurvive(RunnerTestCase):
             if "cast_agent" in user:
                 return LlmError("that request was malformed", status_code=400,
                                 provider="fake")
-            return self.advisory_answer(n)
+            return self.advisory_answer(n, user)
 
-        runner = self.runner(responder)
+        runner = self.runner(responder, advisory=True)
         with self.assertRaises(LlmError):
             self.run_async(runner.run(["1", "2"]))
 
@@ -2186,7 +2188,7 @@ class TestScopedArtifacts(RunnerTestCase):
         thing that makes running the spine once worth doing.
         """
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"aes_{n}"}]), declared_scope="comic"
+            wave_one_answer, declared_scope="comic"
         )
         self.run_async(runner.run_agent(AGENTS["aesthetic_agent"]))
 
@@ -2466,10 +2468,6 @@ class TestOutputMandate(unittest.TestCase):
         self.assertIn("has_more", text)
         self.assertNotIn('"patches"', text)
 
-    def test_viewer_mandate_has_no_continuation_flag(self) -> None:
-        text = roles.output_mandate("viewer_agent")
-        self.assertIn("Do not emit `has_more`", text)
-        self.assertNotIn('"has_more": false', text)
 
     def test_a_wave_seven_mandate_is_a_patch_shape_and_names_its_field(self) -> None:
         text = roles.output_mandate("atmosphere_agent")
@@ -2855,7 +2853,7 @@ class TestIdSpace(RunnerTestCase):
         room = self.store.node("subloc_high_forest_sunroot_shelf")
         self.assertEqual(room.fields["wrap"], "six radial slices")
 
-    def test_a_room_that_dropped_its_place_is_still_writable_in_one_call(self) -> None:
+    def test_a_room_with_an_undeclared_parent_rejects_the_batch(self) -> None:
         """Single-call location may emit a malformed parent edge; diagnose owns that."""
         runner = self.runner(lambda n, user: answer([
             {"cid": "loc_high_forest"},
@@ -2865,8 +2863,9 @@ class TestIdSpace(RunnerTestCase):
         ]))
         report = self.run_async(runner.run_agent(AGENTS["location_agent"]))
 
-        self.assertEqual(report.problems, [])
-        self.assertIsNotNone(self.store.node("subloc_sunroot_shelf"))
+        self.assertTrue(any("loc_sunroot" in p for p in report.problems))
+        self.assertIsNone(self.store.node("subloc_sunroot_shelf"))
+        self.assertIsNone(self.store.node("loc_high_forest"))
 
 
 # --------------------------------------------------------------------------- #

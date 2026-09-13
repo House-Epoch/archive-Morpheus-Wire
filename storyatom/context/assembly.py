@@ -85,6 +85,8 @@ class Payload:
     prefix_hash: str
     images: list[tuple[Path, str]]
     shared_prefix_hash: str = ""
+    # Appended only at transport time; never part of canonical graph receipts.
+    audience_context: str = ""
 
     def segment(self, index: float) -> Segment | None:
         for seg in self.segments:
@@ -114,6 +116,7 @@ def build(
     role_anchor: str | None = None,
     registries: list[Segment] | None = None,
     expansion_run: str | None = None,
+    audience_context: str = "",
 ) -> Payload:
     wave = str(agent.wave).strip()
     now = wave_number(wave)
@@ -161,6 +164,7 @@ def build(
         prefix_hash=_hash(segments, PREFIX_THROUGH),
         images=carried,
         shared_prefix_hash=_hash(segments, SHARED_THROUGH),
+        audience_context=audience_context,
     )
 
 

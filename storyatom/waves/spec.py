@@ -24,11 +24,10 @@ FANOUT_SHAPES = (
 HANDOFF_NONE = "none"
 HANDOFF_BOUNDARY_FRAME = "boundary_frame"
 HANDOFF_EXIT_STATE = "exit_state"
-HANDOFF_HOLDS = "holds"
 CHUNK_HANDOFFS = (
-    HANDOFF_NONE, HANDOFF_BOUNDARY_FRAME, HANDOFF_EXIT_STATE, HANDOFF_HOLDS,
+    HANDOFF_NONE, HANDOFF_BOUNDARY_FRAME, HANDOFF_EXIT_STATE,
 )
-CHAINED_HANDOFFS = (HANDOFF_EXIT_STATE, HANDOFF_HOLDS)
+CHAINED_HANDOFFS = (HANDOFF_EXIT_STATE,)
 ROSTER_PLAN = "roster"
 ROSTER_SHAPES = (NODES, ROSTER_PLAN)
 SOURCE = "source"
@@ -146,13 +145,12 @@ _TABLE = (
     _spec("lore_agent","3","interpret",("lore_",),(SOURCE,"loc_","prop_","cul_","spk_")),
     _spec("dlgx_agent","3.2","compose",("dlgx_",),("cast_","spk_","chr_","rel_","cfl_"),scope_sensitive=True,model="grok-4.6",reasoning_effort="high"),
     _spec("arc_agent","3.4","interpret",("arc_",),("rel_","chr_","cast_","spk_","dlgx_","fac_"),scope_sensitive=True),
-    _spec("viewer_agent","3.5","interpret",("vw_",),("chr_","nar_","spk_","dlgx_","lore_"),scope_sensitive=True),
     _spec("movement_action_agent","3.5","compose",("mov_",),("chr_","arc_","loc_","subloc_","cast_","xtr_","crd_","prop_","rel_","spk_","dlgx_","cho_"),scope_sensitive=True),
     _spec("states_agent","3.5","compose",("state_","state_trigger_"),("cast_","age_","cul_","fac_","lane_","chr_","prop_",SOURCE),scope_sensitive=True),
     _spec("presence_agent","3.5","compose",(),(SOURCE,"chr_","lane_","cast_","xtr_","crd_","spc_","loc_","subloc_","spk_","dlgx_"),scope_sensitive=True,patches_field="applies"),
-    _spec("scene_agent","4","compose",("scene_",),("syn_","chr_","nar_","ke_","arc_","vw_",SCOPE),scope_sensitive=True),
-    _spec("cuts_agent","4","compose",("cut_",),("syn_","chr_","nar_","ke_","arc_","vw_","spk_","dlgx_",SCOPE),scope_sensitive=True),
-    _spec("page_agent","4","compose",("page_",),("syn_","chr_","nar_","ke_","arc_","vw_","spk_","dlgx_",SCOPE),scope_sensitive=True),
+    _spec("scene_agent","4","compose",("scene_",),("syn_","chr_","nar_","ke_","arc_",SCOPE),scope_sensitive=True),
+    _spec("cuts_agent","4","compose",("cut_",),("syn_","chr_","nar_","ke_","arc_","spk_","dlgx_",SCOPE),scope_sensitive=True),
+    _spec("page_agent","4","compose",("page_",),("syn_","chr_","nar_","ke_","arc_","spk_","dlgx_",SCOPE),scope_sensitive=True),
     _spec("beat_agent","5","compose",("beat_","evt_"),("scene_","chr_","spk_","dlgx_","mov_","nar_","cast_","xtr_","crd_","loc_","subloc_","prop_"),fanout=FANOUT_PER_ENTITY,fanout_over="scene_",scope_sensitive=True),
     _spec("panel_agent","5","compose",("panel_",),("page_","chr_","arc_","spk_","dlgx_","mov_","xtr_","crd_"),fanout=FANOUT_PER_ENTITY,fanout_over="page_",scope_sensitive=True),
     _spec("frame_agent","6","render",("frame_",),("beat_","evt_","panel_","chr_","arc_","mov_","loc_","subloc_","state_","spk_","dlgx_","xtr_","crd_","vis_"),fanout=FANOUT_PER_CHUNK,scope_sensitive=True),
@@ -219,21 +217,6 @@ def agents_for(wave, policy):
     if wave == FRAME_WAVE and picture_wave_for(policy) == "5": return []
     return [_resolved(s,policy) for s in _TABLE if s.wave == wave]
 
-def viewer_assigned_cids(event_cids: list[str], subject: str | None) -> list[str]:
-    """The exact chr_ ids one Viewer call owns. Unknown labels own nothing."""
-    if not subject:
-        return list(event_cids)
-    if "__" in subject:
-        start, _sep, end = subject.partition("__")
-        try:
-            left = event_cids.index(start)
-            right = event_cids.index(end)
-        except ValueError:
-            return []
-        if left > right:
-            return []
-        return event_cids[left : right + 1]
-    return [subject] if subject in event_cids else []
 
 
 def picture_wave_for(policy): return "5" if policy.scope.wave5_agent == "panel_agent" else FRAME_WAVE
@@ -243,8 +226,7 @@ def patch_targets_for(policy): return ("panel_",) if policy.scope.wave5_agent ==
 __all__ = [
     "AgentSpec","AGENTS","GLOBAL_SEMANTIC_AGENTS","WAVE_ORDER","SCOPE_BRANCHING_WAVES","SCOPE_SHARED_WAVES","DEEPSEEK_WAVES","IMAGE_WAVES","VIDEO_WAVES","VIDEO_AGENT_NAMES",
     "FRAME_WAVE","PATCH_WAVE","PACKAGE_WAVE","PACKAGE_AUTHOR","PACKAGE_NAMESPACES","PATCH_TARGETS","PATCH_FIELDS","EXPAND_PROMPT_WAVE","GATED_WAVE","NODES","PATCHES","HANDOFF_NONE",
-    "HANDOFF_BOUNDARY_FRAME","HANDOFF_EXIT_STATE","HANDOFF_HOLDS","CHUNK_HANDOFFS","CHAINED_HANDOFFS","FANOUT_NONE","FANOUT_ROSTER_THEN_EACH",
+    "HANDOFF_BOUNDARY_FRAME","HANDOFF_EXIT_STATE","CHUNK_HANDOFFS","CHAINED_HANDOFFS","FANOUT_NONE","FANOUT_ROSTER_THEN_EACH",
     "FANOUT_PER_ENTITY","FANOUT_PER_CHUNK","FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE","PICTURE_NAMESPACES",
     "agents_for","agents_at","fanout_over_for","owner_of_namespace","patch_targets_for","picture_wave_for",
-    "viewer_assigned_cids",
 ]

@@ -180,7 +180,7 @@ class Namespace:
 # one agent into it at once. So every namespace minted inside a fan-out is
 # OWNED by the target of the call that mints it — `frame_scene_0002_0001` —
 # and a global ordinal is left only to the namespaces a single call mints over
-# the whole piece: `dlg_`, `chr_`, `lane_`, `rel_`, `vw_`, and the wave-4
+# the whole piece: `dlg_`, `chr_`, `lane_`, `rel_`, and the wave-4
 # containers, every one of which is written by an agent whose fan-out is `none`.
 _TABLE: tuple[Namespace, ...] = (
     # The one node in the graph with nowhere to point, and that is what it is
@@ -247,7 +247,7 @@ _TABLE: tuple[Namespace, ...] = (
     # Four namespaces and not one, because a thread, a turn, a pressure and an
     # argument are four different graph facts and merging the lenses is not a
     # reason to merge what they say. `scene_agent` wants `nar_` and `ke_`;
-    # `dlgx_agent` wants `cfl_`; `viewer_agent` wants `nar_`. Flattening them
+    # `dlgx_agent` wants `cfl_`. Flattening them
     # would make every one of those reads a filter over an undifferentiated bag.
     Namespace("nar_", NAMED, None, "thematic_agent", "2.7", None),
     Namespace("ke_", NAMED, None, "thematic_agent", "2.7", None),
@@ -255,11 +255,9 @@ _TABLE: tuple[Namespace, ...] = (
     Namespace("thm_", NAMED, None, "thematic_agent", "2.7", None),
     Namespace("lore_", NAMED, None, "lore_agent", "3", None),
     Namespace("arc_", NAMED, None, "arc_agent", "3.5", None),
-    # §6 gives vw_ as "ordinal · keyed to chr_" rather than naming an order.
-    # chr_ is source-ordered and a vw_ carries its number, so it inherits it.
-    # Fan-out is sequential assigned intervals; ids still collide if two
-    # intervals mint the same chr_ ordinal, which the coverage validator refuses.
-    Namespace("vw_", ORDINAL, None, "viewer_agent", "3.5", SOURCE),
+    # Historical read compatibility only. No agent owns or executes this
+    # retired namespace; it is excluded from active registries and validation.
+    Namespace("vw_", ORDINAL, None, "", "", SOURCE),
     # Owned by the `chr_` the call was handed. movement_action_agent fans out one
     # call per indexed event, so a global `mov_0114` was a number every one of
     # those calls counted to on its own; 104 nodes emitted, 57 survived, and
@@ -316,6 +314,7 @@ _TABLE: tuple[Namespace, ...] = (
 )
 
 NAMESPACES: dict[str, Namespace] = {ns.prefix: ns for ns in _TABLE}
+LEGACY_NAMESPACES = frozenset({'vw_'})
 
 # Longest first, so a prefix that is itself the start of another prefix can
 # never win. Nothing in §6 collides today; the sort is what keeps that true

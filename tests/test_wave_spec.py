@@ -9,7 +9,7 @@ from storyatom.waves.spec import (
     AGENTS, CHAINED_HANDOFFS, CHUNK_HANDOFFS, DEEPSEEK_WAVES,
     FANOUT_NONE, FANOUT_PER_CHUNK, FANOUT_PER_ENTITY,
     FANOUT_SHAPES, FRAME_WAVE, GATED_WAVE, HANDOFF_BOUNDARY_FRAME,
-    HANDOFF_EXIT_STATE, HANDOFF_HOLDS, IMAGE_WAVES,
+    HANDOFF_EXIT_STATE, IMAGE_WAVES,
     NODES, PATCHES, PATCH_FIELDS, ROSTER_PLAN, ROSTER_SHAPES, SCOPE,
     PACKAGE_AUTHOR, PACKAGE_NAMESPACES, PACKAGE_WAVE, SCOPE_SHARED_WAVES, SOURCE,
     VIDEO_AGENT_NAMES, VIDEO_WAVES, WAVE_ORDER,
@@ -78,6 +78,10 @@ class NamespaceOwnershipTests(unittest.TestCase):
         for prefix, namespace in NAMESPACES.items():
             with self.subTest(prefix=prefix):
                 owners = [spec.name for wave in WAVE_ORDER for spec in agents_at(wave) if prefix in spec.namespaces]
+                if prefix == "vw_":  # Historical recognition, no executable owner.
+                    self.assertEqual(owners, [])
+                    self.assertEqual((namespace.agent, namespace.wave), ("", ""))
+                    continue
                 if prefix == "spk_":
                     self.assertEqual(owners, [])
                     self.assertEqual(namespace.agent, "speech_tags")
@@ -237,10 +241,8 @@ class PatchAuthorityTests(unittest.TestCase):
             {"blocking_agent"},
         )
         self.assertEqual(AGENTS["blocking_agent"].chunk_handoff, HANDOFF_EXIT_STATE)
-        self.assertEqual(AGENTS["viewer_agent"].chunk_handoff, "none")
-        self.assertEqual(AGENTS["viewer_agent"].fanout, FANOUT_NONE)
+        self.assertNotIn("viewer_agent", AGENTS)
         self.assertIn(HANDOFF_EXIT_STATE, CHAINED_HANDOFFS)
-        self.assertIn(HANDOFF_HOLDS, CHAINED_HANDOFFS)
         self.assertNotIn(HANDOFF_BOUNDARY_FRAME, CHAINED_HANDOFFS)
 
 

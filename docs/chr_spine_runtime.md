@@ -22,21 +22,18 @@ closed. There are not two chronologies.
 `finish_reason=length` is `DELIVERY_INCOMPLETE`. The raw answer and usage are
 kept; **no canonical nodes or patches are committed** for that call.
 
-Viewer assignments that truncate and contain more than one `chr_` are split
-into smaller packets and those **new** targets are called. That is not a
-continuation of the chopped JSON. A recovered parent packet is superseded in
-the authoring ledger so it does not fence packaging.
+Semantic calls do not split, continue, or buy automatic replacement responses.
+Optional audience context cannot affect authoring completeness.
 
 ## Completeness
 
 `coverage_matrix` and `temporal_grounding_problems` derive expected-minus-accepted
 coverage from the graph. Gate hunt `temporal_ungrounded` reports floating
-time-dependent nodes. Viewer `holds[]` on the first event of an interval must
-inherit `prior_holds` from the preceding `vw_`.
+time-dependent nodes. Retired audience records are ignored by this validation.
 
 ## Receipts
 
-Viewer reuse is keyed by `work_receipt_hash`: the effective request, including
-hashes of the system and user turns. `prior_holds` live in the user turn, so a
-changed handoff cannot reuse an earlier packet. Identical input performs no
-provider call.
+`work_receipt_hash` binds canonical system and user turns. Optional audience
+context is excluded from this identity. Accepted artifacts are fingerprinted
+only after validated Store commits. Each semantic wave freezes accepted inputs
+before any sibling dispatch, so the next wave reads accepted canonical state.

@@ -184,7 +184,10 @@ def _source_context(projected_graph, source_text, source_grid, runtime):
     required = {node.cid for node in story_nodes}
     for node in story_nodes:
         required.update(_explicit_ids(node.fields))
+    from .graph_authority import is_legacy_record
     for edge in projected_graph.get('edges', []):
+        if isinstance(edge, dict) and (is_legacy_record(edge.get('from_cid')) or is_legacy_record(edge.get('to_cid'))):
+            continue
         require(isinstance(edge, dict), 'SOURCE_EDGE_INVALID', '/edges', 'authored graph edge must be an object')
         if edge.get('from_cid') in story_ids:
             require(isinstance(edge.get('to_cid'), str) and bool(edge['to_cid']), 'SOURCE_EDGE_INVALID', '/edges', 'authored edge endpoint must resolve')
@@ -365,7 +368,9 @@ def production_target_context(*, projected_graph: dict, source_text: str, source
     require(set(selected_dialogue) <= {row['utterance_id'] for row in utterances}, 'DIALOGUE_OWNER_REQUIRED', '/intent/dialogue', 'exact authored text and canonical speaker must resolve before directing')
     context = _manifest(runtime, source_text, required, target_id=intent[key], look_snapshot_id=look['snapshot_id'])
     authored_sources = [_source(node) for node in nodes]
-    authored_edges = [edge for edge in projected_graph.get('edges', []) if edge.get('from_cid') in required]
+    from storyatom.contracts.graph_authority import is_legacy_record, FORMAT
+    authored_edges = [edge for edge in projected_graph.get('edges', [])
+        if edge.get('from_cid') in required and not is_legacy_record(edge.get('to_cid'))]
     chronology = [node.cid for node in nodes if node.cid.startswith('chr_')]
     cached = {'format': 'storyatom.cached_story_context/v1', 'scope': runtime['scope'],
         'authoring_revision': runtime['revision_stamp']['story_revision'],
@@ -374,6 +379,8 @@ def production_target_context(*, projected_graph: dict, source_text: str, source
         'authored_sources': authored_sources, 'utterances': utterances, 'authored_edges': authored_edges,
         'complete_chronology_ids': chronology, 'required_ids': required,
         'graph_reading_contract': 'chr_spine_v1'}
+    if projected_graph.get('graph_contract') == FORMAT:
+        cached['graph_contract'] = FORMAT
     cached['graph_sha256'] = digest({
         'authored_sources': authored_sources, 'authored_edges': authored_edges,
         'complete_chronology_ids': chronology, 'source_sha256': runtime['source_sha256'],
@@ -382,7 +389,7 @@ def production_target_context(*, projected_graph: dict, source_text: str, source
         cached['accepted_clip_plan'] = plan_evidence
     target = _target_slice(intent, nodes)
     story_slice = {key: cached[key] for key in (
-        'scope', 'source_reference', 'source_sha256', 'source_text', 'source_grid',
+        'scope', 'graph_contract', 'source_reference', 'source_sha256', 'source_text', 'source_grid',
         'graph_reference', 'authored_sources', 'utterances', 'authored_edges',
         'complete_chronology_ids', 'required_ids') if key in cached}
     story_slice.update(format='storyatom.production_story_slice/v1',
@@ -474,6 +481,8 @@ def _clip_assignments(nodes, runtime):
 
 
 def prepare_production_authoring(*, projected_graph: dict, source_text: str, runtime_context: dict) -> dict:
+    from .graph_authority import canonical_projection
+    projected_graph = canonical_projection(projected_graph)
     runtime = deepcopy(runtime_context)
     version = selected_version(runtime)
     require(runtime.get('format') == 'storyatom.director_runtime/v1' and runtime.get('phase') in ('coverage', 'clips'),

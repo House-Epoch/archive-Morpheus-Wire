@@ -37,7 +37,7 @@ class TestBodyReferenceOwnership(RunnerTestCase):
         self.assertIsNone(self.store.node('cast_sister_wan'))
         self.assertIsNotNone(self.store.node('xtr_sister_wan'))
         self.assertEqual(self.client.attempts, 1)
-        self.assertIn('speaker', self.store.unfinished_authoring_calls()[0]['blocking_problems'][0])
+        self.assertIn('cast_sister_wan', self.store.unfinished_authoring_calls()[0]['blocking_problems'][0])
         self.assertEqual(next(self.tmp.rglob('*.output.json')).read_text(encoding='utf-8'), raw)
 
     def test_actual_extra_and_crowd_ids_are_accepted_and_present_near_ask(self):
@@ -58,7 +58,7 @@ class TestBodyReferenceOwnership(RunnerTestCase):
             'cid': 'fac_pavilion', 'members': [{'id': 'cast_sister_wan', 'rank': 'elder'}],
         }]))
         report = self.run_async(runner.run_agent(AGENTS['faction_agent']))
-        self.assertIn('members[0].id', report.calls[0].blocking_problems[0])
+        self.assertIn('undeclared reference cast_sister_wan', report.calls[0].blocking_problems[0])
         self.assertIsNone(self.store.node('fac_pavilion'))
 
     def test_faction_has_all_contract_identity_registries(self):

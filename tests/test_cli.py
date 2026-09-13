@@ -42,6 +42,20 @@ Sett put a hand flat on the cover and did not move it.
 # A provider that never leaves the machine
 # --------------------------------------------------------------------------- #
 
+def _fixture_document(user, number):
+    agent = _agent_named_in(user)
+    from storyatom import canon
+    from storyatom.waves.spec import AGENTS, PATCHES
+    spec = AGENTS[agent]
+    prefix = _prefix_for(agent)
+    ns = canon.NAMESPACES.get(prefix)
+    cid = prefix + (f'fixture_{number}' if ns and ns.form == canon.NAMED else f'{number:04d}')
+    document = {'patches': []} if spec.emits == PATCHES else {'nodes': []}
+    if spec.namespaces and ns.form in (canon.NAMED, canon.ORDINAL):
+        document['nodes'] = [{'cid':cid,'name':cid,'body':'Fixture authored text.'}]
+    return document
+
+
 @dataclass
 class _FakeClient:
     """Answers every call with one node in the agent's own first namespace.
@@ -66,13 +80,8 @@ class _FakeClient:
         reasoning_effort: str | None = None,
     ) -> LlmResult:
         self.calls.append((system, user))
-        agent = _agent_named_in(user)
-        cid = f"{_prefix_for(agent) if agent else 'unknown_'}{len(self.calls):04d}"
-        body = json.dumps(
-            {
-                "nodes": [{"cid": cid, "name": cid, "body": f"written by {agent}"}],
-            }
-        )
+        document = _fixture_document(user, len(self.calls))
+        body = json.dumps(document)
         return LlmResult(
             content=body,
             model=f"fake-{self.tier}",
@@ -102,7 +111,7 @@ class _FakePool:
 
 #: Segment 7's own heading. Every role file opens `# <agent_name>` on its own
 #: line, and no other segment writes that shape.
-_ROLE_HEADING = re.compile(r"^# (\w+_agent)$", re.MULTILINE)
+_ROLE_HEADING = re.compile(r"^# (\w+_agent)\r?$", re.MULTILINE)
 
 
 def _agent_named_in(user: str) -> str:
@@ -117,7 +126,7 @@ def _agent_named_in(user: str) -> str:
     lenses, all four write into `aes_`, and each supersedes the last. Four calls,
     one node, and a test looking only at the write count sees nothing wrong.
     """
-    found = _ROLE_HEADING.search(user)
+    found = _ROLE_HEADING.search(user) or re.search(r"Agent: `(\w+_agent)`", user)
     return found.group(1) if found else ""
 
 
@@ -361,7 +370,7 @@ class RunTest(_SandboxCase):
             node = next(n for n in store.nodes(prefix="cul_"))
             self.assertEqual(node.authored_by, "cultures_agent")
             self.assertEqual(node.wave, "1")
-            self.assertEqual(node.fields["body"], "written by cultures_agent")
+            self.assertEqual(node.fields["body"], "Fixture authored text.")
         finally:
             store.close()
 
@@ -551,8 +560,8 @@ class _NamelessClient:
             raise LlmError("that request was malformed", status_code=400, provider="fake")
         return LlmResult(
             content=json.dumps(
-                {"nodes": [{'note': 'declared without an id'}] if self.reject_writes
-                 else [{'cid': f'aes_Bad{len(self.calls)}'}]}
+                {"nodes": [{"note": "declared without an id"}]} if self.reject_writes
+                else _fixture_document(user, len(self.calls))
             ),
             model=f"fake-{self.tier}",
             finish_reason="stop",
@@ -589,6 +598,10 @@ class RunDiagnosticsTest(_SandboxCase):
     def setUp(self) -> None:
         super().setUp()
         self.project = self.intake()
+        from unittest.mock import patch
+        advisory = patch("storyatom.agents.runner.speech_emit_problems", return_value=["Fixture quality observation."])
+        advisory.start()
+        self.addCleanup(advisory.stop)
 
     def _run(self, waves: list[str], *, fail_for: str = "") -> Any:
         import asyncio
@@ -675,7 +688,7 @@ class RunDiagnosticsTest(_SandboxCase):
         wave_one = next(w for w in document["waves"] if w["wave"] == "1")
         recorded = [p for agent in wave_one["agents"] for p in agent["problems"]]
         self.assertEqual(len(recorded), 5)
-        self.assertTrue(all("lowercase ASCII" in problem for problem in recorded))
+        self.assertTrue(all("Fixture quality observation." in problem for problem in recorded))
 
         # The siblings of the call that raised kept theirs too. `_parallel` stops
         # the run on the first exception, and everything the other wave-2 agents
@@ -719,7 +732,7 @@ class RunDiagnosticsTest(_SandboxCase):
         self.assertEqual(stored["agent"], "aesthetic_agent")
         self.assertEqual(stored["output"], "main.output.json")
         self.assertEqual(len(stored["problems"]), 1)
-        self.assertIn("lowercase ASCII", stored["problems"][0])
+        self.assertIn("Fixture quality observation.", stored["problems"][0])
         # And it is the same sentence the run report carries for that call.
         agent = next(
             a
@@ -757,7 +770,7 @@ class RunDiagnosticsTest(_SandboxCase):
             f"{count} problems were recorded before the run stopped", printed
         )
         self.assertIn(P.RUN_REPORT, printed)
-        self.assertIn("lowercase ASCII", printed)
+        self.assertIn("Fixture quality observation.", printed)
         self.assertIn("aesthetic_agent", printed)
 
     def test_refused_writes_exit_two_preserve_usage_and_never_report_success(self) -> None:

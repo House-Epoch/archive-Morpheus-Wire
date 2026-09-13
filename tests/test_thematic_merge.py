@@ -39,7 +39,7 @@ class ThematicMergeTests(unittest.TestCase):
             self.assertIn("nar_",AGENTS[n].load_bearing)
             self.assertIn("ke_",AGENTS[n].load_bearing)
         self.assertIn("cfl_",AGENTS["dlgx_agent"].load_bearing)
-        self.assertIn("nar_",AGENTS["viewer_agent"].load_bearing)
+        self.assertNotIn("viewer_agent", AGENTS)
         self.assertIn("nar_",AGENTS["beat_agent"].load_bearing)
     def test_theme_does_not_become_picture_or_video_authority(self):
         readers={s.name for s in AGENTS.values() if "thm_" in s.load_bearing}

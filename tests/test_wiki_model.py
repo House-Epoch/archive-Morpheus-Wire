@@ -590,18 +590,11 @@ class OneProjectFourCuts(WikiCase):
         media = {cell["label"] for cell in band["rows"]}
         self.assertEqual(media, {"comic", "film", "trailer"})
 
-    def test_a_pointer_into_another_medium_is_counted_and_named(self) -> None:
-        """`scene_0001` cites `vw_0001`, which only the comic declares.
-
-        It resolves, it is a real pointer, and this document does not contain
-        what is at the other end. That has to be a row rather than a silence.
-        """
+    def test_historical_viewer_pointer_is_not_a_required_cross_medium_dependency(self):
         model = build_wiki_model(scoped(self.store, "film"), scope="film")
         cross = section(model, "cross")
-        [entry] = items(cross)
-        [table] = blocks(entry, "table")
-        landing = {(row[0], row[1]) for row in table["rows"]}
-        self.assertIn(("disclosure", "vw_"), landing)
+        self.assertIn("(0)", cross["heading"])
+        self.assertIsNotNone(self.store.node('vw_0001', scope='comic'))
 
     def test_a_cut_that_crosses_nothing_says_zero(self) -> None:
         model = build_wiki_model(scoped(self.store, "comic"), scope="comic")

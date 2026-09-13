@@ -12,7 +12,7 @@ from tests.test_wave_runner import RunnerTestCase, SOURCE, answer
 
 class SemanticTopologyTests(RunnerTestCase):
     def test_all_semantic_agents_have_no_fanout(self):
-        self.assertEqual(len(GLOBAL_SEMANTIC_AGENTS), 23)
+        self.assertEqual(len(GLOBAL_SEMANTIC_AGENTS), 22)
         for name in GLOBAL_SEMANTIC_AGENTS:
             with self.subTest(agent=name):
                 spec = AGENTS[name]

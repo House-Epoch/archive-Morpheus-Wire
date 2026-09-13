@@ -11,12 +11,19 @@ from pathlib import Path
 from typing import Any
 
 from storyatom.store.db import ANY_SCOPE, AmbiguousScopeError, Node, Scope
+from storyatom.contracts.graph_authority import RETIRED_AGENTS, is_legacy_record, FORMAT, LEGACY_FORMAT
 
 
 class ProjectedStore:
     def __init__(self, payload: dict[str, Any]) -> None:
+        self.graph_contract = payload.get('graph_contract', LEGACY_FORMAT)
+        if self.graph_contract not in (LEGACY_FORMAT, FORMAT):
+            raise ValueError('Unsupported Story Atom graph contract')
         self._nodes = [self._node(row) for row in payload.get("nodes", [])]
         self._unfinished = payload.get('unfinished_authoring_calls', [])
+        if isinstance(self._unfinished, list):
+            self._unfinished = [call for call in self._unfinished
+                if not (isinstance(call, dict) and call.get('agent') in RETIRED_AGENTS)]
         if not isinstance(self._unfinished, list) or any(
             not isinstance(call, dict)
             or any(not isinstance(call.get(key), str) for key in ('agent', 'wave', 'scope', 'target', 'status'))
@@ -29,6 +36,7 @@ class ProjectedStore:
 
     def unfinished_authoring_calls(self, *, scope: str | None = None) -> list[dict]:
         return [dict(call) for call in self._unfinished
+                if call['agent'] not in RETIRED_AGENTS
                 if scope is None or call['scope'] in ('', scope)]
 
     @staticmethod
@@ -58,7 +66,9 @@ class ProjectedStore:
         self, *, type: str | None = None, wave: str | None = None,
         scope: str | None = None, prefix: str | None = None,
     ) -> list[Node]:
-        rows = self._nodes
+        # Canonical routing excludes retired records. Explicit node(cid) reads
+        # below still make historical evidence accessible without rewriting it.
+        rows = [node for node in self._nodes if not is_legacy_record(node.cid)]
         if type is not None:
             rows = [node for node in rows if node.type == type]
         if wave is not None:

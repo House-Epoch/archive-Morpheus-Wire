@@ -404,25 +404,6 @@ class Script:
             "edges": [{"to": target, "type": "belongs_to"}],
         }])
 
-    def viewer_agent(self, target):
-        from storyatom.waves.spec import viewer_assigned_cids
-
-        assigned = viewer_assigned_cids(["chr_0001", "chr_0002", "chr_0003"], target)
-        holds: list[str] = []
-        nodes = []
-        for cid in assigned:
-            holds = [*holds, f"the audience has {cid}"]
-            nodes.append({
-                "cid": "vw_" + cid.removeprefix("chr_"),
-                "chr_id": cid,
-                "holds": list(holds),
-                "disclosed": [],
-                "withheld": [],
-                "asymmetry": [],
-                "tension": "waiting",
-                "delivery": "restatement",
-            })
-        return envelope(nodes)
 
     def movement_action_agent(self, target):
         return envelope([{
@@ -689,7 +670,7 @@ class TestWaves(EndToEndCase):
             "chr_": "3", "lane_": "3", "rel_": "3", "fac_": "3",
             "nar_": "3", "cfl_": "3", "ke_": "3", "thm_": "3", "lore_": "3",
             "dlgx_": "3.2",
-            "arc_": "3.5", "vw_": "3.5", "mov_": "3.5", "state_": "3.5",
+            "arc_": "3.4", "mov_": "3.5", "state_": "3.5",
             "scene_": "4",
             "beat_": "5", "evt_": "5",
             "frame_": "6",

@@ -240,9 +240,12 @@ def rehydrate_graph(store: Store) -> dict:
 
     joined = watched(delivery)
 
+    from storyatom.contracts.graph_authority import is_legacy_record
     nodes: list[dict] = []
     by_type: dict[str, int] = {}
     for node in store.nodes():
+        if is_legacy_record(node.cid):
+            continue
         by_type[node.type] = by_type.get(node.type, 0) + 1
         nodes.append(
             {
@@ -286,15 +289,17 @@ def rehydrate_graph(store: Store) -> dict:
             "rehydrated": {"evidence": canon.rehydrate(edge.evidence, joined)},
         }
         for edge in store.edges()
+        if not is_legacy_record(edge.from_cid) and not is_legacy_record(edge.to_cid)
     ]
 
     return {
         "format": GRAPH_FORMAT,
+        "graph_contract": "storyatom.graph/v2",
         "project": store.project,
         "counts": {"nodes": len(nodes), "edges": len(edges), "by_type": by_type},
         "nodes": nodes,
         "edges": edges,
-        "unresolved": sorted(unresolved),
+        "unresolved": sorted(cid for cid in unresolved if not is_legacy_record(cid)),
         # Preserve known authoring blockers in graph-only cloud handoffs too.
         # These are execution findings, never story nodes or coverage claims.
         "unfinished_authoring_calls": [

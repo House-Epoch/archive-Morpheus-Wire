@@ -701,6 +701,9 @@ async def call_agent(
     authoring_sequence: int | None = None,
 ) -> AgentResult:
     """Send one call and persist only structurally valid authored writes."""
+    from storyatom.contracts.graph_authority import RETIRED_AGENTS, RETIRED_PREFIXES
+    if spec.name in RETIRED_AGENTS or set(spec.namespaces).intersection(RETIRED_PREFIXES):
+        raise ValueError("Retired graph ownership cannot execute")
     temperature = _sampling_temperature(temperature)
     user_text = payload.user
     images = payload.images or None
@@ -713,10 +716,6 @@ async def call_agent(
         repair_diagnostic = replacement_diagnostic(
             previous_chrono_response(store, scope), len(registry(store, "spk_", scope=scope))
         )
-        user_text += repair_diagnostic
-    elif spec.name == "viewer_agent":
-        from storyatom.waves.viewer_contract import replacement_diagnostic
-        repair_diagnostic = replacement_diagnostic(store, authoring_sequence)
         user_text += repair_diagnostic
     if spec.name in VIDEO_AGENT_NAMES:
         user_text = _video_graph_context(
@@ -736,6 +735,8 @@ async def call_agent(
             )
             images = video_images or None
 
+    if getattr(payload, 'audience_context', ''):
+        user_text += '\n\n' + payload.audience_context
     if spec.name in GLOBAL_SEMANTIC_AGENTS:
         # A semantic attempt is exactly one provider submission. Any replacement
         # must return through the durable recovery budget, never a hidden lane.
@@ -811,8 +812,9 @@ async def call_agent(
     problems: list[str] = []
     notes: list[str] = []
     try:
-        raw = json.loads(result.content)
-    except json.JSONDecodeError as exc:
+        raw = json.loads(result.content, object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
+
+    except (json.JSONDecodeError, ValueError) as exc:
         problems.append(
             f"{spec.name}: "
             + (
@@ -852,10 +854,6 @@ async def call_agent(
         blocking_problems.append("chrono_agent: relationship edges are derived by the runtime; envelope edges must be empty")
         return AgentResult([], raw, usage, payload.prefix_hash, False, result.content,
             True, blocking_problems, blocking_problems=list(blocking_problems))
-    if spec.name == 'viewer_agent' and raw.get(EDGES_KEY) not in (None, []):
-        blocking_problems.append('viewer_agent: disclosure evidence belongs in the compact text; envelope edges must be empty')
-        return AgentResult([], raw, usage, payload.prefix_hash, False, result.content,
-            True, blocking_problems, blocking_problems=list(blocking_problems))
     if spec.name == "presence_agent" and raw.get("missing_upstream"):
         blocking_problems.append(
             "presence_agent: missing_upstream; declared source bodies require upstream repair"
@@ -864,68 +862,81 @@ async def call_agent(
             [], raw, usage, payload.prefix_hash, False, result.content,
             True, blocking_problems, blocking_problems=list(blocking_problems),
         )
-    roster = _read_roster(spec, raw, problems=blocking_problems)
-    cid_writes: list[str] = []
-    patch_writes: list[str] = []
-    edge_writes = 0
-    if spec.emits == PATCHES:
-        patch_writes.extend(
-            _write_patches(
+    from contextlib import nullcontext
+    semantic = spec.name in GLOBAL_SEMANTIC_AGENTS
+    if semantic:
+        blocking_problems.extend(_semantic_shape_problems(spec, raw, store, scope))
+        if blocking_problems:
+            return AgentResult([], raw, usage, payload.prefix_hash, False, result.content,
+                True, blocking_problems, blocking_problems=list(blocking_problems))
+    try:
+        with store.transaction() if semantic else nullcontext():
+            roster = _read_roster(spec, raw, problems=blocking_problems)
+            cid_writes: list[str] = []
+            patch_writes: list[str] = []
+            edge_writes = 0
+            if spec.emits == PATCHES:
+                patch_writes.extend(
+                    _write_patches(
+                        spec,
+                        raw,
+                        store=store,
+                        run=run,
+                        scope=scope,
+                        problems=blocking_problems,
+                        subject=subject,
+                        notes=notes,
+                    )
+                )
+            else:
+                cid_writes, edge_writes = _write_nodes(
+                    spec,
+                    raw,
+                    store=store,
+                    run=run,
+                    scope=scope,
+                    freedom=freedom,
+                    problems=blocking_problems,
+                    advisories=problems,
+                    nodes_optional=roster is not None,
+                    ledger=ledger,
+                    call=call or spec.name,
+                    subject=subject,
+                )
+            edge_writes += _write_edges(
                 spec,
-                raw,
+                raw.get(EDGES_KEY),
                 store=store,
                 run=run,
-                scope=scope,
+                owner=None,
                 problems=blocking_problems,
-                subject=subject,
-                notes=notes,
             )
-        )
-    else:
-        cid_writes, edge_writes = _write_nodes(
-            spec,
-            raw,
-            store=store,
-            run=run,
-            scope=scope,
-            freedom=freedom,
-            problems=blocking_problems,
-            advisories=problems,
-            nodes_optional=roster is not None,
-            ledger=ledger,
-            call=call or spec.name,
-            subject=subject,
-        )
-    edge_writes += _write_edges(
-        spec,
-        raw.get(EDGES_KEY),
-        store=store,
-        run=run,
-        owner=None,
-        problems=blocking_problems,
-    )
-    if spec.emits != PATCHES:
-        # Speech ownership is structural completeness, not a creative verifier.
-        # Preserve the paid answer and its nodes, but never publish an accepted
-        # chronology that silently loses, duplicates, or combines speech units.
-        if spec.name == "chrono_agent":
-            from storyatom.package.speech_emit import chrono_speech_problems
-            counts: dict[str, int] = {}
-            speech_problems = chrono_speech_problems(raw, store, scope=scope, counts=counts)
-            usage["chrono_speech_ownership"] = counts
-            # A repaired answer can be valid while retained current nodes from
-            # an earlier attempt still double-claim speech. Check the effective
-            # graph too; never silently delete or reassign those authored nodes.
-            from storyatom.store.query import registry
-            current = {"nodes": [{**node.fields, "cid": node.cid}
-                                  for node in registry(store, "chr_", scope=scope)]}
-            persisted_counts: dict[str, int] = {}
-            persisted = chrono_speech_problems(current, store, scope=scope, counts=persisted_counts)
-            usage["chrono_persisted_speech_ownership"] = persisted_counts
-            speech_problems = list(dict.fromkeys(speech_problems + persisted))
-            blocking_problems.extend(speech_problems)
-        else:
-            problems.extend(speech_emit_problems(spec.name, raw, store=store, scope=scope, call=call))
+            if spec.emits != PATCHES:
+                # Speech ownership is structural completeness, not a creative verifier.
+                # Preserve the paid answer and its nodes, but never publish an accepted
+                # chronology that silently loses, duplicates, or combines speech units.
+                if spec.name == "chrono_agent":
+                    from storyatom.package.speech_emit import chrono_speech_problems
+                    counts: dict[str, int] = {}
+                    speech_problems = chrono_speech_problems(raw, store, scope=scope, counts=counts)
+                    usage["chrono_speech_ownership"] = counts
+                    # A repaired answer can be valid while retained current nodes from
+                    # an earlier attempt still double-claim speech. Check the effective
+                    # graph too; never silently delete or reassign those authored nodes.
+                    from storyatom.store.query import registry
+                    current = {"nodes": [{**node.fields, "cid": node.cid}
+                                          for node in registry(store, "chr_", scope=scope)]}
+                    persisted_counts: dict[str, int] = {}
+                    persisted = chrono_speech_problems(current, store, scope=scope, counts=persisted_counts)
+                    usage["chrono_persisted_speech_ownership"] = persisted_counts
+                    speech_problems = list(dict.fromkeys(speech_problems + persisted))
+                    blocking_problems.extend(speech_problems)
+                else:
+                    problems.extend(speech_emit_problems(spec.name, raw, store=store, scope=scope, call=call))
+            if semantic and blocking_problems:
+                raise _RejectedSemanticBatch()
+    except _RejectedSemanticBatch:
+        cid_writes, patch_writes, edge_writes = [], [], 0
     has_more = _has_more(spec, raw, blocking_problems, truncated=truncated)
     problems = blocking_problems + problems
     return AgentResult(
@@ -944,6 +955,61 @@ async def call_agent(
         notes,
         blocking_problems,
     )
+
+
+def _unique_object(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError(f'Duplicate JSON key: {key}')
+        value[key] = item
+    return value
+
+
+def _invalid_constant(value):
+    raise ValueError(f'Non-JSON numeric constant: {value}')
+
+
+class _RejectedSemanticBatch(Exception):
+    """Internal rollback signal; the paid response remains in the delivery ledger."""
+
+
+def _semantic_shape_problems(spec, raw, store, scope):
+    """Validate the direct JSON container, IDs and references without rewriting it."""
+    key = PATCHES_KEY if spec.emits == PATCHES else NODES_KEY
+    rows = raw.get(key)
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        return [f'{spec.name}: {key} must be a list of objects']
+    problems, declared = [], set()
+    for index, row in enumerate(rows):
+        cid = row.get('cid')
+        namespace = canon.namespace_for(cid) if isinstance(cid, str) else None
+        allowed = spec.patch_targets if spec.emits == PATCHES else spec.namespaces
+        if namespace is None or namespace.prefix not in allowed or canon.validate(cid):
+            problems.append(f'{spec.name}: {key}[{index}] has invalid or unowned cid {cid!r}')
+            continue
+        if spec.emits != PATCHES and cid in declared:
+            problems.append(f'{spec.name}: duplicate node {cid} in one response')
+        if 'body' in row and not isinstance(row['body'], str):
+            problems.append(f'{spec.name}: {cid} body must be text')
+        declared.add(cid)
+    def references(value):
+        if isinstance(value, str):
+            yield from (cid for _, _, cid in canon.find_cids(value))
+        elif isinstance(value, list):
+            for item in value:
+                yield from references(item)
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                if key not in ('tags', 'authored_by'):
+                    yield from references(item)
+    for cid in set(references(raw)):
+        namespace = canon.namespace_for(cid)
+        if namespace and namespace.prefix in canon.LEGACY_NAMESPACES:
+            problems.append(f'{spec.name}: retired namespace cannot be a new dependency: {cid}')
+        elif cid not in declared and store.node(cid, scope=scope) is None:
+            problems.append(f'{spec.name}: undeclared reference {cid}')
+    return problems
 
 
 def _write_nodes(
@@ -974,35 +1040,6 @@ def _write_nodes(
     written: list[str] = []
     seen: set[str] = set()
     edges = 0
-    if spec.name == "viewer_agent":
-        from storyatom.graph.chrono import ordered_chrono_events
-        from storyatom.waves.spec import viewer_assigned_cids
-
-        events = [node.cid for node in ordered_chrono_events(store, scope=scope)]
-        assigned = viewer_assigned_cids(events, subject)
-        if 'format' in raw or 'text' in raw:
-            from storyatom.agents.viewer_delta import decode
-            try:
-                nodes = decode(raw, assigned)
-            except (ValueError, TypeError) as exc:
-                problems.append(f'viewer_agent: {exc}')
-                return [], 0
-        prior_holds: list[str] = []
-        if assigned and assigned[0] in events:
-            start_index = events.index(assigned[0])
-            if start_index > 0:
-                prior_cid = events[start_index - 1]
-                prior = store.node("vw_" + prior_cid.removeprefix("chr_"), scope=scope)
-                holds = (getattr(prior, "fields", None) or {}).get("holds")
-                if isinstance(holds, list) and all(isinstance(item, str) for item in holds):
-                    prior_holds = list(holds)
-        faults = _viewer_emit_problems(
-            nodes, set(assigned), retrace=False, prior_holds=prior_holds,
-            first_event=assigned[0] if assigned else None,
-        )
-        if faults:
-            problems.extend(f"viewer_agent: {fault}" for fault in faults)
-            return [], 0
     wrap_problems = _required_wrap_problems(spec, nodes)
     for index, item in enumerate(nodes):
         if not isinstance(item, dict):
@@ -1031,6 +1068,10 @@ def _write_nodes(
             ]
         if not isinstance(cid, str) or not cid.strip():
             problems.append(f"{spec.name}: nodes[{index}] has no usable cid")
+            continue
+        namespace = canon.namespace_for(cid)
+        if namespace is None or namespace.prefix not in spec.namespaces:
+            problems.append(f"{spec.name}: unowned namespace for {cid}; node refused")
             continue
         if cid in seen:
             problems.append(f"{spec.name}: duplicate node {cid} in one response; later write refused")
@@ -1091,98 +1132,6 @@ def _write_nodes(
     return written, edges
 
 
-def _viewer_emit_problems(
-    nodes: list,
-    event_ids: set[str],
-    *,
-    retrace: bool = False,
-    prior_holds: list[str] | None = None,
-    first_event: str | None = None,
-) -> list[str]:
-    """Refuse incomplete or malformed traces, without inventing authored content.
-
-    Ordinary story-order calls cover every assigned chrono event exactly once,
-    mint matching ``vw_`` ordinals, and must not carry ``retrace_of``. The
-    runner assigns a contiguous event interval per call; coverage is that
-    interval, not the whole chronology. A separately invoked post-cut mode
-    covers an explicit reordered event list, mints new ``vw_`` ids, and
-    requires ``retrace_of`` on every entry.
-    """
-    problems: list[str] = []
-    covered: list[str] = []
-    seen_cids: list[str] = []
-    deliveries = {"reveal", "confirmation", "escalation", "relief", "restatement", "misdirection"}
-    for index, item in enumerate(nodes):
-        label = f"nodes[{index}]"
-        if not isinstance(item, dict):
-            problems.append(f"{label} must be an object")
-            continue
-        cid = item.get("cid")
-        if isinstance(cid, str) and cid.strip():
-            seen_cids.append(cid)
-        event = item.get("chr_id")
-        usable_event = isinstance(event, str) and event in event_ids
-        if not usable_event:
-            problems.append(f"{label}.chr_id must reference an assigned chrono event")
-        if retrace:
-            origin = item.get("retrace_of")
-            if not isinstance(origin, str) or not origin.startswith("vw_"):
-                problems.append(f"{label}.retrace_of must name the story-order vw_ being re-read")
-            if usable_event:
-                covered.append(event)
-                expected = "vw_" + event.removeprefix("chr_")
-                if cid == expected:
-                    problems.append(f"{label}.cid must mint a new vw_ ordinal, not reuse the story-order id")
-        else:
-            if "retrace_of" in item:
-                problems.append(
-                    f"{label}: post-cut retraces are not part of the ordinary story-order call"
-                )
-            elif usable_event:
-                covered.append(event)
-                if cid != "vw_" + event.removeprefix("chr_"):
-                    problems.append(f"{label}.cid must match its chr_id ordinal")
-        for key in ("holds", "withheld", "asymmetry"):
-            value = item.get(key)
-            if not isinstance(value, list) or any(not isinstance(entry, str) for entry in value):
-                problems.append(f"{label}.{key} must be an array of strings")
-        disclosed = item.get("disclosed")
-        if not isinstance(disclosed, list) or any(
-            not isinstance(entry, dict) or not isinstance(entry.get("what"), str)
-            or entry.get("how") not in ("shown", "stated", "implied")
-            for entry in disclosed
-        ):
-            problems.append(f"{label}.disclosed must contain what/how disclosure objects")
-        if not isinstance(item.get("tension"), str):
-            problems.append(f"{label}.tension must be prose")
-        if not isinstance(item.get("delivery"), str) or item["delivery"] not in deliveries:
-            problems.append(f"{label}.delivery is not an allowed value")
-    inherited = list(prior_holds or [])
-    if inherited and first_event and not retrace:
-        opening = next(
-            (
-                item for item in nodes
-                if isinstance(item, dict) and item.get("chr_id") == first_event
-            ),
-            None,
-        )
-        holds = opening.get("holds") if isinstance(opening, dict) else None
-        if not isinstance(holds, list) or not set(inherited) <= {
-            item for item in holds if isinstance(item, str)
-        }:
-            problems.append("first holds[] must inherit prior_holds from the preceding vw_")
-    missing = sorted(event_ids - set(covered))
-    if missing:
-        problems.append("trace omits assigned events: " + ", ".join(missing))
-    if len(covered) != len(set(covered)):
-        problems.append("trace covers an event more than once")
-    if len(seen_cids) != len(set(seen_cids)):
-        problems.append("trace repeats a vw_ id")
-    if len(nodes) != len(event_ids) and not problems:
-        problems.append(
-            f"trace count {len(nodes)} does not match assigned event count {len(event_ids)}"
-        )
-    return problems
 
 
 def _dialogue_source_problem(spec: AgentSpec, item: dict[str, Any], *, store: Store) -> str:

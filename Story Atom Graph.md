@@ -1,3 +1,5 @@
+> **Historical reference (before graph authority v2).** Viewer protocols described here are retired and do not govern current execution. Current authority is `storyatom/contracts/graph_authority.py`; optional text context is `storyatom/context/audience.py`.
+
 # Story Atom — Graph Catalogue
 
 > **What this is.** Every node namespace the pipeline mints, every field on it, organised by the wave that emits it. Built for handing to an agent: one contiguous block per namespace, verbatim field names, no invention.

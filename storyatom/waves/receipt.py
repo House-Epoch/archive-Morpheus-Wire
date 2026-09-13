@@ -3,9 +3,8 @@
 A receipt is the canonical semantic request, not the fan-out label.
 Runtime repair diagnostics are preserved separately with an effective-input hash;
 they cannot reset dependency retry budgets or invalidate accepted artifacts. `prefix_hash`
-covers segments 1–8 and therefore cannot see Viewer `prior_holds` or the
-assigned `chr_` slice. Those live in the user turn; hashing that turn is what
-makes reuse fail closed when the handoff changes.
+covers segments 1–8. Hashing the canonical user turn also binds the assigned
+subject. Optional derived context is excluded from semantic identity.
 """
 from __future__ import annotations
 
@@ -69,6 +68,7 @@ def accepted_semantic_artifact(store, spec: AgentSpec, scope: str | None) -> str
     cannot borrow an earlier call's success. No authored content is changed.
     """
     from storyatom.store.query import registry
+    from storyatom.contracts.graph_authority import is_legacy_record
     rows = []
     for prefix in spec.namespaces or spec.patch_targets:
         for node in registry(store, prefix, scope=scope):
@@ -83,7 +83,8 @@ def accepted_semantic_artifact(store, spec: AgentSpec, scope: str | None) -> str
                          'body': node.body if spec.namespaces else '', 'stale': node.stale})
     edges = [{'from': edge.from_cid, 'to': edge.to_cid, 'type': edge.type,
               'evidence': edge.evidence, 'span': edge.span}
-             for edge in store.edges() if edge.authored_by == spec.name]
+             for edge in store.edges() if edge.authored_by == spec.name
+             and not is_legacy_record(edge.from_cid) and not is_legacy_record(edge.to_cid)]
     value = json.dumps({'nodes': sorted(rows, key=lambda row: (row['cid'], row['scope'] or '')),
                         'edges': sorted(edges, key=lambda row: json.dumps(row, sort_keys=True))},
                        sort_keys=True, separators=(',', ':'), ensure_ascii=False)

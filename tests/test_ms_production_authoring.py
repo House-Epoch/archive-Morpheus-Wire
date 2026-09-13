@@ -80,6 +80,15 @@ class ProductionAuthoringTests(unittest.TestCase):
     def accept(self, response):
         return accept_production_authoring(prepared=self.prepared(), raw_response=json.dumps(response))
 
+    def test_graph_authority_v2_has_no_viewer_requirement_and_legacy_cannot_block_it(self):
+        self.args['projected_graph']['graph_contract'] = 'storyatom.graph/v2'
+        before = self.prepared()
+        self.assertNotIn('vw_', json.dumps(before))
+        self.args['projected_graph']['nodes'].append({'cid':'vw_0001','stale':True,'fields':{'text':'Historical'}})
+        self.args['projected_graph']['unfinished_authoring_calls'] = [{'agent':'viewer_agent','old_protocol':True}]
+        self.assertEqual(self.prepared(),before)
+        self.assertEqual(self.accept(self.response())['status'],'accepted')
+
     def test_whole_chronology_independent_of_legacy_selected_frames(self):
         prepared = self.prepared()
         self.assertEqual(len(prepared['task']['complete_chronology_ids']), 11)

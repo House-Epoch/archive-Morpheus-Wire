@@ -114,6 +114,13 @@ class ChronoRunnerPublicationTests(RunnerTestCase):
         self.assertTrue(result.calls[0].blocking_problems)
         calls = [tuple(r) for r in self.store._conn.execute('select * from authoring_calls order by sequence')]
         row = dict(self.store._conn.execute('select * from authoring_calls order by sequence desc limit 1').fetchone())
+        # Historical checkpoint fixture: the retired per-row writer left this
+        # paid row current. New atomic authoring above correctly rolled it back.
+        self.assertIsNone(self.store.node('chr_0001', scope=self.policy.scope.name))
+        self.store.write_node(cid='chr_0001',type='chr',wave='3',authored_by='chrono_agent',
+            run=row['run'],scope=self.policy.scope.name,fields={'cid':'chr_0001','dialogue':[speech],
+                'edges':[{'to':speech,'type':'delivers'}]})
+        self.store.write_edge(from_cid='chr_0001', to_cid=speech, type='delivers', authored_by='chrono_agent', run=row['run'])
         proof = self.store.publish_preserved_chrono(sequence=row['sequence'],
             response_sha256=hashlib.sha256(row['response_text'].encode()).hexdigest(),
             receipt_hash=row['receipt_hash'], source_revision=row['source_revision'], publication_id='test-publication',

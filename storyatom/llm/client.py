@@ -73,7 +73,6 @@ SOL_FALLBACK_MODEL = CHRONO_FALLBACK_MODEL
 # provider lanes (OpenAI, then xAI), so a single request cannot be allowed to
 # consume most of the parent's checkpoint lease by itself.
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 180.0
-GLOBAL_VIEWER_TIMEOUT_SECONDS = 1800.0
 DEFAULT_RETRY_ATTEMPTS = 3
 MAX_SEQUENTIAL_PROVIDER_LANES = 2
 MAX_DEFAULT_TRANSPORT_TREE_SECONDS = 1_200.0
@@ -709,12 +708,7 @@ class ClientPool:
         return client
 
     def for_agent(self, spec) -> OpenAICompatClient:
-        client = self.for_model(spec.model)
-        if spec.name != 'viewer_agent':
-            return client
-        return self.explicit_client(provider=client.provider, model=client.model,
-            api_key=client.api_key, base_url=client.base_url, max_output_tokens=client.max_output_tokens,
-            service_tier=client.service_tier, timeout=GLOBAL_VIEWER_TIMEOUT_SECONDS)
+        return self.for_model(spec.model)
 
     def for_model(self, model: str) -> OpenAICompatClient:
         cached = self._clients.get(model)

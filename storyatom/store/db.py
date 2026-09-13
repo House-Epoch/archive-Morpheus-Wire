@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 import threading
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -249,6 +250,7 @@ class Store:
         if str(self.path) != ":memory:":
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._transaction_depth = 0
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
@@ -263,11 +265,41 @@ class Store:
             if 'is_current' not in {r['name'] for r in self._conn.execute('PRAGMA table_info(edges)')}:
                 self._conn.execute('ALTER TABLE edges ADD COLUMN is_current INTEGER NOT NULL DEFAULT 1')
 
+    @contextmanager
+    def transaction(self):
+        """One synchronous accepted batch; nested Store writes cannot commit early."""
+        with self._lock:
+            outer = self._transaction_depth == 0
+            self._transaction_depth += 1
+            try:
+                if outer:
+                    with self._conn:
+                        yield
+                else:
+                    yield
+            finally:
+                self._transaction_depth -= 1
+
+    def publish_wave_snapshot(self, *, run, wave, scope, artifacts):
+        """Execution metadata persisted in the cloud checkpoint, never graph nodes."""
+        import hashlib
+        value = {'format': 'storyatom.wave_snapshot/v1', 'wave': wave,
+                 'scope': scope, 'artifacts': artifacts}
+        value['revision'] = hashlib.sha256(json.dumps(value, sort_keys=True,
+            separators=(',', ':')).encode()).hexdigest()
+        with self.transaction():
+            self._conn.execute('''CREATE TABLE IF NOT EXISTS wave_snapshots (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL,
+                run TEXT NOT NULL, wave TEXT NOT NULL, scope TEXT, snapshot TEXT NOT NULL)''')
+            self._conn.execute('INSERT INTO wave_snapshots(project,run,wave,scope,snapshot) VALUES (?,?,?,?,?)',
+                (self.project,run,wave,scope,json.dumps(value,sort_keys=True)))
+        return value
+
     def _ensure_authoring_calls(self) -> None:
         # Execution facts travel inside the authoring checkpoint. Hosted callers
         # must persist this SQLite artifact to Storage before advancing a job.
         # Do not create story nodes or rewrite any historical authored content.
-        with self._lock, self._conn:
+        with self.transaction():
             self._conn.execute("""
                 CREATE TABLE IF NOT EXISTS authoring_calls (
                     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -308,26 +340,21 @@ class Store:
                              scope: str | None, target: str | None,
                              receipt_hash: str = '', prefix_hash: str = '',
                              source_revision: str = '', replacement_grant: dict | None = None) -> int:
-        with self._lock, self._conn:
+        from storyatom.contracts.graph_authority import RETIRED_AGENTS
+        if agent in RETIRED_AGENTS or replacement_grant is not None:
+            from storyatom.contracts import ContractError
+            raise ContractError('RETIRED_AUTHORING_CONTRACT', '/agent',
+                                'Historical derived-context calls cannot create semantic work')
+        with self.transaction():
             from storyatom.llm.submissions import journal_enabled
             journaled = journal_enabled()
-            if replacement_grant is not None and not journaled:
-                from storyatom.contracts import ContractError
-                raise ContractError('SEMANTIC_RECONCILIATION_REFUSED', '/provider/reconciliation',
-                                    'Legacy replacement requires a durable host submission journal')
-            exempt = None
             if journaled:
                 self._conn.execute('''CREATE TABLE IF NOT EXISTS submission_intents (
                     project TEXT NOT NULL, sequence INTEGER NOT NULL, id TEXT NOT NULL UNIQUE,
                     PRIMARY KEY(project,sequence))''')
-                if replacement_grant is not None:
-                    from storyatom.store.legacy_outcome import validate
-                    exempt = validate(self, replacement_grant, agent=agent, scope=scope, target=target,
-                                      receipt_hash=receipt_hash, source_revision=source_revision)
                 pending = self._conn.execute('''SELECT * FROM authoring_calls WHERE project=?
                     AND agent=? AND scope=? AND (target=? OR ?=1) AND status='started' ORDER BY sequence DESC''',
                     (self.project,agent,scope or '',target or '',int(bool(source_revision)))).fetchall()
-                pending = [row for row in pending if row['sequence'] != exempt]
                 if pending:
                     from storyatom.contracts import ContractError
                     marker = self._conn.execute('SELECT id FROM submission_intents WHERE project=? AND sequence=?',
@@ -345,7 +372,7 @@ class Store:
                     ORDER BY sequence DESC''', (self.project, agent, scope or '', source_revision)).fetchall()
                 matching = [row for row in prior if row['dependency_revision'] == receipt_hash]
                 attempt = len(matching) + 1
-                if any(row['status'] == 'started' and row['sequence'] != exempt for row in prior):
+                if any(row['status'] == 'started' for row in prior):
                     raise ContractError('SEMANTIC_OUTCOME_UNKNOWN', f'/agents/{agent}',
                         'A preserved semantic submission has no terminal receipt; reconcile it before replacement')
                 if attempt > 3 or len(prior) >= 6:
@@ -354,8 +381,6 @@ class Store:
                 reason = ('initial_authoring' if not prior else 'dependencies_changed' if not matching
                           else 'accepted_artifact_changed' if matching[0]['status'] == 'complete'
                           else 'contract_repair')
-            if exempt is not None:
-                reason = 'legacy_unknown_reconciliation_policy'
             cursor = self._conn.execute("""
                 INSERT INTO authoring_calls(
                     project, run, agent, wave, scope, target, status, receipt_hash, prefix_hash,
@@ -366,9 +391,6 @@ class Store:
                   receipt_hash or '', prefix_hash or '', source_revision,
                   receipt_hash if source_revision else '', attempt, reason))
             sequence = int(cursor.lastrowid)
-            if exempt is not None:
-                from storyatom.store.legacy_outcome import record
-                record(self, replacement_grant, sequence)
             if journaled:
                 from uuid import uuid4
                 self._conn.execute('INSERT INTO submission_intents(project,sequence,id) VALUES (?,?,?)',
@@ -382,7 +404,7 @@ class Store:
 
     def record_authoring_delivery(self, sequence: int, *, response_text: str, usage: dict) -> None:
         """Preserve paid bytes before parsing/graph validation can fail."""
-        with self._lock, self._conn:
+        with self.transaction():
             cursor = self._conn.execute("""UPDATE authoring_calls SET response_text=?, usage_evidence=?
                 WHERE sequence=? AND project=? AND status='started'""",
                 (response_text, json.dumps(usage, ensure_ascii=False), sequence, self.project))
@@ -409,7 +431,7 @@ class Store:
                     actual_cost = priced['total_cost_usd']
             except (ValueError, KeyError, TypeError) as error:
                 evidence['cost_reconciliation_required'] = type(error).__name__
-        with self._lock, self._conn:
+        with self.transaction():
             cursor = self._conn.execute("""
                 UPDATE authoring_calls SET status = ?, blocking_problems = ?,
                     accepted_artifact = ?, usage_evidence = ?, response_text = ?, actual_cost = ?
@@ -432,7 +454,7 @@ class Store:
     def supersede_authoring_call(self, sequence: int, *, replacements: list[str]) -> None:
         """Retire a truncated packet whose split children completed the assignment."""
         label = ",".join(replacements)
-        with self._lock, self._conn:
+        with self.transaction():
             cursor = self._conn.execute("""
                 UPDATE authoring_calls SET superseded_by = ?
                 WHERE sequence = ? AND project = ?
@@ -501,7 +523,7 @@ class Store:
         """
         if not isinstance(problem, str) or not problem.startswith('context_preflight:'):
             raise ValueError('An explicit context preflight failure is required')
-        with self._lock, self._conn:
+        with self.transaction():
             cursor = self._conn.execute("""
                 INSERT INTO authoring_calls(project, run, agent, wave, scope, target, status, blocking_problems)
                 VALUES (?, ?, ?, ?, ?, ?, 'incomplete', ?)
@@ -547,7 +569,7 @@ class Store:
         is not evidence of source coverage, and this method does not invent it.
         """
         with self._lock:
-            from storyatom.store.legacy_outcome import superseded_partition
+            from storyatom.contracts.graph_authority import RETIRED_AGENTS
             rows = self._conn.execute("""
                 SELECT c.* FROM authoring_calls c
                 WHERE c.project = ? AND (? IS NULL OR c.scope IN ('', ?))
@@ -561,7 +583,7 @@ class Store:
             """, (self.project, scope, scope)).fetchall()
             return [dict(row, blocking_problems=(['Chrono publication changed semantic dependencies']
                         if self._invalidated_by_publication(row) else json.loads(row['blocking_problems']))) for row in rows
-                    if not superseded_partition(self, row)
+                    if row['agent'] not in RETIRED_AGENTS
                     if (row['status'] != 'complete' or self._invalidated_by_publication(row))
                     if self._published_authoring_receipt(agent=row['agent'], scope=row['scope'] or None,
                         target=row['target'], receipt_hash=row['receipt_hash']) is None]
@@ -591,7 +613,7 @@ class Store:
             "SELECT name FROM sqlite_master WHERE type='table' AND name='nodes'"
         ).fetchone()
         if existing is None:
-            with self._lock, self._conn:
+            with self.transaction():
                 self._conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
             return
         self._widen_identity_index()
@@ -617,7 +639,7 @@ class Store:
         every read raises `no such index` — and half-migrated is exactly what a
         store opened by an interim version of this code is.
         """
-        with self._lock, self._conn:
+        with self.transaction():
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS nodes_identity"
                 " ON nodes(project, cid, ifnull(scope, ''), is_current)"
@@ -631,7 +653,7 @@ class Store:
         ).fetchone()
         if row is not None and row["sql"] and "scope" in row["sql"]:
             return
-        with self._lock, self._conn:
+        with self.transaction():
             self._conn.execute("DROP INDEX IF EXISTS nodes_current")
             self._conn.execute(
                 "CREATE UNIQUE INDEX nodes_current"
@@ -673,7 +695,7 @@ class Store:
         before its upstream changed" is answered by a version written after it,
         and a flag that can never clear is noise a person learns to ignore.
         """
-        with self._lock, self._conn:
+        with self.transaction():
             cur = self._conn.cursor()
             previous = self._identity_row(cur, cid, scope)
             now = _now()
@@ -767,7 +789,7 @@ class Store:
                 or len(authority_proof['canonical_source_sha256']) != 64
                 or any(char not in '0123456789abcdef' for char in authority_proof['canonical_source_sha256'])):
             raise ValueError('Reviewed canonical source authority proof required')
-        with self._lock, self._conn:
+        with self.transaction():
             cur = self._conn.cursor()
             row = self._require_row(cur, cid, None)
             if (not cid.startswith('dlg_')
@@ -784,7 +806,7 @@ class Store:
 
     def retire_speech_tag(self, cid: str, *, run: str) -> bool:
         """Retire an obsolete mechanical child while retaining its version and audit."""
-        with self._lock, self._conn:
+        with self.transaction():
             cur = self._conn.cursor()
             row = self._identity_row(cur, cid, None)
             if row is None:
@@ -817,7 +839,7 @@ class Store:
         surfaces it. Refusing the write would delete the evidence.
         """
         span_from, span_to = (None, None) if span is None else (span[0], span[1])
-        with self._lock, self._conn:
+        with self.transaction():
             self._conn.execute(
                 "INSERT INTO edges (project, from_cid, to_cid, type, evidence,"
                 " span_from, span_to, authored_by, run) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -848,7 +870,7 @@ class Store:
         three-medium project has to say which one, because writing the wrong
         medium's frame is a change nobody would ever see.
         """
-        with self._lock, self._conn:
+        with self.transaction():
             cur = self._conn.cursor()
             row = self._require_row(cur, cid, scope)
             locked = list(_loads(row["locked"], []))
@@ -895,7 +917,7 @@ class Store:
         run: str,
         scope: Scope = ANY_SCOPE,
     ) -> None:
-        with self._lock, self._conn:
+        with self.transaction():
             cur = self._conn.cursor()
             row = self._require_row(cur, cid, scope)
             names = list(_loads(row["locked"], []))
@@ -940,7 +962,7 @@ class Store:
         than a decision here: that table is keyed on cid with no scope column, so
         two media's tags on one handle are one set and this moves all of them.
         """
-        with self._lock, self._conn:
+        with self.transaction():
             cur = self._conn.cursor()
             row = self._require_row(cur, cid, scope)
             old_cid = row["cid"]
@@ -1026,7 +1048,7 @@ class Store:
         shared spine; `None`, the shared spine alone.
         """
         flagged: list[str] = []
-        with self._lock, self._conn:
+        with self.transaction():
             cur = self._conn.cursor()
             at = _now()
             for cid, reason in notes:
@@ -1055,7 +1077,7 @@ class Store:
         """
         if not evidence.strip() or not author.strip() or not run.strip():
             raise ValueError("Stale review requires evidence, actor and run")
-        with self._lock, self._conn:
+        with self.transaction():
             current = self.node(reviewed.cid, scope=reviewed.scope)
             if current != reviewed or not reviewed.stale:
                 raise ValueError("Reviewed stale snapshot changed")

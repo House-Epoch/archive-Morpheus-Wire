@@ -1,3 +1,5 @@
+> **Historical reference (before graph authority v2).** Viewer protocols described here are retired and do not govern current execution. Current authority is `storyatom/contracts/graph_authority.py`; optional text context is `storyatom/context/audience.py`.
+
 ---
 aliases: [agent roster, roster v1.5, lens roster, the agents]
 tags: [type/index, project/story-atom, plan/v1.5]

@@ -1,3 +1,5 @@
+> **Historical reference (before graph authority v2).** Viewer protocols described here are retired and do not govern current execution. Current authority is `storyatom/contracts/graph_authority.py`; optional text context is `storyatom/context/audience.py`.
+
 ---
 aliases: [context assembly, payload conventions, context contract, prompt stack v1.5, model assignment]
 tags: [type/convention, project/story-atom, area/architecture, plan/v1.5, status/built]

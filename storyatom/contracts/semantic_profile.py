@@ -2,6 +2,7 @@
 from storyatom.policy import resolve_policy, RunPolicy, SCOPE_KEYS
 from storyatom.waves.spec import WAVE_ORDER, agents_for, FANOUT_NONE
 from . import require
+from .graph_authority import capability
 
 FORMAT = 'storyatom.semantic_only/v1'
 
@@ -42,5 +43,6 @@ def semantic_profile(*, profile, freedom, scope, expand_prompt):
             calls.append({'agent': spec.name, 'wave': wave, 'scope_sensitive': spec.scope_sensitive,
                           'emits': spec.emits, 'namespaces': list(spec.namespaces)})
     return {'format': FORMAT, 'freedom': freedom, 'scope': policy.scope.name,
+            'graph_contract': capability(),
             'expand_prompt': expand_prompt, 'waves': waves, 'calls': calls,
             'output_contract': 'single_complete_output', 'semantic_continuation': False}

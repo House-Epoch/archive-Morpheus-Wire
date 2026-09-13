@@ -257,7 +257,7 @@ class ScriptedClient:
         await asyncio.sleep(0)
         agent = "unknown"
         for name in AGENTS:
-            if name in user:
+            if f"# {StubPrompts.MARKER}{name}\n" in user:
                 agent = name
                 break
         spec = AGENTS.get(agent)
@@ -266,7 +266,7 @@ class ScriptedClient:
         self.calls.append(agent)
         return LlmResult(
             content=json.dumps({
-                "nodes": [{"cid": cid, "name": agent, "evidence": "(r0003-r0003)"}],
+                "nodes": [{"cid": cid, "name": agent.replace("_", " "), "evidence": "(r0003-r0003)"}],
             }),
             model="fake-model",
             finish_reason="stop",

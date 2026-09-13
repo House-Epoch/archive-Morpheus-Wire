@@ -290,7 +290,7 @@ TITLES: dict[str, str] = {
     "dlgx_": "Authored dialogue", "chr_": "Story index", "lane_": "Lanes",
     "rel_": "Relations", "fac_": "Factions", "nar_": "Narratives",
     "ke_": "Key events", "cfl_": "Conflicts", "thm_": "Themes", "lore_": "Lore",
-    "arc_": "Arcs", "vw_": "Viewer disclosure", "mov_": "Movement",
+    "arc_": "Arcs", "vw_": "Historical audience records", "mov_": "Movement",
     "scene_": "Scenes", "cut_": "Cuts", "page_": "Pages", "beat_": "Beats",
     "evt_": "Events", "panel_": "Panels", "frame_": "Frames",
     "media_": "Media hubs", "image_": "Image packs", "sound_": "Sound packs",
@@ -2068,7 +2068,7 @@ def _not_in_this_cut(doc: _Doc) -> Section | None:
 #: The shared registries, in the order a reader meets them, with the namespaces
 #: whose nodes fold into their owner rather than standing alone.
 _CAST_PREFIXES = ("cast_", "xtr_", "crd_")
-# `mov_` and `vw_` are here rather than as destinations of their own. A beat
+# Legacy `vw_` remains display-only historical evidence; movement is current. A beat
 # prints its movements as `kind · from -> to` and a container prints the
 # disclosure it cites, so what a reader reaches these for is the detail behind a
 # name they have already met — which is what the rest of this part is. They are

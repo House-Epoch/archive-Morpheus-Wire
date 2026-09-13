@@ -12,7 +12,7 @@ from storyatom.agents import roles
 OUTDIR = r"C:\Users\thriv\Documents\Project Box\0.creation engine\Creation Engine\06_planning\Story Atom v1.5\prompts"
 # Agents whose prompt note is still owed. Empty: `chrono_agent`, `beat_agent`,
 # `frame_agent` and `synopsis_agent` were the last four and all four now build —
-# chrono in `build_notes.py`, beat and frame in `build_wave45_notes.py`, synopsis
+# Historical generators formerly supplied chrono, beat and frame; synopsis
 # in `build_wave12_notes.py`. Kept as a hook rather than deleted, because a new
 # agent lands in `spec.py` before it lands in a generator.
 OFF_LIMITS: set[str] = set()
