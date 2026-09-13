@@ -14,6 +14,8 @@ import hashlib
 import json
 from typing import Any
 
+from pipeline.directing.sequential_contract import CACHE_LAYOUT
+
 GRAPH_READING_RULES = """GRAPH READING RULES
 
 chr_ is canonical story-time.
@@ -167,9 +169,26 @@ def live_director_call(task: dict) -> dict:
 
 def director_user_text_parts(task: dict) -> tuple[dict[str, Any], ...]:
     """Ordered labeled prefixes. Identical story/scene bytes cache across frames."""
+    # Layout is frozen on the request, never inferred from the installed code
+    # or a mutable default. No selection preserves historical transport bytes.
+    layout = (task.get("CALL") or {}).get("context_layout")
+    if layout is None:
+        return (
+            {"CACHED_STORY_CONTEXT": cached_story_body(task)},
+            {"CACHED_SCENE_CONTEXT": cached_scene_body(task)},
+            {"LIVE_DIRECTOR_CALL": live_director_call(task)},
+        )
+    if layout != CACHE_LAYOUT:
+        raise ValueError("Unsupported saved Director context layout")
+    story = cached_story_body(task)
+    catalog = story.pop("CATALOG")
+    # A growing asset catalog used to sort before the story inside the first
+    # JSON block. New references then invalidated the whole semantic prefix.
+    # Keep every catalog field, but place it after the stable story/look blocks.
     return (
-        {"CACHED_STORY_CONTEXT": cached_story_body(task)},
+        {"CACHED_STORY_CONTEXT": story},
         {"CACHED_SCENE_CONTEXT": cached_scene_body(task)},
+        {"CACHED_MEDIA_CATALOG": catalog},
         {"LIVE_DIRECTOR_CALL": live_director_call(task)},
     )
 

@@ -1,5 +1,10 @@
 """Scheduler-owned v2 reference identities over exact cloud input candidates."""
 from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.sequential_contract import (
+    SequentialContractError, validate_state_reference_coverage,
+)
+
+STATE_REFERENCE_POLICY = 'ms.state_reference_closure/v1'
 
 
 def scheduler_bindings(selections) -> list[dict]:
@@ -42,6 +47,10 @@ def validate_candidates(call: dict, selections=None) -> dict[str, dict]:
             or len(set(artifacts)) != len(artifacts)):
         raise DirectorInputError('Scheduler reference identities are ambiguous or changed')
     if selections is not None:
+        selections = tuple(selections)
+        selected_ids = [row.reference['artifact_id'] for row in selections]
+        if len(selected_ids) != len(set(selected_ids)):
+            raise DirectorInputError('Hydrated selections contain duplicate artifact identities')
         available = {row.reference['artifact_id']: row for row in selections}
         for row in candidates:
             selected = available.get(row['artifact_id'])
@@ -53,6 +62,12 @@ def validate_candidates(call: dict, selections=None) -> dict[str, dict]:
 
 def validate_selected_bindings(call: dict, bindings: list[dict]) -> None:
     candidates = validate_candidates(call)
+    policy = call.get('reference_policy')
+    if policy not in (None, STATE_REFERENCE_POLICY):
+        raise DirectorInputError('Unsupported saved state-reference policy')
+    if not isinstance(bindings, list) or any(not isinstance(row, dict) for row in bindings):
+        raise DirectorInputError('Selected bindings must be a list of objects')
+    supplied_states = set()
     for binding in bindings:
         original = candidates.get(binding.get('binding_id'))
         if original is None:
@@ -63,3 +78,16 @@ def validate_selected_bindings(call: dict, bindings: list[dict]) -> None:
             raise DirectorInputError('Selected binding changed its scheduler-authorized role')
         if binding.get('variant_id') is not None and binding['variant_id'] not in original['source_ids']:
             raise DirectorInputError('Selected binding substituted its scheduler-authorized source')
+        if policy == STATE_REFERENCE_POLICY and binding.get('role') == 'state':
+            variant = binding.get('variant_id')
+            if not isinstance(variant, str) or not variant.startswith('state_'):
+                raise DirectorInputError('State reference requires its explicit state variant')
+            # A verified composite may carry base and condition together. These
+            # source IDs come from the selected immutable artifact, not a path
+            # merely listed in the overall catalog.
+            supplied_states.update(item for item in original['source_ids'] if item.startswith('state_'))
+    if policy == STATE_REFERENCE_POLICY:
+        try:
+            validate_state_reference_coverage(call.get('required_state_ids'), sorted(supplied_states))
+        except SequentialContractError as exc:
+            raise DirectorInputError(str(exc)) from exc
