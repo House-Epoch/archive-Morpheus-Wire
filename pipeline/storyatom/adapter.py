@@ -1046,7 +1046,10 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         # Pending Morpheus story edits go into the store first, so this wave
         # builds from the user's version of the story (ADR-010).
         self.drain_story_asks(sandbox_root=Path(sandbox_root), project_id=project_id)
-        args = ["run", "--project", project_id, "--waves", *[str(w) for w in waves], "--gate", "none", "--resume-incomplete"]
+        args = [
+            "run", "--project", project_id, "--waves", *[str(w) for w in waves],
+            "--gate", "none", "--resume-incomplete", "--consumer", "morpheus",
+        ]
         if frame_budget is not None and int(frame_budget) > 0:
             args += ["--frame-budget", str(int(frame_budget))]
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id, phases=waves)

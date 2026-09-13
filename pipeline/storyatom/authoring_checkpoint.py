@@ -168,11 +168,12 @@ def later_authorship_started(sandbox: Path, scope: str) -> bool:
 
 def has_unfinished_authorship(sandbox: Path, scope: str) -> bool:
     """Current paid-call state outranks the presence of projected image leaves."""
-    return bool(unfinished_authorship(sandbox, scope))
+    return bool(unfinished_authorship(sandbox, scope, exclude_agents=frozenset({"viewer_agent"})))
 
 
 def unfinished_authorship(
     sandbox: Path, scope: str | None, waves: tuple[str, ...] | None = None,
+    *, exclude_agents: frozenset[str] = frozenset(),
 ) -> tuple[str, ...]:
     """Name unfinished latest calls from the cloud-hydrated vendor checkpoint.
 
@@ -195,7 +196,9 @@ def unfinished_authorship(
         rows = effective_calls(con, sandbox.name, scope)
         return tuple(
             f"{r['agent']}:{r['target'] or 'main'}" for r in rows
-            if r['status'] != 'complete' and (waves is None or str(r['wave']) in waves)
+            if r['status'] != 'complete'
+            and r['agent'] not in exclude_agents
+            and (waves is None or str(r['wave']) in waves)
         )
     except sqlite3.DatabaseError:
         return ()

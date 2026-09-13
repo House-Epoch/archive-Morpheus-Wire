@@ -541,6 +541,7 @@ def inspect_sandbox(sandbox_dir: Path | str, scope: str = "") -> GraphReadiness:
         root,
         normalize_scope(scope) if scope else None,
         OUTLINE_WAVES,
+        exclude_agents=frozenset({"viewer_agent"}),
     )
     if unfinished:
         issues = tuple(
