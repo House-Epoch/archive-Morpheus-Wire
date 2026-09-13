@@ -2266,15 +2266,15 @@ def test_classify_story_atom_exit_2_problem_as_authoring_problem() -> None:
     assert worker._classify_failure_cause(["usage: storyatom run [-h]"], 2, []) == "unknown"
 
 
-def test_classify_authoring_incomplete_viewer_as_first_class_cause() -> None:
+def test_classify_authoring_incomplete_movement_as_first_class_cause() -> None:
     stderr = [
-        "AuthoringWaveFailed: authoring_incomplete: wave 3.5: viewer_agent:main; "
+        "AuthoringWaveFailed: authoring_incomplete: wave 3.5: movement_action_agent:main; "
         "Story Atom must complete these exact subjects before downstream authorship "
         "or production. Authored output is preserved; no automatic extra call was purchased."
     ]
     assert worker._classify_failure_cause(stderr, 2, []) == "storyatom_authoring_incomplete"
     detail = worker._story_atom_authoring_incomplete_detail(stderr, [])
-    assert detail == {"wave": "3.5", "agent": "viewer_agent", "subject": "main"}
+    assert detail == {"wave": "3.5", "agent": "movement_action_agent", "subject": "main"}
     # Same text at a crash exit stays out of this bucket.
     assert worker._classify_failure_cause(stderr, 1, []) == "unknown"
 

@@ -1,0 +1,2378 @@
+{
+  "current": {
+    "project": {
+      "id": "test-project",
+      "name": "test-project",
+      "description": "",
+      "status": "skeleton_review",
+      "createdAt": "2026-09-13T22:08:05.504340+00:00",
+      "updatedAt": "2026-09-13T22:08:05.504340+00:00",
+      "creativityLevel": "balanced",
+      "projectScope": "film",
+      "projectScopes": [
+        "film"
+      ],
+      "beatBudget": "auto",
+      "generationMode": "assisted",
+      "progress": 20,
+      "coverImageUrl": null,
+      "coverSummary": null,
+      "coverGenerationStatus": null,
+      "storySource": "story_atom",
+      "legacyTakeoverAvailable": false
+    },
+    "creativeConcept": {
+      "title": "test-project",
+      "logline": "test-project concept",
+      "synopsis": "",
+      "tone": "",
+      "genre": "",
+      "sourceText": "",
+      "sourceDocuments": [],
+      "visualReferences": []
+    },
+    "skeletonPlan": {
+      "scenes": [
+        {
+          "id": "scene_0001",
+          "beatId": "scene_0001",
+          "sceneId": "scene_0001",
+          "number": 1,
+          "heading": "The ledger at dawn",
+          "title": "The ledger at dawn",
+          "summary": "Ren discovers the ledger.",
+          "description": "Ren discovers the ledger.",
+          "synopsis": "Ren discovers the ledger.",
+          "location": "",
+          "locationId": "",
+          "characters": [],
+          "propsPresent": [],
+          "estimatedFrames": 0,
+          "timeOfDay": null,
+          "intExt": "",
+          "entryConditions": "Ren discovers the ledger.",
+          "exitConditions": "Ren discovers the ledger.",
+          "continuityNotes": null,
+          "scenePack": null,
+          "frames": [
+            {
+              "localFrame": 1,
+              "frameId": "chr_0001",
+              "beatId": "chr_0001",
+              "beatOrdinal": 1,
+              "isBeat": true,
+              "candidateFrameIds": [],
+              "frameCount": 0,
+              "description": "Ren discovers the ledger.",
+              "actionSummary": "Ren discovers the ledger.",
+              "narrativeBeat": "Ren discovers the ledger.",
+              "camera": "",
+              "shotTypeTag": "",
+              "shotDescription": "",
+              "locationId": "",
+              "cast": [],
+              "castVariants": {},
+              "props": [],
+              "hasDialogue": false,
+              "dialogue": "",
+              "dialogueLines": [],
+              "blocking": "",
+              "source": "storyatom_moment_fallback"
+            }
+          ],
+          "dialogueLines": [],
+          "start": "Ren discovers the ledger.",
+          "events": [
+            "Ren discovers the ledger."
+          ],
+          "end": "Ren discovers the ledger.",
+          "presentEntityIds": [],
+          "dialogueExcerpt": null
+        }
+      ],
+      "totalScenes": 1,
+      "estimatedDuration": 8,
+      "markdown": "",
+      "outlineSections": [
+        {
+          "title": "Summary",
+          "kind": "summary",
+          "items": [
+            {
+              "id": "scene_0001:summary",
+              "sceneId": "scene_0001",
+              "sceneNumber": 1,
+              "focusName": "Beat 1 Summary",
+              "entry": "Ren discovers the ledger.",
+              "exit": "Ren discovers the ledger.",
+              "focusType": "beat",
+              "editSectionType": "scene_spec",
+              "editEntityId": "scene_0001",
+              "focusContext": "Beat summary for The ledger at dawn. Entry: Ren discovers the ledger. Exit: Ren discovers the ledger."
+            }
+          ]
+        },
+        {
+          "title": "Beats",
+          "kind": "beats",
+          "items": [
+            {
+              "id": "scene_0001:beat_1",
+              "sceneId": "scene_0001",
+              "sceneNumber": 1,
+              "beatId": "chr_0001",
+              "beatOrdinal": 1,
+              "isBeat": true,
+              "candidateFrameIds": [],
+              "frameCount": 0,
+              "beatTimeOfDay": "",
+              "beatPrimaryLocation": "",
+              "beatCastPresent": [],
+              "beatPropsPresent": [],
+              "name": "Scene 1 · Beat 1",
+              "localFrame": 1,
+              "description": "Ren discovers the ledger.",
+              "camera": "",
+              "shotTypeTag": "",
+              "shotDescription": "",
+              "actionSummary": "Ren discovers the ledger.",
+              "narrativeBeat": "Ren discovers the ledger.",
+              "locationId": "",
+              "sublocationId": "",
+              "narrativeIds": [],
+              "narratives": [],
+              "castStates": [],
+              "propStates": [],
+              "cast": [],
+              "castVariants": {},
+              "props": [],
+              "hasDialogue": false,
+              "dialogue": "",
+              "dialogueLines": [],
+              "blocking": "",
+              "source": "storyatom_moment_fallback",
+              "focusType": "beat",
+              "editSectionType": "scene_spec",
+              "editEntityId": "scene_0001",
+              "focusContext": "Beat 1 in The ledger at dawn: description=Ren discovers the ledger.; camera=unspecified; shot=unspecified; cast=none; props=none; dialogue=none."
+            }
+          ]
+        },
+        {
+          "title": "Cast",
+          "kind": "cast",
+          "items": [
+            {
+              "id": "cast_ren",
+              "name": "Ren",
+              "role": "keeper",
+              "station": null,
+              "ages": null,
+              "branch": null,
+              "gender": null,
+              "first_seen": null
+            }
+          ]
+        },
+        {
+          "title": "Location",
+          "kind": "locations",
+          "items": [
+            {
+              "id": "loc_quay",
+              "name": "The quay",
+              "description": null,
+              "scale": null,
+              "entered": null,
+              "aliases": null,
+              "first_seen": null
+            }
+          ]
+        },
+        {
+          "title": "Props",
+          "kind": "props",
+          "items": []
+        },
+        {
+          "title": "Setting",
+          "kind": "setting",
+          "items": [
+            {
+              "worldDescription": "A keeper discovers a sealed ledger.",
+              "year": "",
+              "technologyLevel": "",
+              "principles": [],
+              "focusType": "setting",
+              "editSectionType": "story_foundation",
+              "editEntityId": "story_foundation"
+            }
+          ]
+        }
+      ],
+      "summary": {
+        "foundationExcerpt": "A keeper discovers a sealed ledger.",
+        "storyPremise": "A keeper discovers a sealed ledger.",
+        "arcSummary": "",
+        "thematicThroughLines": [],
+        "sceneCount": 1,
+        "sceneTitles": [
+          "The ledger at dawn"
+        ],
+        "entityCounts": {
+          "cast": 1,
+          "locations": 1,
+          "props": 0
+        }
+      },
+      "bible": {
+        "cast": [
+          {
+            "id": "cast_ren",
+            "name": "Ren",
+            "role": "keeper",
+            "station": null,
+            "ages": null,
+            "branch": null,
+            "gender": null,
+            "first_seen": null
+          }
+        ],
+        "locations": [
+          {
+            "id": "loc_quay",
+            "name": "The quay",
+            "description": null,
+            "scale": null,
+            "entered": null,
+            "aliases": null,
+            "first_seen": null
+          }
+        ],
+        "props": [],
+        "summary": {
+          "foundationExcerpt": "A keeper discovers a sealed ledger.",
+          "storyPremise": "A keeper discovers a sealed ledger.",
+          "arcSummary": "",
+          "thematicThroughLines": [],
+          "sceneCount": 1,
+          "sceneTitles": [
+            "The ledger at dawn"
+          ],
+          "entityCounts": {
+            "cast": 1,
+            "locations": 1,
+            "props": 0
+          }
+        },
+        "narratives": [],
+        "warnings": [],
+        "artifactPaths": {}
+      },
+      "scenePacks": [],
+      "source": "storyatom_sockets",
+      "storyAtomPhases": [
+        "world",
+        "story",
+        "enrich"
+      ]
+    },
+    "outlineSockets": {
+      "surface": "outline",
+      "values": {
+        "outline.synopsis.premise": "A keeper discovers a sealed ledger.",
+        "outline.synopsis.follows": null,
+        "outline.synopsis.turnsOn": null,
+        "outline.synopsis.changes": null,
+        "outline.synopsis.costs": null,
+        "outline.synopsis.endsOn": null,
+        "outline.counts.cast": 1,
+        "outline.counts.props": 0,
+        "outline.counts.locations": 1,
+        "outline.narratives": [],
+        "outline.themes": [],
+        "outline.aesthetic.register": null,
+        "outline.items": [
+          {
+            "id": "chr_0001",
+            "line": "Ren discovers the ledger.",
+            "lane": null,
+            "grain": null,
+            "participants": null,
+            "lane_seq": 1,
+            "dialogue": [],
+            "dialogueLines": []
+          }
+        ]
+      },
+      "labels": {
+        "outline.synopsis.premise": "What happens",
+        "outline.synopsis.follows": "Who we follow",
+        "outline.synopsis.turnsOn": "What it turns on",
+        "outline.synopsis.changes": "What changes",
+        "outline.synopsis.costs": "What it costs",
+        "outline.synopsis.endsOn": "How it ends",
+        "outline.counts.cast": "Cast",
+        "outline.counts.props": "Props",
+        "outline.counts.locations": "Locations",
+        "outline.narratives": "Story threads",
+        "outline.themes": "What it is about",
+        "outline.aesthetic.register": "How it should look",
+        "outline.items": "Moments"
+      },
+      "unresolved": [
+        "outline.synopsis.follows",
+        "outline.synopsis.turnsOn",
+        "outline.synopsis.changes",
+        "outline.synopsis.costs",
+        "outline.synopsis.endsOn",
+        "outline.narratives",
+        "outline.themes",
+        "outline.aesthetic.register"
+      ],
+      "ready": true
+    },
+    "outlinePackage": null,
+    "entitySockets": {
+      "surface": "entities",
+      "values": {
+        "entities.cast.count": 1,
+        "entities.cast.items": [
+          {
+            "id": "cast_ren",
+            "name": "Ren",
+            "role": "keeper",
+            "station": null,
+            "ages": null,
+            "branch": null,
+            "gender": null,
+            "first_seen": null
+          }
+        ],
+        "entities.cast.appearance": [
+          {
+            "id": "cast_ren",
+            "genotype": null,
+            "color": null,
+            "aliases": null
+          }
+        ],
+        "entities.cast.detail": [
+          {
+            "id": "cast_ren",
+            "pitch": null,
+            "timbre": null,
+            "tone": null,
+            "delivery": null,
+            "disposition": null,
+            "under_pressure": null,
+            "wants": null,
+            "avoids": null,
+            "moral_line": null,
+            "humour": null,
+            "tells": null,
+            "contradiction": null
+          }
+        ],
+        "entities.crowds.items": [],
+        "entities.extras.items": [],
+        "entities.ages.items": [],
+        "entities.ages.belongsTo": [],
+        "entities.states.items": [],
+        "entities.states.labels": [],
+        "entities.states.wardrobe": [],
+        "entities.locations.count": 1,
+        "entities.locations.items": [
+          {
+            "id": "loc_quay",
+            "name": "The quay",
+            "description": null,
+            "scale": null,
+            "entered": null,
+            "aliases": null,
+            "first_seen": null
+          }
+        ],
+        "entities.locations.structure": [
+          {
+            "id": "loc_quay",
+            "sub_locations": null,
+            "belongs_to": null,
+            "has_exterior": null,
+            "has_interior": null,
+            "facing": null,
+            "entrance": null
+          }
+        ],
+        "entities.locations.views": [
+          {
+            "id": "loc_quay",
+            "orbital": null,
+            "radial": null
+          }
+        ],
+        "entities.sublocations.items": [],
+        "entities.props.count": 0,
+        "entities.props.items": [],
+        "entities.props.modes": [],
+        "entities.modes.items": [],
+        "entities.provenance.tags": [
+          {
+            "id": "cast_ren",
+            "tags": null
+          }
+        ]
+      },
+      "labels": {
+        "entities.cast.count": "Cast",
+        "entities.cast.items": "Cast members",
+        "entities.cast.appearance": "How they look",
+        "entities.cast.detail": "Character detail",
+        "entities.crowds.items": "Crowds",
+        "entities.extras.items": "Extras",
+        "entities.ages.items": "Life stages",
+        "entities.ages.belongsTo": "Whose life stage this is",
+        "entities.states.items": "Wardrobe and condition states",
+        "entities.states.labels": "State captions",
+        "entities.states.wardrobe": "What they are wearing",
+        "entities.locations.count": "Locations",
+        "entities.locations.items": "Locations",
+        "entities.locations.structure": "Place structure",
+        "entities.locations.views": "What you see from each side",
+        "entities.sublocations.items": "Sub-locations",
+        "entities.props.count": "Props",
+        "entities.props.items": "Props",
+        "entities.props.modes": "This prop's states",
+        "entities.modes.items": "Prop states",
+        "entities.provenance.tags": "Where this came from"
+      },
+      "unresolved": [
+        "entities.crowds.items",
+        "entities.extras.items",
+        "entities.ages.items",
+        "entities.ages.belongsTo",
+        "entities.states.items",
+        "entities.states.labels",
+        "entities.states.wardrobe",
+        "entities.sublocations.items",
+        "entities.props.items",
+        "entities.props.modes",
+        "entities.modes.items"
+      ],
+      "ready": true
+    },
+    "scriptSockets": {
+      "surface": "script",
+      "values": {
+        "script.scenes": [
+          {
+            "id": "scene_0001",
+            "title": "The ledger at dawn",
+            "number": 1,
+            "events": [
+              "chr_0001"
+            ],
+            "narratives": null,
+            "act_position": null
+          }
+        ],
+        "script.beats": [],
+        "script.movements": [],
+        "script.dialogue": [],
+        "script.events": [],
+        "script.moments": [
+          {
+            "id": "chr_0001",
+            "line": "Ren discovers the ledger.",
+            "lane": null,
+            "grain": null,
+            "participants": null,
+            "lane_seq": 1
+          }
+        ],
+        "script.frames.count": 0,
+        "script.panels.count": 0,
+        "script.pages.count": 0
+      },
+      "labels": {
+        "script.scenes": "Scenes",
+        "script.beats": "Beats",
+        "script.movements": "Actions",
+        "script.dialogue": "Dialogue",
+        "script.events": "Events",
+        "script.moments": "Chronicle",
+        "script.frames.count": "Frames",
+        "script.panels.count": "Panels",
+        "script.pages.count": "Pages"
+      },
+      "unresolved": [
+        "script.beats",
+        "script.movements",
+        "script.dialogue",
+        "script.events"
+      ],
+      "ready": true
+    },
+    "scriptsPackage": null,
+    "mediaSockets": {
+      "surface": "media",
+      "values": {
+        "media.images": [],
+        "media.videos": [],
+        "media.frames": [],
+        "media.panels": [],
+        "media.pages": []
+      },
+      "labels": {
+        "media.images": "Image leaves",
+        "media.videos": "Video leaves",
+        "media.frames": "Frame nodes",
+        "media.panels": "Panel nodes",
+        "media.pages": "Comic pages"
+      },
+      "unresolved": [
+        "media.images",
+        "media.videos",
+        "media.frames",
+        "media.panels",
+        "media.pages"
+      ],
+      "ready": true
+    },
+    "scriptText": "# Script\n\n## Scene 1: The ledger at dawn\n",
+    "entities": [
+      {
+        "id": "cast_ren",
+        "type": "cast",
+        "name": "Ren",
+        "description": "",
+        "storySummary": "",
+        "imageUrl": null,
+        "status": "pending",
+        "stateVariants": [],
+        "role": "keeper",
+        "station": "",
+        "gender": "",
+        "tier": "key",
+        "metadata": {
+          "source": "story_atom",
+          "ages": [],
+          "branch": "",
+          "gender": "",
+          "firstSeen": "",
+          "media_path": ""
+        }
+      },
+      {
+        "id": "loc_quay",
+        "type": "location",
+        "parentId": null,
+        "tag": null,
+        "name": "The quay",
+        "description": "",
+        "storySummary": "",
+        "imageUrl": null,
+        "status": "pending",
+        "locationGrid": {
+          "contractVersion": "1.1",
+          "mode": "spatial_tour_2x3",
+          "status": "partial",
+          "columns": 3,
+          "rows": 2,
+          "spatialPrevisEnabled": false,
+          "primary": {
+            "relPath": "locations/primary/loc_quay.png",
+            "imageUrl": "/api/projects/test-project/file/locations/primary/loc_quay.png",
+            "available": true
+          },
+          "grids": {
+            "exterior": {
+              "kind": "exterior",
+              "label": "Exterior",
+              "relPath": "locations/loc_quay_exterior_grid.png",
+              "imageUrl": "/api/projects/test-project/file/locations/loc_quay_exterior_grid.png",
+              "available": false
+            },
+            "interior": {
+              "kind": "interior",
+              "label": "Interior",
+              "relPath": "locations/loc_quay_grid.png",
+              "imageUrl": "/api/projects/test-project/file/locations/loc_quay_grid.png",
+              "available": false
+            }
+          },
+          "buildUp": {
+            "kind": "media3d_solid_lit",
+            "relPath": "locations/rough_location_loc_quay_grid.png",
+            "imageUrl": "/api/projects/test-project/file/locations/rough_location_loc_quay_grid.png",
+            "available": false
+          },
+          "cells": [
+            {
+              "key": "northwest",
+              "label": "Northwest",
+              "column": 0,
+              "row": 0,
+              "shotScale": "wide",
+              "elevation": "eye",
+              "cardinal": "northwest",
+              "relPath": "locations/variants/loc_quay_northwest.png",
+              "imageUrl": "/api/projects/test-project/file/locations/variants/loc_quay_northwest.png",
+              "available": false
+            },
+            {
+              "key": "north",
+              "label": "North",
+              "column": 1,
+              "row": 0,
+              "shotScale": "wide",
+              "elevation": "eye",
+              "cardinal": "north",
+              "relPath": "locations/variants/loc_quay_north.png",
+              "imageUrl": "/api/projects/test-project/file/locations/variants/loc_quay_north.png",
+              "available": false
+            },
+            {
+              "key": "northeast",
+              "label": "Northeast",
+              "column": 2,
+              "row": 0,
+              "shotScale": "wide",
+              "elevation": "eye",
+              "cardinal": "northeast",
+              "relPath": "locations/variants/loc_quay_northeast.png",
+              "imageUrl": "/api/projects/test-project/file/locations/variants/loc_quay_northeast.png",
+              "available": false
+            },
+            {
+              "key": "southwest",
+              "label": "Southwest",
+              "column": 0,
+              "row": 1,
+              "shotScale": "wide",
+              "elevation": "eye",
+              "cardinal": "southwest",
+              "relPath": "locations/variants/loc_quay_southwest.png",
+              "imageUrl": "/api/projects/test-project/file/locations/variants/loc_quay_southwest.png",
+              "available": false
+            },
+            {
+              "key": "south",
+              "label": "South",
+              "column": 1,
+              "row": 1,
+              "shotScale": "close",
+              "elevation": "eye",
+              "cardinal": "south",
+              "relPath": "locations/variants/loc_quay_south.png",
+              "imageUrl": "/api/projects/test-project/file/locations/variants/loc_quay_south.png",
+              "available": false
+            },
+            {
+              "key": "southeast",
+              "label": "Southeast",
+              "column": 2,
+              "row": 1,
+              "shotScale": "wide",
+              "elevation": "eye",
+              "cardinal": "southeast",
+              "relPath": "locations/variants/loc_quay_southeast.png",
+              "imageUrl": "/api/projects/test-project/file/locations/variants/loc_quay_southeast.png",
+              "available": false
+            }
+          ],
+          "provenance": {
+            "relPath": "locations/variants/loc_quay.grid.json",
+            "available": false,
+            "cutAt": null,
+            "declaredCells": []
+          }
+        },
+        "directionalCells": [],
+        "metadata": {
+          "source": "story_atom",
+          "scale": "",
+          "entered": false,
+          "parent_location_id": "",
+          "is_sublocation": false,
+          "media_path": ""
+        }
+      }
+    ],
+    "storyboardFrames": [],
+    "timelineFrames": [],
+    "comicPages": [],
+    "beatFrameSets": [],
+    "timelineBeatSlots": [],
+    "dialogueBlocks": [],
+    "workers": [],
+    "messages": [],
+    "workflow": {
+      "approvals": {},
+      "changeRequests": [],
+      "reviewEntityChanges": [],
+      "pipelineInvalidations": {}
+    },
+    "recovery": {
+      "script": {
+        "expected": 1,
+        "complete": 0,
+        "ready": false,
+        "recoverable": true,
+        "retryTargets": [
+          "script_surface"
+        ],
+        "missing": [
+          "script_surface"
+        ],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "idle",
+        "readiness": "ready_for_generation",
+        "reasonCode": "artifact_missing",
+        "displayMessage": "This output is ready to generate.",
+        "action": "none",
+        "retryable": false,
+        "lane": "script",
+        "details": {
+          "stage3Authored": false,
+          "structuralReady": false,
+          "substantive": true,
+          "scope": "script"
+        }
+      },
+      "references": {
+        "expected": 2,
+        "complete": 0,
+        "ready": false,
+        "recoverable": true,
+        "retryTargets": [
+          "cast_ren",
+          "loc_quay"
+        ],
+        "missing": [
+          "cast_ren",
+          "loc_quay"
+        ],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "idle",
+        "readiness": "ready_for_generation",
+        "reasonCode": "artifact_missing",
+        "displayMessage": "This output is ready to generate.",
+        "action": "none",
+        "retryable": false,
+        "lane": "references"
+      },
+      "frames": {
+        "expected": 0,
+        "complete": 0,
+        "ready": false,
+        "recoverable": false,
+        "retryTargets": [],
+        "missing": [],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "blocked",
+        "readiness": "waiting_for_story_atom",
+        "reasonCode": "package_missing",
+        "displayMessage": "Waiting for the current story package.",
+        "action": "wait",
+        "retryable": false,
+        "lane": "frames"
+      },
+      "pages": {
+        "expected": 0,
+        "complete": 0,
+        "ready": false,
+        "recoverable": false,
+        "retryTargets": [],
+        "missing": [],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "blocked",
+        "readiness": "waiting_for_story_atom",
+        "reasonCode": "package_missing",
+        "displayMessage": "Waiting for the current story package.",
+        "action": "wait",
+        "retryable": false,
+        "lane": "pages"
+      },
+      "clips": {
+        "expected": 0,
+        "complete": 0,
+        "ready": false,
+        "recoverable": false,
+        "retryTargets": [],
+        "missing": [],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "blocked",
+        "readiness": "waiting_for_story_atom",
+        "reasonCode": "package_missing",
+        "displayMessage": "Waiting for the current story package.",
+        "action": "wait",
+        "retryable": false,
+        "lane": "clips"
+      },
+      "exports": {
+        "expected": 1,
+        "complete": 0,
+        "ready": false,
+        "recoverable": true,
+        "retryTargets": [
+          "export_film"
+        ],
+        "missing": [
+          "export_film"
+        ],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "idle",
+        "readiness": "ready_for_generation",
+        "reasonCode": "artifact_missing",
+        "displayMessage": "This output is ready to generate.",
+        "action": "none",
+        "retryable": false,
+        "lane": "exports"
+      },
+      "gates": {
+        "expected": 6,
+        "complete": 0,
+        "ready": false,
+        "recoverable": true,
+        "retryTargets": [
+          "outline",
+          "entity",
+          "references",
+          "script",
+          "timeline",
+          "video"
+        ],
+        "missing": [
+          "outline",
+          "entity",
+          "references",
+          "script",
+          "timeline",
+          "video"
+        ],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "awaiting_user_gate",
+        "readiness": "awaiting_user_gate",
+        "reasonCode": "gate_authorization_required",
+        "displayMessage": "Review and approve this step to continue.",
+        "action": "review_gate",
+        "retryable": false,
+        "lane": "gates",
+        "fulfilled": [],
+        "pending": [
+          "outline",
+          "entity",
+          "references",
+          "script",
+          "timeline",
+          "video"
+        ],
+        "details": {
+          "outline": {
+            "approvalKey": "skeletonApprovedAt",
+            "at": "",
+            "fulfilled": false
+          },
+          "entity": {
+            "approvalKey": "preAssetsApprovedAt",
+            "at": "",
+            "fulfilled": false
+          },
+          "references": {
+            "approvalKey": "referencesApprovedAt",
+            "at": "",
+            "fulfilled": false
+          },
+          "script": {
+            "approvalKey": "scriptApprovedAt",
+            "at": "",
+            "fulfilled": false
+          },
+          "timeline": {
+            "approvalKey": "timelineApprovedAt",
+            "at": "",
+            "fulfilled": false
+          },
+          "video": {
+            "approvalKey": "videoApprovedAt",
+            "at": "",
+            "fulfilled": false
+          }
+        }
+      }
+    },
+    "pipelineBlocked": null,
+    "executionState": {
+      "state": "awaiting_user_gate",
+      "readiness": "awaiting_user_gate",
+      "reasonCode": "gate_authorization_required",
+      "displayMessage": "Review and approve this step to continue.",
+      "action": "review_gate",
+      "retryable": false,
+      "gate": "outline",
+      "source": "creative_checkpoint"
+    },
+    "progression": {
+      "authority": [
+        "authored",
+        "production",
+        "execution",
+        "presentation"
+      ],
+      "authoringRevision": null,
+      "revisionSource": "unavailable",
+      "packageNative": false,
+      "readable": true,
+      "machineState": "OUTLINE_READY",
+      "stages": [
+        {
+          "stage": "outline",
+          "operation": "atom_outline",
+          "status": "complete",
+          "statusClass": "complete",
+          "blocking": false,
+          "retryable": false,
+          "completionFact": "outline_authored",
+          "completionTrue": true,
+          "authoringRevision": null,
+          "approvalGate": "outline",
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "atom_outline",
+            "stage": "outline",
+            "status": "complete",
+            "blocking": false,
+            "retryable": false
+          }
+        },
+        {
+          "stage": "entity",
+          "operation": "preproduction_build",
+          "status": "complete",
+          "statusClass": "complete",
+          "blocking": false,
+          "retryable": false,
+          "completionFact": "entities_authored",
+          "completionTrue": true,
+          "authoringRevision": null,
+          "approvalGate": "entity",
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "preproduction_build",
+            "stage": "entity",
+            "status": "complete",
+            "blocking": false,
+            "retryable": false
+          }
+        },
+        {
+          "stage": "references",
+          "operation": "reference_build",
+          "status": "incomplete",
+          "statusClass": "incomplete",
+          "blocking": false,
+          "retryable": true,
+          "completionFact": "references_complete",
+          "completionTrue": false,
+          "authoringRevision": null,
+          "approvalGate": "references",
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "reference_build",
+            "stage": "references",
+            "status": "incomplete",
+            "blocking": false,
+            "retryable": true
+          }
+        },
+        {
+          "stage": "script",
+          "operation": "script_generation",
+          "status": "incomplete",
+          "statusClass": "incomplete",
+          "blocking": false,
+          "retryable": true,
+          "completionFact": "script_authored",
+          "completionTrue": false,
+          "authoringRevision": null,
+          "approvalGate": "script",
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "script_generation",
+            "stage": "script",
+            "status": "incomplete",
+            "blocking": false,
+            "retryable": true
+          }
+        },
+        {
+          "stage": "frames",
+          "operation": "frame_generation",
+          "status": "incomplete",
+          "statusClass": "incomplete",
+          "blocking": false,
+          "retryable": true,
+          "completionFact": "frames_rendered",
+          "completionTrue": false,
+          "authoringRevision": null,
+          "approvalGate": "timeline",
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "frame_generation",
+            "stage": "frames",
+            "status": "incomplete",
+            "blocking": false,
+            "retryable": true
+          }
+        },
+        {
+          "stage": "video",
+          "operation": "video_generation",
+          "status": "incomplete",
+          "statusClass": "incomplete",
+          "blocking": false,
+          "retryable": true,
+          "completionFact": "clips_complete",
+          "completionTrue": false,
+          "authoringRevision": null,
+          "approvalGate": "video",
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "video_generation",
+            "stage": "video",
+            "status": "incomplete",
+            "blocking": false,
+            "retryable": true
+          }
+        },
+        {
+          "stage": "export",
+          "operation": "export",
+          "status": "incomplete",
+          "statusClass": "incomplete",
+          "blocking": false,
+          "retryable": true,
+          "completionFact": "exports_done",
+          "completionTrue": false,
+          "authoringRevision": null,
+          "approvalGate": null,
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "export",
+            "stage": "export",
+            "status": "incomplete",
+            "blocking": false,
+            "retryable": true
+          }
+        }
+      ],
+      "operations": [
+        {
+          "operation": "atom_outline",
+          "status": "complete",
+          "completionTrue": true,
+          "attempts": []
+        },
+        {
+          "operation": "preproduction_build",
+          "status": "complete",
+          "completionTrue": true,
+          "attempts": []
+        },
+        {
+          "operation": "reference_build",
+          "status": "incomplete",
+          "completionTrue": false,
+          "attempts": []
+        },
+        {
+          "operation": "script_generation",
+          "status": "incomplete",
+          "completionTrue": false,
+          "attempts": []
+        },
+        {
+          "operation": "frame_generation",
+          "status": "incomplete",
+          "completionTrue": false,
+          "attempts": []
+        },
+        {
+          "operation": "video_generation",
+          "status": "incomplete",
+          "completionTrue": false,
+          "attempts": []
+        },
+        {
+          "operation": "export",
+          "status": "incomplete",
+          "completionTrue": false,
+          "attempts": []
+        }
+      ],
+      "nextOperation": null,
+      "nextStage": null,
+      "workspaceStatus": "skeleton_review",
+      "progress": 20,
+      "consumed": {
+        "available": false,
+        "packageNative": false,
+        "authoringRevision": null,
+        "revisionSource": "unavailable",
+        "executionLane": null,
+        "clipIds": [],
+        "frameIds": [],
+        "pageIds": [],
+        "referencePackageIds": [],
+        "clipSetKnown": false,
+        "clips": []
+      },
+      "graphReadiness": {
+        "outlineAuthored": true,
+        "scriptAuthored": false,
+        "storyPlanReady": false,
+        "picturesPackaged": false
+      }
+    },
+    "schemaUpdate": {
+      "stale": false
+    },
+    "reports": {
+      "projectReport": null,
+      "videoPromptProjection": null,
+      "finalExport": null,
+      "comicPagesZip": null,
+      "comicPdf": null,
+      "projectCover": null,
+      "projectCoverSummary": null,
+      "projectCoverMeta": null,
+      "greenlightReport": null,
+      "uiPhaseReport": null,
+      "dialogueCoverage": null
+    }
+  },
+  "historical": {
+    "project": {
+      "id": "test-project",
+      "name": "test-project",
+      "description": "",
+      "status": "skeleton_review",
+      "createdAt": "2026-09-13T22:08:05.579114+00:00",
+      "updatedAt": "2026-09-13T22:08:05.579114+00:00",
+      "creativityLevel": "balanced",
+      "projectScope": "film",
+      "projectScopes": [
+        "film"
+      ],
+      "beatBudget": "auto",
+      "generationMode": "assisted",
+      "progress": 20,
+      "coverImageUrl": null,
+      "coverSummary": null,
+      "coverGenerationStatus": null,
+      "storySource": "story_atom",
+      "legacyTakeoverAvailable": false
+    },
+    "creativeConcept": {
+      "title": "test-project",
+      "logline": "test-project concept",
+      "synopsis": "",
+      "tone": "",
+      "genre": "",
+      "sourceText": "",
+      "sourceDocuments": [],
+      "visualReferences": []
+    },
+    "skeletonPlan": {
+      "scenes": [
+        {
+          "id": "scene_0001",
+          "beatId": "scene_0001",
+          "sceneId": "scene_0001",
+          "number": 1,
+          "heading": "The ledger at dawn",
+          "title": "The ledger at dawn",
+          "summary": "Ren discovers the ledger.",
+          "description": "Ren discovers the ledger.",
+          "synopsis": "Ren discovers the ledger.",
+          "location": "",
+          "locationId": "",
+          "characters": [],
+          "propsPresent": [],
+          "estimatedFrames": 0,
+          "timeOfDay": null,
+          "intExt": "",
+          "entryConditions": "Ren discovers the ledger.",
+          "exitConditions": "Ren discovers the ledger.",
+          "continuityNotes": null,
+          "scenePack": null,
+          "frames": [
+            {
+              "localFrame": 1,
+              "frameId": "chr_0001",
+              "beatId": "chr_0001",
+              "beatOrdinal": 1,
+              "isBeat": true,
+              "candidateFrameIds": [],
+              "frameCount": 0,
+              "description": "Ren discovers the ledger.",
+              "actionSummary": "Ren discovers the ledger.",
+              "narrativeBeat": "Ren discovers the ledger.",
+              "camera": "",
+              "shotTypeTag": "",
+              "shotDescription": "",
+              "locationId": "",
+              "cast": [],
+              "castVariants": {},
+              "props": [],
+              "hasDialogue": false,
+              "dialogue": "",
+              "dialogueLines": [],
+              "blocking": "",
+              "source": "storyatom_moment_fallback"
+            }
+          ],
+          "dialogueLines": [],
+          "start": "Ren discovers the ledger.",
+          "events": [
+            "Ren discovers the ledger."
+          ],
+          "end": "Ren discovers the ledger.",
+          "presentEntityIds": [],
+          "dialogueExcerpt": null
+        }
+      ],
+      "totalScenes": 1,
+      "estimatedDuration": 8,
+      "markdown": "",
+      "outlineSections": [
+        {
+          "title": "Summary",
+          "kind": "summary",
+          "items": [
+            {
+              "id": "scene_0001:summary",
+              "sceneId": "scene_0001",
+              "sceneNumber": 1,
+              "focusName": "Beat 1 Summary",
+              "entry": "Ren discovers the ledger.",
+              "exit": "Ren discovers the ledger.",
+              "focusType": "beat",
+              "editSectionType": "scene_spec",
+              "editEntityId": "scene_0001",
+              "focusContext": "Beat summary for The ledger at dawn. Entry: Ren discovers the ledger. Exit: Ren discovers the ledger."
+            }
+          ]
+        },
+        {
+          "title": "Beats",
+          "kind": "beats",
+          "items": [
+            {
+              "id": "scene_0001:beat_1",
+              "sceneId": "scene_0001",
+              "sceneNumber": 1,
+              "beatId": "chr_0001",
+              "beatOrdinal": 1,
+              "isBeat": true,
+              "candidateFrameIds": [],
+              "frameCount": 0,
+              "beatTimeOfDay": "",
+              "beatPrimaryLocation": "",
+              "beatCastPresent": [],
+              "beatPropsPresent": [],
+              "name": "Scene 1 · Beat 1",
+              "localFrame": 1,
+              "description": "Ren discovers the ledger.",
+              "camera": "",
+              "shotTypeTag": "",
+              "shotDescription": "",
+              "actionSummary": "Ren discovers the ledger.",
+              "narrativeBeat": "Ren discovers the ledger.",
+              "locationId": "",
+              "sublocationId": "",
+              "narrativeIds": [],
+              "narratives": [],
+              "castStates": [],
+              "propStates": [],
+              "cast": [],
+              "castVariants": {},
+              "props": [],
+              "hasDialogue": false,
+              "dialogue": "",
+              "dialogueLines": [],
+              "blocking": "",
+              "source": "storyatom_moment_fallback",
+              "focusType": "beat",
+              "editSectionType": "scene_spec",
+              "editEntityId": "scene_0001",
+              "focusContext": "Beat 1 in The ledger at dawn: description=Ren discovers the ledger.; camera=unspecified; shot=unspecified; cast=none; props=none; dialogue=none."
+            }
+          ]
+        },
+        {
+          "title": "Cast",
+          "kind": "cast",
+          "items": [
+            {
+              "id": "cast_ren",
+              "name": "Ren",
+              "role": "keeper",
+              "station": null,
+              "ages": null,
+              "branch": null,
+              "gender": null,
+              "first_seen": null
+            }
+          ]
+        },
+        {
+          "title": "Location",
+          "kind": "locations",
+          "items": [
+            {
+              "id": "loc_quay",
+              "name": "The quay",
+              "description": null,
+              "scale": null,
+              "entered": null,
+              "aliases": null,
+              "first_seen": null
+            }
+          ]
+        },
+        {
+          "title": "Props",
+          "kind": "props",
+          "items": []
+        },
+        {
+          "title": "Setting",
+          "kind": "setting",
+          "items": [
+            {
+              "worldDescription": "A keeper discovers a sealed ledger.",
+              "year": "",
+              "technologyLevel": "",
+              "principles": [],
+              "focusType": "setting",
+              "editSectionType": "story_foundation",
+              "editEntityId": "story_foundation"
+            }
+          ]
+        }
+      ],
+      "summary": {
+        "foundationExcerpt": "A keeper discovers a sealed ledger.",
+        "storyPremise": "A keeper discovers a sealed ledger.",
+        "arcSummary": "",
+        "thematicThroughLines": [],
+        "sceneCount": 1,
+        "sceneTitles": [
+          "The ledger at dawn"
+        ],
+        "entityCounts": {
+          "cast": 1,
+          "locations": 1,
+          "props": 0
+        }
+      },
+      "bible": {
+        "cast": [
+          {
+            "id": "cast_ren",
+            "name": "Ren",
+            "role": "keeper",
+            "station": null,
+            "ages": null,
+            "branch": null,
+            "gender": null,
+            "first_seen": null
+          }
+        ],
+        "locations": [
+          {
+            "id": "loc_quay",
+            "name": "The quay",
+            "description": null,
+            "scale": null,
+            "entered": null,
+            "aliases": null,
+            "first_seen": null
+          }
+        ],
+        "props": [],
+        "summary": {
+          "foundationExcerpt": "A keeper discovers a sealed ledger.",
+          "storyPremise": "A keeper discovers a sealed ledger.",
+          "arcSummary": "",
+          "thematicThroughLines": [],
+          "sceneCount": 1,
+          "sceneTitles": [
+            "The ledger at dawn"
+          ],
+          "entityCounts": {
+            "cast": 1,
+            "locations": 1,
+            "props": 0
+          }
+        },
+        "narratives": [],
+        "warnings": [],
+        "artifactPaths": {}
+      },
+      "scenePacks": [],
+      "source": "storyatom_sockets",
+      "storyAtomPhases": [
+        "world",
+        "story",
+        "enrich"
+      ]
+    },
+    "outlineSockets": {
+      "surface": "outline",
+      "values": {
+        "outline.synopsis.premise": "A keeper discovers a sealed ledger.",
+        "outline.synopsis.follows": null,
+        "outline.synopsis.turnsOn": null,
+        "outline.synopsis.changes": null,
+        "outline.synopsis.costs": null,
+        "outline.synopsis.endsOn": null,
+        "outline.counts.cast": 1,
+        "outline.counts.props": 0,
+        "outline.counts.locations": 1,
+        "outline.narratives": [],
+        "outline.themes": [],
+        "outline.aesthetic.register": null,
+        "outline.items": [
+          {
+            "id": "chr_0001",
+            "line": "Ren discovers the ledger.",
+            "lane": null,
+            "grain": null,
+            "participants": null,
+            "lane_seq": 1,
+            "dialogue": [],
+            "dialogueLines": []
+          }
+        ]
+      },
+      "labels": {
+        "outline.synopsis.premise": "What happens",
+        "outline.synopsis.follows": "Who we follow",
+        "outline.synopsis.turnsOn": "What it turns on",
+        "outline.synopsis.changes": "What changes",
+        "outline.synopsis.costs": "What it costs",
+        "outline.synopsis.endsOn": "How it ends",
+        "outline.counts.cast": "Cast",
+        "outline.counts.props": "Props",
+        "outline.counts.locations": "Locations",
+        "outline.narratives": "Story threads",
+        "outline.themes": "What it is about",
+        "outline.aesthetic.register": "How it should look",
+        "outline.items": "Moments"
+      },
+      "unresolved": [
+        "outline.synopsis.follows",
+        "outline.synopsis.turnsOn",
+        "outline.synopsis.changes",
+        "outline.synopsis.costs",
+        "outline.synopsis.endsOn",
+        "outline.narratives",
+        "outline.themes",
+        "outline.aesthetic.register"
+      ],
+      "ready": true
+    },
+    "outlinePackage": null,
+    "entitySockets": {
+      "surface": "entities",
+      "values": {
+        "entities.cast.count": 1,
+        "entities.cast.items": [
+          {
+            "id": "cast_ren",
+            "name": "Ren",
+            "role": "keeper",
+            "station": null,
+            "ages": null,
+            "branch": null,
+            "gender": null,
+            "first_seen": null
+          }
+        ],
+        "entities.cast.appearance": [
+          {
+            "id": "cast_ren",
+            "genotype": null,
+            "color": null,
+            "aliases": null
+          }
+        ],
+        "entities.cast.detail": [
+          {
+            "id": "cast_ren",
+            "pitch": null,
+            "timbre": null,
+            "tone": null,
+            "delivery": null,
+            "disposition": null,
+            "under_pressure": null,
+            "wants": null,
+            "avoids": null,
+            "moral_line": null,
+            "humour": null,
+            "tells": null,
+            "contradiction": null
+          }
+        ],
+        "entities.crowds.items": [],
+        "entities.extras.items": [],
+        "entities.ages.items": [],
+        "entities.ages.belongsTo": [],
+        "entities.states.items": [],
+        "entities.states.labels": [],
+        "entities.states.wardrobe": [],
+        "entities.locations.count": 1,
+        "entities.locations.items": [
+          {
+            "id": "loc_quay",
+            "name": "The quay",
+            "description": null,
+            "scale": null,
+            "entered": null,
+            "aliases": null,
+            "first_seen": null
+          }
+        ],
+        "entities.locations.structure": [
+          {
+            "id": "loc_quay",
+            "sub_locations": null,
+            "belongs_to": null,
+            "has_exterior": null,
+            "has_interior": null,
+            "facing": null,
+            "entrance": null
+          }
+        ],
+        "entities.locations.views": [
+          {
+            "id": "loc_quay",
+            "orbital": null,
+            "radial": null
+          }
+        ],
+        "entities.sublocations.items": [],
+        "entities.props.count": 0,
+        "entities.props.items": [],
+        "entities.props.modes": [],
+        "entities.modes.items": [],
+        "entities.provenance.tags": [
+          {
+            "id": "cast_ren",
+            "tags": null
+          }
+        ]
+      },
+      "labels": {
+        "entities.cast.count": "Cast",
+        "entities.cast.items": "Cast members",
+        "entities.cast.appearance": "How they look",
+        "entities.cast.detail": "Character detail",
+        "entities.crowds.items": "Crowds",
+        "entities.extras.items": "Extras",
+        "entities.ages.items": "Life stages",
+        "entities.ages.belongsTo": "Whose life stage this is",
+        "entities.states.items": "Wardrobe and condition states",
+        "entities.states.labels": "State captions",
+        "entities.states.wardrobe": "What they are wearing",
+        "entities.locations.count": "Locations",
+        "entities.locations.items": "Locations",
+        "entities.locations.structure": "Place structure",
+        "entities.locations.views": "What you see from each side",
+        "entities.sublocations.items": "Sub-locations",
+        "entities.props.count": "Props",
+        "entities.props.items": "Props",
+        "entities.props.modes": "This prop's states",
+        "entities.modes.items": "Prop states",
+        "entities.provenance.tags": "Where this came from"
+      },
+      "unresolved": [
+        "entities.crowds.items",
+        "entities.extras.items",
+        "entities.ages.items",
+        "entities.ages.belongsTo",
+        "entities.states.items",
+        "entities.states.labels",
+        "entities.states.wardrobe",
+        "entities.sublocations.items",
+        "entities.props.items",
+        "entities.props.modes",
+        "entities.modes.items"
+      ],
+      "ready": true
+    },
+    "scriptSockets": {
+      "surface": "script",
+      "values": {
+        "script.scenes": [
+          {
+            "id": "scene_0001",
+            "title": "The ledger at dawn",
+            "number": 1,
+            "events": [
+              "chr_0001"
+            ],
+            "narratives": null,
+            "act_position": null
+          }
+        ],
+        "script.beats": [],
+        "script.movements": [],
+        "script.dialogue": [],
+        "script.events": [],
+        "script.moments": [
+          {
+            "id": "chr_0001",
+            "line": "Ren discovers the ledger.",
+            "lane": null,
+            "grain": null,
+            "participants": null,
+            "lane_seq": 1
+          }
+        ],
+        "script.frames.count": 0,
+        "script.panels.count": 0,
+        "script.pages.count": 0
+      },
+      "labels": {
+        "script.scenes": "Scenes",
+        "script.beats": "Beats",
+        "script.movements": "Actions",
+        "script.dialogue": "Dialogue",
+        "script.events": "Events",
+        "script.moments": "Chronicle",
+        "script.frames.count": "Frames",
+        "script.panels.count": "Panels",
+        "script.pages.count": "Pages"
+      },
+      "unresolved": [
+        "script.beats",
+        "script.movements",
+        "script.dialogue",
+        "script.events"
+      ],
+      "ready": true
+    },
+    "scriptsPackage": null,
+    "mediaSockets": {
+      "surface": "media",
+      "values": {
+        "media.images": [],
+        "media.videos": [],
+        "media.frames": [],
+        "media.panels": [],
+        "media.pages": []
+      },
+      "labels": {
+        "media.images": "Image leaves",
+        "media.videos": "Video leaves",
+        "media.frames": "Frame nodes",
+        "media.panels": "Panel nodes",
+        "media.pages": "Comic pages"
+      },
+      "unresolved": [
+        "media.images",
+        "media.videos",
+        "media.frames",
+        "media.panels",
+        "media.pages"
+      ],
+      "ready": true
+    },
+    "scriptText": "# Script\n\n## Scene 1: The ledger at dawn\n",
+    "entities": [
+      {
+        "id": "cast_ren",
+        "type": "cast",
+        "name": "Ren",
+        "description": "",
+        "storySummary": "",
+        "imageUrl": null,
+        "status": "pending",
+        "stateVariants": [],
+        "role": "keeper",
+        "station": "",
+        "gender": "",
+        "tier": "key",
+        "metadata": {
+          "source": "story_atom",
+          "ages": [],
+          "branch": "",
+          "gender": "",
+          "firstSeen": "",
+          "media_path": ""
+        }
+      },
+      {
+        "id": "loc_quay",
+        "type": "location",
+        "parentId": null,
+        "tag": null,
+        "name": "The quay",
+        "description": "",
+        "storySummary": "",
+        "imageUrl": null,
+        "status": "pending",
+        "locationGrid": {
+          "contractVersion": "1.1",
+          "mode": "spatial_tour_2x3",
+          "status": "partial",
+          "columns": 3,
+          "rows": 2,
+          "spatialPrevisEnabled": false,
+          "primary": {
+            "relPath": "locations/primary/loc_quay.png",
+            "imageUrl": "/api/projects/test-project/file/locations/primary/loc_quay.png",
+            "available": true
+          },
+          "grids": {
+            "exterior": {
+              "kind": "exterior",
+              "label": "Exterior",
+              "relPath": "locations/loc_quay_exterior_grid.png",
+              "imageUrl": "/api/projects/test-project/file/locations/loc_quay_exterior_grid.png",
+              "available": false
+            },
+            "interior": {
+              "kind": "interior",
+              "label": "Interior",
+              "relPath": "locations/loc_quay_grid.png",
+              "imageUrl": "/api/projects/test-project/file/locations/loc_quay_grid.png",
+              "available": false
+            }
+          },
+          "buildUp": {
+            "kind": "media3d_solid_lit",
+            "relPath": "locations/rough_location_loc_quay_grid.png",
+            "imageUrl": "/api/projects/test-project/file/locations/rough_location_loc_quay_grid.png",
+            "available": false
+          },
+          "cells": [
+            {
+              "key": "northwest",
+              "label": "Northwest",
+              "column": 0,
+              "row": 0,
+              "shotScale": "wide",
+              "elevation": "eye",
+              "cardinal": "northwest",
+              "relPath": "locations/variants/loc_quay_northwest.png",
+              "imageUrl": "/api/projects/test-project/file/locations/variants/loc_quay_northwest.png",
+              "available": false
+            },
+            {
+              "key": "north",
+              "label": "North",
+              "column": 1,
+              "row": 0,
+              "shotScale": "wide",
+              "elevation": "eye",
+              "cardinal": "north",
+              "relPath": "locations/variants/loc_quay_north.png",
+              "imageUrl": "/api/projects/test-project/file/locations/variants/loc_quay_north.png",
+              "available": false
+            },
+            {
+              "key": "northeast",
+              "label": "Northeast",
+              "column": 2,
+              "row": 0,
+              "shotScale": "wide",
+              "elevation": "eye",
+              "cardinal": "northeast",
+              "relPath": "locations/variants/loc_quay_northeast.png",
+              "imageUrl": "/api/projects/test-project/file/locations/variants/loc_quay_northeast.png",
+              "available": false
+            },
+            {
+              "key": "southwest",
+              "label": "Southwest",
+              "column": 0,
+              "row": 1,
+              "shotScale": "wide",
+              "elevation": "eye",
+              "cardinal": "southwest",
+              "relPath": "locations/variants/loc_quay_southwest.png",
+              "imageUrl": "/api/projects/test-project/file/locations/variants/loc_quay_southwest.png",
+              "available": false
+            },
+            {
+              "key": "south",
+              "label": "South",
+              "column": 1,
+              "row": 1,
+              "shotScale": "close",
+              "elevation": "eye",
+              "cardinal": "south",
+              "relPath": "locations/variants/loc_quay_south.png",
+              "imageUrl": "/api/projects/test-project/file/locations/variants/loc_quay_south.png",
+              "available": false
+            },
+            {
+              "key": "southeast",
+              "label": "Southeast",
+              "column": 2,
+              "row": 1,
+              "shotScale": "wide",
+              "elevation": "eye",
+              "cardinal": "southeast",
+              "relPath": "locations/variants/loc_quay_southeast.png",
+              "imageUrl": "/api/projects/test-project/file/locations/variants/loc_quay_southeast.png",
+              "available": false
+            }
+          ],
+          "provenance": {
+            "relPath": "locations/variants/loc_quay.grid.json",
+            "available": false,
+            "cutAt": null,
+            "declaredCells": []
+          }
+        },
+        "directionalCells": [],
+        "metadata": {
+          "source": "story_atom",
+          "scale": "",
+          "entered": false,
+          "parent_location_id": "",
+          "is_sublocation": false,
+          "media_path": ""
+        }
+      }
+    ],
+    "storyboardFrames": [],
+    "timelineFrames": [],
+    "comicPages": [],
+    "beatFrameSets": [],
+    "timelineBeatSlots": [],
+    "dialogueBlocks": [],
+    "workers": [],
+    "messages": [],
+    "workflow": {
+      "approvals": {},
+      "changeRequests": [],
+      "reviewEntityChanges": [],
+      "pipelineInvalidations": {}
+    },
+    "recovery": {
+      "script": {
+        "expected": 1,
+        "complete": 0,
+        "ready": false,
+        "recoverable": true,
+        "retryTargets": [
+          "script_surface"
+        ],
+        "missing": [
+          "script_surface"
+        ],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "idle",
+        "readiness": "ready_for_generation",
+        "reasonCode": "artifact_missing",
+        "displayMessage": "This output is ready to generate.",
+        "action": "none",
+        "retryable": false,
+        "lane": "script",
+        "details": {
+          "stage3Authored": false,
+          "structuralReady": false,
+          "substantive": true,
+          "scope": "script"
+        }
+      },
+      "references": {
+        "expected": 2,
+        "complete": 0,
+        "ready": false,
+        "recoverable": true,
+        "retryTargets": [
+          "cast_ren",
+          "loc_quay"
+        ],
+        "missing": [
+          "cast_ren",
+          "loc_quay"
+        ],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "idle",
+        "readiness": "ready_for_generation",
+        "reasonCode": "artifact_missing",
+        "displayMessage": "This output is ready to generate.",
+        "action": "none",
+        "retryable": false,
+        "lane": "references"
+      },
+      "frames": {
+        "expected": 0,
+        "complete": 0,
+        "ready": false,
+        "recoverable": false,
+        "retryTargets": [],
+        "missing": [],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "blocked",
+        "readiness": "waiting_for_story_atom",
+        "reasonCode": "package_missing",
+        "displayMessage": "Waiting for the current story package.",
+        "action": "wait",
+        "retryable": false,
+        "lane": "frames"
+      },
+      "pages": {
+        "expected": 0,
+        "complete": 0,
+        "ready": false,
+        "recoverable": false,
+        "retryTargets": [],
+        "missing": [],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "blocked",
+        "readiness": "waiting_for_story_atom",
+        "reasonCode": "package_missing",
+        "displayMessage": "Waiting for the current story package.",
+        "action": "wait",
+        "retryable": false,
+        "lane": "pages"
+      },
+      "clips": {
+        "expected": 0,
+        "complete": 0,
+        "ready": false,
+        "recoverable": false,
+        "retryTargets": [],
+        "missing": [],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "blocked",
+        "readiness": "waiting_for_story_atom",
+        "reasonCode": "package_missing",
+        "displayMessage": "Waiting for the current story package.",
+        "action": "wait",
+        "retryable": false,
+        "lane": "clips"
+      },
+      "exports": {
+        "expected": 1,
+        "complete": 0,
+        "ready": false,
+        "recoverable": true,
+        "retryTargets": [
+          "export_film"
+        ],
+        "missing": [
+          "export_film"
+        ],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "idle",
+        "readiness": "ready_for_generation",
+        "reasonCode": "artifact_missing",
+        "displayMessage": "This output is ready to generate.",
+        "action": "none",
+        "retryable": false,
+        "lane": "exports"
+      },
+      "gates": {
+        "expected": 6,
+        "complete": 0,
+        "ready": false,
+        "recoverable": true,
+        "retryTargets": [
+          "outline",
+          "entity",
+          "references",
+          "script",
+          "timeline",
+          "video"
+        ],
+        "missing": [
+          "outline",
+          "entity",
+          "references",
+          "script",
+          "timeline",
+          "video"
+        ],
+        "failed": [],
+        "stale": [],
+        "blocked": [],
+        "inFlight": [],
+        "state": "awaiting_user_gate",
+        "readiness": "awaiting_user_gate",
+        "reasonCode": "gate_authorization_required",
+        "displayMessage": "Review and approve this step to continue.",
+        "action": "review_gate",
+        "retryable": false,
+        "lane": "gates",
+        "fulfilled": [],
+        "pending": [
+          "outline",
+          "entity",
+          "references",
+          "script",
+          "timeline",
+          "video"
+        ],
+        "details": {
+          "outline": {
+            "approvalKey": "skeletonApprovedAt",
+            "at": "",
+            "fulfilled": false
+          },
+          "entity": {
+            "approvalKey": "preAssetsApprovedAt",
+            "at": "",
+            "fulfilled": false
+          },
+          "references": {
+            "approvalKey": "referencesApprovedAt",
+            "at": "",
+            "fulfilled": false
+          },
+          "script": {
+            "approvalKey": "scriptApprovedAt",
+            "at": "",
+            "fulfilled": false
+          },
+          "timeline": {
+            "approvalKey": "timelineApprovedAt",
+            "at": "",
+            "fulfilled": false
+          },
+          "video": {
+            "approvalKey": "videoApprovedAt",
+            "at": "",
+            "fulfilled": false
+          }
+        }
+      }
+    },
+    "pipelineBlocked": null,
+    "executionState": {
+      "state": "awaiting_user_gate",
+      "readiness": "awaiting_user_gate",
+      "reasonCode": "gate_authorization_required",
+      "displayMessage": "Review and approve this step to continue.",
+      "action": "review_gate",
+      "retryable": false,
+      "gate": "outline",
+      "source": "creative_checkpoint"
+    },
+    "progression": {
+      "authority": [
+        "authored",
+        "production",
+        "execution",
+        "presentation"
+      ],
+      "authoringRevision": null,
+      "revisionSource": "unavailable",
+      "packageNative": false,
+      "readable": true,
+      "machineState": "OUTLINE_READY",
+      "stages": [
+        {
+          "stage": "outline",
+          "operation": "atom_outline",
+          "status": "complete",
+          "statusClass": "complete",
+          "blocking": false,
+          "retryable": false,
+          "completionFact": "outline_authored",
+          "completionTrue": true,
+          "authoringRevision": null,
+          "approvalGate": "outline",
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "atom_outline",
+            "stage": "outline",
+            "status": "complete",
+            "blocking": false,
+            "retryable": false
+          }
+        },
+        {
+          "stage": "entity",
+          "operation": "preproduction_build",
+          "status": "complete",
+          "statusClass": "complete",
+          "blocking": false,
+          "retryable": false,
+          "completionFact": "entities_authored",
+          "completionTrue": true,
+          "authoringRevision": null,
+          "approvalGate": "entity",
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "preproduction_build",
+            "stage": "entity",
+            "status": "complete",
+            "blocking": false,
+            "retryable": false
+          }
+        },
+        {
+          "stage": "references",
+          "operation": "reference_build",
+          "status": "incomplete",
+          "statusClass": "incomplete",
+          "blocking": false,
+          "retryable": true,
+          "completionFact": "references_complete",
+          "completionTrue": false,
+          "authoringRevision": null,
+          "approvalGate": "references",
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "reference_build",
+            "stage": "references",
+            "status": "incomplete",
+            "blocking": false,
+            "retryable": true
+          }
+        },
+        {
+          "stage": "script",
+          "operation": "script_generation",
+          "status": "incomplete",
+          "statusClass": "incomplete",
+          "blocking": false,
+          "retryable": true,
+          "completionFact": "script_authored",
+          "completionTrue": false,
+          "authoringRevision": null,
+          "approvalGate": "script",
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "script_generation",
+            "stage": "script",
+            "status": "incomplete",
+            "blocking": false,
+            "retryable": true
+          }
+        },
+        {
+          "stage": "frames",
+          "operation": "frame_generation",
+          "status": "incomplete",
+          "statusClass": "incomplete",
+          "blocking": false,
+          "retryable": true,
+          "completionFact": "frames_rendered",
+          "completionTrue": false,
+          "authoringRevision": null,
+          "approvalGate": "timeline",
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "frame_generation",
+            "stage": "frames",
+            "status": "incomplete",
+            "blocking": false,
+            "retryable": true
+          }
+        },
+        {
+          "stage": "video",
+          "operation": "video_generation",
+          "status": "incomplete",
+          "statusClass": "incomplete",
+          "blocking": false,
+          "retryable": true,
+          "completionFact": "clips_complete",
+          "completionTrue": false,
+          "authoringRevision": null,
+          "approvalGate": "video",
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "video_generation",
+            "stage": "video",
+            "status": "incomplete",
+            "blocking": false,
+            "retryable": true
+          }
+        },
+        {
+          "stage": "export",
+          "operation": "export",
+          "status": "incomplete",
+          "statusClass": "incomplete",
+          "blocking": false,
+          "retryable": true,
+          "completionFact": "exports_done",
+          "completionTrue": false,
+          "authoringRevision": null,
+          "approvalGate": null,
+          "approved": false,
+          "ignoredStaleJobIds": [],
+          "activeJobIds": [],
+          "diagnostic": {
+            "operation": "export",
+            "stage": "export",
+            "status": "incomplete",
+            "blocking": false,
+            "retryable": true
+          }
+        }
+      ],
+      "operations": [
+        {
+          "operation": "atom_outline",
+          "status": "complete",
+          "completionTrue": true,
+          "attempts": []
+        },
+        {
+          "operation": "preproduction_build",
+          "status": "complete",
+          "completionTrue": true,
+          "attempts": []
+        },
+        {
+          "operation": "reference_build",
+          "status": "incomplete",
+          "completionTrue": false,
+          "attempts": []
+        },
+        {
+          "operation": "script_generation",
+          "status": "incomplete",
+          "completionTrue": false,
+          "attempts": []
+        },
+        {
+          "operation": "frame_generation",
+          "status": "incomplete",
+          "completionTrue": false,
+          "attempts": []
+        },
+        {
+          "operation": "video_generation",
+          "status": "incomplete",
+          "completionTrue": false,
+          "attempts": []
+        },
+        {
+          "operation": "export",
+          "status": "incomplete",
+          "completionTrue": false,
+          "attempts": []
+        }
+      ],
+      "nextOperation": null,
+      "nextStage": null,
+      "workspaceStatus": "skeleton_review",
+      "progress": 20,
+      "consumed": {
+        "available": false,
+        "packageNative": false,
+        "authoringRevision": null,
+        "revisionSource": "unavailable",
+        "executionLane": null,
+        "clipIds": [],
+        "frameIds": [],
+        "pageIds": [],
+        "referencePackageIds": [],
+        "clipSetKnown": false,
+        "clips": []
+      },
+      "graphReadiness": {
+        "outlineAuthored": true,
+        "scriptAuthored": false,
+        "storyPlanReady": false,
+        "picturesPackaged": false
+      }
+    },
+    "schemaUpdate": {
+      "stale": false
+    },
+    "reports": {
+      "projectReport": null,
+      "videoPromptProjection": null,
+      "finalExport": null,
+      "comicPagesZip": null,
+      "comicPdf": null,
+      "projectCover": null,
+      "projectCoverSummary": null,
+      "projectCoverMeta": null,
+      "greenlightReport": null,
+      "uiPhaseReport": null,
+      "dialogueCoverage": null
+    }
+  }
+}

@@ -262,6 +262,8 @@ def store_current_nodes(sandbox_dir: Path | str) -> list[dict[str, Any]]:
 
 
 def graph_from_store_nodes(nodes: list[dict[str, Any]]) -> dict[str, Any]:
+    from pipeline.storyatom.graph_authority import FORMAT, RETIRED_PREFIXES
+    nodes = [node for node in nodes if not str(node.get('cid', '')).startswith(RETIRED_PREFIXES)]
     by_type: dict[str, int] = {}
     for node in nodes:
         kind = str(node.get("type") or "").strip() or (
@@ -271,6 +273,7 @@ def graph_from_store_nodes(nodes: list[dict[str, Any]]) -> dict[str, Any]:
             by_type[kind] = by_type.get(kind, 0) + 1
     return {
         "format": "storyatom.graph/v1.5",
+        "graph_contract": FORMAT,
         "counts": {"nodes": len(nodes), "by_type": by_type},
         "nodes": nodes,
         "edges": [],
@@ -318,6 +321,9 @@ def store_unfinished_authoring_calls(sandbox_dir: Path | str) -> list[dict[str, 
             """).fetchall()
             findings = []
             for row in rows:
+                from pipeline.storyatom.graph_authority import RETIRED_AGENTS
+                if row['agent'] in RETIRED_AGENTS:
+                    continue
                 finding = dict(row)
                 blocking_problems = json.loads(finding.pop('blocking_problems'))
                 if not isinstance(blocking_problems, list) or any(not isinstance(item, str) for item in blocking_problems):
@@ -539,6 +545,8 @@ def _load_packaged_graph_files(sandbox_dir: Path | str) -> dict[str, Any] | None
             continue
         if not isinstance(payload, dict) or not payload.get("nodes"):
             continue
+        from pipeline.storyatom.graph_authority import validate_graph_contract
+        validate_graph_contract(payload)
         if any(
             str(node.get("cid") or "").startswith("image_")
             for node in payload["nodes"]

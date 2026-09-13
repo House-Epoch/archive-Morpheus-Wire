@@ -6,13 +6,22 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 ---
 # Story Atom Runner
 
-The current integration pins merged Story Atom main
-`5dfacb8cd4a848d08f1e06c8ad1db454f0e28b29` (#130). Morpheus runs its ordinary CLI
-through the cloud submission journal: exact request/checkpoint persistence before
-POST, acknowledgement before deferred retrieval, and raw response before semantic
-validation. Existing unresolved legacy attempts stay blocked. Global Viewer gets
-one 1,800-second provider window and a measured output-capacity check. See
-[[Semantic Submission Recovery]] for provider limitations and cold-restore proof.
+The audience-context migration introduces the explicit `storyatom.graph/v2`
+authority marker. New semantic runs have 22 global agents, one call each;
+Viewer has no canonical owner, dispatch, completion obligation or recovery path.
+Scene, Cut and Page operate without audience records. Historical paid rows and
+retired nodes remain evidence and are ignored by active completeness checks.
+
+Optional `storyatom.audience_context/v1` is a text projection of accepted source
+and story inputs. Its cache uses Supabase Storage and the existing asset index,
+outside the canonical Store. Missing, stale or failed context is omitted without
+invalidating canonical work. See [[Audience Context]] for the current contract.
+
+The exact integration pin is recorded in `vendors/STORY_ATOM_REF`. Morpheus runs
+the ordinary CLI through the cloud submission journal: exact request/checkpoint
+persistence before POST, acknowledgement before deferred retrieval, and raw
+response before semantic validation. Unknown canonical submissions remain
+protected against duplicate purchase. See [[Semantic Submission Recovery]].
 
 Source-authority recovery uses the audited `Store.retire_source_dialogue`
 operation introduced in Story Atom `6a9c9d2ad162a2c8fcbead985dd1cd0894fed90a`.
@@ -84,11 +93,8 @@ clamping; missing performable-dialogue extents remain invalid. Frame and Video
 Director calls cache the complete scoped graph at `graph_sha256` and send a
 narrow `target_slice` of assigned `chr_` ids. Story-time walks use the `chr_`
 mint ordinal as the only global clock (`story_seq` may only repeat that ordinal).
-Viewer reuse is keyed by the effective request hash, so a changed `prior_holds`
-cannot replay an old packet. Truncated provider answers commit nothing, and
-Viewer assignments that hit the output ceiling split into smaller `chr_`
-packets instead of writing a partial lens. Semantic emit schemas
-are unchanged.
+Truncated provider answers commit nothing. Retired Viewer packet protocols
+are historical only; current semantic calls never split or continue.
 It still includes exact source/grid wrappers, canonical catalog projection, draft
 visual development, whole-source coverage and separate clip planning/performance
 contracts. The v2 video director wrapper preserves the shared inner handoff
@@ -152,7 +158,7 @@ the retry checkpoint that lets a timed-out run resume at the unfinished wave.
 
 ### Orchid recovery integration
 
-Story Atom PR #126 now also restores all 23 global semantic agents to one
+Story Atom PR #126 now also restores the then-current 23 global semantic agents to one
 whole-source/graph call. Runtime source-row and Viewer event packet splitting
 are removed. States receives the whole cast; DLGX is one authored-dialogue call
 and STRICT does not dispatch it. Dialogue and Chrono use GPT-5.6 Sol / medium;
@@ -508,7 +514,7 @@ Morpheus exposes the scoped operator in [[Preserved Chrono Publication]]. Both
 cloud pointers publish in one fenced transaction; worker continuation requires
 the durable cold-verification receipt. This is recovery of paid output, not retry.
 
-## Viewer recovery input ownership (2026-09-13)
+## Historical: Viewer recovery input ownership (2026-09-13)
 
 Story Atom `df2a148f4ed392f03664b559bf53633aac0eaf31` keeps Presence-owned
 `applies` and `applies_by_scope` on body identities out of predecessor and
@@ -523,7 +529,7 @@ responses and cost records remain immutable. Model topology, output ceiling,
 and retry limits are unchanged. STRICT recovery ignores the intentionally
 inactive DLGX wave when selecting the earliest incomplete authoring frontier.
 
-## Literal Viewer state edits (2026-09-13)
+## Historical: Literal Viewer state edits (2026-09-13)
 
 Pin `d050322f5b1fcf96f141b0a1b4e1cd1e837e0251` emits
 `viewer.inline_delta.v1`: exact semantic strings occur directly in explicit

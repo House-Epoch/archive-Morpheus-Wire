@@ -1,3 +1,6 @@
+
+> Historical evidence recorded before the audience-context migration. Viewer behavior below is retired and does not define current execution; see [[Audience Context]].
+
 # Orchid Viewer replacement readiness
 
 ## Live state

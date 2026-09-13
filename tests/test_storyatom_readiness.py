@@ -76,19 +76,13 @@ def _sandbox_with_outline_and_call(
     return sandbox
 
 
-def test_unfinished_viewer_call_blocks_outline_even_when_nodes_exist(
-    tmp_path: Path,
-) -> None:
+def test_historical_unfinished_viewer_does_not_block_outline(tmp_path: Path) -> None:
     sandbox = _sandbox_with_outline_and_call(tmp_path, status="incomplete")
     report = inspect_sandbox(sandbox)
-    assert report.outline.complete is False
-    assert report.as_facts()["outline_authored"] is False
-    assert report.as_facts()["has_cast"] is True
-    assert any(
-        issue.startswith("authoring_incomplete@viewer_agent:main")
-        for issue in report.outline.issues
-    )
-    assert stage1_complete(sandbox) is False
+    assert report.outline.complete is True
+    assert report.as_facts()["outline_authored"] is True
+    assert not any(issue.startswith("authoring_incomplete@") for issue in report.outline.issues)
+    assert stage1_complete(sandbox) is True
 
 
 def test_completed_viewer_call_keeps_outline_complete(tmp_path: Path) -> None:

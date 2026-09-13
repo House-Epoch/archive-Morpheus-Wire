@@ -281,7 +281,10 @@ class PackageRegistry:
         ]
 
     def gaps(self) -> tuple[dict[str, Any], ...]:
-        return self.manifest.gaps
+        from pipeline.storyatom.graph_authority import RETIRED_AGENTS
+        return tuple(gap for gap in self.manifest.gaps
+            if not (gap.get("kind") == "authoring_incomplete"
+                    and str(gap.get("where", "")).split(":", 1)[0] in RETIRED_AGENTS))
 
     def iter_records(self) -> Iterable[PackageRecord]:
         for key in self.order:

@@ -7,6 +7,7 @@ never rewritten. This reader does not import the vendor or invoke its runner.
 import hashlib
 import json
 import sqlite3
+from pipeline.storyatom.graph_authority import RETIRED_AGENTS
 
 
 def digest(value):
@@ -65,7 +66,7 @@ def effective_calls(con, project, scope):
             elif (row['sequence'] < publication['sequence'] and row['scope'] in ('', publication['scope'])
                   and row['agent'] in proof.get('invalidated_agents', [])):
                 row['status'] = 'incomplete'
-    return rows
+    return [row for row in rows if row['agent'] not in RETIRED_AGENTS]
 
 
 def publication_frontier(con, project, scope, waves):
@@ -78,7 +79,7 @@ def publication_frontier(con, project, scope, waves):
     rows = effective_calls(con, project, scope)
     if any(r['wave'] in prefix and r['status'] != 'complete' for r in rows):
         raise ValueError('Preserved Chrono prefix needs repair; provider retry is prohibited')
-    stale = con.execute('''SELECT wave FROM nodes WHERE project=? AND is_current=1 AND stale<>0
+    stale = con.execute('''SELECT wave FROM nodes WHERE project=? AND is_current=1 AND stale<>0 AND substr(cid,1,3) <> 'vw_'
         AND (scope IS NULL OR scope=?)''', (project, scope)).fetchall()
     if any(r[0] in prefix for r in stale):
         raise ValueError('Preserved Chrono inputs are stale; provider retry is prohibited')

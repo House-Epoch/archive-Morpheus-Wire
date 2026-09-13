@@ -744,8 +744,8 @@ def test_authoring_incomplete_handoff_cannot_price_references(tmp_path: Path) ->
     payload = _manifest(_frame(), revision=REV_A)
     payload["gaps"] = [{
         "kind": "authoring_incomplete",
-        "where": "viewer_agent:main",
-        "detail": "Viewer Agent did not finish",
+        "where": "movement_action_agent:main",
+        "detail": "Movement Agent did not finish",
     }]
     _write(graph, payload)
     (graph / "project_graph.json").write_text(

@@ -29,6 +29,15 @@ def encoded(value):
 
 
 class DirectorCacheLayoutTests(unittest.TestCase):
+    def test_graph_v2_rules_do_not_require_viewer(self):
+        value = task()
+        legacy = cached_story_body(value)['graph_reading_rules']
+        value['STORY_SLICE']['cached_story_context']['graph_contract'] = 'storyatom.graph/v2'
+        current = cached_story_body(value)['graph_reading_rules']
+        self.assertNotIn('Viewer', current)
+        self.assertIn('canonical graph truth wins', current)
+        self.assertIn('Viewer disclosures', legacy)  # Historical paid transport stays exact.
+
     def test_legacy_layout_retains_the_exact_old_three_blocks(self):
         value = task()
         expected = [{'type': 'text', 'text': encoded(part)} for part in (

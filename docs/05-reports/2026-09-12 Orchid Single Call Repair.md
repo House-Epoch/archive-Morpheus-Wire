@@ -2,6 +2,10 @@
 tags: [type/report, area/pipeline, status/in-progress]
 updated: 2026-09-12
 ---
+
+> Historical report: Viewer-era observations below describe the prior contract. Graph v2 retires Viewer; see [[Audience Context]].
+
+
 # Orchid single-call repair — release checkpoint
 
 This is a work-in-progress release record, not the completed end-to-end report.

@@ -46,7 +46,7 @@ def incomplete_authoring_frontier(
             if not prior.issubset({str(wave) for wave, status in rows if status == 'complete'} | inactive):
                 return None
             stale = con.execute('''SELECT wave FROM nodes WHERE project=?
-                AND is_current=1 AND stale<>0 AND (? IS NULL OR scope IS NULL OR scope=?)''',
+                AND is_current=1 AND stale<>0 AND substr(cid,1,3) <> 'vw_' AND (? IS NULL OR scope IS NULL OR scope=?)''',
                 (sandbox.name, scope, scope)).fetchall()
             if any(str(row[0]) in prior for row in stale):
                 return None
@@ -69,7 +69,7 @@ def source_repair_frontier(sandbox: Path, waves: tuple[str, ...], scope: str | N
         con = _readonly_checkpoint(sandbox/'store.db')
         try:
             stale = con.execute('''SELECT wave FROM nodes WHERE project=? AND is_current=1
-                AND stale<>0 AND stale_reason LIKE 'Dialogue source claim restored;%'
+                AND stale<>0 AND substr(cid,1,3) <> 'vw_' AND stale_reason LIKE 'Dialogue source claim restored;%'
                 AND (? IS NULL OR scope IS NULL OR scope=?)''', (sandbox.name, scope, scope)).fetchall()
             affected = {str(row[0]) for row in stale} & set(waves)
             if not affected:
@@ -137,7 +137,7 @@ def stage3_authorship_complete(sandbox: Path, scope: str) -> bool:
         if not stage_rows or any(row['status'] != 'complete' for row in stage_rows):
             return False
         if con.execute('''select 1 from nodes where project=? and is_current=1
-            and (scope is null or scope=?) and stale<>0 limit 1''',(sandbox.name,scope)).fetchone():
+            and (scope is null or scope=?) and stale<>0 AND substr(cid,1,3) <> 'vw_' limit 1''',(sandbox.name,scope)).fetchone():
             return False
         containers = {row['cid'] for row in con.execute('''select cid from nodes
             where project=? and scope=? and is_current=1 and authored_by=?''',

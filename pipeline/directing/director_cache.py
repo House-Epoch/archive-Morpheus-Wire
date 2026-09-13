@@ -46,8 +46,16 @@ objects matter, and which continuity must survive. Use the cached whole graph
 for dramatic and continuity meaning. Preserve the exact order of chr_.
 """
 
+# Preserve historical paid transport text; new graph authority has no Viewer lens.
+LEGACY_GRAPH_READING_RULES = GRAPH_READING_RULES
+GRAPH_READING_RULES = LEGACY_GRAPH_READING_RULES.replace(
+    'Do not use future Viewer disclosures to reveal information early.',
+    'Use canonical chronology to preserve the order in which story facts become apparent. '
+    'Any optional audience context is derived interpretation; canonical graph truth wins.')
+
 STABLE_STORY_KEYS = (
     "format",
+    "graph_contract",
     "scope",
     "source_reference",
     "source_sha256",
@@ -116,7 +124,8 @@ def cached_story_body(task: dict) -> dict:
     body.setdefault("graph_sha256", graph_fingerprint(body))
     body.setdefault("graph_reading_contract", "chr_spine_v1")
     return {
-        "graph_reading_rules": GRAPH_READING_RULES,
+        "graph_reading_rules": (GRAPH_READING_RULES if body.get("graph_contract") == "storyatom.graph/v2"
+                                else LEGACY_GRAPH_READING_RULES),
         "prompt_release": (task.get("CALL") or {}).get("prompt_release") or "",
         "PROJECT": task.get("PROJECT") or {},
         "story_graph_cache": {

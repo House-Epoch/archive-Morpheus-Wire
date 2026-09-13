@@ -53,13 +53,19 @@ class Journal:
             rows = await h.client.select_rows('morpheuswire_semantic_submissions',
                 filters={'id': 'eq.'+identity['attempt_id'], 'project_id': 'eq.'+h.project, 'limit': '1'})
             manifest = dict(request)
-            if not rows and identity.get('agent') == 'viewer_agent':
-                from storyatom.graph.chrono import ordered_chrono_events
-                from storyatom.agents.roles import output_mandate
-                from pipeline.storyatom.viewer_capacity import preflight
-                events = [n.cid for n in ordered_chrono_events(self.store, scope=identity.get('scope') or None)]
-                manifest['capacity_preflight'] = preflight(identity, request, capability, events,
-                    output_contract=output_mandate('viewer_agent'))
+            retained = None
+            if rows:
+                reference = rows[0]['request_reference']
+                artifact, content = await h.artifacts.read(project_id=h.project, user_id=h.owner,
+                    artifact_id=reference['artifact_id'], maximum_bytes=32*1024*1024)
+                if artifact.reference() != reference:
+                    raise RuntimeError('Saved semantic request identity changed')
+                saved = json.loads(content)
+                if saved.get('audience_context') or request.get('audience_context'):
+                    from storyatom.llm.submissions import canonical_request_fingerprint, SubmissionUnknown
+                    if canonical_request_fingerprint(saved) != canonical_request_fingerprint(request):
+                        raise SubmissionUnknown('Canonical request changed; optional context cannot excuse it')
+                    request = retained = saved
             # Already-paid recovery retains its original manifest and capacity
             # evidence. The RPC still compares exact identity/fingerprint/model.
             request_reference = rows[0]['request_reference'] if rows else await h.put(encoded(manifest))
@@ -75,7 +81,8 @@ class Journal:
                 # started paid-call row in a single consistent snapshot.
                 data['before'] = {k:pointers[0][k] for k in ('id','checksum_sha256','storage_bucket','storage_object_path')}
                 data['checkpoint_reference'] = await h.put(self.snapshot(), checkpoint=True)
-            return await h.rpc(identity['attempt_id'], 'prepare', 0, data)
+            result = await h.rpc(identity['attempt_id'], 'prepare', 0, data)
+            return {**result, '_retained_request': retained} if retained is not None else result
 
     def snapshot(self):
         with tempfile.TemporaryDirectory(prefix='semantic-checkpoint-') as scratch:

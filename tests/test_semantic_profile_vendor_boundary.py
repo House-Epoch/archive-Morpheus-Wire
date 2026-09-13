@@ -19,6 +19,8 @@ def config(freedom='strict', expand=False):
 @pytest.mark.parametrize('freedom,expand', [('strict', False), ('balanced', False), ('creative', False), ('creative', True)])
 def test_installed_vendor_roster_conforms_to_consumer(freedom, expand):
     plan = saved_semantic_plan(config(freedom, expand), 'short-film')
+    assert plan['graph_contract']['format'] == 'storyatom.graph/v2'
+    assert 'viewer_agent' not in {row['agent'] for row in plan['calls']}
     assert tuple(plan['waves']) == authoring_waves(freedom=freedom, expand_prompt=expand)
     assert len(plan['calls']) == len({row['agent'] for row in plan['calls']})
     assert stage1_waves_for_config('short-film', config(freedom, expand)) == tuple(plan['waves'])

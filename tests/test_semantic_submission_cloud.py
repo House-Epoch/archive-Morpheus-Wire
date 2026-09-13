@@ -47,7 +47,8 @@ class JournalCloud(StorageDouble):
 
 
 @pytest.mark.asyncio
-async def test_checkpoint_intent_and_raw_response_survive_scratch_deletion(monkeypatch,tmp_path):
+@pytest.mark.parametrize("optional_context", [False, True])
+async def test_checkpoint_intent_and_raw_response_survive_scratch_deletion(monkeypatch,tmp_path,optional_context):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/'vendors/story_atom'))
     from storyatom.store.db import Store
     from storyatom.llm import submissions as sdk
@@ -61,22 +62,25 @@ async def test_checkpoint_intent_and_raw_response_survive_scratch_deletion(monke
         store=Store(scratch/'store.db','sandbox')
         store.write_node(cid='chr_0001',type='chr',wave='3',authored_by='chrono_agent',run='fixture',
                          fields={'cid':'chr_0001','lane_seq':1})
-        args=dict(run='run',agent='viewer_agent',wave='3.5',scope=None,target=None,receipt_hash='receipt',source_revision='source')
+        args=dict(run='run',agent='arc_agent',wave='3.4',scope=None,target=None,receipt_hash='receipt',source_revision='source')
         seq=store.begin_authoring_call(**args)
         call=dict(store._conn.execute('select * from authoring_calls where sequence=?',(seq,)).fetchone())
         intent=store._conn.execute('select id from submission_intents where sequence=?',(seq,)).fetchone()['id']
         identity={k:call[k] for k in ('project','sequence','run','agent','wave','scope','target','receipt_hash','source_revision','dependency_revision')}
         identity['attempt_id']=intent
-        request=dict(url='https://provider.test',body={'messages':[{'role':'system','content':'viewer.delta.v1'}],
+        request=dict(url='https://provider.test',body={'messages':[{'role':'system','content':'Return canonical Arc JSON'}],
                      'model':'grok-4.3','max_tokens':131072,'deferred':True},provider='xai',model='grok-4.3',
                      conversation_id='sandbox',request_fingerprint='b'*64)
+        request['body']['messages'].append({'role':'user','content':'Accepted canonical story'})
+        if optional_context:
+            request['audience_context'] = '# AUDIENCE CONTEXT\nDerived context.'
+            request['body']['messages'][-1]['content'] += '\n\n' + request['audience_context']
         journal=first.journal(store,identity)
         row=await journal.prepare(identity,request,sdk.capability('xai'))
         manifest_reference=row['request_reference']
         manifest_asset=db.rows[manifest_reference['artifact_id']]
         manifest=json.loads(await db.download_storage_object(manifest_asset['storage_bucket'],manifest_asset['storage_object_path']))
-        assert manifest['capacity_preflight']['expected_events']==1
-        assert manifest['capacity_preflight']['request_fingerprint']==request['request_fingerprint']
+        assert 'capacity_preflight' not in manifest
         row=await journal.transition(row,'submission_started',{})
         row=await journal.transition(row,'provider_acknowledged',{'provider_request_id':'request-1'})
         raw=b'{"id":"paid-response", "choices": []}'
@@ -95,9 +99,18 @@ async def test_checkpoint_intent_and_raw_response_survive_scratch_deletion(monke
         assert store.begin_authoring_call(**{**args,'run':'new-worker'})==seq
         assert dict(store._conn.execute('select * from authoring_calls where sequence=?',(seq,)).fetchone())==call
         restored=replacement.journal(store,identity)
-        from pipeline.storyatom import viewer_capacity
-        monkeypatch.setattr(viewer_capacity,'preflight',lambda *_:pytest.fail('Paid retrieval re-ran purchase capacity'))
-        state=await restored.prepare(identity,request,sdk.capability('xai'))
+        current = copy.deepcopy(request)
+        if optional_context:
+            current.pop('audience_context')
+            current['body']['messages'][-1]['content'] = 'Accepted canonical story'
+            current['request_fingerprint'] = 'c'*64
+        state=await restored.prepare(identity,current,sdk.capability('xai'))
+        if optional_context:
+            assert state['_retained_request'] == request
+            changed = copy.deepcopy(current)
+            changed['body']['messages'][-1]['content'] = 'Different canonical story'
+            with pytest.raises(sdk.SubmissionUnknown, match='Canonical request changed'):
+                await restored.prepare(identity,changed,sdk.capability('xai'))
         assert state['state']=='response_received'
         assert await restored.response(state)==raw
         assert len(db.submissions)==1
@@ -113,7 +126,7 @@ def test_legacy_unknown_cannot_receive_a_new_intent(monkeypatch,tmp_path):
     from storyatom.llm import submissions as sdk
     from storyatom.contracts import ContractError
     store=Store(tmp_path/'legacy.db','sandbox')
-    args=dict(run='legacy',agent='viewer_agent',wave='3.5',scope=None,target=None,receipt_hash='receipt',source_revision='source')
+    args=dict(run='legacy',agent='arc_agent',wave='3.4',scope=None,target=None,receipt_hash='receipt',source_revision='source')
     seq=store.begin_authoring_call(**args)
     before=tuple(store._conn.execute('select * from authoring_calls where sequence=?',(seq,)).fetchone())
     sdk.configure_submission_journal(lambda *_:pytest.fail('Legacy request reached provider journal'))
