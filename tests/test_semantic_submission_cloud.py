@@ -59,16 +59,24 @@ async def test_checkpoint_intent_and_raw_response_survive_scratch_deletion(monke
     try:
         scratch=tmp_path/'original';scratch.mkdir()
         store=Store(scratch/'store.db','sandbox')
+        store.write_node(cid='chr_0001',type='chr',wave='3',authored_by='chrono_agent',run='fixture',
+                         fields={'cid':'chr_0001','lane_seq':1})
         args=dict(run='run',agent='viewer_agent',wave='3.5',scope=None,target=None,receipt_hash='receipt',source_revision='source')
         seq=store.begin_authoring_call(**args)
         call=dict(store._conn.execute('select * from authoring_calls where sequence=?',(seq,)).fetchone())
         intent=store._conn.execute('select id from submission_intents where sequence=?',(seq,)).fetchone()['id']
         identity={k:call[k] for k in ('project','sequence','run','agent','wave','scope','target','receipt_hash','source_revision','dependency_revision')}
         identity['attempt_id']=intent
-        request=dict(url='https://provider.test',body={'messages':[]},provider='xai',model='model',
+        request=dict(url='https://provider.test',body={'messages':[{'role':'system','content':'viewer.delta.v1'}],
+                     'model':'grok-4.3','max_tokens':131072,'deferred':True},provider='xai',model='grok-4.3',
                      conversation_id='sandbox',request_fingerprint='b'*64)
         journal=first.journal(store,identity)
         row=await journal.prepare(identity,request,sdk.capability('xai'))
+        manifest_reference=row['request_reference']
+        manifest_asset=db.rows[manifest_reference['artifact_id']]
+        manifest=json.loads(await db.download_storage_object(manifest_asset['storage_bucket'],manifest_asset['storage_object_path']))
+        assert manifest['capacity_preflight']['expected_events']==1
+        assert manifest['capacity_preflight']['request_fingerprint']==request['request_fingerprint']
         row=await journal.transition(row,'submission_started',{})
         row=await journal.transition(row,'provider_acknowledged',{'provider_request_id':'request-1'})
         raw=b'{"id":"paid-response", "choices": []}'
@@ -87,6 +95,8 @@ async def test_checkpoint_intent_and_raw_response_survive_scratch_deletion(monke
         assert store.begin_authoring_call(**{**args,'run':'new-worker'})==seq
         assert dict(store._conn.execute('select * from authoring_calls where sequence=?',(seq,)).fetchone())==call
         restored=replacement.journal(store,identity)
+        from pipeline.storyatom import viewer_capacity
+        monkeypatch.setattr(viewer_capacity,'preflight',lambda *_:pytest.fail('Paid retrieval re-ran purchase capacity'))
         state=await restored.prepare(identity,request,sdk.capability('xai'))
         assert state['state']=='response_received'
         assert await restored.response(state)==raw
