@@ -110,4 +110,3 @@ Related: [[Security and Multi-tenancy]] · [[Deploy]] · [[Definition of Done]]
 ## Completed production probe — 03:11 UTC
 
 Both web and worker deployed commit 5cf1f70c5621ca9eed765035de5f22b6abc4340e. Post-deploy probe [34734712671](https://github.com/House-Epoch/morpheus-wire/actions/runs/34734712671) passed: three signed-in smoke checks, zero gateway stalls in 194 scanned lines, maximum endpoint p95 352 ms against the 1500 ms budget. This supersedes the pending probe status above. The six-RPC/backup security correction is live verified; remaining advisor triage and product output/recovery acceptance remain open.
-
