@@ -560,6 +560,7 @@ _REASON_ALIASES = {
 }
 
 _REASON_COPY = {
+    "storyatom_checkpoint_policy": "Saved story settings need system repair. Restore the original cloud checkpoint settings before continuing; existing work is preserved.",
     "storyatom_output_capacity": "Story authoring needs a capacity repair before another request can be purchased.",
     "storyatom_source_authority": "Story source identity needs repair. Preserved work will not be purchased again.",
     "storyatom_repair_limit": "Story repair stopped at its spending limit. Preserved work needs system review.",
@@ -626,6 +627,7 @@ _STORY_ATOM_FAILURE_REASONS = frozenset(
         "storyatom_repair_limit",
         "storyatom_output_capacity",
         "storyatom_source_authority",
+        "storyatom_checkpoint_policy",
         "storyatom_outcome_unknown",
         "storyatom_package_incomplete",
         "storyatom_wrap_incomplete",
@@ -901,7 +903,7 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         action = "retry"
     requires_user_input = payload.get("requires_user_input", payload.get("requiresUserInput"))
     recovery_mode = payload.get("recovery_mode", payload.get("recoveryMode"))
-    if reason_code in {"storyatom_authoring_incomplete", "storyatom_repair_limit", "storyatom_outcome_unknown", "storyatom_output_capacity", "storyatom_source_authority"} and state == "failed":
+    if reason_code in {"storyatom_authoring_incomplete", "storyatom_repair_limit", "storyatom_outcome_unknown", "storyatom_output_capacity", "storyatom_source_authority", "storyatom_checkpoint_policy"} and state == "failed":
         requires_user_input = False
         recovery_mode = recovery_mode if recovery_mode in {"automatic", "system"} else "system"
     if requires_user_input is False and recovery_mode in {"automatic", "system"}:

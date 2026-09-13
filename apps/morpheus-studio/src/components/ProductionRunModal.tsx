@@ -353,12 +353,14 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
           <label>Review reason<textarea className="edit-media-modal-prompt" value={reason} maxLength={8000} disabled={busy} onChange={event => setReason(event.target.value)} /></label></> : <p>Machine-managed result. Observations inform the next shot automatically.</p>}
         </> : !loading && run ? <>
           <p>{run.context.review_policy === 'automatic_clear'
-            ? diagnostic
+            ? execution?.status === 'stopped'
+              ? 'Production is stopped. Review the saved plan to continue or end it. Your saved requests and generated media remain recorded.'
+              : diagnostic
               ? 'Production is paused. Your saved requests and generated media remain recorded.'
               : 'Sequential Director production is running from the current story and accepted media. You can inspect results or intervene at any time.'
             : 'A production run is stored. Continue to let the Director generate sequentially.'}</p>
           {budget ? <p>Provider costs committed: ${(Number(budget.committed_micro_usd || 0) / 1_000_000).toFixed(6)}. Reserved for in-flight requests: ${(Number(budget.held_micro_usd || 0) / 1_000_000).toFixed(6)}.</p> : null}
-          {diagnostic ? <div role="alert"><strong>Production needs attention</strong><p>{recovery || resolution?.action === 'operator_attention' || diagnostic.replacement ? diagnostic.message : 'Morpheus needs to resolve this production issue before work can continue. Your existing requests remain recorded.'}</p>
+          {diagnostic ? <div role="alert"><strong>Production needs attention</strong><p>{recovery || resolution?.action === 'operator_attention' || resolution?.action === 'review_production_plan' || diagnostic.replacement ? diagnostic.message : 'Morpheus needs to resolve this production issue before work can continue. Your existing requests remain recorded.'}</p>
             <p>Reference: {diagnostic.reference?.artifact_id || diagnostic.job_id}</p></div> : null}
           {diagnostic?.replacement ? <>
             <label>Replacement request reason<textarea className="edit-media-modal-prompt" value={replacementReason}
@@ -410,7 +412,8 @@ export function ProductionRunModal({ projectId, stage, onClose, onChanged }: Pro
         : run && diagnostic ? recovery ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
           onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, recovery.stage); onClose(); })}>
           {busy ? 'Resuming…' : recovery.action === 'resume_authorized_contract_repair' ? 'Resume Director repair' : recovery.action === 'resume_saved_work' ? 'Resume saved work' : recovery.action === 'resume_authorized_look_repair' ? 'Resume visual repair' : recovery.action === 'resume_authorized_coverage_repair' ? 'Resume coverage repair' : recovery.action === 'resume_verified_frame_context' ? 'Resume frame generation' : 'Resume authorized replacement'}</button> : null
-        : run?.context.review_policy === 'automatic_clear' ? <span role="status">Sequential production is running.</span>
+        : run?.context.review_policy === 'automatic_clear' ? <span role="status">{execution?.status === 'stopped'
+          ? 'Production is stopped. Saved results remain available.' : 'Sequential production is running.'}</span>
         : run ? <button type="button" className="edit-media-modal-apply" disabled={busy || loading}
           onClick={() => void act(async () => { await API.productionRuns.approveStage(projectId, run, run.status === 'pending_preparation' ? 'prepare' : stage); onClose(); })}>
           {busy ? 'Saving…' : run.status === 'pending_preparation' ? 'Continue preparation' : rejected ? 'Retry rejected take' : 'Continue generating'}

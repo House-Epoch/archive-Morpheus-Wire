@@ -526,8 +526,8 @@ test('an unapproved replacement cannot take over an observer allocation',async()
   assert.deepEqual(await facts(f),before);
 });
 
-async function contractFixture(category='image',current=false) {
-  const f=await fresh({category,current,overrides:{authorized_micro_usd:7000000,...(current?{}:{repair_hold_micro_usd:500000})}});
+async function contractFixture(category='image',current=false,authorized=7000000) {
+  const f=await fresh({category,current,overrides:{authorized_micro_usd:authorized,...(current?{}:{repair_hold_micro_usd:500000})}});
   const allocation=await rpc('ensure_observer_commitment',f.ensure);
   await rpc('reserve_director_request',reasoning(f));await beginDirector(f);
   const provider=randomUUID();
@@ -609,8 +609,8 @@ async function nextMixedRepair(f,predecessor,kind) {
   return {kind,successor,args:[f.run,owner,predecessor,successor,ref,raw,f.job,f.fence,1]};
 }
 const bindMixed=r=>rpc(r.kind==='summary'?'bind_director_contract_repair':'bind_clip_director_rewrite',r.args);
-async function settleMixed(f,r) {
-  const reserve=reasoning(f);reserve[2]=r.successor;reserve[5]=true;reserve[11]='contract_repair';reserve[12]=r.args[4];
+async function settleMixed(f,r,repair=true) {
+  const reserve=reasoning(f);reserve[2]=r.successor;reserve[5]=repair;reserve[11]=repair?'contract_repair':'normal';reserve[12]=r.args[4];
   await rpc('reserve_director_request',reserve);
   await rpc('begin_director_request',[f.run,owner,r.successor,f.job,f.fence,1,sha]);
   const provider=randomUUID();
@@ -705,5 +705,42 @@ for(const current of [false,true]) test(`real PostgreSQL ${current?'current':'le
   assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
   assert.match(results.find(r=>r.status==='rejected').reason.message,/production_rewrite_retry_limit/);
   assert.equal((await bindingFacts(f)).length,limit);
+  assert.deepEqual(await facts(f),before);
+});
+
+// Characterize the existing current-plan run-wide purpose cap. This does not
+// propose a new policy or change any cap: a new target is not a fresh run.
+test('current run-wide four repair cap survives multiple target commitments with remaining money',async()=>{
+  const {f}=await contractFixture('video',true,30000000);
+  const second={...f,target:'target-2',director:randomUUID(),media:randomUUID(),observer:randomUUID()};
+  await db.query('insert into morpheuswire_production_clip_slots values($1,$2,2,$3,$4,$5,null)',[f.run,second.target,'scene-1',sha,[]]);
+  second.ensure=[...f.ensure];second.ensure[3]=second.target;second.ensure[4]=second.director;
+  second.ensure[5]=second.media;second.ensure[6]=second.observer;
+  await rpc('ensure_observer_commitment',second.ensure);
+  await settleMixed(second,{successor:second.director,args:[null,null,null,null,f.input]},false);
+  const completed=[];
+  for(const target of [f,second]) {
+    let previous=target.director;
+    for(const kind of ['summary','renderer']) {
+      const next=await nextMixedRepair(target,previous,kind);
+      await bindMixed(next);await settleMixed(target,next);
+      completed.push({target,next});previous=next.successor;
+    }
+  }
+  const before=await facts(f);
+  assert.equal(before.attempts.filter(a=>a.purpose==='contract_repair').length,4);
+  assert.ok(before.budget.plan.authorized_micro_usd-before.budget.committed_micro_usd-before.budget.held_micro_usd>10000);
+  // Target 2 has only two repairs. Its third binding is within the per-take
+  // ceiling, but paid admission must still reject the fifth run-wide repair.
+  const fifth=await nextMixedRepair(second,completed.at(-1).next.successor,'summary');
+  await bindMixed(fifth);
+  const args=reasoning(second);args[2]=fifth.successor;args[5]=true;args[11]='contract_repair';args[12]=fifth.args[4];
+  await assert.rejects(rpc('reserve_director_request',args),/production_run_purpose_limit/);
+  assert.deepEqual(await facts(f),before);
+  // Durable replay at the exhausted limit retains all settled calls and costs.
+  for(const {target,next} of completed) {
+    const replay=reasoning(target);replay[2]=next.successor;replay[5]=true;replay[11]='contract_repair';replay[12]=next.args[4];
+    await rpc('reserve_director_request',replay);
+  }
   assert.deepEqual(await facts(f),before);
 });

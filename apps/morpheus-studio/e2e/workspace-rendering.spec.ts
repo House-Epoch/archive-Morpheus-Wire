@@ -1012,11 +1012,16 @@ test.describe('@smoke timeline media-tools context menus', () => {
       const container = document.createElement('div');
       container.id = 'e2e-tour-root';
       document.body.appendChild(container);
+      // A timer tick does not guarantee React's passive effect has registered
+      // the launcher. Wait for the listener before exercising the real button.
+      let markReady!: () => void;
+      const ready = new Promise<void>((resolve) => { markReady = resolve; });
       function TourBridge() {
         const [surface, setSurface] = React.useState<string | null>(null);
         React.useEffect(() => {
           const onStart = () => setSurface('timeline');
           window.addEventListener('morpheus:start-timeline-tour', onStart);
+          markReady();
           return () => window.removeEventListener('morpheus:start-timeline-tour', onStart);
         }, []);
         return React.createElement(TutorialOverlay, {
@@ -1026,7 +1031,7 @@ test.describe('@smoke timeline media-tools context menus', () => {
         });
       }
       createRoot(container).render(React.createElement(TourBridge));
-      await new Promise((resolve) => window.setTimeout(resolve, 0));
+      await ready;
     });
 
     const toolMode = () =>
