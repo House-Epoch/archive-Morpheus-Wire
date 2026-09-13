@@ -10904,10 +10904,50 @@ async def _run_claimed_job_body(
             prior_payload = (
                 job.get("payload") if isinstance(job.get("payload"), dict) else {}
             )
-            checkpoint_retry = _automatic_checkpoint_retry_policy(
-                early_failure_cause,
-                prior_payload,
-            )
+            if early_failure_cause == "provider_transport_timeout":
+                # retrieval_started is not replayable via deliver(); salvage the
+                # paid deferred GET (or refuse auto-retry) before checkpoint_retry.
+                try:
+                    from pipeline.storyatom.deferred_response_salvage import (
+                        salvage_project_deferred_timeouts,
+                    )
+
+                    owner_user_id = str(job.get("owner_user_id") or "").strip()
+                    salvage_ok = await salvage_project_deferred_timeouts(
+                        persistence=persistence,
+                        project_id=project_id,
+                        owner_user_id=owner_user_id,
+                        job_key=job_key,
+                    )
+                except Exception as salvage_exc:  # noqa: BLE001 - fail closed
+                    LOGGER.warning(
+                        "worker_deferred_salvage_failed project=%s job=%s err=%s",
+                        project_id,
+                        job_key,
+                        salvage_exc,
+                        exc_info=True,
+                    )
+                    salvage_ok = False
+                if not salvage_ok:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "worker_deferred_salvage_blocks_checkpoint_retry",
+                        project_id=project_id,
+                        job_key=job_key,
+                        failure_cause=early_failure_cause,
+                    )
+                    checkpoint_retry = None
+                else:
+                    checkpoint_retry = _automatic_checkpoint_retry_policy(
+                        early_failure_cause,
+                        prior_payload,
+                    )
+            else:
+                checkpoint_retry = _automatic_checkpoint_retry_policy(
+                    early_failure_cause,
+                    prior_payload,
+                )
             if checkpoint_retry is not None:
                 retry_key, next_retry_count, retry_limit = checkpoint_retry
                 if next_retry_count <= retry_limit:
