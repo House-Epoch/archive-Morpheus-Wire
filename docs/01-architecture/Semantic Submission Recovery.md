@@ -96,6 +96,12 @@ Related: [[Reliability Contract]] · [[Story Atom Runner]] · [[Media Layer]]
 
 ## Legacy unknown policy under implementation
 
+Story Atom #131 is merged as `f609fbcd5a1379746f35a9912668bff075060bf5`.
+The pending Morpheus branch pins this published commit in both authorities.
+It introduces the compact whole-chronology Viewer wire contract and optional
+SDK policy checks, but no host resolver is configured in production. The
+operational authorization/dispatch transaction remains a release prerequisite.
+
 The operator selected a minimum cooling period of **24 hours after the original
 submission**. Selecting this duration does not authorize a replacement. Expiry
 alone never permits a provider call, and ordinary Retry remains blocked.
