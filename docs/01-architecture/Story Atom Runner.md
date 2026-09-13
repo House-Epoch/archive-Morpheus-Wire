@@ -522,3 +522,20 @@ only to an exact matching receipt/source/scope/target replacement. Original
 responses and cost records remain immutable. Model topology, output ceiling,
 and retry limits are unchanged. STRICT recovery ignores the intentionally
 inactive DLGX wave when selecting the earliest incomplete authoring frontier.
+
+## Literal Viewer state edits (2026-09-13)
+
+Pin `d050322f5b1fcf96f141b0a1b4e1cd1e837e0251` emits
+`viewer.inline_delta.v1`: exact semantic strings occur directly in explicit
+state edits, disclosures and tension. The model no longer maintains a separate
+numbered text table. The runtime mechanically interns strings and applies the
+same atomic canonical validator. Indexed historical responses remain readable;
+paid history is immutable. Whole-chronology topology, semantic fields and
+provider ceilings are unchanged.
+
+The consumer capacity gate selects measurements by the exact wire contract.
+Two preserved 24-event samples encode losslessly to 4,362 and 2,284 xAI tokens.
+At 375 events the conservative extrapolation is 68,157 tokens; at 484 it is
+87,967, versus 104,857 safety / 131,072 absolute ceiling. The gate still refuses
+unsafe or unmeasured models/formats and requires deferred transport. No wave,
+command, database migration or exit code changed.

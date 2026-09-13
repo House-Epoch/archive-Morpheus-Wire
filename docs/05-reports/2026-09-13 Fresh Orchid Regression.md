@@ -145,3 +145,47 @@ SDK focused validation: 20 passed and 44 subtests passed. Frozen full suite:
 189 failed, 1,897 passed, 3,277 subtests passed; no new or removed failure
 identity against published f609fbcd. Both consumer pin authorities now target
 the merged SDK commit. Full consumer CI and deployment gates remain pending.
+
+## Verified recovery release and second Viewer result
+
+Morpheus #781 merged as `2b0f8e822c99831e672e4ae32e0c533f589a1504` after all
+four CI jobs passed (4,738 backend, 10 package). Both services deployed that
+exact commit and SDK df2a148, with no pin override. Live probe 34733697221
+passed three signed-in tests, worst gateway p95 394 ms and zero stalls.
+A fresh actual-runner cold rehearsal reused all five accepted parent/sibling
+agents without provider access and left every paid row unchanged.
+
+The guarded operator resumed only wave 3.5. Viewer #23 durably acknowledged
+`037fda72-a23c-98bc-9c32-79094e05e228`, submission
+`13fb0581-9f2a-4cfd-ad9e-83d3ed26e341`. Both dispatch and worker revisions
+were 2b0f8e822c99. The exact diagnostic and capacity gate were present.
+It returned 17,814 output tokens, finish stop, recorded cost $1.216449.
+The response has all 375 rows but only 170 text entries, with 410 invalid
+references across 205 rows; it was rejected and preserved. No Viewer graph
+was published. All original 22 paid records remain byte-for-byte identical;
+Dialogue and Chrono remain one call each. Customer credits remain zero and
+wallet 8,018. Old Orchid is unchanged. Cumulative recorded authoring cost is
+$7.898606. No third Viewer call has been submitted at this checkpoint.
+
+The signed-in workspace correctly changes from repair to Writing/Outlining
+while work runs and returns to repair on failure. It now displays the moments,
+but says "No dialogue in this moment" despite the verified speech bindings;
+that display defect remains. No authored final revision, generation package,
+references or Director media are accepted yet.
+
+## Offline literal-string transport proof
+
+To remove the repeated table-index failure without changing semantic topology,
+Story Atom #133 adds literal strings to the same state edits and canonical
+Viewer fields. Actual SDK encoding preserves every semantic field in two
+complete historical samples and matches the measured tokenized bytes exactly.
+The 375-event estimate is 68,157 tokens, with zero completion requests used for
+measurement. Historical indexed responses remain supported; failed fresh
+responses are not repaired or published mechanically.
+
+SDK focused suite: 22 passed, 57 subtests. Full frozen suite: 189 failed,
+1,899 passed, 3,290 subtests; no changed failing identity against df2a148.
+The consumer pins merged main `d050322f5b1fcf96f141b0a1b4e1cd1e837e0251`
+and selects exact per-format capacity evidence. Accepted parent/sibling
+receipts still reuse under the actual cold runner. Consumer CI and deployment
+must pass before any additional bounded Viewer submission.

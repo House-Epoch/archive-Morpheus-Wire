@@ -24,6 +24,28 @@ def test_fresh_whole_chronology_has_measured_gate_without_historical_paid_files(
     assert result['fits'] is True
 
 
+@pytest.mark.parametrize('count,expected', [(375, 68157), (484, 87967)])
+def test_inline_strings_use_their_own_measured_capacity(count, expected):
+    wire = request()
+    wire['body']['messages'][0]['content'] = 'Emit viewer.inline_delta.v1'
+    result = preflight({'receipt_hash': 'receipt', 'source_revision': 'source'}, wire,
+        {'protocol': 'xai.deferred_chat/v1'}, [f'chr_{i:04d}' for i in range(1, count + 1)])
+    assert result['format'] == 'viewer.inline_delta.v1'
+    assert result['estimated_output_tokens'] == expected
+    assert result['samples'][0]['output_tokens'] == 4362
+
+
+@pytest.mark.parametrize('content,count', [('viewer.inline_delta.v1', 600),
+    ('viewer.inline_delta.v1 viewer.delta.v1', 375)])
+def test_inline_gate_refuses_unsafe_or_ambiguous_contract(content, count):
+    from storyatom.contracts import ContractError
+    wire = request()
+    wire['body']['messages'][0]['content'] = content
+    with pytest.raises(ContractError, match='VIEWER_OUTPUT_CAPACITY'):
+        preflight({'receipt_hash': 'receipt', 'source_revision': 'source'}, wire,
+            {'protocol': 'xai.deferred_chat/v1'}, [f'chr_{i:04d}' for i in range(1, count + 1)])
+
+
 @pytest.mark.parametrize('change', ['too_many','empty','model','ceiling','sync','legacy_format','fanout'])
 def test_unknown_or_unsafe_viewer_cannot_pass_purchase_gate(change):
     from storyatom.contracts import ContractError
