@@ -79,3 +79,19 @@ Production was not changed by this package at this checkpoint. Film, comic,
 export and cloud-restart acceptance remain independent obligations.
 
 Related: [[Implementation Handoff Execution]] · [[Security and Multi-tenancy]]
+# Production readback — 2026-09-13 03:09 UTC
+
+The owner restricted operational work to production. Earlier dev evidence is historical only and is not production proof.
+
+PR #782 passed all four hosted CI jobs at head `00d04a7b82314c8c938272fde66d68b40d45d4bd` (run 34733756786). The exact tracked SQL was applied to production `ecemhjaqlfzbirxwtudc` as Management API migration `20260913030608`, equivalent to repository migration `20260913023502`. Do not apply it again based solely on the differing generated timestamp.
+
+Live catalog readback confirms all six functions deny anon/authenticated execution and retain service_role execution. Their definition hashes are unchanged. Twelve actual client-role calls were denied before function execution. The backup has RLS enabled, denies client access, and retains service SELECT. No production financial fixtures were created.
+
+Financial before/after counts and full-row digests match: 751 holds, 13 wallets, 3,200 media charge rows, and 6,129 transactions. This proves the privilege migration did not change their contents during the observed interval; it does not reconcile historical liabilities.
+
+PR #782 merged normally as `5cf1f70c5621ca9eed765035de5f22b6abc4340e` after resolving an already-addressed documentation review thread. Deployment and signed-in post-deploy probe 34734712671 remain pending at this checkpoint. Security correction is not film/comic readiness.
+
+## Completed production probe — 03:11 UTC
+
+Both web and worker deployed commit 5cf1f70c5621ca9eed765035de5f22b6abc4340e. Post-deploy probe [34734712671](https://github.com/House-Epoch/morpheus-wire/actions/runs/34734712671) passed: three signed-in smoke checks, zero gateway stalls in 194 scanned lines, maximum endpoint p95 352 ms against the 1500 ms budget. This supersedes the pending probe status above. The six-RPC/backup security correction is live verified; remaining advisor triage and product output/recovery acceptance remain open.
+

@@ -39,11 +39,11 @@ observations, not permission to promote a later head without checking it.
 
 | Package | Status | Dependency and next action |
 |---|---|---|
-| WP0 baseline/staging/release | Not started (baseline investigation underway) | Verify staging migration failures and release graph; retain one operator per recovery. |
-| WP1 privilege isolation | Staging verified | [PR #782](https://github.com/House-Epoch/morpheus-wire/pull/782); hosted CI, then production migration and grant readback. |
+| WP0 baseline/release | Implemented (release controls); proof pending | Production only by owner direction. Staging restoration removed from active scope. Retain one operator per recovery. |
+| WP1 privilege isolation | Deployed (database); application probe pending | [PR #782](https://github.com/House-Epoch/morpheus-wire/pull/782) merged; production grants, role denials and unchanged financial hashes verified. |
 | WP2 recovery frontier | Not started (review underway) | Reconcile active #781 owner and independently prove cloud recovery without accepted sibling purchases. |
-| WP3 Viewer validity | Not started | Verify retained bytes and exact installed decoder before selecting semantic correction. |
-| WP4 Director ownership | Not started | Replay retained Lamp response; preserve real identity validation and original contract. |
+| WP3 Viewer validity | Blocked (semantic output invalid; current recovery owned by existing operator) | Original and replacement retained responses independently replayed; both reject invalid string indices. No new retry issued here. |
+| WP4 Director ownership | Implemented (isolated upstream draft); locally verified | Explicit summary composition prototype; publication, consumer integration and live recovery remain open. |
 | WP5 publication/admission | Not started | Depends on WP3/WP4; bind exact accepted publication before spending. |
 | WP6 film/export | Not started | Reconcile #762/#692/#708; accepted sequential frames, AV clip, authenticated export and cold recovery. |
 | WP7 comic workflow | Not started | ADR-012 panel/page production, lettering, export and targeted cloud recovery. |
@@ -87,7 +87,27 @@ The push-triggered probe currently waits for the pushed SHA on Railway. It must
 not become a pre-deploy check under a Wait-for-CI rule. Pre-deploy CI and the
 post-deploy probe must remain distinct gates; no Railway setting was changed.
 
-Full hosted CI and production installation remain outstanding. No film or comic
-readiness is claimed.
+## 03:09 UTC production release update
+
+All four pre-deploy checks passed on reviewed head `00d04a7b82314c8c938272fde66d68b40d45d4bd`. Production migration `20260913030608` applied the exact tracked privilege SQL. PR #782 merged as `5cf1f70c5621ca9eed765035de5f22b6abc4340e`. Both Railway services are deploying that revision; post-deploy probe 34734712671 remains pending.
+
+Main branch protection now requires the four named pre-deploy CI checks, an up-to-date branch, conversation resolution, and administrator enforcement. Existing force-push/deletion prohibitions remain. Railway `checkSuites:false` was not changed: the push-triggered post-deploy probe waits for the deployed SHA and is intentionally excluded from pre-deploy requirements to avoid a circular gate. Config-as-code uses Dockerfile despite the service summary builder label.
+
+Remaining security advisor entries require reachability-based triage. The six corrected RPC findings and disabled-RLS error disappeared. `prune_idempotency_cache` is an additional backend maintenance function requiring a focused follow-up. Four trigger functions and three membership helpers require dependency review; do not blanket-convert their security model. The backup's no-policy INFO is intentional service-only isolation. See [Supabase advisor guidance](https://supabase.com/docs/guides/database/database-linter?lint=0028_anon_security_definer_function_executable).
+
+No film or comic readiness is claimed.
+
+## Incident replay and upstream draft evidence
+
+Authenticated Storage reads verified original Viewer response hash `a128e85104531afc8f3eb07c02555886c9ba68a321c6906ab6f0a80de0a29317` and replacement hash `32393c2c26b67102a1a92c65046bc63c5f75a12f2a251d04e86be00969ccc4ae`. The installed subprocess decoder rejects both. The original has 864 invalid references across 288 rows; the replacement has 410 across 205. Both contain 375 unique event IDs, which alone does not prove authoritative ordering or complete meaning. The existing operator owns clean Orchid continuation; this investigation made no submission or state repair.
+
+Lamp response hash `3111859895784092bfa78d4f394f4ffadfcf1d0adc07e45e190aa26ace8978b3` reproduces `STALE_CONTEXT` at `/decision_summary`. A scratch-only compatibility composition passes the direction validator while a changed decision identity still fails. This is deterministic replay evidence, not permission to mutate its settled attempt.
+
+The isolated Story Atom summary-composition draft adds eight tests: all 153 MS contract tests pass. Full upstream discovery has the same 167 failures and 20 errors as exact baseline `df2a148f4ed392f03664b559bf53633aac0eaf31`, with identical failing test identities (1,866 tests versus 1,858 baseline). Baseline parity is not a clean upstream suite or publication approval. The draft is neither published nor consumed by production. A compatible explicit recovery policy and accepted-derivative lineage remain required.
 
 Related: [[Security and Multi-tenancy]] · [[Deploy]] · [[Definition of Done]]
+
+## Completed production probe — 03:11 UTC
+
+Both web and worker deployed commit 5cf1f70c5621ca9eed765035de5f22b6abc4340e. Post-deploy probe [34734712671](https://github.com/House-Epoch/morpheus-wire/actions/runs/34734712671) passed: three signed-in smoke checks, zero gateway stalls in 194 scanned lines, maximum endpoint p95 352 ms against the 1500 ms budget. This supersedes the pending probe status above. The six-RPC/backup security correction is live verified; remaining advisor triage and product output/recovery acceptance remain open.
+
