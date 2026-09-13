@@ -402,7 +402,8 @@ def _mandate_body(agent: str) -> str:
         return _patch_mandate(spec)
     if agent == 'viewer_agent':
         return '''# OUTPUT — your emit contract
-Return exactly one JSON object with format="viewer.delta.v1", text[], nodes[].
+Return exactly one JSON object with format="viewer.inline_delta.v1" and nodes[].
+Author semantic strings directly in state edits, disclosures and tension. No text table or text indices.
 Do not emit `has_more`. No continuation, prose outside JSON, edges or metadata.
 Each event row requires `cid`, spelled exactly that; `vw_id` is not its identity
 key. A row without the exact matching CID is not written, and an incomplete
