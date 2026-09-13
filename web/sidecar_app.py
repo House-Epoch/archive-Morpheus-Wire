@@ -3756,8 +3756,9 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 producer_keys = ("atom_outline",)
                 required_fact = "outline_authored"
             elif normalized_for_prerequisite in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
+                # preproduction_build is park-only; story prerequisite remains outline.
                 producer_keys = ("preproduction_build",)
-                required_fact = "stage3_authored"
+                required_fact = "outline_authored"
             elif normalized_for_prerequisite in {"script", "script_review"}:
                 producer_keys = ("script_generation",)
                 required_fact = "beats_compiled"

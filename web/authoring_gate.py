@@ -21,11 +21,15 @@ def require_authoring_gate(project_dir: Path, gate: str) -> str:
                 "jobKey": "atom_outline",
                 "message": "Story authoring needs repair. Automatic continuation stopped. Resume story authoring before continuing.",
             })
-        if gate in {"entity", "entity_review", "pre_asset", "pre_assets", "references", "reference"} and not readiness.script.complete:
+        # Ensemble parks preproduction_build (no scene/beat purchase). Beats are
+        # authored later by script_generation after references. Entity/references
+        # therefore require outline only — matching operation_contracts /
+        # GATE_CONTRACTS. Script review still needs readiness.script.complete.
+        if gate in {"script", "script_review"} and not readiness.script.complete:
             raise HTTPException(status_code=409, detail={
                 "error": "authoring_incomplete", "gate": gate,
-                "required_fact": "stage3_authored", "jobKey": "preproduction_build",
+                "required_fact": "stage3_authored", "jobKey": "script_generation",
                 "resolutionAction": "repair_authoring",
-                "message": "Production preparation is incomplete. Resume the preserved preparation before generating references.",
+                "message": "Script authoring is incomplete. Resume script generation before continuing.",
             })
         return revision
