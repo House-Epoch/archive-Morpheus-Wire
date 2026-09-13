@@ -9,7 +9,8 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-from persistence import SupabaseClient, SupabaseSettings
+from persistence.assets import Assets
+from persistence.client import SupabaseSettings
 from pipeline.production.artifacts import CloudArtifacts
 
 
@@ -135,4 +136,4 @@ def configured_host():
     values = {key:os.environ.get(name) for key,name in fields.items()}
     if not all(values.values()):
         raise RuntimeError('Owned project job and execution fence required for paid semantic work')
-    return SubmissionHost(SupabaseClient(settings), **values)
+    return SubmissionHost(Assets(settings), **values)
