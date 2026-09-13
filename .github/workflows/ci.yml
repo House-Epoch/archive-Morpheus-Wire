@@ -28,6 +28,14 @@ jobs:
         working-directory: tests/postgres
       - run: npm test
         working-directory: tests/postgres
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prove concurrent frame limits before submission and acceptance
+        run: |
+          docker pull postgres:17-alpine
+          python tests/postgres/sequential_frame_position_probe.py
+          python tests/postgres/frame_dispatch_probe.py
   backend:
     name: Backend (Python 3.12)
     runs-on: ubuntu-latest

@@ -38,9 +38,14 @@ def frame_prompt_response_schema(base_schema: dict) -> dict:
     compare the complete result to the saved request before paid execution.
     """
     try:
-        if not isinstance(base_schema, dict) or base_schema.get('$ref') != '#/$defs/AgentEnvelopeV2':
+        # The vendor exports a definitions bundle, not a selected response root.
+        # Accept that exact form or an explicitly selected envelope; never
+        # reinterpret a root which selected a different contract.
+        if (not isinstance(base_schema, dict)
+                or ('$ref' in base_schema and base_schema['$ref'] != '#/$defs/AgentEnvelopeV2')):
             raise KeyError('envelope')
         result = deepcopy(base_schema)
+        result['$ref'] = '#/$defs/AgentEnvelopeV2'
         direction = result['$defs']['FrameDirectionV2']
         envelope = result['$defs']['AgentEnvelopeV2']
         if (direction.get('type') != 'object' or direction.get('additionalProperties') is not False

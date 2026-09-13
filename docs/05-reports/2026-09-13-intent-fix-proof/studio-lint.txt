@@ -1,0 +1,5 @@
+
+/app/src/components/TimelineBar.tsx
+  593:6  warning  React Hook useMemo has a missing dependency: 'getFrameTiming'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+✖ 1 problem (0 errors, 1 warning)

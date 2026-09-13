@@ -75,6 +75,14 @@ afterEach(() => {
 });
 
 describe('workspace authority stays put across polls', () => {
+  it('keeps omitted sections absent through normalization', async () => {
+    respondWith(() => ({ ok: true, body: { project: workspacePayload('generating_frames', null).project } }));
+    const snapshot = await API.workspace.get(PROJECT_ID);
+    expect(snapshot).not.toHaveProperty('timelineFrames');
+    expect(snapshot).not.toHaveProperty('comicPages');
+    expect(snapshot).not.toHaveProperty('entities');
+    expect(snapshot).not.toHaveProperty('beatFrameSets');
+  });
   it('reads the gateway when it answers', async () => {
     respondWith((path) =>
       isGatewayPath(path)

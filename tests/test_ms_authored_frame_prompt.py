@@ -5,6 +5,7 @@ actual narrative quality, or proof that the scene-free scheduler is implemented.
 """
 from copy import deepcopy
 from unittest.mock import AsyncMock
+from jsonschema import Draft202012Validator, ValidationError
 
 import pytest
 
@@ -25,6 +26,18 @@ from tests.test_ms_director_media import setup_inputs, args, fixture, LIMITS
 
 
 PROMPT = '  Cinematic 16:9 still.\nCámara at eye level: preserve the supplied coat and prop.\nNo direct eye contact.  '
+
+
+@pytest.mark.asyncio
+async def test_actual_vendor_bundle_selects_and_validates_the_envelope_root():
+    base = (await contract_call({'operation': 'schema', 'type': 'AgentEnvelopeV2'}))['result']
+    original = deepcopy(base)
+    schema = frame_prompt_response_schema(base)
+    assert base == original
+    assert schema['$ref'] == '#/$defs/AgentEnvelopeV2'
+    Draft202012Validator.check_schema(schema)
+    with pytest.raises(ValidationError):
+        Draft202012Validator(schema).validate({})
 
 
 async def authored_inputs():

@@ -31,6 +31,26 @@ def test_legacy_wave_selection_stays_unchanged():
         saved_semantic_plan({**config(), 'semanticOutputContract': None}, 'short-film')
 
 
+@pytest.mark.parametrize('content', [None, '', '  \n'])
+def test_missing_emit_never_falls_back_to_generic_mandate(tmp_path, monkeypatch, content):
+    import shutil
+    from pipeline.storyatom import semantic_profile
+    # Use the real pinned roster and all its real prompts, then damage one
+    # enabled emit in disposable code-asset fixtures. No paid dispatch occurs.
+    plan = saved_semantic_plan(config(), 'short-film')
+    original = semantic_profile.vendors_root() / 'story_atom' / 'agent_prompts'
+    copied = tmp_path / 'story_atom' / 'agent_prompts'
+    shutil.copytree(original, copied)
+    emit = copied / 'agents' / plan['calls'][-1]['agent'] / '2_emit.md'
+    if content is None:
+        emit.unlink()
+    else:
+        emit.write_text(content, encoding='utf-8')
+    monkeypatch.setattr(semantic_profile, 'vendors_root', lambda: tmp_path)
+    with pytest.raises(HandoffContractError, match='2_emit.md is missing or empty'):
+        saved_semantic_plan(config(), 'short-film')
+
+
 def test_profile_is_forwarded_to_mechanical_intake_only(tmp_path, monkeypatch):
     engine = SubprocessStoryAtomEngine()
     calls = []

@@ -1,0 +1,41 @@
+..............................F........................ [ 42%]
+..................................................................... [ 96%]
+....                                                                     [100%]
+================================== FAILURES ===================================
+_______ test_invalid_renderer_text_is_rejected_without_rewriting[ \n\t] _______
+C:\Users\thriv\AppData\Local\Programs\Python\Python312-arm64\Lib\asyncio\tasks.py:520: in wait_for
+    return await fut
+           ^^^^^^^^^
+C:\Users\thriv\AppData\Local\Programs\Python\Python312-arm64\Lib\asyncio\subprocess.py:201: in communicate
+    stdin, stdout, stderr = await tasks.gather(stdin, stdout, stderr)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\thriv\AppData\Local\Programs\Python\Python312-arm64\Lib\asyncio\subprocess.py:181: in _read_stream
+    output = await stream.read()
+             ^^^^^^^^^^^^^^^^^^^
+C:\Users\thriv\AppData\Local\Programs\Python\Python312-arm64\Lib\asyncio\streams.py:706: in read
+    block = await self.read(self._limit)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\thriv\AppData\Local\Programs\Python\Python312-arm64\Lib\asyncio\streams.py:713: in read
+    await self._wait_for_data('read')
+C:\Users\thriv\AppData\Local\Programs\Python\Python312-arm64\Lib\asyncio\streams.py:545: in _wait_for_data
+    await self._waiter
+E   asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+tests\test_ms_authored_frame_prompt.py:108: in test_invalid_renderer_text_is_rejected_without_rewriting
+    prepared=await prepare_image_director(**options)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+pipeline\directing\media.py:190: in prepare_image_director
+    await contract_call({'operation': 'validate', 'type': type_for('FrameIntent', intent), 'value': intent})
+pipeline\storyatom\contracts.py:62: in contract_call
+    stdout, _ = await asyncio.wait_for(proc.communicate(json.dumps(request, ensure_ascii=False, allow_nan=False).encode()), timeout=30)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\thriv\AppData\Local\Programs\Python\Python312-arm64\Lib\asyncio\tasks.py:519: in wait_for
+    async with timeouts.timeout(timeout):
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\thriv\AppData\Local\Programs\Python\Python312-arm64\Lib\asyncio\timeouts.py:115: in __aexit__
+    raise TimeoutError from exc_val
+E   TimeoutError
+=========================== short test summary info ===========================
+FAILED tests/test_ms_authored_frame_prompt.py::test_invalid_renderer_text_is_rejected_without_rewriting[ \n\t]
+1 failed, 127 passed, 20 subtests passed in 744.54s (0:12:24)

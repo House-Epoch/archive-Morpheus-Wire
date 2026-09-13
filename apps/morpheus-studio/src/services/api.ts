@@ -1612,19 +1612,19 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
       .map((frameId) => frameById.get(frameId))
       .filter((frame): frame is TimelineFrame => Boolean(frame)),
   }));
-  return {
-    ...snapshot,
-    project,
-    creativeConcept,
-    entities,
-    storyboardFrames,
-    timelineFrames,
-    comicPages,
-    beatFrameSets,
+  const normalized = {
+    ...snapshot, project, creativeConcept, entities, storyboardFrames,
+    timelineFrames, comicPages, beatFrameSets,
     timelineBeatSlots: snapshot.timelineBeatSlots || [],
-    messages: (snapshot.messages || []).map(normalizeAgentMessage),
-    reports,
+    messages: (snapshot.messages || []).map(normalizeAgentMessage), reports,
   };
+  // Partial websocket publications omit unchanged sections. Normalizing URLs
+  // must not turn that omission into an authoritative empty collection.
+  for (const field of ['entities', 'storyboardFrames', 'timelineFrames',
+    'comicPages', 'beatFrameSets', 'timelineBeatSlots', 'messages'] as const) {
+    if (snapshot[field] === undefined) Reflect.deleteProperty(normalized, field);
+  }
+  return normalized;
 }
 
 // ============================================================================

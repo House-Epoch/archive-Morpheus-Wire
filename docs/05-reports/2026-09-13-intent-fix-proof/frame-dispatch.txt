@@ -1,0 +1,9 @@
+test_last_position_before_any_frame_is_accepted (__main__.DispatchTests.test_last_position_before_any_frame_is_accepted) ... ok
+test_director_and_image_share_position_unknown_keeps_position (__main__.DispatchTests.test_director_and_image_share_position_unknown_keeps_position) ... ok
+test_legacy_run_is_unchanged (__main__.DispatchTests.test_legacy_run_is_unchanged) ... ok
+test_stop_and_stale_fence_cannot_consume_position (__main__.DispatchTests.test_stop_and_stale_fence_cannot_consume_position) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 16.763s
+
+OK

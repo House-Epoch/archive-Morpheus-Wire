@@ -292,22 +292,23 @@ interface MorpheusState {
   schemaUpdate: import('../types').SchemaUpdateRecord | null;
   hydrateWorkspace: (snapshot: {
     project: Project;
-    creativeConcept: CreativeConcept | null;
-    skeletonPlan: SkeletonPlan | null;
+    _incomplete?: boolean;
+    creativeConcept?: CreativeConcept | null;
+    skeletonPlan?: SkeletonPlan | null;
     outlineSockets?: OutlineSockets | null;
     entitySockets?: SocketSurface | null;
     scriptSockets?: SocketSurface | null;
     mediaSockets?: SocketSurface | null;
     outlinePackage?: OutlinePackageSnapshot | null;
     scriptsPackage?: ScriptsPackageSnapshot | null;
-    scriptText: string;
-    entities: Entity[];
-    storyboardFrames: StoryboardFrame[];
-    timelineFrames: TimelineFrame[];
+    scriptText?: string;
+    entities?: Entity[];
+    storyboardFrames?: StoryboardFrame[];
+    timelineFrames?: TimelineFrame[];
     comicPages?: ComicPage[];
     beatFrameSets?: BeatFrameSet[];
     timelineBeatSlots?: TimelineBeatSlot[];
-    dialogueBlocks: DialogueBlock[];
+    dialogueBlocks?: DialogueBlock[];
     workers?: WorkerStatus[];
     messages?: AgentMessage[];
     workflow?: WorkflowState;
@@ -872,6 +873,8 @@ export const useMorpheusStore = create<MorpheusState>()(
       hydrateWorkspace: (snapshot) => {
         let shouldPrecache = false;
         set((state) => {
+          // A failed projection must not clear a previously readable workspace.
+          if (snapshot._incomplete) return state;
           const projects = state.projects.some((project) => project.id === snapshot.project.id)
             ? state.projects.map((project) =>
                 project.id === snapshot.project.id
@@ -889,17 +892,18 @@ export const useMorpheusStore = create<MorpheusState>()(
           }
 
           shouldPrecache = true;
-          const incomingFrameIds = new Set(snapshot.timelineFrames.map((frame) => frame.id));
+          const timelineFrames = snapshot.timelineFrames ?? state.timelineFrames;
+          const incomingFrameIds = new Set(timelineFrames.map((frame) => frame.id));
           const selectedFrameId = state.selectedFrameId && incomingFrameIds.has(state.selectedFrameId)
             ? state.selectedFrameId
             : snapshot.beatFrameSets?.find((beatSet) => beatSet.selectedFrameId)?.selectedFrameId
-              ?? snapshot.timelineFrames[0]?.id
+              ?? timelineFrames[0]?.id
               ?? null;
           // The strip's pointer survives a poll — pages keep arriving during a
           // render, and resetting the selection every few seconds would drag
           // the operator back to page 1 mid-read. It only clears if the page
           // it names is genuinely gone from the issue.
-          const incomingPages = snapshot.comicPages ?? [];
+          const incomingPages = snapshot.comicPages ?? state.comicPages;
           const selectedComicPageId =
             state.selectedComicPageId
             && incomingPages.some((page) => page.id === state.selectedComicPageId)
@@ -925,31 +929,31 @@ export const useMorpheusStore = create<MorpheusState>()(
                 ? state.creativityLevel
                 : snapshot.project.creativityLevel,
             projects,
-            creativeConcept: snapshot.creativeConcept,
-            skeletonPlan: snapshot.skeletonPlan,
-            outlineSockets: snapshot.outlineSockets ?? null,
-            entitySockets: snapshot.entitySockets ?? null,
-            scriptSockets: snapshot.scriptSockets ?? null,
-            mediaSockets: snapshot.mediaSockets ?? null,
-            outlinePackage: snapshot.outlinePackage ?? null,
-            scriptsPackage: snapshot.scriptsPackage ?? null,
-            scriptText: snapshot.scriptText,
-            entities: snapshot.entities,
-            storyboardFrames: snapshot.storyboardFrames,
+            creativeConcept: snapshot.creativeConcept === undefined ? state.creativeConcept : snapshot.creativeConcept,
+            skeletonPlan: snapshot.skeletonPlan === undefined ? state.skeletonPlan : snapshot.skeletonPlan,
+            outlineSockets: snapshot.outlineSockets === undefined ? state.outlineSockets : snapshot.outlineSockets,
+            entitySockets: snapshot.entitySockets === undefined ? state.entitySockets : snapshot.entitySockets,
+            scriptSockets: snapshot.scriptSockets === undefined ? state.scriptSockets : snapshot.scriptSockets,
+            mediaSockets: snapshot.mediaSockets === undefined ? state.mediaSockets : snapshot.mediaSockets,
+            outlinePackage: snapshot.outlinePackage === undefined ? state.outlinePackage : snapshot.outlinePackage,
+            scriptsPackage: snapshot.scriptsPackage === undefined ? state.scriptsPackage : snapshot.scriptsPackage,
+            scriptText: snapshot.scriptText ?? state.scriptText,
+            entities: snapshot.entities ?? state.entities,
+            storyboardFrames: snapshot.storyboardFrames ?? state.storyboardFrames,
             comicPages: incomingPages,
-            timelineFrames: snapshot.timelineFrames,
-            beatFrameSets: snapshot.beatFrameSets || [],
-            timelineBeatSlots: snapshot.timelineBeatSlots || [],
+            timelineFrames,
+            beatFrameSets: snapshot.beatFrameSets ?? state.beatFrameSets,
+            timelineBeatSlots: snapshot.timelineBeatSlots ?? state.timelineBeatSlots,
             selectedFrameId,
             selectedComicPageId,
-            dialogueBlocks: snapshot.dialogueBlocks,
-            workers: snapshot.workers || [],
+            dialogueBlocks: snapshot.dialogueBlocks ?? state.dialogueBlocks,
+            workers: snapshot.workers ?? state.workers,
             // Conversation history is owned by /chat/conversations now. A
             // workspace poll can be empty or legacy-shaped, so preserve the
             // loaded conversation and let AgentChat apply explicit history
             // reads only.
             messages: state.messages,
-            workflow: snapshot.workflow || { approvals: {}, changeRequests: [] },
+            workflow: snapshot.workflow ?? state.workflow,
             // Allow snapshot to clear the banner by sending an explicit null —
             // a partial WS update that omits the field shouldn't accidentally
             // wipe a known block. Treat undefined as "no change", null/value as
@@ -970,7 +974,7 @@ export const useMorpheusStore = create<MorpheusState>()(
               snapshot.schemaUpdate === undefined
                 ? state.schemaUpdate
                 : snapshot.schemaUpdate,
-            reports: snapshot.reports || {},
+            reports: snapshot.reports ?? state.reports,
           };
         });
         // Fire a background preload pass only for the active workspace. Browser
