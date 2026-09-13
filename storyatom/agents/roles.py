@@ -411,7 +411,7 @@ The emit contract below defines a lossless wire encoding: the runtime copies
 your exact text and applies your explicit state edits. It derives chr_id and
 fixed execution tags; it never invents knowledge, silently truncates prose,
 fixes references, or requests another part. All chronology events remain in
-one call and every matching vw_ CID must appear in authoritative story order.'''
+one call and every matching vw_ CID must appear in authoritative story order.''' + '\n\n' + _EXISTING_IDENTITY
     return _node_mandate(spec)
 
 
