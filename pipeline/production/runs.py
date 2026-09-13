@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 from uuid import UUID, uuid5
+from core.cloud_errors import SupabaseRequestError
 
 from pipeline.directing.visual_capacity import (
     frozen_renderer_constraints,
@@ -102,8 +103,27 @@ class ProductionRuns:
         await self.get(project_id=project_id, user_id=user_id, run_id=run_id)
         if not reason.strip():
             raise ProductionRunError('Give the reason for ending this production plan')
-        return await self.client.rpc('morpheuswire_close_production_run', {'p_run_id': str(UUID(run_id)),
-            'p_owner_user_id': str(UUID(user_id)), 'p_expected_version': expected_version, 'p_reason': reason.strip()})
+        try:
+            return await self.client.rpc('morpheuswire_close_production_run', {'p_run_id': str(UUID(run_id)),
+                'p_owner_user_id': str(UUID(user_id)), 'p_expected_version': expected_version, 'p_reason': reason.strip()})
+        except SupabaseRequestError as exc:
+            if exc.database_code != 'P0001' or 'production_close_unsettled_usage' not in str(exc):
+                raise
+            # Ending a parked plan is also an explicit stop. Only the existing
+            # fenced cleanup worker may release never-submitted reservations;
+            # uncertain provider charges remain held. Never report closure yet.
+            jobs = await self.client.select_rows('morpheuswire_pipeline_jobs', filters={
+                'project_id': 'eq.' + project_id, 'owner_user_id': 'eq.' + str(UUID(user_id)),
+                'payload->ms_director->>run_id': 'eq.' + str(UUID(run_id)),
+                'job_key': 'in.(production_prepare,frame_generation,video_generation)',
+                'status': 'eq.error', 'order': 'updated_at.desc', 'limit': '1'})
+            if not jobs:
+                raise
+            await self.client.rpc('morpheuswire_request_production_stop', {
+                'p_run_id': str(UUID(run_id)), 'p_owner_user_id': str(UUID(user_id)),
+                'p_original_job_id': jobs[0]['id']})
+            raise ProductionRunError('Reservation cleanup is queued. Wait for it to finish, then confirm end again. '
+                'Existing provider charges remain recorded; unresolved requests must still be reconciled.') from exc
 
     async def _json(self, project_id: str, user_id: str, reference: dict, role: str, type_name: str | None = None) -> dict:
         artifact, content = await self.cloud.read(project_id=project_id, user_id=user_id,
