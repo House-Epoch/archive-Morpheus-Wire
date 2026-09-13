@@ -161,6 +161,24 @@ function enableDirectorDiagnostic(run = directorRun, stage: 'prepare' | 'frames'
 }
 
 describe('Navigation production recovery', () => {
+  it('keeps stopped plan review reachable after a browser reload without resuming expired work', async () => {
+    enableDirectorDiagnostic();
+    const paused: WorkerStatus = { ...directorWorker, status: 'paused', execution: {
+      state: 'paused', action: 'resume', retryable: true, jobKey: 'frame_generation',
+    } };
+    useMorpheusStore.setState({ workers: [paused], executionState: paused.execution! });
+    vi.mocked(API.productionRuns.get).mockResolvedValue({ run: directorRun, budget: {}, reviews: [],
+      execution: { automatic: true, status: 'stopped', stage: 'frames', requires_user_action: false,
+        message: 'Production stopped; paid results are retained', lanes: {
+          frames: { accepted: 0, total: 6, next_target: 'frame_1' },
+          clips: { accepted: 0, total: 0, next_target: null } } } });
+    render(<Navigation />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Production stopped. Review the saved plan to continue or end it.' }));
+    expect(await screen.findByRole('dialog', { name: 'Production recovery' })).toBeTruthy();
+    expect(API.productionRuns.startFromProject).not.toHaveBeenCalled();
+    expect(API.workers.retry).not.toHaveBeenCalled();
+  });
+
   it('opens expired plan review without dispatching paid work', async () => {
     enableDirectorDiagnostic();
     vi.mocked(API.productionRuns.get).mockResolvedValue({ run: directorRun, budget: {}, reviews: [],

@@ -1,6 +1,6 @@
 ---
 tags: [type/runbook, area/media, project/morpheus-wire]
-updated: 2026-09-05
+updated: 2026-09-13
 ---
 # MS executor evidence and renewal
 
@@ -9,6 +9,23 @@ request profiles, prices and transport evidence. Owner budget approval cannot
 create that evidence. See [[MS Paid Media and Output]] and [[MS Video Renderer Profiles]].
 
 ## Installed release
+
+Both production services now select
+`ms-executor-20260913-jpeg-xai-context32-v1`, SHA
+`e3eae375a7cac38608fa0a118d886f61eb2e506fbe24be6c38686cf6c6487159`.
+It expires **2026-09-20 06:17:02.192803 UTC**. It retains the seven verified
+transport proofs, JPEG and four xAI video profiles described below, with the
+already reviewed 32-image Director context limit. Fresh authenticated metadata
+and the official price/protocol comparison showed no relevant change.
+
+In cloud project `ms-canary-876b5859f3404157`, configuration artifact
+`4ff0ed27-21f7-5d43-a6a7-0c1cae8d58ad` has the registry SHA above; renewal review
+`7c622e0c-fd0f-5a9b-b7af-051343675751` has SHA
+`d9444679b07ff7e306e4cf831ca44fa0aa4589de6d66e05677f90f2dd6d5082b`.
+Renewal reread all paid attempts, input/output manifests, usage and settled
+ledger entries. It made no provider generation requests or wallet mutations.
+
+## Historical base release
 
 `MORPHEUSWIRE_MS_EXECUTOR_REVISION=ms-executor-20260905-jpeg-xai-v1` selects
 the active Supabase row with SHA-256
@@ -48,13 +65,11 @@ proof belongs to its separate project/run. These cloud records, not local log
 files or canary scratch, are the renewal authority. They prove transport and
 accounting, not accepted story quality or a finished film.
 
-## Staged quality release
+## Historical quality release
 
-`ms-executor-20260905-jpeg-xai-quality-v2` is stored and validated in Supabase,
-but **is not yet selected on the production services**. Deploy the reviewed
-compiler/decoder first, then select this exact revision on both web and worker
-and verify the deployed selection before calling it installed. The existing
-release above remains the service selection until that operator step.
+`ms-executor-20260905-jpeg-xai-quality-v2` was installed and has now expired.
+Its immutable evidence supplies the additional quality profiles retained in
+the renewed release. Do not select this expired revision for new requests.
 
 - Registry SHA: `1467054f3c99f4d7b05c1e0d0b636fc17f6dfd0c088c2f6339817ed75f73e5cf`.
 - Expiry: **2026-09-13 03:38:39.333600 UTC**, with the same seven-day renewal rules.
@@ -132,10 +147,20 @@ python -m scripts.ms_provider_evidence --report <absolute-scratch-report.json>
 
 ## Publish the reviewed revision
 
-Renewal is currently a manual service-role operation. There is **no committed
-one-command renewal/publish CLI and no automatic scheduler**. The initial
-installer was an operator script; that temporary file is not a production
-dependency. Use these committed APIs for a repeatable reviewed publication:
+Renewal remains an explicit operator decision; there is no automatic scheduler.
+The committed command verifies the seven existing transport proofs, collects
+fresh metadata, compares the account/schema/model identities, and persists its
+review and candidate to Storage before a plain registry insert:
+
+```powershell
+python -m scripts.ms_executor_renewal --revision <new-unique-revision> --reviewed-prices '<dated official price and protocol comparison>' --publish
+```
+
+Omit `--publish` to create only the immutable review and candidate artifacts.
+The price argument is a real operator review, never a substitute for checking
+the official sources. Existing revision IDs are refused. After an uncertain
+insert, inspect that exact registry revision and cloud candidate before retrying.
+The command implements these publication requirements:
 
 1. Build a new `ms.executor_config/v1` from the exact cloud registry value.
    Give it a new unique `revision`, dated `recorded_at`, and bounded

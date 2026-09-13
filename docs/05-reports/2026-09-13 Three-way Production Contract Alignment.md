@@ -66,3 +66,6 @@ New executor: `ms-executor-20260913-jpeg-xai-context32-v1`, SHA `e3eae375a7cac38
 ### Idle plan closure recovery
 Browser confirmation reproduced production_close_unsettled_usage with one unused observation reservation. Ending an owned, failed plan now queues the existing fenced production_stop cleanup after that exact SQL rejection, then asks the owner to confirm closure after reconciliation. Unknown provider charges remain held; stale-version and active-work errors never trigger cleanup. Six focused closure tests and 90 existing production/worker tests passed.
 
+
+Live cleanup released the exact unused observation reservation to zero, kept committed cost 772392 micro-USD, and reported zero unresolved attempts. A deployment reload exposed another UI dead end: a stopped owned plan fell through to generic Resume and failed stage authorization. The main control now opens the owned stopped plan review, while active workers retain Pause. Navigation regression suite: 53 passed. Gateway latency/stall probe passed; dedicated-account smoke remains outstanding.
+

@@ -374,17 +374,18 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
             setDirectorReviewStage((full.reviews || []).find(item => item.decision === 'pending' && item.current !== false)?.stage || null);
             // The owned run endpoint exposes a diagnostic only for its latest
             // needs_input result. Reviewing it must precede a new stage grant.
+            const stoppedPlan = full.execution?.status === 'stopped' && full.run.status !== 'closed';
             const needsInput = full.run.run_id === current.run.run_id
               && full.run.status !== 'closed' && full.run.context.mode === 'ms.director'
               && full.run.context.project_id === projectId
-              && Boolean(full.diagnostic);
+              && (Boolean(full.diagnostic) || stoppedPlan);
             setDirectorNeedsInputProject(needsInput ? projectId : null);
-            setDirectorRecoveryAction(needsInput ? productionRecoveryAction(full.diagnostic) : null);
-            setDirectorReplacement(needsInput && (full.diagnostic?.replacement || full.diagnostic?.resolution?.action === 'review_production_plan')
-              ? { projectId, stage: (full.diagnostic.replacement?.stage || full.diagnostic.stage) === 'clips' ? 'clips' : 'frames' } : null);
+            setDirectorRecoveryAction(needsInput ? stoppedPlan ? 'review_plan' : productionRecoveryAction(full.diagnostic) : null);
+            setDirectorReplacement(needsInput && (stoppedPlan || full.diagnostic?.replacement || full.diagnostic?.resolution?.action === 'review_production_plan')
+              ? { projectId, stage: (full.diagnostic?.replacement?.stage || full.diagnostic?.stage || full.execution?.stage) === 'clips' ? 'clips' : 'frames' } : null);
             const reason = String(full.diagnostic?.reason || '');
             setDirectorNeedsInputMessage(needsInput && !full.diagnostic?.replacement
-              ? (full.diagnostic?.message || formatBlockedReason(reason))
+              ? (stoppedPlan ? 'Production stopped. Review the saved plan to continue or end it.' : full.diagnostic?.message || formatBlockedReason(reason))
               : null);
             setDirectorReadyPlan(readyDirectorPlan(projectId, current.run.run_id, full));
           }
@@ -691,9 +692,10 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     && shellExecution?.state !== 'failed' && !hasRevisionRetryAction;
 
   // A retained diagnostic can outlive the next stage's start. It must never
-  // take over the active Pause/Stop control or an explicitly paused transport.
+  // take over the active Pause/Stop control. An owned stopped plan still needs
+  // its review dialog so the owner can complete cleanup and end the old plan.
   const directorNeedsInputAction = directorNeedsInputProject === directorProjectId
-    && Boolean(directorProjectId) && !hasInflightWorker && !isStagePaused;
+    && Boolean(directorProjectId) && !hasInflightWorker && (!isStagePaused || directorRecoveryAction === 'review_plan');
   const directorReviewAction = !hasInflightWorker && !isStagePaused ? directorReviewStage : null;
   // The current run's queue and acceptance pointers supersede only the old
   // video failure. Other current failures, including export, retain recovery.
@@ -894,7 +896,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   forceRetry={hasRevisionRetryAction && !directorNeedsInputAction}
                   failureMessage={failureMessage}
                   isBusy={isContinuing || isRetrying || isTransportBusy}
-                  isPaused={isStagePaused && !hasRevisionRetryAction}
+                  isPaused={isStagePaused && !hasRevisionRetryAction && !directorNeedsInputAction}
                   disabled={
                     directorCompleted || (directorNeedsInputAction && directorRecoveryAction !== 'resume' && directorRecoveryAction !== 'review_replacement' && directorRecoveryAction !== 'review_plan') ? true : directorNeedsInputAction || directorReadyAction || directorReviewAction ? isContinuing : hasRevisionRetryAction
                       ? isRetrying
