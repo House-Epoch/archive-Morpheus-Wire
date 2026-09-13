@@ -1,0 +1,17 @@
+{
+  "release": "ms.frame-prompts/2.0.0",
+  "roles": [
+    "image_director"
+  ],
+  "renderer_prompt_policy": "ms.frame-prompt-authority/v1",
+  "files": [
+    {
+      "path": "shared.md",
+      "sha256": "6f03463686a1e6c1ab57b9f043ff130619900420ac37f2ce6ccc579ca3e95166"
+    },
+    {
+      "path": "frame.md",
+      "sha256": "c7c7a63379d0d61a5ac661c4cd5f38a91c8f1baec95b1d241239fa28f4554f5a"
+    }
+  ]
+}

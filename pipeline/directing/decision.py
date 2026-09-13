@@ -8,6 +8,9 @@ from pipeline.directing.media import PreparedImageDirector
 from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE, SEMANTICS_RELEASES
 from pipeline.directing.contract_version import version_fields, require_same_version
 from pipeline.storyatom.contracts import contract_call
+from pipeline.directing.frame_prompt_contract import (
+    FramePromptContractError, authored_frame_prompt_enabled, validate_authored_renderer_prompt,
+)
 
 
 def _story_atom_frame_envelope(envelope: dict) -> dict:
@@ -46,7 +49,15 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     if not isinstance(result, dict):
         raise DirectorInputError("Ready image direction requires one complete result")
     contract_version = require_same_version(task["CALL"], task["TARGET_FRAME"]["intent"], envelope, result)
-    if contract_version and "renderer_prompt" in result:
+    try:
+        authored_prompt = authored_frame_prompt_enabled(task["CALL"])
+        if authored_prompt:
+            if prepared.assembled.prompt_release != task["CALL"]["prompt_release"]:
+                raise FramePromptContractError("Prepared and saved frame prompt releases disagree")
+            validate_authored_renderer_prompt(result)
+    except FramePromptContractError as exc:
+        raise DirectorInputError(str(exc)) from exc
+    if contract_version and "renderer_prompt" in result and not authored_prompt:
         raise DirectorInputError("V2 frame semantics cannot author the legacy renderer_prompt extension")
     if prepared.assembled.prompt_release not in {LEGACY_RELEASE, *SEMANTICS_RELEASES}:
         _validate_renderer_prompt(result)

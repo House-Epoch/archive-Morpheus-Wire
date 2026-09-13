@@ -6,6 +6,11 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from pipeline.directing.frame_prompt_contract import (
+    FRAME_PROMPT_RELEASE, FRAME_PROMPT_SCHEMA_ID, FramePromptContractError,
+    authored_frame_prompt_enabled,
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = ROOT / "docs/02-redesign/ms-handoff"
 RELEASE = "ms.directors/1.1.0"
@@ -38,6 +43,20 @@ def release_path(relative: str, prompt_release: str = RELEASE) -> Path:
 
 
 def verify_release(prompt_release: str = RELEASE) -> dict:
+    if prompt_release == FRAME_PROMPT_RELEASE:
+        spec = ROOT / ("agent_prompts/releases/" + prompt_release.replace("/", "-"))
+        release = json.loads((spec / "release.json").read_text(encoding="utf-8"))
+        if (release.get("release") != FRAME_PROMPT_RELEASE
+                or release.get("roles") != ["image_director"]
+                or not isinstance(release.get("files"), list)
+                or len(release["files"]) != 2
+                or {entry.get("path") for entry in release["files"]} != {"shared.md", "frame.md"}):
+            raise DirectorInputError("Invalid authored-frame release manifest")
+        for entry in release["files"]:
+            content = (spec / entry["path"]).read_bytes().replace(b"\r\n", b"\n")
+            if hashlib.sha256(content).hexdigest() != entry.get("sha256"):
+                raise DirectorInputError("Authored-frame prompt release drift")
+        return release
     if prompt_release in SEMANTICS_RELEASES:
         spec = ROOT / ('agent_prompts/releases/' + prompt_release.replace('/', '-'))
         release = json.loads((spec / 'release.json').read_text(encoding='utf-8'))
@@ -100,9 +119,13 @@ def assemble(role: str, task: dict) -> AssembledDirector:
     if (
         call.get("agent_role") != role
         or role == "image_director"
-        and prompt_release not in {RELEASE, LEGACY_RELEASE, *SEMANTICS_RELEASES}
+        and prompt_release not in {RELEASE, LEGACY_RELEASE, FRAME_PROMPT_RELEASE, *SEMANTICS_RELEASES}
     ):
         raise DirectorInputError("CALL release/role mismatch")
+    try:
+        authored_frame_prompt_enabled(call)
+    except FramePromptContractError as exc:
+        raise DirectorInputError(str(exc)) from exc
     if call.get("execution_mode") not in ("production", "evaluation"):
         raise DirectorInputError("Explicit execution mode required")
     if not call.get("decision_id") or not isinstance(call.get("reference_binding_ids"), list):
@@ -145,7 +168,7 @@ def assemble(role: str, task: dict) -> AssembledDirector:
                 for leaf in ("1_role", "3_thinking", "2_emit")
             ),
         ]
-    if prompt_release in SEMANTICS_RELEASES:
+    if prompt_release in SEMANTICS_RELEASES or prompt_release == FRAME_PROMPT_RELEASE:
         from pipeline.directing.contract_version import DIRECTOR_V2, require_same_version
         if require_same_version(call, task[target]['intent']) != DIRECTOR_V2:
             raise DirectorInputError('New prompt requires explicit frozen v2 authority')
@@ -155,6 +178,9 @@ def assemble(role: str, task: dict) -> AssembledDirector:
         paths = [spec / 'shared.md', spec / ('frame.md' if role == 'image_director' else 'video.md')]
         if not isinstance(task['EXECUTION'].get('director_response_schema'), dict):
             raise DirectorInputError('New Director prompt requires its exact versioned response schema')
+        if (prompt_release == FRAME_PROMPT_RELEASE
+                and task['EXECUTION']['director_response_schema'].get('$id') != FRAME_PROMPT_SCHEMA_ID):
+            raise DirectorInputError('Authored-frame request requires the extended response schema')
     instruction = "\n\n".join(path.read_text(encoding="utf-8") for path in paths)
     if role == "video_director" and prompt_release not in SEMANTICS_RELEASES:
         from pipeline.directing.director_renderer_prompt import instruction_for

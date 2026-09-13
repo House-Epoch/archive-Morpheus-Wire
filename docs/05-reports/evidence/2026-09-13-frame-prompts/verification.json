@@ -1,0 +1,25 @@
+{
+  "packet": "lead-frame-prompt-20260913-v1",
+  "base_sha": "7ea55a4f48d14f34c2bb2d686cb6717b6896c007",
+  "vendor_sha": "d9438e1f2ca211553c9360845e029eedeb173814",
+  "environment": "Linux / Python 3.13.5 / selected-source namespace checkout",
+  "baseline_selected_tests": 97,
+  "candidate_selected_tests": 117,
+  "new_pure_tests": 20,
+  "new_full_checkout_cases_written_not_executed": 13,
+  "failures": 0,
+  "skips": 0,
+  "byte_compilation": "passed",
+  "scope": "Pure schema/policy/release/assembly and prior selected-module tests; not installed vendor, full repository, cloud, compiler, browser, provider or live proof",
+  "git_blobs": {
+    "pipeline/directing/frame_prompt_contract.py": "12de40b1422c231d4b34f1881f4943af2bcffb62",
+    "pipeline/directing/prompts.py": "a421eb0d9ecc0bd22043e57ce07ce3682dd5c36c",
+    "pipeline/directing/decision.py": "31075eda8a6fe5f911dd899a185e2952a2871ccf",
+    "pipeline/directing/media.py": "a120c1e6e7db8430d4c80efb07aa6b4c6d676e46",
+    "tests/test_frame_prompt_contract.py": "be77b4bc0d11d3c46ace6689d61ed1009eab5782",
+    "tests/test_ms_authored_frame_prompt.py": "efc0914af701968697c2661a51912e74093e8c1c",
+    "agent_prompts/releases/ms.frame-prompts-2.0.0/shared.md": "843f1ab71df9e2a04ff2982e4d222bbc50ae2f92",
+    "agent_prompts/releases/ms.frame-prompts-2.0.0/frame.md": "a850e7c7665fb8be8dddd7866e79079b5ca8885f",
+    "agent_prompts/releases/ms.frame-prompts-2.0.0/release.json": "14348c8441454a55ae864ace7df604f7a260a6c8"
+  }
+}

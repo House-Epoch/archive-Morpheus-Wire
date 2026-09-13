@@ -22,6 +22,9 @@ from pipeline.production.artifacts import Artifact, CloudArtifacts
 from pipeline.directing.contract_version import type_for, require_same_version
 from pipeline.directing.observed_state import validate_observation
 from pipeline.storyatom.contracts import contract_call
+from pipeline.directing.frame_prompt_contract import (
+    FramePromptContractError, authored_frame_prompt_enabled, frame_prompt_response_schema,
+)
 
 _IMAGE_TYPES = {'PNG': 'image/png', 'JPEG': 'image/jpeg', 'WEBP': 'image/webp'}
 _REFERENCE_ROLES = {
@@ -167,6 +170,17 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     assemble('image_director', value)
     if value['PROJECT'].get('project_id') != project_id:
         raise DirectorInputError('Director project does not match the authorized project')
+    # Check the complete response schema against the installed vendor before
+    # any reference fetch or paid reasoning request. Restoration follows the
+    # same path; an installed release never silently widens a saved contract.
+    if authored_frame_prompt_enabled(value['CALL']):
+        base = (await contract_call({'operation': 'schema', 'type': 'AgentEnvelopeV2'}))['result']
+        try:
+            expected_schema = frame_prompt_response_schema(base)
+        except FramePromptContractError as exc:
+            raise DirectorInputError(str(exc)) from exc
+        if value['EXECUTION'].get('director_response_schema') != expected_schema:
+            raise DirectorInputError('Saved authored-frame schema differs from the installed contract')
     manifest = value['CALL']['context_manifest']
     await contract_call({'operation': 'validate', 'type': 'ContextManifest', 'value': manifest})
     if not manifest['complete'] or manifest['unresolved_required_ids']:

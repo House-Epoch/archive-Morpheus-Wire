@@ -1,0 +1,37 @@
+Packet: lead-frame-prompt-20260913-v1
+Environment: Linux, Python 3.13.5, selected-source namespace checkouts.
+These are terminal summaries, not full-repository or production results.
+
+Baseline recovered selected-module bundle:
+python -m unittest discover -s tests -p 'test_*.py' -v
+----------------------------------------------------------------------
+Ran 97 tests in 0.011s
+
+OK
+Exit: 0
+
+Candidate selected modules, before adding the installed-checkout integration module:
+python -m unittest discover -s tests -p 'test_*.py' -v
+----------------------------------------------------------------------
+Ran 117 tests in 0.024s
+
+OK
+Exit: 0
+
+New pure module independently:
+python -m unittest discover -s tests -p 'test_frame_prompt_contract.py' -v
+----------------------------------------------------------------------
+Ran 20 tests in 0.117s
+
+OK
+Exit: 0
+
+python -m compileall -q pipeline/directing tests
+Exit: 0
+
+The pure tests use synthetic schema data and actual new release files, not the
+installed vendor. The new tests/test_ms_authored_frame_prompt.py contains 13
+parameterized full-checkout cases. They were byte-compiled, NOT executed in this
+environment. Full supported Python 3.12, vendor subprocess, storage/compiler,
+packaged-image and broader acceptance proof remain for the local verifier.
+The lead retains the full verbose local logs with the downloadable evidence.
