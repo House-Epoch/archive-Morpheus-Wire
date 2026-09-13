@@ -130,3 +130,18 @@ read-only reader to the exact production checkpoint selects only wave 3.5 and
 does not change any cloud pointer or paid record. Release verification remains
 required before one bounded Viewer replacement; no such replacement has yet
 been submitted.
+
+A further credential-free cold audit found Presence assignment fields leaking
+into earlier and concurrent semantic inputs. Story Atom #132, merged as
+`df2a148f4ed392f03664b559bf53633aac0eaf31`, excludes only those later-owned
+fields from these request views. The real repaired reader reproduces all
+original request and accepted-artifact hashes for Dialogue, Chrono, movement,
+states, and Presence; Viewer alone remains incomplete. The graph and all 22
+paid-call rows are unchanged. A replacement receives bounded text-index
+validation feedback bound to the exact prior request, without synthesizing
+missing semantics or resetting the repair budget.
+
+SDK focused validation: 20 passed and 44 subtests passed. Frozen full suite:
+189 failed, 1,897 passed, 3,277 subtests passed; no new or removed failure
+identity against published f609fbcd. Both consumer pin authorities now target
+the merged SDK commit. Full consumer CI and deployment gates remain pending.
