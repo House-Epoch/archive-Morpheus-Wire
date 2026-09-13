@@ -1,0 +1,45 @@
+{
+  "scope": "Selected-module unit verification, not a full checkout or runtime acceptance",
+  "base_sha": "aa801f2fe8629fe0175bcede6397af80421b16bc",
+  "implementation_commit": "df8d907765d5084098f7bbf1e99d161c1f0880a5",
+  "python": "3.13.5",
+  "platform": "Linux",
+  "files": [
+    {
+      "path": "pipeline/directing/sequential_contract.py",
+      "bytes": 10828,
+      "git_blob_sha": "c5119034100f3aae749f2c8fa7365f11e70d3b77",
+      "sha256": "ce4b83dc759faa213f2c9f0b57ce9fb3faa083126f2268140c5b833a079e90ce"
+    },
+    {
+      "path": "pipeline/directing/director_cache.py",
+      "bytes": 7537,
+      "git_blob_sha": "1da27c3a00b2fa3dabc91fde7ee5a4e7d224d9b0",
+      "sha256": "d84ec3ec816220656fa51cdeb89907b6aba98fd21d390b5a5f2c1343c051d1bf"
+    },
+    {
+      "path": "pipeline/directing/reference_bindings.py",
+      "bytes": 5531,
+      "git_blob_sha": "bbfc21deac758b84bfdb031b921f7d579e9e1139",
+      "sha256": "4d6f31038ba8f4900eb2d0010abd7f9b5f11d6b75d3885d84ecb627ea926f4bb"
+    },
+    {
+      "path": "tests/test_director_cache_layout_v2.py",
+      "bytes": 5479,
+      "git_blob_sha": "3642bf4dcf71e81b2c9dcac7a9b35439911bbaca",
+      "sha256": "fce6cd32d41c68825f56da15f17758b66e31f952dd47e24a327e73d35c0e65eb"
+    },
+    {
+      "path": "tests/test_sequential_direction_contract.py",
+      "bytes": 9457,
+      "git_blob_sha": "aabeb7150f6d7e7179fa10777a59648743da56d1",
+      "sha256": "241257f3054c72b29a2b1e7dd8ff3783efc6e45975cef77033e625f9c8f0585e"
+    },
+    {
+      "path": "tests/test_state_reference_closure.py",
+      "bytes": 4013,
+      "git_blob_sha": "d79bad3cbe190f7c2fb2ea60ad2284d439d84f08",
+      "sha256": "93ce6d0d48f1a429e3bc134563443d3bbd955c87fc0cb8672b5f4991dffcae64"
+    }
+  ]
+}
