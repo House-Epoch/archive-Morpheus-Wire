@@ -22,6 +22,16 @@ WAVE_7 = ("blocking_agent", "atmosphere_agent", "sfx_agent")
 
 
 class TableShapeTests(unittest.TestCase):
+    def test_morpheus_profile_excludes_viewer_but_global_roster_keeps_it(self) -> None:
+        standalone = resolve_policy("balanced", "feature-length")
+        morpheus = resolve_policy("balanced", "feature-length", consumer="morpheus")
+
+        self.assertIn("viewer_agent", [spec.name for spec in agents_for("3.5", standalone)])
+        self.assertNotIn("viewer_agent", [spec.name for spec in agents_for("3.5", morpheus)])
+        self.assertIn("movement_action_agent", [spec.name for spec in agents_for("3.5", morpheus)])
+        self.assertIn("states_agent", [spec.name for spec in agents_for("3.5", morpheus)])
+        self.assertIn("presence_agent", [spec.name for spec in agents_for("3.5", morpheus)])
+
     def test_roster_rows_have_unique_names(self) -> None:
         rows = [spec.name for wave in WAVE_ORDER for spec in agents_at(wave)]
         self.assertEqual(len(rows), len(set(rows)))
