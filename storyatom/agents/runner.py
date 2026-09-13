@@ -714,6 +714,10 @@ async def call_agent(
             previous_chrono_response(store, scope), len(registry(store, "spk_", scope=scope))
         )
         user_text += repair_diagnostic
+    elif spec.name == "viewer_agent":
+        from storyatom.waves.viewer_contract import replacement_diagnostic
+        repair_diagnostic = replacement_diagnostic(store, authoring_sequence)
+        user_text += repair_diagnostic
     if spec.name in VIDEO_AGENT_NAMES:
         user_text = _video_graph_context(
             store, subject, scope, user_text, spec.name
