@@ -243,13 +243,20 @@ class ProductionRuns:
     async def create(self, *, project_id: str, user_id: str, run_id: str, authoring_revision: str,
                      plan: dict, revision_stamp: dict, review_policy: str = 'automatic_clear', refs: dict | None = None,
                      desired_frame_count: int | None = None, web_build_revision: str | None = None,
-                     director_contract_version: str | None = None) -> dict:
+                     director_contract_version: str | None = None, sequential_policy: dict | None = None) -> dict:
         await self.cloud.authorize(project_id, user_id)
         run_id = str(UUID(run_id))
         if not authoring_revision or review_policy not in POLICIES:
             raise ProductionRunError('An authored revision and explicit review policy are required')
         # IDs may name future owner outputs; refs alone indicate existence.
         revision_stamp = frozen_revisions(run_id, revision_stamp)
+        if sequential_policy is not None:
+            from pipeline.directing.sequential_contract import SequentialPolicy
+            saved_policy = SequentialPolicy.from_document(sequential_policy)
+            if (saved_policy.story_revision != revision_stamp['story_revision']
+                    or desired_frame_count != saved_policy.frame_budget):
+                raise ProductionRunError('Sequential frame policy must match the initialization target and story revision')
+            sequential_policy = saved_policy.document()
         from pipeline.production.spend_envelope import validate_spend_authorization
         validate_spend_authorization(plan)
         await contract_call({'operation': 'validate', 'type': 'RevisionStamp', 'value': revision_stamp})
@@ -270,6 +277,8 @@ class ProductionRuns:
                 'desired_frame_count': desired_frame_count,
                 'accepted_frames': 0,
             }}
+        if sequential_policy is not None:
+            context['sequential_policy'] = sequential_policy
         # Creation retries must reproduce the original content-addressed
         # context, even across web deployments. Unknown historical attribution
         # stays unknown. The creation RPC still verifies every authority input;
