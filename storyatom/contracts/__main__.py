@@ -18,7 +18,10 @@ def main() -> int:
         request = json.load(sys.stdin)
         operation = request["operation"]
         result = None
-        if operation == "resolve_appearances":
+        if operation == "graph_capability":
+            from .graph_authority import capability
+            result = capability()
+        elif operation == "resolve_appearances":
             from .appearance import resolve_appearances
             result = resolve_appearances(**request['context'])
         elif operation == "semantic_profile":

@@ -216,6 +216,9 @@ class RunnerDispatchTests(unittest.IsolatedAsyncioTestCase):
         return Payload(system="sys", user="usr", segments=[], prefix_hash="p", images=[])
 
     async def _dispatch(self, spec, pool: Any) -> tuple[mock.AsyncMock, mock.AsyncMock]:
+        from storyatom.store.db import Store
+        store = Store(Path(":memory:"), "fixture")
+        self.addCleanup(store.close)
         sol = mock.AsyncMock(return_value=_answer("openai", "gpt-5.6-sol"))
         plain = mock.AsyncMock(return_value=_answer("xai", "grok-4.3"))
         with mock.patch.object(runner_module, "chat_json_sol_tier", new=sol), mock.patch.object(
@@ -225,7 +228,7 @@ class RunnerDispatchTests(unittest.IsolatedAsyncioTestCase):
                 spec=spec,
                 payload=self._payload(),
                 client=object(),
-                store=mock.Mock(),
+                store=store,
                 run="run1",
                 client_pool=pool,
             )

@@ -214,7 +214,7 @@ DIRECTIVES: dict[str, str] = {
 # `chr_.dialogue[]` (`UNCLAIMED_DIALOGUE`), not by extent-overlap with the
 # chrono index. Putting dlg_ in this list would reintroduce mode B as a hunt.
 READING_PREFIXES: tuple[str, ...] = (
-    "rel_", "nar_", "ke_", "cfl_", "thm_", "lore_", "arc_", "vw_",
+    "rel_", "nar_", "ke_", "cfl_", "thm_", "lore_", "arc_",
 )
 
 # The tier that cannot hold words. `xtr_` used to be here and is not any more:

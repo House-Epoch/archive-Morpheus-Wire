@@ -30,8 +30,8 @@ class SubmissionJournal(Protocol):
 
 
 _factory = None
-_legacy_resolver = None
 _current = ContextVar('storyatom_submission', default=None)
+_audience = ContextVar('storyatom_optional_audience', default='')
 PERSISTENCE_MARGIN_SECONDS = 120.0
 
 
@@ -43,18 +43,6 @@ def configure_submission_journal(factory):
 
 def journal_enabled():
     return _factory is not None
-
-
-def configure_legacy_reconciliation(resolver):
-    """Optional host authority; absent by default and unrelated to ordinary retry."""
-    global _legacy_resolver
-    _legacy_resolver = resolver
-
-
-async def legacy_reconciliation(store, identity):
-    if _factory is None or _legacy_resolver is None or identity['agent'] != 'viewer_agent':
-        return None
-    return await _legacy_resolver(store, identity)
 
 
 def fingerprint(value):
@@ -97,10 +85,12 @@ def journaled(function):
         if replacement:
             identity['reconciliation_id'] = replacement['grant_id']
         token = _current.set((_factory(store, identity), identity))
+        audience_token = _audience.set(getattr(kwargs.get('payload'), 'audience_context', ''))
         try:
             return await function(**kwargs)
         finally:
             _current.reset(token)
+            _audience.reset(audience_token)
     return wrapped
 
 
@@ -134,8 +124,13 @@ retrieval_started is deliberately not replayable after an interrupted delivery.
     request = {'url': url, 'body': wire, 'provider': client.provider,
                'model': client.model, 'conversation_id': client.conv_id,
                'request_fingerprint': fingerprint({'url': url, 'body': wire, 'conversation_id':client.conv_id})}
+    if _audience.get():
+        request['audience_context'] = _audience.get()
     async with asyncio.timeout(PERSISTENCE_MARGIN_SECONDS):
         row = await journal.prepare(identity, request, caps)
+    retained = row.get('_retained_request')
+    if retained is not None:
+        wire, url = retained['body'], retained['url']
     if row['state'] in ('response_received', 'validated', 'accepted'):
         return json.loads(await journal.response(row))
     async with asyncio.timeout(client.timeout):
@@ -145,6 +140,31 @@ retrieval_started is deliberately not replayable after an interrupted delivery.
     async with asyncio.timeout(PERSISTENCE_MARGIN_SECONDS):
         await journal.receive(row, raw, None)
     return json.loads(raw)
+
+
+def canonical_request_fingerprint(request):
+    """Compare saved transport excluding only the separately recorded suffix.
+
+    Optional context can disappear without preventing retrieval of a paid
+    canonical request. Every other message, image, model and setting must match.
+    The original complete wire request remains the one sent or retrieved.
+    """
+    from copy import deepcopy
+    body = deepcopy(request['body'])
+    text = request.get('audience_context')
+    if text:
+        suffix = '\n\n' + text
+        messages = [message for message in body['messages'] if message['role'] == 'user']
+        content = messages[-1]['content']
+        block = next((part for part in content if part.get('type') == 'text'), None) if isinstance(content, list) else None
+        actual = block['text'] if block is not None else content
+        if not isinstance(actual, str) or not actual.endswith(suffix):
+            raise SubmissionUnknown('Optional context differs from its recorded transport suffix')
+        if block is not None:
+            block['text'] = actual[:-len(suffix)]
+        else:
+            messages[-1]['content'] = actual[:-len(suffix)]
+    return fingerprint({'url': request['url'], 'body': body, 'conversation_id': request['conversation_id']})
 
 
 async def _exchange(client, wire, headers, url, row, journal, caps, sleep):

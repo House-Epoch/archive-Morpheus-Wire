@@ -153,7 +153,8 @@ class TestGenericSystem(ContextTestCase):
         """A single agent name in segment 1 is a per-agent prefix in disguise."""
         for namespace in canon.NAMESPACES.values():
             self.assertNotIn(namespace.prefix, GENERIC_SYSTEM)
-            self.assertNotIn(namespace.agent, GENERIC_SYSTEM)
+            if namespace.agent:  # Historical namespaces have no active owner.
+                self.assertNotIn(namespace.agent, GENERIC_SYSTEM)
 
     def test_generic_system_is_the_whole_system_message(self) -> None:
         payload = self.payload(Spec("chrono_agent", "3"))

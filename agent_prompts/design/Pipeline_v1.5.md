@@ -1,3 +1,5 @@
+> **Historical reference (before graph authority v2).** Viewer protocols described here are retired and do not govern current execution. Current authority is `storyatom/contracts/graph_authority.py`; optional text context is `storyatom/context/audience.py`.
+
 ---
 aliases: [Story Atom v1.5, lens pipeline, v1.5 plan, the pipeline]
 tags: [type/plan, project/story-atom, area/architecture, status/built]

@@ -20,6 +20,7 @@ __all__=["CUT_PREFIXES","DIALOGUE_PREFIXES","PRE_INDEX_PREFIXES","WAVE_1_PREFIXE
 "serialize","wave_registries"]
 
 def _execution_wave(prefix:str)->str|None:
+    if prefix in canon.LEGACY_NAMESPACES:return None
     ns=canon.NAMESPACES.get(prefix)
     if ns is None:return None
     spec=AGENTS.get(ns.agent)

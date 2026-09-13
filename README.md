@@ -142,9 +142,10 @@ flowchart TD
     W3 --> DX[Wave 3.2 · dlgx_agent<br/>freedom_gated · grok-4.3<br/>NOT CALLED under STRICT]
     DX --> AR[Wave 3.4 · arc_agent]
     AR --> W35
+    AR -.-> AC[Optional audience_context · text artifact outside Store]
+    AC -.-> SEAM
 
     subgraph W35[Wave 3.5 · Cross-reading · grok-4.3]
-        VW[viewer_agent]
         MO[movement_action_agent]
         ST[states_agent]
         PRE[presence_agent<br/>patches applies]
@@ -451,7 +452,7 @@ OpenAI Sol at high reasoning effort; no other agent receives that override.
 | 3 | chrono · relation · faction · lore | grok-4.3 | interpretation; chrono is scope-sensitive |
 | **3.2** | dlgx | **grok-4.3** | `freedom_gated`; **not called** under STRICT |
 | 3.4 | arc | grok-4.3 | per-cast, before movement |
-| 3.5 | viewer · movement_action · states · presence | grok-4.3 | presence patches `applies` |
+| 3.5 | movement_action · states · presence | grok-4.3 | presence patches `applies` |
 | 4 | scene · cuts · page | grok-4.3 | one of the three, by scope |
 | **5** | beat · panel | **deepseek-v4** | elaborates a supplied list under a band |
 | **6** | frame | **deepseek-v4** | skipped on comic; largest film/trailer fan-out |

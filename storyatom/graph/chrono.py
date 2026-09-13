@@ -42,7 +42,6 @@ class TemporalFault:
 # (cast_, loc_, prop_, lore_, rel_ objects, …) are allowed to exist without a
 # chr_ coordinate; their manifestations are not.
 TEMPORAL_NAMESPACES: tuple[str, ...] = (
-    "vw_",
     "dlgx_",
     "mov_",
     "state_",
@@ -56,7 +55,6 @@ TEMPORAL_NAMESPACES: tuple[str, ...] = (
 # Derived coverage rows. Keys are diagnostic labels, not agent names.
 LENS_COVERAGE: tuple[tuple[str, str, str], ...] = (
     ("chrono", "chr_", "self"),
-    ("viewer", "vw_", "chr_id"),
     ("dialogue", "dlgx_", "chr_id"),
     ("motion", "mov_", "chr_events"),
     ("state", "state_", "applies"),
@@ -201,7 +199,6 @@ def temporal_grounding_problems(store: Store, *, scope: str | None = None) -> li
         return []
     faults: list[TemporalFault] = []
     field_by_prefix = {
-        "vw_": "chr_id",
         "dlgx_": "chr_id",
         "mov_": "chr_events",
         "state_": "applies",

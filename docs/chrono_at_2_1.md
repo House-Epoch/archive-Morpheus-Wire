@@ -1,3 +1,5 @@
+> **Historical reference (before graph authority v2).** Viewer protocols described here are retired and do not govern current execution. Current authority is `storyatom/contracts/graph_authority.py`; optional text context is `storyatom/context/audience.py`.
+
 # chrono_agent at 2.1 — the plan, and what it costs
 
 **Status: decision document. Nothing has been changed. Read the blocker first.**

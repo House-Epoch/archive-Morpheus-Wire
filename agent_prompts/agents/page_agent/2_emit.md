@@ -29,7 +29,6 @@ Agent: `page_agent`.
 | `lettering_chars` | yes | sum of claimed line/text lengths; must be <= 200 |
 | `dialogue[]` | yes | `spk_` / `dlgx_` ids claimed with the bagged `chr_` |
 | `movements[]` | yes | `mov_` ids on this page |
-| `disclosure` | yes | `vw_` reference |
 | `spread` | yes | boolean -- half of a double-page spread |
 | `edges[]` | no | `cites` to bagged `chr_` with evidence/span |
 
@@ -52,7 +51,6 @@ Agent: `page_agent`.
       "lettering_chars": 86,
       "dialogue": ["spk_dlg_0041_0001", "dlgx_chr_0031_0001", "spk_dlg_0042_0001"],
       "movements": ["mov_chr_0031_0001"],
-      "disclosure": "vw_0031",
       "spread": false,
       "edges": [
         {"to": "chr_0031", "type": "cites", "evidence": "ledger set down", "span": [412, 428]},

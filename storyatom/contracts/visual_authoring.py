@@ -20,6 +20,8 @@ PROMPT = Path(__file__).resolve().parents[2] / 'agent_prompts/shared_context/ms_
 
 def production_catalog_sources(*, projected_graph, source_text, source_grid, runtime_context):
     from .catalog_projection import catalog_scaffold
+    from .graph_authority import canonical_projection
+    projected_graph = canonical_projection(projected_graph)
     runtime = deepcopy(runtime_context)
     nodes, required = _source_context(projected_graph, source_text, source_grid, runtime)
     try:
@@ -53,6 +55,8 @@ def _output_schema():
 
 
 def prepare_visual_development(*, projected_graph, source_text, source_grid, runtime_context):
+    from .graph_authority import canonical_projection
+    projected_graph = canonical_projection(projected_graph)
     runtime = deepcopy(runtime_context)
     nodes, required = _source_context(projected_graph, source_text, source_grid, runtime)
     validate('BudgetPlan', runtime['budget_plan'])

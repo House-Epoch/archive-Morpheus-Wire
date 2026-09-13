@@ -21,7 +21,7 @@ You also do not own:
 - physical story-space continuity or choreography;
 - event-local physical performance or `mov_`;
 - character transformation or `arc_`;
-- audience disclosure or `vw_`;
+- derived audience context;
 - page/panel/frame composition;
 - video clip planning;
 - deterministic package compilation.

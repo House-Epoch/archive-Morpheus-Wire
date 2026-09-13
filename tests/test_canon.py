@@ -36,6 +36,7 @@ from storyatom.canon import (  # noqa: E402
     EVENT,
     NAMED,
     NAMESPACES,
+    LEGACY_NAMESPACES,
     ORDINAL,
     OWNED,
     SLUG_MAX,
@@ -89,7 +90,7 @@ SIX = {
     "thm_": (NAMED, "thematic_agent", "3"),
     "lore_": (NAMED, "lore_agent", "3"),
     "arc_": (NAMED, "arc_agent", "3.5"),
-    "vw_": (ORDINAL, "viewer_agent", "3.5"),
+    "vw_": (ORDINAL, "", ""),
     "mov_": (OWNED, "movement_action_agent", "3.5"),
     "state_": (OWNED, "states_agent", "3.5"),
     "state_trigger_": (OWNED, "states_agent", "3.5"),
@@ -831,6 +832,9 @@ class TagVocabularyTests(unittest.TestCase):
         # `dlgx_` was the last waveless prefix; dlgx_agent at 3.2 closed it.
         for prefix, ns in NAMESPACES.items():
             with self.subTest(prefix=prefix):
+                if prefix in LEGACY_NAMESPACES:
+                    self.assertFalse(ns.wave)
+                    continue
                 self.assertTrue(ns.wave, f"{prefix} declares no wave")
 
 

@@ -50,6 +50,8 @@ class WaveRunner(_BaseWaveRunner):
         return await super().run(waves)
 
     async def run_wave(self, wave: str):
+        if float(wave) >= 4:
+            await self._prepare_audience_context()
         if getattr(self.policy, 'story_profile', None) == 'storyatom.semantic_only/v1':
             from storyatom.contracts.semantic_profile import semantic_profile
             allowed = semantic_profile(profile=self.policy.story_profile, freedom=self.policy.freedom.tier,
@@ -78,9 +80,25 @@ class WaveRunner(_BaseWaveRunner):
             # Reconcile only mechanical children from preserved paid Dialogue.
             self._assemble_speech_tags(("dlg_",), "2.5")
         report = await super().run_wave(wave)
+        if wave == '3.4':
+            await self._prepare_audience_context()
+        return report
+
+    def _before_wave_snapshot(self, wave: str) -> None:
         if wave == "2.5":
             self._assemble_speech_tags(("dlg_",), wave)
-        return report
+
+    async def _prepare_audience_context(self):
+        if self.audience_context is None or self._audience_attempted:
+            return
+        self._audience_attempted = True
+        try:
+            self._audience_artifact = await self.audience_context.prepare(
+                store=self.store, source=self.grid.render(), scope=self.policy.scope.name)
+        except Exception:
+            # Host integration failures are optional-context failures too.
+            self._audience_artifact = None
+        self._emit('audience_context.ready' if self._audience_artifact else 'audience_context.unavailable')
 
     def _assemble_speech_tags(self, parent_prefixes: tuple[str, ...], wave: str) -> None:
         from storyatom.package.speech_tags import assemble_speech_tags

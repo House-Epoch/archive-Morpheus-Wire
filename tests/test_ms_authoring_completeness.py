@@ -60,7 +60,7 @@ class TestIncompleteAuthorship(RunnerTestCase):
         self.assertEqual([a.agent for a in runner.report.waves[0].agents], ['chrono_agent'])
         failed = self.store.unfinished_authoring_calls()[0]
         self.assertEqual(len(failed['blocking_problems']), 207)
-        self.assertIsNotNone(self.store.node('chr_0001', scope='full-feature'))
+        self.assertIsNone(self.store.node('chr_0001', scope='full-feature'))
 
     def test_rejected_node_stops_downstream_even_with_valid_json_and_false_flag(self):
         raw = answer([{'cid': 'chr_0001', 'line': 'Kept.'}, {'line': 'No usable identity.'}])
@@ -72,7 +72,7 @@ class TestIncompleteAuthorship(RunnerTestCase):
         self.assertTrue(call.parsed)
         self.assertFalse(call.has_more)
         self.assertTrue(call.blocking_problems)
-        self.assertIsNotNone(self.store.node('chr_0001', scope='full-feature'))
+        self.assertIsNone(self.store.node('chr_0001', scope='full-feature'))
         self.assertEqual(self.store.unfinished_authoring_calls()[0]['blocking_problems'], call.blocking_problems)
         self.assertEqual(next(self.tmp.rglob('*.output.json')).read_text(encoding='utf-8'), raw)
         projected = ProjectedStore(rehydrate_graph(self.store))
@@ -125,7 +125,7 @@ class TestIncompleteAuthorship(RunnerTestCase):
         ]))
         with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
             self.run_async(runner.run(['3']))
-        self.assertEqual(self.store.node('chr_0001', scope='full-feature').fields['line'], 'First line.')
+        self.assertIsNone(self.store.node('chr_0001', scope='full-feature'))
         self.assertIn('duplicate node', self.store.unfinished_authoring_calls()[0]['blocking_problems'][0])
 
     def test_rejected_edge_remains_a_blocker_when_its_node_was_written(self):
@@ -136,20 +136,20 @@ class TestIncompleteAuthorship(RunnerTestCase):
             self.run_async(runner.run(['3', '4']))
         self.assertIn('runtime-owned fields', self.store.unfinished_authoring_calls()[0]['blocking_problems'][0])
 
-    def test_rejected_patch_is_durable_even_when_other_patches_succeed(self):
-        self.store.write_node(cid='xtr_clerk', type='extra', wave='2.2', authored_by='body_roster_agent',
-                              run='run1', fields={'label': 'Clerk'})
-        runner = self.runner(lambda n, user: answer(patches=[
-            {'cid': 'xtr_clerk', 'field': 'applies', 'value': ['chr_0001']},
-            {'cid': 'xtr_missing', 'field': 'applies', 'value': ['chr_0001']},
-        ]))
-        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
-            self.run_async(runner.run(['3.5', '4']))
-        self.assertEqual(self.store.node('xtr_clerk').fields['applies_by_scope'], {'full-feature': ['chr_0001']})
-        self.assertIn('has no declared node', self.store.unfinished_authoring_calls()[0]['blocking_problems'][0])
+    def test_rejected_patch_rolls_back_other_patches_and_keeps_diagnostics(self):
+        self.store.write_node(cid='xtr_clerk',type='xtr',wave='2.2',authored_by='body_roster_agent',
+            run='run1',fields={'label':'Clerk'})
+        self.store.write_node(cid='chr_0001',type='chr',wave='3',authored_by='chrono_agent',run='run1',fields={})
+        runner=self.runner(lambda *_: json.dumps({'patches':[
+            {'cid':'xtr_clerk','field':'applies','value':['chr_0001']},
+            {'cid':'xtr_missing','field':'applies','value':['chr_0001']}]}))
+        result=self.run_async(runner.run_agent(AGENTS['presence_agent']))
+        self.assertTrue(result.calls[0].blocking_problems)
+        self.assertNotIn('applies_by_scope',self.store.node('xtr_clerk').fields)
+        self.assertIn('has no declared node',self.store.unfinished_authoring_calls()[0]['blocking_problems'][0])
 
     def test_advisory_diagnostics_do_not_become_execution_failures(self):
-        runner = self.runner(lambda n, user: answer([{'cid': 'cast_Ren Smith'}]))
+        runner = self.runner(lambda n, user: answer([{'cid': 'cast_ren_smith'}]))
         with patch('storyatom.agents.runner.speech_emit_problems', return_value=['A quality observation.']):
             report = self.run_async(runner.run_agent(AGENTS['cast_agent']))
         self.assertTrue(report.problems)

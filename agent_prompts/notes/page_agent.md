@@ -1,3 +1,5 @@
+> **Historical reference (before graph authority v2).** Viewer protocols described here are retired and do not govern current execution. Current authority is `storyatom/contracts/graph_authority.py`; optional text context is `storyatom/context/audience.py`.
+
 ---
 aliases: [page agent, page_agent, pages, comic pages, page composition]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/4]

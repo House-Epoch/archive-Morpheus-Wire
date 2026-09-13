@@ -4,7 +4,7 @@ A run's artifacts are on disk under
 `sandboxes/<project>/agents/wave_<w>/<agent>[/<scope>]/` and nobody was reading
 them. This module reads them and turns each deviation into
 a **tuning instruction**: not "invalid cid", which sends somebody hunting, but
-"`roles/viewer_agent.md`, `## What you emit` names the id field `vw_id` where the
+"Historical example (retired Viewer): `roles/viewer_agent.md`, `## What you emit` names the id field `vw_id` where the
 envelope needs `cid` — fix_class: prompt_wording", which is a work item.
 
 **It is not a gate.** Nothing here stops a run, fails a build or blocks a wave.
@@ -748,7 +748,7 @@ def _id_shaped_key(spec: AgentSpec, node: dict) -> tuple[str, str] | None:
     Found by looking at VALUES rather than by matching a list of names: a string
     that resolves to one of this agent's own namespaces, sitting under a key that
     is not `cid`, is that node's id under the wrong name whatever the name is.
-    That catches `vw_id`, which cost an agent all thirty-nine of its nodes, and
+    Historical example: that caught `vw_id`, which cost an agent all thirty-nine of its nodes, and
     it catches the next spelling too without anybody adding it to a list.
     """
     for key, value in node.items():
@@ -885,7 +885,7 @@ def check_envelope(run: Run) -> list[Finding]:
     `emits`; every node carries `cid` spelled exactly; `has_more` is a boolean;
     and no node buries another node inside a pointer field.
 
-    Every one of these has already happened. An agent that wrote `vw_id` lost all
+    Historical examples: an agent that wrote `vw_id` lost all
     thirty-nine of its nodes with `problems: []` on every call, because a node
     with no `cid` is not written and nothing mints one on an agent's behalf.
     """
@@ -1198,7 +1198,7 @@ def _missing_key_class(run: Run, agent: str, wanted: str) -> str:
 def _cid_key_class(prompts: Prompts | None, agent: str, key: str) -> str:
     """Read the WORKED EXAMPLE, because it is the half that cannot equivocate.
 
-    `viewer_agent` keyed all thirty-nine of its nodes `vw_id`. The first version
+    Historical example: `viewer_agent` keyed all thirty-nine of its nodes `vw_id`. The first version
     of this asked whether the role prompt mentions `vw_id` anywhere, and routed
     it to `schema_gap` because the prompt does — in the sentence that exists to
     forbid it: "The design note calls this the `vw_id`; the key you write is

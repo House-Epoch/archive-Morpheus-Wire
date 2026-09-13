@@ -156,7 +156,6 @@ POINTERS: tuple[Pointer, ...] = (
     ),
     # ---- ownership the canon already states, made findable both ways ------
     Pointer("dlgx_", "chr_id", "belongs_to", ("chr_",)),
-    Pointer("vw_", "chr_id", "belongs_to", ("chr_",)),
     Pointer("mov_", "chr_events", "belongs_to", ("chr_",)),
     Pointer("state_", "cast_id", "belongs_to", _CAST),
     Pointer("state_", "age_id", "belongs_to", ("age_",)),
@@ -270,8 +269,6 @@ POINTERS: tuple[Pointer, ...] = (
     Pointer("page_", "movements", "cites", ("mov_",)),
     Pointer("cut_", "movements", "cites", ("mov_",)),
     Pointer("beat_", "movements", "cites", ("mov_",)),
-    Pointer("scene_", "disclosure", "cites", ("vw_",)),
-    Pointer("page_", "disclosure", "cites", ("vw_",)),
     # ---- story-space, before the index ------------------------------------
     # `actors` and `co_present` are both presence and both reversed, on the same
     # reading `cast_present` gets: the entry declares it, and the sentence is

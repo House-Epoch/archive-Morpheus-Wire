@@ -26,6 +26,9 @@ def _explicit_ids(value):
     not missing story objects; dictionary keys therefore cannot create edges.
     """
     if isinstance(value, str):
+        from storyatom.contracts.graph_authority import is_legacy_record
+        if is_legacy_record(value):
+            return
         matches = canon.find_cids(value)
         if len(matches) == 1 and matches[0][:2] == (0, len(value)):
             yield value

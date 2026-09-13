@@ -401,7 +401,7 @@ class TestScheduling(unittest.TestCase):
     def test_the_other_three_five_lenses_keep_their_parallelism(self) -> None:
         """None of them depends on arc, and moving a lens for company is how a
         wave stops meaning anything."""
-        for name in ("viewer_agent", "states_agent", "presence_agent"):
+        for name in ("states_agent", "presence_agent"):
             with self.subTest(agent=name):
                 self.assertEqual(AGENTS[name].wave, "3.5")
                 self.assertNotIn("arc_", AGENTS[name].load_bearing)

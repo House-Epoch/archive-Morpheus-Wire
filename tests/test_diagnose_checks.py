@@ -38,7 +38,7 @@ def call(document: dict | list | None, *, label: str = "", path: str = "", **kw)
 
 
 def run_of(*pairs, known=(), rows: int = 0, prompts=None) -> Run:
-    """`run_of(("viewer_agent", [call(...)]), …)`."""
+    """`run_of(("scene_agent", [call(...)]), …)`."""
     return Run(
         agents=tuple(AgentRun(agent=name, calls=tuple(calls)) for name, calls in pairs),
         known=frozenset(known),
@@ -68,8 +68,8 @@ def prompts_with_example(agent: str, document, *, role: str = "") -> C.Prompts:
     )
 
 
-# A viewer entry in the shape `agent_prompts/examples/viewer_agent.json` writes.
-def viewer_node(cid: str = "vw_0031", **over) -> dict:
+# A scene-shaped diagnostic fixture following `agent_prompts/examples/scene_agent.json` writes.
+def scene_node(cid: str = "scene_0031", **over) -> dict:
     node = {
         "cid": cid,
         "chr_id": "chr_0031",
@@ -84,7 +84,7 @@ def viewer_node(cid: str = "vw_0031", **over) -> dict:
     return node
 
 
-VIEWER_KNOWN = ("chr_0031", "chr_0032")
+SCENE_KNOWN = ("chr_0031", "chr_0032")
 
 
 # --------------------------------------------------------------------------- #
@@ -94,37 +94,37 @@ VIEWER_KNOWN = ("chr_0031", "chr_0032")
 class Envelope(unittest.TestCase):
 
     def test_silent_on_a_good_answer(self):
-        run = run_of(("viewer_agent", [call({
-            "nodes": [viewer_node()], "edges": [], "has_more": False,
+        run = run_of(("scene_agent", [call({
+            "nodes": [scene_node()], "edges": [], "has_more": False,
         })]))
         self.assertEqual(C.check_envelope(run), [])
 
     def test_the_wrong_id_key_fires_and_names_it(self):
-        """The failure that cost `viewer_agent` all thirty-nine of its nodes."""
-        node = viewer_node()
-        node["vw_id"] = node.pop("cid")
-        run = run_of(("viewer_agent", [call({
-            "nodes": [node, dict(node, vw_id="vw_0032")], "has_more": False,
+        """The failure that cost `scene_agent` all thirty-nine of its nodes."""
+        node = scene_node()
+        node["scene_id"] = node.pop("cid")
+        run = run_of(("scene_agent", [call({
+            "nodes": [node, dict(node, scene_id="scene_0032")], "has_more": False,
         })]))
         found = [f for f in C.check_envelope(run) if f.check == C.ENVELOPE_CID_KEY]
         self.assertEqual(len(found), 1, "one instruction, not one per node")
-        self.assertEqual(found[0].offending, "vw_id")
+        self.assertEqual(found[0].offending, "scene_id")
         self.assertEqual(found[0].count, 2)
-        self.assertIn("agents/viewer_agent/", found[0].prompt)
+        self.assertIn("agents/scene_agent/", found[0].prompt)
 
     def test_the_wrong_id_key_is_a_prompt_edit_where_the_example_shows_cid(self):
-        """`roles/viewer_agent.md` NAMES `vw_id` — in the sentence forbidding it.
+        """`roles/scene_agent.md` NAMES `scene_id` — in the sentence forbidding it.
 
         The first version of `_cid_key_class` scanned the role prompt for the
         wrong spelling and called any mention a `schema_gap`, which sent a reader
         to reconcile a contract that reads "The design note calls this the
-        `vw_id`; the key you write is `cid`". Prose cannot be scanned for
+        `scene_id`; the key you write is `cid`". Prose cannot be scanned for
         disagreement; the worked example can be read for it.
         """
-        node = viewer_node()
-        node["vw_id"] = node.pop("cid")
+        node = scene_node()
+        node["scene_id"] = node.pop("cid")
         run = run_of(
-            ("viewer_agent", [call({"nodes": [node], "has_more": False})]),
+            ("scene_agent", [call({"nodes": [node], "has_more": False})]),
             prompts=REPO_PROMPTS,
         )
         found = [f for f in C.check_envelope(run) if f.check == C.ENVELOPE_CID_KEY]
@@ -134,20 +134,20 @@ class Envelope(unittest.TestCase):
         """The two halves of the contract really disagreeing, which is the case
         `schema_gap` exists for: the machine-readable example keys the node the
         way the envelope refuses."""
-        shown = viewer_node()
-        shown["vw_id"] = shown.pop("cid")
-        prompts = prompts_with_example("viewer_agent", {"nodes": [shown]})
-        node = viewer_node()
-        node["vw_id"] = node.pop("cid")
+        shown = scene_node()
+        shown["scene_id"] = shown.pop("cid")
+        prompts = prompts_with_example("scene_agent", {"nodes": [shown]})
+        node = scene_node()
+        node["scene_id"] = node.pop("cid")
         run = run_of(
-            ("viewer_agent", [call({"nodes": [node], "has_more": False})]),
+            ("scene_agent", [call({"nodes": [node], "has_more": False})]),
             prompts=prompts,
         )
         found = [f for f in C.check_envelope(run) if f.check == C.ENVELOPE_CID_KEY]
         self.assertEqual(found[0].fix_class, C.FIX_SCHEMA_GAP)
 
     def test_a_node_with_no_id_at_all_fires(self):
-        run = run_of(("viewer_agent", [call({
+        run = run_of(("scene_agent", [call({
             "nodes": [{"tension": "waiting"}], "has_more": False,
         })]))
         self.assertIn(C.ENVELOPE_CID_MISSING, names(C.check_envelope(run)))
@@ -158,29 +158,29 @@ class Envelope(unittest.TestCase):
         self.assertEqual(found[0].offending, "nodes")
 
     def test_a_response_that_did_not_parse_fires(self):
-        run = run_of(("viewer_agent", [
+        run = run_of(("scene_agent", [
             Call(path="a.json", raw=None, text="```json\n{", parse_error="line 1")
         ]))
         self.assertIn(C.ENVELOPE_PARSE, names(C.check_envelope(run)))
 
     def test_truncation_is_an_engine_bug_not_a_prompt_edit(self):
-        run = run_of(("viewer_agent", [
+        run = run_of(("scene_agent", [
             Call(path="a.json", raw=None, text="{...", finish_reason="length")
         ]))
         found = [f for f in C.check_envelope(run) if f.check == C.ENVELOPE_PARSE]
         self.assertEqual(found[0].fix_class, C.FIX_ENGINE_BUG)
 
     def test_has_more_true_is_recorded(self):
-        run = run_of(("viewer_agent", [call({
-            "nodes": [viewer_node()], "has_more": True,
+        run = run_of(("scene_agent", [call({
+            "nodes": [scene_node()], "has_more": True,
         })]))
         found = [f for f in C.check_envelope(run)
                  if f.check == C.ENVELOPE_HAS_MORE_TRUE]
         self.assertEqual(len(found), 1)
 
     def test_has_more_that_is_not_a_boolean_fires(self):
-        run = run_of(("viewer_agent", [call({
-            "nodes": [viewer_node()], "has_more": "false",
+        run = run_of(("scene_agent", [call({
+            "nodes": [scene_node()], "has_more": "false",
         })]))
         self.assertIn(C.ENVELOPE_HAS_MORE_TYPE, names(C.check_envelope(run)))
 
@@ -298,17 +298,17 @@ class Identity(unittest.TestCase):
 
     def test_silent_on_well_formed_ids(self):
         run = run_of(
-            ("viewer_agent", [call({"nodes": [viewer_node()], "has_more": False})]),
-            known=VIEWER_KNOWN,
+            ("scene_agent", [call({"nodes": [scene_node()], "has_more": False})]),
+            known=SCENE_KNOWN,
         )
         self.assertEqual(C.check_identity(run), [])
 
     def test_a_malformed_id_fires_with_canons_own_sentence(self):
-        run = run_of(("viewer_agent", [call({
-            "nodes": [viewer_node(cid="vw_31")], "has_more": False,
+        run = run_of(("scene_agent", [call({
+            "nodes": [scene_node(cid="scene_31")], "has_more": False,
         })]))
         found = [f for f in C.check_identity(run) if f.check == C.IDENTITY_GRAMMAR]
-        self.assertEqual(found[0].offending, "vw_31")
+        self.assertEqual(found[0].offending, "scene_31")
         self.assertIn("zero-padded", found[0].what)
 
     def test_a_bare_ordinal_in_an_owner_scoped_namespace_fires(self):
@@ -319,7 +319,7 @@ class Identity(unittest.TestCase):
         self.assertIn("owner-scoped", found[0].what)
 
     def test_minting_in_another_agents_namespace_fires(self):
-        run = run_of(("viewer_agent", [call({
+        run = run_of(("scene_agent", [call({
             "nodes": [{"cid": "chr_0031"}], "has_more": False,
         })]))
         found = [f for f in C.check_identity(run)
@@ -430,9 +430,9 @@ class OwnedIdsSplitAgainstTheRoster(unittest.TestCase):
         )
 
     def test_one_call_emitting_one_id_twice_fires(self):
-        run = run_of(("viewer_agent", [call({
-            "nodes": [viewer_node(), viewer_node()], "has_more": False,
-        })]), known=VIEWER_KNOWN)
+        run = run_of(("scene_agent", [call({
+            "nodes": [scene_node(), scene_node()], "has_more": False,
+        })]), known=SCENE_KNOWN)
         self.assertIn(C.IDENTITY_DUPLICATE_IN_CALL, names(C.check_identity(run)))
 
 
@@ -500,17 +500,17 @@ class Pointers(unittest.TestCase):
 
     def test_silent_where_every_pointer_resolves(self):
         run = run_of(
-            ("viewer_agent", [call({"nodes": [viewer_node()], "has_more": False})]),
-            known=VIEWER_KNOWN,
+            ("scene_agent", [call({"nodes": [scene_node()], "has_more": False})]),
+            known=SCENE_KNOWN,
         )
         self.assertEqual(C.check_pointers(run), [])
 
     def test_a_field_pointer_at_an_undeclared_id_fires(self):
         run = run_of(
-            ("viewer_agent", [call({
-                "nodes": [viewer_node(chr_id="chr_9999")], "has_more": False,
+            ("scene_agent", [call({
+                "nodes": [scene_node(chr_id="chr_9999")], "has_more": False,
             })]),
-            known=VIEWER_KNOWN,
+            known=SCENE_KNOWN,
         )
         found = [f for f in C.check_pointers(run)
                  if f.check == C.POINTER_DANGLING_FIELD]
@@ -519,14 +519,14 @@ class Pointers(unittest.TestCase):
 
     def test_an_id_written_inline_in_prose_is_read_too(self):
         run = run_of(
-            ("viewer_agent", [call({
-                "nodes": [viewer_node(
+            ("scene_agent", [call({
+                "nodes": [scene_node(
                     asymmetry=["the audience has known since chr_0014 that it goes "
                                "wrong, and cast_ren_smith does not"],
                 )],
                 "has_more": False,
             })]),
-            known=VIEWER_KNOWN,
+            known=SCENE_KNOWN,
         )
         found = [f for f in C.check_pointers(run)
                  if f.check == C.POINTER_DANGLING_PROSE]
@@ -551,7 +551,7 @@ class Pointers(unittest.TestCase):
 
     def test_silent_when_no_ids_were_loaded_at_all(self):
         """A misconfigured read is not a run in which every pointer is broken."""
-        run = Run(agents=(AgentRun("viewer_agent", ()),))
+        run = Run(agents=(AgentRun("scene_agent", ()),))
         self.assertEqual(C.check_pointers(run), [])
 
 
@@ -566,7 +566,7 @@ class Coordinates(unittest.TestCase):
         mode = lambda agent: C._coordinate_mode(REPO_PROMPTS, agent)
         self.assertEqual(mode("chrono_agent"), frozenset({C.MODE_EXTENT}))
         self.assertEqual(mode("frame_agent"), frozenset({C.MODE_NONE}))
-        self.assertEqual(mode("viewer_agent"), frozenset({C.MODE_EVIDENCE}))
+        self.assertEqual(mode("scene_agent"), frozenset({C.MODE_EVIDENCE}))
         # An extract that emits evidence, and a compose that emits extent.
         self.assertEqual(mode("relation_agent"), frozenset({C.MODE_EVIDENCE}))
         self.assertEqual(mode("narrative_agent"), frozenset({C.MODE_EXTENT}))
@@ -635,8 +635,8 @@ class Coordinates(unittest.TestCase):
 
     def test_an_evidence_lens_writing_an_extent_field_fires(self):
         run = run_of(
-            ("viewer_agent", [call({
-                "nodes": [viewer_node(extent=[412, 428])], "has_more": False,
+            ("scene_agent", [call({
+                "nodes": [scene_node(extent=[412, 428])], "has_more": False,
             })]),
             prompts=REPO_PROMPTS,
         )
@@ -767,10 +767,10 @@ class Tags(unittest.TestCase):
         self.assertEqual(found[0].offending, "wave/4")
 
     def test_re_emitted_provenance_is_one_instruction_for_all_of_it(self):
-        run = run_of(("viewer_agent", [call({
-            "nodes": [viewer_node(tags={
-                "wave": "3.5", "kind": "interpret", "scope": "full-feature",
-                "authored_by": "viewer_agent",
+        run = run_of(("scene_agent", [call({
+            "nodes": [scene_node(tags={
+                "wave": "4", "kind": "compose", "scope": "full-feature",
+                "authored_by": "scene_agent",
             })],
             "has_more": False,
         })]))
@@ -781,15 +781,15 @@ class Tags(unittest.TestCase):
 
     def test_runtime_tag_repetition_does_not_blame_the_corrected_example(self):
         run = run_of(
-            ("viewer_agent", [call({
-                "nodes": [viewer_node(tags={"wave": "3.5"})], "has_more": False,
+            ("scene_agent", [call({
+                "nodes": [scene_node(tags={"wave": "4"})], "has_more": False,
             })]),
             prompts=REPO_PROMPTS,
         )
         found = [f for f in C.check_tags(run)
                  if f.check == C.TAGS_PROVENANCE_REEMITTED]
         self.assertEqual(found[0].fix_class, C.FIX_PROMPT_WORDING)
-        self.assertIn("agents/viewer_agent/2_emit.md", found[0].prompt)
+        self.assertIn("agents/scene_agent/2_emit.md", found[0].prompt)
 
 
 # --------------------------------------------------------------------------- #
@@ -970,8 +970,8 @@ class TheRecordItself(unittest.TestCase):
 
     def test_every_finding_is_a_work_item(self):
         run = run_of(
-            ("viewer_agent", [call({
-                "nodes": [{"vw_id": "vw_0031", "chr_id": "chr_9999",
+            ("scene_agent", [call({
+                "nodes": [{"scene_id": "scene_0031", "chr_id": "chr_9999",
                            "tags": {"wave": "9"}}],
                 "has_more": True,
             })]),

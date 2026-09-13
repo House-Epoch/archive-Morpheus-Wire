@@ -1,3 +1,5 @@
+> **Historical reference (before graph authority v2).** Viewer protocols described here are retired and do not govern current execution. Current authority is `storyatom/contracts/graph_authority.py`; optional text context is `storyatom/context/audience.py`.
+
 # Arc character continuity architecture
 
 This change evolves `arc_agent` from a thin start/turn/end interpretation into a character-continuity layer that walks each featured `cast_` across the entire story and appends readable character truth onto the relevant `chr_` ranges.
