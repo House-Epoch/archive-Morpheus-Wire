@@ -30,6 +30,7 @@ class SubmissionJournal(Protocol):
 
 
 _factory = None
+_legacy_resolver = None
 _current = ContextVar('storyatom_submission', default=None)
 PERSISTENCE_MARGIN_SECONDS = 120.0
 
@@ -42,6 +43,18 @@ def configure_submission_journal(factory):
 
 def journal_enabled():
     return _factory is not None
+
+
+def configure_legacy_reconciliation(resolver):
+    """Optional host authority; absent by default and unrelated to ordinary retry."""
+    global _legacy_resolver
+    _legacy_resolver = resolver
+
+
+async def legacy_reconciliation(store, identity):
+    if _factory is None or _legacy_resolver is None or identity['agent'] != 'viewer_agent':
+        return None
+    return await _legacy_resolver(store, identity)
 
 
 def fingerprint(value):
@@ -79,6 +92,10 @@ def journaled(function):
         if intent is None:
             raise SubmissionUnknown('Legacy attempt has no prepared durable submission identity')
         identity['attempt_id'] = intent['id']
+        from storyatom.store.legacy_outcome import mapping
+        replacement = mapping(store, sequence)
+        if replacement:
+            identity['reconciliation_id'] = replacement['grant_id']
         token = _current.set((_factory(store, identity), identity))
         try:
             return await function(**kwargs)

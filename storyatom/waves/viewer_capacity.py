@@ -5,6 +5,50 @@ import math
 from pathlib import Path
 
 
+def reviewed_compact_capacity(proof: dict, *, expected_events: int, ceiling: int,
+                              receipt_hash: str, shared_prefix_hash: str) -> dict:
+    """Validate host-reviewed tokenizer evidence for one exact compact request.
+
+    Evidence is authenticated by the hosting journal. This checks its binding and
+    arithmetic; it never treats caller-provided token counts as authorization.
+    """
+    import re
+    from storyatom.agents.viewer_delta import FORMAT
+    if (not isinstance(proof, dict) or proof.get('format') != FORMAT or
+        proof.get('expected_events') != expected_events or type(expected_events) is not int or expected_events <= 0 or
+        proof.get('output_ceiling') != ceiling or type(ceiling) is not int or ceiling <= 0 or
+        proof.get('receipt_hash') != receipt_hash or proof.get('shared_prefix_hash') != shared_prefix_hash or
+        proof.get('provider') != 'xai' or proof.get('model') != 'grok-4.3' or
+        proof.get('measurement') != 'xai.tokenize-text'):
+        raise ValueError('Compact Viewer capacity evidence does not match this exact request')
+    samples = proof.get('samples')
+    if not isinstance(samples, list) or len(samples) < 2:
+        raise ValueError('Compact Viewer capacity requires two independently measured samples')
+    seen = set()
+    rates = []
+    for sample in samples:
+        if not isinstance(sample, dict):
+            raise ValueError('Malformed compact Viewer capacity sample')
+        for key in ('original_sha256', 'compact_sha256'):
+            if not isinstance(sample.get(key), str) or not re.fullmatch('[0-9a-f]{64}', sample[key]):
+                raise ValueError('Capacity sample lacks an exact artifact hash')
+        if sample['original_sha256'] in seen:
+            raise ValueError('Capacity samples must be independent')
+        seen.add(sample['original_sha256'])
+        if (type(sample.get('events')) is not int or sample['events'] <= 0 or
+            type(sample.get('output_tokens')) is not int or sample['output_tokens'] <= 0 or
+            sample.get('lossless') is not True):
+            raise ValueError('Capacity sample must preserve all semantic fields and have measured tokens')
+        rates.append(sample['output_tokens'] / sample['events'])
+    high = math.ceil(max(rates) * expected_events)
+    safety = math.floor(ceiling * .8)
+    if high > safety:
+        raise ValueError('Compact Viewer estimated output exceeds the safety budget')
+    return {'expected_events': expected_events, 'output_ceiling': ceiling, 'safety_threshold': safety,
+            'observed_rate_high_estimate': high, 'fits_observed_rates': True,
+            'kind': 'reviewed_compact_tokenizer_rate_estimate_not_guarantee'}
+
+
 def estimate_viewer_output(directory: Path, expected_events: int, ceiling: int) -> dict:
     samples = []
     for usage_path in sorted(directory.glob('*.usage.json')):

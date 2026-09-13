@@ -848,6 +848,10 @@ async def call_agent(
         blocking_problems.append("chrono_agent: relationship edges are derived by the runtime; envelope edges must be empty")
         return AgentResult([], raw, usage, payload.prefix_hash, False, result.content,
             True, blocking_problems, blocking_problems=list(blocking_problems))
+    if spec.name == 'viewer_agent' and raw.get(EDGES_KEY) not in (None, []):
+        blocking_problems.append('viewer_agent: disclosure evidence belongs in the compact text; envelope edges must be empty')
+        return AgentResult([], raw, usage, payload.prefix_hash, False, result.content,
+            True, blocking_problems, blocking_problems=list(blocking_problems))
     if spec.name == "presence_agent" and raw.get("missing_upstream"):
         blocking_problems.append(
             "presence_agent: missing_upstream; declared source bodies require upstream repair"
@@ -972,6 +976,13 @@ def _write_nodes(
 
         events = [node.cid for node in ordered_chrono_events(store, scope=scope)]
         assigned = viewer_assigned_cids(events, subject)
+        if 'format' in raw or 'text' in raw:
+            from storyatom.agents.viewer_delta import decode
+            try:
+                nodes = decode(raw, assigned)
+            except (ValueError, TypeError) as exc:
+                problems.append(f'viewer_agent: {exc}')
+                return [], 0
         prior_holds: list[str] = []
         if assigned and assigned[0] in events:
             start_index = events.index(assigned[0])

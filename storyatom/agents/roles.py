@@ -400,6 +400,18 @@ def _mandate_body(agent: str) -> str:
         )
     if spec.emits == PATCHES:
         return _patch_mandate(spec)
+    if agent == 'viewer_agent':
+        return '''# OUTPUT — your emit contract
+Return exactly one JSON object with format="viewer.delta.v1", text[], nodes[].
+Do not emit `has_more`. No continuation, prose outside JSON, edges or metadata.
+Each event row requires `cid`, spelled exactly that; `vw_id` is not its identity
+key. A row without the exact matching CID is not written, and an incomplete
+chronology is refused as a whole.
+The emit contract below defines a lossless wire encoding: the runtime copies
+your exact text and applies your explicit state edits. It derives chr_id and
+fixed execution tags; it never invents knowledge, silently truncates prose,
+fixes references, or requests another part. All chronology events remain in
+one call and every matching vw_ CID must appear in authoritative story order.''' + '\n\n' + _EXISTING_IDENTITY
     return _node_mandate(spec)
 
 
