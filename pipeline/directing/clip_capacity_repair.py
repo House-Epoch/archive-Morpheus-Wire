@@ -6,6 +6,7 @@ import json
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.directing.video_compile import _fixed, _json
 from pipeline.production.board import canonical, digest
+from pipeline.production.spend_envelope import plan_semantic_replan_cap
 
 
 class ClipCapacityError(DirectorInputError):
@@ -117,7 +118,7 @@ async def repair_capacity(runtime, prepared, error):
             for row in task['EXECUTION']['operation_options'] if row.get('enabled') and row.get('eligibility') == 'eligible']}
     # Each next identity includes its settled failed predecessor. A cold worker
     # walks the same chain; SQL budget purpose caps are enforced on reservation.
-    for _ in range(runtime.context['plan']['semantic_replan_cap'] + 1):
+    for _ in range(plan_semantic_replan_cap(runtime.context['plan']) + 1):
         result = await prepare_claimed_production(runtime, clip_capacity_repair=repair)
         result['stage'] = 'clips'
         feedback = await _capacity_feedback(runtime, result)

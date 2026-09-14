@@ -112,3 +112,30 @@ async def test_submitted_rewrite_yields_to_worker_continuation_without_repurchas
     assert result['status'] == 'pending'
     assert result['directed']['status'] == 'awaiting_same_response'
     director.reserve.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_compile_with_repairs_reads_spend_authorization_max_attempts(monkeypatch):
+    """Orchid live plans are ms.spend_authorization/v1 — no contract_repair_call_cap."""
+    from pipeline.production.spend_envelope import build_spend_authorization
+    from pipeline.production.retry_policy import MAX_ATTEMPTS
+    plan = build_spend_authorization(
+        budget_revision='financial-orchid', tariff_revision='tariff-1',
+        scene_ids=['scene-a'], authorized_micro_usd=100_000)
+    assert 'contract_repair_call_cap' not in plan
+    compiler = AsyncMock(return_value={'exact': True})
+    monkeypatch.setattr(module, 'compile_video_direction', compiler)
+    runtime = SimpleNamespace(
+        context={'plan': plan, 'review_policy': 'automatic_clear'},
+        directors={'clips': SimpleNamespace(reserve=AsyncMock())},
+        read=AsyncMock(return_value={'selection': {}}))
+    paid = {'attempt': {'id': '11111111-1111-4111-8111-111111111111'},
+            'output_reference': {'artifact_id': 'obs'}}
+    result = await module.compile_with_repairs(
+        runtime, object(), paid, target='clip', revision={}, route='route')
+    assert result['status'] == 'compiled'
+    assert result['compiled'] == {'exact': True}
+    compiler.assert_awaited_once()
+    # Cap is readable for the loop bound without KeyError.
+    from pipeline.production.spend_envelope import plan_contract_repair_call_cap
+    assert plan_contract_repair_call_cap(plan) == MAX_ATTEMPTS
