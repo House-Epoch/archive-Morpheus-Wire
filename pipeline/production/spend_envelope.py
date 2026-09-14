@@ -180,12 +180,14 @@ def remaining_clip_timing_budget(*, plan: dict, counters: dict, slots: list) -> 
 
 
 def plan_contract_repair_call_cap(plan: dict) -> int:
-    """Contract-repair call allowance; mirrors SQL morpheuswire_plan_max_attempts.
+    """Per-target contract-repair retry fuse; mirrors SQL morpheuswire_plan_max_attempts.
 
-    Current spend authorization stores ``max_attempts`` as the canonical retry
-    fuse for agent contract_repair. Legacy BudgetPlan rows still expose
-    ``contract_repair_call_cap``. Does not invent BudgetPlan fields onto spend
-    authorization.
+    Current spend authorization stores ``max_attempts`` as the ADR-013 canonical
+    **per-target** retry fuse (used by ``compile_with_repairs`` loop bounds and
+    SQL ``production_target_attempt_limit``). It is not a run-wide repair
+    allotment — owner remints on other targets must not exhaust clip repairs.
+    Legacy BudgetPlan rows still expose run-wide ``contract_repair_call_cap``.
+    Does not invent BudgetPlan fields onto spend authorization.
     """
     if not isinstance(plan, dict):
         return 0
@@ -196,10 +198,10 @@ def plan_contract_repair_call_cap(plan: dict) -> int:
 
 
 def plan_semantic_replan_cap(plan: dict) -> int:
-    """Semantic-replan call allowance; mirrors SQL morpheuswire_plan_max_attempts.
+    """Per-target semantic-replan retry fuse; mirrors SQL morpheuswire_plan_max_attempts.
 
-    Current spend authorization uses ``max_attempts``. Legacy BudgetPlan rows
-    still expose ``semantic_replan_cap``.
+    Current spend authorization uses ``max_attempts`` as the per-target retry
+    fuse. Legacy BudgetPlan rows still expose run-wide ``semantic_replan_cap``.
     """
     if not isinstance(plan, dict):
         return 0

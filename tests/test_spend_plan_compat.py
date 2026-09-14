@@ -197,3 +197,22 @@ def test_plan_repair_caps_still_read_legacy_budget_plan_keys():
     assert classify_spend_plan(legacy) == 'legacy'
     assert plan_contract_repair_call_cap(legacy) == 2
     assert plan_semantic_replan_cap(legacy) == 3
+
+
+def test_spend_auth_max_attempts_is_per_target_retry_fuse_not_run_wide_allotment():
+    """Orchid purpose_limit: ADR-013 max_attempts bounds one target, not the run.
+
+    SQL production_run_purpose_limit must not apply max_attempts run-wide for
+    ms.spend_authorization/v1 (see 20260914160000). Python readers still expose
+    the per-target fuse for compile_with_repairs loop bounds.
+    """
+    plan = build_spend_authorization(
+        budget_revision='financial-orchid', tariff_revision='tariff-1',
+        scene_ids=['scene-a'], authorized_micro_usd=100_000,
+    )
+    assert plan['format'] == 'ms.spend_authorization/v1'
+    assert plan['max_attempts'] == MAX_ATTEMPTS
+    # Per-target fuse available to runtime loops.
+    assert plan_contract_repair_call_cap(plan) == MAX_ATTEMPTS
+    # Spend auth forbids inventing a separate run-wide repair allotment field.
+    assert 'contract_repair_call_cap' not in plan
