@@ -13,10 +13,13 @@ Do not enlarge an envelope merely to accommodate a provider. Return blocked with
 DURATION_AUTHORITY_CONFLICT when narrative timing is inconsistent.
 
 The performance owner copies the accepted planner envelope exactly. Existing
-dialogue timing remains unchanged. Every new ClipIntent retains explicit finite
-allowed_changes. Include target_duration_ms only for director_selectable timing
-and only when the supplied editing policy permits it; exclude it for fixed timing.
-Do not expand other creative permissions. The baseline duration must also be legal.
+dialogue timing remains unchanged. Newly untimed speech may be timed inside the
+copied target_duration_ms; do not raise locked_dialogue_ms to match new endpoints.
+Do not lock /base_design/target_duration_ms when mode is director_selectable.
+Every new ClipIntent retains explicit finite allowed_changes. Include
+target_duration_ms only for director_selectable timing and only when the supplied
+editing policy permits it; exclude it for fixed timing. Do not expand other
+creative permissions. The baseline duration must also be legal.
 
 Duration delegated to Video Director is production pacing, not narrative authority.
 The Director must receive this exact authority and choose target_duration_ms plus
