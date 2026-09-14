@@ -83,7 +83,28 @@ def _prune_unavailable_claim_evidence(value: dict) -> None:
             else:
                 del group[key]
 
+def coerce_artifact_observation(value: dict) -> dict:
+    """Normalize ready observer envelopes to bare ArtifactObservation in place.
+
+    Continuity prepare (media.py) reads settled attempt bytes directly. Legacy
+    attempts may still store director-style envelopes; acceptance provenance
+    keeps that artifact id, but every consumer needs the inner observation.
+    """
+    if not isinstance(value, dict):
+        raise DirectorInputError('Observation must be a JSON object')
+    if value.get('agent_role') == 'observer' and isinstance(value.get('result'), dict):
+        if value.get('status') != 'ready':
+            raise DirectorInputError('Only a ready observer envelope can be used as an observation')
+        inner = value['result']
+        if not isinstance(inner, dict):
+            raise DirectorInputError('Observer envelope result must be a JSON object')
+        value.clear()
+        value.update(inner)
+    return value
+
+
 async def validate_observation(value: dict, *, require_state: bool = False) -> None:
+    coerce_artifact_observation(value)
     _prune_unavailable_claim_evidence(value)
     await contract_call({'operation': 'validate', 'type': 'ArtifactObservation',
                          'value': story_atom_observation(value)})
