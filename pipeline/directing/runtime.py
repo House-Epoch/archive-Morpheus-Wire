@@ -804,12 +804,11 @@ class DirectorRuntime:
                 and self.context.get('review_policy') == 'automatic_clear')
             if skip_paid_observer:
                 from pipeline.directing.clear_observation import build_clear_frame_observation
-                from pipeline.directing.media import restore_image_director
-                prepared_dir = await restore_image_director(
-                    cloud=self.cloud, project_id=self.identity['project_id'],
-                    user_id=self.identity['user_id'], input_reference=input_ref,
-                    limits=self.limits.images)
-                task = json.loads(prepared_dir.assembled.task_json)
+                from pipeline.directing.media import director_task_from_input_record
+                # Clear observation only needs context_manifest_id from the
+                # reserved input record. Do not re-assemble live prompts (that
+                # falsely fails restore after agent_prompts release drifts).
+                task = director_task_from_input_record(await self.read(input_ref, 'manifest'))
                 context_manifest_id = task['CALL']['context_manifest']['context_manifest_id']
                 require_state = bool(task['CALL'].get('director_contract_version')
                     or task['TARGET_FRAME']['intent'].get('director_contract_version'))
@@ -1050,8 +1049,13 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
                 'error_type': type(exc).__name__, 'message': message,
                 **exception_fields(exc),
                 'failure_details': _safe_failure_details(exc), **cause}), media_type='application/json', role='manifest')
+        hint = {}
+        if isinstance(exc, DirectorInputError) and 'Restored director input differs' in message:
+            # Prompt-release drift after reserve: automatic_clear can requeue.
+            hint = {'recovery_class': 'restore_input_drift', 'retryable': True}
         return {'format': 'ms.director_runtime_result/v1', 'status': 'needs_input', 'run_id': identity['run_id'],
-            'stage': binding['operation'], 'completed': 0, 'total': 0, 'diagnostic_reference': artifact.reference(), **cause}
+            'stage': binding['operation'], 'completed': 0, 'total': 0, 'diagnostic_reference': artifact.reference(),
+            **cause, **hint}
 
 
 async def _recover_before_authoring(persistence, *, project_dir: Path):

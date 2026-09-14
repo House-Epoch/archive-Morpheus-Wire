@@ -10289,11 +10289,24 @@ async def _run_claimed_job_body(
                 binding=ms_binding, value=ms_result, job=job)
             ms_status = ms_result["status"]
             ms_waiting = ms_status in {"awaiting_provider", "awaiting_reservation"}
+            # Prompt-release drift after reserve (recovery_class from runtime):
+            # requeue unpaid automatic frames instead of a terminal human block.
+            restore_drift = (
+                ms_status == "needs_input"
+                and ms_binding.get("operation") == "frames"
+                and ms_result.get("recovery_class") == "restore_input_drift"
+            )
+            if restore_drift:
+                ms_waiting = True
             ms_message = {"complete": "Every required production output is accepted.",
                 "pending_review": "Waiting for your review of the generated take.",
                 "awaiting_provider": "Waiting for the existing provider request; recovery will not submit it again.",
                 "awaiting_reservation": "Waiting to retry the production reservation after a temporary database conflict.",
-                "needs_input": "Production is blocked. See its saved diagnostic and recovery options."}[ms_status]
+                "needs_input": (
+                    "Recovering after director input restore drift; retrying unpaid frames."
+                    if restore_drift else
+                    "Production is blocked. See its saved diagnostic and recovery options."
+                )}[ms_status]
             if ms_status == "complete" and ms_binding["operation"] == "prepare":
                 ms_message = "Production inputs are ready."
             # Paid director/observer usage belongs to the approved run even
@@ -10313,7 +10326,7 @@ async def _run_claimed_job_body(
                 "completedCount": counts["done"], "expectedCount": counts["expected"],
                 "failureClass": None if ms_status == "complete" else "human_input" if not ms_waiting else "reservation_wait" if ms_status == "awaiting_reservation" else "provider_wait",
                 "failureCause": None if ms_status == "complete" else "ms_director_" + ms_status,
-                "retryable": ms_waiting, "requiresUserInput": ms_status in {"pending_review", "needs_input"}}
+                "retryable": ms_waiting, "requiresUserInput": ms_status in {"pending_review", "needs_input"} and not restore_drift}
             await _transition_claimed_job(persistence, job, project_id=project_id, job_key=job_key,
                 status="complete" if ms_status == "complete" else "queued" if ms_waiting else "error",
                 progress=100 if ms_status == "complete" else min(99, int(100 * counts["done"] / max(1, counts["expected"]))),

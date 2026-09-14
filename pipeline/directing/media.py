@@ -279,6 +279,11 @@ async def restore_image_director(*, cloud: CloudArtifacts, project_id: str, user
 
     Restoration proves input identity only. It never makes a historical board
     current or grants permission to dispatch a stale/previously submitted call.
+
+    Prompt-release markdown may change after an attempt was reserved. Re-running
+    assemble() against live agent_prompts would rewrite instruction bytes and
+    falsely invalidate a reserved input. When task + attachments still match,
+    keep the recorded instruction / digests from Storage.
     """
     limits.validate()
     artifact, content = await cloud.read(project_id=project_id, user_id=user_id,
@@ -295,6 +300,31 @@ async def restore_image_director(*, cloud: CloudArtifacts, project_id: str, user
             tuple(row['source_ids']), tuple(row['allowed_reference_roles'])) for row in record['attachments']],
         required_visual_artifact_ids=record['required_visual_artifact_ids'], limits=limits,
         observation_references=task['CONTINUITY']['observation_artifacts'])
-    if restored.record() != record:
+    live = restored.record()
+    if live == record:
+        return restored
+    # Prompt-file drift only: task and attachment identity must still match Storage.
+    stable_keys = ('format', 'prompt_release', 'task_json', 'task_sha256',
+                   'required_visual_artifact_ids', 'attachments')
+    if any(live.get(key) != record.get(key) for key in stable_keys):
         raise DirectorInputError('Restored director input differs from the recorded exact input')
-    return restored
+    from pipeline.directing.prompts import AssembledDirector
+    assembled = AssembledDirector(
+        instruction=record['instruction'],
+        task_json=record['task_json'],
+        prompt_release=record['prompt_release'],
+        instruction_sha256=record['instruction_sha256'],
+        task_sha256=record['task_sha256'],
+    )
+    return PreparedImageDirector(
+        assembled, restored.attachments, record['input_digest'], restored.required_visual_artifact_ids)
+
+
+def director_task_from_input_record(record: dict) -> dict:
+    """Parse stored director input task_json without re-assembling prompts."""
+    if not isinstance(record, dict) or record.get('format') != 'morpheus.director_input/v1':
+        raise DirectorInputError('Unsupported director input manifest')
+    task = json.loads(record['task_json'])
+    if not isinstance(task, dict):
+        raise DirectorInputError('Director input task_json must be an object')
+    return task
