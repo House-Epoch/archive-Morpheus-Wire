@@ -51,6 +51,13 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     if prepared.assembled.prompt_release not in {LEGACY_RELEASE, SEMANTICS_RELEASE}:
         _validate_renderer_prompt(result)
 
+    # Envelope decision_summary is authoritative (SA direction_content intent).
+    # Sync before strict `direction` validate so model rewrites of the nested
+    # compatibility field do not fail as STALE_CONTEXT.
+    summary = envelope.get("decision_summary")
+    if isinstance(summary, str) and summary:
+        result["decision_summary"] = summary
+
     await contract_call(
         {
             "operation": "direction",
@@ -93,6 +100,13 @@ async def validate_video_direction(prepared, decision: dict) -> dict:
         raise DirectorInputError('Video tool decisions require their exact v2 prompt release')
     task = json.loads(prepared.assembled.task_json)
     require_same_version(task['CALL'], task['TARGET_CLIP']['intent'], decision)
+    envelope = decision.get('envelope') if isinstance(decision, dict) else None
+    if isinstance(envelope, dict):
+        result = envelope.get('result')
+        summary = envelope.get('decision_summary')
+        if isinstance(result, dict) and isinstance(summary, str) and summary:
+            # Envelope decision_summary is authoritative (SA direction_content intent).
+            result['decision_summary'] = summary
     await contract_call({'operation': 'video_direction', 'decision': decision, 'context': {
         **version_fields(task['CALL']),
         'intent': task['TARGET_CLIP']['intent'], 'context': task['CALL']['context_manifest'],
