@@ -175,7 +175,8 @@ async def test_fresh_automatic_frame_commits_without_machine_review(monkeypatch,
     next_state = deepcopy(state)
     next_state['slots'][0] = {'frame_id': 'frame-1', 'scene_id': 'first-scene',
         'accepted_take_id': str(uuid4())}
-    runtime.board = SimpleNamespace(snapshot=AsyncMock(side_effect=[state, next_state]), commit=AsyncMock())
+    runtime.board = SimpleNamespace(snapshot=AsyncMock(
+        side_effect=[state, next_state, next_state, next_state]), commit=AsyncMock())
     runtime.runs.reviews.return_value = []
     runtime.runs.publish_review = AsyncMock()
     runtime._prepare_target = AsyncMock(return_value=SimpleNamespace(record=lambda: {'input': 'full context'}))
