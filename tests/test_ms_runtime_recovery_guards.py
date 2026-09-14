@@ -82,3 +82,40 @@ async def test_retry_scope_and_forced_accepted_takes_never_start_unapproved_work
     with pytest.raises(DirectorInputError,match=reason):
         await runtime.execute_lane('frames')
     runtime._prepare_target.assert_not_awaited()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('stage,target_key,lane_key,attr', [
+    ('frames', 'frame_id', 'coverage', 'board'),
+    ('clips', 'clip_id', 'clip_lane', 'clips'),
+])
+async def test_force_continues_unaccepted_after_prior_accepts(stage, target_key, lane_key, attr):
+    """Sticky forcePhase6 must not false-gate automatic_clear after prior accepts.
+
+    Replacement still requires explicit only= naming an accepted slot (covered
+    by test_retry_scope_and_forced_accepted_takes_never_start_unapproved_work).
+    """
+    first = 'frame-1' if stage == 'frames' else 'clip-1'
+    second = 'frame-2' if stage == 'frames' else 'clip-2'
+    runtime = object.__new__(DirectorRuntime)
+    state = {'lane': True, 'revision_stamp': {}, 'slots': [
+        {target_key: first, 'accepted_take_id': 'take-1'},
+        {target_key: second, 'accepted_take_id': None}]}
+    service = SimpleNamespace(snapshot=AsyncMock(return_value=state))
+    setattr(runtime, attr, service)
+    if stage == 'clips':
+        runtime.board = SimpleNamespace()
+    runtime.identity = {}
+    runtime.fence = {}
+    runtime.context = {
+        'only': None, 'force': True, 'refs': {lane_key: {}},
+        'review_policy': 'automatic_clear',
+    }
+    # Return after the retake gate so we do not need full prepare/capacity stubs.
+    runtime._review = AsyncMock(return_value={'status': 'continue_proof', 'next': second})
+    runtime._prepare_target = AsyncMock(
+        side_effect=AssertionError('must not prepare before review returns'))
+    result = await runtime.execute_lane(stage)
+    assert result == {'status': 'continue_proof', 'next': second}
+    runtime._review.assert_awaited()
+    runtime._prepare_target.assert_not_awaited()
+

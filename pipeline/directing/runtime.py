@@ -658,8 +658,12 @@ class DirectorRuntime:
         selected_ids = self.context.get('only')
         if selected_ids is not None and not set(selected_ids).issubset({slot[target_key] for slot in state['slots']}):
             raise DirectorInputError('Requested target is absent from the exact authored production lane')
-        if self.context.get('force') and any(slot.get('accepted_take_id') for slot in state['slots']
-                if selected_ids is None or slot[target_key] in selected_ids):
+        # forcePhase6 / binding force continues unfinished work; the lane loop
+        # already skips accepted takes. Replacement requires an explicit only=
+        # that names an accepted slot — not merely prior accepts in the lane.
+        if (self.context.get('force') and selected_ids is not None
+                and any(slot.get('accepted_take_id') for slot in state['slots']
+                        if slot[target_key] in selected_ids)):
             raise DirectorInputError('Replacing an accepted take requires an explicit revised retake authorization')
         pending = await self._review(stage, state)
         if pending:
