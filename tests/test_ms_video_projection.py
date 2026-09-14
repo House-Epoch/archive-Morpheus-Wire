@@ -106,7 +106,7 @@ async def test_semantics_six_subject_fat_catalog_stays_within_seedance_ceiling(m
 
 @pytest.mark.asyncio
 async def test_semantics_orchid_scale_preserve_prose_fits_xai_ceiling(monkeypatch):
-    """Agent preserve/change instructions must not push the provider prompt past 4096."""
+    """Orchid speech-clip prose + inheritance lists must fit xAI 4096 with headroom."""
     prepared, decision, task = await real_catalog_input(monkeypatch)
     task['CALL']['prompt_release'] = SEMANTICS_RELEASE
     task['EXECUTION'].pop('renderer_projection', None)
@@ -185,17 +185,74 @@ async def test_semantics_orchid_scale_preserve_prose_fits_xai_ceiling(monkeypatc
         'Desk lamp on the table', 'Moth', 'Speech or moving lips',
         'Recasting the exterior car as the stalled van',
         'Flicker, blackout, landline, or later-clip action']
+    # Live speech-clip scale: long opening-anchor inheritance lists + two timed lines.
+    direction['references'][0]['preserve'] = [
+        'Mara identity',
+        'lamp on',
+        'healthy orchid',
+        'Olive skin, tired lined face, dark shoulder-length hair, brown apron over dark shirt',
+        'Articulated square-base lamp on the table, shade aimed at the orchid, bulb on',
+        'White phalaenopsis in a plain ceramic pot with mixed open and drooping blooms',
+        'Table-height axis: lamp left, orchid center, Mara right, rain-wet glass far left',
+        'Hard-edged amber lamp pool; cool window residual; dark shop beyond',
+        'Closed florist interior; Mara alone; no moth',
+    ]
+    direction['references'][0]['allow_change'] = [
+        'Small ease of the articulated lamp arm',
+        'Mouth motion only for the two locked whispered lines',
+        'Left hand sliding from pot body onto the rim',
+        'Micro stillness and eyeline remaining on the bloom',
+    ]
+    direction['references'][0]['exclude_inheritance'] = [
+        'Closed-mouth freeze as a permanent expression',
+        'Static welded grip that prevents a small lamp-arm ease',
+        'Moth or later-board occupancy',
+        'Wide shop establish, competing rear pendant, or extra ceiling practicals from other cells',
+    ]
+    timing = [
+        {'utterance_id': 'dlg_orchid_1', 'start_ms': 1600, 'end_ms': 3800,
+         'delivery': 'soft, barely above a whisper, as if not to startle the plant'},
+        {'utterance_id': 'dlg_orchid_2', 'start_ms': 4500, 'end_ms': 7200,
+         'delivery': 'quiet, confiding, eyes still on the bloom'},
+    ]
+    task = json.loads(prepared.assembled.task_json)
+    task['STORY_SLICE']['utterances'] = [
+        {'utterance_id': 'dlg_orchid_1', 'text': "I've got you. You're all right.", 'speaker_id': 'cast_mara'},
+        {'utterance_id': 'dlg_orchid_2', 'text': "Just breathe. That's it.", 'speaker_id': 'cast_mara'},
+    ]
+    task['TARGET_CLIP']['intent']['base_design']['dialogue_timing'] = timing
+    task['TARGET_CLIP']['intent']['locks'] = [
+        {'pointer': '/base_design/dialogue_timing', 'source_id': 'dlg_orchid_1',
+         'reason': 'Locked first plant whisper'},
+        {'pointer': '/base_design/dialogue_timing', 'source_id': 'dlg_orchid_2',
+         'reason': 'Locked second plant whisper'},
+        {'pointer': '/base_design/selected_frame_ids', 'source_id': 'clip_plan_test',
+         'reason': 'Opening still locked'},
+    ]
+    # Intent must resolve selected_frame_ids for the third lock value path when not thinned.
+    task['TARGET_CLIP']['intent']['base_design']['selected_frame_ids'] = direction['selected_frame_ids']
+    direction['dialogue_timing'] = timing
+    direction['target_duration_ms'] = 8000
+    prepared = replace(prepared, assembled=replace(prepared.assembled, task_json=json.dumps(task)))
     result = await module.compile_video_direction(prepared, decision)
     prompt = video_payload_input(result)['prompt']
     body = json.loads(prompt)
     assert len(prompt) <= 4096
+    assert len(prompt) <= 3600, len(prompt)  # headroom past live 4198 speech-clip overflow
     assert 'visual_guidance' not in body
     assert 'tired closed-mouth profile' not in prompt  # instruction prose omitted
     assert body['creative_direction']['preserve'] == [
         {'subject_id': row['subject_id'], 'property': row['property']} for row in direction['preserve']]
-    assert body['visual_inputs_in_order'][0]['role'] == 'opening_anchor'
-    assert body['visual_inputs_in_order'][0]['preserve'] == direction['references'][0]['preserve']
+    visual = body['visual_inputs_in_order'][0]
+    assert visual['role'] == 'opening_anchor'
+    # Inheritance lists stay on the decision; provider body keeps pictured subjects only.
+    assert 'preserve' not in visual
+    assert 'allow_change' not in visual
+    assert 'exclude_inheritance' not in visual
     assert 'lighting_grammar' not in body['approved_look']
+    assert body['dialogue_verbatim'][0]['text'] == "I've got you. You're all right."
+    dlg_locks = [row for row in body['render_locks'] if row.get('pointer') == '/base_design/dialogue_timing']
+    assert dlg_locks and all('value' not in row and 'reason' not in row for row in dlg_locks)
 
 
 @pytest.mark.asyncio
