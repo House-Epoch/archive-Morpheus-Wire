@@ -83,11 +83,13 @@ async def test_v2_frame_cloud_restore_and_semantic_provider_compilation():
         'reason': 'Preserve the accepted visual continuity.',
         'preserve': ['wardrobe'], 'allow_change': ['gaze'], 'exclude_inheritance': ['prior_pose']}
     value['TARGET_FRAME']['pinned_references'] = [deepcopy(binding)]
-    value['EXECUTION']['director_response_schema'] = (await contract_call(
-        {'operation': 'schema', 'type': 'AgentEnvelopeV2'}))['result']
     value['CATALOG']['snapshot'] = fixture('catalog')
     value['LOOK']['snapshot'] = fixture('look-snapshot')
     prepared = await prepare_image_director(**options)
+    prepared_task = json.loads(prepared.assembled.task_json)
+    direction_content = prepared_task['EXECUTION']['direction_content']
+    assert prepared_task['EXECUTION']['director_response_schema'] == direction_content['response_schema']
+    assert direction_content['context']['intent'] == intent
     record = await cloud.put(project_id='test-project', user_id=db.user, content=canonical(prepared.record()),
                              role='manifest', media_type='application/json')
     expected = prepared.record()
@@ -104,10 +106,15 @@ async def test_v2_frame_cloud_restore_and_semantic_provider_compilation():
     envelope.update(schema_version='2.0.0', director_contract_version=DIRECTOR_V2)
     direction = envelope['result']
     direction.pop('renderer_prompt')
+    direction.pop('decision_summary', None)
     direction.update(schema_version='2.0.0', director_contract_version=DIRECTOR_V2,
         strategy='reference_guided_generation', negative_constraints=intent['negative_constraints'],
         intent_sha256=digest(intent), decision_id=value['CALL']['decision_id'], references=[deepcopy(binding)],
-        observed_artifact_ids=[prior.artifact_id], decision_summary=envelope['decision_summary'])
+        observed_artifact_ids=[prior.artifact_id])
+    composed = (await contract_call({'operation': 'compose_direction_content',
+        'prepared': direction_content, 'raw_response': json.dumps(envelope, separators=(',', ':'))}))['result']
+    assert composed['composed_pointers'] == ['/result/decision_summary']
+    assert composed['decision']['result']['decision_summary'] == envelope['decision_summary']
     saved = await cloud.put(project_id='test-project', user_id=db.user, content=canonical(envelope),
                             role='observation', media_type='application/json')
     del envelope, direction
@@ -185,8 +192,11 @@ async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch):
     value['EXECUTION']['operation_options'] = video_operation_options(evidence={
         'xai_i2v_480p_native_v2': {'account_access': True, 'budget_authorized': True,
             'transport_canary_passed': True, 'tariff_revision': 't1', 'capability_revision': 'c1'}})
-    value['EXECUTION']['director_response_schema'] = (await contract_call({'operation': 'schema', 'type': 'VideoToolDecisionV2'}))['result']
     prepared = await prepare_video_director(**options)
+    prepared_task = json.loads(prepared.assembled.task_json)
+    direction_content = prepared_task['EXECUTION']['direction_content']
+    assert prepared_task['EXECUTION']['director_response_schema'] == direction_content['response_schema']
+    assert direction_content['context']['media'] == prepared_task['MEDIA']['artifacts']
     ref = await put(prepared.record(), 'manifest')
     expected = prepared.record()
     del prepared
@@ -200,11 +210,11 @@ async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch):
     envelope.update(schema_version='2.0.0', director_contract_version=DIRECTOR_V2,
         context_id=value['CALL']['context_manifest']['context_manifest_id'])
     direction = envelope['result']
+    direction.pop('decision_summary', None)
     direction.update(schema_version='2.0.0', director_contract_version=DIRECTOR_V2,
         target_duration_ms=4200, duration_reason='Hold the authorized recognition beat.',
         decision_id=value['CALL']['decision_id'],
         context_manifest_id=envelope['context_id'], revision=deepcopy(value['CALL']['context_manifest']['revision']),
-        decision_summary=envelope['decision_summary'],
         negative_constraints=intent['negative_constraints'])
     direction['references'] = deepcopy(intent['base_design']['references'])
     direction['references'][0]['binding_id'] = candidates[0]['binding_id']

@@ -23,7 +23,7 @@ from pipeline.directing.media import (
 from pipeline.directing.prompts import AssembledDirector, DirectorInputError, assemble
 from pipeline.directing.video_samples import VideoEvidenceLimits
 from pipeline.production.artifacts import CloudArtifacts
-from pipeline.directing.contract_version import type_for, require_same_version
+from pipeline.directing.contract_version import type_for, require_same_version, version_fields
 from pipeline.directing.observed_state import validate_observation
 from pipeline.storyatom.contracts import contract_call
 
@@ -67,7 +67,10 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
                                  board_provenance_references: Sequence[dict] = ()) -> PreparedVideoDirector:
     limits.validate()
     value = json.loads(_json(task))
-    assemble('video_director', value)
+    # V2 content is prepared after cloud hydration so the contract captures
+    # the exact media, board and continuity manifests used by this request.
+    if not value['CALL'].get('director_contract_version'):
+        assemble('video_director', value)
     if 'renderer_projection' in value['EXECUTION']:
         from pipeline.directing.renderer_projection import validate_policy
         validate_policy(value['EXECUTION']['renderer_projection'])
@@ -315,6 +318,25 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
     value['BOARDS'] = {**value['BOARDS'], 'manifests': manifests}
     value['CONTINUITY'] = {**value['CONTINUITY'], 'observations': observations,
                            'observation_artifacts': list(observation_refs)}
+    if value['CALL'].get('director_contract_version'):
+        content = (await contract_call({'operation': 'prepare_direction_content', 'context': {
+            'kind': 'video',
+            'context': {
+                'intent': value['TARGET_CLIP']['intent'],
+                'context': value['CALL']['context_manifest'],
+                'decision_id': value['CALL']['decision_id'],
+                'binding_ids': value['CALL']['reference_binding_ids'],
+                'pinned_references': value['TARGET_CLIP'].get('pinned_references'),
+                'operation_options': value['EXECUTION']['operation_options'],
+                'media': value['MEDIA']['artifacts'],
+                'boards': value['BOARDS'].get('manifests', []),
+                'continuity': value['CONTINUITY'],
+                **version_fields(value['CALL']),
+            },
+            'policy': 'storyatom.director_content/v1',
+        }}))['result']
+        value['EXECUTION']['direction_content'] = content
+        value['EXECUTION']['director_response_schema'] = content['response_schema']
     assembled = assemble('video_director', value)
     digest = hashlib.sha256(_json({'instruction': assembled.instruction_sha256, 'task': assembled.task_sha256,
         'attachments': [image.manifest() for image in attached], 'required_visual_artifact_ids': required}).encode()).hexdigest()

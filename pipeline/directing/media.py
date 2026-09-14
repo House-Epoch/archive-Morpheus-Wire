@@ -19,7 +19,7 @@ from PIL import Image, UnidentifiedImageError
 
 from pipeline.directing.prompts import AssembledDirector, DirectorInputError, assemble
 from pipeline.production.artifacts import Artifact, CloudArtifacts
-from pipeline.directing.contract_version import type_for, require_same_version
+from pipeline.directing.contract_version import type_for, require_same_version, version_fields
 from pipeline.directing.observed_state import validate_observation
 from pipeline.storyatom.contracts import contract_call
 
@@ -173,8 +173,11 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
         raise DirectorInputError('Required visual identities must be explicit and unique')
     if len(selected) > limits.max_images:
         raise DirectorInputError('Selected media exceeds the director image limit; no references were trimmed')
-    # Validate the exact prompt envelope before performing cloud reads.
-    assemble('image_director', value)
+    # V2 content is prepared after cloud hydration so its frozen context can
+    # include the exact observations and media that will be sent. Legacy
+    # requests retain the original early shape validation.
+    if not value['CALL'].get('director_contract_version'):
+        assemble('image_director', value)
     if value['PROJECT'].get('project_id') != project_id:
         raise DirectorInputError('Director project does not match the authorized project')
     manifest = value['CALL']['context_manifest']
@@ -264,6 +267,21 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     value['CONTINUITY']['observations'] = observations
     value['CONTINUITY']['observation_artifacts'] = list(observation_refs)
     value['MEDIA'] = {'artifacts': [image.manifest() for image in attached]}
+    if value['CALL'].get('director_contract_version'):
+        content = (await contract_call({'operation': 'prepare_direction_content', 'context': {
+            'kind': 'frame',
+            'context': {
+                'intent': value['TARGET_FRAME']['intent'],
+                'context': value['CALL']['context_manifest'],
+                'decision_id': value['CALL']['decision_id'],
+                'binding_ids': value['CALL']['reference_binding_ids'],
+                'pinned_references': value['TARGET_FRAME'].get('pinned_references'),
+                **version_fields(value['CALL']),
+            },
+            'policy': 'storyatom.director_content/v1',
+        }}))['result']
+        value['EXECUTION']['direction_content'] = content
+        value['EXECUTION']['director_response_schema'] = content['response_schema']
     assembled = assemble('image_director', value)
     digest = _sha(_json({'instruction_sha256': assembled.instruction_sha256,
                         'task_sha256': assembled.task_sha256,

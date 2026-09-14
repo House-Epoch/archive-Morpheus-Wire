@@ -65,6 +65,19 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     contract_version = require_same_version(task["CALL"], task["TARGET_FRAME"]["intent"], envelope, result)
     if contract_version and "renderer_prompt" in result:
         raise DirectorInputError("V2 frame semantics cannot author the legacy renderer_prompt extension")
+    if contract_version:
+        content = task["EXECUTION"].get("direction_content")
+        if not isinstance(content, dict):
+            raise DirectorInputError("V2 frame direction is missing its prepared Story Atom content contract")
+        composed = await contract_call({
+            "operation": "compose_direction_content",
+            "prepared": content,
+            "raw_response": json.dumps(envelope, ensure_ascii=False, separators=(",", ":"), allow_nan=False),
+        })
+        envelope = composed["result"]["decision"]
+        result = envelope.get("result")
+        if not isinstance(result, dict):
+            raise DirectorInputError("Composed frame direction has no result")
     if prepared.assembled.prompt_release not in {LEGACY_RELEASE, SEMANTICS_RELEASE}:
         _validate_renderer_prompt(result)
 
@@ -118,6 +131,16 @@ async def validate_video_direction(prepared, decision: dict) -> dict:
         raise DirectorInputError('Video tool decisions require their exact v2 prompt release')
     task = json.loads(prepared.assembled.task_json)
     require_same_version(task['CALL'], task['TARGET_CLIP']['intent'], decision)
+    if task['CALL'].get('director_contract_version'):
+        content = task['EXECUTION'].get('direction_content')
+        if not isinstance(content, dict):
+            raise DirectorInputError('V2 video direction is missing its prepared Story Atom content contract')
+        composed = await contract_call({
+            'operation': 'compose_direction_content',
+            'prepared': content,
+            'raw_response': json.dumps(decision, ensure_ascii=False, separators=(',', ':'), allow_nan=False),
+        })
+        decision = composed['result']['decision']
     envelope = decision.get('envelope') if isinstance(decision, dict) else None
     if isinstance(envelope, dict):
         result = envelope.get('result')

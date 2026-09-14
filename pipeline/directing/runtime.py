@@ -572,8 +572,6 @@ class DirectorRuntime:
             task['CALL']['reference_candidates'] = candidates
             task['CALL']['reference_binding_ids'] = [row['binding_id'] for row in candidates]
             task['CALL']['repair_classification'] = self.repair.get('repair_classification', self.repair['purpose']) if self.repair else None
-            task['EXECUTION']['director_response_schema'] = (await contract_call({'operation': 'schema',
-                'type': 'AgentEnvelopeV2' if stage == 'frames' else 'VideoToolDecisionV2'}))['result']
         if stage == 'clips' and not version(self.context):
             from pipeline.directing.renderer_projection import POLICY
             from pipeline.directing.director_renderer_prompt import POLICY as DIRECTOR_PROMPT_POLICY
