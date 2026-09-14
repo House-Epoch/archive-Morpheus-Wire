@@ -66,6 +66,9 @@ release above remains the service selection until that operator step.
 
 The release retains JPEG, Grok 4.6 and both 480p profiles, and adds
 `xai_i2v_1080p_native_v3` and `xai_r2v_720p_native_v3`. Seedance remains excluded.
+**Product lock 2026-09-14:** even when this quality revision is selected, code demotes
+1080p/720p from default eligibility unless an executor entry sets
+`explicit_resolution_authorized: true`. Ordinary automatic_clear production uses 480p.
 The two four-second requests cost **$1.59 total** from actual xAI invoice ticks
 and 46 settled wallet credits, with zero remaining holds in their separate
 $3 run. Fresh-cloud full motion/audio decode measured 1920×1088 and 1280×720,

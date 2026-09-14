@@ -56,7 +56,10 @@ def renderer_constraints(config: dict | None, reference: dict | None, plan: dict
         'account_access': entry.get('account_access') is True and entry.get('capability_verified') is True,
         'budget_authorized': True, 'transport_canary_passed': entry.get('transport_canary_passed'),
         'schema_sha256': entry.get('schema_sha256'), 'capability_revision': config['capability_revision'],
-        'tariff_revision': config['tariff_revision']} for entry in config['videos']}
+        'tariff_revision': config['tariff_revision'],
+        **({'explicit_resolution_authorized': True}
+           if entry.get('explicit_resolution_authorized') is True else {})}
+        for entry in config['videos']}
     result['executor_revision'] = config['revision']
     result['executor_expires_at'] = config['expires_at']
     result['profiles'] = [{'request_profile_id': option['request_profile_id'],
