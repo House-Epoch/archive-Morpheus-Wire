@@ -5,8 +5,10 @@ from pipeline.production.spend_envelope import (
     SpendPlanError,
     build_spend_authorization,
     classify_spend_plan,
+    plan_contract_repair_call_cap,
     plan_delivered_video_ms_fuse,
     plan_generated_video_ms_fuse,
+    plan_semantic_replan_cap,
     remaining_clip_timing_budget,
 )
 
@@ -168,3 +170,30 @@ def test_remaining_clip_timing_budget_does_not_keyerror_on_current_plan():
     assert remaining['generated_ms'] == plan['generated_video_ms_fuse']
     assert len(remaining['remaining_clip_ids']) == 23
 
+
+def test_plan_repair_caps_read_current_max_attempts_not_budget_plan_keys():
+    """Regression for orchid #827: compile_with_repairs KeyError contract_repair_call_cap."""
+    plan = build_spend_authorization(
+        budget_revision='financial-orchid', tariff_revision='tariff-1',
+        scene_ids=['scene-a'], authorized_micro_usd=100_000,
+    )
+    assert 'contract_repair_call_cap' not in plan
+    assert 'semantic_replan_cap' not in plan
+    assert plan_contract_repair_call_cap(plan) == MAX_ATTEMPTS
+    assert plan_semantic_replan_cap(plan) == MAX_ATTEMPTS
+    assert plan_contract_repair_call_cap(plan) == plan['max_attempts']
+
+
+def test_plan_repair_caps_still_read_legacy_budget_plan_keys():
+    legacy = {
+        'budget_revision': 'legacy-1', 'tariff_revision': 'tariff-1',
+        'authorized_micro_usd': 5000000, 'repair_hold_micro_usd': 100,
+        'image_attempt_cap': 40, 'video_attempt_cap': 20, 'agent_call_cap': 30,
+        'generated_video_ms_cap': 60000, 'delivered_video_ms_cap': 55000,
+        'per_image_attempt_cap': 4, 'per_clip_attempt_cap': 4,
+        'contract_repair_call_cap': 2, 'semantic_replan_cap': 3, 'upper_frames': 24,
+        'scene_allocations': [{'scene_id': 'scene-a', 'minimum': 1, 'target': 6, 'maximum': 8}],
+    }
+    assert classify_spend_plan(legacy) == 'legacy'
+    assert plan_contract_repair_call_cap(legacy) == 2
+    assert plan_semantic_replan_cap(legacy) == 3

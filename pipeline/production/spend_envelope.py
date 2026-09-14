@@ -179,6 +179,36 @@ def remaining_clip_timing_budget(*, plan: dict, counters: dict, slots: list) -> 
     }
 
 
+def plan_contract_repair_call_cap(plan: dict) -> int:
+    """Contract-repair call allowance; mirrors SQL morpheuswire_plan_max_attempts.
+
+    Current spend authorization stores ``max_attempts`` as the canonical retry
+    fuse for agent contract_repair. Legacy BudgetPlan rows still expose
+    ``contract_repair_call_cap``. Does not invent BudgetPlan fields onto spend
+    authorization.
+    """
+    if not isinstance(plan, dict):
+        return 0
+    if plan.get('format') == SPEND_AUTHORIZATION_FORMAT:
+        return int(plan['max_attempts'])
+    value = plan.get('contract_repair_call_cap', 0)
+    return int(value or 0)
+
+
+def plan_semantic_replan_cap(plan: dict) -> int:
+    """Semantic-replan call allowance; mirrors SQL morpheuswire_plan_max_attempts.
+
+    Current spend authorization uses ``max_attempts``. Legacy BudgetPlan rows
+    still expose ``semantic_replan_cap``.
+    """
+    if not isinstance(plan, dict):
+        return 0
+    if plan.get('format') == SPEND_AUTHORIZATION_FORMAT:
+        return int(plan['max_attempts'])
+    value = plan.get('semantic_replan_cap', 0)
+    return int(value or 0)
+
+
 def production_guidance(*, desired_frame_count: int | None, accepted_frames: int) -> dict:
     return {
         'desired_frame_count': desired_frame_count,

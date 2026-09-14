@@ -9,11 +9,13 @@ from pipeline.directing.prompts import DirectorInputError
 from pipeline.directing.video_compile import compile_video_direction
 from pipeline.directing.video_media import prepare_video_director
 from pipeline.directing.video_routes import VideoProfileError
+from pipeline.production.spend_envelope import plan_contract_repair_call_cap
 
 
 async def compile_with_repairs(runtime, prepared, directed, *, target, revision, route, allow_new=True):
     director = runtime.directors['clips']
-    for index in range(runtime.context['plan']['contract_repair_call_cap'] + 1):
+    repair_cap = plan_contract_repair_call_cap(runtime.context['plan'])
+    for index in range(repair_cap + 1):
         decision = await runtime.read(directed['output_reference'], 'observation')
         try:
             compiled = await compile_video_direction(prepared, decision)
@@ -23,7 +25,7 @@ async def compile_with_repairs(runtime, prepared, directed, *, target, revision,
             if (runtime.context.get('review_policy') != 'automatic_clear'
                     or not str(exc).startswith('Prompt has ')):
                 raise
-            if index == runtime.context['plan']['contract_repair_call_cap']:
+            if index == repair_cap:
                 raise DirectorInputError('Clip director exhausted its authorized prompt repair allowance') from exc
             # Exact predecessor identity makes every restart walk the same paid
             # chain. No existing request/input/output is modified or repurchased.
