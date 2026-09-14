@@ -149,6 +149,19 @@ class DirectorDurationV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(ContractError, 'CAPABILITY_BLOCK'):
             self.check()
 
+    def test_copied_zero_floor_speech_may_direct_inside_clock(self):
+        result = self.enable()
+        intent = self.context['intent']
+        speech = [{'utterance_id': 'dlg_new', 'start_ms': 0, 'end_ms': 2000, 'delivery': 'Hello.'}]
+        intent['duration_authority']['locked_dialogue_ms'] = 0
+        intent['base_design']['dialogue_timing'] = speech
+        result['dialogue_timing'] = deepcopy(speech)
+        result['target_duration_ms'] = 4200
+        self.check()
+        result['target_duration_ms'] = 1500
+        with self.assertRaisesRegex(ContractError, 'TIMING_CONFLICT|DURATION_OUTSIDE_AUTHORITY'):
+            self.check()
+
     def test_explicit_timing_lock_cannot_become_delegation(self):
         self.enable()
         self.context['intent']['locks'].append({'pointer': '/base_design/target_duration_ms',

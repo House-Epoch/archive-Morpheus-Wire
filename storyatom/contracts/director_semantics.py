@@ -171,8 +171,13 @@ def validate_new_direction(result, intent, pinned_references=None):
                         'selected reference cannot expand its authored change authority')
     if 'clip_id' in intent:
         authority = intent['duration_authority']
-        validate_duration_choice(authority, result['target_duration_ms'],
-                                 dialogue_timing=intent['base_design']['dialogue_timing'])
+        # Mirror ClipIntentV2 (#142): newly authored speech may sit above a copied
+        # locked_dialogue_ms=0 floor; it must fit the directed clock instead.
+        validate_duration_choice(authority, result['target_duration_ms'])
+        require(max((row['end_ms'] for row in intent['base_design']['dialogue_timing']), default=0)
+                <= result['target_duration_ms'],
+                'DURATION_OUTSIDE_AUTHORITY', '/base_design/dialogue_timing',
+                'spoken timeline must fit the directed clock')
         require(authority['mode'] != 'director_selectable' or isinstance(result['duration_reason'], str)
                 and bool(result['duration_reason'].strip()), 'DURATION_REASON_REQUIRED',
                 '/duration_reason', 'delegated pacing requires an explicit rationale')
