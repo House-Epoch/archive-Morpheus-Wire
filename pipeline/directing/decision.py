@@ -75,6 +75,19 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     if isinstance(summary, str) and summary:
         result["decision_summary"] = summary
     _sync_locked_shot_fields(result, task["TARGET_FRAME"]["intent"])
+    # prior_accepted_artifact_ids were attached for inspection. Models often cite
+    # the immediate predecessor + plates but omit earlier board cells; SA requires
+    # every prior_accepted id in observed_artifact_ids. Union before validate.
+    context_manifest = task["CALL"].get("context_manifest") or {}
+    priors = context_manifest.get("prior_accepted_artifact_ids") or []
+    if isinstance(priors, list) and priors:
+        observed = list(result.get("observed_artifact_ids") or [])
+        seen = set(observed)
+        for artifact_id in priors:
+            if isinstance(artifact_id, str) and artifact_id and artifact_id not in seen:
+                observed.append(artifact_id)
+                seen.add(artifact_id)
+        result["observed_artifact_ids"] = observed
 
     await contract_call(
         {

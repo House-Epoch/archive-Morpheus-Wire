@@ -107,3 +107,57 @@ async def test_image_locked_shot_fields_sync_before_contract(monkeypatch):
     # allowed fields keep the model choice
     assert result['shot']['shot_size'] == 'wide'
     assert result['shot']['angle'] == 'low'
+
+
+@pytest.mark.asyncio
+async def test_validate_image_direction_unions_prior_accepted_into_observed(monkeypatch):
+    """Attached prior_accepted ids are unioned into observed_artifact_ids before SA."""
+    prior_a = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+    prior_b = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+    seen = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
+    task = {
+        'CALL': {
+            'agent_role': 'image_director',
+            'prompt_release': LEGACY_RELEASE,
+            'decision_id': 'decision_1',
+            'reference_binding_ids': [],
+            'context_manifest': {
+                'context_manifest_id': 'ctx',
+                'prior_accepted_artifact_ids': [prior_a, prior_b],
+            },
+            'execution_mode': 'evaluation',
+        },
+        'TARGET_FRAME': {
+            'intent': {'frame_id': 'frame_1'},
+            'pinned_references': None,
+        },
+    }
+    prepared = SimpleNamespace(
+        assembled=SimpleNamespace(task_json=json.dumps(task), prompt_release=LEGACY_RELEASE),
+        attachments=[
+            SimpleNamespace(artifact=SimpleNamespace(artifact_id=aid), allowed_reference_roles=(), source_ids=())
+            for aid in (prior_a, prior_b, seen)
+        ],
+    )
+    envelope = {
+        'agent_role': 'image_director',
+        'status': 'ready',
+        'decision_summary': 'Summary.',
+        'missing_ids': [],
+        'errors': [],
+        'result': {
+            'decision_summary': 'Summary.',
+            'references': [],
+            'observed_artifact_ids': [seen],
+            'base_artifact_id': None,
+            'operation': 'generate',
+        },
+    }
+    contract = AsyncMock(return_value={'ok': True})
+    monkeypatch.setattr(decision_module, 'contract_call', contract)
+    result = await decision_module.validate_image_direction(prepared, envelope)
+    assert prior_a in result['observed_artifact_ids']
+    assert prior_b in result['observed_artifact_ids']
+    assert seen in result['observed_artifact_ids']
+    sent = contract.call_args.args[0]['envelope']
+    assert set(sent['result']['observed_artifact_ids']) >= {prior_a, prior_b, seen}
