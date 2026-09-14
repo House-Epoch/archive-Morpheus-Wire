@@ -30,6 +30,15 @@ APPLICATION_CODES = frozenset(
         "production_observer_purpose_capacity_required",
         "production_observer_commitment_required",
         "production_observer_commitment_conflict",
+        "production_clip_machine_verdict_required",
+        "production_clip_machine_verdict_invalid",
+        "production_av_commitment_required",
+        "machine_clip_verdict_required",
+        "machine_clip_acceptance_mismatch",
+        "production_acceptance_attempt_unsettled",
+        "production_stale_fence",
+        "production_clip_required_frame_unaccepted",
+        "production_clip_delivery_invalid",
     }
 )
 ERROR_TYPES = {

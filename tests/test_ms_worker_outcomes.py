@@ -414,3 +414,23 @@ def test_runtime_cause_keeps_known_machine_code_without_logging_vendor_text(code
     result = worker_outcome(BINDING, value, diagnostic=diagnostic, verified=True)
     assert result['error_code'] == expected
     assert SECRET not in json.dumps(result)
+
+
+def test_clip_commit_application_codes_surface_not_cloud_state():
+    from core.cloud_errors import SupabaseRequestError
+    from core.production_outcomes import exception_fields
+    import httpx
+
+    for message in (
+        "production_clip_machine_verdict_required",
+        "production_av_commitment_required",
+        "machine_clip_verdict_required",
+    ):
+        response = httpx.Response(400, json={"code": "P0001", "message": message})
+        request = httpx.Request("POST", "https://example.test/rest/v1/rpc/x")
+        cause = httpx.HTTPStatusError("boom", request=request, response=response)
+        exc = SupabaseRequestError("wrapped", status_code=400, database_code="P0001")
+        exc.__cause__ = cause
+        fields = exception_fields(exc)
+        assert fields["error_code"] == message
+        assert fields["database_code"] == "P0001"
