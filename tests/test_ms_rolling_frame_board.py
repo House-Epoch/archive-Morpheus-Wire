@@ -219,6 +219,10 @@ async def test_native_chronicle_keeps_exact_history_without_duplicate_full_image
     assert chronicle['panel_order'] == ['frame_0002', 'frame_0003']
     assert chronicle['direct_image_artifact_ids'] == [second.artifact_id]
     assert all(row['status'] == 'accepted' for row in chronicle['accepted_panels'])
+    assert result['prior_accepted_artifact_ids'] == [second.artifact_id]
+    assert len(result['selections']) == 2  # immediate predecessor + chronicle board
+    assert len(result['observations']) == 1
+    assert len(chronicle['accepted_panels']) == 2  # full lineage remains on the board JSON
     value = task('image_director')
     value['PROJECT'] = {'project_id': 'test-project'}
     value['TARGET_FRAME'] = {'intent': target, 'intent_sha256': digest(target), 'pinned_references': None}
@@ -240,7 +244,7 @@ async def test_native_chronicle_keeps_exact_history_without_duplicate_full_image
     images = image_parts(prepared.messages()[1]['content'])
     assert len(images) == 2  # chosen immediate predecessor plus Chronicle board
     assert base64.b64decode(images[0]['image_url']['url'].split(',', 1)[1]) == pixels('blue', (64, 48))
-    assert len(prepared.attachments) == 3  # exact originals remain available to provider selection
+    assert len(prepared.attachments) == 2  # direct predecessor + chronicle board only
     ref = await runtime.put(prepared.record())
     expected = prepared.messages()
     del prepared
