@@ -800,19 +800,41 @@ class DirectorRuntime:
                     if av['status'] != 'ready':
                         return await self._pending(av, stage, target, completed, total)
                     evidence_ref = await self.put({**sampled['evidence'], 'av_observation': av})
-            observation_input = await prepare_observer(cloud=self.cloud, project_id=self.identity['project_id'],
-                user_id=self.identity['user_id'], director_input_reference=input_ref, artifact_reference=artifact_ref,
-                observation_id='observation_' + observer_id, limits=self.limits, observation_evidence_reference=evidence_ref)
-            observer_ref = await self.put(observation_input.record())
-            if not await self._attempt_exists(observer_id):
-                await self.observer.reserve(**self.identity, attempt_id=observer_id, input_reference=observer_ref,
-                    route=director_route(self.config), usage_job_id=self.context['usage_job_id'],
-                    **self.reasoning_reservation_options(observer_id))
-            observed = await self.observer.execute(**self.identity, **self.fence, attempt_id=observer_id)
-            if observed['status'] != 'observation_ready':
-                return await self._pending(observed, stage, target, completed, total)
-            observation_ref = observed['output_reference']
-            observation = await self.read(observation_ref, 'observation')
+            skip_paid_observer = (stage == 'frames'
+                and self.context.get('review_policy') == 'automatic_clear')
+            if skip_paid_observer:
+                from pipeline.directing.clear_observation import build_clear_frame_observation
+                from pipeline.directing.media import restore_image_director
+                prepared_dir = await restore_image_director(
+                    cloud=self.cloud, project_id=self.identity['project_id'],
+                    user_id=self.identity['user_id'], input_reference=input_ref,
+                    limits=self.limits.images)
+                task = json.loads(prepared_dir.assembled.task_json)
+                context_manifest_id = task['CALL']['context_manifest']['context_manifest_id']
+                require_state = bool(task['CALL'].get('director_contract_version')
+                    or task['TARGET_FRAME']['intent'].get('director_contract_version'))
+                clear = build_clear_frame_observation(
+                    observation_id='observation_' + observer_id,
+                    artifact_id=artifact_ref['artifact_id'], frame_id=target,
+                    context_manifest_id=context_manifest_id, require_state=require_state)
+                observation_ref = await self.put(clear, role='observation')
+                observation = clear
+                observer_attempt_id = None
+            else:
+                observation_input = await prepare_observer(cloud=self.cloud, project_id=self.identity['project_id'],
+                    user_id=self.identity['user_id'], director_input_reference=input_ref, artifact_reference=artifact_ref,
+                    observation_id='observation_' + observer_id, limits=self.limits, observation_evidence_reference=evidence_ref)
+                observer_ref = await self.put(observation_input.record())
+                if not await self._attempt_exists(observer_id):
+                    await self.observer.reserve(**self.identity, attempt_id=observer_id, input_reference=observer_ref,
+                        route=director_route(self.config), usage_job_id=self.context['usage_job_id'],
+                        **self.reasoning_reservation_options(observer_id))
+                observed = await self.observer.execute(**self.identity, **self.fence, attempt_id=observer_id)
+                if observed['status'] != 'observation_ready':
+                    return await self._pending(observed, stage, target, completed, total)
+                observation_ref = observed['output_reference']
+                observation = await self.read(observation_ref, 'observation')
+                observer_attempt_id = observer_id
             acceptance = {'acceptance_id': self.id(target, 'acceptance', revision),
                 'frame_id' if stage == 'frames' else 'clip_id': target, 'expected_revision_stamp': revision,
                 'board_revision': 'board_' + self.id(target, 'accepted_board', revision),
@@ -820,7 +842,7 @@ class DirectorRuntime:
                 'input_reference': input_ref, 'direction_reference': decision_ref, 'artifact_reference': artifact_ref,
                 'observation_reference': observation_ref,
                 'director_attempt_id': directed['attempt']['id'] if stage == 'clips' else director_id,
-                'observer_attempt_id': observer_id}
+                'observer_attempt_id': observer_attempt_id}
             if stage == 'frames':
                 acceptance['image_attempt_id'] = media_id
             else:

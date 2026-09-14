@@ -113,7 +113,7 @@ class ProductionBoard:
                      expected_revision_stamp: dict, board_revision: str, predecessor_take_id: str | None,
                      input_reference: dict, direction_reference: dict, artifact_reference: dict,
                      observation_reference: dict, director_attempt_id: str, image_attempt_id: str | None,
-                     observer_attempt_id: str, review_mode: str, review_reason: str,
+                     observer_attempt_id: str | None, review_mode: str, review_reason: str,
                      job_id: str, fence_token: str, fence_version: int,
                      machine_verdict_reference: dict | None = None) -> dict:
         """Accept verified evidence under the frozen review policy using a CAS.
@@ -197,7 +197,7 @@ class ProductionBoard:
             'artifact': artifact_reference, 'observation': observation_reference,
             'director_attempt_id': str(UUID(director_attempt_id)),
             'image_attempt_id': str(UUID(image_attempt_id)) if image_attempt_id else None,
-            'observer_attempt_id': str(UUID(observer_attempt_id)),
+            'observer_attempt_id': str(UUID(observer_attempt_id)) if observer_attempt_id else None,
             'review': {'mode': review_mode, 'reason': review_reason,
                        'reviewer_user_id': str(UUID(user_id)) if review_mode == 'human' else None}}
         return await self.client.rpc('morpheuswire_commit_frame_acceptance', {
