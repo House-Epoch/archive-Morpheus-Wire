@@ -445,7 +445,76 @@ async def _bootstrap_source(runtime):
     await _attach(runtime, imported)
 
 
-async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, coverage_compatibility_repair=None, coverage_output_repair=None):
+async def _live_owner_instruction_sha_if_drifted(owner, runtime, attempt) -> str | None:
+    """Return live instruction digest when SA prompt no longer matches the paid input.
+
+    #822 keep-recorded restores in-flight / settled inputs across prompt-markdown
+    releases. After a settled contract_validation failure with no clip_lane, that
+    same keep-recorded path would replay the bad output forever. Comparing the
+    live prepare_story_owner instruction to the restored paid input detects a
+    prompt pin bump so callers can mint a distinct paid attempt under the new
+    ms_clip_authoring.md instead of replaying the superseded settle.
+    """
+    restored, _ = await owner._restore(
+        runtime.identity['project_id'], runtime.identity['user_id'], attempt)
+    request = json.loads(restored.assembled.task_json)['OWNER_REQUEST']
+    live = await prepare_story_owner(
+        cloud=runtime.cloud, project_id=runtime.identity['project_id'],
+        user_id=runtime.identity['user_id'],
+        runtime_context=request['task']['runtime_context'], limits=runtime.limits.images)
+    if live.assembled.instruction_sha256 == restored.assembled.instruction_sha256:
+        return None
+    return live.assembled.instruction_sha256
+
+
+def _settled_clip_owner_contract_failure(paid: dict) -> bool:
+    """True when a settled owner accept failed Story Atom contract validation."""
+    if paid.get('status') != 'needs_input':
+        return False
+    attempt = paid.get('attempt') or {}
+    if attempt.get('status') != 'complete':
+        return False
+    classification = paid.get('runtime_classification') or {}
+    reason = paid.get('reason') or ''
+    upstream = paid.get('upstream_code') or (paid.get('source_error') or {}).get('code') or ''
+    return (
+        paid.get('repair_classification') == 'contract_repair'
+        or classification.get('class') == 'contract_validation'
+        or classification.get('repairability') == 'contract_repair_required'
+        or reason == 'storyatom_unknown_source_id'
+        or upstream == 'UNKNOWN_SOURCE_ID'
+    )
+
+
+async def _maybe_remint_failed_clip_owner(runtime, owner, paid, phase, target):
+    """Mint a fresh clip-performance owner attempt after settled contract failure.
+
+    Keep #822 keep-recorded for in-flight restores (attempt not complete). Only
+    remint when clip_lane is still missing, accept already failed contract
+    validation, and the live Story Atom prompt differs from the paid input.
+    """
+    if phase != 'clip_performance':
+        return None
+    if not _settled_clip_owner_contract_failure(paid):
+        return None
+    refs = runtime.context.get('refs') or {}
+    if refs.get('clip_lane'):
+        return None
+    attempt = paid['attempt']
+    live_sha = await _live_owner_instruction_sha_if_drifted(owner, runtime, attempt)
+    if not live_sha:
+        return None
+    suffix = '_prompt_' + live_sha[:16]
+    if target.endswith(suffix):
+        return None
+    return await prepare_claimed_production(runtime, owner_prompt_remint={
+        'original_attempt_id': attempt['id'],
+        'live_instruction_sha256': live_sha,
+        'reason': 'Settled clip owner failed contract validation under a superseded authoring prompt.',
+    })
+
+
+async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, coverage_compatibility_repair=None, coverage_output_repair=None, owner_prompt_remint=None):
     """Actual claimed worker preparation entry, called by directing.runtime."""
     from pipeline.directing.executor_config import director_route
     await _bootstrap_source(runtime)
@@ -480,6 +549,15 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
         if clip_capacity_repair.get('previous_failed_attempt_id'):
             target += '_after_' + clip_capacity_repair['previous_failed_attempt_id']
         runtime.clip_capacity_repair = clip_capacity_repair
+    if owner_prompt_remint:
+        if (phase != 'clip_performance' or clip_capacity_repair or coverage_compatibility_repair
+                or coverage_output_repair):
+            raise DirectorInputError('Owner prompt remint requires its own clip_performance preparation')
+        digest = owner_prompt_remint.get('live_instruction_sha256')
+        if not isinstance(digest, str) or len(digest) < 12:
+            raise DirectorInputError('Owner prompt remint requires live instruction digest')
+        # Distinct attempt id so keep-recorded cannot reopen the failed settle.
+        target += '_prompt_' + digest[:16]
     owner = PaidStoryOwner(runtime.client, transport=runtime.directors['frames'].transport, limits=runtime.limits.images)
     attempt_id = await runtime.attempt_id(target, 'owner', revision)
     if await runtime._attempt_exists(attempt_id):
@@ -605,7 +683,7 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
     try:
         await owner.reserve(**runtime.identity, attempt_id=attempt_id, input_reference=input_ref,
             route=route, usage_job_id=runtime.context['usage_job_id'],
-            **({'repair': True, 'purpose': 'contract_repair'} if coverage_output_repair else
+            **({'repair': True, 'purpose': 'contract_repair'} if coverage_output_repair or owner_prompt_remint else
                 {'repair': True, 'purpose': 'semantic_replan'} if clip_capacity_repair or coverage_compatibility_repair else
                 runtime.reasoning_reservation_options(attempt_id,
                     purpose=(runtime.repair.get('purpose', 'semantic_replan') if getattr(runtime, 'repair', None) else 'normal'))))
@@ -656,6 +734,9 @@ async def _finish_owner(runtime, owner, paid, phase, target):
     rejected_visual = (phase == 'visuals' and paid['status'] == 'needs_input'
                        and paid.get('attempt', {}).get('status') == 'complete')
     if paid['status'] != 'authoring_ready' and not rejected_visual:
+        reminted = await _maybe_remint_failed_clip_owner(runtime, owner, paid, phase, target)
+        if reminted is not None:
+            return reminted
         return await runtime._pending(paid, 'prepare', target, 0, 1)
     # Recover the exact provider text, including malformed/duplicate fields, from
     # the purchased response artifact; never substitute reserialized JSON.
