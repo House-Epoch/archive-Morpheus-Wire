@@ -49,3 +49,61 @@ async def test_image_envelope_summary_syncs_before_contract(monkeypatch):
     assert result['decision_summary'] == 'Authoritative envelope summary.'
     sent = contract.call_args.args[0]['envelope']
     assert sent['result']['decision_summary'] == 'Authoritative envelope summary.'
+
+
+@pytest.mark.asyncio
+async def test_image_locked_shot_fields_sync_before_contract(monkeypatch):
+    """Locked base_shot fields stay intent-authored when the model paraphrases them."""
+    task = {
+        'CALL': {
+            'agent_role': 'image_director',
+            'prompt_release': LEGACY_RELEASE,
+            'decision_id': 'decision_1',
+            'reference_binding_ids': [],
+            'context_manifest': {'context_manifest_id': 'ctx'},
+            'execution_mode': 'evaluation',
+        },
+        'TARGET_FRAME': {
+            'intent': {
+                'frame_id': 'frame_1',
+                'allowed_changes': ['shot_size', 'angle'],
+                'base_shot': {
+                    'action': 'Exact locked action from intent.',
+                    'shot_size': 'medium',
+                    'angle': 'eye_level',
+                },
+                'locks': [{'pointer': '/base_shot/action', 'reason': 'source chronology'}],
+            },
+            'pinned_references': None,
+        },
+    }
+    prepared = SimpleNamespace(
+        assembled=SimpleNamespace(task_json=json.dumps(task), prompt_release=LEGACY_RELEASE),
+        attachments=[],
+    )
+    envelope = {
+        'agent_role': 'image_director',
+        'status': 'ready',
+        'decision_summary': 'Summary.',
+        'missing_ids': [],
+        'errors': [],
+        'result': {
+            'decision_summary': 'Summary.',
+            'references': [],
+            'observed_artifact_ids': [],
+            'base_artifact_id': None,
+            'operation': 'generate',
+            'shot': {
+                'action': 'Paraphrased locked action with drift.',
+                'shot_size': 'wide',
+                'angle': 'low',
+            },
+        },
+    }
+    contract = AsyncMock(return_value={'ok': True})
+    monkeypatch.setattr(decision_module, 'contract_call', contract)
+    result = await decision_module.validate_image_direction(prepared, envelope)
+    assert result['shot']['action'] == 'Exact locked action from intent.'
+    # allowed fields keep the model choice
+    assert result['shot']['shot_size'] == 'wide'
+    assert result['shot']['angle'] == 'low'
