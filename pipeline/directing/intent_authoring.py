@@ -427,8 +427,8 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
         else 'clip_planning' if not refs.get('clip_plan') else 'clip_performance')
     target = 'authoring_' + phase
     if coverage_output_repair:
-        if phase != 'coverage' or coverage_compatibility_repair:
-            raise DirectorInputError('Coverage output repair requires its own coverage preparation')
+        if phase not in {'coverage', 'clip_planning', 'clip_performance'} or coverage_compatibility_repair:
+            raise DirectorInputError('Owner output repair requires its own owner preparation')
         target += '_output_v1'
     if coverage_compatibility_repair:
         if phase != 'coverage':
@@ -517,12 +517,12 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
             owner_runtime['production_guidance'] = dict(runtime.context.get('production_guidance') or {})
             if coverage_compatibility_repair:
                 owner_runtime['coverage_compatibility_repair'] = coverage_compatibility_repair
-            if coverage_output_repair:
-                owner_runtime['coverage_output_repair'] = coverage_output_repair
         owner_runtime['coverage_observer_constraints'] = coverage_constraints(
             config=runtime.config, executor_reference=refs['executor_config'], catalog=catalog,
             catalog_reference=refs['catalog'], plan=runtime.context['plan'],
             rolling_scene_history=runtime.context.get('review_policy') == 'automatic_clear')
+    if coverage_output_repair:
+        owner_runtime['coverage_output_repair'] = coverage_output_repair
     if phase == 'visuals':
         from pipeline.directing.visual_preparation import visual_owner_references
         owner_runtime['bible_id'] = 'bible_' + runtime.id(target, 'bible', revision)
@@ -559,9 +559,10 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
         user_id=runtime.identity['user_id'], runtime_context=owner_runtime, limits=runtime.limits.images)
     input_ref = await runtime.put(prepared.record())
     route = director_route(runtime.config)
-    if phase == 'coverage' and runtime.context['plan'].get('format') == 'ms.spend_authorization/v1':
-        from pipeline.production.coverage_output import coverage_route
-        route = coverage_route(route)
+    if (phase in {'coverage', 'clip_planning', 'clip_performance'}
+            and runtime.context['plan'].get('format') == 'ms.spend_authorization/v1'):
+        from pipeline.production.coverage_output import owner_output_route
+        route = owner_output_route(route)
     try:
         await owner.reserve(**runtime.identity, attempt_id=attempt_id, input_reference=input_ref,
             route=route, usage_job_id=runtime.context['usage_job_id'],
@@ -580,18 +581,25 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
 
 
 async def _finish_owner(runtime, owner, paid, phase, target):
-    if (phase == 'coverage' and target in {'authoring_coverage', 'authoring_coverage_sequential_v1'}
-            and paid.get('status') == 'needs_input' and paid.get('reason') == 'paid_response_validation_failed'
+    output_repair_targets = {
+        'coverage': {'authoring_coverage', 'authoring_coverage_sequential_v1'},
+        'clip_planning': {'authoring_clip_planning'},
+        'clip_performance': {'authoring_clip_performance'},
+    }
+    if (target in output_repair_targets.get(phase, set())
+            and paid.get('status') == 'needs_input'
+            and paid.get('reason') in {'paid_response_validation_failed', 'storyatom_invalid_shape'}
             and paid.get('attempt', {}).get('response_manifest')):
-        from pipeline.production.coverage_output import truncated_coverage
+        from pipeline.production.coverage_output import truncated_owner_output
         attempt = paid['attempt']
         restored, _ = await owner._restore(runtime.identity['project_id'], runtime.identity['user_id'], attempt)
         request = json.loads(restored.assembled.task_json)['OWNER_REQUEST']
         response = await runtime.read(attempt['response_manifest'], 'observation')
-        if truncated_coverage(runtime.context['plan'], request, attempt, response):
+        if truncated_owner_output(runtime.context['plan'], request, attempt, response):
+            repair_phase = 'Coverage' if phase == 'coverage' else phase.replace('_', ' ').capitalize()
             return await prepare_claimed_production(runtime, coverage_output_repair={
                 'original_attempt_id': attempt['id'], 'original_response_reference': attempt['response_manifest'],
-                'reason': 'Coverage response ended at the retired 8192-token output ceiling.'})
+                'reason': f'{repair_phase} response ended at the retired 8192-token output ceiling.'})
     if (phase == 'coverage' and target == 'authoring_coverage'
             and paid.get('status') == 'needs_input'
             and paid.get('reason') == 'paid_response_validation_failed'
