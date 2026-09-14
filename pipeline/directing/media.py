@@ -20,7 +20,7 @@ from PIL import Image, UnidentifiedImageError
 from pipeline.directing.prompts import AssembledDirector, DirectorInputError, assemble
 from pipeline.production.artifacts import Artifact, CloudArtifacts
 from pipeline.directing.contract_version import type_for, require_same_version
-from pipeline.directing.observed_state import validate_observation
+from pipeline.directing.observed_state import coerce_artifact_observation, validate_observation
 from pipeline.storyatom.contracts import contract_call
 
 _IMAGE_TYPES = {'PNG': 'image/png', 'JPEG': 'image/jpeg', 'WEBP': 'image/webp'}
@@ -244,7 +244,7 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
             artifact_id=reference.get('artifact_id'), maximum_bytes=remaining)
         if artifact.reference() != reference or artifact.role != 'observation' or artifact.media_type != 'application/json':
             raise DirectorInputError('Director observation differs from its pinned cloud reference')
-        observation = json.loads(content)
+        observation = coerce_artifact_observation(json.loads(content))
         await validate_observation(observation)
         observed = next((image for image in attached if image.artifact.artifact_id == observation['artifact_id']), None)
         if (observed is None or observation['modality'] != 'still'
