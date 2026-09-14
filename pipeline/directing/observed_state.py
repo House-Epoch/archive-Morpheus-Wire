@@ -41,7 +41,50 @@ def output_schema(legacy: dict) -> dict:
     return schema
 
 
+
+def _prune_unavailable_claim_evidence(value: dict) -> None:
+    """Drop claim evidence ids that are not listed on the observation.
+
+    Paid observers sometimes cite attached plates that were not copied into the
+    evidence array. Those claims are still useful if they retain at least one
+    listed artifact; otherwise the claim is removed.
+    """
+    state = value.get('observed_state')
+    if not isinstance(state, dict):
+        return
+    evidence = {row['artifact_id'] for row in value.get('evidence') or [] if isinstance(row, dict)}
+    for group_name in ('characters', 'props'):
+        group = state.get(group_name)
+        if not isinstance(group, dict):
+            continue
+        for subject_id, props in list(group.items()):
+            if not isinstance(props, dict):
+                continue
+            for key, claim in list(props.items()):
+                if not isinstance(claim, dict):
+                    continue
+                ids = [item for item in (claim.get('evidence_artifact_ids') or []) if item in evidence]
+                if ids:
+                    claim['evidence_artifact_ids'] = ids
+                else:
+                    del props[key]
+            if not props:
+                del group[subject_id]
+    for group_name in ('camera', 'lighting', 'continuity'):
+        group = state.get(group_name)
+        if not isinstance(group, dict):
+            continue
+        for key, claim in list(group.items()):
+            if not isinstance(claim, dict):
+                continue
+            ids = [item for item in (claim.get('evidence_artifact_ids') or []) if item in evidence]
+            if ids:
+                claim['evidence_artifact_ids'] = ids
+            else:
+                del group[key]
+
 async def validate_observation(value: dict, *, require_state: bool = False) -> None:
+    _prune_unavailable_claim_evidence(value)
     await contract_call({'operation': 'validate', 'type': 'ArtifactObservation',
                          'value': story_atom_observation(value)})
     state = value.get('observed_state')
