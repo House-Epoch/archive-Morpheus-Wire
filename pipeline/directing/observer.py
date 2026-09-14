@@ -247,6 +247,25 @@ class PaidObserver(PaidImageDirector):
         return await restore_observer(cloud=self.cloud, project_id=project_id, user_id=user_id,
             input_reference=input_reference, limits=self.video_limits)
 
+    def normalize_provider_payload(self, envelope: dict) -> dict:
+        """Accept bare ArtifactObservation or ready observer envelope with result.
+
+        Paid execute always JSON-decodes the model text. Newer observer prompts
+        emit a director-style envelope (agent_role/status/decision_summary/result);
+        downstream acceptance reads observation_id/recommendation on the stored
+        artifact, so the durable payload must be the inner ArtifactObservation.
+        """
+        if not isinstance(envelope, dict):
+            raise DirectorInputError('Observer response must be a JSON object')
+        if envelope.get('agent_role') == 'observer' and isinstance(envelope.get('result'), dict):
+            if envelope.get('status') != 'ready':
+                raise DirectorInputError('Only a ready observer envelope can produce an accepted observation')
+            return envelope['result']
+        if 'observation_id' in envelope:
+            return envelope
+        raise DirectorInputError(
+            'Observer response must be an ArtifactObservation or a ready observer envelope')
+
     async def validate_output(self, prepared, observation: dict) -> None:
         from pipeline.directing.observed_state import validate_observation
         await validate_observation(observation, require_state=prepared.assembled.prompt_release == STATE_RELEASE)

@@ -385,6 +385,10 @@ class PaidImageDirector:
     async def validate_output(self, prepared, envelope: dict) -> None:
         await validate_image_direction(prepared, envelope)
 
+    def normalize_provider_payload(self, envelope: dict) -> dict:
+        """Identity for directors. Observers may unwrap a ready envelope."""
+        return envelope
+
     async def _provider_failure(self, project_id: str, user_id: str, ids: dict, attempt: dict,
                                 failure: ProviderHTTPFailure, recovery) -> dict:
         evidence = {**failure.evidence, 'request_digest': attempt['request_digest'],
@@ -627,6 +631,14 @@ class PaidImageDirector:
                     pass  # Raw paid response retained; this is not an implicit repair.
         if not isinstance(envelope, dict):
             envelope = {'format': 'morpheus.unusable_director_response/v1', 'response': raw_artifact.reference()}
+        elif envelope.get('format') != 'morpheus.unusable_director_response/v1':
+            # Observers may emit a ready envelope; persist the inner observation.
+            # If normalization rejects the shape, keep the paid bytes for
+            # diagnostics and let validate_output classify the contract failure.
+            try:
+                envelope = self.normalize_provider_payload(envelope)
+            except DirectorInputError:
+                pass
         result_artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(envelope),
             media_type='application/json', role='observation')
         failed = response['status'] in {'failed', 'cancelled'}
