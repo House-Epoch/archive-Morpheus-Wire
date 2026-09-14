@@ -3,11 +3,11 @@
   "files": [
     {
       "path": "shared.md",
-      "sha256": "020b08775800a66135d8f40f37cd557a14f005a7740bf9f1fea6d2f17765db0e"
+      "sha256": "b2de6dec2eaae8e612bdfa5d182016da14a591d7fe82e6e28af412d1c32e72a9"
     },
     {
       "path": "frame.md",
-      "sha256": "3f54a4d308cd7ddfe1bc01265144bdbf4be7b395ba591bdb896edda2b83f1514"
+      "sha256": "afd80688b433bb8a73a155a5bff8fd01e436cac1e19ef72de26f3ea1fb18bb3d"
     },
     {
       "path": "video.md",
