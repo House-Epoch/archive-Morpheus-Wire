@@ -666,7 +666,10 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
                 for index in range(len(assignment['accepted_frames']))])
         owner_runtime['operation_options'] = video_operation_options(evidence={
             row['request_profile_id']: {'account_access': True, 'budget_authorized': True, 'transport_canary_passed': True,
-                'capability_revision': runtime.config['capability_revision'], 'tariff_revision': runtime.config['tariff_revision']}
+                'capability_revision': runtime.config['capability_revision'], 'tariff_revision': runtime.config['tariff_revision'],
+                'schema_sha256': row.get('schema_sha256'),
+                **({'explicit_resolution_authorized': True}
+                   if row.get('explicit_resolution_authorized') is True else {})}
             for row in runtime.config['videos']})
         if phase == 'clip_performance':
             owner_runtime['clip_plan'] = await runtime.read(refs['clip_plan'], 'intent')

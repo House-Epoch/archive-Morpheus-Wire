@@ -86,3 +86,26 @@ async def test_executor_requires_exact_active_supabase_record_not_browser_flags(
     client.select_rows.return_value = [{'config': value, 'sha256': '0' * 64}]
     with pytest.raises(DirectorInputError, match='stored configuration'):
         await server_config(client)
+
+
+def test_quality_profiles_may_remain_registered_without_default_eligibility():
+    """1080p/720p stay attested in a registry without becoming default-eligible."""
+    value = config_fixture()
+    proof = value['videos'][0]
+    value['videos'] = [
+        {**proof, 'request_profile_id': 'xai_i2v_480p_native_v2',
+         'tariff': proof['tariff']},
+        {**proof, 'request_profile_id': 'xai_i2v_1080p_native_v3',
+         'tariff': {**proof['tariff'], 'operation': 'image_to_video'}},
+        {**proof, 'request_profile_id': 'xai_r2v_480p_native_v2',
+         'tariff': {**proof['tariff'], 'operation': 'reference_to_video'}},
+        {**proof, 'request_profile_id': 'xai_r2v_720p_native_v3',
+         'tariff': {**proof['tariff'], 'operation': 'reference_to_video'}},
+    ]
+    assert validate_config(value) == value
+    evidence = {row['request_profile_id']: {
+        'account_access': True, 'budget_authorized': True, 'transport_canary_passed': True,
+        'capability_revision': value['capability_revision'], 'tariff_revision': value['tariff_revision']}
+        for row in value['videos']}
+    enabled = [o['request_profile_id'] for o in video_operation_options(evidence=evidence) if o['enabled']]
+    assert enabled == ['xai_i2v_480p_native_v2', 'xai_r2v_480p_native_v2']

@@ -611,7 +611,9 @@ class DirectorRuntime:
             'EXECUTION': {'operation_options': self._image_options() if stage == 'frames' else video_operation_options(evidence={
                 row['request_profile_id']: {'account_access': True, 'budget_authorized': True, 'transport_canary_passed': True,
                     'capability_revision': self.config['capability_revision'], 'tariff_revision': self.config['tariff_revision'],
-                    'schema_sha256': row.get('schema_sha256')}
+                    'schema_sha256': row.get('schema_sha256'),
+                    **({'explicit_resolution_authorized': True}
+                       if row.get('explicit_resolution_authorized') is True else {})}
                 for row in self.config['videos']})},
             'USER_NOTES': notes,
             'TARGET_FRAME' if stage == 'frames' else 'TARGET_CLIP': {'intent': intent, 'intent_sha256': digest(intent), 'pinned_references': None}}

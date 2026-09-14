@@ -1,6 +1,6 @@
 ---
 tags: [type/contract, area/media, project/morpheus-wire]
-updated: 2026-09-05
+updated: 2026-09-14
 ---
 # MS Video Renderer Profiles
 
@@ -15,8 +15,8 @@ does not count as a successful paid canary or media-quality evaluation.
 | --- | --- | --- |
 | `xai_i2v_480p_native_v2` | Grok 1.5, one clean `image`, 480p, native audio; inherit input aspect | Implemented; runtime evidence required |
 | `xai_r2v_480p_native_v2` | Grok 1.5, ordered `reference_images`, 480p, 16:9, native audio | Implemented; runtime evidence required |
-| `xai_i2v_1080p_native_v3` | Grok 1.5, one clean opening image, inherited source aspect, native audio | Implemented with source-bound geometry, 24 fps and full-stream decode requirements; registry selection required |
-| `xai_r2v_720p_native_v3` | Grok 1.5, ordered references, exact 1280×720, native audio | Implemented with exact geometry, 24 fps and full-stream decode requirements; registry selection required |
+| `xai_i2v_1080p_native_v3` | Grok 1.5, one clean opening image, inherited source aspect, native audio | Implemented with source-bound geometry, 24 fps and full-stream decode requirements; **not default-eligible** — requires `explicit_resolution_authorized` (product lock 2026-09-14: default clip output is 480p) |
+| `xai_r2v_720p_native_v3` | Grok 1.5, ordered `reference_images`, 720p, 16:9, native audio | Implemented with fixed 1280×720 geometry; **not default-eligible** — requires `explicit_resolution_authorized` (default is `xai_r2v_480p_native_v2`) |
 | `xai_edit_inherit_v2` | `/videos/edits`, Grok video, source `video`; inherit source format | Disabled: source audio and finishing contract unverified |
 | `xai_extend_inherit_v2` | `/videos/extensions`, Grok video, source `video` | Disabled: exact source limits, audio and legacy dialogue mapping unverified |
 | `seedance_i2v_v2` | Historical Seedance 2.5 opening input with fixed 16:9 | Retired for new submissions: current first-frame schema requires adaptive; immutable paid requests still restore for GET recovery |
@@ -25,6 +25,15 @@ does not count as a successful paid canary or media-quality evaluation.
 | `seedance_references_v2` | Up to 30 ordered `input.reference_images`, 480p, 16:9, native audio | Implemented for image references; exact schema and runtime evidence required |
 | `seedance_edit_v2` | Source-video editing through reference videos | Disabled: source audio, editing and delivered-timeline contract unverified |
 | `seedance_extend_v2` | Source-video extension through reference videos | Disabled: source audio, extension and delivered-timeline contract unverified |
+
+## Default production resolution (480p)
+
+As of 2026-09-14, automatic_clear / default clip generation selects **480p**
+profiles for every live provider (xAI and Replicate/Seedance). Catalogued
+higher-resolution profiles (`xai_i2v_1080p_native_v3`, `xai_r2v_720p_native_v3`)
+remain recoverable and compile when an executor entry sets
+`explicit_resolution_authorized: true`, but they are ineligible for ordinary
+route selection. Upscale remains a later pipeline, not the generation default.
 
 Primary sources checked on 2026-09-05:
 

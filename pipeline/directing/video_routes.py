@@ -17,6 +17,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 _QUALITY_PROFILES = {'xai_i2v_1080p_native_v3', 'xai_r2v_720p_native_v3'}
+# Product lock 2026-09-14: default / automatic_clear clip generation is 480p
+# for every live provider. Higher tiers stay catalogued for explicit auth only.
+DEFAULT_PRODUCTION_RESOLUTION = '480p'
+HIGHER_RESOLUTION_PROFILES = frozenset(_QUALITY_PROFILES)
+_HIGHER_RESOLUTION_REASON = 'higher_resolution_requires_explicit_authorization'
 SEEDANCE_ADAPTIVE_PROFILE = 'seedance_i2v_adaptive_480p_v3'
 _RETIRED_PROFILES = {'seedance_i2v_v2': 'opening_frame_requires_adaptive_aspect_ratio'}
 
@@ -147,6 +152,9 @@ def video_operation_options(*, evidence: Mapping[str, Mapping[str, Any]] | None 
         reasons = list(profile.exclusion_reasons)
         if profile.request_profile_id in _RETIRED_PROFILES:
             reasons.append(_RETIRED_PROFILES[profile.request_profile_id])
+        if (profile.request_profile_id in HIGHER_RESOLUTION_PROFILES
+                and fact.get('explicit_resolution_authorized') is not True):
+            reasons.append(_HIGHER_RESOLUTION_REASON)
         for name in ('account_access', 'budget_authorized', 'transport_canary_passed'):
             if fact.get(name) is not True:
                 reasons.append(f'{name}_unverified')
@@ -203,10 +211,30 @@ def video_operation_options(*, evidence: Mapping[str, Mapping[str, Any]] | None 
                 'media_quality': 'unverified', 'adapter_revision': 'ms.video-adapter/2.0.0',
                 **({'official_schema_sha256': _SEEDANCE_SCHEMA_SHA256, 'provider_model_version': 'mutable_official_named_endpoint'}
                     if profile.provider == 'replicate' else {})},
-            'preference': {'preferred_for': 'eligible original animation or people-free shots' if profile.provider == 'replicate' else '',
+            'preference': {
+                'preferred_resolution': DEFAULT_PRODUCTION_RESOLUTION,
+                'preferred_for': (
+                    'default automatic_clear production (480p cost lock)'
+                    if profile.resolution == DEFAULT_PRODUCTION_RESOLUTION
+                    else 'explicit higher-resolution authorization only'
+                    if profile.request_profile_id in HIGHER_RESOLUTION_PROFILES
+                    else 'eligible original animation or people-free shots'
+                    if profile.provider == 'replicate' else ''),
                 'overrides_eligibility': False},
         })
     return options
+
+
+
+def default_production_eligible_profiles(
+        options: Sequence[Mapping[str, Any]] | None = None,
+        *, evidence: Mapping[str, Mapping[str, Any]] | None = None) -> list[str]:
+    """Eligible request profiles for default 480p automatic_clear selection."""
+    rows = list(options) if options is not None else video_operation_options(evidence=evidence)
+    return [row['request_profile_id'] for row in rows
+            if row.get('enabled') and row.get('eligibility') == 'eligible'
+            and row.get('output_contract', {}).get('resolution') == DEFAULT_PRODUCTION_RESOLUTION]
+
 
 
 def _canonical(value: Any) -> str:
