@@ -92,20 +92,38 @@ async def compile_image_direction(prepared: PreparedImageDirector, envelope: dic
         if identity not in variants:
             raise DirectorInputError('Visible variant is absent from the canonical catalog')
         entry, variant = variants[identity]
-        subjects.append({'variant_id': identity, 'entity_id': entry['entity_id'], 'display_name': entry['display_name'],
-            'description': entry['description'], 'component_ids': variant['component_ids'],
+        # Thin subject cards: catalog prose already lives on identity plates
+        # attached as image refs. Dumping full entry.description (often a nested
+        # Story Atom JSON blob) routinely pushes the compiled prompt past the
+        # exact profile character ceiling mid-lane.
+        subjects.append({'variant_id': identity, 'entity_id': entry['entity_id'],
+            'display_name': entry['display_name'], 'component_ids': variant['component_ids'],
             'identity_locks': variant['identity_locks']})
     references, visual_map = [], []
     for index, binding in enumerate(direction['references'], 1):
         image = actual[binding['artifact_id']]
         references.append({**image.artifact.reference(), 'role': binding['role'],
             'uri': 'data:' + image.artifact.media_type + ';base64,' + base64.b64encode(image.content).decode()})
-        visual_map.append({'input_index': index, **binding, 'source_ids': list(image.source_ids)})
+        # Keep transfer boundaries; drop free-text reason from the painter prompt.
+        if prepared.assembled.prompt_release == SEMANTICS_RELEASE:
+            thin_binding = {key: binding[key] for key in (
+                'artifact_id', 'binding_id', 'role', 'variant_id', 'schema_version',
+                'preserve', 'allow_change', 'exclude_inheritance')
+                if key in binding}
+        else:
+            thin_binding = dict(binding)
+        visual_map.append({'input_index': index, **thin_binding, 'source_ids': list(image.source_ids)})
     if prepared.assembled.prompt_release in {LEGACY_RELEASE, SEMANTICS_RELEASE}:
         intent = task['TARGET_FRAME']['intent']
+        look_values = look['values']
+        if prepared.assembled.prompt_release == SEMANTICS_RELEASE:
+            # Painter needs medium + grammar, not the full LookSnapshot bible dump.
+            look_values = {key: look_values[key] for key in (
+                'medium', 'output_color_space', 'grade_intent', 'lighting_grammar',
+                'camera_grammar', 'forbidden_treatments') if key in look_values}
         prompt = json.dumps({'operation': direction['operation'], 'base_artifact_id': direction['base_artifact_id'],
             'shot': direction['shot'], 'visible_subjects': subjects, 'visual_inputs_in_order': visual_map,
-            'preserve': direction['preserve'], 'change': direction['change'], 'approved_look': look['values'],
+            'preserve': direction['preserve'], 'change': direction['change'], 'approved_look': look_values,
             'authored_intent': {key: intent[key] for key in ('narrative_purpose', 'required_actions', 'constraints',
                 'offscreen_entity_ids', 'story_time', 'dialogue_ids')},
             **({'director_contract_version': direction['director_contract_version'],
