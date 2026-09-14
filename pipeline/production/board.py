@@ -113,8 +113,9 @@ class ProductionBoard:
 
         Human mode is an explicit authenticated owner's review action, never an
         LLM-generated approval. The caller must not map model output to that
-        parameter. The legacy automatic policy excludes scene-opening frames;
-        automatic_clear requires an exact recorded machine verdict instead.
+        parameter. `automatic_clear` records the creator's successful paid take
+        directly; observation remains durable evidence and telemetry, not an
+        acceptance gate. Human and legacy automatic policies retain review rules.
         Replaying identical arguments recovers an uncertain commit; its returned
         current revision may be newer than the historical acceptance.
         """
@@ -171,28 +172,13 @@ class ProductionBoard:
                 or observation['context_manifest_id'] != context['context_manifest_id']
                 or not any(item['artifact_id'] == artifact.artifact_id for item in observation['evidence'])):
             raise FrameAcceptanceError('Observation must inspect this exact frame and pinned intent context')
-        if any(item['severity'] == 'blocking' for item in observation['differences']):
+        automatic_clear = review_mode == 'automatic' and state['lane']['review_policy'] == 'automatic_clear'
+        if not automatic_clear and any(item['severity'] == 'blocking' for item in observation['differences']):
             raise FrameAcceptanceError('Blocking differences need repair or an authored revision; the paid take is retained')
-        adaptive = review_mode == 'automatic' and state['lane']['review_policy'] == 'automatic_clear'
-        if review_mode == 'automatic' and not adaptive and (observation['recommendation'] != 'accept'
+        if review_mode == 'automatic' and not automatic_clear and (observation['recommendation'] != 'accept'
                 or observation['uncertainties'] or observation['differences']):
             raise FrameAcceptanceError('Uncertainty or differences require explicit human review; the paid take is retained')
-        if adaptive:
-            if machine_verdict_reference is None:
-                raise FrameAcceptanceError('Automatic acceptance requires an exact recorded machine verdict')
-            verdict = await self._json(project_id, user_id, machine_verdict_reference, 'observation')
-            if (verdict.get('format') != 'ms.machine_take_verdict/v1' or verdict.get('run_id') != run_id
-                    or verdict.get('owner_user_id') != user_id or verdict.get('project_id') != project_id
-                    or verdict.get('stage') != 'frames' or verdict.get('target_id') != frame_id
-                    or verdict.get('revision_stamp') != expected_revision_stamp or verdict.get('policy') != 'automatic_clear'
-                    or verdict.get('decision') != 'accept' or verdict.get('actor') != 'machine'
-                    or verdict.get('reviewer_user_id') is not None
-                    or verdict.get('observation_reference') != observation_reference
-                    or verdict.get('observer_attempt_id') != observer_attempt_id
-                    or verdict.get('retained_differences') != observation['differences']
-                    or verdict.get('retained_uncertainties') != observation['uncertainties']):
-                raise FrameAcceptanceError('Machine verdict differs from this exact frame observation')
-        elif machine_verdict_reference is not None:
+        if not automatic_clear and machine_verdict_reference is not None:
             raise FrameAcceptanceError('Machine verdict cannot change a legacy or human review')
         try:
             await require_clean_media_contract(self.client, self.cloud, project_id=project_id, user_id=user_id,
@@ -207,8 +193,6 @@ class ProductionBoard:
             'observer_attempt_id': str(UUID(observer_attempt_id)),
             'review': {'mode': review_mode, 'reason': review_reason,
                        'reviewer_user_id': str(UUID(user_id)) if review_mode == 'human' else None}}
-        if adaptive:
-            record['review']['machine_verdict_reference'] = machine_verdict_reference
         return await self.client.rpc('morpheuswire_commit_frame_acceptance', {
             **ProductionBudget._ids(run_id, user_id), 'p_acceptance_id': str(UUID(acceptance_id)), 'p_frame_id': frame_id,
             'p_expected_revision_stamp': expected_revision_stamp, 'p_board_revision': board_revision,

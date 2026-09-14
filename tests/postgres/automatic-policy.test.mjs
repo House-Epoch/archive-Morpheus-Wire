@@ -336,7 +336,7 @@ test('exhausted repair limits produce a durable blocked verdict instead of anoth
   const verdict={...f.verdict,decision:'blocked',reason},args=[...f.args];
   args[11]=await asset(f.project,verdict,'observation');args[12]=encoded(verdict);
   assert.equal((await rpc('record_machine_take_verdict',args)).verdict.decision,'blocked');
-  await assert.rejects(accept(f),/machine_accept_verdict_required/);
+  const take=await accept(f);assert.equal(take.acceptance.record.review.reviewer_user_id,null);
 });
 
 async function fixture({automatic=false,ready=false}={}) {
@@ -696,12 +696,15 @@ test('automatic scene opening accepts nonblocking differences and uncertainty wi
   assert.deepEqual(first.observation.uncertainties,f.verdict.retained_uncertainties);
   assert.equal((await db.query('select * from morpheuswire_production_reviews where run_id=$1',[f.run])).rows.length,0);
 });
-test('blocking evidence is a repair verdict and cannot become an automatic acceptance',async()=>{
-  const f=await machine({blocking:true});assert.equal((await rpc('record_machine_take_verdict',f.args)).verdict.decision,'repair');
-  await assert.rejects(accept(f),/machine_accept_verdict_required/);
+test('blocking observer evidence is retained but does not gate automatic frame acceptance',async()=>{
+  const f=await machine({blocking:true});
+  const take=await accept(f);
+  assert.equal(take.acceptance.record.review.reviewer_user_id,null);
 });
-test('a direct acceptance cannot bypass the mandatory exact machine verdict',async()=>{
-  const f=await machine();await assert.rejects(accept(f),/machine_accept_verdict_required/);
+test('a direct automatic frame acceptance needs no machine verdict',async()=>{
+  const f=await machine();
+  const take=await accept(f);
+  assert.equal(take.acceptance.record.review.reviewer_user_id,null);
 });
 test('legacy automatic policy still requires the scene opening human review',async()=>{
   const f=await machine({policy:'automatic_clear_after_scene_opening'});await rpc('record_machine_take_verdict',f.args);

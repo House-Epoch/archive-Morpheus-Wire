@@ -286,7 +286,18 @@ class DirectorRuntime:
                         total=len(state['slots']), reason=auth.reason_code)
                 self.repair = {**row, 'candidate': candidate, 'purpose': 'semantic_replan'}
                 return None
-            if (row['decision'] == 'pending' and stage in {'frames', 'clips'}
+            if (row['decision'] == 'pending' and stage == 'frames'
+                    and self.context.get('review_policy') == 'automatic_clear'):
+                acceptance = dict(candidate['acceptance'])
+                if set(acceptance) & (set(self.identity) | set(self.fence)
+                        | {'review_mode', 'review_reason', 'machine_verdict_reference'}):
+                    raise DirectorInputError('Stored candidate cannot set identity, fence or review authority')
+                await self.board.commit(**self.identity, **self.fence, **acceptance,
+                    review_mode='automatic',
+                    review_reason='Paid frame take committed sequentially under the authorized automatic production policy.')
+                self.repair = None
+                return None
+            if (row['decision'] == 'pending' and stage == 'clips'
                     and self.context.get('review_policy') == 'automatic_clear'):
                 return await self._machine_take_review(stage, row, candidate, state)
             if row['decision'] != 'approved':
@@ -305,27 +316,24 @@ class DirectorRuntime:
         return None
 
     async def _machine_take_review(self, stage: str, row: dict, candidate: dict, state: dict) -> dict | None:
-        """Consume saved evidence; complete missing clip observation without rerendering."""
-        if stage == 'clips':
-            from pipeline.directing.clip_candidate_lineage import recover
-            row, candidate = await recover(self, row, candidate)
-            evidence = await self.read(candidate['acceptance']['observation_evidence_reference'], 'manifest')
-            if not evidence.get('av_observation'):
-                upgraded = await self._complete_clip_observation(row, candidate, evidence, state)
-                if 'status' in upgraded:
-                    return upgraded
-                row, candidate = upgraded['row'], upgraded['candidate']
+        """Consume saved clip evidence without rerendering."""
+        from pipeline.directing.clip_candidate_lineage import recover
+        row, candidate = await recover(self, row, candidate)
+        evidence = await self.read(candidate['acceptance']['observation_evidence_reference'], 'manifest')
+        if not evidence.get('av_observation'):
+            upgraded = await self._complete_clip_observation(row, candidate, evidence, state)
+            if 'status' in upgraded:
+                return upgraded
+            row, candidate = upgraded['row'], upgraded['candidate']
         acceptance = dict(candidate['acceptance'])
         if set(acceptance) & (set(self.identity) | set(self.fence)
                 | {'review_mode', 'review_reason', 'machine_verdict_reference'}):
             raise DirectorInputError('Stored candidate cannot set identity, fence or review authority')
-        evaluator = self.machine_reviews.frame if stage == 'frames' else self.machine_reviews.clip
-        verdict = await evaluator(**self.identity, **self.fence,
+        verdict = await self.machine_reviews.clip(**self.identity, **self.fence,
             candidate_reference=row['candidate_reference'])
         value = verdict['verdict']
         if value['decision'] == 'accept':
-            service = self.board if stage == 'frames' else self.clips
-            await service.commit(**self.identity, **self.fence, **acceptance,
+            await self.clips.commit(**self.identity, **self.fence, **acceptance,
                 review_mode='automatic', review_reason=value['reason'],
                 machine_verdict_reference=verdict['verdict_reference'])
             self.repair = None
@@ -804,12 +812,16 @@ class DirectorRuntime:
                     delivered_start_ms=delivery_timing['delivered_start_ms'],
                     delivered_end_ms=delivery_timing['delivered_end_ms'])
             scene_opening = not any(previous['scene_id'] == slot['scene_id'] for previous in state['slots'][:index])
-            automatic = (stage == 'frames' and self.context['review_policy'] == 'automatic_clear_after_scene_opening'
+            automatic = (stage == 'frames' and self.context['review_policy'] == 'automatic_clear') or (
+                stage == 'frames' and self.context['review_policy'] == 'automatic_clear_after_scene_opening'
                 and not scene_opening and observation['recommendation'] == 'accept'
                 and not observation['differences'] and not observation['uncertainties'])
             if automatic:
                 await service.commit(**self.identity, **self.fence, **acceptance,
-                    review_mode='automatic', review_reason='Exact still observation is clear under the authorized review policy.')
+                    review_mode='automatic', review_reason=(
+                        'Paid frame take committed sequentially under the authorized automatic production policy.'
+                        if self.context['review_policy'] == 'automatic_clear' else
+                        'Exact still observation is clear under the authorized review policy.'))
                 # Re-enter from current durable accepted pointers. This cannot
                 # build a later frame from an unaccepted image in memory.
                 return self.result('accepted', stage=stage, target_id=target, completed=completed+1, total=total)
@@ -819,7 +831,7 @@ class DirectorRuntime:
             review_id = self.id(target, 'review', revision)
             await self.runs.publish_review(**self.identity, **self.fence, review_id=review_id, stage=stage,
                 target_id=target, revision_stamp=revision, candidate_reference=candidate)
-            if stage in {'frames', 'clips'} and self.context.get('review_policy') == 'automatic_clear':
+            if stage == 'clips' and self.context.get('review_policy') == 'automatic_clear':
                 row = {'id': review_id, 'stage': stage, 'target_id': target, 'candidate_reference': candidate}
                 pending = await self._machine_take_review(stage, row, await self.read(candidate, 'manifest'), state)
                 if pending:

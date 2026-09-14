@@ -123,7 +123,7 @@ async def test_invalid_paid_observation_cannot_record_machine_authority(failure)
 
 
 @pytest.mark.asyncio
-async def test_automatic_board_accepts_retained_warnings_but_never_blocking_or_unbound_verdict():
+async def test_automatic_board_accepts_observer_differences_without_machine_verdict():
     _, board, options, put, _, observation, state, *_ = await setup_acceptance()
     state['lane']['review_policy'] = 'automatic_clear'
     observation.update(recommendation='review', uncertainties=['A nonessential surface is occluded.'])
@@ -132,68 +132,50 @@ async def test_automatic_board_accepts_retained_warnings_but_never_blocking_or_u
     candidate = {'format': 'ms.director_review/v1', 'stage': 'frames', 'target_id': options['frame_id'],
         'revision_stamp': options['expected_revision_stamp'], 'artifact_reference': options['artifact_reference'],
         'observation_reference': options['observation_reference'], 'acceptance': deepcopy(options)}
-    verdict = frame_verdict(**{key: options[key] for key in ('project_id', 'user_id', 'run_id')},
-        candidate_reference=await put(candidate, 'manifest'), candidate=candidate, observation=observation)
-    options['machine_verdict_reference'] = await put(verdict)
     result = await board.commit(**options)
     assert result['p_record']['review']['reviewer_user_id'] is None
-    assert result['p_record']['review']['machine_verdict_reference'] == options['machine_verdict_reference']
-    verdict['observer_attempt_id'] = str(uuid4())
-    options['machine_verdict_reference'] = await put(verdict)
-    with pytest.raises(FrameAcceptanceError, match='Machine verdict'):
-        await board.commit(**options)
+    assert 'machine_verdict_reference' not in result['p_record']['review']
     observation['differences'][0]['severity'] = 'blocking'
     options['observation_reference'] = await put(observation)
-    with pytest.raises(FrameAcceptanceError, match='Blocking differences'):
-        await board.commit(**options)
+    assert (await board.commit(**options))['p_record']['review']['mode'] == 'automatic'
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('decision', ['accept', 'repair'])
-async def test_saved_pending_frame_automatic_path_has_no_paid_dispatch_and_stable_repair_identity(decision):
+async def test_saved_pending_frame_automatic_path_does_not_invoke_machine_review():
     runtime, row, _, state = setup_runtime()
     runtime.context['review_policy'] = 'automatic_clear'
     runtime.put = AsyncMock(return_value={'artifact_id': 'blocked-diagnostic'})
-    verdict_id = str(uuid4())
-    runtime.machine_reviews = type('Reviews', (), {'frame': AsyncMock(return_value={
-        'id': verdict_id, 'verdict': {'decision': decision, 'reason': 'Exact saved machine evidence'},
-        'verdict_reference': {'artifact_id': 'machine-verdict'}})})()
+    runtime.machine_reviews = type('Reviews', (), {'frame': AsyncMock()})()
     runtime.director = AsyncMock()
     runtime.observer = AsyncMock()
     runtime.media = AsyncMock()
-    original = runtime.id('frame-1', 'render', state['revision_stamp'])
     assert await runtime._review('frames', state) is None
-    if decision == 'accept':
-        assert runtime.board.commit.await_args.kwargs['review_mode'] == 'automatic'
-        assert runtime.board.commit.await_args.kwargs['machine_verdict_reference'] == {'artifact_id': 'machine-verdict'}
-        assert runtime.repair is None
-    else:
-        replacement = runtime.id('frame-1', 'render', state['revision_stamp'])
-        assert replacement != original and runtime.repair['actor'] == 'machine'
-        assert await runtime._review('frames', state) is None
-        assert runtime.id('frame-1', 'render', state['revision_stamp']) == replacement
-        runtime.board.commit.assert_not_awaited()
-        runtime.context['plan'] = {
-            'budget_revision': 'legacy-1', 'tariff_revision': 'tariff-1', 'repair_hold_micro_usd': 0,
-        }
-        assert (await runtime._review('frames', state))['status'] == 'needs_input'
+    runtime.machine_reviews.frame.assert_not_awaited()
+    runtime.board.commit.assert_awaited_once_with(
+        **runtime.identity, **runtime.fence, **runtime.read.return_value['acceptance'],
+        review_mode='automatic',
+        review_reason='Paid frame take committed sequentially under the authorized automatic production policy.')
+    assert runtime.repair is None
     assert row['decision'] == 'pending' and row['reviewer_user_id'] is None
     assert not runtime.director.mock_calls and not runtime.observer.mock_calls and not runtime.media.mock_calls
     runtime._ensure_observer_affordability.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('decision', ['accept', 'repair'])
-async def test_fresh_scene_opening_generates_observes_then_records_machine_decision(monkeypatch, tmp_path, decision):
+async def test_fresh_automatic_frame_commits_without_machine_review(monkeypatch, tmp_path):
     """Real lane sequencing; transports and database decisions are synthetic."""
     runtime, _, _, _ = setup_runtime()
     stamp = {'board_revision': 'board-1'}
     state = {'lane': {'coverage_reference': {'artifact_id': 'coverage'}}, 'revision_stamp': stamp,
-        'slots': [{'frame_id': 'frame-1', 'scene_id': 'first-scene', 'accepted_take_id': None}]}
+        'slots': [{'frame_id': 'frame-1', 'scene_id': 'first-scene', 'accepted_take_id': None},
+                  {'frame_id': 'frame-2', 'scene_id': 'first-scene', 'accepted_take_id': None}]}
     runtime.context.update(refs={'coverage': {'artifact_id': 'coverage'}},
         usage_job_id=str(uuid4()), review_policy='automatic_clear')
     runtime.config = {'image': {'tariff': {}}}
-    runtime.board = SimpleNamespace(snapshot=AsyncMock(return_value=state), commit=AsyncMock())
+    next_state = deepcopy(state)
+    next_state['slots'][0] = {'frame_id': 'frame-1', 'scene_id': 'first-scene',
+        'accepted_take_id': str(uuid4())}
+    runtime.board = SimpleNamespace(snapshot=AsyncMock(side_effect=[state, next_state]), commit=AsyncMock())
     runtime.runs.reviews.return_value = []
     runtime.runs.publish_review = AsyncMock()
     runtime._prepare_target = AsyncMock(return_value=SimpleNamespace(record=lambda: {'input': 'full context'}))
@@ -220,9 +202,7 @@ async def test_fresh_scene_opening_generates_observes_then_records_machine_decis
     runtime.directors, runtime.renderers = {'frames': director}, {'frames': renderer}
     runtime.observer = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
         'status': 'observation_ready', 'output_reference': {'artifact_id': 'observation'}}))
-    runtime.machine_reviews = SimpleNamespace(frame=AsyncMock(return_value={
-        'id': str(uuid4()), 'verdict_reference': {'artifact_id': 'verdict'},
-        'verdict': {'decision': decision, 'reason': 'Exact saved findings'}}))
+    runtime.machine_reviews = SimpleNamespace(frame=AsyncMock())
     monkeypatch.setattr('pipeline.directing.visual_capacity.check_runtime_look_capacity', AsyncMock())
     monkeypatch.setattr(runtime_module, 'preflight_still_observer_capacity', lambda _, **__: None)
     monkeypatch.setattr(runtime_module, 'compile_image_direction', AsyncMock(return_value={'request_digest': 'a'*64}))
@@ -230,22 +210,22 @@ async def test_fresh_scene_opening_generates_observes_then_records_machine_decis
     monkeypatch.setattr(runtime_module, 'tariff', lambda _: object())
     monkeypatch.setattr(runtime_module, 'prepare_observer', AsyncMock(return_value=SimpleNamespace(record=lambda: {'observer': 'full'})))
     result = await runtime.execute_lane('frames')
-    assert result['status'] == ('accepted' if decision == 'accept' else 'repair_ready')
-    assert result['completed'] == (1 if decision == 'accept' else 0)
+    assert result['status'] == 'accepted'
+    assert result['completed'] == 1
     for service in (director, renderer, runtime.observer):
         service.reserve.assert_awaited_once()
         service.execute.assert_awaited_once()
-    candidate_ref = runtime.runs.publish_review.await_args.kwargs['candidate_reference']
-    assert runtime.machine_reviews.frame.await_args.kwargs['candidate_reference'] == candidate_ref
-    candidate = saved[candidate_ref['artifact_id']]
-    assert candidate['observation_reference'] == {'artifact_id': 'observation'}
-    assert candidate['artifact_reference'] == {'artifact_id': 'paid-image'}
-    assert candidate['acceptance']['predecessor_take_id'] is None
-    if decision == 'accept':
-        assert runtime.board.commit.await_args.kwargs['review_mode'] == 'automatic'
-    else:
-        runtime.board.commit.assert_not_awaited()
-        assert runtime.repair['candidate'] == candidate
+    runtime.runs.publish_review.assert_not_awaited()
+    runtime.machine_reviews.frame.assert_not_awaited()
+    assert runtime.board.commit.await_args.kwargs['review_mode'] == 'automatic'
+    assert 'machine_verdict_reference' not in runtime.board.commit.await_args.kwargs
+
+    # The next worker iteration uses the just-committed frame as its
+    # predecessor and still does not invoke machine review.
+    second = await runtime.execute_lane('frames')
+    assert second['status'] == 'accepted' and second['completed'] == 2
+    assert runtime.board.commit.await_count == 2
+    runtime.machine_reviews.frame.assert_not_awaited()
 
 
 @pytest.mark.asyncio
