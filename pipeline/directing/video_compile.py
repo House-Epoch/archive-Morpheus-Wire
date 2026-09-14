@@ -1,7 +1,9 @@
 """Project exact director decisions into bounded renderer instructions.
 
 Full source descriptions and acceptance provenance stay in the immutable input.
-Renderer prompts carry visual bindings and complete creative constraints.
+Semantics video prompts stay under profile ceilings (Seedance 2000 / xAI 4096)
+by omitting look/catalog/reason prose and preserve/change instruction text from
+the provider body while retaining visual bindings and required anchors.
 """
 from __future__ import annotations
 
@@ -121,7 +123,12 @@ def _locks(task, variant_ids, dialogue, *, thin=False):
     _, variants = _catalog(task)
     identities = set(intent['chr_ids']) | set(intent['offscreen_entity_ids'])
     identities.update(row['speaker_id'] for row in dialogue)
-    result = [{**lock, 'value': _pointer(intent, lock['pointer'])} for lock in intent['locks']]
+    result = []
+    for lock in intent['locks']:
+        row = {**lock, 'value': _pointer(intent, lock['pointer'])}
+        if thin:
+            row.pop('reason', None)
+        result.append(row)
     identities.update(lock['source_id'] for lock in intent['locks'])
     for identity in dict.fromkeys([*intent['required_variant_ids'], *variant_ids]):
         if identity not in variants:
@@ -150,6 +157,17 @@ def _locks(task, variant_ids, dialogue, *, thin=False):
     return result
 
 
+def _creative_cards(rows):
+    """Provider cards keep subject/property; instruction prose stays on the decision."""
+    result = []
+    for row in rows:
+        if isinstance(row, dict) and ('subject_id' in row or 'property' in row):
+            result.append({key: row[key] for key in ('subject_id', 'property') if key in row})
+        else:
+            result.append(row)
+    return result
+
+
 def _fixed(task, direction, variant_ids, *, thin=False):
     intent = task['TARGET_CLIP']['intent']
     look = task['LOOK'].get('snapshot')
@@ -157,9 +175,10 @@ def _fixed(task, direction, variant_ids, *, thin=False):
         raise DirectorInputError('Renderer compilation requires the exact approved look snapshot')
     dialogue = _dialogue(task, direction['dialogue_timing'])
     if thin:
+        # Video ceilings are 2k/4k — keep medium/grade only. Lighting and camera
+        # grammar already live in the opening anchor pixels + creative_direction.
         look_values = {key: look['values'][key] for key in (
-            'medium', 'output_color_space', 'grade_intent', 'lighting_grammar',
-            'camera_grammar', 'forbidden_treatments') if key in look['values']}
+            'medium', 'output_color_space', 'grade_intent') if key in look['values']}
     else:
         authored = {key: intent[key] for key in ('narrative_purpose', 'required_start_facts',
             'required_progression', 'required_end_facts', 'constraints', 'offscreen_entity_ids')} | (
@@ -257,10 +276,21 @@ async def compile_video_direction(prepared: PreparedVideoDirector, decision: dic
                                {'pictured_subjects': cell_subjects})
             item['board'] = {'annotation_mode': board['annotation_mode'], 'cells_in_reading_order': ordered}
         visual_map.append(item)
-    body = {'visual_input_mode': selection['visual_input_mode'], 'visual_guidance': selection['visual_guidance'],
-        'visual_inputs_in_order': visual_map, 'creative_direction': {key: direction[key] for key in (
-            'start_condition', 'end_condition', 'camera_motion', 'performance', 'preserve', 'change', 'transition')},
+    creative = {key: direction[key] for key in (
+        'start_condition', 'end_condition', 'camera_motion', 'performance', 'transition')}
+    if semantics:
+        creative['preserve'] = _creative_cards(direction['preserve'])
+        creative['change'] = _creative_cards(direction['change'])
+    else:
+        creative['preserve'] = direction['preserve']
+        creative['change'] = direction['change']
+    body = {'visual_input_mode': selection['visual_input_mode'],
+        'visual_inputs_in_order': visual_map, 'creative_direction': creative,
         **_fixed(task, direction, selected_variants, thin=semantics)}
+    if not semantics:
+        # Semantics omits selection.visual_guidance from the provider prompt —
+        # it duplicates creative_direction and routinely blows the 4k ceiling.
+        body['visual_guidance'] = selection['visual_guidance']
     duration_execution = None
     provider_duration = direction['target_duration_ms']
     if version(direction):

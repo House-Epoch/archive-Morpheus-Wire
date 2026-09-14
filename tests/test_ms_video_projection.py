@@ -85,6 +85,7 @@ async def test_semantics_six_subject_fat_catalog_stays_within_seedance_ceiling(m
     for entry in task['CATALOG']['snapshot']['entries']:
         entry['description'] = sentinel
     task['LOOK']['snapshot']['values']['shape_material_grammar'] = [sentinel]
+    task['LOOK']['snapshot']['values']['lighting_grammar'] = [sentinel]
     task['CALL']['prompt_release'] = SEMANTICS_RELEASE
     task['EXECUTION'].pop('renderer_projection', None)
     task['EXECUTION'].pop('director_renderer_prompt', None)
@@ -96,8 +97,105 @@ async def test_semantics_six_subject_fat_catalog_stays_within_seedance_ceiling(m
     decision['envelope']['result']['references'][0]['role'] = 'action_beat'
     result = await module.compile_video_direction(prepared, decision)
     prompt = video_payload_input(result)['prompt']
+    body = json.loads(prompt)
     assert len(prompt) <= 2000
     assert sentinel not in prompt
+    assert 'visual_guidance' not in body
+    assert set(body['approved_look']) <= {'medium', 'output_color_space', 'grade_intent'}
+
+
+@pytest.mark.asyncio
+async def test_semantics_orchid_scale_preserve_prose_fits_xai_ceiling(monkeypatch):
+    """Agent preserve/change instructions must not push the provider prompt past 4096."""
+    prepared, decision, task = await real_catalog_input(monkeypatch)
+    task['CALL']['prompt_release'] = SEMANTICS_RELEASE
+    task['EXECUTION'].pop('renderer_projection', None)
+    task['EXECUTION'].pop('director_renderer_prompt', None)
+    # Orchid-scale look grammar that used to ride into the provider prompt.
+    task['LOOK']['snapshot']['values']['lighting_grammar'] = [
+        'Cool storm window key with warm rear pendant; no desk-lamp pool.'] * 8
+    task['LOOK']['snapshot']['values']['camera_grammar'] = ['Hold eye-level wide interior.'] * 8
+    prepared = replace(prepared, assembled=replace(prepared.assembled,
+        prompt_release=SEMANTICS_RELEASE, task_json=json.dumps(task)))
+    from pipeline.directing.contract_version import DIRECTOR_V2
+    decision['director_contract_version'] = DIRECTOR_V2
+    decision['envelope']['result'].update(schema_version='2.0.0', director_contract_version=DIRECTOR_V2)
+    monkeypatch.setattr(module, 'validate_video_direction', AsyncMock(side_effect=lambda _p, value: value))
+    direction = decision['envelope']['result']
+    decision['selection']['visual_guidance'] = (
+        'Hold the accepted eye-level wide interior. Mara, olive skin, dark shoulder-length hair, '
+        'brown apron over a dark shirt, stands at the right of the wooden table. She eases a wilted '
+        'white-orchid leaf, glances at rain-streaked glass at left, then returns both hands to the pot. '
+        'Cool storm light through wet glass; rear pendant stays warm; no desk lamp; orchid does not glow. '
+        'Closed shop, Mara alone, no posing.')
+    direction['preserve'] = [
+        {'subject_id': 'cast_mara', 'property': 'identity',
+         'instruction': 'Keep the observed olive-skinned woman with dark shoulder-length hair and tired closed-mouth profile.'},
+        {'subject_id': 'cast_mara', 'property': 'wardrobe',
+         'instruction': 'Keep the brown apron over a dark long-sleeve shirt.'},
+        {'subject_id': 'subloc_florist_shop_interior', 'property': 'camera_axis',
+         'instruction': 'Keep glass left; Mara and table center-right, looking toward the back alcove.'},
+        {'subject_id': 'prop_rare_orchid', 'property': 'appearance',
+         'instruction': 'Keep the white phalaenopsis in a plain ceramic pot without glow or sparkle.'},
+        {'subject_id': 'loc_florist_shop', 'property': 'time_of_day',
+         'instruction': 'Keep closed night shop with rain-wet street visible through glass.'},
+        {'subject_id': 'prop_desk_lamp', 'property': 'state',
+         'instruction': 'Keep the desk lamp off and absent from the table surface.'},
+        {'subject_id': 'cast_mara', 'property': 'companions',
+         'instruction': 'Keep Mara alone; no extra people, moth, or later-clip visitors.'},
+    ]
+    direction['change'] = [
+        {'subject_id': 'cast_mara', 'property': 'hands',
+         'instruction': 'From bloom contact, inspect a slightly wilted leaf margin, then return both hands to the plant.'},
+        {'subject_id': 'cast_mara', 'property': 'gaze',
+         'instruction': 'From down-gaze on the orchid, glance at the rain-streaked storefront, then look back at the plant.'},
+    ]
+    direction['negative_constraints'] = [
+        'Saturated color', 'Heroic wide storm shots', 'Visible technology newer than the 1990s',
+        'Orchid that glows or sparkles', 'Extra people in the shop', 'Desk lamp already on',
+        'Camera acknowledgment or presentation posing', 'Spoken dialogue or moving lips as speech',
+        'Moth present or entering', 'Power flicker or blackout', 'Magenta orchid',
+        'Studio or attic backdrops', 'Humanoid moth', 'Recasting the exterior car as the stalled delivery van']
+    decision['selection'].update(route_id='xai.image_to_video.v2',
+        request_profile_id='xai_i2v_480p_native_v2', visual_input_mode='single_frame')
+    direction['operation'] = 'image_to_video'
+    direction['target_duration_ms'] = 6000
+    direction['duration_reason'] = 'Six seconds for leaf inspection and rain glance.'
+    direction['references'][0]['role'] = 'opening_anchor'
+    # Duration normalize reads intent authority; keep a selectable window.
+    task = json.loads(prepared.assembled.task_json)
+    task['TARGET_CLIP']['intent'].update(schema_version='2.0.0', director_contract_version=DIRECTOR_V2,
+        duration_authority={'mode': 'director_selectable', 'fixed_ms': None, 'minimum_ms': 3000,
+                            'maximum_ms': 15000, 'locked_dialogue_ms': 0},
+        negative_constraints=direction['negative_constraints'])
+    if 'target_duration_ms' not in task['TARGET_CLIP']['intent']['allowed_changes']:
+        task['TARGET_CLIP']['intent']['allowed_changes'].append('target_duration_ms')
+    prepared = replace(prepared, assembled=replace(prepared.assembled, task_json=json.dumps(task)))
+    direction['references'][0]['preserve'] = [
+        'Mara identity and brown-apron wardrobe',
+        'Camera axis: glass left; Mara and table center-right',
+        'Closed shop, rain-wet street, Mara alone',
+        'White phalaenopsis in a plain ceramic pot',
+        'No desk lamp on the table',
+        'Cool window light plus rear pendant']
+    direction['references'][0]['allow_change'] = [
+        'Hands from blooms to a wilted leaf then back',
+        'Eyeline to rain glass then back to the orchid']
+    direction['references'][0]['exclude_inheritance'] = [
+        'Desk lamp on the table', 'Moth', 'Speech or moving lips',
+        'Recasting the exterior car as the stalled van',
+        'Flicker, blackout, landline, or later-clip action']
+    result = await module.compile_video_direction(prepared, decision)
+    prompt = video_payload_input(result)['prompt']
+    body = json.loads(prompt)
+    assert len(prompt) <= 4096
+    assert 'visual_guidance' not in body
+    assert 'tired closed-mouth profile' not in prompt  # instruction prose omitted
+    assert body['creative_direction']['preserve'] == [
+        {'subject_id': row['subject_id'], 'property': row['property']} for row in direction['preserve']]
+    assert body['visual_inputs_in_order'][0]['role'] == 'opening_anchor'
+    assert body['visual_inputs_in_order'][0]['preserve'] == direction['references'][0]['preserve']
+    assert 'lighting_grammar' not in body['approved_look']
 
 
 @pytest.mark.asyncio
