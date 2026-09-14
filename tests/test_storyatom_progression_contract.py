@@ -150,13 +150,13 @@ def test_clean_run_walks_the_gate_ladder() -> None:
         ({}, _facts(has_cast=False, has_locations=False), "skeleton_review", "OUTLINE_READY", None),
         (_approvals("outline"), _facts(references_complete=False), "entity_review", "ENTITY_READY", None),
         (_approvals("outline", "entity"), _facts(references_complete=True), "reference_review", "REFERENCES_READY", None),
-        (_approvals("outline", "entity", "references"), _facts(references_complete=True), "generating_script", "SCRIPT_RUNNING", "script_generation"),
+        (_approvals("outline", "entity", "references"), _facts(references_complete=True, beats_compiled=True), "generating_frames", "FRAMES_RUNNING", "frame_generation"),
         (
             _approvals("outline", "entity", "references"),
             _facts(references_complete=True, beats_compiled=True),
-            "script_review",
-            "SCRIPT_READY",
-            None,
+            "generating_frames",
+            "FRAMES_RUNNING",
+            "frame_generation",
         ),
         (
             _approvals("outline", "entity", "references", "script"),
@@ -299,8 +299,8 @@ def test_stale_web_pod_revision_does_not_reopen_completed_script() -> None:
             )
         ],
     )
-    assert snapshot.workspace_status == "script_review"
-    assert snapshot.next_operation is None
+    assert snapshot.workspace_status == "generating_frames"
+    assert snapshot.next_operation == "frame_generation"
     script = next(item for item in snapshot.operations if item.operation == "script_generation")
     assert script.completion_true is True
 
@@ -414,8 +414,8 @@ def test_script_wave_stays_open_until_the_story_plan_is_authored() -> None:
     script = next(item for item in snapshot.stages if item.stage == "script")
     assert script.completion_true is False
     assert script.completion_fact == "script_authored"
-    assert snapshot.workspace_status == "generating_script"
-    assert snapshot.next_operation == "script_generation"
+    assert snapshot.workspace_status == "generating_references"
+    assert snapshot.next_operation == "reference_build"
 
 
 def test_script_review_opens_on_story_plan_not_pictures() -> None:
@@ -430,8 +430,8 @@ def test_script_review_opens_on_story_plan_not_pictures() -> None:
     script = next(item for item in snapshot.stages if item.stage == "script")
     assert script.completion_true is True
     assert script.completion_fact == "script_authored"
-    assert snapshot.workspace_status == "script_review"
-    assert snapshot.next_operation is None
+    assert snapshot.workspace_status == "generating_frames"
+    assert snapshot.next_operation == "frame_generation"
 
 
 def test_active_script_job_occupies_the_wave_after_the_story_plan_lands() -> None:

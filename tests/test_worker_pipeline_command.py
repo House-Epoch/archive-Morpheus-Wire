@@ -108,6 +108,24 @@ def test_worker_reference_command_targets_phase_4() -> None:
     assert "--compat-through-export" not in command
 
 
+def test_reference_operation_includes_story_atom_scene_plan_after_media() -> None:
+    from pipeline.ensemble.worker_bridge import build_command_plan, parse_args
+
+    plan = build_command_plan(
+        parse_args(
+            [
+                "--project-dir", "/tmp/project", "--project-id", "project-test",
+                "--target-phase", "4", "--operation", "reference_build",
+            ]
+        )
+    )
+
+    assert [label for label, _command in plan] == [
+        "Native_media_render_references",
+        "Story_Atom_authoring_stage_3",
+    ]
+
+
 def test_worker_routes_v021_operation_through_ensemble_bridge(tmp_path: Path) -> None:
     project = tmp_path / "project"
     source_dir = project / "source_files"

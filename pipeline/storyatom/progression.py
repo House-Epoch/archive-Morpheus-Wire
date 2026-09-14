@@ -81,8 +81,8 @@ _JOB_TO_STAGE = {
 
 CONSUMER_UPSTREAM_OPERATIONS = {
     "script_generation": ("reference_build",),
-    "frame_generation": ("script_generation",),
-    "video_generation": ("script_generation", "frame_generation"),
+    "frame_generation": ("reference_build",),
+    "video_generation": ("reference_build", "frame_generation"),
 }
 PREREQUISITE_REFUSAL_CODE = "worker_prerequisite_incomplete"
 PREREQUISITE_RECOVERY_WAIT_COPY = (
@@ -598,7 +598,7 @@ def _workspace_status(
     ):
         return "generating_video"
     if stages.get("frames") and stages["frames"].active_job_ids and _approved(
-        approvals, "script"
+        approvals, "references"
     ):
         return "generating_frames"
     if stages.get("script") and stages["script"].active_job_ids and _approved(
@@ -614,16 +614,10 @@ def _workspace_status(
     if _approved(approvals, "timeline"):
         return "generating_video"
     frames_ready = bool(stages.get("frames") and stages["frames"].completion_true)
-    if (renders_video or renders_comic) and frames_ready and _approved(approvals, "script"):
+    if (renders_video or renders_comic) and frames_ready and _approved(approvals, "references"):
         return "timeline_review"
-    if _approved(approvals, "script"):
-        return "generating_frames"
-    if stages.get("script") and stages["script"].completion_true and _approved(
-        approvals, "references"
-    ):
-        return "script_review"
     if _approved(approvals, "references"):
-        return "generating_script"
+        return "generating_frames" if stages.get("script", None) and stages["script"].completion_true else "generating_references"
     if stages.get("references") and stages["references"].completion_true:
         return "reference_review"
     if _approved(approvals, "entity"):

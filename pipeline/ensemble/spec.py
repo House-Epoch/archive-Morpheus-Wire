@@ -160,8 +160,9 @@ AGENT_PIPELINE: tuple[AgentPipelineNode, ...] = (
 )
 
 
-# Human gate ladder. Story Atom stops at Script Review. Everything after that
-# is Morpheus-owned media production; no later gate resumes a Story Atom wave.
+# Human gate ladder. References include the Story Atom scene/beat handoff, so
+# the references approval is the last authoring gate. Everything after that is
+# Morpheus-owned media production; no separate script approval is required.
 GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
     GateContinueContract(
         gate="outline",
@@ -189,11 +190,11 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         gate="references",
         studio_gate="references",
         approval_key="referencesApprovedAt",
-        stop_after="reference_render",
+        stop_after="reference_render_and_story_plan",
         stop_status="reference_review",
-        evidence=("cast_references", "prop_references", "location_views"),
-        continue_operation="script_generation",
-        resume_phase=3,
+        evidence=("cast_references", "prop_references", "location_views", "scenes", "beats", "events"),
+        continue_operation="frame_generation",
+        resume_phase=None,
         requires_approved=("outline", "entity"),
     ),
     GateContinueContract(
@@ -216,7 +217,7 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         evidence=("accepted_frame_images", "frame_observations"),
         continue_operation="video_generation",
         resume_phase=None,
-        requires_approved=("outline", "entity", "references", "script"),
+        requires_approved=("outline", "entity", "references"),
     ),
     GateContinueContract(
         gate="video",
@@ -227,7 +228,7 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         evidence=("accepted_clips", "clip_observations", "export_plan"),
         continue_operation="export",
         resume_phase=None,
-        requires_approved=("outline", "entity", "references", "script", "timeline"),
+        requires_approved=("outline", "entity", "references", "timeline"),
     ),
 )
 

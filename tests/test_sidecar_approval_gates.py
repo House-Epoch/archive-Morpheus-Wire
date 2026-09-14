@@ -114,6 +114,17 @@ def test_missing_prior_approval_keys_prevents_active_project_gate_skips() -> Non
     assert missing_prior_approval_keys("missing", {}) == ()
 
 
+def test_references_approval_replaces_script_rung_for_timeline() -> None:
+    assert missing_prior_approval_keys(
+        "timeline",
+        {
+            "skeletonApprovedAt": "outline",
+            "preAssetsApprovedAt": "entity",
+            "referencesApprovedAt": "references",
+        },
+    ) == ()
+
+
 def test_target_phase_threshold_for_gate_revoke_maps_downstream_work() -> None:
     assert target_phase_threshold_for_gate_revoke("skeleton") == 2
     assert target_phase_threshold_for_gate_revoke("pre_asset") == 4

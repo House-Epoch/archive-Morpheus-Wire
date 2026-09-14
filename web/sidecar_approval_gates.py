@@ -110,11 +110,22 @@ def missing_prior_approval_keys(
         return ()
     present = approvals if isinstance(approvals, dict) else {}
     index = APPROVAL_LADDER.index(key)
-    return tuple(
+    missing = tuple(
         prior_key
         for prior_key in APPROVAL_LADDER[:index]
         if not present.get(prior_key)
     )
+    # New ensemble runs fold script authoring into reference_build, so the
+    # retained script rung must not block timeline/video approvals. Keep the
+    # script key available for legacy rows and old script-review requests, but
+    # treat referencesApprovedAt as the active authoring high-water mark.
+    if normalize_gate(gate) in {"timeline", "video"} and present.get(
+        "referencesApprovedAt"
+    ):
+        missing = tuple(
+            key for key in missing if key != "scriptApprovedAt"
+        )
+    return missing
 
 
 def approval_keys_to_revoke(gate: str) -> tuple[str, ...]:

@@ -229,8 +229,11 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     ):
         plan.append((f"Story_Atom_authoring_stage_{phase}", _phase_command(args, phase)))
 
-    # Script generation now ends here after Story Atom Stage 3. There is no
-    # hidden Stage 4 append for Waves 6-8.
+    # References own the complete pre-frame handoff: render the paid reference
+    # lane first, then author Story Atom's scene/beat plan (waves 4-5). This
+    # keeps the references approval as the single human boundary before frame
+    # generation. ``script_generation`` remains a compatibility operation for
+    # already queued legacy rows, but new references work must not depend on it.
     if render is None:
         return plan
 
@@ -263,6 +266,8 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
         return plan
 
     plan.append((f"Native_media_render_{render}", _render_command(args, render)))
+    if operation == "reference_build":
+        plan.append(("Story_Atom_authoring_stage_3", _phase_command(args, 3)))
     return plan
 
 

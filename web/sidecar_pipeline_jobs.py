@@ -95,7 +95,7 @@ _CONSUMER_REQUIRED_FACTS = {
 }
 _CONSUMER_PRODUCER_RECOVERY = {
     "script_generation": ("reference_build", 4, "references"),
-    "frame_generation": ("script_generation", 5, "script"),
+    "frame_generation": ("reference_build", 5, "references"),
     "video_generation": ("frame_generation", 5, "frames"),
 }
 _STALE_RECOVERY_ACTIONS = frozenset({"replan", "retry"})

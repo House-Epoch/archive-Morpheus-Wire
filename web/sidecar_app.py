@@ -1898,8 +1898,8 @@ async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | N
 # generating_* with no Retry (The Gambit Demo, 2026-08-25).
 _CATCHUP_PRODUCER_KEYS: dict[str, tuple[str, ...]] = {
     "script_generation": ("reference_build",),
-    "frame_generation": ("script_generation",),
-    "video_generation": ("script_generation", "frame_generation"),
+    "frame_generation": ("reference_build",),
+    "video_generation": ("reference_build", "frame_generation"),
 }
 
 # Package-readiness fences. These fail the job when Story Atom has not
@@ -2038,7 +2038,7 @@ async def _repair_media_authorization_handoff(
     """
     job_gate = {
         "reference_build": ("pre_assets", "preAssetsApprovedAt"),
-        "frame_generation": ("script", "scriptApprovedAt"),
+        "frame_generation": ("references", "referencesApprovedAt"),
         "video_generation": ("timeline", "timelineApprovedAt"),
     }
     gate_and_approval = job_gate.get(job_key)
@@ -3763,7 +3763,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 producer_keys = ("script_generation",)
                 required_fact = "beats_compiled"
             elif normalized_for_prerequisite == "timeline":
-                producer_keys = ("script_generation", "frame_generation")
+                producer_keys = ("reference_build", "frame_generation")
                 from pipeline.storyatom.adapter import storyatom_authors_pages
 
                 required_fact = (
@@ -4031,7 +4031,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             return await _workspace_snapshot_async(project_id)
         if references_gate and existing_approvals.get("preAssetsApprovedAt") and phase4_manifest_complete:
             approvals = _apply_gate_approval(state, gate)
-            next_gate = "script" if direct_pipeline else None
+            next_gate = None
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=next_gate)
             if completed_script_is_current:
                 # Replaying an already-recorded References approval must not
@@ -4042,11 +4042,11 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 # queue mutation or provider spend is needed.
                 return await _workspace_snapshot_async(project_id)
             await _spawn_pipeline_phase_job(
-                "script_generation" if direct_pipeline else "frame_generation",
+                "frame_generation",
                 5,
-                display_name="Script Authoring" if direct_pipeline else "Story Atom Frame Images",
+                display_name="Story Atom Frame Images",
                 **_pipeline_spawn_kwargs(
-                    "script_generation" if direct_pipeline else "frame_generation",
+                    "frame_generation",
                     5,
                 ),
             )
@@ -4068,14 +4068,14 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             )
         else:
             approvals = _apply_gate_approval(state, gate)
-            next_gate = "script" if direct_pipeline else None
+            next_gate = None
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=next_gate)
             await _spawn_pipeline_phase_job(
-                "script_generation" if direct_pipeline else "frame_generation",
+                "frame_generation",
                 5,
-                display_name="Script Authoring" if direct_pipeline else "Story Atom Frame Images",
+                display_name="Story Atom Frame Images",
                 **_pipeline_spawn_kwargs(
-                    "script_generation" if direct_pipeline else "frame_generation",
+                    "frame_generation",
                     5,
                 ),
             )

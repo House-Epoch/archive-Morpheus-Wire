@@ -4,9 +4,18 @@ updated: 2026-09-10
 ---
 # MS Production Run Approval
 
-Studio starts sequential production from the Progress Approve click on
-the script or timeline gate. There is no confirmation modal, budget form,
-or Production settings popup. Chat Accept uses the same path.
+Studio starts sequential production from the Progress Approve click on the
+references or timeline gate. There is no confirmation modal, budget form, or
+Production settings popup. Chat Accept uses the same path. The script gate
+wording below remains only for compatibility with legacy runs.
+
+For the current references-through-wave-3.5 handoff, the final authoring gate
+is the references approval. The `reference_build` worker renders reference
+images and then completes Story Atom Stage 3 (waves 4 and 5, after the outline's
+wave-3.5 foundation). That approval queues `frame_generation` directly; there
+is no separate blocking `script_review` approval for new ensemble runs.
+`script_generation` remains only as a compatibility route for legacy queue
+rows and is not emitted by a new references approval.
 
 ## Owner approval
 

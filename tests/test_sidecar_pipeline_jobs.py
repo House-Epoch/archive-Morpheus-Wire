@@ -360,6 +360,19 @@ def test_stale_lane_retry_targets_are_the_fingerprint_replan_ids() -> None:
         {"references": {"ready": True, "retryTargets": ["pkg_cast_mei"]}},
         "references",
     ) == []
+
+
+def test_frame_and_video_consumers_recover_from_reference_build() -> None:
+    assert producer_recovery_for_consumer("frame_generation") == (
+        "reference_build",
+        5,
+        "references",
+    )
+    assert producer_recovery_for_consumer("video_generation") == (
+        "frame_generation",
+        5,
+        "frames",
+    )
     assert stale_lane_retry_targets(
         {
             "references": {
@@ -616,5 +629,3 @@ def test_queue_completion_covers_dirty_state() -> None:
         target_phase=6,
         invalidations={},
     )
-
-

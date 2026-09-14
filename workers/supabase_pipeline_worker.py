@@ -2578,7 +2578,7 @@ def _merge_artifact_progress_evidence(
 # broken 2026-07-27 project and the working 2026-07-26 one, which failed here
 # and then completed frame_generation normally.
 _GATE_FACT_BY_OPERATION = {
-    "reference_build": "references_rendered",
+    "reference_build": "references_and_beats",
     "script_generation": "beats_compiled",
     "frame_generation": "frames_rendered",
     "video_generation": "deliverable_lanes",
@@ -2738,6 +2738,11 @@ _NATIVE_DELIVERABLE_GATE_FAILURE_TEXT = (
 )
 
 _GATE_FACT_FAILURE_TEXT = {
+    "references_and_beats": (
+        "references_and_beats is still false after reference_build -- the "
+        "reference lane or Story Atom scene/beat handoff is incomplete, so "
+        "the references gate cannot authorize frames"
+    ),
     "references_rendered": (
         "references_rendered is still false after reference_build -- rendered "
         "media did not reach the graph (cast/prop/location reference stamps "
@@ -2860,6 +2865,9 @@ def _gate_fact_success_contract_issues(
             renders_comic = "comic" in scopes
             native_fact = {
                 "references_rendered": bool(facts["references_complete"]),
+                "references_and_beats": bool(
+                    facts["references_complete"] and facts["beats_compiled"]
+                ),
                 "beats_compiled": bool(facts["beats_compiled"]),
                 "frames_rendered": bool(
                     facts["frames_rendered"] or facts["has_pages"]
@@ -8173,10 +8181,10 @@ async def _storyatom_job_prerequisite_issues(
         producer_keys = ("reference_build",)
         required_fact = "references_complete"
     elif job_key == "frame_generation":
-        producer_keys = ("script_generation",)
+        producer_keys = ("reference_build",)
         required_fact = "beats_compiled"
     elif job_key == "video_generation":
-        producer_keys = ("script_generation", "frame_generation")
+        producer_keys = ("reference_build", "frame_generation")
         from pipeline.storyatom.adapter import storyatom_authors_pages
 
         required_fact = (

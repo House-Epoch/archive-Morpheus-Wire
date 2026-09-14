@@ -43,12 +43,13 @@ OPERATION_CONTRACTS: dict[str, OperationContract] = {
         target_phase=4,
         story_atom_requires=("outline_authored",),
         production_produces=("references_complete",),
+        story_atom_produces=("script_authored",),
         approval_gate="entity",
         render_lane="references",
     ),
-    # Story Atom stops here. Stage 3 is waves 4-5: scope containers plus
-    # beats/events. Waves 6-11 are not production prerequisites and are never
-    # required to open the Script gate.
+    # Compatibility operation for rows created before references folded the
+    # Story Atom scene/beat handoff into its worker flow. New jobs do not use
+    # this operation or expose a script approval gate.
     "script_generation": OperationContract(
         operation="script_generation",
         target_phase=5,
@@ -65,7 +66,7 @@ OPERATION_CONTRACTS: dict[str, OperationContract] = {
         target_phase=5,
         story_atom_requires=("script_authored",),
         production_produces=("frames_rendered", "pages_rendered"),
-        approval_gate="script",
+        approval_gate="references",
         render_lane="frames",
     ),
     # Video direction consumes accepted Morpheus frames. It has no dependency

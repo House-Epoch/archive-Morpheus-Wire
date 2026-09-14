@@ -23,6 +23,25 @@ was built as several overlapping systems that disagree.
 
 ## The contract
 
+### Current references-to-frames gate ladder
+
+For the active Story Atom ensemble, the human authoring ladder is now:
+
+`outline approve → entity/reference preparation → references approve → frame generation`
+
+`reference_build` is the complete pre-frame handoff. It renders the reference
+lane and then runs Story Atom Stage 3 (waves 4 and 5), which authors the scene,
+beat, event, dialogue-binding and continuity facts consumed by frame direction.
+The references review is not exposed until both the reference facts and the
+scene/beat handoff are durable. Its single approval authorizes
+`frame_generation`; a new `script_review` approval is not required.
+
+`script_generation` remains a compatibility operation for already-created
+queue rows and retained data. New references approvals do not enqueue it, and
+new frame authorization is bound to `referencesApprovedAt`. This keeps the
+entity/reference-upload park intact while removing the redundant post-reference
+script babysitting gate.
+
 ### 1. One state object
 
 The server computes `PipelineState` (see [[WP-1 Derived Status and Terminal Classes]]

@@ -15,8 +15,8 @@ Users pay per unit of media in credits ([[Financial Reconciliation]]).
 
 | Scope | Deliverable | Ladder |
 |---|---|---|
-| Short film / feature | frames → clips → MP4 | outline → entity → references → script → timeline → video → export |
-| Comic | accepted panels → composed pages (PDF / CBZ / ZIP) | outline → entity → references → script → panels → pages → export |
+| Short film / feature | frames → clips → MP4 | outline → entity → references → timeline → video → export |
+| Comic | accepted panels → composed pages (PDF / CBZ / ZIP) | outline → entity → references → panels → pages → export |
 | Trailer | cut selection → frames → clips → MP4 | outline → entity → references → frames → video → export |
 
 Multiple scopes can be active on one project.
