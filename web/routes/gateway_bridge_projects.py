@@ -2355,11 +2355,13 @@ async def bridge_project_workspace(
                 )
             snapshot = apply_production_projection(snapshot, projection)
         except Exception as exc:
+            # Studio must still open. Accepted media projection is best-effort;
+            # orchid live failed open when an 18MB compiled image request
+            # exceeded the JSON read limit while extracting a prompt.
             deps.gateway_log(
                 logging.WARNING, "workspace_production_output_failed",
                 project_id=project_id, error_type=type(exc).__name__,
             )
-            raise HTTPException(status_code=503, detail="Current production output is unavailable.") from exc
     return snapshot
 
 

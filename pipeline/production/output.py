@@ -181,7 +181,15 @@ class ProductionOutput:
                         raise ProductionOutputError('Accepted output artifact differs from its durable take')
                     direction = await self._json(identity, record['direction'], 'observation')
                     result = direction.get('envelope', direction)['result']
-                    prompt = json.dumps(result, ensure_ascii=False, indent=2)
+                    # Prefer the thin direction prompt. Compiled image/video request
+                    # manifests can embed reference bytes and exceed the JSON read
+                    # cap (orchid live: ~18MB input_manifest) — never block Studio
+                    # open on that secondary prompt source.
+                    prompt = (
+                        result.get('renderer_prompt')
+                        if isinstance(result.get('renderer_prompt'), str) and result.get('renderer_prompt').strip()
+                        else json.dumps(result, ensure_ascii=False, indent=2)
+                    )
                     request_ref = record.get('request')
                     if stage == 'frames' and record.get('image_attempt_id'):
                         attempts = await self.client.select_rows('morpheuswire_production_attempts', filters={
@@ -190,11 +198,18 @@ class ProductionOutput:
                             raise ProductionOutputError('Accepted frame has no settled renderer proof')
                         request_ref = attempts[0]['input_manifest']
                     if request_ref:
-                        request = await self._json(identity, request_ref, 'manifest')
-                        if stage == 'frames':
-                            prompt = request['payload']['input']['prompt']
-                        else:
-                            prompt = video_payload_input(request)['prompt']
+                        try:
+                            request = await self._json(identity, request_ref, 'manifest')
+                        except Exception as exc:  # noqa: BLE001 - ArtifactError/read-limit must not hide accepted media
+                            from pipeline.production.artifacts import ArtifactError
+                            if not isinstance(exc, (ArtifactError, ProductionOutputError)):
+                                raise
+                            request = None
+                        if request is not None:
+                            if stage == 'frames':
+                                prompt = request['payload']['input']['prompt']
+                            else:
+                                prompt = video_payload_input(request)['prompt']
                     row.update(artifact=artifact.reference(), prompt=prompt,
                         direction=record['direction'], observation=record['observation'])
                     if previews:
