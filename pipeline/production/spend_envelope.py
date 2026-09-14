@@ -132,6 +132,53 @@ def build_spend_authorization(
     return value
 
 
+def plan_generated_video_ms_fuse(plan: dict) -> int:
+    """Duration fuse for generated video; mirrors SQL morpheuswire_plan_video_ms_fuse.
+
+    Current spend authorization stores ``generated_video_ms_fuse``. Legacy
+    BudgetPlan rows still expose ``generated_video_ms_cap``. Counters keep the
+    legacy key name either way.
+    """
+    if not isinstance(plan, dict):
+        return 0
+    if plan.get('format') == SPEND_AUTHORIZATION_FORMAT:
+        if plan.get('video_enabled') is not True:
+            return 0
+        return int(plan['generated_video_ms_fuse'])
+    value = plan.get('generated_video_ms_fuse', plan.get('generated_video_ms_cap', 0))
+    return int(value or 0)
+
+
+def plan_delivered_video_ms_fuse(plan: dict) -> int:
+    """Delivered-video duration fuse for current spend auth or legacy BudgetPlan."""
+    if not isinstance(plan, dict):
+        return 0
+    if plan.get('format') == SPEND_AUTHORIZATION_FORMAT:
+        if plan.get('video_enabled') is not True:
+            return 0
+        return int(plan['delivered_video_ms_fuse'])
+    value = plan.get('delivered_video_ms_fuse', plan.get('delivered_video_ms_cap', 0))
+    return int(value or 0)
+
+
+def remaining_clip_timing_budget(*, plan: dict, counters: dict, slots: list) -> dict:
+    """Automatic-clear clip continuity remaining generated/delivered ms.
+
+    Reads duration limits from the live production plan shape (fuse or legacy
+    cap). Does not invent BudgetPlan fields onto spend authorization.
+    """
+    delivered = sum(
+        slot['acceptance']['record']['delivery']['end_ms']
+        - slot['acceptance']['record']['delivery']['start_ms']
+        for slot in slots if slot.get('accepted_take_id'))
+    return {
+        'delivered_ms': max(0, plan_delivered_video_ms_fuse(plan) - delivered),
+        'generated_ms': max(0, plan_generated_video_ms_fuse(plan)
+            - int(counters['generated_video_ms_cap'])),
+        'remaining_clip_ids': [slot['clip_id'] for slot in slots if not slot.get('accepted_take_id')],
+    }
+
+
 def production_guidance(*, desired_frame_count: int | None, accepted_frames: int) -> dict:
     return {
         'desired_frame_count': desired_frame_count,

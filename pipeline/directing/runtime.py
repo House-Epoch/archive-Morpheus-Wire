@@ -514,14 +514,9 @@ class DirectorRuntime:
                 budget = await self.runs.budget.snapshot(**self.identity)
                 if budget['revision_stamp'] != revision:
                     raise DirectorInputError('Timing budget changed during video preparation')
-                delivered = sum(slot['acceptance']['record']['delivery']['end_ms']
-                    - slot['acceptance']['record']['delivery']['start_ms'] for slot in state['slots']
-                    if slot.get('accepted_take_id'))
-                continuity['remaining_timing_budget'] = {
-                    'delivered_ms': max(0, budget['plan']['delivered_video_ms_cap']-delivered),
-                    'generated_ms': max(0, budget['plan']['generated_video_ms_cap']
-                        - budget['counters']['generated_video_ms_cap']),
-                    'remaining_clip_ids': [slot['clip_id'] for slot in state['slots'] if not slot.get('accepted_take_id')]}
+                from pipeline.production.spend_envelope import remaining_clip_timing_budget
+                continuity['remaining_timing_budget'] = remaining_clip_timing_budget(
+                    plan=budget['plan'], counters=budget['counters'], slots=state['slots'])
             accepted = {slot['frame_id']: slot for slot in frame_state['slots']
                 if slot.get('acceptance') and slot.get('accepted_take_id') == slot['acceptance'].get('id')}
             # Validate the complete authored candidate set, but transport only

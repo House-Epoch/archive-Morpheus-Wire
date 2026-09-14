@@ -5,6 +5,9 @@ from pipeline.production.spend_envelope import (
     SpendPlanError,
     build_spend_authorization,
     classify_spend_plan,
+    plan_delivered_video_ms_fuse,
+    plan_generated_video_ms_fuse,
+    remaining_clip_timing_budget,
 )
 
 
@@ -95,3 +98,73 @@ def test_python_create_and_revise_reject_legacy_budget_plan():
         validate_spend_authorization(legacy)
     assert 'validate_spend_authorization' in ProductionBudget.create.__code__.co_names
     assert 'validate_spend_authorization' in ProductionBudget.revise.__code__.co_names
+
+def test_plan_video_ms_fuses_read_current_spend_not_legacy_caps():
+    plan = build_spend_authorization(
+        budget_revision='financial-1', tariff_revision='tariff-1',
+        scene_ids=['scene-a'], authorized_micro_usd=100_000,
+        generated_video_ms_fuse=90_000, delivered_video_ms_fuse=80_000,
+    )
+    assert 'delivered_video_ms_cap' not in plan
+    assert 'generated_video_ms_cap' not in plan
+    assert plan_generated_video_ms_fuse(plan) == 90_000
+    assert plan_delivered_video_ms_fuse(plan) == 80_000
+    disabled = build_spend_authorization(
+        budget_revision='financial-1', tariff_revision='tariff-1',
+        scene_ids=['scene-a'], authorized_micro_usd=100_000, video_enabled=False,
+        generated_video_ms_fuse=0, delivered_video_ms_fuse=0,
+    )
+    assert plan_generated_video_ms_fuse(disabled) == 0
+    assert plan_delivered_video_ms_fuse(disabled) == 0
+
+
+def test_plan_video_ms_fuses_still_read_legacy_budget_plan_caps():
+    legacy = {
+        'budget_revision': 'legacy-1', 'tariff_revision': 'tariff-1',
+        'authorized_micro_usd': 5000000, 'repair_hold_micro_usd': 100,
+        'image_attempt_cap': 40, 'video_attempt_cap': 20, 'agent_call_cap': 30,
+        'generated_video_ms_cap': 60000, 'delivered_video_ms_cap': 55000,
+        'per_image_attempt_cap': 4, 'per_clip_attempt_cap': 4,
+        'contract_repair_call_cap': 2, 'semantic_replan_cap': 2, 'upper_frames': 24,
+        'scene_allocations': [{'scene_id': 'scene-a', 'minimum': 1, 'target': 6, 'maximum': 8}],
+    }
+    assert classify_spend_plan(legacy) == 'legacy'
+    assert plan_generated_video_ms_fuse(legacy) == 60_000
+    assert plan_delivered_video_ms_fuse(legacy) == 55_000
+
+
+def test_remaining_clip_timing_budget_uses_spend_authorization_fuses():
+    plan = build_spend_authorization(
+        budget_revision='financial-1', tariff_revision='tariff-1',
+        scene_ids=['scene-a'], authorized_micro_usd=100_000,
+        generated_video_ms_fuse=30_000, delivered_video_ms_fuse=25_000,
+    )
+    slots = [
+        {'clip_id': 'clip-1', 'accepted_take_id': 'take-1',
+         'acceptance': {'record': {'delivery': {'start_ms': 0, 'end_ms': 4000}}}},
+        {'clip_id': 'clip-2', 'accepted_take_id': None},
+        {'clip_id': 'clip-3', 'accepted_take_id': None},
+    ]
+    # Counters keep the legacy key name even under current spend authorization.
+    remaining = remaining_clip_timing_budget(
+        plan=plan, counters={'generated_video_ms_cap': 7_000}, slots=slots)
+    assert remaining == {
+        'delivered_ms': 21_000,
+        'generated_ms': 23_000,
+        'remaining_clip_ids': ['clip-2', 'clip-3'],
+    }
+
+
+def test_remaining_clip_timing_budget_does_not_keyerror_on_current_plan():
+    """Regression for orchid clips stall: budget['plan']['delivered_video_ms_cap']."""
+    plan = build_spend_authorization(
+        budget_revision='financial-orchid', tariff_revision='tariff-1',
+        scene_ids=['scene-a'], authorized_micro_usd=100_000,
+    )
+    remaining = remaining_clip_timing_budget(
+        plan=plan, counters={'generated_video_ms_cap': 0},
+        slots=[{'clip_id': f'clip-{i}', 'accepted_take_id': None} for i in range(1, 24)])
+    assert remaining['delivered_ms'] == plan['delivered_video_ms_fuse']
+    assert remaining['generated_ms'] == plan['generated_video_ms_fuse']
+    assert len(remaining['remaining_clip_ids']) == 23
+
