@@ -63,6 +63,12 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
         frame_ids=record['panel_order'], catalog_reference=runtime.context['refs']['catalog'],
         purpose='analysis', annotation_mode='minimal_labels', columns=min(2, len(scene_slots)))
     record.update(board=derived['board'], provenance_reference=derived['provenance'])
+    # Native Visual Chronicle: older accepted stills live on the annotated
+    # contact sheet + panel JSON (including embedded observations). Only the
+    # deliberate direct_image_artifact_ids stay as full-resolution attachments.
+    # Attaching every prior still here overflows director max_images mid-lane
+    # and parks automatic_clear on authored_input_invalid / needs_input.
+    direct_ids = set(record.get('direct_image_artifact_ids') or [])
     for slot, cell in zip(scene_slots, derived['board']['cells'], strict=True):
         accepted = slot['acceptance']['record']
         reference = accepted['artifact']
@@ -76,10 +82,12 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
                 or observation['modality'] != 'still'
                 or not any(item['artifact_id'] == reference['artifact_id'] for item in observation['evidence'])):
             raise DirectorInputError('Rolling storyboard observation does not describe its exact accepted frame')
-        result['selections'].append(ImageSelection(reference, (slot['frame_id'],), ('previous_frame',)))
-        result['observations'].append(observation)
-        result['observation_references'].append(observation_ref)
-        result['prior_accepted_artifact_ids'].append(reference['artifact_id'])
+        attach_full = (not native) or (reference['artifact_id'] in direct_ids)
+        if attach_full:
+            result['selections'].append(ImageSelection(reference, (slot['frame_id'],), ('previous_frame',)))
+            result['observations'].append(observation)
+            result['observation_references'].append(observation_ref)
+            result['prior_accepted_artifact_ids'].append(reference['artifact_id'])
         record['accepted_panels'].append({**cell, 'artifact_reference': reference,
             'observation_reference': observation_ref, 'observation_id': observation['observation_id'],
             **({'scene_id': slot['scene_id'], 'accepted_observation': observation, 'status': 'accepted'} if native else {})})
