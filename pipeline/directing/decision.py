@@ -124,6 +124,54 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     return result
 
 
+
+def _retain_authored_reference_constraints(result: dict, intent: dict) -> None:
+    """Union authored preserve/exclude_inheritance onto matching selected refs.
+
+    Story Atom REFERENCE_CONSTRAINT_DROPPED requires baseline preserve and
+    exclude_inheritance to survive when the director re-selects the same
+    (artifact_id, role). Models often rewrite those strings as richer prose;
+    mirror frame `_sync_locked_shot_fields` by restoring the authored subset
+    before contract validation. Also clamp allow_change to the authored set
+    when the baseline declares one (REFERENCE_AUTHORITY_EXPANDED).
+    """
+    references = result.get('references')
+    baselines = (intent.get('base_design') or {}).get('references') if isinstance(intent, dict) else None
+    if not isinstance(references, list) or not isinstance(baselines, list):
+        return
+    for reference in references:
+        if not isinstance(reference, dict):
+            continue
+        key = (reference.get('artifact_id'), reference.get('role'))
+        for baseline in baselines:
+            if not isinstance(baseline, dict):
+                continue
+            if (baseline.get('artifact_id'), baseline.get('role')) != key:
+                continue
+            for field in ('preserve', 'exclude_inheritance'):
+                required = baseline.get(field) or []
+                if not isinstance(required, list) or not required:
+                    continue
+                current = reference.get(field) or []
+                if not isinstance(current, list):
+                    current = []
+                merged = list(dict.fromkeys([*required, *current]))
+                reference[field] = merged
+            if 'allow_change' in baseline:
+                allowed = baseline.get('allow_change') or []
+                if not isinstance(allowed, list):
+                    continue
+                allowed_set = set(allowed)
+                current = reference.get('allow_change') or []
+                if not isinstance(current, list):
+                    current = []
+                # Keep authored order for the intersection; drop expansions.
+                retained = [item for item in current if item in allowed_set]
+                # If the model dropped allowed items, do not invent them back —
+                # only prevent expansion beyond authored authority.
+                reference['allow_change'] = retained
+
+
 async def validate_video_direction(prepared, decision: dict) -> dict:
     """Keep route selection and direction together through the shared boundary."""
     from pipeline.directing.prompts import VIDEO_RELEASE
@@ -138,6 +186,8 @@ async def validate_video_direction(prepared, decision: dict) -> dict:
         if isinstance(result, dict) and isinstance(summary, str) and summary:
             # Envelope decision_summary is authoritative (SA direction_content intent).
             result['decision_summary'] = summary
+        if isinstance(result, dict):
+            _retain_authored_reference_constraints(result, task['TARGET_CLIP']['intent'])
     await contract_call({'operation': 'video_direction', 'decision': decision, 'context': {
         **version_fields(task['CALL']),
         'intent': task['TARGET_CLIP']['intent'], 'context': task['CALL']['context_manifest'],

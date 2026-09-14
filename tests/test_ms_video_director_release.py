@@ -94,3 +94,83 @@ async def test_video_envelope_summary_syncs_before_contract(monkeypatch):
     assert decision['envelope']['result']['decision_summary'] == decision['envelope']['decision_summary']
     assert decision['envelope']['result']['decision_summary'] != 'Model rewrote a different nested summary.'
 
+
+
+def test_retain_authored_reference_constraints_unions_preserve_and_clamps_allow_change():
+    """Orchid #825: agent rewrote opening_anchor preserve; authored strings must survive."""
+    result = {
+        'references': [{
+            'artifact_id': 'b42fab3f-05bc-513f-b688-33c54c2d2a86',
+            'role': 'opening_anchor',
+            'binding_id': 'ref_1',
+            'preserve': [
+                'Mara identity: olive skin, dark shoulder-length hair',
+                'Camera axis: from inside the shop',
+            ],
+            'exclude_inheritance': ['Moth entering or present'],
+            'allow_change': ['gaze', 'identity'],
+        }]
+    }
+    intent = {
+        'base_design': {
+            'references': [{
+                'artifact_id': 'b42fab3f-05bc-513f-b688-33c54c2d2a86',
+                'role': 'opening_anchor',
+                'binding_id': 'bind_c01_open',
+                'preserve': [
+                    'Mara identity and florist wardrobe',
+                    'healthy orchid with slight wilt',
+                    'rain-streaked storefront',
+                ],
+                'exclude_inheritance': ['Desk lamp appearing on the table or switching on'],
+                'allow_change': ['gaze'],
+            }]
+        }
+    }
+    decision_module._retain_authored_reference_constraints(result, intent)
+    ref = result['references'][0]
+    assert ref['preserve'][:3] == [
+        'Mara identity and florist wardrobe',
+        'healthy orchid with slight wilt',
+        'rain-streaked storefront',
+    ]
+    assert 'Mara identity: olive skin, dark shoulder-length hair' in ref['preserve']
+    assert ref['exclude_inheritance'][0] == 'Desk lamp appearing on the table or switching on'
+    assert 'Moth entering or present' in ref['exclude_inheritance']
+    assert ref['allow_change'] == ['gaze']
+
+
+@pytest.mark.asyncio
+async def test_video_direction_retains_baseline_preserve_before_contract(monkeypatch):
+    task = video_task()
+    task['TARGET_CLIP']['intent'] = {
+        'clip_id': 'clip_9885eb7f-2aaa-5cfb-adef-569fc5c455fb',
+        'base_design': {
+            'references': [{
+                'artifact_id': 'asset_frame_0002',
+                'role': 'opening_anchor',
+                'preserve': ['Mara identity and florist wardrobe', 'rain-streaked storefront'],
+                'exclude_inheritance': ['Desk lamp appearing on the table or switching on'],
+            }]
+        }
+    }
+    prepared = SimpleNamespace(assembled=assemble('video_director', task))
+    value = json.loads((VIDEO_SPEC / 'example-ready.json').read_text(encoding='utf-8'))
+    # Agent rewrote preserve on the matching (artifact_id, role) — orchid #825 shape.
+    value['envelope']['result']['references'] = [{
+        'binding_id': 'opening',
+        'artifact_id': 'asset_frame_0002',
+        'variant_id': None,
+        'role': 'opening_anchor',
+        'reason': 'Animate the accepted reaction frame.',
+        'preserve': ['Camera axis held from inside the shop'],
+        'exclude_inheritance': [],
+    }]
+    contract = AsyncMock(return_value={'ok': True})
+    monkeypatch.setattr(decision_module, 'contract_call', contract)
+    await decision_module.validate_video_direction(prepared, value)
+    refs = contract.call_args.args[0]['decision']['envelope']['result']['references']
+    assert 'Mara identity and florist wardrobe' in refs[0]['preserve']
+    assert 'rain-streaked storefront' in refs[0]['preserve']
+    assert 'Camera axis held from inside the shop' in refs[0]['preserve']
+    assert 'Desk lamp appearing on the table or switching on' in refs[0]['exclude_inheritance']
