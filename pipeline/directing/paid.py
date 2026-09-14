@@ -319,7 +319,7 @@ def request_for(prepared, input_reference: dict, route: DirectorModelRoute, *, i
             url = image_transport['images'][image_index]['url'] if image_transport is not None else part['image_url']['url']
             content.append({'type': 'input_image', 'image_url': url, 'detail': part['image_url']['detail']})
             image_index += 1
-    if image_transport is not None and image_index != len(prepared.attachments):
+    if image_transport is not None and image_index != len(prepared.transport_attachments()):
         raise DirectorInputError('Every full image must reach the provider in the original order')
     parameters = {'model': route.model, 'max_output_tokens': route.max_output_tokens, 'store': True,
                   'truncation': 'disabled', 'tools': [], 'text': {'format': {'type': 'json_object'}}}

@@ -38,6 +38,10 @@ class PreparedVideoDirector:
     video_sample_references: tuple[dict, ...]
     board_provenance_references: tuple[dict, ...]
 
+    def transport_attachments(self):
+        return PreparedImageDirector(self.assembled, self.attachments, self.input_digest,
+                                     self.required_visual_artifact_ids).transport_attachments()
+
     def messages(self) -> list[dict]:
         # Same image transport, different prepared type, task, provenance and
         # acceptance rules. Sample limitations are in the first task message.

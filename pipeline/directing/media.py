@@ -93,6 +93,21 @@ class PreparedImageDirector:
                 'required_visual_artifact_ids': list(self.required_visual_artifact_ids),
                 'attachments': [image.manifest() for image in self.attachments]}
 
+    def transport_attachments(self) -> tuple[AttachedImage, ...]:
+        """Attachments that messages() emits as full image_url parts.
+
+        Visual-chronicle panels already represented on the annotated board are
+        omitted here (same rule as messages). Cloud URL transport must use this
+        ordered subset — not every prepared.attachments entry — or paid request
+        construction fails after accepted frames accumulate.
+        """
+        task = json.loads(self.assembled.task_json)
+        chronicle = task.get('BOARDS', {}).get('rolling_scene', {})
+        represented = ({row['source_artifact_id'] for row in chronicle.get('accepted_panels', [])}
+            - set(chronicle.get('direct_image_artifact_ids', []))) if chronicle.get('format') == 'ms.visual_chronicle/v1' else set()
+        return tuple(image for image in self.attachments
+                     if image.artifact.artifact_id not in represented)
+
     def messages(self) -> list[dict]:
         """Chat-compatible multimodal input: labels and actual image bytes.
 
@@ -106,12 +121,7 @@ class PreparedImageDirector:
             parts = director_user_content(task)
         else:
             parts = [{'type': 'text', 'text': self.assembled.task_json}]
-        chronicle = task.get('BOARDS', {}).get('rolling_scene', {})
-        represented = ({row['source_artifact_id'] for row in chronicle.get('accepted_panels', [])}
-            - set(chronicle.get('direct_image_artifact_ids', []))) if chronicle.get('format') == 'ms.visual_chronicle/v1' else set()
-        for image in self.attachments:
-            if image.artifact.artifact_id in represented:
-                continue
+        for image in self.transport_attachments():
             parts.append({'type': 'text', 'text': _json({'MEDIA_ATTACHMENT': image.manifest()})})
             parts.append({'type': 'image_url', 'image_url': {
                 'url': 'data:' + image.artifact.media_type + ';base64,' + base64.b64encode(image.content).decode('ascii'),
