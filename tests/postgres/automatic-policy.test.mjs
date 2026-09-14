@@ -69,7 +69,8 @@ before(async()=>{
     '20260907055000_ms_clip_continuation_sweep.sql',
     '20260907056000_ms_unrendered_clip_replan.sql',
     '20260907057000_ms_clip_replan_audit_policy.sql','20260907060000_ms_av_input_failure_recovery.sql',
-    '20260907061000_ms_av_usage_schema_alignment.sql','20260907062000_ms_av_report_normalization.sql']) {
+    '20260907061000_ms_av_usage_schema_alignment.sql','20260907062000_ms_av_report_normalization.sql',
+    '20260914110000_automatic_continuation_reclaim_usage_fence.sql']) {
     try {await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));}
     catch(error) {throw new Error(file+': '+error.message,{cause:error});}
   }
@@ -591,6 +592,27 @@ async function finish(f,{usage=true}={}) {
   await db.query(`update morpheuswire_project_execution_fences set status='released' where project_id=$1`,[f.project]);
   if(usage)await db.query(`update morpheuswire_usage_jobs set status='succeeded',completed_at=now() where id=$1`,[f.usage]);
 }
+test('reclaim after complete refreshes usage and fence on the same continuation intent',async()=>{
+  const f=await preparedIntent();
+  const prior=f.intent;
+  const usage=randomUUID(),fence=randomUUID();
+  await db.query(`update morpheuswire_pipeline_jobs set project_fence_token=$2,project_fence_version=2,
+    payload=payload||jsonb_build_object('ms_director_usage_job_id',$3::text) where id=$1`,[f.job,fence,usage]);
+  await db.query(`insert into morpheuswire_usage_jobs(id,project_id,user_id,pipeline_job_id,status) values($1,$2,$3,$4,'running')`,
+    [usage,f.project,owner,f.job]);
+  await db.query(`update morpheuswire_project_execution_fences set lease_token=$2,fence_version=2,owner_job_id=$3,
+    status='held',expires_at=now()+interval '1 hour' where project_id=$1`,[f.project,fence,f.job]);
+  const args=[f.run,owner,'prepare',f.job,fence,2];
+  const refreshed=await rpc('request_automatic_continuation',args);
+  assert.equal(refreshed.id,prior.id);
+  assert.equal(refreshed.source_job_id,f.job);
+  assert.equal(refreshed.source_usage_job_id,usage);
+  assert.equal(refreshed.source_fence_token,fence);
+  assert.equal(refreshed.source_fence_version,2);
+  assert.notEqual(refreshed.source_usage_job_id,prior.source_usage_job_id);
+  assert.notEqual(refreshed.source_fence_token,prior.source_fence_token);
+  assert.deepEqual(await rpc('request_automatic_continuation',args),refreshed);
+});
 test('continuation records under the real fence and cannot queue until source usage finalizes',async()=>{
   const f=await preparedIntent();assert.deepEqual(await rpc('request_automatic_continuation',f.args),f.intent);
   assert.equal((await rpc('advance_automatic_continuation',[f.intent.id,build])).reason,'active_work');
