@@ -36,18 +36,25 @@ async def compile_with_repairs(runtime, prepared, directed, *, target, revision,
                     raise DirectorInputError('Purchased clip requires its original durable director repair') from exc
                 task = json.loads(prepared.assembled.task_json)
                 task['CALL']['decision_id'] = 'direction_' + attempt_id
-                from pipeline.directing.director_renderer_prompt import POLICY
                 from pipeline.directing.video_compile import video_renderer_capacity
-                task['EXECUTION']['director_renderer_prompt'] = dict(POLICY)
+                semantics = task['CALL'].get('prompt_release') == 'ms.director-semantics/2.0.0'
+                if not semantics:
+                    from pipeline.directing.director_renderer_prompt import POLICY
+                    task['EXECUTION']['director_renderer_prompt'] = dict(POLICY)
                 task['EXECUTION']['renderer_capacity'] = video_renderer_capacity(task)
+                rewrite_instruction = (
+                    'Shorten selection.visual_guidance and other authored direction prose. '
+                    if semantics else
+                    'Write the entire provider-ready prompt in selection.visual_guidance. '
+                    'The compiler appends no prose or metadata. ')
                 task['EXECUTION']['compiler_feedback'] = {
                     'format': 'ms.renderer_prompt_repair/v1', 'actor': 'machine',
                     'previous_attempt_id': predecessor,
                     'previous_decision_reference': directed['output_reference'],
                     'previous_decision': decision, 'measurement': str(exc),
-                    'instruction': 'Write the entire provider-ready prompt in selection.visual_guidance. '
+                    'instruction': rewrite_instruction +
                         'Preserve all required facts, identity, dialogue, look, timing and bindings. '
-                        'The compiler appends no prose or metadata. The complete prompt must fit the selected limit. '
+                        'The complete compiled prompt must fit the selected limit. '
                         'Do not remove a story requirement or claim an unmeasured character count.'}
                 prepared = await prepare_video_director(cloud=runtime.cloud, **{
                     key: runtime.identity[key] for key in ('project_id', 'user_id')}, task=task,

@@ -9,7 +9,7 @@ import base64
 import json
 
 from pipeline.directing.decision import validate_video_direction
-from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.prompts import DirectorInputError, SEMANTICS_RELEASE
 from pipeline.directing.contract_version import version
 from pipeline.directing.video_media import PreparedVideoDirector
 from pipeline.directing.video_routes import (
@@ -64,7 +64,7 @@ def _catalog(task):
     return entities, variants
 
 
-def _subjects(metadata, binding, entities, variants):
+def _subjects(metadata, binding, entities, variants, *, thin=False):
     """Copy accepted-frame/cell mappings or the exact selected catalog variant."""
     if metadata.get('accepted') and any(key not in metadata for key in ('entity_ids', 'variant_ids', 'component_ids', 'state_ids')):
         raise DirectorInputError('Accepted renderer frame lacks its canonical subject/state mapping')
@@ -90,8 +90,12 @@ def _subjects(metadata, binding, entities, variants):
         if identity not in entities:
             raise DirectorInputError('Renderer subject is absent from the canonical catalog: ' + identity)
         selected = [variants[key][1] for key in variant_ids if variants[key][0]['entity_id'] == identity]
-        subjects.append({'entity_id': identity, 'display_name': entities[identity]['display_name'],
-            'variants': [{'variant_id': item['variant_id'], 'component_ids': item['component_ids']} for item in selected]})
+        if thin:
+            subjects.append({'entity_id': identity,
+                'variant_ids': [item['variant_id'] for item in selected]})
+        else:
+            subjects.append({'entity_id': identity, 'display_name': entities[identity]['display_name'],
+                'variants': [{'variant_id': item['variant_id'], 'component_ids': item['component_ids']} for item in selected]})
     components = {part for identity in variant_ids for part in variants[identity][1]['component_ids']}
     if metadata.get('state_ids') and not set(metadata['state_ids']) <= components:
         raise DirectorInputError('Renderer state mapping differs from its exact canonical variants')
@@ -112,7 +116,7 @@ def _dialogue(task, timing):
     return result
 
 
-def _locks(task, variant_ids, dialogue):
+def _locks(task, variant_ids, dialogue, *, thin=False):
     intent = task['TARGET_CLIP']['intent']
     _, variants = _catalog(task)
     identities = set(intent['chr_ids']) | set(intent['offscreen_entity_ids'])
@@ -133,21 +137,37 @@ def _locks(task, variant_ids, dialogue):
             # The canonical source protocol locks whole fields; body is stored
             # separately. A locked absent field remains absent.
             present = field == 'body' or field in source['fields']
-            result.append({'source_id': source['object_id'], 'field': field,
-                **({'value': source['body'] if field == 'body' else source['fields'][field]} if present else {'absent': True})})
+            if thin:
+                # Canonical source bodies remain pinned in the Director input.
+                # The renderer only needs a lock card; dialogue words are
+                # carried separately by dialogue_verbatim.
+                result.append({'source_id': source['object_id'], 'field': field,
+                    'locked': True, **({} if present else {'absent': True})})
+            else:
+                result.append({'source_id': source['object_id'], 'field': field,
+                    **({'value': source['body'] if field == 'body' else source['fields'][field]}
+                       if present else {'absent': True})})
     return result
 
 
-def _fixed(task, direction, variant_ids):
+def _fixed(task, direction, variant_ids, *, thin=False):
     intent = task['TARGET_CLIP']['intent']
     look = task['LOOK'].get('snapshot')
     if not isinstance(look, dict) or look.get('snapshot_id') != direction['look_snapshot_id']:
         raise DirectorInputError('Renderer compilation requires the exact approved look snapshot')
     dialogue = _dialogue(task, direction['dialogue_timing'])
-    return {'authored_intent': {key: intent[key] for key in ('narrative_purpose', 'required_start_facts',
-        'required_progression', 'required_end_facts', 'constraints', 'offscreen_entity_ids')} |
-        ({'negative_constraints': intent['negative_constraints']} if version(intent) else {}),
-        'dialogue_verbatim': dialogue, 'approved_look': look['values'], 'render_locks': _locks(task, variant_ids, dialogue)}
+    if thin:
+        look_values = {key: look['values'][key] for key in (
+            'medium', 'output_color_space', 'grade_intent', 'lighting_grammar',
+            'camera_grammar', 'forbidden_treatments') if key in look['values']}
+    else:
+        authored = {key: intent[key] for key in ('narrative_purpose', 'required_start_facts',
+            'required_progression', 'required_end_facts', 'constraints', 'offscreen_entity_ids')} | (
+            {'negative_constraints': intent['negative_constraints']} if version(intent) else {})
+        look_values = look['values']
+    return {**({'authored_intent': authored} if not thin else {}),
+        **({'dialogue_verbatim': dialogue} if dialogue or not thin else {}),
+        'approved_look': look_values, 'render_locks': _locks(task, variant_ids, dialogue, thin=thin)}
 
 
 def video_renderer_capacity(task: dict) -> dict:
@@ -165,7 +185,8 @@ def video_renderer_capacity(task: dict) -> dict:
     design = {**intent['base_design'], 'look_snapshot_id': intent['look_snapshot_id']}
     creative = {key: value for key, value in design.items() if key in
         ('start_condition', 'end_condition', 'camera_motion', 'performance', 'transition') and key not in intent['allowed_changes']}
-    count = len(_json({**_fixed(task, design, []), 'creative_direction': creative}))
+    thin = task['CALL'].get('prompt_release') == SEMANTICS_RELEASE
+    count = len(_json({**_fixed(task, design, [], thin=thin), 'creative_direction': creative}))
     options = []
     for option in task['EXECUTION']['operation_options']:
         if not option.get('enabled') or option.get('eligibility') != 'eligible':
@@ -200,6 +221,7 @@ def preflight_video_renderer(prepared: PreparedVideoDirector) -> dict:
 async def compile_video_direction(prepared: PreparedVideoDirector, decision: dict) -> dict:
     decision = await validate_video_direction(prepared, decision)
     task = json.loads(prepared.assembled.task_json)
+    semantics = prepared.assembled.prompt_release == SEMANTICS_RELEASE
     selection, direction = decision['selection'], decision['envelope']['result']
     actual = {image.artifact.artifact_id: image for image in prepared.attachments}
     media = {row['artifact_id']: row for row in task['MEDIA']['artifacts']}
@@ -215,11 +237,13 @@ async def compile_video_direction(prepared: PreparedVideoDirector, decision: dic
         references.append({**image.artifact.reference(), 'role': binding['role'],
             'annotation_mode': board['annotation_mode'] if board else 'none',
             'uri': 'data:' + image.artifact.media_type + ';base64,' + base64.b64encode(image.content).decode()})
-        subjects, identities = _subjects(metadata, binding, entities, variants)
+        subjects, identities = _subjects(metadata, binding, entities, variants, thin=semantics)
         selected_variants.extend(identities)
         item = {'input_index': index+1, **provider_visual_binding(selection['request_profile_id'], index, binding['role']),
-            'role': binding['role'], 'reason': binding['reason'], 'pictured_subjects': subjects,
-            'canonical_source_ids': metadata['source_ids'], 'state_ids': metadata.get('state_ids', [])}
+            'role': binding['role'], 'pictured_subjects': subjects}
+        if not semantics:
+            item.update(reason=binding['reason'], canonical_source_ids=metadata['source_ids'],
+                state_ids=metadata.get('state_ids', []))
         if version(direction):
             item.update({key: binding[key] for key in ('preserve', 'allow_change', 'exclude_inheritance') if key in binding})
         if board:
@@ -227,7 +251,7 @@ async def compile_video_direction(prepared: PreparedVideoDirector, decision: dic
             ordered = []
             for cell_id in board['reading_order']:
                 cell = cells[cell_id]
-                cell_subjects, identities = _subjects(cell, {}, entities, variants)
+                cell_subjects, identities = _subjects(cell, {}, entities, variants, thin=semantics)
                 selected_variants.extend(identities)
                 ordered.append({key: cell[key] for key in ('cell_id', 'frame_id', 'chr_ids', 'state_ids', 'bbox')} |
                                {'pictured_subjects': cell_subjects})
@@ -236,7 +260,7 @@ async def compile_video_direction(prepared: PreparedVideoDirector, decision: dic
     body = {'visual_input_mode': selection['visual_input_mode'], 'visual_guidance': selection['visual_guidance'],
         'visual_inputs_in_order': visual_map, 'creative_direction': {key: direction[key] for key in (
             'start_condition', 'end_condition', 'camera_motion', 'performance', 'preserve', 'change', 'transition')},
-        **_fixed(task, direction, selected_variants)}
+        **_fixed(task, direction, selected_variants, thin=semantics)}
     duration_execution = None
     provider_duration = direction['target_duration_ms']
     if version(direction):

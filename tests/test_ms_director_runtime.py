@@ -29,6 +29,22 @@ def test_clip_continuity_attaches_the_exact_preceding_still_without_anchor_autho
         runtime_module._clip_predecessor_inputs(intent, accepted, ['first'])
 
 
+def test_clip_anchors_do_not_fan_out_every_required_or_eligible_frame():
+    accepted = {name: {'acceptance': {'record': {'artifact': {'artifact_id': 'image-'+name}}}}
+                for name in ('opening', 'action', 'eligible-only')}
+    intent = {'required_frame_ids': ['opening', 'action'], 'eligible_frame_ids': ['eligible-only'],
+        'opening_frame_id': 'opening', 'base_design': {'references': [
+            {'role': 'opening_anchor', 'artifact_id': 'image-opening'},
+            {'role': 'action_beat', 'artifact_id': 'image-action'}]}}
+    selections = runtime_module._clip_anchor_selections(intent, accepted)
+    assert [row.reference['artifact_id'] for row in selections] == ['image-opening', 'image-action']
+    assert selections[0].allowed_reference_roles == ('opening_anchor',)
+    assert selections[1].allowed_reference_roles == ('action_beat',)
+    del accepted['eligible-only']
+    with pytest.raises(DirectorInputError, match='accepted authored frame: eligible-only'):
+        runtime_module._clip_anchor_selections(intent, accepted)
+
+
 def setup_runtime(decision='pending'):
     runtime = DirectorRuntime.__new__(DirectorRuntime)
     runtime.identity = {'project_id': 'project-test', 'user_id': str(uuid4()), 'run_id': str(uuid4())}
@@ -504,6 +520,78 @@ async def test_clip_review_uses_full_cloud_measured_delivery_and_rejects_excess(
         assert request['payload']['duration'] == 4
         assert renderer.reserve.await_args.kwargs['maximum_quantities']['generated_ms'] == 4042
     runtime.clips.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_automatic_clear_clip_skips_observer_and_machine_review_and_commits_delivery(monkeypatch, tmp_path):
+    import json
+    from tests.test_ms_video_routes import compiled
+    request = compiled(target_duration_ms=4000)
+    runtime, _, _, _ = setup_runtime()
+    state = {'lane': {'intent_reference': {}, 'review_policy': 'automatic_clear'},
+        'revision_stamp': {'board_revision': 'board-1'},
+        'slots': [{'clip_id': 'clip-1', 'scene_id': 'scene-1', 'accepted_take_id': None}]}
+    runtime.context.update(refs={'clip_lane': {}}, usage_job_id=str(uuid4()),
+        review_policy='automatic_clear', plan={'contract_repair_call_cap': 1})
+    runtime.config = {'videos': [{'request_profile_id': request['request_profile_id'], 'tariff': {}}]}
+    runtime.clips = SimpleNamespace(snapshot=AsyncMock(return_value=state), commit=AsyncMock())
+    runtime.runs.publish_review = AsyncMock()
+    runtime._review = AsyncMock(return_value=None)
+    task = {'CALL': {'context_manifest': {'context_manifest_id': 'context-1'}},
+        'TARGET_CLIP': {'intent': {}}}
+    prepared = SimpleNamespace(record=lambda: {'format': 'morpheus.video_director_input/v2',
+        'task_json': json.dumps(task)})
+    runtime._prepare_target = AsyncMock(return_value=prepared)
+    runtime._attempt_exists = AsyncMock(return_value=False)
+    runtime._attempt_is_reserved = AsyncMock(return_value=False)
+    runtime.client = SimpleNamespace(select_rows=AsyncMock(return_value=[]), rpc=AsyncMock())
+    decision = {'envelope': {'result': {'target_duration_ms': 4000, 'operation': 'image_to_video'}}}
+    calls = 0
+    async def read(_, role):
+        nonlocal calls
+        calls += 1
+        if role == 'intent':
+            return {'clip_intents': [{'clip_id': 'clip-1'}]}
+        if role == 'observation':
+            return decision
+        return prepared.record()
+    runtime.read = read
+    stored = []
+    async def put(value, role='manifest'):
+        stored.append((value, role))
+        return {'artifact_id': 'stored-' + str(len(stored))}
+    runtime.put = put
+    runtime.cloud, runtime.limits, runtime.project_dir = object(), object(), tmp_path
+    director = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
+        'status': 'direction_ready', 'attempt': {'id': '11111111-1111-4111-8111-111111111111'},
+        'output_reference': {'artifact_id': 'direction'}}))
+    renderer = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
+        'status': 'delivered', 'output_reference': {'artifact_id': 'paid-video'}}))
+    runtime.directors, runtime.renderers = {'clips': director}, {'clips': renderer}
+    runtime.observer = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock())
+    runtime.machine_reviews = SimpleNamespace(clip=AsyncMock())
+    monkeypatch.setattr(runtime_module, 'preflight_video_renderer', lambda _: None)
+    monkeypatch.setattr(runtime_module, 'director_route', lambda _: object())
+    observer_preflight = AsyncMock()
+    monkeypatch.setattr(runtime_module, 'preflight_video_observer_capacity', observer_preflight)
+    monkeypatch.setattr(runtime_module, 'tariff', lambda _: object())
+    monkeypatch.setattr(runtime_module, 'derive_video_samples', AsyncMock(return_value={
+        'manifest': {'artifact_id': 'samples'}, 'evidence': {'measured_media': {'duration_ms': 4000}}}))
+    monkeypatch.setattr('pipeline.directing.video_direction_repair.compile_with_repairs', AsyncMock(return_value={
+        'status': 'compiled', 'prepared': prepared,
+        'directed': director.execute.return_value, 'decision': decision, 'compiled': request}))
+    result = await runtime.execute_lane('clips')
+    assert result['status'] == 'accepted'
+    kwargs = runtime.clips.commit.await_args.kwargs
+    assert kwargs['review_mode'] == 'automatic' and kwargs['observer_attempt_id'] is None
+    assert kwargs['delivered_start_ms'] == 0 and kwargs['delivered_end_ms'] == 4000
+    runtime.observer.reserve.assert_not_awaited()
+    runtime.observer.execute.assert_not_awaited()
+    runtime.machine_reviews.clip.assert_not_awaited()
+    runtime.runs.publish_review.assert_not_awaited()
+    runtime._ensure_observer_affordability.assert_awaited()
+    observer_preflight.assert_not_awaited()
+    runtime.client.rpc.assert_not_awaited()
 
 
 @pytest.mark.asyncio

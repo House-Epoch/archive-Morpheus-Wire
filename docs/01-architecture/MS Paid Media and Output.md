@@ -96,13 +96,12 @@ their purchased results without becoming eligible for new work.
 
 `ClipAcceptance` indexes the complete authored `morpheus.clip_lane/v1` in its
 array order. Its transaction requires the exact immediately previous accepted
-clip and observation, current required frame takes, and settled director,
-renderer and observer attempts. The observer request must bind the exact sample
-evidence manifest. Sparse samples cannot establish complete motion or audible
-dialogue. Automatic production additionally requires the settled full video/audio
-observation, measured delivery interval, exact source frames and explicit machine
-verdict described in [[MS Autonomous Sequential Production]]. Historical policies
-retain their owner-review records. Replacing a source frame
+clip and observation, current required frame takes, and settled director and
+renderer attempts. Under `automatic_clear`, the exact sampled evidence and
+measured delivery interval commit directly without a paid observer attempt or
+machine verdict; the record explicitly retains that full motion and audio were
+not inspected. Historical machine and owner-review records retain their stricter
+provenance contracts. Replacing a source frame
 invalidates dependent clips and their successors while retaining paid history.
 Accepted delivered intervals, rather than returned extension-source duration,
 consume the delivered-duration cap.

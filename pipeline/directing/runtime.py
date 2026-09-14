@@ -92,6 +92,36 @@ def _merge_image_selections(selections):
     return list(merged.values())
 
 
+def _clip_anchor_selections(intent: dict, accepted: dict) -> list[ImageSelection]:
+    """Select only authored clip anchors; every other accepted frame stays in Chronicle lineage."""
+    required = list(dict.fromkeys([*intent['required_frame_ids'], *intent.get('eligible_frame_ids', [])]))
+    for frame_id in required:
+        if frame_id not in accepted:
+            raise DirectorInputError('Video needs the accepted authored frame: ' + frame_id)
+    artifact_to_frame = {
+        slot['acceptance']['record']['artifact']['artifact_id']: frame_id
+        for frame_id, slot in accepted.items()
+    }
+    roles = {}
+    opening = intent.get('opening_frame_id')
+    if opening:
+        if opening not in accepted:
+            raise DirectorInputError('Video needs the accepted authored frame: ' + opening)
+        roles.setdefault(opening, []).append('opening_anchor')
+    deliberate_roles = {'opening_anchor', 'closing_anchor', 'action_beat', 'montage_cut'}
+    for binding in intent.get('base_design', {}).get('references', []):
+        role = binding.get('role')
+        if role not in deliberate_roles:
+            continue
+        frame_id = artifact_to_frame.get(binding.get('artifact_id'))
+        if frame_id is None or frame_id not in required:
+            raise DirectorInputError('Clip anchor is not an accepted authored frame')
+        if role not in roles.setdefault(frame_id, []):
+            roles[frame_id].append(role)
+    return [ImageSelection(accepted[frame_id]['acceptance']['record']['artifact'], (frame_id,), tuple(anchor_roles))
+            for frame_id, anchor_roles in roles.items()]
+
+
 class DirectorRuntime:
     def __init__(self, persistence, *, context: dict, config: dict, project_dir: Path, reasoning_transport,
                  image_execution, video_execution):
@@ -435,7 +465,11 @@ class DirectorRuntime:
         catalog = await self.read(refs['catalog'], 'catalog')
         look_ref = refs['looks'][intent['scene_id']]
         look = await self.read(look_ref, 'look')
-        selected = await self._catalog_inputs(catalog, intent)
+        catalog_selected = await self._catalog_inputs(catalog, intent)
+        # Accepted frames carry exact canonical subject/state metadata for clip
+        # direction. Catalog identity plates remain validated cloud authority,
+        # but are not repeated as full-resolution clip attachments.
+        selected = catalog_selected if stage == 'frames' else []
         observations, observation_refs, sample_refs, board_refs = [], [], [], []
         boards = {}
         continuity = {'previous_clip_artifact_id': None, 'previous_observation_id': None}
@@ -488,20 +522,20 @@ class DirectorRuntime:
                     'generated_ms': max(0, budget['plan']['generated_video_ms_cap']
                         - budget['counters']['generated_video_ms_cap']),
                     'remaining_clip_ids': [slot['clip_id'] for slot in state['slots'] if not slot.get('accepted_take_id')]}
-            accepted = {slot['frame_id']: slot for slot in frame_state['slots'] if slot.get('accepted_take_id')}
-            # Eligible frame context is complete; selecting a route may use a
-            # subset, but a profile limit cannot silently remove director input.
+            accepted = {slot['frame_id']: slot for slot in frame_state['slots']
+                if slot.get('acceptance') and slot.get('accepted_take_id') == slot['acceptance'].get('id')}
+            # Validate the complete authored candidate set, but transport only
+            # deliberate anchors. Older/other frames remain exact Chronicle
+            # panel lineage rather than repeated full-resolution attachments.
             frames = list(dict.fromkeys([*intent['required_frame_ids'], *intent.get('eligible_frame_ids', [])]))
-            for frame_id in frames:
-                if frame_id not in accepted:
-                    raise DirectorInputError('Video needs the accepted authored frame: ' + frame_id)
-                selected.append(ImageSelection(accepted[frame_id]['acceptance']['record']['artifact'], (frame_id,),
-                    ('opening_anchor', 'closing_anchor', 'action_beat', 'montage_cut', 'previous_frame')))
+            anchors = _clip_anchor_selections(intent, accepted)
+            selected.extend(anchors)
             selected.extend(_clip_predecessor_inputs(intent, accepted, frames))
             if self.context.get('director_contract_version'):
                 from pipeline.directing.rolling_frame_board import prepare_rolling_frame_board
                 rolling = await prepare_rolling_frame_board(self, intent, frame_state, len(frame_state['slots']),
-                    completed_frame_sequence=True)
+                    completed_frame_sequence=True,
+                    direct_image_artifact_ids=[row.reference['artifact_id'] for row in anchors])
                 selected.extend(rolling['selections'])
                 observations.extend(rolling['observations'])
                 observation_refs.extend(rolling['observation_references'])
@@ -681,7 +715,8 @@ class DirectorRuntime:
                     if repaired['status'] == 'repair_ready':
                         return await self.execute_lane(stage)
                     return repaired
-                if director_needs_capacity:
+                if (director_needs_capacity
+                        and self.context.get('review_policy') != 'automatic_clear'):
                     preflight_video_observer_capacity(prepared, limits=self.limits)
             input_ref = await self.put(prepared.record())
             director = self.directors[stage]
@@ -753,7 +788,7 @@ class DirectorRuntime:
                         )
                         await check_runtime_look_capacity(self)
                         preflight_still_observer_capacity(prepared, limits=self.limits)
-                    else:
+                    elif self.context.get('review_policy') != 'automatic_clear':
                         preflight_video_observer_capacity(prepared, limits=self.limits)
                     await self._ensure_observer_affordability(
                         stage=stage, target=target, revision=revision, director_id=director_id,
@@ -773,10 +808,6 @@ class DirectorRuntime:
                             'reason': 'database_transaction_retry', 'database_code': exc.database_code})
                         return self.result('awaiting_reservation', stage=stage, target_id=target,
                             completed=completed, total=total, diagnostic_reference=reference)
-                if stage == 'clips' and self.context.get('review_policy') == 'automatic_clear' and media_needs_capacity:
-                    await self.client.rpc('morpheuswire_require_production_av_capacity', {
-                        'p_run_id': self.identity['run_id'], 'p_owner_user_id': self.identity['user_id'],
-                        'p_media_attempt_id': media_id, **{'p_'+key: value for key, value in self.fence.items()}})
                 rendered = await renderer.execute(**self.identity, **self.fence, attempt_id=media_id,
                     project_dir=self.project_dir, stage=stage)
                 if rendered['status'] != 'delivered':
@@ -784,8 +815,8 @@ class DirectorRuntime:
                 artifact_ref = rendered['output_reference']
             evidence_ref = None
             if stage == 'clips':
-                # Sparse visual evidence retains its limits; autonomous clips
-                # also require a separate complete video/audio observation.
+                # Sparse visual evidence truthfully retains its limits and is
+                # also the durable measured-duration source for acceptance.
                 timestamps = video_observer_sample_timestamps(direction['target_duration_ms'])
                 sampled = await derive_video_samples(cloud=self.cloud, project_id=self.identity['project_id'],
                     user_id=self.identity['user_id'], reference=artifact_ref, clip_id=target,
@@ -796,29 +827,32 @@ class DirectorRuntime:
                 # the requested creative duration remains unchanged.
                 delivery_timing = measured_video_timing(
                     compiled, sampled['evidence']['measured_media']['duration_ms'])
-                if self.context.get('review_policy') == 'automatic_clear':
-                    from pipeline.production.autonomous_av import observe_clip
-                    av = await observe_clip(self, artifact_reference=artifact_ref, input_reference=input_ref,
-                        request_reference=request_ref)
-                    if av['status'] != 'ready':
-                        return await self._pending(av, stage, target, completed, total)
-                    evidence_ref = await self.put({**sampled['evidence'], 'av_observation': av})
-            skip_paid_observer = (stage == 'frames'
+            skip_paid_observer = (stage in {'frames', 'clips'}
                 and self.context.get('review_policy') == 'automatic_clear')
             if skip_paid_observer:
-                from pipeline.directing.clear_observation import build_clear_frame_observation
-                from pipeline.directing.media import director_task_from_input_record
+                from pipeline.directing.clear_observation import (
+                    build_clear_clip_observation,
+                    build_clear_frame_observation,
+                )
                 # Clear observation only needs context_manifest_id from the
                 # reserved input record. Do not re-assemble live prompts (that
                 # falsely fails restore after agent_prompts release drifts).
-                task = director_task_from_input_record(await self.read(input_ref, 'manifest'))
+                input_record = await self.read(input_ref, 'manifest')
+                if stage == 'frames':
+                    from pipeline.directing.media import director_task_from_input_record
+                    task = director_task_from_input_record(input_record)
+                else:
+                    from pipeline.directing.video_media import video_director_task_from_input_record
+                    task = video_director_task_from_input_record(input_record)
                 context_manifest_id = task['CALL']['context_manifest']['context_manifest_id']
                 require_state = bool(task['CALL'].get('director_contract_version')
-                    or task['TARGET_FRAME']['intent'].get('director_contract_version'))
-                clear = build_clear_frame_observation(
-                    observation_id='observation_' + observer_id,
-                    artifact_id=artifact_ref['artifact_id'], frame_id=target,
-                    context_manifest_id=context_manifest_id, require_state=require_state)
+                    or task['TARGET_FRAME' if stage == 'frames' else 'TARGET_CLIP']['intent'].get('director_contract_version'))
+                clear = (build_clear_frame_observation(
+                    observation_id='observation_' + observer_id, artifact_id=artifact_ref['artifact_id'],
+                    frame_id=target, context_manifest_id=context_manifest_id, require_state=require_state)
+                    if stage == 'frames' else build_clear_clip_observation(
+                        observation_id='observation_' + observer_id, artifact_id=artifact_ref['artifact_id'],
+                        clip_id=target, context_manifest_id=context_manifest_id, require_state=require_state))
                 observation_ref = await self.put(clear, role='observation')
                 observation = clear
                 observer_attempt_id = None
@@ -853,15 +887,18 @@ class DirectorRuntime:
                     delivered_start_ms=delivery_timing['delivered_start_ms'],
                     delivered_end_ms=delivery_timing['delivered_end_ms'])
             scene_opening = not any(previous['scene_id'] == slot['scene_id'] for previous in state['slots'][:index])
-            automatic = (stage == 'frames' and self.context['review_policy'] == 'automatic_clear') or (
-                stage == 'frames' and self.context['review_policy'] == 'automatic_clear_after_scene_opening'
+            policy = self.context.get('review_policy')
+            automatic = (stage in {'frames', 'clips'} and policy == 'automatic_clear') or (
+                stage == 'frames' and policy == 'automatic_clear_after_scene_opening'
                 and not scene_opening and observation['recommendation'] == 'accept'
                 and not observation['differences'] and not observation['uncertainties'])
             if automatic:
                 await service.commit(**self.identity, **self.fence, **acceptance,
                     review_mode='automatic', review_reason=(
-                        'Paid frame take committed sequentially under the authorized automatic production policy.'
-                        if self.context['review_policy'] == 'automatic_clear' else
+                        ('Paid frame take committed sequentially under the authorized automatic production policy.'
+                         if stage == 'frames' else
+                         'Paid clip take committed sequentially under the authorized automatic production policy.')
+                        if policy == 'automatic_clear' else
                         'Exact still observation is clear under the authorized review policy.'))
                 # Re-enter from current durable accepted pointers. This cannot
                 # build a later frame from an unaccepted image in memory.
@@ -1053,7 +1090,8 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
                 **exception_fields(exc),
                 'failure_details': _safe_failure_details(exc), **cause}), media_type='application/json', role='manifest')
         hint = {}
-        if isinstance(exc, DirectorInputError) and 'Restored director input differs' in message:
+        if isinstance(exc, DirectorInputError) and any(text in message for text in (
+                'Restored director input differs', 'Restored video director input changed')):
             # Prompt-release drift after reserve: automatic_clear can requeue.
             hint = {'recovery_class': 'restore_input_drift', 'retryable': True}
         return {'format': 'ms.director_runtime_result/v1', 'status': 'needs_input', 'run_id': identity['run_id'],

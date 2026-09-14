@@ -9,8 +9,10 @@ from pipeline.directing.observed_state import validate_observation
 from pipeline.storyatom.contracts import contract_call
 
 
-async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index: int, *, completed_frame_sequence: bool = False) -> dict:
-    """Keep full originals alongside an analysis-only ordered contact sheet.
+async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index: int, *,
+                                      completed_frame_sequence: bool = False,
+                                      direct_image_artifact_ids=()) -> dict:
+    """Keep exact accepted lineage with only deliberate direct full-image transport.
 
     This prepares new work only. Recovery must restore the original paid input
     manifest instead of retrofitting newer context into a historical request.
@@ -37,6 +39,11 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
     require_same_version(runtime.context, intent)
     native = bool(version(runtime.context))
     scene_slots = list(previous) if native else [slot for slot in previous if slot['scene_id'] == scene]
+    requested_direct_ids = list(direct_image_artifact_ids)
+    if len(requested_direct_ids) != len(set(requested_direct_ids)):
+        raise DirectorInputError('Clip Chronicle direct image identities must be unique')
+    if requested_direct_ids and not completed_frame_sequence:
+        raise DirectorInputError('Explicit Chronicle anchors are only valid for a completed frame sequence')
     record = {'format': 'ms.rolling_scene_storyboard/v1', 'scene_id': scene, 'target_frame_id': target,
         'revision_stamp': revision, 'predecessor_acceptance_id': previous[-1]['accepted_take_id'] if previous else None,
         'panel_order': [slot['frame_id'] for slot in scene_slots], 'accepted_panels': [],
@@ -46,10 +53,12 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
     if native:
         record.update(format='ms.visual_chronicle/v1',
             director_contract_version=version(runtime.context), representation='ordered_accepted_images_and_observations',
-            direct_image_artifact_ids=([slot['acceptance']['record']['artifact']['artifact_id'] for slot in previous
-                if slot['frame_id'] in intent['required_frame_ids']] if completed_frame_sequence
+            direct_image_artifact_ids=(requested_direct_ids if completed_frame_sequence
                 else [previous[-1]['acceptance']['record']['artifact']['artifact_id']] if previous else []),
-            direct_reference_reason='Immediate accepted predecessor for full-resolution continuity; older sources remain selectable from Chronicle lineage.',
+            direct_reference_reason=(
+                'Authored clip anchors selected for full-resolution conditioning; other accepted frames remain Chronicle lineage.'
+                if completed_frame_sequence else
+                'Immediate accepted predecessor for full-resolution continuity; older sources remain Chronicle lineage.'),
             guidance='Derived visual history, not workflow authority. Inspect the ordered board alongside each accepted observation. '
                 'Older images are represented by their labelled board cells, not repeated full-image transport. '
                 'Selected generation references use the exact original source pixels. Uncertainty remains uncertainty.')
@@ -59,6 +68,9 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
         if native:
             result['context_reference'] = await runtime.put(record)
         return result
+    source_ids = {slot['acceptance']['record']['artifact']['artifact_id'] for slot in scene_slots}
+    if not set(record.get('direct_image_artifact_ids') or []).issubset(source_ids):
+        raise DirectorInputError('Clip Chronicle direct image is absent from the accepted frame sequence')
     derived = await build_visual_board(board=runtime.board, **identity, expected_revision=revision,
         frame_ids=record['panel_order'], catalog_reference=runtime.context['refs']['catalog'],
         purpose='analysis', annotation_mode='minimal_labels', columns=min(2, len(scene_slots)))
