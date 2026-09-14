@@ -78,3 +78,19 @@ async def test_nonready_video_cannot_dispatch(monkeypatch):
     monkeypatch.setattr(decision_module, 'contract_call', AsyncMock(return_value={'ok': True}))
     with pytest.raises(DirectorInputError, match='ready video'):
         await decision_module.validate_video_direction(prepared, {'selection': None, 'envelope': {'status': 'blocked'}})
+
+@pytest.mark.asyncio
+async def test_video_envelope_summary_syncs_before_contract(monkeypatch):
+    """Envelope decision_summary is authoritative when the model rewrites result."""
+    task = video_task()
+    prepared = SimpleNamespace(assembled=assemble('video_director', task))
+    value = json.loads((VIDEO_SPEC / 'example-ready.json').read_text(encoding='utf-8'))
+    value['envelope']['result']['decision_summary'] = 'Model rewrote a different nested summary.'
+    assert value['envelope']['decision_summary'] != value['envelope']['result']['decision_summary']
+    contract = AsyncMock(return_value={'ok': True})
+    monkeypatch.setattr(decision_module, 'contract_call', contract)
+    await decision_module.validate_video_direction(prepared, value)
+    decision = contract.call_args.args[0]['decision']
+    assert decision['envelope']['result']['decision_summary'] == decision['envelope']['decision_summary']
+    assert decision['envelope']['result']['decision_summary'] != 'Model rewrote a different nested summary.'
+
