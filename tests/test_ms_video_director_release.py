@@ -145,6 +145,10 @@ async def test_video_direction_retains_baseline_preserve_before_contract(monkeyp
     task = video_task()
     task['TARGET_CLIP']['intent'] = {
         'clip_id': 'clip_9885eb7f-2aaa-5cfb-adef-569fc5c455fb',
+        'allowed_changes': [
+            'operation', 'selected_frame_ids', 'references',
+            'camera_motion', 'performance', 'transition', 'target_duration_ms',
+        ],
         'base_design': {
             'references': [{
                 'artifact_id': 'asset_frame_0002',
@@ -174,3 +178,85 @@ async def test_video_direction_retains_baseline_preserve_before_contract(monkeyp
     assert 'rain-streaked storefront' in refs[0]['preserve']
     assert 'Camera axis held from inside the shop' in refs[0]['preserve']
     assert 'Desk lamp appearing on the table or switching on' in refs[0]['exclude_inheritance']
+
+
+def test_sync_locked_clip_fields_restores_end_and_start_condition():
+    """Orchid #826: agent paraphrased locked end_condition; authored text must survive."""
+    result = {
+        'end_condition': (
+            "Mara's attention and both hands are back on the orchid after the glance "
+            "to the rain glass; desk lamp still not on; shop still closed and occupied only by Mara."
+        ),
+        'start_condition': 'Accepted wide interior: closed florist shop, Mara alone at the work table.',
+        'camera_motion': 'Hold the accepted eye-level wide interior axis.',
+        'performance': 'Mara eases a slightly wilted leaf margin between her fingers.',
+        'transition': 'cut',
+        'target_duration_ms': 6000,
+        'operation': 'image_to_video',
+        'dialogue_timing': [{'start_ms': 0, 'end_ms': 1000}],
+        'references': [{'artifact_id': 'agent-ref'}],
+        'selected_frame_ids': ['frame_scene_0001_001'],
+    }
+    intent = {
+        'allowed_changes': [
+            'operation', 'selected_frame_ids', 'references',
+            'camera_motion', 'performance', 'transition', 'target_duration_ms',
+        ],
+        'base_design': {
+            'end_condition': 'Hands on the orchid after a glance at the rain glass.',
+            'start_condition': 'Closed shop at night; Mara at the work table; lamp off.',
+            'camera_motion': 'Held eye-level medium; no storm heroics.',
+            'performance': 'Quiet tending: lift a wilted leaf, glance at rain, return to the pot.',
+            'transition': 'cut',
+            'target_duration_ms': 6000,
+            'operation': 'image_to_video',
+            'dialogue_timing': [],
+            'references': [{
+                'artifact_id': 'b42fab3f-05bc-513f-b688-33c54c2d2a86',
+                'role': 'opening_anchor',
+            }],
+            'selected_frame_ids': ['frame_scene_0001_001'],
+        },
+    }
+    decision_module._sync_locked_clip_fields(result, intent)
+    assert result['end_condition'] == 'Hands on the orchid after a glance at the rain glass.'
+    assert result['start_condition'] == 'Closed shop at night; Mara at the work table; lamp off.'
+    assert result['dialogue_timing'] == []
+    # allowed fields keep the model choice (including rewritten references)
+    assert result['camera_motion'] == 'Hold the accepted eye-level wide interior axis.'
+    assert result['performance'] == 'Mara eases a slightly wilted leaf margin between her fingers.'
+    assert result['references'] == [{'artifact_id': 'agent-ref'}]
+    assert result['selected_frame_ids'] == ['frame_scene_0001_001']
+
+
+@pytest.mark.asyncio
+async def test_video_direction_syncs_locked_clip_fields_before_contract(monkeypatch):
+    task = video_task()
+    task['TARGET_CLIP']['intent'] = {
+        'clip_id': 'clip_9885eb7f-2aaa-5cfb-adef-569fc5c455fb',
+        'allowed_changes': [
+            'operation', 'selected_frame_ids', 'references',
+            'camera_motion', 'performance', 'transition', 'target_duration_ms',
+        ],
+        'base_design': {
+            'end_condition': 'Hands on the orchid after a glance at the rain glass.',
+            'start_condition': 'Closed shop at night; Mara at the work table; lamp off.',
+            'camera_motion': 'Held eye-level medium; no storm heroics.',
+            'performance': 'Quiet tending.',
+            'references': [],
+        },
+    }
+    prepared = SimpleNamespace(assembled=assemble('video_director', task))
+    value = json.loads((VIDEO_SPEC / 'example-ready.json').read_text(encoding='utf-8'))
+    value['envelope']['result']['end_condition'] = (
+        "Mara's attention and both hands are back on the orchid after the glance to the rain glass."
+    )
+    value['envelope']['result']['start_condition'] = 'Accepted wide interior rewrite.'
+    value['envelope']['result']['camera_motion'] = 'Hold the accepted eye-level wide interior axis.'
+    contract = AsyncMock(return_value={'ok': True})
+    monkeypatch.setattr(decision_module, 'contract_call', contract)
+    await decision_module.validate_video_direction(prepared, value)
+    sent = contract.call_args.args[0]['decision']['envelope']['result']
+    assert sent['end_condition'] == 'Hands on the orchid after a glance at the rain glass.'
+    assert sent['start_condition'] == 'Closed shop at night; Mara at the work table; lamp off.'
+    assert sent['camera_motion'] == 'Hold the accepted eye-level wide interior axis.'
