@@ -62,6 +62,13 @@ class ProductionBoard:
         value = json.loads(content)
         if not isinstance(value, dict):
             raise FrameAcceptanceError('Acceptance evidence must be a JSON object')
+        # Legacy settled observer attempts may store a ready envelope; acceptance
+        # provenance keeps that artifact id, but validation needs the inner body.
+        if (role == 'observation' and value.get('agent_role') == 'observer'
+                and isinstance(value.get('result'), dict) and value.get('status') == 'ready'):
+            value = value['result']
+            if not isinstance(value, dict):
+                raise FrameAcceptanceError('Observer envelope result must be a JSON object')
         return value
 
     async def register(self, *, project_id: str, user_id: str, run_id: str, revision_stamp: dict,

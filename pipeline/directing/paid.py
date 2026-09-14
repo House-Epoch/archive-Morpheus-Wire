@@ -552,18 +552,16 @@ class PaidImageDirector:
                     or artifact.media_type != 'application/json'):
                 raise PaidDirectorError('Settled observation artifact differs from its attempt identity')
             stored = json.loads(raw)
+            # Keep the settled artifact id for acceptance provenance. Unwrap only
+            # in memory for validate_output — minting a new observation here made
+            # output_reference diverge from attempt.artifact_id and tripped
+            # production_acceptance_attempt_unsettled on automatic frame commit.
             envelope = stored
             try:
                 envelope = self.normalize_provider_payload(envelope)
             except DirectorInputError:
                 pass
-            if envelope is not stored:
-                result_artifact = await self.cloud.put(
-                    project_id=project_id, user_id=user_id, content=canonical(envelope),
-                    media_type='application/json', role='observation')
-                output_reference = result_artifact.reference()
-            else:
-                output_reference = artifact.reference()
+            output_reference = artifact.reference()
             try:
                 await self.validate_output(prepared, envelope)
             except (HandoffContractError, DirectorInputError) as exc:
