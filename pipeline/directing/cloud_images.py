@@ -84,9 +84,10 @@ def validate_cloud_images(prepared, record: dict, policy: CloudImageURLPolicy, *
         UUID(record['owner_user_id'])
     except (TypeError, ValueError, AttributeError) as exc:
         raise DirectorInputError('Cloud image transport requires an exact owner') from exc
-    if not isinstance(record['images'], list) or len(record['images']) != len(prepared.attachments):
+    transport = prepared.transport_attachments()
+    if not isinstance(record['images'], list) or len(record['images']) != len(transport):
         raise DirectorInputError('Cloud transport must include every image in exact order')
-    for image, item in zip(prepared.attachments, record['images'], strict=True):
+    for image, item in zip(transport, record['images'], strict=True):
         if (set(item) != {'attachment', 'url', 'issued_at', 'expires_at'}
                 or image.artifact.project_id != record['project_id']
                 or item['attachment'] != image.manifest()):
@@ -104,7 +105,7 @@ async def issue_cloud_images(*, cloud, prepared, project_id: str, user_id: str,
     await cloud.authorize(project_id, user_id)
     origin = cloud.client.settings.url.rstrip('/')
     images = []
-    for image in prepared.attachments:
+    for image in prepared.transport_attachments():
         # Prepared inputs already contain full verified bytes. Recheck current
         # ownership/index identity before signing; never sign a thumbnail path.
         artifact = await cloud.describe(project_id=project_id, user_id=user_id,
