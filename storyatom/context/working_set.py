@@ -39,10 +39,20 @@ def ids_in(node: Any, *, withhold: tuple[str, ...] = (), keys: bool = True) -> s
     }
     # Canon's open-valued authored_by tag identifies the writer, not a story
     # object. Writers such as prop_agent and scene_agent overlap CID prefixes.
-    # Keep other tag values and every actual story field in the closure.
-    if isinstance(fields.get('tags'), dict):
-        fields['tags'] = {key: value for key, value in fields['tags'].items()
+    # Live agents emit list-form slash tags (`authored_by/cast_agent`); the older
+    # dict form (`authored_by: cast_agent`) still appears in some fixtures.
+    # find_cids treats those agent names as cast_/prop_ CIDs, so provenance must
+    # be stripped in both shapes. Keep other tag values and every actual story
+    # field in the closure.
+    tags = fields.get('tags')
+    if isinstance(tags, dict):
+        fields['tags'] = {key: value for key, value in tags.items()
                           if key != 'authored_by'}
+    elif isinstance(tags, list):
+        fields['tags'] = [
+            item for item in tags
+            if not (isinstance(item, str) and item.startswith('authored_by/'))
+        ]
     texts = (text for _, text in iter_strings(fields)) if keys else _values(fields)
     found = {cid for text in texts for _, _, cid in canon.find_cids(text)}
     found.update(cid for _, _, cid in canon.find_cids(node.body or ""))
