@@ -43,9 +43,13 @@ def normalize_duration(*, intent: dict, target_duration_ms: int,
         raise DurationBlock('duration_authority_conflict', 'Duration mode must retain exact fixed or delegated authority.')
     design = intent.get('base_design', {})
     timing = design.get('dialogue_timing')
+    # Align with Story Atom #142 ClipIntent / video-director semantics: locked_dialogue_ms
+    # floors provider duration choice; newly authored speech must fit the directed clock.
     if (not isinstance(timing, list) or any(not isinstance(row, dict)
             or type(row.get('start_ms')) is not int or type(row.get('end_ms')) is not int
-            or not 0 <= row['start_ms'] < row['end_ms'] <= locked for row in timing)):
+            or not 0 <= row['start_ms'] < row['end_ms']
+            or (type(target_duration_ms) is int and row['end_ms'] > target_duration_ms)
+            for row in timing)):
         raise DurationBlock('duration_authority_conflict', 'Duration authority does not cover locked dialogue timing.')
     if not fixed and (not isinstance(duration_reason, str) or not duration_reason.strip()):
         raise DurationBlock('duration_reason_required', 'Delegated visual pacing requires a duration rationale.')
