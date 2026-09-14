@@ -21,6 +21,7 @@ from tests.test_ms_cloud_artifacts import StorageDouble
 @pytest.mark.parametrize('message', [
     'Restored director input differs from the recorded exact input',
     'Restored video director input changed; no provider call was made',
+    'Restored owner context changed',
 ])
 async def test_paid_receipt_recovery_precedes_changed_authoring_and_expired_config(monkeypatch,tmp_path,message):
     db=StorageDouble()

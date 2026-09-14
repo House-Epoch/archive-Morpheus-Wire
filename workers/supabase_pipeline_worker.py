@@ -10293,7 +10293,7 @@ async def _run_claimed_job_body(
             # requeue unpaid automatic frames instead of a terminal human block.
             restore_drift = (
                 ms_status == "needs_input"
-                and ms_binding.get("operation") == "frames"
+                and ms_binding.get("operation") in {"frames", "clips", "prepare"}
                 and ms_result.get("recovery_class") == "restore_input_drift"
             )
             if restore_drift:
@@ -10303,7 +10303,7 @@ async def _run_claimed_job_body(
                 "awaiting_provider": "Waiting for the existing provider request; recovery will not submit it again.",
                 "awaiting_reservation": "Waiting to retry the production reservation after a temporary database conflict.",
                 "needs_input": (
-                    "Recovering after director input restore drift; retrying unpaid frames."
+                    "Recovering after director input restore drift; retrying unpaid production."
                     if restore_drift else
                     "Production is blocked. See its saved diagnostic and recovery options."
                 )}[ms_status]

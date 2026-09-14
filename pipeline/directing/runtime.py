@@ -1091,7 +1091,8 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
                 'failure_details': _safe_failure_details(exc), **cause}), media_type='application/json', role='manifest')
         hint = {}
         if isinstance(exc, DirectorInputError) and any(text in message for text in (
-                'Restored director input differs', 'Restored video director input changed')):
+                'Restored director input differs', 'Restored video director input changed',
+                'Restored owner context changed')):
             # Prompt-release drift after reserve: automatic_clear can requeue.
             hint = {'recovery_class': 'restore_input_drift', 'retryable': True}
         return {'format': 'ms.director_runtime_result/v1', 'status': 'needs_input', 'run_id': identity['run_id'],
