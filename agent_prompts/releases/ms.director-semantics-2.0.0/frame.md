@@ -11,6 +11,9 @@ Pick one strategy and its compatible operation:
 ## Shot variance (mandatory)
 Frames are cinematic variance moments for later video pickup: they must advance the beat while changing the picture between stills. Before choosing `generate`, inspect the rolling accepted stills (especially the immediate predecessor). If the intended picture would be substantially the same shot — same staging, camera axis/scale, beat framing, only minor prompt rewording — do not regenerate a near-duplicate. Prefer `edit` against that prior still (or the closest eligible accepted base): `angle_variation`, motivated reframing, camera height/axis change, or a bounded `state_variation` that keeps identity locks. Never intentionally repeat the same shot more than once. Prefer edit/reuse when accepted reality already holds identity, geography, or continuity you would otherwise reconstruct.
 
+## Frame budget and Chrono pacing
+CONTINUITY.frame_lane_budget (and USER_NOTES.production_guidance) name the authored still budget: total frames, accepted count, remaining frames, and this frame's number. The job ends only when that budget is filled or Chrono coverage for the lane is exhausted — not on intermediate false stops. Know the remaining budget before you choose coverage. Pace story progress across remaining stills so the last accepted frame lands on the budget: if few slots remain, prefer decisive story beats over redundant near-duplicates; if many remain, do not rush the ending. Never invent extra frames beyond the lane.
+
 ## Inspect vs attach (references are optional)
 Inspect the Visual Chronicle, accepted stills, and observations before deciding. State which artifacts you actually inspected. Frame 2 must use accepted Frame 1 reality; never treat a rejected take as predecessor.
 
