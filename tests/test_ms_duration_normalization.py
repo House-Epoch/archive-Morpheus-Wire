@@ -93,12 +93,21 @@ def test_provider_values_are_deterministic_and_do_not_escape_authority():
     assert blocked.value.details['authorized_maximum_ms'] == 5000
 
 
-def test_understated_dialogue_authority_is_rejected():
+def test_speech_past_directed_clock_is_rejected():
     value = intent()
-    value['duration_authority']['locked_dialogue_ms'] = 2000
+    value['duration_authority']['locked_dialogue_ms'] = 0
+    value['base_design']['dialogue_timing'] = [{'utterance_id': 'dlg_1', 'start_ms': 0, 'end_ms': 4500}]
     with pytest.raises(DurationBlock) as blocked:
-        normalize(value)
+        normalize(value, target=4200)
     assert blocked.value.reason_code == 'duration_authority_conflict'
+
+
+def test_copied_zero_floor_speech_inside_clock_normalizes():
+    value = intent()
+    value['duration_authority']['locked_dialogue_ms'] = 0
+    value['base_design']['dialogue_timing'] = [{'utterance_id': 'dlg_1', 'start_ms': 0, 'end_ms': 2800}]
+    result = normalize(value, target=4200)
+    assert result['provider_execution_duration_ms'] == 4000
 
 
 def test_installed_profile_is_the_duration_source():
