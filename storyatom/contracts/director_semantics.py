@@ -138,7 +138,10 @@ def validate_new_intent(name, value):
     if name == 'ClipIntentV2':
         design = value['base_design']
         authority = value['duration_authority']
-        validate_duration_choice(authority, design['target_duration_ms'], dialogue_timing=design['dialogue_timing'])
+        validate_duration_choice(authority, design['target_duration_ms'])
+        require(max((row['end_ms'] for row in design['dialogue_timing']), default=0) <= design['target_duration_ms'],
+                'DURATION_OUTSIDE_AUTHORITY', '/base_design/dialogue_timing',
+                'spoken timeline must fit the authored clock')
         require(('target_duration_ms' in value['allowed_changes']) == (authority['mode'] == 'director_selectable'),
                 'DURATION_AUTHORITY_CONFLICT', '/allowed_changes', 'duration editing must match explicit delegation')
         require(authority['mode'] == 'fixed' or not any(

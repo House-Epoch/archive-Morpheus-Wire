@@ -3,7 +3,7 @@ import json
 import unittest
 from copy import deepcopy
 
-from storyatom.contracts import digest
+from storyatom.contracts import ContractError, digest, validate
 from storyatom.contracts.director_semantics import VERSION
 from storyatom.contracts.clip_authoring import prepare_clip_authoring, accept_clip_authoring
 from storyatom.contracts.production_authoring import production_target_context
@@ -85,6 +85,45 @@ class ClipAuthoringV2Tests(unittest.TestCase):
         ]
         _, _, receipt = self.accept(self.lane)
         self.assertEqual(receipt['status'], 'accepted', receipt['diagnostic'])
+
+    def test_performance_rejects_duration_lock_when_delegated(self):
+        runtime = self.args['runtime_context']
+        old = self.args['projected_graph']['nodes'][-1]['fields']
+        clock = self.plan['clips'][-1]['existing_clock_id']
+        old['video_clip_plan_v2']['clips'] = [row for row in old['video_clip_plan_v2']['clips']
+            if row['clip_id'] != clock]
+        old['video_clip_plan_v2']['clip_count'] -= 1
+        planned = self.plan['clips'][-1]
+        planned.update(existing_clock_id=None, duration_authority={'mode': 'director_selectable',
+            'fixed_ms': None, 'minimum_ms': 3000, 'maximum_ms': 6000, 'locked_dialogue_ms': 0})
+        _, _, receipt = self.accept(self.plan)
+        self.assertEqual(receipt['status'], 'accepted', receipt['diagnostic'])
+        runtime.update(phase='clip_performance', clip_plan=deepcopy(self.plan))
+        runtime['clip_policy']['allowed_changes'].append('target_duration_ms')
+        intent = self.lane['clip_intents'][-1]
+        intent['duration_authority'] = deepcopy(planned['duration_authority'])
+        intent['allowed_changes'].append('target_duration_ms')
+        intent['locks'] = [{'pointer': '/base_design/target_duration_ms',
+            'source_id': self.plan['plan_id'], 'reason': 'Planner target duration is source-owned'}]
+        _, _, receipt = self.accept(self.lane)
+        self.assertEqual(receipt['diagnostic'],
+                         {'code': 'DURATION_AUTHORITY_CONFLICT', 'pointer': '/duration_authority'})
+
+    def test_copied_zero_floor_may_time_new_speech_inside_clock(self):
+        intent = deepcopy(self.lane['clip_intents'][-1])
+        intent['duration_authority'] = {'mode': 'director_selectable', 'fixed_ms': None,
+            'minimum_ms': 3000, 'maximum_ms': 6000, 'locked_dialogue_ms': 0}
+        intent['allowed_changes'] = [key for key in intent['allowed_changes'] if key != 'target_duration_ms']
+        intent['allowed_changes'].append('target_duration_ms')
+        intent['locks'] = [lock for lock in intent.get('locks', [])
+            if lock.get('pointer') not in ('/base_design', '/base_design/target_duration_ms')]
+        intent['base_design']['target_duration_ms'] = 5000
+        intent['base_design']['dialogue_timing'] = [{'utterance_id': 'dlg_new', 'start_ms': 0,
+            'end_ms': 2000, 'delivery': 'Hello.'}]
+        validate('ClipIntentV2', intent)
+        intent['base_design']['dialogue_timing'][0]['end_ms'] = 6000
+        with self.assertRaisesRegex(ContractError, 'DURATION_OUTSIDE_AUTHORITY'):
+            validate('ClipIntentV2', intent)
 
     def test_target_context_pins_exact_version_and_duration_authority(self):
         runtime = self.args['runtime_context']
