@@ -245,17 +245,56 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
     return PreparedStoryOwner(assembled, tuple(attachments), checksum, tuple(image.artifact.artifact_id for image in attachments))
 
 
+def _owner_prompt_invariant(record: dict) -> dict:
+    """Identity that must survive Story Atom prompt-markdown releases.
+
+    Owner task_json embeds SA instruction + request_sha256 inside OWNER_REQUEST,
+    unlike image/video directors where assemble() keeps instruction outside task.
+    Prompt-only drift therefore rewrites instruction, digests, and nested request
+    hashes while runtime_context / attachments stay exact.
+    """
+    task = json.loads(record['task_json'])
+    owner_request = dict(task['OWNER_REQUEST'])
+    owner_request.pop('instruction', None)
+    owner_request.pop('request_sha256', None)
+    return {
+        'format': record.get('format'),
+        'prompt_release': record.get('prompt_release'),
+        'required_visual_artifact_ids': record.get('required_visual_artifact_ids'),
+        'attachments': record.get('attachments'),
+        'task': {**task, 'OWNER_REQUEST': owner_request},
+    }
+
+
 async def restore_story_owner(*, cloud, project_id: str, user_id: str,
         input_reference: dict, limits: DirectorMediaLimits) -> PreparedStoryOwner:
+    """Rebuild owner transport; tolerate SA prompt-file markdown drift (#813/#819).
+
+    Restoration proves paid input identity. Re-running prepare_story_owner against
+    a newer vendors/story_atom pin reloads ms_clip_authoring.md and would falsely
+    invalidate an already reserved/settled owner attempt. When runtime task and
+    attachments still match, keep the recorded instruction / digests from Storage.
+    """
     record = await _read_json(cloud, project_id, user_id, input_reference, 'manifest', limits.max_total_bytes)
     if record.get('format') != 'morpheus.owner_input/v1':
         raise DirectorInputError('Unknown owner input release')
     task = json.loads(record['task_json'])
     prepared = await prepare_story_owner(cloud=cloud, project_id=project_id, user_id=user_id,
         runtime_context=task['OWNER_REQUEST']['task']['runtime_context'], limits=limits)
-    if prepared.record() != record:
+    live = prepared.record()
+    if live == record:
+        return prepared
+    if _owner_prompt_invariant(live) != _owner_prompt_invariant(record):
         raise DirectorInputError('Restored owner context changed')
-    return prepared
+    assembled = AssembledDirector(
+        instruction=record['instruction'],
+        task_json=record['task_json'],
+        prompt_release=record['prompt_release'],
+        instruction_sha256=record['instruction_sha256'],
+        task_sha256=record['task_sha256'],
+    )
+    return PreparedStoryOwner(
+        assembled, prepared.attachments, record['input_digest'], prepared.required_visual_artifact_ids)
 
 
 async def accept_story_owner(*, cloud, project_id: str, user_id: str,
