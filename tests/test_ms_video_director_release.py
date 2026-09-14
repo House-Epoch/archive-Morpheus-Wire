@@ -260,3 +260,40 @@ async def test_video_direction_syncs_locked_clip_fields_before_contract(monkeypa
     assert sent['end_condition'] == 'Hands on the orchid after a glance at the rain glass.'
     assert sent['start_condition'] == 'Closed shop at night; Mara at the work table; lamp off.'
     assert sent['camera_motion'] == 'Hold the accepted eye-level wide interior axis.'
+
+
+@pytest.mark.asyncio
+async def test_video_envelope_director_contract_version_syncs_before_contract(monkeypatch):
+    """Orchid #828: agent omitted envelope.director_contract_version → SA INVALID_SHAPE /envelope."""
+    from pipeline.directing.contract_version import DIRECTOR_V2
+    from pipeline.directing.prompts import SEMANTICS_RELEASE
+
+    task = video_task()
+    task['CALL']['director_contract_version'] = DIRECTOR_V2
+    task['CALL']['prompt_release'] = SEMANTICS_RELEASE
+    task['CALL']['reference_candidates'] = [{
+        'binding_id': 'opening',
+        'artifact_id': 'asset_frame_0002',
+        'allowed_roles': ['opening_anchor'],
+        'source_ids': ['asset_frame_0002'],
+    }]
+    task['CALL']['reference_binding_ids'] = ['opening']
+    task['TARGET_CLIP']['intent'] = {
+        'clip_id': 'clip_1',
+        'director_contract_version': DIRECTOR_V2,
+    }
+    # Bypass assemble V2 reference_candidates gate; validate only needs assembled fields.
+    prepared = SimpleNamespace(assembled=SimpleNamespace(
+        prompt_release=SEMANTICS_RELEASE,
+        task_json=json.dumps(task),
+    ))
+    value = json.loads((VIDEO_SPEC / 'example-ready.json').read_text(encoding='utf-8'))
+    value['format'] = 'ms.video-tools/3.0.0'
+    value['director_contract_version'] = DIRECTOR_V2
+    value['envelope'].pop('director_contract_version', None)
+    assert 'director_contract_version' not in value['envelope']
+    contract = AsyncMock(return_value={'ok': True})
+    monkeypatch.setattr(decision_module, 'contract_call', contract)
+    await decision_module.validate_video_direction(prepared, value)
+    decision = contract.call_args.args[0]['decision']
+    assert decision['envelope']['director_contract_version'] == DIRECTOR_V2
