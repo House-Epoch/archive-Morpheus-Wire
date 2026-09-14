@@ -472,27 +472,6 @@ class DirectorRuntime:
             prior_ids.extend(rolling['prior_accepted_artifact_ids'])
             boards = {'rolling_scene': rolling['scene_storyboard'],
                 'context_reference': rolling['context_reference']}
-        if stage == 'frames':
-            # Authored lane length is the frame budget when desired_frame_count
-            # is unset. Director must know remaining budget to pace Chrono.
-            total = len(state['slots'])
-            completed = sum(bool(slot.get('accepted_take_id')) for slot in state['slots'])
-            guidance = self.context.get('production_guidance') or {}
-            desired = guidance.get('desired_frame_count')
-            if desired is None:
-                desired = total
-            remaining_ids = [slot['frame_id'] for slot in state['slots'] if not slot.get('accepted_take_id')]
-            continuity['frame_lane_budget'] = {
-                'format': 'ms.frame_lane_budget/v1',
-                'slot_index': slot_index,  # 0-based index of this target among slots
-                'frame_number': slot_index + 1,  # 1-based position in the lane
-                'total_frames': total,
-                'accepted_frames': completed,
-                'remaining_frames': max(0, total - completed),
-                'desired_frame_count': desired,
-                'remaining_frame_ids': remaining_ids,
-                'current_frame_id': intent['frame_id'],
-            }
         if stage == 'clips':
             frame_state = await self.board.snapshot(**self.identity)
             if frame_state['revision_stamp'] != revision:
