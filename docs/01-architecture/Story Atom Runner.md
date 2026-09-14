@@ -1,3 +1,7 @@
+
+## Pin 853a300 (2026-09-14)
+
+Story Atom #140: `working_set.ids_in` strips list-form `authored_by/...` slash tags as well as dict `authored_by` keys. Prevents `beat_agent` context_preflight from treating agent names as required `cast_`/`prop_` CIDs.
 ---
 aliases: [story atom runner, vendor subprocess, storyatom adapter]
 tags: [type/concept, area/pipeline, project/morpheus-wire, project/story-atom]
