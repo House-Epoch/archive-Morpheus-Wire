@@ -33,7 +33,7 @@ async def test_missing_native_state_or_fabricated_evidence_rejected():
         await validate_observation(fixture('observation'), require_state=True)
     value = observation()
     value['observed_state']['props']['prop_key']['location']['evidence_artifact_ids'] = ['not_seen']
-    with pytest.raises(DirectorInputError, match='unavailable evidence'):
+    with pytest.raises(DirectorInputError, match='Invalid Morpheus observed visual state'):
         await validate_observation(value)
 
 

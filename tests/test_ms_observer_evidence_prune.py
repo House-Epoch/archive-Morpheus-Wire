@@ -1,9 +1,17 @@
 import pytest
 
-from pipeline.directing.observed_state import FORMAT, _prune_unavailable_claim_evidence
+from pipeline.directing.observed_state import FORMAT, schema_for_evidence, validate_observation
 
 
-def test_prune_drops_unavailable_claim_evidence_and_empty_claims():
+def test_observed_state_schema_lists_only_supplied_evidence_ids():
+    schema = schema_for_evidence({'gen_1', 'plate_1'})
+    claim_ids = schema['properties']['characters']['additionalProperties']['additionalProperties']
+    assert claim_ids['properties']['evidence_artifact_ids']['items']['enum'] == ['gen_1', 'plate_1']
+    assert schema['properties']['ending_evidence_artifact_ids']['items']['enum'] == ['gen_1', 'plate_1']
+
+
+@pytest.mark.asyncio
+async def test_unavailable_claim_evidence_is_rejected_without_mutation():
     value = {
         'evidence': [
             {'artifact_id': 'gen_1', 'evidence_id': 'ev1', 'description': 'still'},
@@ -34,7 +42,7 @@ def test_prune_drops_unavailable_claim_evidence_and_empty_claims():
             'ending_evidence_artifact_ids': [],
         },
     }
-    _prune_unavailable_claim_evidence(value)
-    props = value['observed_state']['characters']['cast_mara']
-    assert props['identity']['evidence_artifact_ids'] == ['gen_1']
-    assert 'wardrobe' not in props
+    original = value['observed_state']['characters']['cast_mara'].copy()
+    with pytest.raises(ValueError, match='INVALID_SHAPE'):
+        await validate_observation(value, require_state=True)
+    assert value['observed_state']['characters']['cast_mara'] == original

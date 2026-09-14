@@ -181,13 +181,15 @@ async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: s
     from pipeline.directing.observed_state import output_schema as state_output_schema
     selected_release = STATE_RELEASE if version(intent) else RELEASE
     if version(intent):
-        schema = state_output_schema(schema)
+        schema = state_output_schema(schema, {image.artifact.artifact_id for image in attached})
     output_schema = {'$ref': '#/$defs/ArtifactObservation', '$defs': schema['$defs']}
     instruction = (SPEC/'prompts/OBSERVER.md').read_text(encoding='utf-8')+'\n\n'+_json(output_schema)
     if version(intent):
         instruction += ('\nReturn observed_state as Morpheus generated-media evidence, not Story Atom authority. '
             'For stills record visible character position/orientation/gaze/expression, props, camera, lighting and continuity. '
             'For clips record only the observed ending state and cite ending evidence. Every claim cites actual supplied evidence. '
+            'Evidence artifact IDs are a closed set: use only the exact artifact IDs listed in the supplied evidence/media context; '
+            'never invent, abbreviate, or copy an ID from the story or a prompt. '
             'Use certainty uncertain and retain uncertainties when evidence is ambiguous; never turn uncertainty into fact. '
             'Use empty property maps when not observable. Preserve explicit do_not_assume for actions not established by evidence. '
             'A prior prompt does not prove an action happened. Do not claim dialogue or touching occurred without evidence. '

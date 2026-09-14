@@ -33,58 +33,40 @@ def story_atom_observation(value: dict) -> dict:
     return projected
 
 
-def output_schema(legacy: dict) -> dict:
+def schema_for_evidence(allowed_evidence_ids: set[str] | frozenset[str]) -> dict:
+    """Return the observed-state schema closed over the supplied evidence set."""
+    schema = deepcopy(SCHEMA)
+    evidence_ids = sorted(allowed_evidence_ids)
+    evidence_property = {**_TEXTS, 'items': {**_TEXT, 'enum': evidence_ids}}
+    claim = schema['properties']['characters']['additionalProperties']['additionalProperties']
+    # The same claim object is shared by the generated schema branches, so
+    # replace each branch explicitly rather than mutating the module constant.
+    for group_name in ('characters', 'props'):
+        schema['properties'][group_name]['additionalProperties']['additionalProperties'] = {
+            **claim, 'properties': {**claim['properties'],
+                'evidence_artifact_ids': {**evidence_property, 'minItems': 1}}}
+    for group_name in ('camera', 'lighting', 'continuity'):
+        group = schema['properties'][group_name]
+        group['additionalProperties'] = {
+            **group['additionalProperties'], 'properties': {
+                **group['additionalProperties']['properties'],
+                'evidence_artifact_ids': {**evidence_property, 'minItems': 1}}}
+    schema['properties']['ending_evidence_artifact_ids'] = evidence_property
+    return schema
+
+
+def output_schema(legacy: dict, allowed_evidence_ids: set[str] | frozenset[str]) -> dict:
     schema = deepcopy(legacy)
     definition = schema['$defs']['ArtifactObservation']
-    definition['properties']['observed_state'] = deepcopy(SCHEMA)
+    definition['properties']['observed_state'] = schema_for_evidence(allowed_evidence_ids)
     definition['required'].append('observed_state')
+    schema['$defs']['ObservationEvidence']['properties']['artifact_id'] = {
+        'type': 'string', 'enum': sorted(allowed_evidence_ids)}
     return schema
 
 
 
-def _prune_unavailable_claim_evidence(value: dict) -> None:
-    """Drop claim evidence ids that are not listed on the observation.
-
-    Paid observers sometimes cite attached plates that were not copied into the
-    evidence array. Those claims are still useful if they retain at least one
-    listed artifact; otherwise the claim is removed.
-    """
-    state = value.get('observed_state')
-    if not isinstance(state, dict):
-        return
-    evidence = {row['artifact_id'] for row in value.get('evidence') or [] if isinstance(row, dict)}
-    for group_name in ('characters', 'props'):
-        group = state.get(group_name)
-        if not isinstance(group, dict):
-            continue
-        for subject_id, props in list(group.items()):
-            if not isinstance(props, dict):
-                continue
-            for key, claim in list(props.items()):
-                if not isinstance(claim, dict):
-                    continue
-                ids = [item for item in (claim.get('evidence_artifact_ids') or []) if item in evidence]
-                if ids:
-                    claim['evidence_artifact_ids'] = ids
-                else:
-                    del props[key]
-            if not props:
-                del group[subject_id]
-    for group_name in ('camera', 'lighting', 'continuity'):
-        group = state.get(group_name)
-        if not isinstance(group, dict):
-            continue
-        for key, claim in list(group.items()):
-            if not isinstance(claim, dict):
-                continue
-            ids = [item for item in (claim.get('evidence_artifact_ids') or []) if item in evidence]
-            if ids:
-                claim['evidence_artifact_ids'] = ids
-            else:
-                del group[key]
-
 async def validate_observation(value: dict, *, require_state: bool = False) -> None:
-    _prune_unavailable_claim_evidence(value)
     await contract_call({'operation': 'validate', 'type': 'ArtifactObservation',
                          'value': story_atom_observation(value)})
     state = value.get('observed_state')
@@ -92,12 +74,12 @@ async def validate_observation(value: dict, *, require_state: bool = False) -> N
         if require_state or 'observed_state' in value:
             raise DirectorInputError('New observation requires explicit generated visual state')
         return
-    errors = list(Draft202012Validator(SCHEMA).iter_errors(state))
+    evidence = {row['artifact_id'] for row in value['evidence']}
+    errors = list(Draft202012Validator(schema_for_evidence(evidence)).iter_errors(state))
     if errors:
         raise DirectorInputError('Invalid Morpheus observed visual state: ' + errors[0].json_path)
     if state['kind'] != ('frame' if value['modality'] == 'still' else 'clip_ending'):
         raise DirectorInputError('Observed state modality differs from inspected media')
-    evidence = {row['artifact_id'] for row in value['evidence']}
     if not set(state['ending_evidence_artifact_ids']) <= evidence:
         raise DirectorInputError('Ending state cites unavailable evidence')
     if state['kind'] == 'frame' and state['ending_evidence_artifact_ids']:
