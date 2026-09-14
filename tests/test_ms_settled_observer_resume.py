@@ -1,4 +1,4 @@
-"""Settled observer attempts must not re-settle after envelope unwrap."""
+"""Settled observer attempts must not re-settle or mint a new observation artifact."""
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -11,7 +11,7 @@ from tests.test_ms_director_media import LIMITS
 
 
 @pytest.mark.asyncio
-async def test_complete_observer_unwraps_envelope_without_settle():
+async def test_complete_observer_unwraps_envelope_without_put_or_settle():
     body = {
         'observation_id': 'observation_1',
         'artifact_id': 'art_1',
@@ -78,7 +78,7 @@ async def test_complete_observer_unwraps_envelope_without_settle():
         job_id=str(uuid4()), fence_token=str(uuid4()), fence_version=1)
 
     assert result['status'] == 'observation_ready'
-    assert result['output_reference'] == stored_ref
+    assert result['output_reference'] == cloud_artifact.reference()
     obs.budget.settle_attempt.assert_not_called()
-    obs.cloud.put.assert_awaited()
+    obs.cloud.put.assert_not_awaited()
     assert obs.validate_output.await_args.args[1] == body

@@ -113,6 +113,13 @@ class ProductionRuns:
         value = json.loads(content)
         if not isinstance(value, dict):
             raise ProductionRunError('Production artifact must be an object')
+        # Settled observer attempts may keep a ready envelope under the attempt
+        # artifact id; readers need the inner ArtifactObservation.
+        if (role == 'observation' and value.get('agent_role') == 'observer'
+                and isinstance(value.get('result'), dict) and value.get('status') == 'ready'):
+            value = value['result']
+            if not isinstance(value, dict):
+                raise ProductionRunError('Observer envelope result must be an object')
         if type_name:
             await contract_call({'operation': 'validate', 'type': type_for(type_name, value), 'value': value})
         return value

@@ -292,6 +292,23 @@ class DirectorRuntime:
                 if set(acceptance) & (set(self.identity) | set(self.fence)
                         | {'review_mode', 'review_reason', 'machine_verdict_reference'}):
                     raise DirectorInputError('Stored candidate cannot set identity, fence or review authority')
+                # Repair #801 resume mints: commit provenance must cite the settled
+                # observer attempt artifact, not a validate-only unwrap put.
+                observer_attempt_id = acceptance.get('observer_attempt_id')
+                observation_reference = acceptance.get('observation_reference') or {}
+                if observer_attempt_id and isinstance(observation_reference, dict):
+                    rows = await self.client.select_rows('morpheuswire_production_attempts', filters={
+                        'id': 'eq.' + str(observer_attempt_id),
+                        'run_id': 'eq.' + self.context['run_id'], 'limit': '1'})
+                    settled = rows[0] if rows else None
+                    settled_artifact_id = settled.get('artifact_id') if settled else None
+                    if (settled and settled.get('status') == 'complete' and settled_artifact_id
+                            and observation_reference.get('artifact_id') != settled_artifact_id):
+                        artifact, _ = await self.cloud.read(
+                            project_id=self.identity['project_id'], user_id=self.identity['user_id'],
+                            artifact_id=settled_artifact_id,
+                            maximum_bytes=self.limits.images.max_total_bytes)
+                        acceptance['observation_reference'] = artifact.reference()
                 await self.board.commit(**self.identity, **self.fence, **acceptance,
                     review_mode='automatic',
                     review_reason='Paid frame take committed sequentially under the authorized automatic production policy.')
