@@ -2,8 +2,10 @@
 
 Full source descriptions and acceptance provenance stay in the immutable input.
 Semantics video prompts stay under profile ceilings (Seedance 2000 / xAI 4096)
-by omitting look/catalog/reason prose and preserve/change instruction text from
-the provider body while retaining visual bindings and required anchors.
+by omitting look/catalog/reason prose, preserve/change instruction text, and
+opening-anchor inheritance lists from the provider body while retaining visual
+bindings, pictured subjects, and required creative anchors. Dialogue lock cards
+stay pointer-only in thin mode; exact speech rides in dialogue_verbatim.
 """
 from __future__ import annotations
 
@@ -125,6 +127,12 @@ def _locks(task, variant_ids, dialogue, *, thin=False):
     identities.update(row['speaker_id'] for row in dialogue)
     result = []
     for lock in intent['locks']:
+        # Speech clips used to embed the full dialogue_timing array once per
+        # lock (often twice) on top of dialogue_verbatim — pure ceiling burn.
+        if thin and lock.get('pointer') == '/base_design/dialogue_timing':
+            row = {key: lock[key] for key in lock if key != 'reason'}
+            result.append(row)
+            continue
         row = {**lock, 'value': _pointer(intent, lock['pointer'])}
         if thin:
             row.pop('reason', None)
@@ -263,8 +271,11 @@ async def compile_video_direction(prepared: PreparedVideoDirector, decision: dic
         if not semantics:
             item.update(reason=binding['reason'], canonical_source_ids=metadata['source_ids'],
                 state_ids=metadata.get('state_ids', []))
-        if version(direction):
-            item.update({key: binding[key] for key in ('preserve', 'allow_change', 'exclude_inheritance') if key in binding})
+            # Inheritance lists duplicate creative_direction + opening pixels;
+            # keep them on the full (non-semantics) body only.
+            if version(direction):
+                item.update({key: binding[key] for key in (
+                    'preserve', 'allow_change', 'exclude_inheritance') if key in binding})
         if board:
             cells = {cell['cell_id']: cell for cell in board['cells']}
             ordered = []
