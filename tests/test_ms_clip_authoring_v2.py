@@ -64,6 +64,28 @@ class ClipAuthoringV2Tests(unittest.TestCase):
         _, _, receipt = self.accept(self.lane)
         self.assertEqual(receipt['diagnostic']['code'], 'DURATION_AUTHORITY_CHANGED')
 
+    def test_performance_rejects_frame_id_as_lock_authority(self):
+        self.args['runtime_context']['phase'] = 'clip_performance'
+        self.lane['clip_intents'][0]['locks'] = [{
+            'pointer': '/base_design/selected_frame_ids',
+            'source_id': 'frame_scene_0001_001',
+            'reason': 'Accepted opening frame is the current media binding.',
+        }]
+        _, _, receipt = self.accept(self.lane)
+        self.assertEqual(receipt['diagnostic'], {'code': 'UNKNOWN_SOURCE_ID', 'pointer': '/locks'})
+
+    def test_performance_accepts_plan_id_for_plan_owned_locks(self):
+        self.args['runtime_context']['phase'] = 'clip_performance'
+        plan_id = self.args['runtime_context']['clip_plan']['plan_id']
+        self.lane['clip_intents'][0]['locks'] = [
+            {'pointer': '/base_design/selected_frame_ids', 'source_id': plan_id,
+             'reason': 'Preserve accepted frame selection.'},
+            {'pointer': '/base_design/target_duration_ms', 'source_id': plan_id,
+             'reason': 'Preserve accepted timing.'},
+        ]
+        _, _, receipt = self.accept(self.lane)
+        self.assertEqual(receipt['status'], 'accepted', receipt['diagnostic'])
+
     def test_target_context_pins_exact_version_and_duration_authority(self):
         runtime = self.args['runtime_context']
         reference = deepcopy(runtime['source_reference'])
