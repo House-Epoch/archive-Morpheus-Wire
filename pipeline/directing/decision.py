@@ -38,6 +38,23 @@ def _validate_renderer_prompt(result: dict) -> None:
         )
 
 
+
+def _sync_locked_shot_fields(result: dict, intent: dict) -> None:
+    """Restore intent-authored shot fields the model is not allowed to change.
+
+    Mirrors Story Atom direction locks: anything outside allowed_changes (and
+    dialogue_timing) must match base_shot exactly. Envelope decision_summary
+    sync is separate.
+    """
+    shot = result.get("shot")
+    baseline = intent.get("base_shot")
+    if not isinstance(shot, dict) or not isinstance(baseline, dict):
+        return
+    allowed = set(intent.get("allowed_changes") or [])
+    for key, value in baseline.items():
+        if key not in allowed or key == "dialogue_timing":
+            shot[key] = value
+
 async def validate_image_direction(prepared: PreparedImageDirector, envelope: dict) -> dict:
     task = json.loads(prepared.assembled.task_json)
     if envelope.get("agent_role") != "image_director" or envelope.get("status") != "ready":
@@ -57,6 +74,7 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     summary = envelope.get("decision_summary")
     if isinstance(summary, str) and summary:
         result["decision_summary"] = summary
+    _sync_locked_shot_fields(result, task["TARGET_FRAME"]["intent"])
 
     await contract_call(
         {
