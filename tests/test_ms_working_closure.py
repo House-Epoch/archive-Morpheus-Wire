@@ -76,3 +76,59 @@ def test_author_metadata_exclusion_does_not_hide_missing_story_references():
                              'prop': 'prop_agent', 'detail': {'authored_by': 'prop_nested_missing'}})
         found = resolve(store, [store.node('scene_0001')], prefixes=('scene_', 'prop_'), scope=None)
         assert found.unresolved == ['prop_agent', 'prop_nested_missing', 'prop_tag_missing']
+
+
+def test_list_form_author_slash_tags_do_not_invent_required_story_objects():
+    """Live agents emit slash-string tags; dict-only filtering missed them."""
+    with Store(Path(':memory:'), 'project') as store:
+        store.write_node(
+            cid='prop_desk_lamp', type='prop', wave='2', authored_by='prop_agent',
+            run='r1',
+            fields={
+                'tags': ['wave/2', 'kind/declare', 'authored_by/prop_agent'],
+                'name': 'desk lamp',
+            },
+        )
+        store.write_node(
+            cid='cast_mara', type='cast', wave='2', authored_by='cast_agent',
+            run='r1',
+            fields={
+                'tags': ['wave/2', 'kind/declare', 'authored_by/cast_agent'],
+                'name': 'Mara',
+            },
+        )
+        store.write_node(
+            cid='chr_0001', type='chr', wave='3', authored_by='chrono_agent',
+            run='r1',
+            fields={
+                'tags': ['wave/3', 'kind/index', 'authored_by/chrono_agent'],
+                'participants': ['cast_mara', 'prop_desk_lamp'],
+                'line': 'cast_mara selects prop_desk_lamp',
+            },
+        )
+        store.write_node(
+            cid='scene_0001', type='scene', wave='4', authored_by='scene_agent',
+            run='r1', scope='feature-length',
+            fields={
+                'tags': ['wave/4', 'kind/compose', 'authored_by/scene_agent'],
+                'events': ['chr_0001'],
+            },
+        )
+        from storyatom.context.working_set import ids_in
+        from storyatom.waves.spec import AGENTS
+        assert 'cast_agent' not in ids_in(store.node('cast_mara'))
+        assert 'prop_agent' not in ids_in(store.node('prop_desk_lamp'))
+        assert 'cast_agent' not in ids_in(store.node('cast_mara'), keys=False)
+        assert 'prop_agent' not in ids_in(store.node('prop_desk_lamp'), keys=False)
+        found = resolve(
+            store,
+            [store.node('scene_0001', scope='feature-length')],
+            prefixes=tuple(
+                p for p in AGENTS['beat_agent'].load_bearing
+                if p.endswith('_')
+            ),
+            scope='feature-length',
+        )
+        assert 'cast_agent' not in found.unresolved
+        assert 'prop_agent' not in found.unresolved
+        assert {node.cid for node in found.nodes} >= {'chr_0001', 'cast_mara', 'prop_desk_lamp'}
