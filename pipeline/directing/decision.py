@@ -6,7 +6,7 @@ from copy import deepcopy
 
 from pipeline.directing.media import PreparedImageDirector
 from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE, SEMANTICS_RELEASE
-from pipeline.directing.contract_version import version_fields, require_same_version
+from pipeline.directing.contract_version import version, version_fields, require_same_version
 from pipeline.storyatom.contracts import contract_call
 
 
@@ -205,8 +205,16 @@ async def validate_video_direction(prepared, decision: dict) -> dict:
     if prepared.assembled.prompt_release not in {VIDEO_RELEASE, SEMANTICS_RELEASE}:
         raise DirectorInputError('Video tool decisions require their exact v2 prompt release')
     task = json.loads(prepared.assembled.task_json)
-    require_same_version(task['CALL'], task['TARGET_CLIP']['intent'], decision)
     envelope = decision.get('envelope') if isinstance(decision, dict) else None
+    contract_version = version(task['CALL'])
+    if contract_version and isinstance(envelope, dict):
+        # AgentEnvelopeV2 requires director_contract_version on the nested envelope.
+        # Outer VideoToolDecision already carries the frozen CALL version; models often
+        # omit the nested copy → SA INVALID_SHAPE at /envelope (orchid f5d44d92).
+        # Sync before validate — same class as decision_summary / locked-field retain.
+        envelope['director_contract_version'] = contract_version
+    require_same_version(task['CALL'], task['TARGET_CLIP']['intent'], decision,
+                         *([envelope] if isinstance(envelope, dict) else []))
     if isinstance(envelope, dict):
         result = envelope.get('result')
         summary = envelope.get('decision_summary')
