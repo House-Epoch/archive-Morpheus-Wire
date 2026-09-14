@@ -39,6 +39,20 @@ def _validate_renderer_prompt(result: dict) -> None:
 
 
 
+def _sync_locked_baseline_fields(proposed, baseline, allowed_changes) -> None:
+    """Restore baseline fields the director is not allowed to change.
+
+    Mirrors Story Atom direction.py: anything outside allowed_changes (and
+    always dialogue_timing) must match the authored baseline exactly.
+    """
+    if not isinstance(proposed, dict) or not isinstance(baseline, dict):
+        return
+    allowed = set(allowed_changes or [])
+    for key, value in baseline.items():
+        if key not in allowed or key == "dialogue_timing":
+            proposed[key] = value
+
+
 def _sync_locked_shot_fields(result: dict, intent: dict) -> None:
     """Restore intent-authored shot fields the model is not allowed to change.
 
@@ -46,14 +60,27 @@ def _sync_locked_shot_fields(result: dict, intent: dict) -> None:
     dialogue_timing) must match base_shot exactly. Envelope decision_summary
     sync is separate.
     """
-    shot = result.get("shot")
-    baseline = intent.get("base_shot")
-    if not isinstance(shot, dict) or not isinstance(baseline, dict):
-        return
-    allowed = set(intent.get("allowed_changes") or [])
-    for key, value in baseline.items():
-        if key not in allowed or key == "dialogue_timing":
-            shot[key] = value
+    _sync_locked_baseline_fields(
+        result.get("shot") if isinstance(result, dict) else None,
+        intent.get("base_shot") if isinstance(intent, dict) else None,
+        intent.get("allowed_changes") if isinstance(intent, dict) else None,
+    )
+
+
+def _sync_locked_clip_fields(result: dict, intent: dict) -> None:
+    """Restore locked ClipDesign fields onto a video direction result.
+
+    VideoDirection is the proposed design (not nested under shot). Story Atom
+    LOCKED_FIELD requires every base_design key outside allowed_changes — at
+    least start_condition / end_condition on orchid — to match the intent
+    verbatim. Models paraphrase those strings; copy the authored values
+    before SA validate, same as frame `_sync_locked_shot_fields`.
+    """
+    _sync_locked_baseline_fields(
+        result,
+        intent.get("base_design") if isinstance(intent, dict) else None,
+        intent.get("allowed_changes") if isinstance(intent, dict) else None,
+    )
 
 async def validate_image_direction(prepared: PreparedImageDirector, envelope: dict) -> dict:
     task = json.loads(prepared.assembled.task_json)
@@ -187,6 +214,7 @@ async def validate_video_direction(prepared, decision: dict) -> dict:
             # Envelope decision_summary is authoritative (SA direction_content intent).
             result['decision_summary'] = summary
         if isinstance(result, dict):
+            _sync_locked_clip_fields(result, task['TARGET_CLIP']['intent'])
             _retain_authored_reference_constraints(result, task['TARGET_CLIP']['intent'])
     await contract_call({'operation': 'video_direction', 'decision': decision, 'context': {
         **version_fields(task['CALL']),
