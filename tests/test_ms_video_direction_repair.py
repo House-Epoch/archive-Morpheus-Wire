@@ -139,3 +139,38 @@ async def test_compile_with_repairs_reads_spend_authorization_max_attempts(monke
     # Cap is readable for the loop bound without KeyError.
     from pipeline.production.spend_envelope import plan_contract_repair_call_cap
     assert plan_contract_repair_call_cap(plan) == MAX_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_paid_request_timing_walks_past_earlier_compilable_repair(monkeypatch):
+    """Thin prompt compilers must not bind an earlier repair against a later paid request.
+
+    Orchid clip4: #835 made f2427 compile, but video 574a7250 was authored under
+    727a's duration_reason — accept then raised Provider timing differs.
+    """
+    original = '11111111-1111-4111-8111-111111111111'
+    successor = str(uuid5(UUID(original), 'renderer-prompt-repair/v1'))
+    early = {'duration_execution': {'director_duration_reason': 'early', 'provider_execution_duration_ms': 8000}}
+    late = {'duration_execution': {'director_duration_reason': 'late', 'provider_execution_duration_ms': 8000}}
+    required = late['duration_execution']
+    paid = {'status': 'direction_ready', 'attempt': {'id': original}, 'output_reference': {'artifact_id': 'early'}}
+    repaired = {'status': 'direction_ready', 'attempt': {'id': successor}, 'output_reference': {'artifact_id': 'late'}}
+    director = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value=repaired))
+    runtime = SimpleNamespace(identity={'project_id': 'project', 'user_id': 'owner', 'run_id': 'run'},
+        context={'plan': {'contract_repair_call_cap': 2}, 'review_policy': 'automatic_clear', 'usage_job_id': 'usage'},
+        fence={'job_id': 'job', 'fence_token': 'fence', 'fence_version': 1}, cloud=object(), limits=object(),
+        client=SimpleNamespace(rpc=AsyncMock()),
+        directors={'clips': director}, read=AsyncMock(side_effect=[{}, {}]),
+        put=AsyncMock(return_value={'artifact_id': 'input'}),
+        _attempt_exists=AsyncMock(return_value=True),
+        _restore_clip_director_input=AsyncMock(return_value=object()))
+    compiler = AsyncMock(side_effect=[early, late])
+    monkeypatch.setattr(module, 'compile_video_direction', compiler)
+    result = await module.compile_with_repairs(
+        runtime, object(), paid, target='clip', revision={}, route='route', allow_new=False,
+        required_duration_execution=required)
+    assert result['compiled'] == late
+    assert result['directed']['attempt']['id'] == successor
+    assert compiler.await_count == 2
+    runtime._restore_clip_director_input.assert_awaited_once_with(successor, 'clip')
+    director.reserve.assert_not_awaited()

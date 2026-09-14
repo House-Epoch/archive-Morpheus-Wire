@@ -735,11 +735,22 @@ class DirectorRuntime:
             decision_ref = directed['output_reference']
             decision = await self.read(decision_ref, 'observation')
             repaired_compiled = None
+            media_id = prospective_media_id
+            media_exists = await self._attempt_exists(media_id) if stage != 'frames' else False
+            required_duration_execution = None
+            if stage == 'clips' and media_exists:
+                from pipeline.directing.video_routes import validate_compiled_video_request
+                # Load the paid request before repair walk so a thinner compiler
+                # cannot bind an earlier decision whose timing differs.
+                stored_paid_request = validate_compiled_video_request(await self._stored_request(
+                    media_id, category='video', target_id=target))
+                required_duration_execution = stored_paid_request.get('duration_execution')
             if stage == 'clips' and self.context.get('review_policy') == 'automatic_clear':
                 from pipeline.directing.video_direction_repair import compile_with_repairs
                 result = await compile_with_repairs(self, prepared, directed, target=target,
                     revision=revision, route=director_route(self.config),
-                    allow_new=not await self._attempt_exists(prospective_media_id))
+                    allow_new=not media_exists,
+                    required_duration_execution=required_duration_execution)
                 if result['status'] == 'pending':
                     return await self._pending(result['directed'], stage, target, completed, total)
                 prepared, directed, decision = result['prepared'], result['directed'], result['decision']
@@ -747,7 +758,6 @@ class DirectorRuntime:
                 input_ref = await self.put(prepared.record())
                 repaired_compiled = result['compiled']
             direction = decision['result'] if stage == 'frames' else decision['envelope']['result']
-            media_id = None
             request_ref = None
             if stage == 'frames' and direction['operation'] == 'reuse':
                 accepted_ids = {row['acceptance']['record']['artifact']['artifact_id']
@@ -756,6 +766,7 @@ class DirectorRuntime:
                     raise DirectorInputError('Reuse requires an accepted clean frame; rejected feedback is not a reusable take')
                 artifact_ref = next(image.artifact.reference() for image in prepared.attachments
                                     if image.artifact.artifact_id == direction['base_artifact_id'])
+                media_id = None
             else:
                 media_id = prospective_media_id
                 media_exists = await self._attempt_exists(media_id)
