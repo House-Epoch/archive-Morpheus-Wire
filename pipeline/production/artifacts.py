@@ -9,7 +9,6 @@ import hashlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from persistence.assets import MORPHEUSWIRE_PROJECT_ASSETS_TABLE
@@ -75,11 +74,17 @@ class CloudArtifacts:
         existing = await self.client.select_rows(MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
             filters={"id": f"eq.{identity}", "project_id": f"eq.{project_id}", "limit": "1"})
         if not existing:
-            # Create-only writes. On uncertain response, verify the same key;
-            # never generate a new paid artifact or overwrite different bytes.
+            # Content-addressed create. Route through Assets upload so payloads
+            # above hosted Storage's standard POST ceiling (~50 MiB) use TUS;
+            # orchid clips.zip (~134 MiB) EntityTooLarge'd the old direct POST
+            # and the recovery download then 400'd a missing object, parking
+            # automatic assembly as false needs_input after 23/23 clips.
+            # On uncertain response, verify the same key; never mint a new
+            # paid artifact identity or overwrite different bytes.
             try:
-                await self.client._request("POST", f"/storage/v1/object/{quote(bucket, safe='')}/{quote(key, safe='/')}",
-                    headers=self.client._headers({"content-type": media_type, "x-upsert": "false", "cache-control": "max-age=31536000, immutable"}), content=content)
+                await self.client._upload_storage_object(
+                    bucket, key, content, content_type=media_type,
+                    cache_control="max-age=31536000, immutable")
             except Exception:  # noqa: BLE001 - an uncertain upload must verify the same immutable object
                 recovered = await self.client.download_storage_object(bucket, key)
                 if hashlib.sha256(recovered).hexdigest() != checksum:
