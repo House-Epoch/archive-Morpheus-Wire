@@ -532,9 +532,6 @@ class PaidImageDirector:
             raise PaidDirectorError('Explicit storage-limit lookup selection required')
         await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
         ids = {'run_id': str(UUID(run_id)), 'user_id': str(UUID(user_id)), 'attempt_id': str(UUID(attempt_id))}
-        from pipeline.production.provider_recovery import ProviderRecovery
-        recovery = ProviderRecovery(self.cloud.client, ids=ids, job_id=job_id,
-            fence_token=fence_token, fence_version=fence_version)
         recovered = await self.budget.recover_attempt(**ids)
         attempt = recovered['attempt']
         if retry_storage_limit_lookup and not attempt.get('provider_request_id'):
@@ -544,6 +541,49 @@ class PaidImageDirector:
         if (attempt['category'] != 'agent' or not attempt['target_id'].endswith(self.target_suffix)
                 or attempt['tariff_snapshot']['provider'] != 'xai' or attempt['tariff_snapshot']['operation'] != 'responses'):
             raise PaidDirectorError('Attempt does not belong to the image director provider route')
+        if attempt['status'] == 'complete' and attempt.get('artifact_id'):
+            # Settled output: never re-put/re-settle. Envelope unwrap would mint a
+            # new artifact id and trip production_settlement_identity_conflict.
+            prepared, _ = await self._restore(project_id, user_id, attempt)
+            artifact, raw = await self.cloud.read(
+                project_id=project_id, user_id=user_id,
+                artifact_id=attempt['artifact_id'], maximum_bytes=self.limits.max_total_bytes)
+            if (artifact.artifact_id != attempt['artifact_id'] or artifact.role != 'observation'
+                    or artifact.media_type != 'application/json'):
+                raise PaidDirectorError('Settled observation artifact differs from its attempt identity')
+            stored = json.loads(raw)
+            envelope = stored
+            try:
+                envelope = self.normalize_provider_payload(envelope)
+            except DirectorInputError:
+                pass
+            if envelope is not stored:
+                result_artifact = await self.cloud.put(
+                    project_id=project_id, user_id=user_id, content=canonical(envelope),
+                    media_type='application/json', role='observation')
+                output_reference = result_artifact.reference()
+            else:
+                output_reference = artifact.reference()
+            try:
+                await self.validate_output(prepared, envelope)
+            except (HandoffContractError, DirectorInputError) as exc:
+                reason = ('observation_validation_failed' if self.ready_status == 'observation_ready'
+                          else 'paid_response_validation_failed')
+                details = {'repair_classification': 'contract_repair'}
+                if isinstance(exc, HandoffContractError) and exc.code:
+                    code = 'storyatom_' + str(exc.code).lower()
+                    details = {**details, 'source_error': {'system': 'story_atom', 'code': exc.code, 'pointer': exc.pointer},
+                        'runtime_classification': {'code': code, 'class': 'contract_validation',
+                            'requires_user_input': False, 'repairability': 'contract_repair_required'},
+                        'reason_code': code, 'upstream_code': exc.code, 'field_path': exc.pointer,
+                        'requires_user_input': False}
+                    reason = code
+                return {'status': 'needs_input', 'reason': reason, **details,
+                        'attempt': attempt, 'output_reference': output_reference}
+            return {'status': self.ready_status, 'attempt': attempt, 'output_reference': output_reference}
+        from pipeline.production.provider_recovery import ProviderRecovery
+        recovery = ProviderRecovery(self.cloud.client, ids=ids, job_id=job_id,
+            fence_token=fence_token, fence_version=fence_version)
         prepared = None
         request_digest = attempt['request_digest']
         if attempt.get('response_manifest'):
