@@ -1305,7 +1305,15 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
         workers=workers,
     )
     from pipeline.production.output import apply_production_projection
-    return apply_production_projection(snapshot, await _production_output(project_id))
+    try:
+        return apply_production_projection(snapshot, await _production_output(project_id))
+    except Exception:  # noqa: BLE001 - Studio open must not fail closed on output projection
+        LOGGER.warning(
+            "workspace_production_output_failed project_id=%s",
+            project_id,
+            exc_info=True,
+        )
+        return snapshot
 
 
 async def _output_workspace_snapshot_async(project_id: str) -> dict[str, Any]:
