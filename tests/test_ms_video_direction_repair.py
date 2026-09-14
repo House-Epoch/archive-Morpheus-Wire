@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid5
+from dataclasses import replace
+import json
 import pytest
 from pipeline.directing import video_direction_repair as module
 from pipeline.directing.prompts import DirectorInputError
@@ -42,6 +44,40 @@ async def test_overflow_rewrite_is_paid_once_then_restored_from_cloud(monkeypatc
     assert director.reserve.await_count == 1
     assert runtime.client.rpc.await_count == 1
     runtime._restore_clip_director_input.assert_awaited_once_with(successor, 'clip')
+
+
+@pytest.mark.asyncio
+async def test_semantics_repair_never_injects_legacy_renderer_projection(monkeypatch):
+    prepared, decision = await compiler_input(monkeypatch)
+    task = json.loads(prepared.assembled.task_json)
+    task['CALL']['director_contract_version'] = 'storyatom.director_semantics/v2'
+    task['CALL']['prompt_release'] = 'ms.director-semantics/2.0.0'
+    prepared = replace(prepared, assembled=replace(prepared.assembled, task_json=json.dumps(task)))
+    original = '11111111-1111-4111-8111-111111111111'
+    runtime = SimpleNamespace(identity={'project_id': 'project', 'user_id': 'owner', 'run_id': 'run'},
+        context={'plan': {'contract_repair_call_cap': 1}, 'review_policy': 'automatic_clear', 'usage_job_id': 'usage'},
+        fence={'job_id': 'job', 'fence_token': 'fence', 'fence_version': 1}, cloud=object(), limits=object(),
+        client=SimpleNamespace(rpc=AsyncMock()), directors={'clips': SimpleNamespace(
+            reserve=AsyncMock(), execute=AsyncMock(return_value={'status': 'direction_ready',
+                'attempt': {'id': str(uuid5(UUID(original), 'renderer-prompt-repair/v1'))},
+                'output_reference': {'artifact_id': 'short'}}))},
+        read=AsyncMock(return_value=decision), put=AsyncMock(return_value={'artifact_id': 'input'}),
+        _attempt_exists=AsyncMock(return_value=False))
+    captured = None
+    async def prepare(**kwargs):
+        nonlocal captured
+        captured = kwargs['task']
+        return prepared
+    monkeypatch.setattr(module, 'prepare_video_director', prepare)
+    monkeypatch.setattr(module, 'compile_video_direction', AsyncMock(side_effect=[
+        VideoProfileError('Prompt has 5000 Unicode characters.'), {'compiled': True}]))
+    result = await module.compile_with_repairs(runtime, prepared,
+        {'attempt': {'id': original}, 'output_reference': {'artifact_id': 'original'}},
+        target='clip', revision={}, route='route')
+    assert result['compiled'] == {'compiled': True}
+    assert 'director_renderer_prompt' not in captured['EXECUTION']
+    assert 'renderer_projection' not in captured['EXECUTION']
+    assert captured['EXECUTION']['compiler_feedback']['instruction'].startswith('Shorten selection.visual_guidance')
 
 
 @pytest.mark.asyncio

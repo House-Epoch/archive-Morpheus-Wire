@@ -52,6 +52,10 @@ before(async()=>{
       metadata jsonb,updated_at timestamptz default now());
     create table morpheuswire_media_item_charges(id uuid primary key,project_id text,status text);
     create table morpheuswire_credit_holds(id uuid primary key,user_id uuid,pipeline_job_id text,status text);
+    create table morpheuswire_observer_commitments(id uuid primary key,run_id uuid,stage text,target_id text,
+      media_attempt_id uuid,maximum_micro_usd bigint,repair boolean,state text,canceled_at timestamptz,cancellation jsonb);
+    create table morpheuswire_av_commitments(media_attempt_id uuid primary key,run_id uuid,observer_commitment_id uuid,
+      maximum_micro_usd bigint,repair boolean,state text,updated_at timestamptz);
     grant usage on schema public,auth,extensions to service_role;
     grant select,insert,update on all tables in schema public,auth to service_role;
     grant execute on all functions in schema extensions to service_role;
@@ -70,7 +74,10 @@ before(async()=>{
     '20260907056000_ms_unrendered_clip_replan.sql',
     '20260907057000_ms_clip_replan_audit_policy.sql','20260907060000_ms_av_input_failure_recovery.sql',
     '20260907061000_ms_av_usage_schema_alignment.sql','20260907062000_ms_av_report_normalization.sql',
-    '20260914110000_automatic_continuation_reclaim_usage_fence.sql']) {
+    '20260913220000_remove_frame_acceptance_gate.sql',
+    '20260914070000_thin_automatic_clear_skip_observer_attempt.sql',
+    '20260914110000_automatic_continuation_reclaim_usage_fence.sql',
+    '20260914130000_thin_clip_automatic_clear_skip_observer.sql']) {
     try {await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));}
     catch(error) {throw new Error(file+': '+error.message,{cause:error});}
   }
@@ -154,7 +161,7 @@ async function clipMachine({avAuthorized=true}={}) {
     timing:{generated_duration_ms:5000,target_duration_ms:5000,returned_duration_ms:5000,delivered_start_ms:0,delivered_end_ms:5000},measured_media:{duration_ms:5000},
     frame_takes:[{frame_id:'frame-1',acceptance_id:frame.acceptance.id,artifact:f.record.artifact}],
     review:{mode:'automatic',actor:'machine',reason:verdict.reason,reviewer_user_id:null,machine_verdict_reference:verdictRef}};
-  return {...f,...claim,revision,acceptanceId,args,record,avId,observerId,candidateRef,continuation};
+  return {...f,...claim,revision,acceptanceId,args,record,avId,observerId,videoId,candidateRef,continuation};
 }
 const acceptClip=f=>rpc('commit_clip_acceptance',[f.run,owner,f.acceptanceId,'clip-1',f.revision,'board-clip',null,f.record,f.job,f.fence,1]);
 
@@ -310,6 +317,40 @@ test('frames dispatch video after settlement, and a machine clip commits once wi
   assert.equal(again.replayed,true);assert.deepEqual(first.acceptance,again.acceptance);
   assert.equal(first.acceptance.record.review.reviewer_user_id,null);
   assert.deepEqual((await business(f)).attempts,before.attempts);
+});
+test('automatic_clear clip commits sampled evidence without an observer attempt or machine verdict',async()=>{
+  const f=await clipMachine();
+  const beforeHolds=(await db.query('select held_micro_usd,normal_held_micro_usd,counters from morpheuswire_production_budgets where id=$1',[f.run])).rows[0];
+  const commitmentId=randomUUID(),observerMaximum=100,avMaximum=5800000;
+  await db.query(`insert into morpheuswire_observer_commitments values($1,$2,'clips','clip-1',$3,$4,false,'held',null,null)`,
+    [commitmentId,f.run,f.videoId,observerMaximum]);
+  await db.query(`insert into morpheuswire_av_commitments values($1,$2,$3,$4,false,'held',now())`,
+    [f.videoId,f.run,commitmentId,avMaximum]);
+  await db.query(`update morpheuswire_production_budgets set held_micro_usd=held_micro_usd+$2,
+    normal_held_micro_usd=normal_held_micro_usd+$2,
+    counters=jsonb_set(counters,'{agent_call_cap}',to_jsonb((counters->>'agent_call_cap')::bigint+2)) where id=$1`,
+    [f.run,observerMaximum+avMaximum]);
+  const observation={format:'morpheus.observation/v1',observation_id:'clip-clear',artifact_id:f.record.artifact.artifact_id,
+    intent_id:'clip-1',modality:'sampled_video',context_manifest_id:'clip-context',differences:[],
+    uncertainties:['No paid observer inspected the full audiovisual stream.'],
+    evidence:[{artifact_id:f.record.artifact.artifact_id}],recommendation:'accept'};
+  const evidence={format:'morpheus.video_samples/v1',clip_id:'clip-1',source:f.record.artifact,
+    measured_media:{duration_ms:5000},samples:[]};
+  f.record.observation=await asset(f.project,observation,'observation');
+  f.record.observation_evidence=await asset(f.project,evidence);
+  delete f.record.observer_attempt_id;
+  delete f.record.observer_request;
+  f.record.review={mode:'automatic',reason:'automatic_clear sampled-video acceptance',reviewer_user_id:null};
+  const accepted=await acceptClip(f);
+  assert.equal(accepted.acceptance.record.review.mode,'automatic');
+  assert.equal(accepted.acceptance.record.observer_attempt_id,undefined);
+  assert.equal(accepted.acceptance.record.timing.returned_duration_ms,5000);
+  assert.equal((await db.query('select state from morpheuswire_observer_commitments where id=$1',[commitmentId])).rows[0].state,'canceled');
+  assert.equal((await db.query('select state from morpheuswire_av_commitments where media_attempt_id=$1',[f.videoId])).rows[0].state,'canceled');
+  const released=(await db.query('select held_micro_usd,normal_held_micro_usd,counters from morpheuswire_production_budgets where id=$1',[f.run])).rows[0];
+  assert.equal(Number(released.held_micro_usd),Number(beforeHolds.held_micro_usd));
+  assert.equal(Number(released.normal_held_micro_usd),Number(beforeHolds.normal_held_micro_usd));
+  assert.equal(Number(released.counters.agent_call_cap),Number(beforeHolds.counters.agent_call_cap));
 });
 for(const failure of ['missing_verdict','unsettled_av','changed_audio_source','human_actor','wrong_frames','wrong_interval'])test('machine clip rejects '+failure,async()=>{
   const f=await clipMachine();

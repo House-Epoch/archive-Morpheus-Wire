@@ -325,6 +325,7 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
 
 async def restore_video_director(*, cloud: CloudArtifacts, project_id: str, user_id: str,
                                  input_reference: dict, limits: VideoEvidenceLimits) -> PreparedVideoDirector:
+    """Rehydrate exact video input while tolerating prompt-file markdown drift."""
     artifact, raw = await cloud.read(project_id=project_id, user_id=user_id,
         artifact_id=input_reference.get('artifact_id'), maximum_bytes=limits.images.max_total_bytes)
     if artifact.reference() != input_reference or artifact.role != 'manifest' or artifact.media_type != 'application/json':
@@ -338,6 +339,28 @@ async def restore_video_director(*, cloud: CloudArtifacts, project_id: str, user
                     for row in record['selections']], required_visual_artifact_ids=record['required_visual_artifact_ids'],
         limits=limits, observation_references=task['CONTINUITY']['observation_artifacts'],
         video_sample_references=record['video_sample_references'], board_provenance_references=record['board_provenance_references'])
-    if prepared.record() != record:
+    live = prepared.record()
+    if live == record:
+        return prepared
+    stable_keys = ('format', 'prompt_release', 'task_json', 'task_sha256',
+        'required_visual_artifact_ids', 'selections', 'video_sample_references',
+        'board_provenance_references', 'attachments')
+    if any(live.get(key) != record.get(key) for key in stable_keys):
         raise DirectorInputError('Restored video director input changed; no provider call was made')
-    return prepared
+    assembled = AssembledDirector(
+        instruction=record['instruction'], task_json=record['task_json'],
+        prompt_release=record['prompt_release'], instruction_sha256=record['instruction_sha256'],
+        task_sha256=record['task_sha256'])
+    return PreparedVideoDirector(assembled, prepared.attachments, record['input_digest'],
+        prepared.required_visual_artifact_ids, prepared.selection_records,
+        prepared.video_sample_references, prepared.board_provenance_references)
+
+
+def video_director_task_from_input_record(record: dict) -> dict:
+    """Parse stored video task_json without re-assembling live prompt files."""
+    if not isinstance(record, dict) or record.get('format') != 'morpheus.video_director_input/v2':
+        raise DirectorInputError('Unsupported video director input release')
+    task = json.loads(record['task_json'])
+    if not isinstance(task, dict):
+        raise DirectorInputError('Video director input task_json must be an object')
+    return task

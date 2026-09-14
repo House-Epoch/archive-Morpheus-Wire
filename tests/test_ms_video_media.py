@@ -126,6 +126,19 @@ async def test_video_preparation_attaches_clean_pixels_and_restores_from_cloud(m
 
 
 @pytest.mark.asyncio
+async def test_video_restore_keeps_recorded_instruction_when_only_prompt_markdown_drifted(monkeypatch):
+    db, cloud, _, _, _, _, options, put = await setup(monkeypatch)
+    prepared = await prepare_video_director(**options)
+    record = prepared.record()
+    record.update(instruction='Recorded instruction from the reserved prompt release.',
+        instruction_sha256='1' * 64, input_digest='2' * 64)
+    ref = await put(record, 'manifest')
+    restored = await restore_video_director(cloud=CloudArtifacts(db, namespace=cloud.namespace),
+        project_id='test-project', user_id=db.user, input_reference=ref.reference(), limits=LIMITS)
+    assert restored.record() == record
+
+
+@pytest.mark.asyncio
 async def test_unaccepted_or_changed_frame_blocks_before_director_spend(monkeypatch):
     _, _, _, snapshot, _, _, options, _ = await setup(monkeypatch)
     snapshot['slots'][0]['accepted_take_id'] = None

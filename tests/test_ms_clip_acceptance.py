@@ -118,10 +118,19 @@ async def test_clip_acceptance_binds_exact_cloud_inputs_frame_takes_and_delivery
 
 
 @pytest.mark.asyncio
-async def test_samples_cannot_auto_accept_or_certify_whole_video(monkeypatch):
-    _, service, options, put, observation, *_ = await setup_acceptance(monkeypatch)
-    with pytest.raises(ClipAcceptanceError, match='full-video and audio'):
+async def test_automatic_clear_commits_measured_samples_without_paid_observer_or_machine_gate(monkeypatch):
+    db, service, options, put, observation, _, _, _, _, state = await setup_acceptance(monkeypatch)
+    with pytest.raises(ClipAcceptanceError, match='automatic_clear policy'):
         await service.commit(**{**options, 'review_mode': 'automatic'})
+    state['lane']['review_policy'] = 'automatic_clear'
+    db.clip_snapshot['lane']['review_policy'] = 'automatic_clear'
+    result = await service.commit(**{**options, 'review_mode': 'automatic',
+        'review_reason': 'Authorized automatic clear clip.', 'observer_attempt_id': None})
+    record = result['p_record']
+    assert record['observer_attempt_id'] is None
+    assert 'observer_request' not in record
+    assert 'full_av_observation' not in record['observation_coverage']
+    assert record['delivery'] == {'start_ms': 0, 'end_ms': 5000}
     observation['modality'] = 'video'
     ref = await put(observation, 'observation')
     with pytest.raises(ClipAcceptanceError, match='complete temporal or audio'):

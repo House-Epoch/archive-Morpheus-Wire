@@ -104,5 +104,8 @@ A trigger enforces the earmark before video reservation or first submission.
 The exact source-bound AV reservation atomically redeems it; Stop releases it
 only while the video is provably unsubmitted. Existing paid artifacts remain
 recoverable, and historical separate AV reservations are not retroactively moved.
-This funds the configured combined full video/audio Gemini examination; a future
-policy adding a separate Whisper request must reserve its additional obligation.
+For current `automatic_clear` clips this remains a conservative pre-submit
+money-safety allocation, not a required observer dispatch. Direct clip acceptance
+releases the untouched regular-observer and full-AV holds atomically. Historical
+machine-reviewed clips may still redeem the configured full video/audio Gemini
+examination; a future policy adding Whisper must reserve its additional obligation.

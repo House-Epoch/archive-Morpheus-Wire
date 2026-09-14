@@ -18,7 +18,11 @@ from tests.test_ms_cloud_artifacts import StorageDouble
 
 
 @pytest.mark.asyncio
-async def test_paid_receipt_recovery_precedes_changed_authoring_and_expired_config(monkeypatch,tmp_path):
+@pytest.mark.parametrize('message', [
+    'Restored director input differs from the recorded exact input',
+    'Restored video director input changed; no provider call was made',
+])
+async def test_paid_receipt_recovery_precedes_changed_authoring_and_expired_config(monkeypatch,tmp_path,message):
     db=StorageDouble()
     binding={'mode':'ms.director','operation':'frames','run_id':str(uuid4()),'job_id':str(uuid4()),
         'fence_token':str(uuid4()),'fence_version':1}
@@ -34,13 +38,14 @@ async def test_paid_receipt_recovery_precedes_changed_authoring_and_expired_conf
             {'attempt_id':str(uuid4()),'result':{'status':'paid_response_recovered'}}], 'next_cursor':None}
     async def changed(*args,**kwargs):
         events.append('validate-current-authoring')
-        raise DirectorInputError('Authoring changed')
+        raise DirectorInputError(message)
     async def forbidden(*args,**kwargs): pytest.fail('New-work executor config must not prevent recovery')
     monkeypatch.setattr('pipeline.production.recovery.recover_paid_requests',recover)
     monkeypatch.setattr('pipeline.directing.runtime.load_claimed_run',changed)
     monkeypatch.setattr('pipeline.directing.runtime.load_executor_config',forbidden)
     result=await run_claimed(db,project_dir=tmp_path/'test-project')
     assert result['status']=='needs_input' and result['diagnostic_reference']
+    assert result['recovery_class'] == 'restore_input_drift' and result['retryable'] is True
     assert events==['recover-known-paid-receipt','validate-current-authoring']
 
 

@@ -193,6 +193,14 @@ async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch):
     restored = await restore_video_director(cloud=CloudArtifacts(db, namespace=cloud.namespace),
         project_id='test-project', user_id=db.user, input_reference=ref.reference(), limits=LIMITS)
     assert restored.record() == expected
+    from dataclasses import replace
+    fat = json.loads(restored.assembled.task_json)
+    sentinel = 'LOOK_BIBLE_AND_CATALOG_DESCRIPTION_MUST_NOT_REACH_PROVIDER_' * 80
+    fat['LOOK']['snapshot']['values']['shape_material_grammar'] = [sentinel]
+    fat['CATALOG']['snapshot']['entries'][0]['description'] = sentinel
+    fat['STORY_SLICE']['authored_sources'] = [{'object_id': intent['chr_ids'][0],
+        'fields': {}, 'body': sentinel, 'locked': ['body']}]
+    restored = replace(restored, assembled=replace(restored.assembled, task_json=json.dumps(fat)))
     decision = fixture('video-tool-decision')
     decision.update(format='ms.video-tools/3.0.0', director_contract_version=DIRECTOR_V2)
     decision['selection'].update(route_id='xai.image_to_video.v2', request_profile_id='xai_i2v_480p_native_v2')
@@ -212,7 +220,9 @@ async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch):
     assert compiled['payload']['duration'] == 4
     assert compiled['duration_execution']['director_target_duration_ms'] == 4200
     body = json.loads(compiled['payload']['prompt'])
+    assert len(compiled['payload']['prompt']) <= 2000
+    assert sentinel not in compiled['payload']['prompt']
     assert body['negative_constraints'] == ['no wardrobe drift']
     assert body['visual_inputs_in_order'][0]['preserve'] == ['wardrobe']
     assert body['visual_inputs_in_order'][0]['exclude_inheritance'] == ['prior_pose']
-    assert body['authored_intent']['required_progression'] == intent['required_progression']
+    assert 'authored_intent' not in body

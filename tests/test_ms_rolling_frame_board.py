@@ -212,6 +212,16 @@ async def test_native_chronicle_keeps_exact_history_without_duplicate_full_image
             'camera': {}, 'lighting': {}, 'continuity': {}, 'uncertainties': ['Hands not visible.'],
             'do_not_assume': ['The character touched the key.'], 'ending_evidence_artifact_ids': []}
         record['observation'] = await put(observation, 'observation')
+    clip_intent = {'clip_id': 'clip_1', 'scene_id': target['scene_id'],
+        'required_frame_ids': [state['slots'][0]['frame_id'], state['slots'][1]['frame_id']],
+        'director_contract_version': DIRECTOR_V2}
+    completed_state = {**state, 'slots': state['slots'][:2]}
+    clip_result = await prepare_rolling_frame_board(runtime, clip_intent, completed_state, 2,
+        completed_frame_sequence=True, direct_image_artifact_ids=[first.artifact_id])
+    clip_chronicle = clip_result['scene_storyboard']
+    assert clip_chronicle['direct_image_artifact_ids'] == [first.artifact_id]
+    assert len(clip_chronicle['accepted_panels']) == 2
+    assert [row.reference['artifact_id'] for row in clip_result['selections'][:-1]] == [first.artifact_id]
     result = await prepare_rolling_frame_board(runtime, target, state, 2)
     assert result == await prepare_rolling_frame_board(runtime, target, state, 2)
     chronicle = result['scene_storyboard']
