@@ -79,6 +79,21 @@ async def test_pending_review_never_advances_or_manufactures_human_approval():
 
 
 @pytest.mark.asyncio
+async def test_saved_pending_frame_automatic_review_commits_without_machine_review():
+    runtime, row, _, state = setup_runtime()
+    runtime.context['review_policy'] = 'automatic_clear'
+    runtime.machine_reviews = SimpleNamespace(frame=AsyncMock())
+
+    assert await runtime._review('frames', state) is None
+    runtime.machine_reviews.frame.assert_not_awaited()
+    runtime.board.commit.assert_awaited_once_with(
+        **runtime.identity, **runtime.fence, **runtime.read.return_value['acceptance'],
+        review_mode='automatic',
+        review_reason='Paid frame take committed sequentially under the authorized automatic production policy.')
+    assert row['decision'] == 'pending'
+
+
+@pytest.mark.asyncio
 async def test_only_exact_authenticated_review_commits_under_current_worker_fence():
     runtime, row, candidate, state = setup_runtime('approved')
     assert await runtime._review('frames', state) is None
@@ -154,6 +169,14 @@ async def test_current_spend_auth_machine_take_repair_ignores_missing_repair_hol
             return review_row, cand
         monkeypatch.setattr('pipeline.directing.clip_candidate_lineage.recover', recover)
     assert await runtime._review(stage, state) is None
+    if stage == 'frames':
+        runtime.machine_reviews.frame.assert_not_awaited()
+        assert runtime.repair is None
+        runtime.board.commit.assert_awaited_once_with(
+            **runtime.identity, **runtime.fence, **candidate['acceptance'],
+            review_mode='automatic',
+            review_reason='Paid frame take committed sequentially under the authorized automatic production policy.')
+        return
     assert runtime.repair['purpose'] == ('semantic_replan' if director_v2 else 'contract_repair')
     assert runtime.repair['repair_classification'] == 'semantic_replan'
     runtime.board.commit.assert_not_awaited()

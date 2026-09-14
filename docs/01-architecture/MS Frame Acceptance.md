@@ -1,7 +1,7 @@
 # MS Frame Acceptance
 
-Every logical frame requires direction, durable output, observation and an
-acceptance decision. Generate, edit and reuse all occupy an authored slot. A
+Every logical frame requires direction, durable output, observation and a
+durable slot commit. Generate, edit and reuse all occupy an authored slot. A
 dependent frame cannot become accepted before the preceding slot; its director
 input must include that exact accepted image and observation. Reuse needs fresh
 direction and observation for its current intent but issues no image request.
@@ -53,12 +53,14 @@ work. Browser roles cannot read/write these tables or call the service RPCs.
 
 ## Review and delivered artifacts
 
-The initial lane freezes an explicit policy: `human_every_frame` or
-`automatic_clear_after_scene_opening`. Every scene's opening needs explicit
-owner review; automatic continuation accepts only an observation recommending
-acceptance with no differences or uncertainty. Softer differences may receive
-explicit human review. Blocking differences require repair or an authored
-revision, and absent observations cannot advance continuity.
+The initial lane freezes an explicit policy: `human_every_frame`,
+`automatic_clear_after_scene_opening`, or `automatic_clear`. Under
+`automatic_clear`, a successful paid frame take is committed and becomes the
+current continuity authority immediately. Observation is retained for telemetry
+and subsequent direction, but it does not require a machine verdict and its
+differences do not block sequential frame production. The legacy policy retains
+its scene-opening and clear-observation rules. Human mode remains an
+authenticated owner's action.
 
 Human mode is an authenticated owner's action at the future review endpoint,
 never a field chosen by an LLM. The API integration must preserve that distinction.

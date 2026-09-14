@@ -16,12 +16,13 @@ endpoint must not send them into a director that requires authored scenes.
 Existing production-run audit reads remain available for historical records.
 
 The worker recovers existing paid identities before preparing current work.
-For each unfinished target it reads the durable accepted board, builds the
-director's current context, generates one result, stores and settles it,
-observes it, and either accepts it or attempts a bounded repair. `accepted`
-and `repair_ready` continue inside the worker loop. There is no browser call
-between targets. The existing durable continuation intent dispatches video
-after frame completion when the original budget includes video attempts.
+For each unfinished target it reads the durable board, builds the director's
+current context, generates one result, stores and settles it, records
+observation telemetry, and commits the successful frame directly under
+`automatic_clear`. `accepted` continues inside the worker loop; there is no
+machine verdict, creative repair, or browser call between frame targets. The
+existing durable continuation intent dispatches video after frame completion
+when the original budget includes video attempts.
 
 Frame context retains the rolling scene storyboard, original accepted images,
 observations, entity tags, remaining coverage, approved visual direction and
@@ -39,11 +40,11 @@ separate contract and does not itself authorize acceptance. Before a new
 clip is submitted, its held renderer and regular observer reservations must
 leave room for the finite full AV maximum and call allowance.
 
-Nonblocking differences and uncertainties remain in both observation and
-verdict. Blocking identity, story or technical differences require repair;
-exhausted limits persist a specific blocked verdict. Artifact and provenance
-validation cannot be waived by the evaluator. Machine actors have a null
-`reviewer_user_id`.
+Observation differences and uncertainties remain durable telemetry. Artifact,
+identity, and provenance validation still cannot be waived, but an observer
+blocking difference is not a frame acceptance decision under `automatic_clear`.
+Clip machine acceptance retains its separate contract and is outside this
+frame-lane change. Machine actors have a null `reviewer_user_id`.
 
 After the clip lane completes, the same fenced worker assembles the current
 images, storyboard, clip archive and film through the existing cloud export
