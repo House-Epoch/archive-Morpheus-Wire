@@ -1513,6 +1513,15 @@ def test_missing_media_authorization_beats_stale_provider_transient_marker() -> 
     assert cause == "media_authorization_missing"
 
 
+def test_director_binding_refusal_is_not_unknown() -> None:
+    cause = worker._classify_failure_cause(
+        [], 1,
+        ["FAIL: director_binding_required: frame/video production must execute "
+         "through a validated ms.director production run"],
+    )
+    assert cause == "director_binding_required"
+
+
 def test_classify_dialogue_check_failed_before_xai() -> None:
     cause = worker._classify_failure_cause(
         ["xai_client"],

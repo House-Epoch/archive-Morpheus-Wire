@@ -76,6 +76,17 @@ async def setup():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('job_key', ['frame_generation', 'video_generation'])
+async def test_media_dispatch_requires_current_director_run(job_key):
+    runs = ProductionRuns(AsyncMock())
+    runs.current = AsyncMock(return_value=None)
+    with pytest.raises(ProductionRunError, match='director_binding_required'):
+        await runs.dispatch(
+            project_id='test-project', user_id=str(uuid4()), job_key=job_key,
+            authoring_revision='authoring-v1')
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('policy', ['automatic_clear', 'automatic_clear_after_scene_opening'])
 @pytest.mark.parametrize('original_build', [None, 'a' * 12])
 @pytest.mark.parametrize('semantics', [None, 'storyatom.director_semantics/v2'])

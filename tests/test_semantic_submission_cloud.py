@@ -23,7 +23,8 @@ class JournalCloud(StorageDouble):
             row=self.submissions.get(filters['id'][3:])
             return [copy.deepcopy(row)] if row else []
         if table=='morpheuswire_project_assets' and 'logical_path' in filters:
-            return [copy.deepcopy(self.pointer)]
+            return ([copy.deepcopy(self.pointer)] if self.pointer is not None
+                    and filters['logical_path'] == 'eq.'+self.pointer['logical_path'] else [])
         return await super().select_rows(table,filters=filters,columns=columns)
 
     async def rpc(self,name,args):
@@ -128,36 +129,39 @@ def test_legacy_unknown_cannot_receive_a_new_intent(monkeypatch,tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_prepare_waits_for_initial_cloud_store_pointer(monkeypatch, tmp_path):
-    """First paid prepare must tolerate a brief missing store.db pointer."""
+async def test_prepare_publishes_initial_cloud_store_pointer(monkeypatch, tmp_path):
+    """First paid prepare causally publishes and proves store.db authority."""
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/'vendors/story_atom'))
     from storyatom.store.db import Store
     from storyatom.llm import submissions as sdk
 
-    class LatePointer(JournalCloud):
+    class MissingPointer(JournalCloud):
         def __init__(self):
             super().__init__()
-            self.lookups = 0
+            self.pointer = None
+            self.lookups = []
 
         async def select_rows(self, table, *, filters, columns=None):
             if table == 'morpheuswire_project_assets' and 'logical_path' in filters:
-                self.lookups += 1
-                if self.lookups < 3:
-                    return []
-                return [copy.deepcopy(self.pointer)]
+                self.lookups.append(filters['logical_path'])
             return await super().select_rows(table, filters=filters, columns=columns)
 
-    db = LatePointer()
-    sleeps = []
+        async def ensure_asset_synced(self, project_dir, logical, *, local_path, **_kwargs):
+            raw = local_path.read_bytes()
+            self.pointer = {'id': 'initial-checkpoint', 'project_id': project_dir.name,
+                'logical_path': logical, 'checksum_sha256': hashlib.sha256(raw).hexdigest(),
+                'storage_bucket': 'project-assets', 'storage_object_path': 'initial/store.db'}
+            self.objects['project-assets/initial/store.db'] = raw
+            return copy.deepcopy(self.pointer)
 
-    async def fake_sleep(seconds):
-        sleeps.append(seconds)
-
-    monkeypatch.setattr('pipeline.storyatom.submissions.asyncio.sleep', fake_sleep)
-    host = SubmissionHost(db, project='test-project', owner=db.user, job_key='outline', fence_token='fence', fence_version=1)
+    db = MissingPointer()
+    project_dir = tmp_path/'test-project'
+    project_dir.mkdir()
+    host = SubmissionHost(db, project='test-project', owner=db.user, job_key='outline',
+                          fence_token='fence', fence_version=1, project_dir=project_dir)
     sdk.configure_submission_journal(host.journal)
     try:
-        scratch = tmp_path / 'wait'
+        scratch = tmp_path / 'authoring'
         scratch.mkdir()
         store = Store(scratch / 'store.db', 'sandbox')
         args = dict(run='run', agent='chrono_agent', wave='3', scope=None, target=None, receipt_hash='receipt', source_revision='source')
@@ -170,8 +174,9 @@ async def test_prepare_waits_for_initial_cloud_store_pointer(monkeypatch, tmp_pa
                        conversation_id='sandbox', request_fingerprint='c' * 64)
         row = await host.journal(store, identity).prepare(identity, request, sdk.capability('xai'))
         assert row['state'] == 'prepared'
-        assert db.lookups >= 3
-        assert sleeps  # waited rather than failing closed immediately
+        assert db.pointer['logical_path'] == 'story_atom/sandbox/store.db'
+        assert db.lookups == ['eq.story_atom/sandbox/store.db'] * 2
+        assert hashlib.sha256(db.objects['project-assets/initial/store.db']).hexdigest() == db.pointer['checksum_sha256']
         store.close()
     finally:
         sdk.configure_submission_journal(None)

@@ -1,6 +1,6 @@
 ---
 tags: [type/contract, area/story-atom, area/reliability]
-updated: 2026-09-12
+updated: 2026-09-15
 ---
 # Semantic Submission Recovery
 
@@ -22,6 +22,13 @@ row. A Supabase transaction verifies the owner, running job, execution fence,
 immutable artifacts and previous checkpoint pointer. It publishes the new
 checkpoint pointer and prepared attempt together. A compare-and-set transition
 from prepared to submission_started is the only POST authority.
+
+For a fresh sandbox, the first semantic intent may create `store.db` inside the
+running Story Atom child before any worker terminal sync exists. The journal
+therefore takes the same locked SQLite backup, publishes it at the sandbox's
+exact canonical path (`story_atom/<Story Atom project identity>/store.db`), and
+re-reads that pointer before the prepare transaction. It does not wait for a
+timer or for the child to exit; later attempts retain the ordinary pointer CAS.
 
 The durable sequence is prepared → submission_started → provider_acknowledged
 → response_received → validated → accepted. Transport evidence and timestamps

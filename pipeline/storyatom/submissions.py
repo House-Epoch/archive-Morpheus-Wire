@@ -6,6 +6,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import tempfile
 
@@ -19,12 +20,14 @@ def encoded(value):
 
 
 class SubmissionHost:
-    def __init__(self, client, *, project, owner, job_key, fence_token, fence_version):
+    def __init__(self, client, *, project, owner, job_key, fence_token, fence_version,
+                 project_dir=None):
         self.client = client
         self.artifacts = CloudArtifacts(client, namespace='semantic-submissions')
         self.context = dict(p_project_id=project, p_owner_user_id=owner, p_job_key=job_key,
                             p_fence_token=fence_token, p_fence_version=int(fence_version))
         self.project, self.owner = project, owner
+        self.project_dir = Path(project_dir) if project_dir is not None else None
         self.prepare_lock = asyncio.Lock()
 
     def journal(self, store, identity):
@@ -64,26 +67,36 @@ class Journal:
             data = {**{k: request[k] for k in ('request_fingerprint','provider','model','conversation_id')},
                     'identity': identity, 'request_reference': request_reference, 'capability': capability}
             if not rows:
-                logical = 'story_atom/'+identity['project']+'/store.db'
+                sandbox = str(identity.get('project') or '')
+                if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', sandbox) is None:
+                    raise RuntimeError('Canonical Story Atom checkpoint identity required')
+                logical = 'story_atom/'+sandbox+'/store.db'
                 pointers = await h.client.select_rows('morpheuswire_project_assets', filters={
                     'project_id': 'eq.'+h.project, 'logical_path': 'eq.'+logical, 'limit':'1'})
-                # Fresh projects can race the first paid call against the initial
-                # store.db cloud sync (live 2026-09-13 orchid v3). Wait briefly
-                # for the exact pointer; stay fail-closed if it never appears.
+                checkpoint = self.snapshot()
+                # The first semantic call creates Story Atom's SQLite store
+                # inside this subprocess. Waiting cannot make its cloud pointer
+                # appear: the worker publishes store.db only after this child
+                # exits. Publish a transactionally consistent backup as the
+                # initial canonical pointer, then prove that exact predicate.
                 if len(pointers) != 1:
-                    for _ in range(20):
-                        await asyncio.sleep(0.5)
-                        pointers = await h.client.select_rows('morpheuswire_project_assets', filters={
-                            'project_id': 'eq.'+h.project, 'logical_path': 'eq.'+logical, 'limit':'1'})
-                        if len(pointers) == 1:
-                            break
+                    if h.project_dir is None or h.project_dir.name != h.project:
+                        raise RuntimeError('Cloud checkpoint authority required before semantic submission')
+                    with tempfile.TemporaryDirectory(prefix='semantic-authority-') as scratch:
+                        path = Path(scratch)/'store.db'
+                        path.write_bytes(checkpoint)
+                        await h.client.ensure_asset_synced(
+                            h.project_dir, logical, local_path=path,
+                            _skip_ensure_project=True)
+                    pointers = await h.client.select_rows('morpheuswire_project_assets', filters={
+                        'project_id': 'eq.'+h.project, 'logical_path': 'eq.'+logical, 'limit':'1'})
                 if len(pointers) != 1:
                     raise RuntimeError('Cloud checkpoint authority required before semantic submission')
                 # Read the pointer before snapshotting; CAS rejects any intervening
                 # cloud checkpoint update. SQLite backup includes the intent and
                 # started paid-call row in a single consistent snapshot.
                 data['before'] = {k:pointers[0][k] for k in ('id','checksum_sha256','storage_bucket','storage_object_path')}
-                data['checkpoint_reference'] = await h.put(self.snapshot(), checkpoint=True)
+                data['checkpoint_reference'] = await h.put(checkpoint, checkpoint=True)
             return await h.rpc(identity['attempt_id'], 'prepare', 0, data)
 
     def snapshot(self):
@@ -147,4 +160,5 @@ def configured_host():
     values = {key:os.environ.get(name) for key,name in fields.items()}
     if not all(values.values()):
         raise RuntimeError('Owned project job and execution fence required for paid semantic work')
-    return SubmissionHost(Assets(settings), **values)
+    projects_root = Path(os.environ.get('MORPHEUSWIRE_PROJECTS_ROOT') or '/data/projects')
+    return SubmissionHost(Assets(settings), project_dir=projects_root/values['project'], **values)

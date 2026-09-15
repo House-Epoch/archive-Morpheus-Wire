@@ -6306,6 +6306,7 @@ def _classify_failure_cause(
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
     ``project_path_too_long`` | ``project_files_missing`` |
     ``media_path_validation`` | ``media_authorization_missing`` |
+    ``director_binding_required`` |
     ``provider_configuration_missing`` |
     ``provider_transient`` | ``replicate_api`` |
     ``xai_api`` | ``oom`` | ``disk_full`` | ``supabase_timeout`` |
@@ -6403,6 +6404,11 @@ def _classify_failure_cause(
     # quarantined the job instead of naming the missing authorization.
     if "media execution authorization missing:" in joined_all:
         return "media_authorization_missing"
+    # Frame/video jobs are director-only. Historical or mixed-deploy queue
+    # rows can reach the legacy bridge without their durable run binding; name
+    # that readiness miss instead of filing the deliberate refusal as unknown.
+    if "director_binding_required" in joined_all:
+        return "director_binding_required"
     # A media item lease still held by an earlier attempt of this same job
     # (the worker was redeployed mid-render). The lease is provably dead once
     # the project fence has moved on; the retry recovers it. Never terminal.
@@ -11569,6 +11575,7 @@ async def _run_claimed_job_body(
                 "dialogue_incomplete",
                 "provider_transient",
                 "provider_transport_timeout",
+                "director_binding_required",
                 "storyatom_timeout",
                 "supabase_timeout",
                 "replicate_api",
@@ -11721,6 +11728,12 @@ async def _run_claimed_job_body(
                         PROVIDER_TRANSIENT_WAIT_COPY
                         if replicate_retry_window_is_waiting(failure_payload)
                         else PROVIDER_TRANSIENT_RETRY_COPY
+                    )
+                elif failure_cause == "director_binding_required":
+                    failure_message = (
+                        "Production did not start because this frame/video job has no "
+                        "validated Director run binding. Prepare and authorize the current "
+                        "production run before dispatching it again."
                     )
                 elif failure_cause in {
                     "storyatom_timeout",
