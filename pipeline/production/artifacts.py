@@ -104,15 +104,25 @@ class CloudArtifacts:
             await self.client._request("POST", f"/rest/v1/{MORPHEUSWIRE_PROJECT_ASSETS_TABLE}",
                 params={"on_conflict": "id"}, headers=self.client._headers({
                     "Prefer": "resolution=ignore-duplicates,return=minimal"}), json=row)
-        artifact, _ = await self.read(project_id=project_id, user_id=user_id, artifact_id=identity)
+        # The object's complete bytes were verified against this content
+        # address above; describe authorizes and validates the immutable index
+        # entry without downloading the same payload a second time. The index
+        # must still name exactly the object that was verified.
+        artifact = await self.describe(project_id=project_id, user_id=user_id, artifact_id=identity)
+        if (artifact.bucket != bucket or artifact.object_key != key or artifact.sha256 != checksum
+                or artifact.byte_size != len(content) or artifact.media_type != media_type
+                or artifact.role != role):
+            raise ArtifactError("Cloud artifact index differs from its verified content address")
         return artifact
 
     async def describe(self, *, project_id: str, user_id: str, artifact_id: str,
                        maximum_bytes: int | None = None) -> Artifact:
         """Authorize an immutable index entry without fetching media bytes.
 
-        Use for previews only. Execution and exports still use ``read`` to
-        verify the object's complete bytes against this immutable identity.
+        Enough for identity, location, size and role — previews, signed URLs,
+        and export preflight. Anything that consumes the payload still uses
+        ``read``, which verifies the object's complete bytes against this
+        immutable identity.
         """
         if maximum_bytes is not None and (type(maximum_bytes) is not int or maximum_bytes < 1):
             raise ArtifactError('Artifact read limit must be a positive integer')
@@ -155,7 +165,9 @@ class CloudArtifacts:
     async def access(self, *, project_id: str, user_id: str, artifact_id: str, expires_in: int = 60) -> str:
         if type(expires_in) is not int or not 1 <= expires_in <= 86400:
             raise ArtifactError("Invalid access lifetime")
-        artifact, _ = await self.read(project_id=project_id, user_id=user_id, artifact_id=artifact_id)
+        # Signing needs the authorized immutable location, not the payload;
+        # downloading a whole export just to mint its URL is pure transfer.
+        artifact = await self.describe(project_id=project_id, user_id=user_id, artifact_id=artifact_id)
         # Return to caller only; never save a signed URL in a record.
         return await self.client.create_signed_url(artifact.bucket, artifact.object_key, expires_in=expires_in)
 

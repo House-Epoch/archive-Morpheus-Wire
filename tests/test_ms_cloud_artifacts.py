@@ -22,6 +22,13 @@ class StorageDouble:
     async def select_rows(self, table, *, filters, columns=None):
         if table == "user_projects":
             return [{"id": "test-project"}] if filters["owner_user_id"] == "eq." + self.user and filters["id"] == "eq.test-project" else []
+        if "id" not in filters:
+            # Index scan: find rows by their recorded metadata rather than by
+            # one known identity (PostgREST `metadata->>key=eq.value`).
+            return [row for row in self.rows.values()
+                    if filters.get("project_id") == "eq." + row["project_id"]
+                    and all((row.get("metadata") or {}).get(key.removeprefix("metadata->>")) == value.removeprefix("eq.")
+                            for key, value in filters.items() if key.startswith("metadata->>"))]
         value = self.rows.get(filters["id"][3:])
         return [value] if value and filters["project_id"] == "eq." + value["project_id"] else []
 

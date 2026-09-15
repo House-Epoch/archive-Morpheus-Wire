@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
+from persistence.assets import MORPHEUSWIRE_PROJECT_ASSETS_TABLE
 from pipeline.directing.video_routes import video_payload_input
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.board import canonical, digest
@@ -232,6 +233,50 @@ class ProductionOutput:
             await self._candidate_previews(identity, output)
         return output
 
+    async def existing_export(self, *, project_id: str, user_id: str, projection: dict,
+                              kind: str, scope: str | None = None) -> dict | None:
+        """The durable export already minted for this exact kind and fingerprint.
+
+        Export manifests are immutable and carry the run, revision, kind and
+        input fingerprint, so a resumed assembly can recognise its own earlier
+        work instead of re-deriving and re-uploading it. This is a reuse
+        optimisation only: an unreadable or unmatched index never blocks the
+        export, it simply reports nothing to reuse.
+        """
+        identity = {'project_id': project_id, 'user_id': user_id}
+        try:
+            await self.cloud.authorize(**identity)
+            rows = await self.client.select_rows(MORPHEUSWIRE_PROJECT_ASSETS_TABLE, filters={
+                'project_id': 'eq.' + project_id,
+                'metadata->>source_request_id': 'eq.' + projection['run_id'],
+                'metadata->>role': 'eq.manifest', 'limit': '500'}, columns='id')
+        except Exception:  # noqa: BLE001 - reuse is best-effort; the export still runs
+            return None
+        for row in rows:
+            try:
+                record = await self.cloud.describe(**identity, artifact_id=row['id'],
+                    maximum_bytes=4_000_000)
+                manifest = await self._json(identity, record.reference(), 'manifest')
+            except Exception:  # noqa: BLE001 - a non-export manifest is simply not a match
+                continue
+            if (manifest.get('format') != 'ms.production_export/v1'
+                    or manifest.get('kind') != kind or manifest.get('scope') != scope
+                    or manifest.get('run_id') != projection['run_id']
+                    or manifest.get('revision_stamp') != projection['revision_stamp']
+                    or manifest.get('input_fingerprint') != projection['fingerprint']):
+                continue
+            reference = manifest.get('artifact') or {}
+            try:
+                exported = await self.cloud.describe(**identity,
+                    artifact_id=reference.get('artifact_id'))
+            except Exception:  # noqa: BLE001 - a vanished export is rebuilt, not reused
+                continue
+            if exported.reference() != reference or exported.role != 'export':
+                continue
+            return {'path': None, 'media_type': exported.media_type, 'artifact': reference,
+                    'manifest': record.reference(), 'filename': None, 'reused': True}
+        return None
+
     async def require_current(self, *, project_id, user_id, projection):
         snapshot = await self._snapshot({'project_id': project_id, 'user_id': user_id})
         if snapshot is None or digest(snapshot) != projection['fingerprint']:
@@ -256,19 +301,33 @@ class ProductionOutput:
         await asyncio.to_thread(destination.mkdir, parents=True, exist_ok=True)
         rows = projection[stage]
         export_metadata = {}
-        content_by_id = {}
+        role = 'frame' if stage == 'frames' else 'clip'
+        ceiling = 20_000_000 if stage == 'frames' else 200_000_000
+        # Preflight every input's immutable identity and byte ceiling from the
+        # index, without pulling any media. Clip bytes are then fetched one at
+        # a time below: holding all 23 accepted clips (200 MB each) in RAM was
+        # the export's real memory profile, and nothing here needs two at once.
         for row in rows:
-            artifact, raw = await self.cloud.read(**identity, artifact_id=row['artifact']['artifact_id'],
-                maximum_bytes=20_000_000 if stage == 'frames' else 200_000_000)
-            if artifact.reference() != row['artifact'] or artifact.role != ('frame' if stage == 'frames' else 'clip'):
+            artifact = await self.cloud.describe(**identity,
+                artifact_id=row['artifact']['artifact_id'], maximum_bytes=ceiling)
+            if artifact.reference() != row['artifact'] or artifact.role != role:
                 raise ProductionOutputError('Export input identity changed')
-            content_by_id[row['id']] = raw
             # Current profiles deliver the complete generated clip. A future
             # extension profile requires a verified trim transform before it
             # can enter these exports; source material must never repeat.
             if stage == 'clips' and (row['delivery']['start_ms'] != 0
                     or row['delivery']['end_ms'] != row['measured_media']['duration_ms']):
                 raise ProductionOutputError('This delivered interval requires an installed export trim transform')
+        by_id = {row['id']: row for row in rows}
+
+        async def source_bytes(target):
+            """Verified bytes for exactly one accepted take, held only by the caller."""
+            row = by_id[target]
+            artifact, raw = await self.cloud.read(**identity,
+                artifact_id=row['artifact']['artifact_id'], maximum_bytes=ceiling)
+            if artifact.reference() != row['artifact'] or artifact.role != role:
+                raise ProductionOutputError('Export input identity changed')
+            return raw
         if kind in {'images', 'clips'}:
             path, mime = destination / (kind + '.zip'), 'application/zip'
             entries = []
@@ -283,14 +342,12 @@ class ProductionOutput:
                     sidecar_name=name + '.txt' if stage == 'frames' else None,
                     sidecar_text=frame_prompt_sidecar_text({'Frame ID': row['id']}, row['prompt']) if stage == 'frames' else None,
                     sidecar_key='promptPath'))
-            async def read_asset(target):
-                return content_by_id[target]
             await assemble_export_archive(path, entries, index_name='frame_index.json' if stage == 'frames' else 'clip_index.json',
                 index_meta={'projectId': project_id, 'productionRunId': projection['run_id'], 'revision': projection['revision_stamp']},
-                count_key='imageCount' if stage == 'frames' else 'clipCount', rows_key=stage, read_asset=read_asset, strict=True)
+                count_key='imageCount' if stage == 'frames' else 'clipCount', rows_key=stage, read_asset=source_bytes, strict=True)
         elif kind == 'storyboard':
             path, mime = destination / 'storyboard.pdf', 'application/pdf'
-            panels = [StoryboardPanel(image=content_by_id[row['id']], heading=f"#{row['sequence']} {row['scene_id']}",
+            panels = [StoryboardPanel(image=await source_bytes(row['id']), heading=f"#{row['sequence']} {row['scene_id']}",
                 caption=row['intent'].get('narrative_purpose') or row['prompt']) for row in rows]
             await asyncio.to_thread(write_frame_storyboard_pdf, panels, path, title=project_id + ' - Storyboard')
         else:
@@ -301,7 +358,7 @@ class ProductionOutput:
             paths = []
             for row in rows:
                 source = destination / f"input_{row['sequence']:04d}.mp4"
-                await asyncio.to_thread(source.write_bytes, content_by_id[row['id']])
+                await asyncio.to_thread(source.write_bytes, await source_bytes(row['id']))
                 paths.append(source)
             result = await asyncio.to_thread(export_ordered_clips, destination, project_id=project_id,
                 ordered_clip_paths=paths, variant='ms_final', output_dir=destination,

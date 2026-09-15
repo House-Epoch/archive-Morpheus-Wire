@@ -9,7 +9,11 @@ from unittest.mock import AsyncMock
 import pytest
 
 from pipeline.directing.coverage_capacity import (
+    CHRONICLE_ATTACH,
+    LINEAR_ATTACH,
+    ROLLING_SCENE_ATTACH,
     catalog_selections,
+    coverage_attach_format,
     check_runtime_coverage_capacity,
     coverage_capacity,
     coverage_constraints,
@@ -45,7 +49,7 @@ def test_automatic_rolling_capacity_counts_all_originals_board_and_independent_r
     before = deepcopy(frozen)
     rolling = coverage_constraints(config={'limits': {'images': {'max_images': 32}}},
         executor_reference=value['context']['refs']['executor_config'], catalog=value['catalog'],
-        catalog_reference=value['catalog_reference'], plan=value['budget_plan'], rolling_scene_history=True)
+        catalog_reference=value['catalog_reference'], plan=value['budget_plan'], attach_format=ROLLING_SCENE_ATTACH)
     assert rolling['format'] == 'ms.coverage_observer_constraints/v2'
     report = coverage_capacity(value['coverage'], value['catalog'], rolling)
     assert [row['accepted_original_images'] for row in report['frames']] == [0,1,2,3,4,5]
@@ -73,7 +77,7 @@ def test_rolling_context_keeps_cross_scene_immediate_predecessor_in_addition_to_
     coverage['frame_intents'][2]['scene_id'] = 'scene_other'
     rolling = coverage_constraints(config={'limits': {'images': {'max_images': 32}}},
         executor_reference=value['context']['refs']['executor_config'], catalog=value['catalog'],
-        catalog_reference=value['catalog_reference'], plan=value['budget_plan'], rolling_scene_history=True)
+        catalog_reference=value['catalog_reference'], plan=value['budget_plan'], attach_format=ROLLING_SCENE_ATTACH)
     rows = coverage_capacity(coverage, value['catalog'], rolling)['frames']
     assert (rows[2]['accepted_original_images'], rows[2]['rolling_analysis_board_images']) == (1,0)
     assert (rows[3]['accepted_original_images'], rows[3]['rolling_analysis_board_images']) == (3,1)
@@ -400,3 +404,113 @@ async def test_publication_and_ready_dispatch_use_same_complete_cloud_plan_bound
     )
     config["limits"]["images"]["max_images"] = 32
     assert (await runs.dispatch(**args))["operation"] == "frames"
+
+
+def test_chronicle_attach_charges_one_predecessor_and_one_board_not_scene_length():
+    """Post-#816 the Chronicle attaches one predecessor + one board, whatever the scene length."""
+    value = captured()
+    chronicle = coverage_constraints(config={'limits': {'images': {'max_images': 32}}},
+        executor_reference=value['context']['refs']['executor_config'], catalog=value['catalog'],
+        catalog_reference=value['catalog_reference'], plan=value['budget_plan'],
+        attach_format=CHRONICLE_ATTACH)
+    assert chronicle['format'] == 'ms.coverage_observer_constraints/v3'
+    assert 'rolling_scene_history' not in chronicle
+    rolling = coverage_constraints(config={'limits': {'images': {'max_images': 32}}},
+        executor_reference=value['context']['refs']['executor_config'], catalog=value['catalog'],
+        catalog_reference=value['catalog_reference'], plan=value['budget_plan'],
+        attach_format=ROLLING_SCENE_ATTACH)
+    report = coverage_capacity(value['coverage'], value['catalog'], chronicle)
+    # Every slot after the first charges exactly one predecessor and one board.
+    assert [row['accepted_original_images'] for row in report['frames']] == [0, 1, 1, 1, 1, 1]
+    assert [row['rolling_analysis_board_images'] for row in report['frames']] == [0, 1, 1, 1, 1, 1]
+    linear = coverage_capacity(value['coverage'], value['catalog'], constraints(value, 32))
+    assert [row['repair_observation_images'] for row in report['frames']] == [
+        row['repair_observation_images'] + (1 if index else 0)
+        for index, row in enumerate(linear['frames'])]
+    assert all(
+        chronicle_row['repair_observation_images'] <= rolling_row['repair_observation_images']
+        for chronicle_row, rolling_row in zip(
+            report['frames'], coverage_capacity(value['coverage'], value['catalog'], rolling)['frames']))
+
+
+def test_long_single_scene_coverage_registers_under_chronicle_but_not_pre_816_arithmetic():
+    value = captured()
+    coverage = deepcopy(value['coverage'])
+    # One long scene: repeat the cheapest authored frame until the pre-#816
+    # rolling charge alone exceeds the frozen executor limit.
+    cheapest = min(coverage['frame_intents'], key=lambda item: len(item['eligible_variant_ids']))
+    long_scene = []
+    for index in range(12):
+        frame = deepcopy(cheapest)
+        frame['frame_id'] = f'frame_long_{index:04d}'
+        frame['scene_id'] = cheapest['scene_id']
+        long_scene.append(frame)
+    coverage['frame_intents'] = long_scene
+    limit = {'limits': {'images': {'max_images': 14}}}
+    common = dict(executor_reference=value['context']['refs']['executor_config'], catalog=value['catalog'],
+        catalog_reference=value['catalog_reference'], plan=value['budget_plan'])
+    rolling = coverage_capacity(coverage, value['catalog'],
+        coverage_constraints(config=limit, attach_format=ROLLING_SCENE_ATTACH, **common))
+    chronicle = coverage_capacity(coverage, value['catalog'],
+        coverage_constraints(config=limit, attach_format=CHRONICLE_ATTACH, **common))
+    assert rolling['blocked'] and rolling['issues'][0]['code'] == 'COVERAGE_OBSERVER_CAPACITY'
+    assert not chronicle['blocked'] and not chronicle['issues']
+    # Scene length no longer changes the charge at all.
+    assert len({row['repair_observation_images'] for row in chronicle['frames'][1:]}) == 1
+
+
+def test_attach_format_follows_the_regime_the_frames_lane_actually_performs():
+    assert coverage_attach_format({}) == LINEAR_ATTACH
+    assert coverage_attach_format({'review_policy': 'human_every_frame'}) == LINEAR_ATTACH
+    assert coverage_attach_format({'review_policy': 'automatic_clear'}) == ROLLING_SCENE_ATTACH
+    assert coverage_attach_format({
+        'review_policy': 'automatic_clear',
+        'director_contract_version': 'storyatom.director_semantics/v2'}) == CHRONICLE_ATTACH
+    # A Chronicle run without automatic_clear still builds the rolling board.
+    assert coverage_attach_format({
+        'director_contract_version': 'storyatom.director_semantics/v2'}) == CHRONICLE_ATTACH
+
+
+def test_unknown_or_tampered_attach_contract_fails_closed():
+    value = captured()
+    with pytest.raises(DirectorInputError, match='explicit known attach format'):
+        coverage_constraints(config={'limits': {'images': {'max_images': 14}}},
+            executor_reference=value['context']['refs']['executor_config'], catalog=value['catalog'],
+            catalog_reference=value['catalog_reference'], plan=value['budget_plan'],
+            attach_format='ms.coverage_observer_constraints/v9')
+    chronicle = coverage_constraints(config={'limits': {'images': {'max_images': 32}}},
+        executor_reference=value['context']['refs']['executor_config'], catalog=value['catalog'],
+        catalog_reference=value['catalog_reference'], plan=value['budget_plan'],
+        attach_format=CHRONICLE_ATTACH)
+    chronicle['chronicle_lineage']['analysis_board_when_lineage_nonempty'] = 0
+    with pytest.raises(DirectorInputError, match='Chronicle lineage capacity contract'):
+        coverage_capacity(value['coverage'], value['catalog'], chronicle)
+    del chronicle['chronicle_lineage']
+    with pytest.raises(DirectorInputError, match='Chronicle lineage capacity contract'):
+        coverage_capacity(value['coverage'], value['catalog'], chronicle)
+
+
+@pytest.mark.asyncio
+async def test_chronicle_run_preflights_with_chronicle_arithmetic():
+    from pipeline.directing.coverage_capacity import frozen_coverage_capacity
+
+    value = captured()
+    config = {'limits': {'images': {'max_images': 14}}}
+    reads = {
+        value['catalog_reference']['artifact_id']: value['catalog'],
+        value['coverage_reference']['artifact_id']: value['coverage'],
+        value['context']['refs']['executor_config']['artifact_id']: config,
+    }
+
+    async def read(reference, role):
+        return deepcopy(reads[reference['artifact_id']])
+
+    context = {**value['context'], 'plan': value['budget_plan'],
+               'review_policy': 'automatic_clear',
+               'director_contract_version': 'storyatom.director_semantics/v2'}
+    evidence = await frozen_coverage_capacity(read, context)
+    assert evidence['constraints']['format'] == CHRONICLE_ATTACH
+    rolling = await frozen_coverage_capacity(
+        read, {key: item for key, item in context.items() if key != 'director_contract_version'})
+    assert rolling['constraints']['format'] == ROLLING_SCENE_ATTACH
+    assert evidence['frames'][1]['repair_observation_images'] < rolling['frames'][-1]['repair_observation_images']
