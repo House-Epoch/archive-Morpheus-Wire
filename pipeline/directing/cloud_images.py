@@ -74,7 +74,11 @@ def validate_cloud_images(prepared, record: dict, policy: CloudImageURLPolicy, *
                           project_id: str | None = None, user_id: str | None = None,
                           origin: str | None = None) -> None:
     policy.validate()
-    if (set(record) != {'format', 'policy', 'project_id', 'owner_user_id', 'origin', 'images'}
+    expected_keys = {'format', 'policy', 'project_id', 'owner_user_id', 'origin', 'images'}
+    documents = tuple(getattr(prepared, 'transport_documents', lambda: ())())
+    if documents:
+        expected_keys.add('documents')
+    if (set(record) != expected_keys
             or record['format'] != FORMAT or record['policy'] != policy.record()
             or project_id is not None and record['project_id'] != project_id
             or user_id is not None and record['owner_user_id'] != user_id
@@ -97,6 +101,18 @@ def validate_cloud_images(prepared, record: dict, policy: CloudImageURLPolicy, *
         if (item['issued_at'] != claims['iat'] or item['expires_at'] != claims['exp']
                 or claims['exp']-claims['iat'] != policy.expires_in_seconds):
             raise DirectorInputError('Cloud image URL lifetime differs from its immutable policy')
+    if not isinstance(record.get('documents', []), list) or len(record.get('documents', [])) != len(documents):
+        raise DirectorInputError('Cloud transport must include every document in exact order')
+    for document, item in zip(documents, record.get('documents', []), strict=True):
+        if (set(item) != {'attachment', 'url', 'issued_at', 'expires_at'}
+                or document.artifact.project_id != record['project_id']
+                or item['attachment'] != document.manifest()):
+            raise DirectorInputError('Cloud document transport changed its complete provenance')
+        claims = _token(item['url'], origin=record['origin'], bucket=document.artifact.bucket,
+            object_key=document.artifact.object_key)
+        if (item['issued_at'] != claims['iat'] or item['expires_at'] != claims['exp']
+                or claims['exp']-claims['iat'] != policy.expires_in_seconds):
+            raise DirectorInputError('Cloud document URL lifetime differs from its immutable policy')
 
 
 async def issue_cloud_images(*, cloud, prepared, project_id: str, user_id: str,
@@ -119,6 +135,19 @@ async def issue_cloud_images(*, cloud, prepared, project_id: str, user_id: str,
             'issued_at': claims['iat'], 'expires_at': claims['exp']})
     record = {'format': FORMAT, 'policy': policy.record(), 'project_id': project_id,
         'owner_user_id': user_id, 'origin': origin, 'images': images}
+    documents = []
+    for document in getattr(prepared, 'transport_documents', lambda: ())():
+        artifact = await cloud.describe(project_id=project_id, user_id=user_id,
+            artifact_id=document.artifact.artifact_id, maximum_bytes=50*1024*1024)
+        if artifact != document.artifact or artifact.role != 'pdf' or artifact.media_type != 'application/pdf':
+            raise DirectorInputError('Cloud document changed before request preparation')
+        url = await cloud.client.create_signed_url(artifact.bucket, artifact.object_key,
+            expires_in=policy.expires_in_seconds)
+        claims = _token(url, origin=origin, bucket=artifact.bucket, object_key=artifact.object_key)
+        documents.append({'attachment': document.manifest(), 'url': url,
+            'issued_at': claims['iat'], 'expires_at': claims['exp']})
+    if documents:
+        record['documents'] = documents
     validate_cloud_images(prepared, record, policy, project_id=project_id, user_id=user_id, origin=origin)
     return record
 
@@ -133,5 +162,5 @@ def require_image_url_lifetime(record: dict | None, *, timeout_seconds: int, now
             or policy.minimum_remaining_seconds < timeout_seconds+300):
         raise DirectorInputError('Cloud image URLs require a full provider timeout plus five-minute margin')
     if any(item['issued_at'] > current+60 or item['expires_at']-current < policy.minimum_remaining_seconds
-            for item in record['images']):
+            for item in [*record['images'], *record.get('documents', [])]):
         raise DirectorInputError('Original image URLs lack submission lifetime; create a separately authorized request, never renew this one')

@@ -363,11 +363,29 @@ def write_frame_storyboard_pdf(
     title: str = "",
 ) -> Path:
     """Paged storyboard: a 2x3 grid of captioned frames per US-Letter sheet."""
+    pdf_bytes = render_frame_storyboard_pdf(panels, title=title)
+    pdf_path = Path(pdf_path)
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    pdf_path.write_bytes(pdf_bytes)
+    return pdf_path
+
+
+def render_frame_storyboard_pdf(
+    panels: Sequence[StoryboardPanel],
+    *,
+    title: str = "",
+) -> bytes:
+    """Render the shared six-panel storyboard without making disk authoritative."""
+    from datetime import datetime, timezone
+
     from core.pdf_report import StandardReportPDF
 
     if not panels:
         raise ExportArchiveError("storyboard PDF requires at least one frame image")
     pdf = StandardReportPDF(title=title)
+    # Same panels must byte-match so content-addressed catalog artifacts swap
+    # only when the active set actually changes.
+    pdf.set_creation_date(datetime(1970, 1, 1, tzinfo=timezone.utc))
     # The grid is positioned by hand, so fpdf's flow-based page break must stay
     # off or a caption near the bottom margin would open a stray blank sheet.
     # Pass the current bottom margin back in: fpdf's setter *assigns* b_margin
@@ -397,10 +415,7 @@ def write_frame_storyboard_pdf(
             cell_w=cell_w,
             image_h=cell_h - _PANEL_CAPTION_MM,
         )
-    pdf_path = Path(pdf_path)
-    pdf_path.parent.mkdir(parents=True, exist_ok=True)
-    pdf.output(str(pdf_path))
-    return pdf_path
+    return bytes(pdf.output())
 
 
 # -- Story Atom walkers (CLI/testbed parity with the web zip routes) ---------
@@ -1063,6 +1078,7 @@ __all__ = [
     "AssetReader",
     "ExportArchiveError",
     "IMAGE_EXTENSIONS",
+    "STORYBOARD_GRID_COLUMNS",
     "STORYBOARD_PANELS_PER_PAGE",
     "StoryboardPanel",
     "VIDEO_EXTENSIONS",
@@ -1084,5 +1100,6 @@ __all__ = [
     "video_clip_entries",
     "write_comic_pdf",
     "write_frame_storyboard_pdf",
+    "render_frame_storyboard_pdf",
     "zip_safe_name",
 ]
