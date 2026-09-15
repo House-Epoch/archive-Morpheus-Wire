@@ -328,3 +328,36 @@ async def test_visual_review_blocks_unresolved_bible_and_wrong_catalog_revision(
     with pytest.raises(ProductionRunError, match='authorized revision'):
         await runs.look_review(project_id='test-project', user_id=db.user, row=review,
             context={**row['context'], 'plan': db.plan})
+
+
+@pytest.mark.asyncio
+async def test_frame_retry_rehydrates_exact_cloud_coverage_without_scratch(tmp_path):
+    from shutil import rmtree
+    db, runs, row = await setup()
+    coverage = fixture('coverage-plan')
+    coverage['budget_revision'] = row['context']['revision_stamp']['budget_revision']
+    coverage['coverage_revision'] = row['context']['revision_stamp']['coverage_revision']
+    source_event = coverage['frame_intents'][0]['evt_ids'][0]
+    target = coverage['frame_intents'][0]['frame_id']
+    ref = (await runs.cloud.put(project_id='test-project', user_id=db.user,
+        content=canonical(coverage), role='intent', media_type='application/json')).reference()
+    context = deepcopy(row['context'])
+    context['refs']['coverage'] = ref
+    context['prerequisites'] = []
+    context_ref = (await runs.cloud.put(project_id='test-project', user_id=db.user,
+        content=canonical(context), role='manifest', media_type='application/json')).reference()
+    db.run.update(context=context, context_reference=context_ref, status='ready')
+    binding = {'mode': 'ms.director', 'run_id': row['run_id'], 'context_reference': context_ref,
+        'context_version': 1, 'operation': 'frames', 'authoring_revision': 'authoring-v1',
+        'job_id': str(uuid4()), 'fence_token': str(uuid4()), 'fence_version': 1,
+        'usage_job_id': str(uuid4()), 'only': [source_event]}
+    scratch = tmp_path / 'discarded-worker'
+    scratch.mkdir()
+    (scratch / 'wrong-coverage.json').write_text('{}')
+    rmtree(scratch)
+    restored = await load_claimed_run(db, project_id='test-project', user_id=db.user, binding=binding)
+    assert restored['only'] == [target]
+    assert binding['only'] == [source_event]
+    binding['only'] = [source_event, 'evt_unmapped']
+    with pytest.raises(ProductionRunError, match='no authored frame slot'):
+        await load_claimed_run(db, project_id='test-project', user_id=db.user, binding=binding)

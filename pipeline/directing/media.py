@@ -91,6 +91,17 @@ class AttachedDocument:
                 'representation': 'catalog_document', 'byte_size': len(self.content)}
 
 
+def transport_omitted_artifact_ids(task: dict) -> set[str]:
+    """Originals represented in the exact director survey, not repeated pixels."""
+    chronicle = task.get('BOARDS', {}).get('rolling_scene', {})
+    represented = ({row['source_artifact_id'] for row in chronicle.get('accepted_panels', [])}
+        - set(chronicle.get('direct_image_artifact_ids', []))) if chronicle.get('format') == 'ms.visual_chronicle/v1' else set()
+    if (task.get('CALL') or {}).get('visual_input_contract') == 'catalog-originals/v1':
+        for catalog in (chronicle.get('frames_catalog'), chronicle.get('reference_catalog')):
+            represented.update(row['artifact_id'] for row in (catalog or {}).get('panels', []))
+    return represented
+
+
 @dataclass(frozen=True)
 class PreparedImageDirector:
     assembled: AssembledDirector
@@ -124,9 +135,7 @@ class PreparedImageDirector:
         construction fails after accepted frames accumulate.
         """
         task = json.loads(self.assembled.task_json)
-        chronicle = task.get('BOARDS', {}).get('rolling_scene', {})
-        represented = ({row['source_artifact_id'] for row in chronicle.get('accepted_panels', [])}
-            - set(chronicle.get('direct_image_artifact_ids', []))) if chronicle.get('format') == 'ms.visual_chronicle/v1' else set()
+        represented = transport_omitted_artifact_ids(task)
         return tuple(image for image in self.attachments
                      if image.artifact.artifact_id not in represented)
 
@@ -281,8 +290,6 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     if (any(not isinstance(identity, str) or not identity for identity in required_visual)
             or len(set(required_visual)) != len(required_visual)):
         raise DirectorInputError('Required visual identities must be explicit and unique')
-    if len(selected) > limits.max_images:
-        raise DirectorInputError('Selected media exceeds the director image limit; no references were trimmed')
     # Validate the exact prompt envelope before performing cloud reads.
     assemble('image_director', value)
     if value['PROJECT'].get('project_id') != project_id:
@@ -326,6 +333,11 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
         limits=limits, total=0)
     document_bytes = (sum(len(document.content) for document in documents)
                       + sum(len(page.content) for page in catalog_pages))
+    omitted_transport = transport_omitted_artifact_ids(value)
+    transport_count = len(catalog_pages) + sum(
+        item.reference.get('artifact_id') not in omitted_transport for item in selected)
+    if transport_count > limits.max_images:
+        raise DirectorInputError('Selected media exceeds the director image limit; no references were trimmed')
     if value['CALL'].get('director_contract_version'):
         from pipeline.directing.reference_bindings import validate_candidates
         validate_candidates(value['CALL'], selected)

@@ -469,9 +469,9 @@ class DirectorRuntime:
         look_ref = refs['looks'][intent['scene_id']]
         look = await self.read(look_ref, 'look')
         catalog_selected = await self._catalog_inputs(catalog, intent)
-        # Frame generation feeds plates through the reference catalog PDF, not
-        # N full-resolution attachments. Clips still must not repeat plates.
-        selected = []
+        # Original candidates remain available to the renderer; the director
+        # inspects their catalog representations instead of duplicate pixels.
+        selected = list(catalog_selected) if stage == 'frames' else []
         observations, observation_refs, sample_refs, board_refs = [], [], [], []
         boards = {}
         continuity = {'previous_clip_artifact_id': None, 'previous_observation_id': None}
@@ -490,7 +490,9 @@ class DirectorRuntime:
                 await validate_observation(observation, require_state=True)
                 continuity['accepted_predecessor_state'] = {'artifact': record['artifact'],
                     'observation_reference': record['observation'], 'state': observation['observed_state']}
-            if stage != 'frames':
+            if stage == 'frames':
+                selected.append(ImageSelection(record['artifact'], (previous['frame_id'],), ('previous_frame',)))
+            else:
                 sample_refs.append(record['observation_evidence'])
                 continuity = {**continuity, 'previous_clip_artifact_id': record['artifact']['artifact_id'],
                               'previous_observation_id': observation['observation_id']}
@@ -624,6 +626,9 @@ class DirectorRuntime:
             task['CALL']['repair_classification'] = self.repair.get('repair_classification', self.repair['purpose']) if self.repair else None
             task['EXECUTION']['director_response_schema'] = (await contract_call({'operation': 'schema',
                 'type': 'AgentEnvelopeV2' if stage == 'frames' else 'VideoToolDecisionV2'}))['result']
+        task['CALL']['production_assignment_contract'] = 'ms.production_assignment/v1'
+        if stage == 'frames':
+            task['CALL']['visual_input_contract'] = 'catalog-originals/v1'
         if stage == 'clips' and not version(self.context):
             from pipeline.directing.renderer_projection import POLICY
             from pipeline.directing.director_renderer_prompt import POLICY as DIRECTOR_PROMPT_POLICY

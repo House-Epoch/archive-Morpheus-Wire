@@ -513,3 +513,21 @@ async def test_chronicle_run_preflights_with_chronicle_arithmetic():
         read, {key: item for key, item in context.items() if key != 'director_contract_version'})
     assert sequential['constraints']['format'] == CHRONICLE_ATTACH
     assert sequential['frames'][1]['repair_observation_images'] == evidence['frames'][1]['repair_observation_images']
+
+
+def test_catalog_survey_capacity_counts_all_plates_even_for_narrow_shot():
+    value = captured()
+    coverage = deepcopy(value['coverage'])
+    first = coverage['frame_intents'][0]
+    first['required_variant_ids'] = []
+    first['eligible_variant_ids'] = []
+    frozen = coverage_constraints(config={'limits': {'images': {'max_images': 32}}},
+        executor_reference=value['context']['refs']['executor_config'], catalog=value['catalog'],
+        catalog_reference=value['catalog_reference'], plan=value['budget_plan'], attach_format=CHRONICLE_ATTACH)
+    report = coverage_capacity(coverage, value['catalog'], frozen)
+    ids = {asset['artifact']['artifact_id'] for entry in value['catalog']['entries']
+        for variant in entry['variants'] for asset in variant['assets']}
+    from pipeline.export_archives import STORYBOARD_PANELS_PER_PAGE
+    expected_pages = (len(ids) + STORYBOARD_PANELS_PER_PAGE - 1) // STORYBOARD_PANELS_PER_PAGE
+    assert report['frames'][0]['initial_observation_images'] == expected_pages + 1
+    assert report['frames'][0]['catalog_artifacts'] == []

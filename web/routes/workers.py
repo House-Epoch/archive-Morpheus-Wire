@@ -158,9 +158,7 @@ _BLOCKED_PHASE_RETRY_TARGETS: dict[int, tuple[str, int]] = {
 # `only=("packages",)`, nothing matched, 0 of 48 frames rendered and the gate
 # contract failed "after subprocess success". A pseudo identity is never a
 # retry scope; with none left the retry is unscoped, as it is without details.
-_NON_MEDIA_RETRY_IDENTITIES: frozenset[str] = frozenset(
-    {"packages", "package", "handoff", "stage", "gate", "authoring", "spend", "pipeline", "manifest"}
-)
+from pipeline.media.retry_identity import NON_MEDIA_RETRY_IDENTITIES as _NON_MEDIA_RETRY_IDENTITIES
 
 
 def media_retry_target_ids(entries: list[Any]) -> tuple[str, ...]:
@@ -185,18 +183,18 @@ def frame_generation_retry_targets(
 ) -> tuple[str, ...] | None:
     """Map Story Atom event CIDs onto coverage frame_ids for the frames lane.
 
-    Unmapped ``evt_*`` retry scope is worse than an unscoped sequential
+    Source ``evt_*`` retry scope must never become an unscoped sequential
     resume: the director lane is keyed by coverage ``frame_id``s. When
     authored intents are attached, this is the uniform adapter for every
-    project. Without intents, event CIDs are dropped rather than forwarded.
+    project. Without intents, source IDs are retained for strict cloud resolution at claim.
     """
-    if not targets:
+    if targets is None:
         return None
     if str(worker_id or "").strip().lower() != "frame_generation":
         return tuple(dict.fromkeys(str(item).strip() for item in targets if str(item).strip()))
     from pipeline.directing.frame_identity import sanitize_frame_lane_targets
-    cleaned = sanitize_frame_lane_targets(list(targets), frame_intents or ())
-    return tuple(cleaned) if cleaned else None
+    cleaned = sanitize_frame_lane_targets(list(targets), frame_intents, fail_closed=False)
+    return tuple(cleaned) if cleaned is not None else None
 
 
 def _blocked_manifest_retry_target(manifest: dict[str, Any], worker_id: str) -> int | None:
@@ -358,8 +356,8 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             if isinstance(row, dict) and isinstance(row.get("result"), dict)
             else {}
         )
-        from pipeline.directing.frame_identity import load_frame_intents_from_project
-        frame_intents = load_frame_intents_from_project(project_dir)
+        # Resolve against durable run coverage at claim, never a web-pod directory.
+        frame_intents = None
         if allow_persisted_targets:
             candidates = (
                 payload.get("failedItems"),

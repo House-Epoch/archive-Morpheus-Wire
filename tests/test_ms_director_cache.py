@@ -60,3 +60,30 @@ def test_changed_graph_or_look_breaks_the_matching_cache_layer():
     _story_c, scene_c, live_c = director_user_text_parts(shifted)
     assert scene_c != scene_a
     assert live_c == live_a
+
+
+def test_frame_and_clip_assignment_preserve_source_identity_without_changing_cache():
+    from pipeline.directing.handoff import production_assignment
+    frame = _frame_task(['chr_0001'])
+    frame['TARGET_FRAME']['intent'].update(beat_ids=['beat_1'], evt_ids=['evt_1'])
+    before = deepcopy(frame)
+    assignment = production_assignment(frame)
+    assert assignment['source'] == {'chr_ids': ['chr_0001'], 'beat_ids': ['beat_1'],
+        'evt_ids': ['evt_1'], 'dialogue_ids': []}
+    clip = deepcopy(frame)
+    target = clip.pop('TARGET_FRAME')
+    target['intent'].pop('frame_id')
+    target['intent'].update(clip_id='clip_1', required_frame_ids=['frame_chr_0001'])
+    clip['TARGET_CLIP'] = target
+    other = production_assignment(clip)
+    assert other['source'] == assignment['source']
+    assert other['frame_inputs']['required_frame_ids'] == ['frame_chr_0001']
+    assignment['source']['chr_ids'].append('chr_bad')
+    assert frame == before
+
+
+def test_new_assignment_transport_is_opt_in_for_archived_request_bytes():
+    value = _frame_task(['chr_0001'])
+    assert 'PRODUCTION_ASSIGNMENT' not in live_director_call(value)
+    value['CALL']['production_assignment_contract'] = 'ms.production_assignment/v1'
+    assert live_director_call(value)['PRODUCTION_ASSIGNMENT']['source']['chr_ids'] == ['chr_0001']

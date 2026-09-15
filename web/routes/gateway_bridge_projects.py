@@ -239,7 +239,7 @@ def _overlay_worker_recovery_targets_sync(
         worker_id = str(worker.get("id") or "").strip()
         if worker_id == "frame_generation":
             from pipeline.directing.frame_identity import sanitize_frame_lane_targets
-            cleaned = sanitize_frame_lane_targets(targets)
+            cleaned = sanitize_frame_lane_targets(targets, fail_closed=False)
             if not cleaned:
                 continue
             targets = list(cleaned)

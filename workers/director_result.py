@@ -7,6 +7,25 @@ import re
 from pipeline.production.runs import ProductionRunError, ProductionRuns
 
 
+def director_failure_fields(value: dict, *, waiting: bool = False) -> dict:
+    """Project actor ownership without calling every machine failure human input."""
+    status = value['status']
+    if status == 'complete':
+        return {'failureClass': None, 'failureCause': None, 'retryable': False, 'requiresUserInput': False}
+    classification = value.get('runtime_classification') or {}
+    human = (status == 'pending_review' or value.get('requires_user_input') is True
+        or classification.get('requires_user_input') is True
+        or value.get('repairability') == 'human_input_required') and not waiting
+    machine_class = classification.get('class') or (
+        'contract_validation' if str(value.get('reason_code') or '').startswith('storyatom_')
+        or value.get('repairability') == 'contract_repair_required' else 'system_error')
+    failure_class = ('reservation_wait' if status == 'awaiting_reservation' else 'provider_wait') if waiting else (
+        'human_input' if human else machine_class)
+    return {'failureClass': failure_class,
+        'failureCause': value.get('reason_code') or value.get('reason') or 'ms_director_' + status,
+        'retryable': waiting, 'requiresUserInput': human}
+
+
 def _claim_args(binding: dict, user_id: str, job: dict) -> dict:
     return {'p_run_id': binding['run_id'], 'p_owner_user_id': user_id, 'p_job_id': job['id'],
         'p_fence_token': job['project_fence_token'], 'p_fence_version': job['project_fence_version']}

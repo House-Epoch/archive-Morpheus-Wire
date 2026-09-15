@@ -5,7 +5,6 @@ from pathlib import Path
 from pipeline.directing.frame_identity import (
     adapt_frame_generation_payload,
     adapt_frame_retry_targets,
-    load_frame_intents_from_project,
     normalize_frame_only_targets,
     sanitize_frame_lane_targets,
 )
@@ -39,11 +38,12 @@ def test_harbor_shaped_event_list_collapses_to_one_authored_slot():
     ) == ['scene_0001_003']
 
 
-def test_unmapped_events_are_unscoped_instead_of_poisoning_only():
-    assert sanitize_frame_lane_targets(
-        ['evt_beat_unknown', 'evt_beat_also_unknown'],
-        COVERAGE,
-    ) is None
+def test_unmapped_events_never_widen_explicit_scope():
+    with pytest.raises(DirectorInputError, match='no authored frame slot'):
+        sanitize_frame_lane_targets(['evt_unknown'], COVERAGE)
+    assert sanitize_frame_lane_targets(['evt_unknown'], None, fail_closed=False) == ['evt_unknown']
+    assert sanitize_frame_lane_targets([], COVERAGE) == []
+    assert sanitize_frame_lane_targets(None, COVERAGE) is None
 
 
 def test_authoritative_adapter_rejects_unmapped_events_before_paid_dispatch():
@@ -53,11 +53,11 @@ def test_authoritative_adapter_rejects_unmapped_events_before_paid_dispatch():
         )
 
 
-def test_frame_generation_retry_drops_event_cids_without_coverage():
+def test_frame_generation_retry_preserves_event_cids_until_cloud_resolution():
     assert frame_generation_retry_targets(
         'frame_generation',
         ['evt_beat_scene_0001_0002_0001', 'evt_beat_scene_0001_0002_0002'],
-    ) is None
+    ) == ('evt_beat_scene_0001_0002_0001', 'evt_beat_scene_0001_0002_0002')
     assert frame_generation_retry_targets(
         'reference_build',
         ['pkg_cast_mei'],
@@ -80,19 +80,13 @@ def test_harbor_live_json_maps_events_onto_authored_slots():
 
 
 def test_harbor_payload_adapter_never_persists_event_cids(tmp_path):
-    intent_dir = tmp_path / 'ms' / 'production' / 'intent' / 'artifact'
-    intent_dir.mkdir(parents=True)
-    (intent_dir / 'coverage.json').write_text(
-        json.dumps({'frame_intents': HARBOR['frame_intents']}),
-        encoding='utf-8',
-    )
     payload = adapt_frame_generation_payload(
         {
             'retryTargets': list(HARBOR['retryTargets']),
             'failedItemIds': list(HARBOR['retryTargets']),
             'failedItems': [{'id': HARBOR['retryTargets'][0], 'error': 'director rejected'}],
         },
-        load_frame_intents_from_project(tmp_path),
+        HARBOR['frame_intents'],
     )
     assert payload['retryTargets'] == HARBOR['expected_mapped']
     assert payload['failedItemIds'] == HARBOR['expected_mapped']
@@ -122,3 +116,31 @@ def test_adapter_checks_every_duplicate_preserving_unresolved_events():
         'mapped': ['frame_1'],
         'unresolved': ['evt_unknown'],
     }
+
+
+def test_partial_mapping_preserves_every_requested_source_and_failure():
+    payload = {'retryTargets': ['evt_known', 'evt_unknown'],
+        'failedItems': [{'cid': 'evt_unknown', 'error': 'original failure'}]}
+    result = adapt_frame_generation_payload(payload, [{'frame_id': 'frame_1', 'evt_ids': ['evt_known']}])
+    assert result['retryTargets'] == payload['retryTargets']
+    assert result['failedItems'][0]['cid'] == 'evt_unknown'
+    assert result['failedItems'][0]['error'] == 'original failure'
+
+
+@pytest.mark.parametrize('target', ['packages', 'handoff', 'gate', 'frame_wrong', 'chr_1'])
+def test_non_lane_identity_cannot_pass_authoritative_adapter(target):
+    with pytest.raises(DirectorInputError, match='no authored frame slot'):
+        sanitize_frame_lane_targets([target], COVERAGE)
+
+
+def test_workflow_diagnostics_do_not_persist_as_media_retry_targets():
+    from pipeline.media.workflow import WorkflowReport
+    report = WorkflowReport(kind='video', stage='clips')
+    report.fail('packages', 'handoff incomplete')
+    payload = report.to_dict()
+    assert payload['failed'] == [{'id': 'packages', 'error': 'handoff incomplete'}]
+    assert 'retryTargets' not in payload
+    report.fail('clip_one', 'provider failed')
+    payload = report.to_dict()
+    assert payload['retryTargets'] == ['clip_one']
+    assert payload['failedItemIds'] == ['clip_one']

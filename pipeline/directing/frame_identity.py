@@ -6,13 +6,11 @@ copied event lists onto ``retryTargets``; the frames lane then refused the
 whole retry. Harbor Glass parked after 2/29 accepted frames because of that
 namespace mismatch, not because ``scene_0001_003`` was absent from coverage.
 
-Every frames-lane writer must go through this adapter so no project can persist
-``evt_*`` as production ``only=`` / ``retryTargets``.
+Source evt identities remain valid provenance. Resolve them against exact cloud
+coverage before binding executable only scope; never discard unresolved targets.
 """
 from __future__ import annotations
 
-import json
-from pathlib import Path
 from typing import Any
 
 from pipeline.directing.prompts import DirectorInputError
@@ -42,34 +40,8 @@ def event_ids_from_frame_intent(intent: dict) -> list[str]:
 
 
 def normalize_frame_only_targets(selected_ids, frame_intents) -> list[str]:
-    """Convert recovery event CIDs into the lane's authored frame IDs.
-
-    ``only`` is a frame-lane contract, not a Story Atom event contract. Keep
-    this conversion deterministic and fail closed if malformed coverage maps
-    one event to more than one authored slot.
-    """
-    event_to_frame = {}
-    for intent in frame_intents or ():
-        frame_id = str(intent.get('frame_id') or '').strip()
-        if not frame_id:
-            continue
-        for event_id in event_ids_from_frame_intent(intent):
-            prior = event_to_frame.get(event_id)
-            if prior and prior != frame_id:
-                raise DirectorInputError(
-                    f'Event {event_id} maps to multiple authored frame slots'
-                )
-            event_to_frame[event_id] = frame_id
-    if selected_ids is None:
-        return []
-    if isinstance(selected_ids, (str, bytes)):
-        selected_ids = [selected_ids]
-    normalized: list[str] = []
-    for target in selected_ids:
-        text = str(target).strip()
-        if text:
-            normalized.append(event_to_frame.get(text, text))
-    return list(dict.fromkeys(normalized))
+    """Resolve explicit scope with the same strict adapter used at claim."""
+    return sanitize_frame_lane_targets(selected_ids, frame_intents) or []
 
 
 def adapt_frame_retry_targets(selected_ids, frame_intents) -> dict[str, list[str]]:
@@ -84,11 +56,13 @@ def adapt_frame_retry_targets(selected_ids, frame_intents) -> dict[str, list[str
     if selected_ids is None:
         return {"selected": [], "mapped": [], "unresolved": []}
     selected = [selected_ids] if isinstance(selected_ids, (str, bytes)) else list(selected_ids)
+    frame_ids = set()
     event_to_frame: dict[str, str] = {}
     for intent in frame_intents or ():
         frame_id = str(intent.get('frame_id') or '').strip()
         if not frame_id:
             continue
+        frame_ids.add(frame_id)
         for event_id in event_ids_from_frame_intent(intent):
             prior = event_to_frame.get(event_id)
             if prior and prior != frame_id:
@@ -97,17 +71,19 @@ def adapt_frame_retry_targets(selected_ids, frame_intents) -> dict[str, list[str
     mapped: list[str] = []
     unresolved: list[str] = []
     for raw in selected:
-        target = str(raw or '').strip()
-        if not target:
-            continue
+        if not isinstance(raw, str) or not raw.strip():
+            raise DirectorInputError('Retry targets must be nonempty string identities')
+        target = raw.strip()
         if is_story_atom_event_cid(target):
             frame_id = event_to_frame.get(target)
             if frame_id:
                 mapped.append(frame_id)
             else:
                 unresolved.append(target)
-        else:
+        elif target in frame_ids:
             mapped.append(target)
+        else:
+            unresolved.append(target)
     return {
         "selected": list(dict.fromkeys(str(item).strip() for item in selected if str(item).strip())),
         "mapped": list(dict.fromkeys(mapped)),
@@ -116,53 +92,33 @@ def adapt_frame_retry_targets(selected_ids, frame_intents) -> dict[str, list[str
 
 
 def sanitize_frame_lane_targets(
-    selected_ids, frame_intents=None, *, fail_closed: bool = False
+    selected_ids, frame_intents=None, *, fail_closed: bool = True
 ) -> list[str] | None:
-    """Frame-lane retry scope, or None to continue every unaccepted slot.
+    """Resolve exact coverage scope. Deferred readers retain every source ID.
 
-    By default, unmapped ``evt_*`` IDs are dropped for compatibility with
-    legacy retry discovery. The authoritative production-run adapter passes
-    ``fail_closed=True``: an event target without an authored coverage mapping
-    must stop before paid dispatch rather than widening the retry to every
-    unfinished frame.
+    None alone means unscoped resume. An empty explicit scope stays empty.
+    fail_closed=False is for discovery/persistence without cloud coverage, never
+    execution: retain the entire original scope if any mapping is unresolved.
     """
     if selected_ids is None:
         return None
     adapted = adapt_frame_retry_targets(selected_ids, frame_intents or ())
-    mapped = adapted["mapped"]
-    unresolved = adapted["unresolved"]
-    if fail_closed and unresolved:
-        raise DirectorInputError(
-            "Story Atom retry target has no authored frame slot in current coverage: "
-            + ", ".join(dict.fromkeys(unresolved))
-        )
-    return mapped or None
-
-
-def load_frame_intents_from_project(project_dir) -> list[dict]:
-    """Read authored frame intents from a hydrated production intent tree."""
-    root = Path(project_dir) / "ms" / "production" / "intent"
-    if not root.is_dir():
-        return []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file():
-            continue
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-            continue
-        intents = data.get("frame_intents") if isinstance(data, dict) else None
-        if isinstance(intents, list):
-            return intents
-    return []
+    if adapted['unresolved']:
+        if fail_closed:
+            raise DirectorInputError(
+                'Retry target has no authored frame slot in current coverage: '
+                + ', '.join(adapted['unresolved']))
+        return adapted['selected']
+    return adapted['mapped']
 
 
 def adapt_frame_generation_payload(payload: dict[str, Any], frame_intents=None) -> dict[str, Any]:
     """Rewrite a frames job payload onto coverage frame_ids.
 
     Media CLI and Story Atom recovery identify failed pictures by ``evt_*``.
-    The production job must not store those as ``retryTargets`` or failed ids,
-    or the next claim poisons ``only=`` for every project.
+    With exact coverage supplied, persist production slot IDs. Without it,
+    preserve source identities for strict cloud resolution at claim. Never use
+    local directory discovery or erase an unresolved source identity.
     """
     if not isinstance(payload, dict):
         return payload
@@ -172,7 +128,7 @@ def adapt_frame_generation_payload(payload: dict[str, Any], frame_intents=None) 
         value = updated.get(key)
         if not isinstance(value, list):
             continue
-        mapped = sanitize_frame_lane_targets(value, intents)
+        mapped = sanitize_frame_lane_targets(value, intents, fail_closed=False)
         updated[key] = list(mapped or [])
     for key in ("failedItems", "failed_items"):
         items = updated.get(key)
@@ -185,16 +141,16 @@ def adapt_frame_generation_payload(payload: dict[str, Any], frame_intents=None) 
                 continue
             raw = item.get("id") or item.get("cid")
             row = dict(item)
-            mapped = sanitize_frame_lane_targets([raw], intents) if raw else None
-            if mapped:
+            mapped = sanitize_frame_lane_targets([raw], intents, fail_closed=False) if raw else None
+            if mapped and not is_story_atom_event_cid(mapped[0]):
                 if is_story_atom_event_cid(str(raw or "")):
                     row["event_cid"] = str(raw).strip()
                 row["id"] = mapped[0]
                 row.pop("cid", None)
             elif is_story_atom_event_cid(str(raw or "")):
                 row["event_cid"] = str(raw).strip()
-                row.pop("id", None)
-                row.pop("cid", None)
+                # Preserve unresolved identity for exact cloud resolution at claim.
+                # Removing it would turn a targeted retry into an unscoped one.
             rewritten.append(row)
         updated[key] = rewritten
     return updated

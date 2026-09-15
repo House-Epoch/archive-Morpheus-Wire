@@ -11,6 +11,7 @@ from pipeline.directing.media import (
     PreparedImageDirector,
     _dimensions,
     _json,
+    transport_omitted_artifact_ids,
 )
 from pipeline.directing.paid import PaidImageDirector
 from pipeline.directing.prompts import ROOT, SPEC, AssembledDirector, DirectorInputError
@@ -32,11 +33,20 @@ class PreparedObservation(PreparedImageDirector):
         return {**super().record(), 'format': 'morpheus.observer_input/v1'}
 
 
+def _observer_context_images(prepared):
+    """Keep historical observer context exact; new surveys use their transport."""
+    task = json.loads(prepared.assembled.task_json)
+    if (task.get('CALL') or {}).get('visual_input_contract') == 'catalog-originals/v1':
+        return prepared.transport_attachments()
+    return prepared.attachments
+
+
 def _preflight_observer_capacity(prepared: PreparedImageDirector | PreparedVideoDirector, *,
                                  limits: VideoEvidenceLimits, kind: str,
                                  additional_count: int, additional_label: str) -> None:
     limits.validate()
-    reference_count = len({image.artifact.artifact_id for image in prepared.attachments})
+    images = _observer_context_images(prepared)
+    reference_count = len({image.artifact.artifact_id for image in images})
     required_count = reference_count + additional_count
     if required_count > limits.images.max_images:
         raise DirectorInputError(
@@ -51,7 +61,7 @@ def _preflight_observer_capacity(prepared: PreparedImageDirector | PreparedVideo
     # An unpurchased output has unknown bytes: leave its full allowed per-image
     # capacity, rather than guessing compression or dropping original context.
     seen, reference_bytes = set(), 0
-    for image in prepared.attachments:
+    for image in images:
         if image.artifact.artifact_id in seen:
             continue
         content = image.content
@@ -156,7 +166,11 @@ async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: s
         modality = 'still'
     # Same approved images as the actual director, with the generated take
     # first. Clean sources remain cloud references in the durable input.
+    omitted = (transport_omitted_artifact_ids(director_task)
+        if (director_task.get('CALL') or {}).get('visual_input_contract') == 'catalog-originals/v1' else set())
     for image in original['attachments']:
+        if image['artifact_id'] in omitted:
+            continue
         ref = {key: image[key] for key in ('artifact_id', 'sha256', 'media_type', 'durable_uri')}
         selected.append((ref, tuple(image['source_ids']), (), None))
     attached, seen, total = [], set(), 0

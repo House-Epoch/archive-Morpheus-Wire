@@ -196,7 +196,11 @@ def coverage_capacity(coverage: dict, catalog: dict, constraints: dict) -> dict:
                 return (count + STORYBOARD_PANELS_PER_PAGE - 1) // STORYBOARD_PANELS_PER_PAGE if count else 0
             previous = 0
             board = 0
-            plate_pages = _pages(len(selected))
+            # The runtime survey contains all approved plates, not just
+            # this intent's eligible subset.
+            survey_ids = {asset['artifact']['artifact_id'] for entry in catalog['entries']
+                for variant in entry['variants'] for asset in variant['assets']}
+            plate_pages = _pages(len(survey_ids))
             storyboard_pages = _pages(index)
             initial = plate_pages + storyboard_pages + constraints["generated_still"]
             repair = initial + constraints["latest_rejected_still_when_retakes_authorized"]

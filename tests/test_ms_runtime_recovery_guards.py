@@ -66,7 +66,7 @@ def test_reused_pixels_preserve_every_source_id_and_role_in_one_attachment():
 @pytest.mark.asyncio
 @pytest.mark.parametrize('only,force,accepted,reason',[
     (['frame-2'],False,False,'outside this authorized retry scope'),
-    (['absent'],False,False,'absent from the exact authored'),
+    (['absent'],False,False,'no authored frame slot'),
     (['frame-1'],True,True,'revised retake authorization'),
 ])
 async def test_retry_scope_and_forced_accepted_takes_never_start_unapproved_work(only,force,accepted,reason):

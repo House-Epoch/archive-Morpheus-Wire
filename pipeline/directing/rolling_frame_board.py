@@ -97,7 +97,9 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
                 or observation['modality'] != 'still'
                 or not any(item['artifact_id'] == reference['artifact_id'] for item in observation['evidence'])):
             raise DirectorInputError('Rolling storyboard observation does not describe its exact accepted frame')
-        attach_full = reference['artifact_id'] in direct_ids
+        # Selectable originals are distinct from direct director transport.
+        # Frame catalogs suppress duplicate pixels while retaining edit bases.
+        attach_full = not completed_frame_sequence or reference['artifact_id'] in direct_ids
         if attach_full:
             result['selections'].append(ImageSelection(reference, (slot['frame_id'],), ('previous_frame',)))
         result['observations'].append(observation)

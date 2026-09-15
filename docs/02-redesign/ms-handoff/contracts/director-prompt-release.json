@@ -47,7 +47,7 @@
     },
     {
       "path": "agent_prompts/agents/frame_director_agent/4_renderer_prompt.md",
-      "sha256": "51321ca7baf29f8356665de59347e5b4705e977e97377c2c5ec8989857ba7c8d"
+      "sha256": "34232c19dc82b196fce9f6e531c73865267ee5caba1675e9ad1cb57d6691e5fc"
     },
     {
       "path": "agent_prompts/agents/video_director_agent/1_role.md",

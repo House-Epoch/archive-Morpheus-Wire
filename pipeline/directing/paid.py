@@ -298,7 +298,7 @@ def request_for(prepared, input_reference: dict, route: DirectorModelRoute, *, i
     task = json.loads(prepared.assembled.task_json)
     if task['CALL']['execution_mode'] != 'production':
         raise DirectorInputError('Evaluation-only inputs cannot authorize a paid director call')
-    for image in prepared.attachments:
+    for image in prepared.transport_attachments():
         if image.artifact.media_type not in {'image/png', 'image/jpeg'} or len(image.content) > 20*1024*1024:
             raise DirectorInputError('xAI image understanding requires PNG/JPEG inputs no larger than 20 MiB')
         if image.width*image.height < 512:

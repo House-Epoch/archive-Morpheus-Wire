@@ -540,7 +540,11 @@ async def load_claimed_run(persistence, *, project_id: str, user_id: str | None 
         intents = []
         coverage_ref = (context.get('refs') or {}).get('coverage')
         if coverage_ref:
-            coverage = await service._json(project_id, user_id, coverage_ref, 'intent')
+            coverage = await service._json(project_id, user_id, coverage_ref, 'intent', 'CoveragePlan')
+            if any(coverage.get(key) != context['revision_stamp'][key]
+                   for key in ('coverage_revision', 'budget_revision')):
+                raise ProductionRunError('Retry coverage revision differs from the authorized run')
+            require_same_version(context, coverage)
             intents = coverage.get('frame_intents') or []
         try:
             only = sanitize_frame_lane_targets(only, intents, fail_closed=True)
