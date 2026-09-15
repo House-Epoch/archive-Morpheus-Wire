@@ -203,18 +203,23 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
                 'look unchanged. Do not claim a character allowance has passed without tool evidence. '
                 'Existing camera_motion authority permits concise equivalent camera wording.')
     if 'coverage_observer_constraints' in runtime:
-        from pipeline.directing.coverage_capacity import coverage_constraints
+        from pipeline.directing.coverage_capacity import (
+            CHRONICLE_ATTACH,
+            ROLLING_SCENE_ATTACH,
+            coverage_constraints,
+        )
         if runtime.get('phase') != 'coverage':
             raise DirectorInputError('Coverage observer constraints belong only to coverage preparation')
         constraints = runtime['coverage_observer_constraints']
         reference = constraints['executor_reference']
         config = await _read_json(cloud, project_id, user_id, reference, 'manifest', limits.max_total_bytes)
         catalog = await _read_json(cloud, project_id, user_id, constraints['catalog_reference'], 'catalog', limits.max_total_bytes)
+        # Restore the exact frozen attach format; an unknown one fails closed.
         expected_constraints = coverage_constraints(
             config=config, executor_reference=reference, catalog=catalog,
             catalog_reference=constraints['catalog_reference'],
             plan=runtime.get('spend_authorization') or runtime['budget_plan'],
-            rolling_scene_history=constraints.get('format') == 'ms.coverage_observer_constraints/v2')
+            attach_format=constraints.get('format'))
         if catalog != runtime['catalog'] or constraints != expected_constraints:
             raise DirectorInputError('Coverage observer constraints differ from exact frozen input evidence')
         instruction += (
@@ -226,11 +231,16 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
             'dialogue, look and permissions. Never remove a required reference, omit source coverage or assume '
             'a later observer can silently drop context. Report impossible required-only bounds explicitly.'
         )
-        if constraints.get('format') == 'ms.coverage_observer_constraints/v2':
+        if constraints.get('format') == ROLLING_SCENE_ATTACH:
             instruction += (' For each frame count every earlier accepted original in its scene, plus one analysis '
                 'storyboard when that scene history is nonempty. Also count the immediately previous global frame '
                 'if it is outside the current scene. The storyboard never replaces any original image. Count the '
                 'new generated still and authorized retake image as additional distinct unknown images.')
+        elif constraints.get('format') == CHRONICLE_ATTACH:
+            instruction += (' For each frame after the first count exactly one accepted predecessor image plus one '
+                'Chronicle analysis board. Every older accepted still is represented by a labelled board cell, not '
+                'by a repeated full image, so scene length does not add image slots. Count the new generated still '
+                'and authorized retake image as additional distinct unknown images.')
     task = {'CALL': {'agent_role': 'story_owner', 'execution_mode': 'production',
         'context_manifest': prepared['task']['context_manifest'], 'prompt_release': RELEASE},
         'PROJECT': {'project_id': project_id}, 'OWNER_REQUEST': prepared,
@@ -627,7 +637,7 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
     if clip_capacity_repair:
         owner_runtime['clip_capacity_repair'] = clip_capacity_repair
     if phase == 'coverage':
-        from pipeline.directing.coverage_capacity import coverage_constraints
+        from pipeline.directing.coverage_capacity import coverage_attach_format, coverage_constraints
         owner_runtime['coverage_identity_policy'] = 'storyatom.server_owned_coverage/v1'
         if runtime.context['plan'].get('format') == 'ms.spend_authorization/v1':
             owner_runtime['coverage_policy'] = 'ms.sequential_coverage/v1'
@@ -637,7 +647,7 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
         owner_runtime['coverage_observer_constraints'] = coverage_constraints(
             config=runtime.config, executor_reference=refs['executor_config'], catalog=catalog,
             catalog_reference=refs['catalog'], plan=runtime.context['plan'],
-            rolling_scene_history=runtime.context.get('review_policy') == 'automatic_clear')
+            attach_format=coverage_attach_format(runtime.context))
     if coverage_output_repair:
         owner_runtime['coverage_output_repair'] = coverage_output_repair
     if phase == 'visuals':

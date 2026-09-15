@@ -60,6 +60,46 @@ def catalog_selections(catalog: dict, intent: dict) -> list[ImageSelection]:
     ]
 
 
+#: The three attach regimes the frames lane can actually perform.
+#:
+#: ``v1`` — no rolling board: catalog + the immediately preceding accepted
+#: still. ``v2`` — pre-#816 rolling board: every earlier accepted original in
+#: the current scene is attached in full, plus the analysis board. ``v3`` —
+#: the post-#816 Visual Chronicle: older originals are represented by labelled
+#: board cells, so only one direct predecessor and one board are attached.
+LINEAR_ATTACH = 'ms.coverage_observer_constraints/v1'
+ROLLING_SCENE_ATTACH = 'ms.coverage_observer_constraints/v2'
+CHRONICLE_ATTACH = 'ms.coverage_observer_constraints/v3'
+ATTACH_FORMATS = (LINEAR_ATTACH, ROLLING_SCENE_ATTACH, CHRONICLE_ATTACH)
+
+ROLLING_SCENE_HISTORY = {
+    'all_prior_accepted_scene_originals': True,
+    'analysis_board_when_scene_history_nonempty': 1,
+    'global_predecessor_when_outside_current_scene': 1,
+    'originals_are_never_replaced_by_board': True,
+}
+CHRONICLE_LINEAGE = {
+    'accepted_predecessor_after_first_slot': 1,
+    'analysis_board_when_lineage_nonempty': 1,
+    'older_originals_are_board_cells_not_attachments': True,
+    'board_never_replaces_the_direct_predecessor': True,
+}
+
+
+def coverage_attach_format(context: dict) -> str:
+    """The attach arithmetic this exact run will perform, never a preference.
+
+    ``prepare_rolling_frame_board`` builds a board whenever the run is
+    automatic_clear *or* carries a Director contract version, but only the
+    contract version selects the Chronicle representation that stopped
+    attaching every accepted original (#816). Charging the pre-#816 constant
+    to a Chronicle run falsely blocks long scenes at lane registration.
+    """
+    if context.get('director_contract_version'):
+        return CHRONICLE_ATTACH
+    return ROLLING_SCENE_ATTACH if context.get('review_policy') == 'automatic_clear' else LINEAR_ATTACH
+
+
 def coverage_constraints(
     *,
     config: dict,
@@ -67,10 +107,10 @@ def coverage_constraints(
     catalog: dict,
     catalog_reference: dict,
     plan: dict,
-    rolling_scene_history: bool = False,
+    attach_format: str = LINEAR_ATTACH,
 ) -> dict:
-    if type(rolling_scene_history) is not bool:
-        raise DirectorInputError('Rolling scene capacity requires an explicit policy')
+    if attach_format not in ATTACH_FORMATS:
+        raise DirectorInputError('Coverage capacity requires an explicit known attach format')
     maximum = config["limits"]["images"]["max_images"]
     if type(maximum) is not int or maximum < 1:
         raise DirectorInputError("The exact frozen executor image limit is required")
@@ -96,7 +136,7 @@ def coverage_constraints(
                 }
             )
     result = {
-        "format": "ms.coverage_observer_constraints/v2" if rolling_scene_history else "ms.coverage_observer_constraints/v1",
+        "format": attach_format,
         "executor_reference": executor_reference,
         "executor_sha256": digest(config),
         "catalog_reference": catalog_reference,
@@ -110,22 +150,16 @@ def coverage_constraints(
         "unknown_future_pixels_assumed_distinct": True,
         "optional_references_require_explicit_owner_selection": True,
     }
-    if rolling_scene_history:
-        result['rolling_scene_history'] = {
-            'all_prior_accepted_scene_originals': True,
-            'analysis_board_when_scene_history_nonempty': 1,
-            'global_predecessor_when_outside_current_scene': 1,
-            'originals_are_never_replaced_by_board': True,
-        }
+    if attach_format == ROLLING_SCENE_ATTACH:
+        result['rolling_scene_history'] = dict(ROLLING_SCENE_HISTORY)
+    elif attach_format == CHRONICLE_ATTACH:
+        result['chronicle_lineage'] = dict(CHRONICLE_LINEAGE)
     return result
 
 
 def coverage_capacity(coverage: dict, catalog: dict, constraints: dict) -> dict:
-    if constraints.get(
-        "format"
-    ) not in {"ms.coverage_observer_constraints/v1", "ms.coverage_observer_constraints/v2"} or constraints[
-        "catalog_sha256"
-    ] != digest(catalog):
+    attach_format = constraints.get("format")
+    if attach_format not in ATTACH_FORMATS or constraints["catalog_sha256"] != digest(catalog):
         raise DirectorInputError(
             "Coverage capacity requires exact frozen catalog constraints"
         )
@@ -150,17 +184,20 @@ def coverage_capacity(coverage: dict, catalog: dict, constraints: dict) -> dict:
             catalog, {**intent, "eligible_variant_ids": intent["required_variant_ids"]}
         )
         previous = constraints["previous_accepted_after_first_slot"] if index else 0
-        rolling = constraints['format'] == 'ms.coverage_observer_constraints/v2'
-        scene_count = sum(item['scene_id'] == intent['scene_id'] for item in coverage['frame_intents'][:index])
         board = 0
-        if rolling:
-            if constraints.get('rolling_scene_history') != {
-                'all_prior_accepted_scene_originals': True,
-                'analysis_board_when_scene_history_nonempty': 1,
-                'global_predecessor_when_outside_current_scene': 1,
-                'originals_are_never_replaced_by_board': True,
-            }:
+        if attach_format == CHRONICLE_ATTACH:
+            if constraints.get('chronicle_lineage') != CHRONICLE_LINEAGE:
+                raise DirectorInputError('Exact full Chronicle lineage capacity contract required')
+            # Post-#816 attach set: catalog selections + one direct accepted
+            # predecessor + one Chronicle analysis board. Older accepted stills
+            # ride as labelled board cells, not repeated full attachments, so
+            # a long scene no longer charges one slot per earlier frame.
+            previous = constraints['chronicle_lineage']['accepted_predecessor_after_first_slot'] if index else 0
+            board = constraints['chronicle_lineage']['analysis_board_when_lineage_nonempty'] if index else 0
+        elif attach_format == ROLLING_SCENE_ATTACH:
+            if constraints.get('rolling_scene_history') != ROLLING_SCENE_HISTORY:
                 raise DirectorInputError('Exact full rolling scene capacity contract required')
+            scene_count = sum(item['scene_id'] == intent['scene_id'] for item in coverage['frame_intents'][:index])
             previous = scene_count + int(index > 0 and coverage['frame_intents'][index-1]['scene_id'] != intent['scene_id'])
             board = int(scene_count > 0)
         initial = len(selected) + previous + board + constraints["generated_still"]
@@ -180,7 +217,7 @@ def coverage_capacity(coverage: dict, catalog: dict, constraints: dict) -> dict:
             "initial_fits": initial <= maximum,
             "repair_fits": repair <= maximum,
         }
-        if rolling:
+        if attach_format != LINEAR_ATTACH:
             row.update(accepted_original_images=previous, rolling_analysis_board_images=board)
         frames.append(row)
         if repair > maximum:
@@ -220,7 +257,7 @@ async def frozen_coverage_capacity(read, context: dict) -> dict | None:
         catalog=catalog,
         catalog_reference=refs["catalog"],
         plan=context["plan"],
-        rolling_scene_history=context.get('review_policy') == 'automatic_clear',
+        attach_format=coverage_attach_format(context),
     )
     return coverage_capacity(coverage, catalog, constraints)
 

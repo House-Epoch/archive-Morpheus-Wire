@@ -217,12 +217,14 @@ class ProductionRuns:
             await validate_authoring_authorization(policy, project_id=project_id, user_id=user_id, revision_stamp=revision_stamp)
         if coverage is not None and catalog is not None and config is not None and budget_plan is not None:
             from pipeline.directing.coverage_capacity import (
+                coverage_attach_format,
                 coverage_capacity,
                 coverage_constraints,
             )
             constraints = coverage_constraints(
                 config=config, executor_reference=refs['executor_config'],
-                catalog=catalog, catalog_reference=refs['catalog'], plan=budget_plan)
+                catalog=catalog, catalog_reference=refs['catalog'], plan=budget_plan,
+                attach_format=coverage_attach_format(authority))
             evidence = coverage_capacity(coverage, catalog, constraints)
             missing.extend('coverage.observer_capacity:' + issue['frame_id'] for issue in evidence['issues'])
         return missing

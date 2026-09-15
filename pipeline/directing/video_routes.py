@@ -26,8 +26,24 @@ SEEDANCE_ADAPTIVE_PROFILE = 'seedance_i2v_adaptive_480p_v3'
 _RETIRED_PROFILES = {'seedance_i2v_v2': 'opening_frame_requires_adaptive_aspect_ratio'}
 
 
+#: Recoverable director-emit classes. A tagged condition is something the
+#: authoring agent can fix by re-deciding against the selected profile's
+#: declared contract; everything else stays a terminal park. The tag exists so
+#: the automatic_clear repair walk never has to match on message prose.
+RENDERER_PROMPT_OVERFLOW = 'renderer_prompt_overflow'
+REFERENCE_SLOT_CONTRACT = 'reference_slot_contract'
+DURATION_PROFILE_CONTRACT = 'duration_profile_contract'
+REPAIR_CLASSES = (RENDERER_PROMPT_OVERFLOW, REFERENCE_SLOT_CONTRACT, DURATION_PROFILE_CONTRACT)
+
+
 class VideoProfileError(ValueError):
     """A selected request cannot execute without an explicit input correction."""
+
+    def __init__(self, *args, repair_class: str | None = None):
+        super().__init__(*args)
+        if repair_class is not None and repair_class not in REPAIR_CLASSES:
+            raise ValueError('Unknown renderer repair class: ' + str(repair_class))
+        self.repair_class = repair_class
 
 
 @dataclass(frozen=True)
@@ -120,10 +136,12 @@ def provider_visual_binding(request_profile_id: str, index: int, role: str) -> d
     """Exact zero-based input slot and only provider-documented image aliases."""
     profile = get_video_profile(request_profile_id)
     if type(index) is not int or not 0 <= index < profile.maximum_inputs or role not in profile.roles:
-        raise VideoProfileError('Reference index or role differs from its selected provider slot')
+        raise VideoProfileError('Reference index or role differs from its selected provider slot',
+            repair_class=REFERENCE_SLOT_CONTRACT)
     if profile.operation == 'temporal_anchors':
         if role != ('opening_anchor', 'closing_anchor')[index]:
-            raise VideoProfileError('Temporal anchors must contain the opening image then the closing image')
+            raise VideoProfileError('Temporal anchors must contain the opening image then the closing image',
+                repair_class=REFERENCE_SLOT_CONTRACT)
         field = ('image', 'last_frame_image')[index]
     elif profile.api_field == 'image':
         field = 'image'
@@ -263,7 +281,8 @@ def compile_video_request(
     if not isinstance(prompt, str) or not prompt.strip():
         raise VideoProfileError('Renderer prompt must be nonempty text')
     if len(prompt) > profile.prompt_max_characters:
-        raise VideoProfileError(f'Prompt has {len(prompt)} Unicode characters; profile permits {profile.prompt_max_characters}. Authorized rewrite required; no content was dropped.')
+        raise VideoProfileError(f'Prompt has {len(prompt)} Unicode characters; profile permits {profile.prompt_max_characters}. Authorized rewrite required; no content was dropped.',
+            repair_class=RENDERER_PROMPT_OVERFLOW)
     if visual_input_mode not in profile.visual_modes:
         raise VideoProfileError('Visual input mode does not match selected profile')
     if not selected_frame_ids or len(set(selected_frame_ids)) != len(selected_frame_ids):
@@ -271,14 +290,17 @@ def compile_video_request(
     if not branch_revision or not branch_revision.get('branch_id'):
         raise VideoProfileError('Renderer request requires its pinned branch revision')
     if isinstance(target_duration_ms, bool) or not isinstance(target_duration_ms, int):
-        raise VideoProfileError('Duration must be integer milliseconds')
+        raise VideoProfileError('Duration must be integer milliseconds', repair_class=DURATION_PROFILE_CONTRACT)
     if not profile.minimum_duration_ms <= target_duration_ms <= profile.maximum_duration_ms or target_duration_ms % 1000:
-        raise VideoProfileError('Duration is outside the exact profile range or whole-second increment; no implicit clamp or trim')
+        raise VideoProfileError('Duration is outside the exact profile range or whole-second increment; no implicit clamp or trim',
+            repair_class=DURATION_PROFILE_CONTRACT)
     refs = [dict(ref) for ref in references]
     if not 1 <= len(refs) <= profile.maximum_inputs:
-        raise VideoProfileError('Complete reference list exceeds selected profile input slots')
+        raise VideoProfileError('Complete reference list exceeds selected profile input slots',
+            repair_class=REFERENCE_SLOT_CONTRACT)
     if profile.operation == 'temporal_anchors' and [ref.get('role') for ref in refs] != ['opening_anchor', 'closing_anchor']:
-        raise VideoProfileError('Temporal anchors require exactly the opening image then the closing image')
+        raise VideoProfileError('Temporal anchors require exactly the opening image then the closing image',
+            repair_class=REFERENCE_SLOT_CONTRACT)
     actual_ids = [ref.get('artifact_id') for ref in refs]
     if actual_ids != list(expected_artifact_ids) or len(set(actual_ids)) != len(actual_ids):
         raise VideoProfileError('Reference order or complete selection differs from the direction')
@@ -300,10 +322,12 @@ def compile_video_request(
             if binding['role'] != reference['role'] or any(
                     binding.get(key) != value for key, value in
                     provider_visual_binding(request_profile_id, index, reference['role']).items()):
-                raise VideoProfileError('Renderer projection changed an exact provider input role or slot')
+                raise VideoProfileError('Renderer projection changed an exact provider input role or slot',
+                    repair_class=REFERENCE_SLOT_CONTRACT)
     for ref in refs:
         if ref.get('role') not in profile.roles:
-            raise VideoProfileError(f'Role {ref.get("role")} is not supported by selected input slot')
+            raise VideoProfileError(f'Role {ref.get("role")} is not supported by selected input slot',
+                repair_class=REFERENCE_SLOT_CONTRACT)
         if not re.fullmatch(r'[a-f0-9]{64}', str(ref.get('sha256', ''))):
             raise VideoProfileError('Every provider input requires its verified cloud SHA-256')
         if ref.get('media_type') not in ('image/png', 'image/jpeg', 'image/webp'):
@@ -323,7 +347,8 @@ def compile_video_request(
         if ref.get('annotation_mode', 'none') != 'none':
             raise VideoProfileError('Annotated provider boards have no passed profile evaluation')
         if profile.operation == 'image_to_video' and ref.get('role') == 'storyboard':
-            raise VideoProfileError('An opening anchor must be a clean accepted frame')
+            raise VideoProfileError('An opening anchor must be a clean accepted frame',
+                repair_class=REFERENCE_SLOT_CONTRACT)
     if source_duration_ms is not None:
         raise VideoProfileError('Selected profile has no source-video input')
     end_ms = target_duration_ms if delivered_end_ms is None else delivered_end_ms

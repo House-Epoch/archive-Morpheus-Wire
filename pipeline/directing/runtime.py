@@ -1004,7 +1004,9 @@ async def _execute_with_usage(persistence, *, context: dict, project_dir: Path) 
                 if result['status'] == 'complete':
                     if context['operation'] == 'clips' and runtime.context.get('review_policy') == 'automatic_clear':
                         from pipeline.production.autonomous_output import assemble
-                        result['assembly_reference'] = await assemble(runtime)
+                        # The lane's own accepted counts travel with assembly so
+                        # an export failure cannot report a complete lane as 0/0.
+                        result['assembly_reference'] = await assemble(runtime, progress=result)
                     from pipeline.production.automatic_continuation import (
                         request_continuation,
                     )
@@ -1092,7 +1094,12 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
                 AVAuditError, ClipAcceptanceError, ProductionOutputError)) else type(exc).__name__
         cause = {}
         from pipeline.directing.duration import DurationBlock
-        if isinstance(exc, DurationBlock):
+        from pipeline.production.autonomous_output import AssemblyIncomplete
+        if isinstance(exc, AssemblyIncomplete):
+            # Post-lane assembly: report the clip lane's real progress and the
+            # exact export kind that stopped, not a discarded 0/0 (#838).
+            cause = exc.report()
+        elif isinstance(exc, DurationBlock):
             cause = {**exc.details, 'reason': exc.reason_code, 'reason_code': exc.reason_code, 'repair_classification': 'capability_block'
                 if exc.reason_code == 'capability_block' else 'contract_repair'}
         elif isinstance(exc, HandoffContractError) and exc.code:

@@ -1,4 +1,10 @@
-"""Recoverable director rewrites for measured renderer prompt overflow."""
+"""Recoverable director rewrites for measured renderer contract failures.
+
+The validator in ``video_routes`` tags every condition an authoring agent can
+itself correct — prompt overflow, reference slot/role/count, and profile
+duration. Those tags, not message prose, decide whether automatic_clear walks a
+durable director rewrite. Untagged conditions stay terminal parks.
+"""
 from __future__ import annotations
 
 import json
@@ -8,8 +14,61 @@ from pipeline.directing.media import ImageSelection
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.directing.video_compile import compile_video_direction
 from pipeline.directing.video_media import prepare_video_director
-from pipeline.directing.video_routes import VideoProfileError
+from pipeline.directing.video_routes import (
+    DURATION_PROFILE_CONTRACT,
+    REFERENCE_SLOT_CONTRACT,
+    RENDERER_PROMPT_OVERFLOW,
+    VideoProfileError,
+)
 from pipeline.production.spend_envelope import plan_contract_repair_call_cap
+
+_SHARED_INSTRUCTION = (
+    'Preserve all required facts, identity, dialogue, look, timing and bindings. '
+    'Do not remove a story requirement or claim an unmeasured value.')
+_SEMANTICS_PROMPT_INSTRUCTION = 'Shorten selection.visual_guidance and other authored direction prose. '
+_LEGACY_PROMPT_INSTRUCTION = (
+    'Write the entire provider-ready prompt in selection.visual_guidance. '
+    'The compiler appends no prose or metadata. ')
+_PROMPT_TAIL = ('The complete compiled prompt must fit the selected limit. '
+                'Do not claim an unmeasured character count. ')
+_REFERENCE_INSTRUCTION = (
+    'Re-bind selection.references to the input_slots of the route you select. '
+    'Use only the roles that slot declares, keep the reference count within its max_count, and keep the '
+    'declared slot order. When the authored anchors cannot all bind to your first choice, select an '
+    'eligible route whose input_slots accept them instead of dropping or reordering a required reference. ')
+_DURATION_INSTRUCTION = (
+    'Return a target_duration_ms inside the selected route minimum/maximum output duration, in whole '
+    'seconds. When no eligible route range contains the authorized timing, return blocked with '
+    'duration_authority_conflict; never clamp, trim or re-time authored dialogue to fit a route. ')
+
+
+def repair_class(exc: Exception) -> str | None:
+    """Only a tagged recoverable condition may walk a paid director rewrite."""
+    tagged = getattr(exc, 'repair_class', None)
+    if tagged:
+        return tagged
+    # Historical callers and recorded evidence raise the overflow message
+    # without the tag; its exact measured prefix stays recognised.
+    if isinstance(exc, VideoProfileError) and str(exc).startswith('Prompt has '):
+        return RENDERER_PROMPT_OVERFLOW
+    return None
+
+
+def _profile_contract(task: dict, decision: dict | None) -> dict:
+    """The selected and eligible routes' own declared slot/timing contracts."""
+    options = [row for row in task['EXECUTION'].get('operation_options', [])
+               if row.get('enabled') and row.get('eligibility') == 'eligible']
+    selection = (decision or {}).get('selection') if isinstance(decision, dict) else None
+    return {'selected_request_profile_id': (selection or {}).get('request_profile_id'),
+        'selected_route_id': (selection or {}).get('route_id'),
+        'eligible_profiles': [{'request_profile_id': row.get('request_profile_id'),
+            'route_id': row.get('route_id'), 'input_slots': row.get('input_slots'),
+            'permitted_visual_modes': row.get('permitted_visual_modes'),
+            'minimum_duration_ms': (row.get('capability') or {}).get('min_output_duration_ms'),
+            'maximum_duration_ms': (row.get('capability') or {}).get('max_output_duration_ms'),
+            'duration_increment_ms': 1000,
+            'maximum_prompt_characters': (row.get('prompt_contract') or {}).get('maximum')}
+            for row in options]}
 
 
 def _duration_execution_matches(compiled: dict, required: dict | None) -> bool:
@@ -21,7 +80,7 @@ def _duration_execution_matches(compiled: dict, required: dict | None) -> bool:
 
 async def compile_with_repairs(runtime, prepared, directed, *, target, revision, route, allow_new=True,
                                required_duration_execution=None):
-    """Compile through durable prompt repairs.
+    """Compile through durable director contract repairs.
 
     When a paid video request already exists, pass its duration_execution as
     required_duration_execution. A thinner prompt compiler must not stop on an
@@ -33,12 +92,12 @@ async def compile_with_repairs(runtime, prepared, directed, *, target, revision,
     repair_cap = plan_contract_repair_call_cap(runtime.context['plan'])
     for index in range(repair_cap + 1):
         decision = await runtime.read(directed['output_reference'], 'observation')
-        walk_reason = None
+        walk_reason, walk_class = None, None
         try:
             compiled = await compile_video_direction(prepared, decision)
         except VideoProfileError as exc:
-            if (runtime.context.get('review_policy') != 'automatic_clear'
-                    or not str(exc).startswith('Prompt has ')):
+            walk_class = repair_class(exc)
+            if runtime.context.get('review_policy') != 'automatic_clear' or walk_class is None:
                 raise
             walk_reason = exc
         else:
@@ -54,7 +113,7 @@ async def compile_with_repairs(runtime, prepared, directed, *, target, revision,
         if index == repair_cap:
             if isinstance(walk_reason, VideoProfileError):
                 raise DirectorInputError(
-                    'Clip director exhausted its authorized prompt repair allowance') from walk_reason
+                    'Clip director exhausted its authorized contract repair allowance') from walk_reason
             raise walk_reason
 
         # Exact predecessor identity makes every restart walk the same paid
@@ -77,20 +136,23 @@ async def compile_with_repairs(runtime, prepared, directed, *, target, revision,
                 from pipeline.directing.director_renderer_prompt import POLICY
                 task['EXECUTION']['director_renderer_prompt'] = dict(POLICY)
             task['EXECUTION']['renderer_capacity'] = video_renderer_capacity(task)
-            rewrite_instruction = (
-                'Shorten selection.visual_guidance and other authored direction prose. '
-                if semantics else
-                'Write the entire provider-ready prompt in selection.visual_guidance. '
-                'The compiler appends no prose or metadata. ')
+            if walk_class == REFERENCE_SLOT_CONTRACT:
+                rewrite_instruction = _REFERENCE_INSTRUCTION
+            elif walk_class == DURATION_PROFILE_CONTRACT:
+                rewrite_instruction = _DURATION_INSTRUCTION
+            else:
+                rewrite_instruction = (
+                    _SEMANTICS_PROMPT_INSTRUCTION if semantics else _LEGACY_PROMPT_INSTRUCTION) + _PROMPT_TAIL
+            # The route's own declared contract rides with the measurement so
+            # the rewrite binds slots/timing instead of guessing at them.
             task['EXECUTION']['compiler_feedback'] = {
-                'format': 'ms.renderer_prompt_repair/v1', 'actor': 'machine',
+                'format': 'ms.director_contract_repair/v1', 'actor': 'machine',
+                'repair_class': walk_class,
                 'previous_attempt_id': predecessor,
                 'previous_decision_reference': directed['output_reference'],
                 'previous_decision': decision, 'measurement': str(walk_reason),
-                'instruction': rewrite_instruction +
-                    'Preserve all required facts, identity, dialogue, look, timing and bindings. '
-                    'The complete compiled prompt must fit the selected limit. '
-                    'Do not remove a story requirement or claim an unmeasured character count.'}
+                'profile_contract': _profile_contract(task, decision),
+                'instruction': rewrite_instruction + _SHARED_INSTRUCTION}
             prepared = await prepare_video_director(cloud=runtime.cloud, **{
                 key: runtime.identity[key] for key in ('project_id', 'user_id')}, task=task,
                 selections=[ImageSelection(row['reference'], tuple(row['source_ids']),
