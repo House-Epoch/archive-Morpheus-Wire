@@ -418,6 +418,201 @@ def render_frame_storyboard_pdf(
     return bytes(pdf.output())
 
 
+# US Letter page rasterization for model transport (same 2x3 layout as the PDF).
+# Keep DPI modest so director max_pixels (~1e6 in tests) still admits a full page.
+_STORYBOARD_PAGE_DPI = 96
+_STORYBOARD_PAGE_JPEG_QUALITY = 85
+_LETTER_W_MM_STORYBOARD = 215.9
+_LETTER_H_MM_STORYBOARD = 279.4
+_MM_PER_INCH_STORYBOARD = 25.4
+
+
+def _storyboard_page_font(size: int, *, bold: bool = False):
+    from PIL import ImageFont
+
+    names = (
+        ("DejaVuSans-Bold.ttf", "DejaVuSans.ttf") if bold else ("DejaVuSans.ttf",)
+    )
+    for name in names:
+        try:
+            return ImageFont.truetype(name, size=size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def _mm_to_px(mm: float) -> int:
+    return max(1, round(mm / _MM_PER_INCH_STORYBOARD * _STORYBOARD_PAGE_DPI))
+
+
+def _fit_text_lines(draw, text: str, font, max_width: int, max_lines: int) -> list[str]:
+    """Wrap ``text`` to at most ``max_lines`` lines that fit ``max_width``."""
+    text = " ".join(str(text or "").split())
+    if not text or max_lines < 1:
+        return []
+    words = text.split(" ")
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        candidate = word if not current else current + " " + word
+        if draw.textlength(candidate, font=font) <= max_width:
+            current = candidate
+            continue
+        if current:
+            lines.append(current)
+            current = word
+        else:
+            # Hard-break an oversized token.
+            piece = word
+            while piece and len(lines) < max_lines:
+                lo, hi = 1, len(piece)
+                fit = 1
+                while lo <= hi:
+                    mid = (lo + hi) // 2
+                    if draw.textlength(piece[:mid], font=font) <= max_width:
+                        fit = mid
+                        lo = mid + 1
+                    else:
+                        hi = mid - 1
+                lines.append(piece[:fit])
+                piece = piece[fit:]
+            current = piece
+        if len(lines) >= max_lines:
+            break
+    if current and len(lines) < max_lines:
+        lines.append(current)
+    if len(words) > 0 and (
+        len(lines) >= max_lines and (current and current not in lines or len(lines) == max_lines)
+    ):
+        # Ellipsize the last visible line when content was truncated.
+        consumed = " ".join(lines)
+        if consumed != text and lines:
+            tail = lines[-1]
+            while tail and draw.textlength(tail + "...", font=font) > max_width:
+                tail = tail[:-1]
+            lines[-1] = (tail + "...") if tail else "..."
+    return lines[:max_lines]
+
+
+def _draw_storyboard_panel_image(
+    canvas,
+    panel: StoryboardPanel,
+    *,
+    x: int,
+    y: int,
+    cell_w: int,
+    image_h: int,
+) -> None:
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw, ImageOps, UnidentifiedImageError
+
+    draw = ImageDraw.Draw(canvas)
+    pad = _mm_to_px(_PANEL_IMAGE_PAD_MM)
+    box_w = max(1, cell_w - 2 * pad)
+    box_h = max(1, image_h - 2 * pad)
+    try:
+        with Image.open(BytesIO(panel.image)) as original:
+            cell = ImageOps.contain(
+                original.convert("RGB"), (box_w, box_h), method=Image.Resampling.LANCZOS
+            )
+    except (OSError, UnidentifiedImageError) as exc:
+        raise ExportArchiveError(f"storyboard panel image is unreadable: {exc}") from exc
+    if cell.width <= 0 or cell.height <= 0:
+        raise ExportArchiveError("storyboard panel image has no pixels")
+    draw_x = x + (cell_w - cell.width) // 2
+    draw_y = y + (image_h - cell.height) // 2
+    # Grey rule around the art, matching the PDF cell border.
+    draw.rectangle(
+        [draw_x - pad, draw_y - pad, draw_x + cell.width + pad - 1, draw_y + cell.height + pad - 1],
+        outline=(190, 190, 190),
+        width=1,
+    )
+    canvas.paste(cell, (draw_x, draw_y))
+
+    heading_font = _storyboard_page_font(11, bold=True)
+    caption_font = _storyboard_page_font(9)
+    text_x = x + 2
+    text_max_w = max(1, cell_w - 4)
+    ty = y + image_h + _mm_to_px(1.5)
+    for line in _fit_text_lines(draw, panel.heading, heading_font, text_max_w, 1):
+        draw.text((text_x, ty), line, fill=(20, 20, 20), font=heading_font)
+        ty += 12
+    caption = str(panel.caption or "").strip()
+    if not caption:
+        return
+    for line in _fit_text_lines(draw, caption, caption_font, text_max_w, 2):
+        draw.text((text_x, ty), line, fill=(40, 40, 40), font=caption_font)
+        ty += 11
+
+
+def render_frame_storyboard_page_images(
+    panels: Sequence[StoryboardPanel],
+    *,
+    title: str = "",
+) -> list[bytes]:
+    """Dual-render the shared six-panel storyboard as ordered JPEG page images.
+
+    Same 2x3 US-Letter geometry as ``render_frame_storyboard_pdf``, produced with
+    Pillow so model transport can attach ``input_image`` parts instead of an
+    ``input_file`` PDF (which baited pdf_browse-shaped JSON on xAI).
+    """
+    from PIL import Image, ImageDraw
+
+    if not panels:
+        raise ExportArchiveError("storyboard page images require at least one frame image")
+
+    page_w = _mm_to_px(_LETTER_W_MM_STORYBOARD)
+    page_h = _mm_to_px(_LETTER_H_MM_STORYBOARD)
+    margin = _mm_to_px(16.0)  # PAGE_MARGIN_MM from StandardReportPDF
+    content_w = page_w - 2 * margin
+    gutter_x = _mm_to_px(_PANEL_GUTTER_X_MM)
+    gutter_y = _mm_to_px(_PANEL_GUTTER_Y_MM)
+    caption_h = _mm_to_px(_PANEL_CAPTION_MM)
+    cell_w = (content_w - gutter_x * (STORYBOARD_GRID_COLUMNS - 1)) // STORYBOARD_GRID_COLUMNS
+
+    pages: list[bytes] = []
+    for index, panel in enumerate(panels):
+        slot = index % STORYBOARD_PANELS_PER_PAGE
+        if slot == 0:
+            canvas = Image.new("RGB", (page_w, page_h), (255, 255, 255))
+            draw = ImageDraw.Draw(canvas)
+            cursor_y = margin
+            if title:
+                title_font = _storyboard_page_font(14, bold=True)
+                for line in _fit_text_lines(draw, title, title_font, content_w, 2):
+                    draw.text((margin, cursor_y), line, fill=(0, 0, 0), font=title_font)
+                    cursor_y += 16
+                cursor_y += _mm_to_px(2.0)
+            grid_top = cursor_y
+            grid_h = page_h - margin - grid_top
+            cell_h = (
+                grid_h - gutter_y * (STORYBOARD_GRID_ROWS - 1)
+            ) // STORYBOARD_GRID_ROWS
+        column = slot % STORYBOARD_GRID_COLUMNS
+        row = slot // STORYBOARD_GRID_COLUMNS
+        _draw_storyboard_panel_image(
+            canvas,
+            panel,
+            x=margin + column * (cell_w + gutter_x),
+            y=grid_top + row * (cell_h + gutter_y),
+            cell_w=cell_w,
+            image_h=max(1, cell_h - caption_h),
+        )
+        if slot == STORYBOARD_PANELS_PER_PAGE - 1 or index == len(panels) - 1:
+            from io import BytesIO
+
+            buffer = BytesIO()
+            canvas.save(
+                buffer,
+                format="JPEG",
+                quality=_STORYBOARD_PAGE_JPEG_QUALITY,
+                optimize=True,
+            )
+            pages.append(buffer.getvalue())
+    return pages
+
+
 # -- Story Atom walkers (CLI/testbed parity with the web zip routes) ---------
 
 
@@ -1101,5 +1296,6 @@ __all__ = [
     "write_comic_pdf",
     "write_frame_storyboard_pdf",
     "render_frame_storyboard_pdf",
+    "render_frame_storyboard_page_images",
     "zip_safe_name",
 ]

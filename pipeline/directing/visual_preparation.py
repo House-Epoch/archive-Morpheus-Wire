@@ -175,7 +175,11 @@ def _catalog_plate_references(catalog):
 
 async def build_visual_owner_catalog(runtime):
     """Persist a complete labelled PDF survey of every unique catalog plate."""
-    from pipeline.directing.catalog_pdf import catalog_document, persist_storyboard_catalog_pdf
+    from pipeline.directing.catalog_pdf import (
+        catalog_document,
+        persist_storyboard_catalog_page_images,
+        persist_storyboard_catalog_pdf,
+    )
     from pipeline.export_archives import StoryboardPanel
 
     refs = runtime.context['refs']
@@ -216,14 +220,19 @@ async def build_visual_owner_catalog(runtime):
             'artifact_reference': reference, 'entity_ids': plate['entities'], 'variant_ids': plate['variants'],
             'tags': plate['component_ids'], 'roles': plate['roles'], 'logical_paths': paths,
             'source_ids': plate['source_ids']})
+    title = 'Visual owner reference catalog'
     document = await persist_storyboard_catalog_pdf(
         cloud=runtime.cloud, project_id=runtime.identity['project_id'],
-        user_id=runtime.identity['user_id'], panels=panels, title='Visual owner reference catalog')
+        user_id=runtime.identity['user_id'], panels=panels, title=title)
+    page_images = await persist_storyboard_catalog_page_images(
+        cloud=runtime.cloud, project_id=runtime.identity['project_id'],
+        user_id=runtime.identity['user_id'], panels=panels, title=title)
     return catalog_document(
         format='ms.visual_owner_catalog/v1', document=document, panels=metadata,
-        catalog_reference=catalog_reference,
-        guidance=('Complete visual survey. Inspect the PDF and use panel JSON for exact tags, '
-                  'paths and artifact identity.'))
+        page_images=page_images, catalog_reference=catalog_reference,
+        guidance=('Complete visual survey. Catalog pages are attached as images; use panel JSON '
+                  'for exact tags, paths and artifact identity. Return only the response schema '
+                  'JSON — never emit tool calls or pdf_browse.'))
 
 
 async def consume_visual_review(runtime):

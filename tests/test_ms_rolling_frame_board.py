@@ -100,11 +100,14 @@ async def test_exact_scene_history_reaches_real_director_transport_and_cold_rest
     images = image_parts(sent)
     assert base64.b64decode(images[0]['image_url']['url'].split(',',1)[1]) == pixels('red',(64,48))
     assert base64.b64decode(images[1]['image_url']['url'].split(',',1)[1]) == pixels('blue',(64,48))
-    assert prepared.attachments[-1].manifest()['annotated'] is True
+    assert any(image.manifest()['annotated'] is True for image in prepared.attachments)
     catalog = result['scene_storyboard']['frames_catalog']
     assert len(prepared.documents) == 1
     assert prepared.documents[0].artifact.artifact_id == catalog['document']['artifact_id']
     assert prepared.documents[0].source_ids == ('frame_0002', 'frame_0003')
+    page_ids = [row['reference']['artifact_id'] for row in catalog['page_images']]
+    assert page_ids
+    assert [image.artifact.artifact_id for image in prepared.attachments if image.artifact.role == 'catalog_page'] == page_ids
     reference = await runtime.put(prepared.record())
     restored = await restore_image_director(cloud=CloudArtifacts(cloud.client,namespace=cloud.namespace),
         project_id='test-project',user_id=runtime.identity['user_id'],input_reference=reference,limits=limits)
@@ -256,11 +259,12 @@ async def test_native_chronicle_keeps_exact_history_without_duplicate_full_image
         task=value, selections=result['selections'], required_visual_artifact_ids=[],
         observation_references=result['observation_references'], limits=limits)
     images = image_parts(prepared.messages()[1]['content'])
-    assert len(images) == 2  # chosen immediate predecessor plus Chronicle board
+    assert len(images) == 3  # predecessor + Chronicle board + catalog page image
     assert base64.b64decode(images[0]['image_url']['url'].split(',', 1)[1]) == pixels('blue', (64, 48))
-    assert len(prepared.attachments) == 2  # direct predecessor + chronicle board only
+    assert len(prepared.attachments) == 3  # direct predecessor + chronicle board + catalog page
     assert len(prepared.documents) == 1
     assert prepared.documents[0].source_ids == tuple(chronicle['panel_order'])
+    assert sum(1 for image in prepared.attachments if image.artifact.role == 'catalog_page') == 1
     ref = await runtime.put(prepared.record())
     expected = prepared.messages()
     del prepared

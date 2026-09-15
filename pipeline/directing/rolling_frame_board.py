@@ -118,7 +118,11 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
 
 async def build_accepted_frames_catalog(runtime, slots, cells):
     """Persist a complete labelled PDF survey of the current accepted frames."""
-    from pipeline.directing.catalog_pdf import catalog_document, persist_storyboard_catalog_pdf
+    from pipeline.directing.catalog_pdf import (
+        catalog_document,
+        persist_storyboard_catalog_page_images,
+        persist_storyboard_catalog_pdf,
+    )
     from pipeline.export_archives import StoryboardPanel
 
     if not slots:
@@ -151,10 +155,16 @@ async def build_accepted_frames_catalog(runtime, slots, cells):
             'tags': list(cell.get('component_ids') or []),
             'roles': ['frame'], 'logical_paths': paths,
             'source_ids': [slot['frame_id']], 'acceptance_id': slot['accepted_take_id']})
+    title = 'Accepted frames catalog'
     document = await persist_storyboard_catalog_pdf(
         cloud=cloud, project_id=identity['project_id'], user_id=identity['user_id'],
-        panels=panels, title='Accepted frames catalog')
+        panels=panels, title=title)
+    page_images = await persist_storyboard_catalog_page_images(
+        cloud=cloud, project_id=identity['project_id'], user_id=identity['user_id'],
+        panels=panels, title=title)
     return catalog_document(
         format='ms.frames_catalog/v1', document=document, panels=metadata,
-        guidance=('Complete accepted-frame survey. Inspect the PDF and use panel JSON for exact '
-                  'frame ids, tags, paths and artifact identity.'))
+        page_images=page_images,
+        guidance=('Complete accepted-frame survey. Catalog pages are attached as images; use panel '
+                  'JSON for exact frame ids, tags, paths and artifact identity. Return only the '
+                  'response schema JSON — never emit tool calls or pdf_browse.'))
