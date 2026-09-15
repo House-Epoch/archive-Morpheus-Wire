@@ -14,14 +14,17 @@ from pipeline.directing.media import DirectorMediaLimits
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.directing.rolling_frame_board import prepare_rolling_frame_board
 from pipeline.directing.visual_preparation import build_visual_owner_catalog
+from pipeline.directing.paid import request_for
 from pipeline.export_archives import (
     STORYBOARD_GRID_COLUMNS,
     STORYBOARD_PANELS_PER_PAGE,
     StoryboardPanel,
+    render_frame_storyboard_page_images,
     render_frame_storyboard_pdf,
     write_frame_storyboard_pdf,
 )
 from pipeline.production.board import canonical
+from tests.test_ms_paid_director import route
 from tests.test_ms_director_media import fixture, pixels
 from tests.test_ms_rolling_frame_board import history
 from tests.test_ms_visual_preparation import setup as visual_setup
@@ -41,6 +44,20 @@ def test_render_frame_storyboard_pdf_is_deterministic_and_write_still_lands(tmp_
     assert first == second and first.startswith(b'%PDF-')
     path = write_frame_storyboard_pdf(panels, tmp_path / 'catalog.pdf', title='Catalog')
     assert path.read_bytes() == first
+
+
+def test_render_frame_storyboard_page_images_pages_for_more_than_six_panels():
+    buffer = BytesIO()
+    Image.new('RGB', (64, 48), (12, 80, 160)).save(buffer, format='PNG')
+    panels = [StoryboardPanel(image=buffer.getvalue(), heading=f'#{index}', caption='path=x.png')
+              for index in range(1, 14)]
+    pages = render_frame_storyboard_page_images(panels, title='Catalog')
+    assert len(pages) == 3  # 13 panels, six per sheet
+    assert pages == render_frame_storyboard_page_images(panels, title='Catalog')
+    for page in pages:
+        assert page.startswith(bytes([0xFF, 0xD8]))
+        image = Image.open(BytesIO(page))
+        assert image.format == 'JPEG' and image.size[0] * image.size[1] >= 512
 
 
 async def _harbor_catalog(runtime, cloud, count=33):
@@ -83,6 +100,8 @@ async def test_reference_catalog_pdf_packages_every_active_plate(monkeypatch):
     assert delivery['catalog_reference'] == runtime.context['refs']['catalog_draft']
     assert [row['artifact_id'] for row in delivery['panels']] == [plate.artifact_id for plate in plates]
     assert delivery['panel_order'] == ['panel_' + str(index) for index in range(1, 34)]
+    assert [row['page'] for row in delivery['page_images']] == list(range(1, 7))
+    assert len(delivery['page_images']) == 6
     first = delivery['panels'][0]
     assert first['entity_ids'] == ['cast_plate_0'] and first['variant_ids'] == ['variant_plate_0']
     assert first['roles'] == ['identity']
@@ -101,6 +120,7 @@ async def test_reference_catalog_pdf_packages_every_active_plate(monkeypatch):
     rebuilt = await build_visual_owner_catalog(runtime)
     assert rebuilt['panels'][0]['artifact_id'] == replacement.artifact_id
     assert rebuilt['document'] != delivery['document']
+    assert rebuilt['page_images'][0]['reference'] != delivery['page_images'][0]['reference']
     assert [row['artifact_id'] for row in rebuilt['panels'][1:]] == [plate.artifact_id for plate in plates[1:]]
 
 
@@ -135,14 +155,26 @@ async def test_visual_owner_prepare_uses_reference_pdf_instead_of_thirty_three_i
     # Harbor Glass-scale catalogs used to fail here: 33 plates > max_images 32.
     prepared = await owner.prepare_story_owner(cloud=runtime.cloud, project_id='test-project',
         user_id=runtime.identity['user_id'], runtime_context=bound, limits=limits)
-    assert prepared.attachments == ()
     assert len(prepared.documents) == 1
     assert prepared.documents[0].artifact.artifact_id == delivery['document']['artifact_id']
+    assert len(prepared.attachments) == 6
+    assert all(image.artifact.role == 'catalog_page' for image in prepared.attachments)
+    assert [image.artifact.artifact_id for image in prepared.attachments] == [
+        row['reference']['artifact_id'] for row in delivery['page_images']]
     assert list(prepared.required_visual_artifact_ids) == [plate.artifact_id for plate in plates]
     assert 'complete reference survey' in prepared.assembled.instruction
+    assert 'Never emit tool calls' in prepared.assembled.instruction
     record = prepared.record()
     assert record['document_attachments'][0]['representation'] == 'catalog_document'
+    assert all(row['representation'] == 'catalog_page' for row in record['attachments'])
     assert 'data:image' not in canonical(record).decode()
+    request = request_for(prepared, {}, route())
+    content = request.payload['input'][1]['content']
+    assert not any(part.get('type') == 'input_file' for part in content)
+    images = [part for part in content if part.get('type') == 'input_image']
+    assert len(images) == 6
+    assert request.payload['tools'] == []
+    assert 'pdf_browse' in request.payload['input'][0]['content']
     with pytest.raises(DirectorInputError, match='image count exceeded'):
         await owner.prepare_story_owner(cloud=runtime.cloud, project_id='test-project',
             user_id=runtime.identity['user_id'],
@@ -159,6 +191,7 @@ async def test_frames_catalog_pdf_packages_current_accepted_takes_and_rebuilds(m
     assert catalog['format'] == 'ms.frames_catalog/v1'
     assert catalog['layout'] == storyboard_catalog_layout()
     assert catalog['panel_order'] == ['panel_1', 'panel_2']
+    assert [row['page'] for row in catalog['page_images']] == [1]
     assert [row['frame_id'] for row in catalog['panels']] == ['frame_0002', 'frame_0003']
     assert [row['artifact_id'] for row in catalog['panels']] == [first.artifact_id, second.artifact_id]
     assert catalog['panels'][0]['logical_paths'] and catalog['panels'][0]['entity_ids']

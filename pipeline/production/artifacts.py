@@ -14,7 +14,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from persistence.assets import MORPHEUSWIRE_PROJECT_ASSETS_TABLE
 
 _COMPONENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,159}\Z")
-_ROLES = frozenset({"source", "graph", "catalog", "look", "intent", "package", "manifest", "observation", "recipe", "identity", "state", "place", "frame", "clip", "video_sample", "analysis_board", "provider_storyboard", "pdf", "export", "checkpoint", "timeline"})
+_ROLES = frozenset({"source", "graph", "catalog", "look", "intent", "package", "manifest", "observation", "recipe", "identity", "state", "place", "frame", "clip", "video_sample", "analysis_board", "provider_storyboard", "catalog_page", "pdf", "export", "checkpoint", "timeline"})
 
 
 class ArtifactError(RuntimeError):

@@ -17,8 +17,10 @@ from pipeline.directing.media import (
     DirectorMediaLimits,
     PreparedImageDirector,
     _dimensions,
+    _hydrate_catalog_page_images,
     _json,
 )
+from pipeline.export_archives import STORYBOARD_PANELS_PER_PAGE
 from pipeline.directing.paid import PaidImageDirector
 from pipeline.directing.prompts import AssembledDirector, DirectorInputError
 from pipeline.directing.visual_capacity import (
@@ -99,13 +101,17 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
         catalog_ids = []
         catalog_delivery = runtime.get('visual_catalog')
         if catalog_delivery is not None:
+            panels = catalog_delivery.get('panels', []) if isinstance(catalog_delivery, dict) else []
+            page_images = catalog_delivery.get('page_images') if isinstance(catalog_delivery, dict) else None
+            expected_pages = ((len(panels) + STORYBOARD_PANELS_PER_PAGE - 1) // STORYBOARD_PANELS_PER_PAGE
+                              if panels else 0)
             if (not isinstance(catalog_delivery, dict)
                     or catalog_delivery.get('format') != 'ms.visual_owner_catalog/v1'
                     or catalog_delivery.get('catalog_reference') != runtime.get('catalog_draft_reference')
                     or catalog_delivery.get('layout') != storyboard_catalog_layout()
-                    or catalog_delivery.get('panel_order') != [row.get('panel_id') for row in catalog_delivery.get('panels', [])]):
+                    or catalog_delivery.get('panel_order') != [row.get('panel_id') for row in panels]
+                    or not isinstance(page_images, list) or len(page_images) != expected_pages):
                 raise DirectorInputError('Visual owner catalog document manifest is invalid')
-            panels = catalog_delivery['panels']
             catalog_ids = [row.get('artifact_id') for row in panels]
             if (not panels or any(not isinstance(identity, str) or not identity for identity in catalog_ids)
                     or len(catalog_ids) != len(set(catalog_ids))
@@ -124,6 +130,14 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
                 raise DirectorInputError('Visual owner catalog differs from its exact durable PDF')
             documents.append(AttachedDocument(artifact, tuple(catalog_ids), content))
             total += len(content)
+            # Page images are model transport for the durable PDF survey.
+            pages = await _hydrate_catalog_page_images(
+                cloud, project_id, user_id, page_images, limits=limits, total=total,
+                source_prefix='visual_catalog_page_')
+            if {image.artifact.artifact_id for image in pages} & {image.artifact.artifact_id for image in attachments}:
+                raise DirectorInputError('Visual catalog page images collide with plate attachments')
+            attachments.extend(pages)
+            total += sum(len(page.content) for page in pages)
         required_ids = catalog_ids or actual_ids
         if 'reference_artifact_ids' in runtime and runtime['reference_artifact_ids'] != required_ids:
             raise DirectorInputError('Visual owner must receive all declared exact references')
@@ -199,8 +213,10 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
     if visual and runtime.get('visual_catalog'):
         instruction += (
             '\n\nUse visual_catalog as the complete reference survey. '
-            'Inspect the attached PDF and use panel JSON for exact tags, paths and artifact identity. '
-            'Every unique current draft plate is present; do not assume a plate was dropped to fit an image cap.'
+            'Catalog pages are already attached as images; use panel JSON for exact tags, paths and '
+            'artifact identity. Every unique current draft plate is present; do not assume a plate was '
+            'dropped to fit an image cap. Never emit tool calls or pdf_browse — return only the '
+            'response schema JSON object.'
         )
     if 'renderer_authoring_constraints' in runtime:
         from pipeline.directing.renderer_projection import clip_authoring_constraints

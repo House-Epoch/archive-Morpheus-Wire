@@ -125,10 +125,11 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
                 or any(row['status'] != 'accepted' for row in panels)
                 or not set(chronicle['direct_image_artifact_ids']) <= {row['source_artifact_id'] for row in panels}):
             raise DirectorInputError('Video Chronicle requires exact accepted ordering and selected direct references')
-    documents = await _attach_frames_catalog(
+    documents, catalog_pages = await _attach_frames_catalog(
         cloud, project_id, user_id, value['BOARDS'].get('rolling_scene') or {},
         limits=limits.images, total=total)
-    total += sum(len(document.content) for document in documents)
+    total += (sum(len(document.content) for document in documents)
+              + sum(len(page.content) for page in catalog_pages))
     catalog_reference = value['CATALOG'].get('reference')
     look_reference = value['LOOK'].get('reference')
     if not isinstance(catalog_reference, dict) or not isinstance(look_reference, dict):
@@ -323,6 +324,12 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
     if any(image.artifact.role in {'analysis_board', 'provider_storyboard'} and image.artifact.artifact_id not in board_ids
            for image in attached):
         raise DirectorInputError('Every attached board requires durable source-cell provenance')
+    page_ids = {image.artifact.artifact_id for image in catalog_pages}
+    if page_ids & {image.artifact.artifact_id for image in attached}:
+        raise DirectorInputError('Catalog page images collide with selected video attachments')
+    attached.extend(catalog_pages)
+    for page in catalog_pages:
+        media.append(page.manifest())
     value['MEDIA'] = {'artifacts': media, 'temporal_evidence': source_evidence,
                       'transport': 'images-and-limited-temporal-samples/v1'}
     if documents:

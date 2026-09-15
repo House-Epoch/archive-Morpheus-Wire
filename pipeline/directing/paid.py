@@ -305,11 +305,11 @@ def request_for(prepared, input_reference: dict, route: DirectorModelRoute, *, i
             raise DirectorInputError('xAI image understanding requires at least 512 pixels per attachment')
     documents = tuple(getattr(prepared, 'transport_documents', lambda: ())())
     for document in documents:
+        # Provenance/SA still require the durable PDF; model transport must not
+        # send input_file (xAI treats file attachments as pdf_browse bait).
         if (document.artifact.role != 'pdf' or document.artifact.media_type != 'application/pdf'
                 or not document.content.startswith(b'%PDF-')):
             raise DirectorInputError('xAI owner document input requires an exact durable PDF')
-    if documents and image_transport is None:
-        raise DirectorInputError('Owner documents require immutable signed cloud transport')
     messages = prepared.messages()
     if route.image_transport is not None:
         if image_transport is None:
@@ -328,17 +328,23 @@ def request_for(prepared, input_reference: dict, route: DirectorModelRoute, *, i
             image_index += 1
     if image_transport is not None and image_index != len(prepared.transport_attachments()):
         raise DirectorInputError('Every full image must reach the provider in the original order')
-    if documents:
+    if documents and image_transport is not None:
         transported = image_transport.get('documents', [])
         if len(transported) != len(documents):
-            raise DirectorInputError('Every owner document must reach the provider in the original order')
-        content.extend({'type': 'input_file', 'file_url': item['url']} for item in transported)
+            raise DirectorInputError('Cloud transport must retain every owner document for provenance')
+        # Deliberately omit input_file parts — catalog pages travel as input_image.
     parameters = {'model': route.model, 'max_output_tokens': route.max_output_tokens, 'store': True,
                   'truncation': 'disabled', 'tools': [], 'text': {'format': {'type': 'json_object'}}}
     if route.stream:
         parameters['stream'] = True
+    system_content = messages[0]['content']
+    if documents:
+        system_content += (
+            '\n\nCatalog pages are attached as images. Never emit tool calls or pdf_browse. '
+            'Return only the JSON object matching the response schema.'
+        )
     payload = {**parameters, 'input': [
-        {'role': 'system', 'content': messages[0]['content']}, {'role': 'user', 'content': content}]}
+        {'role': 'system', 'content': system_content}, {'role': 'user', 'content': content}]}
     role = task['CALL']['agent_role']
     suffix = ':director'
     if role == 'image_director' and isinstance(prepared, PreparedImageDirector):

@@ -28,6 +28,7 @@ _REFERENCE_ROLES = {
     'identity': {'identity'}, 'state': {'state'}, 'place': {'place'}, 'look': {'look'},
     'frame': {'previous_frame', 'opening_anchor', 'closing_anchor', 'action_beat', 'montage_cut'},
     'provider_storyboard': {'storyboard'}, 'analysis_board': set(),
+    'catalog_page': set(),
 }
 
 
@@ -71,7 +72,8 @@ class AttachedImage:
 
     def manifest(self) -> dict:
         return {**self.artifact.reference(), 'source_ids': list(self.source_ids),
-                'representation': 'full_media', 'annotated': self.artifact.role == 'analysis_board',
+                'representation': ('catalog_page' if self.artifact.role == 'catalog_page' else 'full_media'),
+                'annotated': self.artifact.role == 'analysis_board',
                 'allowed_reference_roles': list(self.allowed_reference_roles),
                 'byte_size': len(self.content), 'width': self.width, 'height': self.height}
 
@@ -170,24 +172,61 @@ def _dimensions(content: bytes, media_type: str, max_pixels: int) -> tuple[int, 
         raise DirectorInputError('Director image is unreadable') from exc
 
 
+async def _hydrate_catalog_page_images(cloud: CloudArtifacts, project_id: str, user_id: str,
+                                       page_images: list, *, limits: DirectorMediaLimits,
+                                       total: int, source_prefix: str) -> tuple[AttachedImage, ...]:
+    """Load ordered catalog page JPEGs for image transport (not plate references)."""
+    attached = []
+    running = total
+    if not isinstance(page_images, list) or not page_images:
+        raise DirectorInputError('Catalog page images require an ordered non-empty list')
+    seen = set()
+    for index, row in enumerate(page_images, 1):
+        if (not isinstance(row, dict) or row.get('page') != index
+                or not isinstance(row.get('reference'), dict)):
+            raise DirectorInputError('Catalog page images require ordered page/reference entries')
+        reference = row['reference']
+        artifact_id = reference.get('artifact_id')
+        if not isinstance(artifact_id, str) or not artifact_id or artifact_id in seen:
+            raise DirectorInputError('Catalog page images require unique artifact identities')
+        seen.add(artifact_id)
+        remaining = min(limits.max_image_bytes, limits.max_total_bytes - running)
+        if remaining < 1:
+            raise DirectorInputError('Catalog page images exceed the director byte limit')
+        artifact, content = await cloud.read(project_id=project_id, user_id=user_id,
+            artifact_id=artifact_id, maximum_bytes=remaining)
+        if (artifact.reference() != reference or artifact.role != 'catalog_page'
+                or artifact.media_type != 'image/jpeg' or not content.startswith(bytes([0xFF, 0xD8]))):
+            raise DirectorInputError('Catalog page image differs from its exact durable JPEG')
+        width, height = await asyncio.to_thread(_dimensions, content, artifact.media_type, limits.max_pixels)
+        attached.append(AttachedImage(
+            artifact, (f'{source_prefix}{index}',), (), width, height, content))
+        running += len(content)
+    return tuple(attached)
+
+
 async def _attach_frames_catalog(cloud: CloudArtifacts, project_id: str, user_id: str,
                                  rolling: dict, *, limits: DirectorMediaLimits,
-                                 total: int) -> tuple[AttachedDocument, ...]:
-    """Hydrate the current accepted-frames PDF when the board carries one."""
+                                 total: int) -> tuple[tuple[AttachedDocument, ...], tuple[AttachedImage, ...]]:
+    """Hydrate the current accepted-frames PDF plus its page-image transport."""
     from pipeline.directing.catalog_pdf import storyboard_catalog_layout
+    from pipeline.export_archives import STORYBOARD_PANELS_PER_PAGE
 
     catalog = rolling.get('frames_catalog')
     if catalog is None:
-        return ()
+        return (), ()
     panels = catalog.get('panels') if isinstance(catalog, dict) else None
     frame_ids = [row.get('frame_id') for row in panels or []]
+    page_images = catalog.get('page_images')
+    expected_pages = (len(panels) + STORYBOARD_PANELS_PER_PAGE - 1) // STORYBOARD_PANELS_PER_PAGE if panels else 0
     if (catalog.get('format') != 'ms.frames_catalog/v1'
             or catalog.get('layout') != storyboard_catalog_layout()
             or catalog.get('panel_order') != [row.get('panel_id') for row in panels or []]
             or not panels or any(not isinstance(identity, str) or not identity for identity in frame_ids)
             or len(frame_ids) != len(set(frame_ids))
             or any(row.get('artifact_reference', {}).get('artifact_id') != row.get('artifact_id')
-                   or not row.get('logical_paths') for row in panels)):
+                   or not row.get('logical_paths') for row in panels)
+            or not isinstance(page_images, list) or len(page_images) != expected_pages):
         raise DirectorInputError('Frames catalog document manifest is invalid')
     remaining = limits.max_total_bytes - total
     if remaining < 1:
@@ -198,7 +237,11 @@ async def _attach_frames_catalog(cloud: CloudArtifacts, project_id: str, user_id
     if (artifact.reference() != reference or artifact.role != 'pdf'
             or artifact.media_type != 'application/pdf' or not content.startswith(b'%PDF-')):
         raise DirectorInputError('Frames catalog differs from its exact durable PDF')
-    return (AttachedDocument(artifact, tuple(frame_ids), content),)
+    documents = (AttachedDocument(artifact, tuple(frame_ids), content),)
+    pages = await _hydrate_catalog_page_images(
+        cloud, project_id, user_id, page_images, limits=limits,
+        total=total + len(content), source_prefix='frames_catalog_page_')
+    return documents, pages
 
 
 async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user_id: str,
@@ -257,10 +300,11 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
             raise DirectorInputError('Visual Chronicle requires ordered accepted lineage and deliberate direct references')
         if panels and chronicle['board']['artifact_id'] not in [item.reference.get('artifact_id') for item in selected]:
             raise DirectorInputError('Visual Chronicle image representation is missing')
-    documents = await _attach_frames_catalog(
+    documents, catalog_pages = await _attach_frames_catalog(
         cloud, project_id, user_id, (value.get('BOARDS') or {}).get('rolling_scene') or {},
         limits=limits, total=0)
-    document_bytes = sum(len(document.content) for document in documents)
+    document_bytes = (sum(len(document.content) for document in documents)
+                      + sum(len(page.content) for page in catalog_pages))
     if value['CALL'].get('director_contract_version'):
         from pipeline.directing.reference_bindings import validate_candidates
         validate_candidates(value['CALL'], selected)
@@ -290,6 +334,11 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
         width, height = await asyncio.to_thread(_dimensions, content, artifact.media_type, limits.max_pixels)
         attached.append(AttachedImage(artifact, item.source_ids, item.allowed_reference_roles, width, height, content))
         total += len(content)
+    # Catalog page images are transport for the PDF survey — not plate selections.
+    page_ids = {image.artifact.artifact_id for image in catalog_pages}
+    if page_ids & {image.artifact.artifact_id for image in attached}:
+        raise DirectorInputError('Catalog page images collide with selected director attachments')
+    attached.extend(catalog_pages)
     observations = []
     for reference in observation_refs:
         remaining = limits.max_total_bytes - total
@@ -354,10 +403,12 @@ async def restore_image_director(*, cloud: CloudArtifacts, project_id: str, user
     if record.get('format') != 'morpheus.director_input/v1':
         raise DirectorInputError('Unsupported director input manifest')
     task = json.loads(record['task_json'])
+    # Catalog page images are rehydrated from frames_catalog, not from selections.
+    selection_rows = [row for row in record['attachments'] if row.get('representation') != 'catalog_page']
     restored = await prepare_image_director(cloud=cloud, project_id=project_id, user_id=user_id,
         task=task, selections=[ImageSelection(
             {key: row[key] for key in ('artifact_id', 'sha256', 'media_type', 'durable_uri')},
-            tuple(row['source_ids']), tuple(row['allowed_reference_roles'])) for row in record['attachments']],
+            tuple(row['source_ids']), tuple(row['allowed_reference_roles'])) for row in selection_rows],
         required_visual_artifact_ids=record['required_visual_artifact_ids'], limits=limits,
         observation_references=task['CONTINUITY']['observation_artifacts'])
     live = restored.record()
