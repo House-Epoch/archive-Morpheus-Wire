@@ -198,9 +198,11 @@ def _is_story_atom_store_asset_path(rel_path: str | Path) -> bool:
 
     Generic SQLite files remain excluded from project persistence because a
     tree sync may race an open writer.  Story Atom is the one deliberate
-    exception, and callers must opt into it only after the authoring subprocess
-    has exited.  The checkpoint lives in Supabase Object Storage; it is never a
-    durable local project store.
+    exception. Tree-sync callers opt into it only after the authoring subprocess
+    has exited; the semantic journal may instead upload a SQLite backup taken
+    under Story Atom's store lock before its first paid submission. The
+    checkpoint lives in Supabase Object Storage; it is never a durable local
+    project store.
     """
     rel = _normalize_rel_path(rel_path)
     parts = rel.split("/")

@@ -331,7 +331,10 @@ class ProductionRuns:
         if row is None:
             if job_key == 'production_prepare':
                 raise ProductionRunError('Preparation requires explicit production-run budget authorization')
-            return None
+            raise ProductionRunError(
+                'director_binding_required: frame/video production requires '
+                'a validated and ready ms.director production run'
+            )
         cleanup = await self.client.select_rows('morpheuswire_pipeline_jobs', filters={
             'project_id': 'eq.' + project_id, 'job_key': 'eq.production_stop',
             'status': 'in.(queued,running,cancel_requested)', 'limit': '1'}, columns='id')

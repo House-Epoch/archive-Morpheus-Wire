@@ -4399,7 +4399,9 @@ async def _spawn_pipeline_phase_job(
         "ms_director_usage_job_id": None,
     }
     from pipeline.production.runs import ProductionRuns, ProductionRunError, production_director_enabled, stage_grant_matches
-    if production_director_enabled() or production_run_id is not None or job_name == "production_prepare":
+    if production_director_enabled() or production_run_id is not None or job_name in {
+        "production_prepare", "frame_generation", "video_generation"
+    }:
         if not production_director_enabled():
             raise HTTPException(409, "Director runtime is not enabled for this deployment")
         bundle = get_persistence_bundle(http_client)
