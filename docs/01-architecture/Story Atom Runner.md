@@ -1,4 +1,8 @@
 
+## Pin 47f9912 (2026-09-15)
+
+Story Atom #144: `prepare_visual_development` accepts Morpheus `ms.visual_owner_catalog/v1` PDF + panel JSON as the attached visual survey when `reference_artifact_ids` match panel plate IDs in order and `reference_images` is empty. Classic N-plate path unchanged. Unblocks Harbor Glass–scale visual owner prepare after MW #843.
+
 ## Pin 853a300 (2026-09-14)
 
 Story Atom #140: `working_set.ids_in` strips list-form `authored_by/...` slash tags as well as dict `authored_by` keys. Prevents `beat_agent` context_preflight from treating agent names as required `cast_`/`prop_` CIDs.
@@ -11,7 +15,7 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 # Story Atom Runner
 
 The current integration pins merged Story Atom main
-`a8d665436b55c73cf99561a31208381b98977ecf` (appearance transition chains + Morpheus consumer roster).
+`47f991211042a25283ae89ab93477ff4ec1e0a3f` (appearance transition chains + Morpheus consumer roster).
 Morpheus runs its ordinary CLI
 through the cloud submission journal: exact request/checkpoint persistence before
 POST, acknowledgement before deferred retrieval, and raw response before semantic
