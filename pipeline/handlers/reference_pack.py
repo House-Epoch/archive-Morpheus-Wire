@@ -32,6 +32,31 @@ LOCATION_MAX_SLOTS = 4
 # cast, presence, location, prop or continuation plate to stay under it —
 # a frame does not reach that many — but it warns when a request does.
 FRAME_MAX_INPUT_IMAGES = 14
+# The comic page lane is locked to openai/gpt-image-2 with NO fallback
+# (MODEL_ROUTES["comic_page"]). Replicate does not publish that model's
+# `input_images` ceiling, so the page pack holds the same conservative bound the
+# frame lane has proven, rather than guessing higher: with the chain empty, an
+# over-limit request is a rejected page, and before the chain was emptied it was
+# worse -- the rejection fell through to nano-banana and shipped an off-model
+# page under a GPT-Image-2-only lock. Over-limit now TRIMS, explicitly and on
+# the record, instead of warning and shipping anyway.
+PAGE_MAX_INPUT_IMAGES = FRAME_MAX_INPUT_IMAGES
+# Drop order when a page pack is over that ceiling: least load-bearing bucket
+# first, and inside a bucket the tail first (later panels before earlier ones,
+# so the page still reads top-down). The rendered prompt sheets are authored
+# TEXT, not images to reproduce, and are never dropped -- losing one silently
+# removes instructions from the page. Panels are the page's own artwork and go
+# last, so they are only trimmed when nothing else is left to give.
+PAGE_DROP_ORDER = (
+    "misc",
+    "previous",
+    "presence",
+    "prop",
+    "cast",
+    "location",
+    "directional",
+    "panel",
+)
 DIRECTIONAL_MAX = 1024
 PREVIOUS_MAX = 1024
 PROP_CELL = 512
@@ -400,6 +425,66 @@ def prompt_image_retry_threshold() -> int:
         return PROMPT_IMAGE_TRIGGER_CHARS
 
 
+class PageReferenceLimitError(ValueError):
+    """A comic page pack could not be bounded to the locked provider's ceiling.
+
+    Shipping over the limit is not an option for this lane: the provider
+    rejects the request, and the page route carries no fallback to absorb it.
+    """
+
+
+def _page_bucket_slots(bucket: str, rows: list[Path]) -> int:
+    """How many `image_input` slots this bucket will actually occupy.
+
+    Not len(rows): `prop` collapses to one sheet, `directional` ships only its
+    first plate, and `location` is capped at LOCATION_MAX_SLOTS downstream.
+    """
+    if not rows:
+        return 0
+    if bucket in {"prop", "directional"}:
+        return 1
+    if bucket == "location":
+        return min(len(rows), LOCATION_MAX_SLOTS)
+    return len(rows)
+
+
+def _trim_page_pack(
+    buckets: dict[str, list[Path]],
+    *,
+    reserved: int,
+    limit: int = PAGE_MAX_INPUT_IMAGES,
+) -> list[tuple[str, list[Path]]]:
+    """Bound a page pack to the locked provider's image ceiling, on the record.
+
+    Mutates ``buckets`` and returns ``(bucket, dropped_sources)`` in drop order
+    for the caller to record as provenance. ``reserved`` is the slots already
+    spoken for by refs this function will not touch (the reuse stills and the
+    rendered prompt sheets).
+    """
+    dropped: list[tuple[str, list[Path]]] = []
+
+    def total() -> int:
+        return reserved + sum(_page_bucket_slots(name, rows) for name, rows in buckets.items())
+
+    for bucket in PAGE_DROP_ORDER:
+        over = total() - limit
+        if over <= 0:
+            break
+        rows = buckets[bucket]
+        slots = _page_bucket_slots(bucket, rows)
+        if not slots:
+            continue
+        if bucket in {"prop", "directional"}:
+            # One slot whatever its length; there is no partial version of it.
+            dropped.append((bucket, list(rows)))
+            buckets[bucket] = []
+            continue
+        keep = max(0, slots - over)
+        dropped.append((bucket, rows[keep:]))
+        buckets[bucket] = rows[:keep]
+    return dropped
+
+
 def build_reference_pack(
     *,
     pack_dir: Path,
@@ -517,7 +602,7 @@ def build_reference_pack(
         )
         return packed
 
-    def _prov_dropped(bucket: str, sources: list[Path]) -> None:
+    def _prov_dropped(bucket: str, sources: list[Path], *, reason: str = "") -> None:
         """Record source refs a capped bucket dropped."""
         if sources:
             provenance.append(
@@ -526,7 +611,32 @@ def build_reference_pack(
                     "bucket": bucket,
                     "dropped": True,
                     "sources": [str(s) for s in sources],
+                    **({"drop_reason": reason} if reason else {}),
                 }
+            )
+
+    if page_mode:
+        # The page pack used to be uncapped by design ("one slot per panel,
+        # no cap") and merely warned at the end if it exceeded the provider.
+        # An over-limit request is rejected BY the provider, and that rejection
+        # used to walk the fallback chain and ship a nano page -- so the
+        # unbounded pack and the fallback chain compounded into a silent
+        # violation of the GPT-Image-2-only lock. Bound it here, before
+        # anything is packed, so the preamble describes exactly what ships.
+        page_drops = _trim_page_pack(
+            buckets,
+            reserved=len(sequential_sources)
+            + (1 if overflow_prompt else 0)
+            + (1 if prompt_sheet_nodes_image is not None else 0),
+        )
+        for bucket, sources in page_drops:
+            _prov_dropped(bucket, sources, reason="page_provider_image_limit")
+        if page_drops:
+            LOGGER.warning(
+                "page_pack_trimmed_to_provider_image_limit pack_dir=%s limit=%d dropped=%s",
+                pack_dir,
+                PAGE_MAX_INPUT_IMAGES,
+                {bucket: len(sources) for bucket, sources in page_drops if sources},
             )
 
     # Story Atom reuse stills lead the pack: this shot continues from them.
@@ -739,6 +849,15 @@ def build_reference_pack(
         packed_refs.append(_prov(prompt_sheet_image, "prompt_sheet", []))
     if prompt_sheet_nodes_image:
         packed_refs.append(_prov(prompt_sheet_nodes_image, "prompt_sheet_nodes", []))
+    if page_mode and len(packed_refs) > PAGE_MAX_INPUT_IMAGES:
+        # Unreachable via the trim above, which is the point: a page pack must
+        # never leave here over the ceiling, because with an empty fallback
+        # chain the provider rejection is a lost page and with a non-empty one
+        # it is an off-model page. Fail where the cause is visible.
+        raise PageReferenceLimitError(
+            f"page pack holds {len(packed_refs)} images, over the "
+            f"{PAGE_MAX_INPUT_IMAGES} the locked page provider accepts"
+        )
     if len(packed_refs) > FRAME_MAX_INPUT_IMAGES:
         LOGGER.warning(
             "frame_pack_exceeds_provider_image_limit pack_dir=%s packed=%d limit=%d buckets=%s",

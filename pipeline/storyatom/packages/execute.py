@@ -41,7 +41,14 @@ from pipeline.ensemble.edit_presets import (
     outfit_change_prompt,
 )
 from pipeline.graph.progress_markers import emit_activity
-from pipeline.handlers.models import CastImageInput, FrameInput, LocationGridInput, VideoClipInput
+from pipeline.handlers.models import (
+    COMIC_PAGE_MODEL,
+    CastImageInput,
+    FrameInput,
+    LocationGridInput,
+    VideoClipInput,
+    assert_comic_page_model,
+)
 from pipeline.handlers.reference_pack import cast_reference_sheet
 from pipeline.media_style import compose_generation_prompt
 from pipeline.video_clip_preset import lead_with_video_clip_prefix
@@ -2129,12 +2136,33 @@ async def execute_planned_item(
         output = await generate("frame", payload)
         rel = f"comic/pages/{page_id}.png"
         _copy_verified_output(root, getattr(output, "image_path", None), rel, kind=kind)
+        # Pages carry the strictest provider lock in the pipeline and used to be
+        # its least auditable lane: this branch stamped a content hash and
+        # nothing else, while the `frame` branch above recorded full transport
+        # evidence. Assert the lock, then record what drew the page, so "a GPT
+        # Image 2 page" is a durable claim rather than an assumption.
+        model_used = assert_comic_page_model(
+            getattr(output, "model_used", ""), page_id=page_id
+        )
+        provider_evidence = _provider_observability(
+            package,
+            output,
+            prompt=prompt,
+            reference_images=refs,
+        )
+        provider_evidence["artifact_content_hash"] = _artifact_content_hash(root, rel)
+        provider_evidence["reference_packing"] = _reference_audit(item)
+        # `model` is the canonical stamp field plan-vs-actual reconciliation
+        # reads, and it was left empty on this branch. Record the lock beside it
+        # so an audit can tell "matched the lock" from "matched by luck".
+        provider_evidence["model"] = model_used
+        provider_evidence["provider_model_lock"] = COMIC_PAGE_MODEL
         _stamp(
             state,
             item,
             status=COMPLETE,
             artifact=rel,
-            extra={"artifact_content_hash": _artifact_content_hash(root, rel)},
+            extra=provider_evidence,
         )
         _stamp_alias(
             state,
@@ -2142,7 +2170,7 @@ async def execute_planned_item(
             page_id,
             status=COMPLETE,
             artifact=rel,
-            extra={"artifact_content_hash": _artifact_content_hash(root, rel)},
+            extra=provider_evidence,
         )
         return rel
 

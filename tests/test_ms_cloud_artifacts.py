@@ -35,6 +35,14 @@ class StorageDouble:
         else:
             self.rows.setdefault(json["id"], json)
 
+    async def _upload_storage_object(self, bucket, object_path, content, *, content_type, cache_control="3600"):
+        # #838 routed CloudArtifacts.put through the Assets upload helper so
+        # payloads past hosted Storage's standard POST ceiling use TUS. The
+        # double never grew the method, so every put fell into put()'s
+        # uncertain-upload branch and then KeyError'd on the recovery read.
+        await self._request("POST", f"/storage/v1/object/{bucket}/{object_path}",
+                            headers={"Content-Type": content_type}, content=content)
+
     async def download_storage_object(self, bucket, key):
         value = self.objects[bucket + "/" + key]
         return value + b"corrupt" if self.corrupt else value

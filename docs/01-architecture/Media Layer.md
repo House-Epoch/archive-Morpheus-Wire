@@ -111,7 +111,7 @@ the verified executor registry and the explicit renderer choice described in
 | Unit | Model | Fallback |
 |---|---|---|
 | images (references, frames, **comic panels**) | `google/nano-banana-2-lite` | `google/nano-banana-pro` |
-| comic pages (legacy whole-page image) | GPT Image 2 | nano-banana |
+| comic pages (whole-page image) | GPT Image 2 (`openai/gpt-image-2`) | **none — locked** |
 | comic composed pages | Page Composer (no image model by default); splash/spread may use the image route | — |
 | clips | xAI `grok-imagine-video-1.5` reference mode, 480p | none (no Replicate fallback) |
 | clip extension | `grok-imagine-video` | — |
@@ -120,6 +120,35 @@ the verified executor registry and the explicit renderer choice described in
 
 xAI video is resolution-tiered; the 480p rate is the one billed. Upscale is
 deliberately disabled (`route.upscale` unset).
+
+### Comic page provider lock (comics Slice 0)
+
+A comic page is the only output a reader looks at directly, so the model
+choice is the product. The lock is enforced, not documented:
+
+- `MODEL_ROUTES["comic_page"].fallback == []`. `_run_model_chain` continues to
+  the next model on **any** terminal failure, not only transient ones, so a
+  non-empty chain meant one content or capacity rejection shipped a nano page.
+- `FrameHandler.generate` refuses both paths that reach around the chain for
+  this lane: the capacity rescue (nano-banana-pro) and the Grok Imagine rescue.
+  A page GPT Image 2 will not draw is a failed page.
+- Both page call sites — `pipeline/media/workflow.py` `_render_pages` and the
+  `comic_page` branch of `pipeline/storyatom/packages/execute.py` — call
+  `assert_comic_page_model(output.model_used)` before accepting the artifact,
+  and the executor stamps full `_provider_observability` evidence (plus `model`
+  and `provider_model_lock`) exactly as the `frame` branch does.
+- The page reference pack is bounded to `PAGE_MAX_INPUT_IMAGES` with an
+  explicit drop order (`PAGE_DROP_ORDER`), and every dropped ref is recorded in
+  the pack provenance with `drop_reason="page_provider_image_limit"`. It used
+  to warn and ship over-limit, which the provider rejected — straight into the
+  fallback chain above.
+
+**Geometry is 2:3 only.** GPT Image 2's `aspect_ratio` accepts `1:1`, `3:2` and
+`2:3` and nothing else, so the 3:4 US comic trim the Goal Lock originally
+offered as an alternative is not reachable on the locked provider. This is a
+lock amendment: 2:3 stands and the provider does not move. `resolution="4K"` on
+that spec is inert (GPT Image 2 has no `resolution`; `adapt_input_for_model`
+drops it) and remains only as the tier the lane reports for itself.
 
 ## Money safety (never relax these)
 

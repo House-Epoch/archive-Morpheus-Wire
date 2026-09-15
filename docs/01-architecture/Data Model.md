@@ -58,6 +58,35 @@ process-local 30 s TTL cache fronts hot reads.
 - Auth helpers (SECURITY DEFINER): `current_app_role`, `is_screenwire_team_member/admin`,
   `is_screenwire_project_member`.
 
+### Security mode belongs in the function body
+
+`CREATE OR REPLACE FUNCTION` resets every property the new definition does not
+restate, so a function elevated by a trailing `ALTER FUNCTION … SECURITY
+DEFINER` silently reverts to INVOKER at the next replace of its body — with
+nothing in the diff that looks like a security change.
+`morpheuswire_commit_clip_acceptance` was in exactly that state: elevated by
+`20260914170000`, redefined without the clause by `20260914130000`. As INVOKER
+its release of the held observer/AV commitments raises `42501` / PostgREST 403
+and the worker reports `cloud_state_operation_failed` after a delivered take,
+which is #832.
+
+Every `morpheuswire_*` function therefore declares its mode **inline**.
+`tests/test_function_security_mode.py` scans the migrations for the whole class
+and carries `EXPECTED_PROSECDEF`, the matching expectation for a live catalog:
+
+```sql
+select proname, prosecdef from pg_proc
+ where pronamespace = 'public'::regnamespace
+   and proname in ('morpheuswire_commit_clip_acceptance',
+                   'morpheuswire_release_frame_observer_commitment',
+                   'morpheuswire_commit_frame_acceptance');
+```
+
+`morpheuswire_commit_clip_acceptance` and
+`morpheuswire_release_frame_observer_commitment` must report `prosecdef = t`;
+`morpheuswire_commit_frame_acceptance` is deliberately `f` — it inserts under
+the caller's own RLS and delegates its one privileged write to the helper.
+
 ## Known problems and their work packages
 
 | Problem | Evidence | WP |
