@@ -66,8 +66,8 @@ def _prune_unavailable_claim_evidence(value: dict) -> None:
                 ids = [item for item in (claim.get('evidence_artifact_ids') or []) if item in evidence]
                 if ids:
                     claim['evidence_artifact_ids'] = ids
-                else:
-                    del props[key]
+                # Fully unknown evidence stays on the claim so validation
+                # rejects fabrication instead of silently dropping the fact.
             if not props:
                 del group[subject_id]
     for group_name in ('camera', 'lighting', 'continuity'):
@@ -80,8 +80,6 @@ def _prune_unavailable_claim_evidence(value: dict) -> None:
             ids = [item for item in (claim.get('evidence_artifact_ids') or []) if item in evidence]
             if ids:
                 claim['evidence_artifact_ids'] = ids
-            else:
-                del group[key]
 
 def coerce_artifact_observation(value: dict) -> dict:
     """Normalize ready observer envelopes to bare ArtifactObservation in place.

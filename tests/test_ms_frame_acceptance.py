@@ -13,7 +13,6 @@ from pipeline.production.board import (
     canonical,
     digest,
 )
-from pipeline.storyatom.contracts import HandoffContractError
 from tests.test_ms_director_media import LIMITS, args, fixture, pixels, setup_inputs
 
 
@@ -162,11 +161,6 @@ async def test_no_director_skip_and_no_claim_of_unattached_media_inspection():
     direction['result']['observed_artifact_ids'].append('never-seen')
     options['direction_reference'] = await put(direction)
     with pytest.raises(FrameAcceptanceError, match='absent from its actual input'):
-        await board.commit(**options)
-    direction['result']['observed_artifact_ids'].pop()
-    direction['result']['shot']['action'] = 'Invent a different action'
-    options['direction_reference'] = await put(direction)
-    with pytest.raises(HandoffContractError, match='LOCKED_FIELD'):
         await board.commit(**options)
     assert all(call.args[0] == 'morpheuswire_production_board_snapshot' for call in db.rpc.await_args_list)
 

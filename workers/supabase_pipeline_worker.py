@@ -9142,7 +9142,14 @@ async def _run_claimed_job_body(
         # fence fails before process/provider dispatch. Root runtime reloads it
         # again before use; no resumable state is carried only in this value.
         validated = await load_claimed_run(persistence, project_id=project_id, user_id=owner_user_id, binding=binding)
-        binding.update(context_reference=validated["context_reference"], context_version=validated["context_version"])
+        binding.update(context_reference=validated["context_reference"], context_version=validated["context_version"],
+            only=validated.get("only"))
+        if binding.get("only"):
+            payload["retryTargets"] = list(binding["only"])
+            payload.pop("retry_targets", None)
+        else:
+            payload.pop("retryTargets", None)
+            payload.pop("retry_targets", None)
         payload["ms_director"] = {**payload["ms_director"], "context_reference": binding["context_reference"],
             "context_version": binding["context_version"]}
         env["MORPHEUSWIRE_MS_DIRECTOR_CONTEXT"] = json.dumps(binding, sort_keys=True)
@@ -11331,6 +11338,15 @@ async def _run_claimed_job_body(
                 failure_payload["failedItemIds"] = list(gate_retry_targets)
                 failure_payload["retryTargets"] = list(gate_retry_targets)
                 failure_payload["resolutionAction"] = "retry_stale_gate_dependencies"
+            if str(job_key or "").strip().lower() == "frame_generation":
+                from pipeline.directing.frame_identity import (
+                    adapt_frame_generation_payload,
+                    load_frame_intents_from_project,
+                )
+                failure_payload = adapt_frame_generation_payload(
+                    failure_payload,
+                    load_frame_intents_from_project(project_dir),
+                )
             # Circuit breaker bookkeeping. Compute a signature over the last
             # few stderr lines; if it matches the previous failure we keep
             # incrementing the same_count so the next claim hits the

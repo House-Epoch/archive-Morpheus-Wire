@@ -173,7 +173,10 @@ def _catalog_plate_references(catalog):
     return list(by_id.values())
 
 
-async def build_visual_owner_catalog(runtime):
+async def build_visual_owner_catalog(runtime, *, catalog_ref_key='catalog_draft',
+                                    format='ms.visual_owner_catalog/v1',
+                                    title='Visual owner reference catalog',
+                                    require_storage_roles=True):
     """Persist a complete labelled PDF survey of every unique catalog plate."""
     from pipeline.directing.catalog_pdf import (
         catalog_document,
@@ -183,7 +186,7 @@ async def build_visual_owner_catalog(runtime):
     from pipeline.export_archives import StoryboardPanel
 
     refs = runtime.context['refs']
-    catalog_reference = refs['catalog_draft']
+    catalog_reference = refs[catalog_ref_key]
     catalog = await runtime.read(catalog_reference, 'catalog')
     plates = _catalog_plate_references(catalog)
     if not plates:
@@ -206,8 +209,10 @@ async def build_visual_owner_catalog(runtime):
             raise DirectorInputError('Visual owner catalog sources exceed the configured byte limit')
         artifact, raw = await runtime.cloud.read(project_id=runtime.identity['project_id'],
             user_id=runtime.identity['user_id'], artifact_id=reference['artifact_id'], maximum_bytes=remaining)
-        if (artifact.reference() != reference
-                or artifact.role not in {'identity', 'state', 'place', 'look'}):
+        if artifact.reference() != reference:
+            raise DirectorInputError('Visual owner catalog plate differs from its exact cloud identity')
+        allowed_roles = set(plate['roles']) | {'identity', 'state', 'place', 'look'}
+        if require_storage_roles and artifact.role not in allowed_roles:
             raise DirectorInputError('Visual owner catalog plate differs from its exact cloud identity')
         await asyncio.to_thread(_dimensions, raw, artifact.media_type, runtime.limits.images.max_pixels)
         total += len(raw)
@@ -220,7 +225,6 @@ async def build_visual_owner_catalog(runtime):
             'artifact_reference': reference, 'entity_ids': plate['entities'], 'variant_ids': plate['variants'],
             'tags': plate['component_ids'], 'roles': plate['roles'], 'logical_paths': paths,
             'source_ids': plate['source_ids']})
-    title = 'Visual owner reference catalog'
     document = await persist_storyboard_catalog_pdf(
         cloud=runtime.cloud, project_id=runtime.identity['project_id'],
         user_id=runtime.identity['user_id'], panels=panels, title=title)
@@ -228,14 +232,27 @@ async def build_visual_owner_catalog(runtime):
         cloud=runtime.cloud, project_id=runtime.identity['project_id'],
         user_id=runtime.identity['user_id'], panels=panels, title=title)
     return catalog_document(
-        format='ms.visual_owner_catalog/v1', document=document, panels=metadata,
+        format=format, document=document, panels=metadata,
         page_images=page_images, catalog_reference=catalog_reference,
         guidance=('Complete visual survey. Catalog pages are attached as images; use panel JSON '
                   'for exact tags, paths and artifact identity. Return only the response schema '
                   'JSON — never emit tool calls or pdf_browse.'))
 
 
+
+async def build_approved_reference_catalog(runtime):
+    """Approved look catalog as the second director PDF (tags + logical paths)."""
+    if not (runtime.context.get('refs') or {}).get('catalog'):
+        return None
+    if not getattr(runtime, 'limits', None):
+        return None
+    return await build_visual_owner_catalog(
+        runtime, catalog_ref_key='catalog', format='ms.reference_catalog/v1',
+        title='Approved reference catalog', require_storage_roles=False)
+
+
 async def consume_visual_review(runtime):
+
     """Promote exact valid evidence under the approved human or machine policy."""
     from pipeline.production.repair_policy import (
         classify_look_failure,

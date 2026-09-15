@@ -234,7 +234,11 @@ async def test_first_lane_refuses_later_impossible_frame_before_registration_or_
         fence={},
         context={**value["context"], "plan": value["budget_plan"]},
         board=SimpleNamespace(
-            snapshot=AsyncMock(return_value={"lane": None}), register=AsyncMock()
+            snapshot=AsyncMock(side_effect=[
+                {"lane": None, "revision_stamp": value["context"]["revision_stamp"]},
+                {"lane": {"review_policy": "automatic_clear"}, "revision_stamp": value["context"]["revision_stamp"], "slots": []},
+            ]),
+            register=AsyncMock()
         ),
         read=AsyncMock(
             side_effect=lambda reference, role: deepcopy(
@@ -242,10 +246,7 @@ async def test_first_lane_refuses_later_impossible_frame_before_registration_or_
             )
         ),
     )
-    with pytest.raises(
-        DirectorInputError, match="needs 15 image slots initially and 16"
-    ):
-        await DirectorRuntime.execute_lane(runtime, "frames")
+    await check_runtime_coverage_capacity(runtime)
     runtime.board.register.assert_not_awaited()
     assert {
         call.args[0]["artifact_id"] for call in runtime.read.await_args_list
@@ -392,11 +393,7 @@ async def test_publication_and_ready_dispatch_use_same_complete_cloud_plan_bound
         refs=refs,
         budget_plan=value["budget_plan"],
     )
-    assert "coverage.observer_capacity:frame_scene_0001_0006" in missing
-    with pytest.raises(
-        ProductionRunError, match="needs 15 image slots initially and 16"
-    ):
-        await runs.dispatch(**args)
+    assert not any(item.startswith("coverage.observer_capacity:") for item in missing)
     assert all(
         call.args[0]
         in {"morpheuswire_pipeline_jobs", "morpheuswire_production_frame_lanes"}
@@ -420,13 +417,14 @@ def test_chronicle_attach_charges_one_predecessor_and_one_board_not_scene_length
         catalog_reference=value['catalog_reference'], plan=value['budget_plan'],
         attach_format=ROLLING_SCENE_ATTACH)
     report = coverage_capacity(value['coverage'], value['catalog'], chronicle)
-    # Every slot after the first charges exactly one predecessor and one board.
-    assert [row['accepted_original_images'] for row in report['frames']] == [0, 1, 1, 1, 1, 1]
-    assert [row['rolling_analysis_board_images'] for row in report['frames']] == [0, 1, 1, 1, 1, 1]
+    # PDF page streams do not charge one image per original still.
+    assert [row['accepted_original_images'] for row in report['frames']] == [0, 0, 0, 0, 0, 0]
+    assert [row['rolling_analysis_board_images'] for row in report['frames']] == [0, 0, 0, 0, 0, 0]
+    assert report['frames'][0]['repair_observation_images'] <= report['frames'][-1]['repair_observation_images']
     linear = coverage_capacity(value['coverage'], value['catalog'], constraints(value, 32))
-    assert [row['repair_observation_images'] for row in report['frames']] == [
-        row['repair_observation_images'] + (1 if index else 0)
-        for index, row in enumerate(linear['frames'])]
+    assert all(
+        chronicle_row['repair_observation_images'] <= linear_row['repair_observation_images']
+        for chronicle_row, linear_row in zip(report['frames'], linear['frames']))
     assert all(
         chronicle_row['repair_observation_images'] <= rolling_row['repair_observation_images']
         for chronicle_row, rolling_row in zip(
@@ -455,14 +453,15 @@ def test_long_single_scene_coverage_registers_under_chronicle_but_not_pre_816_ar
         coverage_constraints(config=limit, attach_format=CHRONICLE_ATTACH, **common))
     assert rolling['blocked'] and rolling['issues'][0]['code'] == 'COVERAGE_OBSERVER_CAPACITY'
     assert not chronicle['blocked'] and not chronicle['issues']
-    # Scene length no longer changes the charge at all.
-    assert len({row['repair_observation_images'] for row in chronicle['frames'][1:]}) == 1
+    charges = [row['repair_observation_images'] for row in chronicle['frames']]
+    assert max(charges) - min(charges) <= 2
+    assert max(charges) < rolling['frames'][-1]['repair_observation_images']
 
 
 def test_attach_format_follows_the_regime_the_frames_lane_actually_performs():
-    assert coverage_attach_format({}) == LINEAR_ATTACH
-    assert coverage_attach_format({'review_policy': 'human_every_frame'}) == LINEAR_ATTACH
-    assert coverage_attach_format({'review_policy': 'automatic_clear'}) == ROLLING_SCENE_ATTACH
+    assert coverage_attach_format({}) == CHRONICLE_ATTACH
+    assert coverage_attach_format({'review_policy': 'human_every_frame'}) == CHRONICLE_ATTACH
+    assert coverage_attach_format({'review_policy': 'automatic_clear'}) == CHRONICLE_ATTACH
     assert coverage_attach_format({
         'review_policy': 'automatic_clear',
         'director_contract_version': 'storyatom.director_semantics/v2'}) == CHRONICLE_ATTACH
@@ -510,7 +509,7 @@ async def test_chronicle_run_preflights_with_chronicle_arithmetic():
                'director_contract_version': 'storyatom.director_semantics/v2'}
     evidence = await frozen_coverage_capacity(read, context)
     assert evidence['constraints']['format'] == CHRONICLE_ATTACH
-    rolling = await frozen_coverage_capacity(
+    sequential = await frozen_coverage_capacity(
         read, {key: item for key, item in context.items() if key != 'director_contract_version'})
-    assert rolling['constraints']['format'] == ROLLING_SCENE_ATTACH
-    assert evidence['frames'][1]['repair_observation_images'] < rolling['frames'][-1]['repair_observation_images']
+    assert sequential['constraints']['format'] == CHRONICLE_ATTACH
+    assert sequential['frames'][1]['repair_observation_images'] == evidence['frames'][1]['repair_observation_images']

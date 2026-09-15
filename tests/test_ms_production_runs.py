@@ -52,6 +52,13 @@ class RunsDouble(StorageDouble):
         return await super().select_rows(table, filters=filters, columns=columns)
 
     async def call(self, name, args):
+        if name == 'morpheuswire_create_automatic_run':
+            import json
+            context = json.loads(args['p_context_canonical'])
+            self.run = {'run_id': args['p_run_id'], 'context': context, 'project_id': 'test-project',
+                'context_reference': args['p_context_reference'], 'version': 1,
+                'status': 'pending_preparation' if context['prerequisites'] else 'ready'}
+            return deepcopy(self.run)
         if name == 'morpheuswire_create_production_run':
             self.run = {'run_id': args['p_run_id'], 'context': args['p_context'], 'project_id': 'test-project',
                 'context_reference': args['p_context_reference'], 'version': 1,
@@ -64,14 +71,16 @@ class RunsDouble(StorageDouble):
         return {'valid': True}
 
 
-async def setup():
+async def setup(monkeypatch=None):
+    from pipeline.production import automatic_policy
+    automatic_policy.cloud_dispatch_revision = lambda: 'testworkerrev'
     db = RunsDouble()
     runs = ProductionRuns(db)
     stamp = fixture('context')['revision']
     stamp['budget_revision'] = db.plan['budget_revision']
     row = await runs.create(project_id='test-project', user_id=db.user, run_id=str(uuid4()),
         authoring_revision='authoring-v1', plan=db.plan, revision_stamp=stamp,
-        review_policy='automatic_clear_after_scene_opening')
+        review_policy='automatic_clear')
     return db, runs, row
 
 
@@ -87,7 +96,7 @@ async def test_media_dispatch_requires_current_director_run(job_key):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('policy', ['automatic_clear', 'automatic_clear_after_scene_opening'])
+@pytest.mark.parametrize('policy', ['automatic_clear'])
 @pytest.mark.parametrize('original_build', [None, 'a' * 12])
 @pytest.mark.parametrize('semantics', [None, 'storyatom.director_semantics/v2'])
 async def test_creation_replay_keeps_original_web_build_and_authorization(monkeypatch, policy, original_build, semantics):
@@ -225,11 +234,11 @@ async def test_wrong_owner_and_budget_revision_fail_before_run_creation():
     db.rpc.reset_mock()
     with pytest.raises(PermissionError):
         await runs.create(project_id='test-project', user_id=str(uuid4()), run_id=str(uuid4()),
-            authoring_revision='v1', plan=db.plan, revision_stamp=row['context']['revision_stamp'], review_policy='human_every_frame')
+            authoring_revision='v1', plan=db.plan, revision_stamp=row['context']['revision_stamp'], review_policy='automatic_clear')
     stamp = {**row['context']['revision_stamp'], 'budget_revision': 'different'}
     with pytest.raises(ProductionRunError, match='Budget revision'):
         await runs.create(project_id='test-project', user_id=db.user, run_id=str(uuid4()),
-            authoring_revision='v1', plan=db.plan, revision_stamp=stamp, review_policy='human_every_frame')
+            authoring_revision='v1', plan=db.plan, revision_stamp=stamp, review_policy='automatic_clear')
     db.rpc.assert_not_awaited()
 
 

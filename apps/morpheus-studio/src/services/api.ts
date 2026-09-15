@@ -1996,7 +1996,7 @@ export interface ProductionRun {
   context: {
     format: 'ms.director_runtime/v1'; mode: 'ms.director'; project_id: string;
     authoring_revision: string; revision_stamp: Record<string, string>;
-    review_policy: 'human_every_frame' | 'automatic_clear_after_scene_opening' | 'automatic_clear';
+    review_policy: 'automatic_clear';
     refs: Record<string, unknown>; prerequisites: string[];
   };
 }

@@ -176,17 +176,23 @@ async def test_fresh_automatic_frame_commits_without_machine_review(monkeypatch,
     next_state['slots'][0] = {'frame_id': 'frame-1', 'scene_id': 'first-scene',
         'accepted_take_id': str(uuid4())}
     runtime.board = SimpleNamespace(snapshot=AsyncMock(
-        side_effect=[state, next_state, next_state, next_state]), commit=AsyncMock())
+        side_effect=[state, state, next_state, next_state, next_state]), commit=AsyncMock())
     runtime.runs.reviews.return_value = []
     runtime.runs.publish_review = AsyncMock()
-    runtime._prepare_target = AsyncMock(return_value=SimpleNamespace(record=lambda: {'input': 'full context'}))
+    runtime._prepare_target = AsyncMock(return_value=SimpleNamespace(record=lambda: {
+        'format': 'morpheus.director_input/v1',
+        'task_json': json.dumps({
+            'CALL': {'context_manifest': {'context_manifest_id': 'ctx'}},
+            'TARGET_FRAME': {'intent': {}},
+        }),
+    }))
     runtime._attempt_exists = AsyncMock(return_value=False)
     runtime.client = SimpleNamespace(select_rows=AsyncMock(return_value=[]))
-    saved = {'coverage': {'frame_intents': [{'frame_id': 'frame-1'}]},
+    saved = {'coverage': {'frame_intents': [{'frame_id': 'frame-1'}, {'frame_id': 'frame-2'}]},
         'direction': {'result': {'operation': 'generate'}},
         'observation': {'recommendation': 'review', 'differences': ['retained'], 'uncertainties': ['retained']}}
 
-    async def put(value):
+    async def put(value, role=None):
         key = str(uuid4())
         saved[key] = deepcopy(value)
         return {'artifact_id': key}
@@ -213,9 +219,12 @@ async def test_fresh_automatic_frame_commits_without_machine_review(monkeypatch,
     result = await runtime.execute_lane('frames')
     assert result['status'] == 'accepted'
     assert result['completed'] == 1
-    for service in (director, renderer, runtime.observer):
-        service.reserve.assert_awaited_once()
-        service.execute.assert_awaited_once()
+    director.reserve.assert_awaited_once()
+    director.execute.assert_awaited_once()
+    renderer.reserve.assert_awaited_once()
+    renderer.execute.assert_awaited_once()
+    runtime.observer.reserve.assert_not_awaited()
+    runtime.observer.execute.assert_not_awaited()
     runtime.runs.publish_review.assert_not_awaited()
     runtime.machine_reviews.frame.assert_not_awaited()
     assert runtime.board.commit.await_args.kwargs['review_mode'] == 'automatic'
@@ -283,9 +292,10 @@ async def test_runtime_sends_exact_rolling_board_all_originals_and_full_source_t
     task = args['task']
     assert task['BOARDS']['rolling_scene']['panel_order'] == ['frame_0002','frame_0003']
     assert task['BOARDS']['context_reference']
-    assert {row.reference['artifact_id'] for row in args['selections'][:2]} == {first.artifact_id, second.artifact_id}
-    assert len(args['selections']) == 3 and args['selections'][-1].allowed_reference_roles == ()
+    assert args['selections'] == []
     assert len(args['observation_references']) == 2  # Immediate predecessor is not duplicated.
+    assert task['BOARDS']['rolling_scene'].get('frames_catalog')
+    assert task['BOARDS']['rolling_scene'].get('reference_catalog')
     context = projected.await_args.args[0]['context']
     assert context['source_text'] == full_text and context['projected_graph'] == graph
     assert len(context['runtime_context']['observations']) == 2

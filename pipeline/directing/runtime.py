@@ -34,6 +34,10 @@ from pipeline.directing.paid import (
     PaidVideoDirector,
     XaiResponsesTransport,
 )
+from pipeline.directing.frame_identity import (
+    event_ids_from_frame_intent as _event_ids_from_frame_intent,
+    normalize_frame_only_targets as _normalize_frame_only_targets,
+)
 from pipeline.directing.prompts import RELEASE, VIDEO_RELEASE, SEMANTICS_RELEASE, DirectorInputError
 from pipeline.production.retry_policy import MAX_ATTEMPTS
 from pipeline.directing.video_compile import (
@@ -316,8 +320,7 @@ class DirectorRuntime:
                         total=len(state['slots']), reason=auth.reason_code)
                 self.repair = {**row, 'candidate': candidate, 'purpose': 'semantic_replan'}
                 return None
-            if (row['decision'] == 'pending' and stage == 'frames'
-                    and self.context.get('review_policy') == 'automatic_clear'):
+            if row['decision'] == 'pending' and stage == 'frames':
                 acceptance = dict(candidate['acceptance'])
                 if set(acceptance) & (set(self.identity) | set(self.fence)
                         | {'review_mode', 'review_reason', 'machine_verdict_reference'}):
@@ -466,10 +469,9 @@ class DirectorRuntime:
         look_ref = refs['looks'][intent['scene_id']]
         look = await self.read(look_ref, 'look')
         catalog_selected = await self._catalog_inputs(catalog, intent)
-        # Accepted frames carry exact canonical subject/state metadata for clip
-        # direction. Catalog identity plates remain validated cloud authority,
-        # but are not repeated as full-resolution clip attachments.
-        selected = catalog_selected if stage == 'frames' else []
+        # Frame generation feeds plates through the reference catalog PDF, not
+        # N full-resolution attachments. Clips still must not repeat plates.
+        selected = []
         observations, observation_refs, sample_refs, board_refs = [], [], [], []
         boards = {}
         continuity = {'previous_clip_artifact_id': None, 'previous_observation_id': None}
@@ -488,14 +490,11 @@ class DirectorRuntime:
                 await validate_observation(observation, require_state=True)
                 continuity['accepted_predecessor_state'] = {'artifact': record['artifact'],
                     'observation_reference': record['observation'], 'state': observation['observed_state']}
-            if stage == 'frames':
-                selected.append(ImageSelection(record['artifact'], (previous['frame_id'],), ('previous_frame',)))
-            else:
+            if stage != 'frames':
                 sample_refs.append(record['observation_evidence'])
                 continuity = {**continuity, 'previous_clip_artifact_id': record['artifact']['artifact_id'],
                               'previous_observation_id': observation['observation_id']}
-        if stage == 'frames' and (self.context.get('review_policy') == 'automatic_clear'
-                or self.context.get('director_contract_version')):
+        if stage == 'frames':
             from pipeline.directing.rolling_frame_board import (
                 prepare_rolling_frame_board,
             )
@@ -633,8 +632,11 @@ class DirectorRuntime:
             task['EXECUTION']['renderer_capacity'] = {**video_renderer_capacity(task),
                 'instruction': 'Write the entire provider prompt in selection.visual_guidance within the selected cap. '
                     'The compiler adds no prose. Preserve required meaning; no content may be truncated.'}
+        required_ids = [row.reference['artifact_id'] for row in (catalog_selected if stage == 'frames' else selected)]
+        if stage == 'frames':
+            required_ids = list(dict.fromkeys([*required_ids, *prior_ids]))
         args = {'cloud': self.cloud, 'project_id': self.identity['project_id'], 'user_id': self.identity['user_id'],
-            'task': task, 'selections': selected, 'required_visual_artifact_ids': [row.reference['artifact_id'] for row in selected],
+            'task': task, 'selections': selected, 'required_visual_artifact_ids': required_ids,
             'observation_references': observation_refs}
         if stage == 'frames':
             return await prepare_image_director(**args, limits=self.limits.images)
@@ -653,13 +655,26 @@ class DirectorRuntime:
                 await check_runtime_coverage_capacity(self)
             args = {'coverage_reference': refs['coverage']} if stage == 'frames' else {'intent_reference': refs['clip_lane']}
             await service.register(**self.identity, **self.fence, revision_stamp=state['revision_stamp'],
-                review_policy=(self.context['review_policy'] if stage == 'frames'
-                    or self.context['review_policy'] == 'automatic_clear' else 'human_every_clip'), **args)
+                review_policy=('automatic_clear' if stage == 'frames'
+                    or self.context.get('review_policy') == 'automatic_clear' else 'human_every_clip'), **args)
             state = await service.snapshot(**self.identity)
         target_key = 'frame_id' if stage == 'frames' else 'clip_id'
         selected_ids = self.context.get('only')
+        if stage == 'frames' and selected_ids is not None:
+            # Recovery ledgers identify failed frame work by Story Atom event
+            # CIDs (``evt_beat_...`` / ``evt_ids``), while the registered
+            # production lane is keyed by authored frame slots (``scene_...``).
+            # Translate at this boundary before ``only=`` is checked. Unknown
+            # IDs remain untouched and fail closed against the authored lane.
+            coverage = await self.read(refs['coverage'], 'intent')
+            self.context['only'] = _normalize_frame_only_targets(
+                selected_ids, coverage.get('frame_intents'),
+            )
+            selected_ids = self.context['only']
         if selected_ids is not None and not set(selected_ids).issubset({slot[target_key] for slot in state['slots']}):
-            raise DirectorInputError('Requested target is absent from the exact authored production lane')
+            raise DirectorInputError(
+                f'Requested {target_key} is absent from the exact authored production lane'
+            )
         # forcePhase6 / binding force continues unfinished work; the lane loop
         # already skips accepted takes. Replacement requires an explicit only=
         # that names an accepted slot — not merely prior accepts in the lane.
@@ -747,6 +762,7 @@ class DirectorRuntime:
             media_id = prospective_media_id
             media_exists = await self._attempt_exists(media_id) if stage != 'frames' else False
             required_duration_execution = None
+            stored_paid_request = None
             if stage == 'clips' and media_exists:
                 from pipeline.directing.video_routes import validate_compiled_video_request
                 # Load the paid request before repair walk so a thinner compiler
@@ -780,11 +796,13 @@ class DirectorRuntime:
                 media_id = prospective_media_id
                 media_exists = await self._attempt_exists(media_id)
                 if stage == 'clips' and media_exists:
-                    from pipeline.directing.video_routes import (
-                        validate_compiled_video_request,
-                    )
-                    compiled = validate_compiled_video_request(await self._stored_request(
-                        media_id, category='video', target_id=target))
+                    if stored_paid_request is None:
+                        from pipeline.directing.video_routes import (
+                            validate_compiled_video_request,
+                        )
+                        stored_paid_request = validate_compiled_video_request(await self._stored_request(
+                            media_id, category='video', target_id=target))
+                    compiled = stored_paid_request
                 else:
                     compiled = repaired_compiled or await (compile_image_direction(prepared, decision) if stage == 'frames'
                                                           else compile_video_direction(prepared, decision))
@@ -906,12 +924,8 @@ class DirectorRuntime:
                     observation_evidence_reference=evidence_ref,
                     delivered_start_ms=delivery_timing['delivered_start_ms'],
                     delivered_end_ms=delivery_timing['delivered_end_ms'])
-            scene_opening = not any(previous['scene_id'] == slot['scene_id'] for previous in state['slots'][:index])
             policy = self.context.get('review_policy')
-            automatic = (stage in {'frames', 'clips'} and policy == 'automatic_clear') or (
-                stage == 'frames' and policy == 'automatic_clear_after_scene_opening'
-                and not scene_opening and observation['recommendation'] == 'accept'
-                and not observation['differences'] and not observation['uncertainties'])
+            automatic = stage == 'frames' or policy == 'automatic_clear'
             if automatic:
                 await service.commit(**self.identity, **self.fence, **acceptance,
                     review_mode='automatic', review_reason=(

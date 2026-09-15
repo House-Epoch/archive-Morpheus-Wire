@@ -83,6 +83,98 @@ async def test_retry_scope_and_forced_accepted_takes_never_start_unapproved_work
         await runtime.execute_lane('frames')
     runtime._prepare_target.assert_not_awaited()
 
+
+@pytest.mark.asyncio
+async def test_frame_event_retry_targets_are_normalized_to_authored_frame_ids():
+    runtime = object.__new__(DirectorRuntime)
+    state = {'lane': {'coverage_reference': {}}, 'revision_stamp': {}, 'slots': [
+        {'frame_id': 'scene_0001_001', 'accepted_take_id': 'take-1'},
+        {'frame_id': 'scene_0001_003', 'accepted_take_id': None},
+    ]}
+    runtime.board = SimpleNamespace(snapshot=AsyncMock(return_value=state))
+    runtime.identity = {}
+    runtime.fence = {}
+    runtime.context = {
+        'only': [
+            'evt_beat_scene_0001_0002_0001',
+            'evt_beat_scene_0001_0002_0002',
+            'evt_beat_scene_0002_0001_0001',
+        ],
+        'force': False,
+        'refs': {'coverage': {}},
+    }
+    runtime.read = AsyncMock(return_value={
+        'frame_intents': [{
+            'frame_id': 'scene_0001_003',
+            'evt_ids': [
+                'evt_beat_scene_0001_0002_0001',
+                'evt_beat_scene_0001_0002_0002',
+                'evt_beat_scene_0002_0001_0001',
+            ],
+        }],
+    })
+    runtime._review = AsyncMock(return_value={
+        'status': 'continue_proof', 'next': 'scene_0001_003',
+    })
+
+    result = await runtime.execute_lane('frames')
+
+    assert result == {'status': 'continue_proof', 'next': 'scene_0001_003'}
+    assert runtime.context['only'] == ['scene_0001_003']
+    runtime._review.assert_awaited_once_with('frames', state)
+
+
+@pytest.mark.asyncio
+async def test_legacy_singular_evt_id_retry_targets_normalize_to_frame_ids():
+    runtime = object.__new__(DirectorRuntime)
+    state = {'lane': {'coverage_reference': {}}, 'revision_stamp': {}, 'slots': [
+        {'frame_id': 'scene_0001_003', 'accepted_take_id': None},
+    ]}
+    runtime.board = SimpleNamespace(snapshot=AsyncMock(return_value=state))
+    runtime.identity = {}
+    runtime.fence = {}
+    runtime.context = {
+        'only': ['evt_beat_scene_0001_0002_0001'],
+        'force': False,
+        'refs': {'coverage': {}},
+    }
+    runtime.read = AsyncMock(return_value={
+        'frame_intents': [{
+            'frame_id': 'scene_0001_003',
+            'evt_id': 'evt_beat_scene_0001_0002_0001',
+        }],
+    })
+    runtime._review = AsyncMock(return_value={
+        'status': 'continue_proof', 'next': 'scene_0001_003',
+    })
+
+    result = await runtime.execute_lane('frames')
+
+    assert result == {'status': 'continue_proof', 'next': 'scene_0001_003'}
+    assert runtime.context['only'] == ['scene_0001_003']
+
+
+def test_frame_event_target_mapping_rejects_ambiguous_coverage():
+    from pipeline.directing.runtime import _normalize_frame_only_targets
+
+    with pytest.raises(DirectorInputError, match='multiple authored frame slots'):
+        _normalize_frame_only_targets(
+            ['evt_shared'],
+            [
+                {'frame_id': 'frame_a', 'evt_ids': ('evt_shared',)},
+                {'frame_id': 'frame_b', 'evt_ids': ('evt_shared',)},
+            ],
+        )
+
+
+def test_single_string_frame_event_target_is_not_iterated_character_by_character():
+    from pipeline.directing.runtime import _normalize_frame_only_targets
+
+    assert _normalize_frame_only_targets(
+        'evt_one',
+        [{'frame_id': 'frame_a', 'evt_ids': ('evt_one',)}],
+    ) == ['frame_a']
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize('stage,target_key,lane_key,attr', [
     ('frames', 'frame_id', 'coverage', 'board'),
@@ -118,4 +210,3 @@ async def test_force_continues_unaccepted_after_prior_accepts(stage, target_key,
     assert result == {'status': 'continue_proof', 'next': second}
     runtime._review.assert_awaited()
     runtime._prepare_target.assert_not_awaited()
-

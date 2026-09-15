@@ -1175,7 +1175,7 @@ def test_package_comic_page_uses_canonical_comic_pages_path(tmp_path: Path) -> N
     async def generate(_name: str, _payload: object) -> object:
         source = project / "provider-page.png"
         source.write_bytes(b"page")
-        return SimpleNamespace(image_path=source)
+        return SimpleNamespace(image_path=source, model_used="openai/gpt-image-2")
 
     import asyncio
 

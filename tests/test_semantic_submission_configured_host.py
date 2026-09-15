@@ -38,7 +38,7 @@ async def test_configured_host_persists_and_cold_reads_verified_artifact(monkeyp
             assert request.url.params['cache_bust']
             downloads.append(path)
             return httpx.Response(200, content=objects[path.removeprefix('/storage/v1/object/authenticated/')])
-        if path.startswith('/storage/v1/object/') and request.method == 'POST':
+        if path.startswith('/storage/v1/object/') and request.method in {'POST', 'PUT'}:
             key = path.removeprefix('/storage/v1/object/')
             assert key not in objects
             objects[key] = request.content
@@ -66,6 +66,6 @@ async def test_configured_host_persists_and_cold_reads_verified_artifact(monkeyp
         assert artifact.reference() == reference
         assert raw == b'{"id":"preserved-provider-response"}'
         assert len(objects) == len(rows) == 1
-        assert len(downloads) == 3
+        assert len(downloads) == 2
     finally:
         await replacement.client.client.aclose()

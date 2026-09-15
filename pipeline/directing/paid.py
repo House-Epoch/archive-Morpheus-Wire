@@ -580,6 +580,22 @@ class PaidImageDirector:
             except DirectorInputError:
                 pass
             output_reference = artifact.reference()
+            # Replay must keep first-settlement ranking: a failed/cancelled
+            # provider terminal and a model mismatch outrank later contract
+            # validation of the settled envelope. Otherwise cold restore
+            # reports observation_validation_failed for a paid miss.
+            paid_response = None
+            if attempt.get('response_manifest'):
+                paid_response = await self._read(
+                    project_id, user_id, attempt['response_manifest'], 'observation')
+            if isinstance(paid_response, dict) and paid_response.get('status') in {'failed', 'cancelled'}:
+                return {'status': 'needs_input', 'reason': 'provider_execution_failed',
+                        'repair_classification': 'provider_execution_repair',
+                        'attempt': attempt, 'output_reference': output_reference}
+            if (isinstance(paid_response, dict)
+                    and paid_response.get('model') != attempt['tariff_snapshot']['model']):
+                return {'status': 'needs_input', 'reason': 'provider_model_mismatch',
+                        'attempt': attempt, 'output_reference': output_reference}
             try:
                 await self.validate_output(prepared, envelope)
             except (HandoffContractError, DirectorInputError) as exc:

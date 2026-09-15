@@ -45,7 +45,7 @@ def test_v2_prompt_teaches_authority_and_requires_explicit_input_version(role):
         assert 'duration_reason' in instruction
         assert 'Range intersection alone does not establish executability' in instruction
     else:
-        assert 'exactly one next cinematic frame' in instruction
+        assert 'exactly one next cinematic still' in instruction
         assert 'angle_variation' in instruction
     del value['CALL']['director_contract_version']
     with pytest.raises(DirectorInputError):

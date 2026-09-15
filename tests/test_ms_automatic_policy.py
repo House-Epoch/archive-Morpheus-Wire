@@ -9,14 +9,14 @@ from pipeline.production.automatic_policy import (
     AutomaticPolicy,
     cloud_dispatch_revision,
 )
-from pipeline.production.runs import ProductionRunError, ProductionRuns
+from pipeline.production.runs import ProductionRunError, ProductionRuns, canonical
 from tests.test_ms_production_runs import setup
 
 
 @pytest.mark.asyncio
 async def test_new_automatic_run_uses_single_atomic_creation_rpc(monkeypatch):
     db, _, old = await setup()
-    monkeypatch.setenv('MORPHEUSWIRE_BUILD_REVISION', '1234567abcde')
+    monkeypatch.setattr('pipeline.production.automatic_policy.cloud_dispatch_revision', lambda: '1234567abcde')
     db.rpc.reset_mock()
     await ProductionRuns(db).create(project_id='test-project', user_id=db.user, run_id=str(uuid4()),
         authoring_revision='authoring-v1', plan=db.plan, revision_stamp=old['context']['revision_stamp'],
@@ -36,8 +36,13 @@ async def test_new_automatic_run_uses_single_atomic_creation_rpc(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_policy_proposal_preserves_original_cloud_inputs_caps_and_cold_replay(monkeypatch):
-    db, _, row = await setup()
-    monkeypatch.setenv('MORPHEUSWIRE_BUILD_REVISION', '1234567abcde')
+    db, runs, row = await setup()
+    monkeypatch.setattr('pipeline.production.automatic_policy.cloud_dispatch_revision', lambda: '1234567abcde')
+    stored = {**row['context'], 'review_policy': 'human_every_frame'}
+    artifact = await runs.cloud.put(project_id='test-project', user_id=db.user,
+        content=canonical(stored), role='manifest', media_type='application/json')
+    db.run.update(context=stored, context_reference=artifact.reference())
+    row = db.run
     original_select = db.select_rows
     history = []
 
