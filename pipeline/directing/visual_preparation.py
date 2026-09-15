@@ -152,16 +152,78 @@ async def prepare_visual_catalog(runtime):
 
 async def visual_owner_references(runtime):
     catalog = await runtime.read(runtime.context['refs']['catalog_draft'], 'catalog')
+    return _catalog_plate_references(catalog)
+
+
+def _catalog_plate_references(catalog):
     by_id = {}
     for entry in catalog['entries']:
         for variant in entry['variants']:
             for asset in variant['assets']:
                 ref = asset['artifact']
-                item = by_id.setdefault(ref['artifact_id'], {'reference': ref, 'source_ids': []})
+                item = by_id.setdefault(ref['artifact_id'], {'reference': ref, 'source_ids': [], 'entities': [],
+                    'variants': [], 'component_ids': [], 'roles': []})
                 if item['reference'] != ref:
                     raise DirectorInputError('One draft reference ID cannot identify different bytes')
                 item['source_ids'] = list(dict.fromkeys([*item['source_ids'], entry['entity_id'], *variant['component_ids']]))
+                item['entities'] = list(dict.fromkeys([*item['entities'], entry['entity_id']]))
+                item['variants'] = list(dict.fromkeys([*item['variants'], variant['variant_id']]))
+                item['component_ids'] = list(dict.fromkeys([*item['component_ids'], *variant['component_ids']]))
+                item['roles'] = list(dict.fromkeys([*item['roles'], asset['role']]))
     return list(by_id.values())
+
+
+async def build_visual_owner_catalog(runtime):
+    """Persist a complete labelled PDF survey of every unique catalog plate."""
+    from pipeline.directing.catalog_pdf import catalog_document, persist_storyboard_catalog_pdf
+    from pipeline.export_archives import StoryboardPanel
+
+    refs = runtime.context['refs']
+    catalog_reference = refs['catalog_draft']
+    catalog = await runtime.read(catalog_reference, 'catalog')
+    plates = _catalog_plate_references(catalog)
+    if not plates:
+        return None
+    logical_paths = {}
+    if refs.get('catalog_sources'):
+        sources = await runtime.read(refs['catalog_sources'], 'manifest')
+        for row in sources.get('imports', []):
+            artifact_id = (row.get('artifact') or {}).get('artifact_id')
+            path = row.get('source_logical_path')
+            if artifact_id and isinstance(path, str) and path:
+                logical_paths.setdefault(artifact_id, []).append(path)
+    panels, metadata = [], []
+    total = 0
+    for index, plate in enumerate(plates, 1):
+        reference = plate['reference']
+        remaining = min(runtime.limits.images.max_image_bytes,
+            runtime.limits.images.max_total_bytes - total)
+        if remaining < 1:
+            raise DirectorInputError('Visual owner catalog sources exceed the configured byte limit')
+        artifact, raw = await runtime.cloud.read(project_id=runtime.identity['project_id'],
+            user_id=runtime.identity['user_id'], artifact_id=reference['artifact_id'], maximum_bytes=remaining)
+        if (artifact.reference() != reference
+                or artifact.role not in {'identity', 'state', 'place', 'look'}):
+            raise DirectorInputError('Visual owner catalog plate differs from its exact cloud identity')
+        await asyncio.to_thread(_dimensions, raw, artifact.media_type, runtime.limits.images.max_pixels)
+        total += len(raw)
+        paths = list(dict.fromkeys([*logical_paths.get(artifact.artifact_id, []), artifact.reference()['durable_uri']]))
+        heading = f"#{index} entity={','.join(plate['entities'])} variant={','.join(plate['variants'])}"
+        caption = (f"tags={','.join(plate['component_ids']) or '-'} | role={','.join(plate['roles'])} | "
+            f"path={' ; '.join(paths)}")
+        panels.append(StoryboardPanel(image=raw, heading=heading, caption=caption))
+        metadata.append({'panel_id': 'panel_' + str(index), 'artifact_id': artifact.artifact_id,
+            'artifact_reference': reference, 'entity_ids': plate['entities'], 'variant_ids': plate['variants'],
+            'tags': plate['component_ids'], 'roles': plate['roles'], 'logical_paths': paths,
+            'source_ids': plate['source_ids']})
+    document = await persist_storyboard_catalog_pdf(
+        cloud=runtime.cloud, project_id=runtime.identity['project_id'],
+        user_id=runtime.identity['user_id'], panels=panels, title='Visual owner reference catalog')
+    return catalog_document(
+        format='ms.visual_owner_catalog/v1', document=document, panels=metadata,
+        catalog_reference=catalog_reference,
+        guidance=('Complete visual survey. Inspect the PDF and use panel JSON for exact tags, '
+                  'paths and artifact identity.'))
 
 
 async def consume_visual_review(runtime):

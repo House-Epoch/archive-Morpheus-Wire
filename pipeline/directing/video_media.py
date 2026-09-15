@@ -14,9 +14,11 @@ from dataclasses import dataclass
 
 from pipeline.directing.media import (
     _REFERENCE_ROLES,
+    AttachedDocument,
     AttachedImage,
     ImageSelection,
     PreparedImageDirector,
+    _attach_frames_catalog,
     _dimensions,
     _json,
 )
@@ -37,19 +39,23 @@ class PreparedVideoDirector:
     selection_records: tuple[dict, ...]
     video_sample_references: tuple[dict, ...]
     board_provenance_references: tuple[dict, ...]
+    documents: tuple[AttachedDocument, ...] = ()
 
     def transport_attachments(self):
         return PreparedImageDirector(self.assembled, self.attachments, self.input_digest,
-                                     self.required_visual_artifact_ids).transport_attachments()
+                                     self.required_visual_artifact_ids, self.documents).transport_attachments()
+
+    def transport_documents(self) -> tuple[AttachedDocument, ...]:
+        return self.documents
 
     def messages(self) -> list[dict]:
         # Same image transport, different prepared type, task, provenance and
         # acceptance rules. Sample limitations are in the first task message.
         return PreparedImageDirector(self.assembled, self.attachments, self.input_digest,
-                                     self.required_visual_artifact_ids).messages()
+                                     self.required_visual_artifact_ids, self.documents).messages()
 
     def record(self) -> dict:
-        return {'format': 'morpheus.video_director_input/v2', 'input_digest': self.input_digest,
+        record = {'format': 'morpheus.video_director_input/v2', 'input_digest': self.input_digest,
             'prompt_release': self.assembled.prompt_release, 'instruction': self.assembled.instruction,
             'task_json': self.assembled.task_json, 'instruction_sha256': self.assembled.instruction_sha256,
             'task_sha256': self.assembled.task_sha256,
@@ -58,6 +64,9 @@ class PreparedVideoDirector:
             'video_sample_references': list(self.video_sample_references),
             'board_provenance_references': list(self.board_provenance_references),
             'attachments': [image.manifest() for image in self.attachments]}
+        if self.documents:
+            record['document_attachments'] = [document.manifest() for document in self.documents]
+        return record
 
 
 async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user_id: str, task: dict,
@@ -116,6 +125,10 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
                 or any(row['status'] != 'accepted' for row in panels)
                 or not set(chronicle['direct_image_artifact_ids']) <= {row['source_artifact_id'] for row in panels}):
             raise DirectorInputError('Video Chronicle requires exact accepted ordering and selected direct references')
+    documents = await _attach_frames_catalog(
+        cloud, project_id, user_id, value['BOARDS'].get('rolling_scene') or {},
+        limits=limits.images, total=total)
+    total += sum(len(document.content) for document in documents)
     catalog_reference = value['CATALOG'].get('reference')
     look_reference = value['LOOK'].get('reference')
     if not isinstance(catalog_reference, dict) or not isinstance(look_reference, dict):
@@ -312,15 +325,21 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
         raise DirectorInputError('Every attached board requires durable source-cell provenance')
     value['MEDIA'] = {'artifacts': media, 'temporal_evidence': source_evidence,
                       'transport': 'images-and-limited-temporal-samples/v1'}
+    if documents:
+        value['MEDIA']['documents'] = [document.manifest() for document in documents]
     value['BOARDS'] = {**value['BOARDS'], 'manifests': manifests}
     value['CONTINUITY'] = {**value['CONTINUITY'], 'observations': observations,
                            'observation_artifacts': list(observation_refs)}
     assembled = assemble('video_director', value)
-    digest = hashlib.sha256(_json({'instruction': assembled.instruction_sha256, 'task': assembled.task_sha256,
-        'attachments': [image.manifest() for image in attached], 'required_visual_artifact_ids': required}).encode()).hexdigest()
+    digest_body = {'instruction': assembled.instruction_sha256, 'task': assembled.task_sha256,
+        'attachments': [image.manifest() for image in attached], 'required_visual_artifact_ids': required}
+    if documents:
+        digest_body['documents'] = [document.manifest() for document in documents]
+    digest = hashlib.sha256(_json(digest_body).encode()).hexdigest()
     selection_records = tuple({'reference': row.reference, 'source_ids': list(row.source_ids),
                                'allowed_reference_roles': list(row.allowed_reference_roles)} for row in selected)
-    return PreparedVideoDirector(assembled, tuple(attached), digest, required, selection_records, sample_refs, board_refs)
+    return PreparedVideoDirector(assembled, tuple(attached), digest, required, selection_records, sample_refs, board_refs,
+        tuple(documents))
 
 
 async def restore_video_director(*, cloud: CloudArtifacts, project_id: str, user_id: str,
@@ -344,7 +363,7 @@ async def restore_video_director(*, cloud: CloudArtifacts, project_id: str, user
         return prepared
     stable_keys = ('format', 'prompt_release', 'task_json', 'task_sha256',
         'required_visual_artifact_ids', 'selections', 'video_sample_references',
-        'board_provenance_references', 'attachments')
+        'board_provenance_references', 'attachments', 'document_attachments')
     if any(live.get(key) != record.get(key) for key in stable_keys):
         raise DirectorInputError('Restored video director input changed; no provider call was made')
     assembled = AssembledDirector(
@@ -353,7 +372,8 @@ async def restore_video_director(*, cloud: CloudArtifacts, project_id: str, user
         task_sha256=record['task_sha256'])
     return PreparedVideoDirector(assembled, prepared.attachments, record['input_digest'],
         prepared.required_visual_artifact_ids, prepared.selection_records,
-        prepared.video_sample_references, prepared.board_provenance_references)
+        prepared.video_sample_references, prepared.board_provenance_references,
+        prepared.documents)
 
 
 def video_director_task_from_input_record(record: dict) -> dict:

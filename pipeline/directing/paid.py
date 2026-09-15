@@ -303,6 +303,13 @@ def request_for(prepared, input_reference: dict, route: DirectorModelRoute, *, i
             raise DirectorInputError('xAI image understanding requires PNG/JPEG inputs no larger than 20 MiB')
         if image.width*image.height < 512:
             raise DirectorInputError('xAI image understanding requires at least 512 pixels per attachment')
+    documents = tuple(getattr(prepared, 'transport_documents', lambda: ())())
+    for document in documents:
+        if (document.artifact.role != 'pdf' or document.artifact.media_type != 'application/pdf'
+                or not document.content.startswith(b'%PDF-')):
+            raise DirectorInputError('xAI owner document input requires an exact durable PDF')
+    if documents and image_transport is None:
+        raise DirectorInputError('Owner documents require immutable signed cloud transport')
     messages = prepared.messages()
     if route.image_transport is not None:
         if image_transport is None:
@@ -321,6 +328,11 @@ def request_for(prepared, input_reference: dict, route: DirectorModelRoute, *, i
             image_index += 1
     if image_transport is not None and image_index != len(prepared.transport_attachments()):
         raise DirectorInputError('Every full image must reach the provider in the original order')
+    if documents:
+        transported = image_transport.get('documents', [])
+        if len(transported) != len(documents):
+            raise DirectorInputError('Every owner document must reach the provider in the original order')
+        content.extend({'type': 'input_file', 'file_url': item['url']} for item in transported)
     parameters = {'model': route.model, 'max_output_tokens': route.max_output_tokens, 'store': True,
                   'truncation': 'disabled', 'tools': [], 'text': {'format': {'type': 'json_object'}}}
     if route.stream:

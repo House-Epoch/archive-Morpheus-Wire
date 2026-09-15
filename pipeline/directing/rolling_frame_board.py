@@ -1,7 +1,8 @@
 """Exact accepted scene history for the next adaptive image-director call."""
+import asyncio
 from copy import deepcopy
 
-from pipeline.directing.media import ImageSelection
+from pipeline.directing.media import ImageSelection, _dimensions
 from pipeline.directing.contract_version import version, require_same_version
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.production.visual_board import build_visual_board
@@ -59,8 +60,8 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
                 'Authored clip anchors selected for full-resolution conditioning; other accepted frames remain Chronicle lineage.'
                 if completed_frame_sequence else
                 'Immediate accepted predecessor for full-resolution continuity; older sources remain Chronicle lineage.'),
-            guidance='Derived visual history, not workflow authority. Inspect the ordered board alongside each accepted observation. '
-                'Older images are represented by their labelled board cells, not repeated full-image transport. '
+            guidance='Derived visual history, not workflow authority. Inspect the frames catalog PDF and panel JSON alongside each accepted observation. '
+                'Older images are represented by labelled catalog cells, not repeated full-image transport. '
                 'Selected generation references use the exact original source pixels. Uncertainty remains uncertainty.')
     result = {'selections': [], 'observations': [], 'observation_references': [],
         'prior_accepted_artifact_ids': [], 'scene_storyboard': record, 'context_reference': None}
@@ -106,9 +107,54 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
     result['prior_accepted_artifact_ids'] = list(dict.fromkeys(result['prior_accepted_artifact_ids']))
     board_reference = {key: derived['board'][key] for key in ('artifact_id', 'sha256', 'media_type', 'durable_uri')}
     result['selections'].append(ImageSelection(board_reference, tuple(record['panel_order']), ()))
+    record['frames_catalog'] = await build_accepted_frames_catalog(runtime, scene_slots, derived['board']['cells'])
     # Immutable manifest keeps complete panel/acceptance/tag/observation lineage.
     result['context_reference'] = await runtime.put(record)
     current = await runtime.board.snapshot(**identity)
     if current['revision_stamp'] != revision:
         raise DirectorInputError('Rolling storyboard changed during preparation; rebuild from current accepted takes')
     return result
+
+
+async def build_accepted_frames_catalog(runtime, slots, cells):
+    """Persist a complete labelled PDF survey of the current accepted frames."""
+    from pipeline.directing.catalog_pdf import catalog_document, persist_storyboard_catalog_pdf
+    from pipeline.export_archives import StoryboardPanel
+
+    if not slots:
+        return None
+    identity = runtime.identity
+    cloud, limits = runtime.board.cloud, runtime.board.limits
+    panels, metadata = [], []
+    total = 0
+    for index, (slot, cell) in enumerate(zip(slots, cells, strict=True), 1):
+        reference = slot['acceptance']['record']['artifact']
+        remaining = min(limits.max_image_bytes, limits.max_total_bytes - total)
+        if remaining < 1:
+            raise DirectorInputError('Frames catalog sources exceed the configured byte limit')
+        artifact, raw = await cloud.read(project_id=identity['project_id'],
+            user_id=identity['user_id'], artifact_id=reference['artifact_id'], maximum_bytes=remaining)
+        if (artifact.reference() != reference or artifact.role != 'frame'
+                or cell['frame_id'] != slot['frame_id'] or cell['source_artifact_id'] != artifact.artifact_id):
+            raise DirectorInputError('Frames catalog plate differs from its current accepted take')
+        await asyncio.to_thread(_dimensions, raw, artifact.media_type, limits.max_pixels)
+        total += len(raw)
+        paths = list(dict.fromkeys([artifact.reference()['durable_uri']]))
+        heading = f"#{index} frame={slot['frame_id']}"
+        caption = (f"tags={','.join(cell.get('entity_ids') or []) or '-'} | "
+            f"variant={','.join(cell.get('variant_ids') or []) or '-'} | path={' ; '.join(paths)}")
+        panels.append(StoryboardPanel(image=raw, heading=heading, caption=caption))
+        metadata.append({'panel_id': 'panel_' + str(index), 'frame_id': slot['frame_id'],
+            'artifact_id': artifact.artifact_id, 'artifact_reference': reference,
+            'entity_ids': list(cell.get('entity_ids') or []),
+            'variant_ids': list(cell.get('variant_ids') or []),
+            'tags': list(cell.get('component_ids') or []),
+            'roles': ['frame'], 'logical_paths': paths,
+            'source_ids': [slot['frame_id']], 'acceptance_id': slot['accepted_take_id']})
+    document = await persist_storyboard_catalog_pdf(
+        cloud=cloud, project_id=identity['project_id'], user_id=identity['user_id'],
+        panels=panels, title='Accepted frames catalog')
+    return catalog_document(
+        format='ms.frames_catalog/v1', document=document, panels=metadata,
+        guidance=('Complete accepted-frame survey. Inspect the PDF and use panel JSON for exact '
+                  'frame ids, tags, paths and artifact identity.'))

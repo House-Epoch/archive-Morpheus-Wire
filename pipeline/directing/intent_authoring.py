@@ -10,7 +10,9 @@ import hashlib
 import json
 from dataclasses import dataclass
 
+from pipeline.directing.catalog_pdf import storyboard_catalog_layout
 from pipeline.directing.media import (
+    AttachedDocument,
     AttachedImage,
     DirectorMediaLimits,
     PreparedImageDirector,
@@ -72,7 +74,7 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
         raise DirectorInputError(str(exc)) from exc
     visual = runtime.get('phase') == 'visuals'
     clip_owner = runtime.get('phase') in {'clip_planning', 'clip_performance'}
-    attachments, total = [], 0
+    attachments, documents, total = [], [], 0
     if visual:
         images = runtime.get('reference_images', [])
         if len(images) > limits.max_images:
@@ -94,12 +96,47 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
             attachments.append(AttachedImage(artifact, tuple(image['source_ids']), (), width, height, pixels))
             total += len(pixels)
         actual_ids = [image.artifact.artifact_id for image in attachments]
-        if 'reference_artifact_ids' in runtime and runtime['reference_artifact_ids'] != actual_ids:
+        catalog_ids = []
+        catalog_delivery = runtime.get('visual_catalog')
+        if catalog_delivery is not None:
+            if (not isinstance(catalog_delivery, dict)
+                    or catalog_delivery.get('format') != 'ms.visual_owner_catalog/v1'
+                    or catalog_delivery.get('catalog_reference') != runtime.get('catalog_draft_reference')
+                    or catalog_delivery.get('layout') != storyboard_catalog_layout()
+                    or catalog_delivery.get('panel_order') != [row.get('panel_id') for row in catalog_delivery.get('panels', [])]):
+                raise DirectorInputError('Visual owner catalog document manifest is invalid')
+            panels = catalog_delivery['panels']
+            catalog_ids = [row.get('artifact_id') for row in panels]
+            if (not panels or any(not isinstance(identity, str) or not identity for identity in catalog_ids)
+                    or len(catalog_ids) != len(set(catalog_ids))
+                    or any(row.get('artifact_reference', {}).get('artifact_id') != row.get('artifact_id')
+                           or not row.get('entity_ids') or not row.get('variant_ids') or not row.get('roles')
+                           or not row.get('logical_paths') for row in panels)):
+                raise DirectorInputError('Visual owner catalog panels require complete unique identities, tags and paths')
+            reference = catalog_delivery.get('document') or {}
+            remaining = limits.max_total_bytes - total
+            if remaining < 1:
+                raise DirectorInputError('Visual owner complete reference bytes exceed the configured limit')
+            artifact, content = await cloud.read(project_id=project_id, user_id=user_id,
+                artifact_id=reference.get('artifact_id'), maximum_bytes=remaining)
+            if (artifact.reference() != reference or artifact.role != 'pdf'
+                    or artifact.media_type != 'application/pdf' or not content.startswith(b'%PDF-')):
+                raise DirectorInputError('Visual owner catalog differs from its exact durable PDF')
+            documents.append(AttachedDocument(artifact, tuple(catalog_ids), content))
+            total += len(content)
+        required_ids = catalog_ids or actual_ids
+        if 'reference_artifact_ids' in runtime and runtime['reference_artifact_ids'] != required_ids:
             raise DirectorInputError('Visual owner must receive all declared exact references')
-        runtime['reference_artifact_ids'] = actual_ids
+        runtime['reference_artifact_ids'] = required_ids
         if runtime.get('catalog_draft_reference'):
             runtime['catalog_draft'] = await _read_json(cloud, project_id, user_id, runtime['catalog_draft_reference'], 'catalog', limits.max_total_bytes)
             await contract_call({'operation': 'validate', 'type': 'EntityCatalog', 'value': runtime['catalog_draft']})
+            if catalog_ids:
+                draft_ids = list(dict.fromkeys(asset['artifact']['artifact_id']
+                    for entry in runtime['catalog_draft']['entries']
+                    for variant in entry['variants'] for asset in variant['assets']))
+                if catalog_ids != draft_ids:
+                    raise DirectorInputError('Visual owner catalog must represent every unique draft plate in catalog order')
     context = {'projected_graph': graph, 'source_text': source['text'], 'runtime_context': runtime}
     if visual or clip_owner:
         context['source_grid'] = source['grid']
@@ -159,6 +196,12 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
                             'Return the complete replacement draft, preserving required visual meaning and unresolved choices.')
     elif 'visual_renderer_repair_diagnostics' in runtime:
         raise DirectorInputError('Visual renderer repair requires its exact frozen renderer constraints')
+    if visual and runtime.get('visual_catalog'):
+        instruction += (
+            '\n\nUse visual_catalog as the complete reference survey. '
+            'Inspect the attached PDF and use panel JSON for exact tags, paths and artifact identity. '
+            'Every unique current draft plate is present; do not assume a plate was dropped to fit an image cap.'
+        )
     if 'renderer_authoring_constraints' in runtime:
         from pipeline.directing.renderer_projection import clip_authoring_constraints
         if not clip_owner:
@@ -241,18 +284,24 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
                 'Chronicle analysis board. Every older accepted still is represented by a labelled board cell, not '
                 'by a repeated full image, so scene length does not add image slots. Count the new generated still '
                 'and authorized retake image as additional distinct unknown images.')
+    media = {'artifacts': [image.manifest() for image in attachments]}
+    if documents:
+        media['documents'] = [document.manifest() for document in documents]
     task = {'CALL': {'agent_role': 'story_owner', 'execution_mode': 'production',
         'context_manifest': prepared['task']['context_manifest'], 'prompt_release': RELEASE},
-        'PROJECT': {'project_id': project_id}, 'OWNER_REQUEST': prepared,
-        'MEDIA': {'artifacts': [image.manifest() for image in attachments]}}
+        'PROJECT': {'project_id': project_id}, 'OWNER_REQUEST': prepared, 'MEDIA': media}
     task_json = _json(task)
     if len(instruction.encode()) + len(task_json.encode()) + total > limits.max_total_bytes:
         raise DirectorInputError('Complete owner context exceeds configured byte limit; no source was truncated')
     assembled = AssembledDirector(instruction, task_json, RELEASE,
         hashlib.sha256(instruction.encode()).hexdigest(), hashlib.sha256(task_json.encode()).hexdigest())
-    checksum = hashlib.sha256(_json({'instruction_sha256': assembled.instruction_sha256,
-        'task_sha256': assembled.task_sha256, 'attachments': [image.manifest() for image in attachments]}).encode()).hexdigest()
-    return PreparedStoryOwner(assembled, tuple(attachments), checksum, tuple(image.artifact.artifact_id for image in attachments))
+    digest_body = {'instruction_sha256': assembled.instruction_sha256,
+        'task_sha256': assembled.task_sha256, 'attachments': [image.manifest() for image in attachments]}
+    if documents:
+        digest_body['documents'] = [document.manifest() for document in documents]
+    checksum = hashlib.sha256(_json(digest_body).encode()).hexdigest()
+    return PreparedStoryOwner(assembled, tuple(attachments), checksum, tuple(runtime.get('reference_artifact_ids', [])),
+        tuple(documents))
 
 
 def _owner_prompt_invariant(record: dict) -> dict:
@@ -272,6 +321,7 @@ def _owner_prompt_invariant(record: dict) -> dict:
         'prompt_release': record.get('prompt_release'),
         'required_visual_artifact_ids': record.get('required_visual_artifact_ids'),
         'attachments': record.get('attachments'),
+        'document_attachments': record.get('document_attachments'),
         'task': {**task, 'OWNER_REQUEST': owner_request},
     }
 
@@ -304,7 +354,8 @@ async def restore_story_owner(*, cloud, project_id: str, user_id: str,
         task_sha256=record['task_sha256'],
     )
     return PreparedStoryOwner(
-        assembled, prepared.attachments, record['input_digest'], prepared.required_visual_artifact_ids)
+        assembled, prepared.attachments, record['input_digest'], prepared.required_visual_artifact_ids,
+        prepared.documents)
 
 
 async def accept_story_owner(*, cloud, project_id: str, user_id: str,
@@ -651,10 +702,13 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
     if coverage_output_repair:
         owner_runtime['coverage_output_repair'] = coverage_output_repair
     if phase == 'visuals':
-        from pipeline.directing.visual_preparation import visual_owner_references
+        from pipeline.directing.visual_preparation import build_visual_owner_catalog
         owner_runtime['bible_id'] = 'bible_' + runtime.id(target, 'bible', revision)
         owner_runtime['catalog_draft_reference'] = refs['catalog_draft']
-        owner_runtime['reference_images'] = await visual_owner_references(runtime)
+        visual_catalog = await build_visual_owner_catalog(runtime)
+        if visual_catalog is not None:
+            owner_runtime['visual_catalog'] = visual_catalog
+            owner_runtime['reference_artifact_ids'] = [row['artifact_id'] for row in visual_catalog['panels']]
         owner_runtime['renderer_prompt_constraints'] = await frozen_renderer_constraints(runtime.read, runtime.context)
         if getattr(runtime, 'repair', None):
             owner_runtime['rejected_visual_draft'] = await runtime.read(runtime.repair['candidate']['visual_bible_reference'], 'look')

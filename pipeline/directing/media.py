@@ -77,21 +77,41 @@ class AttachedImage:
 
 
 @dataclass(frozen=True)
+class AttachedDocument:
+    """One immutable cloud document delivered by URL to a reasoning call."""
+
+    artifact: Artifact
+    source_ids: tuple[str, ...]
+    content: bytes = field(repr=False)
+
+    def manifest(self) -> dict:
+        return {**self.artifact.reference(), 'source_ids': list(self.source_ids),
+                'representation': 'catalog_document', 'byte_size': len(self.content)}
+
+
+@dataclass(frozen=True)
 class PreparedImageDirector:
     assembled: AssembledDirector
     attachments: tuple[AttachedImage, ...]
     input_digest: str
     required_visual_artifact_ids: tuple[str, ...]
+    documents: tuple[AttachedDocument, ...] = ()
 
     def record(self) -> dict:
         """Durable exact input; no expiring URLs or developer-local paths."""
-        return {'format': 'morpheus.director_input/v1', 'input_digest': self.input_digest,
+        record = {'format': 'morpheus.director_input/v1', 'input_digest': self.input_digest,
                 'prompt_release': self.assembled.prompt_release,
                 'instruction': self.assembled.instruction, 'task_json': self.assembled.task_json,
                 'instruction_sha256': self.assembled.instruction_sha256,
                 'task_sha256': self.assembled.task_sha256,
                 'required_visual_artifact_ids': list(self.required_visual_artifact_ids),
                 'attachments': [image.manifest() for image in self.attachments]}
+        if self.documents:
+            record['document_attachments'] = [document.manifest() for document in self.documents]
+        return record
+
+    def transport_documents(self) -> tuple[AttachedDocument, ...]:
+        return self.documents
 
     def transport_attachments(self) -> tuple[AttachedImage, ...]:
         """Attachments that messages() emits as full image_url parts.
@@ -150,6 +170,37 @@ def _dimensions(content: bytes, media_type: str, max_pixels: int) -> tuple[int, 
         raise DirectorInputError('Director image is unreadable') from exc
 
 
+async def _attach_frames_catalog(cloud: CloudArtifacts, project_id: str, user_id: str,
+                                 rolling: dict, *, limits: DirectorMediaLimits,
+                                 total: int) -> tuple[AttachedDocument, ...]:
+    """Hydrate the current accepted-frames PDF when the board carries one."""
+    from pipeline.directing.catalog_pdf import storyboard_catalog_layout
+
+    catalog = rolling.get('frames_catalog')
+    if catalog is None:
+        return ()
+    panels = catalog.get('panels') if isinstance(catalog, dict) else None
+    frame_ids = [row.get('frame_id') for row in panels or []]
+    if (catalog.get('format') != 'ms.frames_catalog/v1'
+            or catalog.get('layout') != storyboard_catalog_layout()
+            or catalog.get('panel_order') != [row.get('panel_id') for row in panels or []]
+            or not panels or any(not isinstance(identity, str) or not identity for identity in frame_ids)
+            or len(frame_ids) != len(set(frame_ids))
+            or any(row.get('artifact_reference', {}).get('artifact_id') != row.get('artifact_id')
+                   or not row.get('logical_paths') for row in panels)):
+        raise DirectorInputError('Frames catalog document manifest is invalid')
+    remaining = limits.max_total_bytes - total
+    if remaining < 1:
+        raise DirectorInputError('Selected media exceeds the director byte limit; no references were trimmed')
+    reference = catalog.get('document') or {}
+    artifact, content = await cloud.read(project_id=project_id, user_id=user_id,
+        artifact_id=reference.get('artifact_id'), maximum_bytes=remaining)
+    if (artifact.reference() != reference or artifact.role != 'pdf'
+            or artifact.media_type != 'application/pdf' or not content.startswith(b'%PDF-')):
+        raise DirectorInputError('Frames catalog differs from its exact durable PDF')
+    return (AttachedDocument(artifact, tuple(frame_ids), content),)
+
+
 async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user_id: str,
                                  task: dict, selections: Sequence[ImageSelection],
                                  required_visual_artifact_ids: Sequence[str],
@@ -206,6 +257,10 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
             raise DirectorInputError('Visual Chronicle requires ordered accepted lineage and deliberate direct references')
         if panels and chronicle['board']['artifact_id'] not in [item.reference.get('artifact_id') for item in selected]:
             raise DirectorInputError('Visual Chronicle image representation is missing')
+    documents = await _attach_frames_catalog(
+        cloud, project_id, user_id, (value.get('BOARDS') or {}).get('rolling_scene') or {},
+        limits=limits, total=0)
+    document_bytes = sum(len(document.content) for document in documents)
     if value['CALL'].get('director_contract_version'):
         from pipeline.directing.reference_bindings import validate_candidates
         validate_candidates(value['CALL'], selected)
@@ -216,7 +271,7 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     if not required.issubset(ids):
         raise DirectorInputError('Required visual context is absent, including a prior accepted image')
     attached = []
-    total = 0
+    total = document_bytes
     for item in selected:
         remaining = min(limits.max_image_bytes, limits.max_total_bytes - total)
         if remaining < 1:
@@ -264,13 +319,18 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     value['CONTINUITY']['observations'] = observations
     value['CONTINUITY']['observation_artifacts'] = list(observation_refs)
     value['MEDIA'] = {'artifacts': [image.manifest() for image in attached]}
+    if documents:
+        value['MEDIA']['documents'] = [document.manifest() for document in documents]
     assembled = assemble('image_director', value)
-    digest = _sha(_json({'instruction_sha256': assembled.instruction_sha256,
-                        'task_sha256': assembled.task_sha256,
-                        'ordered_images': [image.manifest() for image in attached],
-                        'required_visual_artifact_ids': list(required_visual),
-                        'transport': 'chat-images-high/v1'}).encode('utf-8'))
-    return PreparedImageDirector(assembled, tuple(attached), digest, required_visual)
+    digest_body = {'instruction_sha256': assembled.instruction_sha256,
+                   'task_sha256': assembled.task_sha256,
+                   'ordered_images': [image.manifest() for image in attached],
+                   'required_visual_artifact_ids': list(required_visual),
+                   'transport': 'chat-images-high/v1'}
+    if documents:
+        digest_body['documents'] = [document.manifest() for document in documents]
+    digest = _sha(_json(digest_body).encode('utf-8'))
+    return PreparedImageDirector(assembled, tuple(attached), digest, required_visual, tuple(documents))
 
 
 async def restore_image_director(*, cloud: CloudArtifacts, project_id: str, user_id: str,
@@ -305,7 +365,7 @@ async def restore_image_director(*, cloud: CloudArtifacts, project_id: str, user
         return restored
     # Prompt-file drift only: task and attachment identity must still match Storage.
     stable_keys = ('format', 'prompt_release', 'task_json', 'task_sha256',
-                   'required_visual_artifact_ids', 'attachments')
+                   'required_visual_artifact_ids', 'attachments', 'document_attachments')
     if any(live.get(key) != record.get(key) for key in stable_keys):
         raise DirectorInputError('Restored director input differs from the recorded exact input')
     from pipeline.directing.prompts import AssembledDirector
@@ -317,7 +377,8 @@ async def restore_image_director(*, cloud: CloudArtifacts, project_id: str, user
         task_sha256=record['task_sha256'],
     )
     return PreparedImageDirector(
-        assembled, restored.attachments, record['input_digest'], restored.required_visual_artifact_ids)
+        assembled, restored.attachments, record['input_digest'], restored.required_visual_artifact_ids,
+        restored.documents)
 
 
 def director_task_from_input_record(record: dict) -> dict:
