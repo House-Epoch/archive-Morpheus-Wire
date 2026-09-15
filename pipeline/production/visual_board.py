@@ -58,9 +58,18 @@ async def build_visual_board(*, board: ProductionBoard, project_id: str, user_id
     """
     selected = tuple(frame_ids)
     revision = json.loads(canonical(expected_revision))
-    if (not selected or len(selected) > board.limits.max_images or len(set(selected)) != len(selected)
+    # Cells are letterboxed pixels inside ONE derived PNG, not provider image
+    # inputs. `max_images` bounds what a director may attach, and the board is
+    # exactly one such attachment however many cells it carries; bounding cells
+    # by it capped the whole project's frame count at the provider ceiling,
+    # because the clip Chronicle passes every accepted frame as `panel_order`.
+    # Pixels and bytes are the real bounds, and every one of them is enforced
+    # below: `max_pixels` on the derived canvas before any read, `max_pixels`
+    # per source, `max_total_bytes` across the sources and `max_image_bytes`
+    # on the render.
+    if (not selected or len(set(selected)) != len(selected)
             or any(not isinstance(value, str) or not value for value in selected)):
-        raise DirectorInputError('Board needs explicit unique accepted frame IDs within the image limit')
+        raise DirectorInputError('Board needs explicit unique accepted frame IDs')
     if purpose not in {'analysis', 'provider_guidance'} or annotation_mode not in {'none', 'minimal_labels'}:
         raise DirectorInputError('Explicit supported board purpose and annotation mode required')
     if columns is None:

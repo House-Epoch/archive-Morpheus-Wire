@@ -33,6 +33,9 @@ from ._placeholders import (
 )
 from .base import BaseHandler, classify_replicate_error
 from .models import (
+    COMIC_PAGE_MODEL,
+    COMIC_PAGE_REFERENCE_MODE,
+    COMIC_PAGE_ROUTE,
     RESOLUTION_SPECS,
     FrameInput,
     FrameOutput,
@@ -267,8 +270,14 @@ class FrameHandler(BaseHandler):
     3. On transient 4K failure: capacity rescue — 2K + allow_fallback_model
 
     A comic page renders through this handler too (``reference_mode`` is
-    ``page_panels``) but on the ``comic_page`` route: 3:4 4K on
-    nano-banana-2, not 16:9 1K on the lite tier.
+    ``page_panels``) but on the ``comic_page`` route: 2:3 at GPT Image 2's top
+    quality tier, not 16:9 1K on the lite tier.
+
+    The page lane is provider-locked. Its route carries no fallback, and the
+    two rescue paths that reach around the model chain -- capacity rescue
+    (nano-banana-pro) and the Grok Imagine rescue -- are refused for it. A page
+    GPT Image 2 will not draw is a failed page, reported as one; it is never
+    quietly drawn by something else.
     """
 
     handler_name = "frame"
@@ -285,7 +294,8 @@ class FrameHandler(BaseHandler):
         # nano-banana-2-lite, the cheap tier the frame lane uses because frames
         # are conditioning images. A page is the only output a reader looks at
         # directly; it is the last thing that should ride the economy model.
-        route_name = "comic_page" if inp.reference_mode == "page_panels" else self.handler_name
+        page_lane = inp.reference_mode == COMIC_PAGE_REFERENCE_MODE
+        route_name = COMIC_PAGE_ROUTE if page_lane else self.handler_name
         spec = RESOLUTION_SPECS[route_name]
 
         # Build output path
@@ -468,7 +478,19 @@ class FrameHandler(BaseHandler):
                 logs = prediction.get("logs", "")
                 detail = classify_replicate_error(error_msg, logs)
 
-            if detail["failure_type"] == "UPSTREAM_TRANSIENT":
+            # Both rescues below render on a DIFFERENT model than the route
+            # asked for -- that is the point of them, and it is exactly what
+            # the page lock forbids. The chain itself is already empty for
+            # pages; leaving the rescues in would have reached around it.
+            if page_lane:
+                logger.warning(
+                    "Page %s failed on %s (%s); the provider lock refuses the "
+                    "capacity and Grok rescues, so this page fails",
+                    inp.frame_id,
+                    COMIC_PAGE_MODEL,
+                    detail["failure_type"],
+                )
+            elif detail["failure_type"] == "UPSTREAM_TRANSIENT":
                 has_downshift = (
                     (spec.resolution or "").upper() in BaseHandler._CAPACITY_RESCUE_DOWNSHIFTS
                 )
@@ -507,7 +529,7 @@ class FrameHandler(BaseHandler):
                         model_used,
                     )
 
-            if prediction.get("status") != "succeeded":
+            if not page_lane and prediction.get("status") != "succeeded":
                 xai_rescue = await self._try_xai_image_rescue(
                     full_prompt_input,
                     reference_paths=ref_paths,

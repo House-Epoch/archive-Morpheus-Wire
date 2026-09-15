@@ -74,13 +74,24 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     # picks the route by the same name it picks RESOLUTION_SPECS by -- the two
     # used to disagree, so a page was drawn at page proportions and 4K on the
     # economy model.
-    # GPT Image 2 draws the page; the nano-banana tiers stay as fallback so an
-    # outage still produces an issue rather than none. Pages are the one lane
-    # where the model choice is the product — a reader looks at this image
-    # directly and at nothing else the pipeline makes.
+    # GPT Image 2 draws the page, and nothing else does. No fallback, by
+    # product direction: pages are the one lane where the model choice IS the
+    # product — a reader looks at this image directly and at nothing else the
+    # pipeline makes. The nano-banana tiers used to sit behind it "so an outage
+    # still produces an issue rather than none", but `_run_model_chain` walks
+    # the whole chain on ANY terminal failure, not just transient ones, so a
+    # single content or capacity rejection silently shipped a nano page under
+    # a GPT-Image-2-only lock — and nothing recorded that it had.
+    #
+    # An empty chain is the enforcement: with no fallback there is no other
+    # model to walk to, and a rejected page is a failed page. The two rescue
+    # paths that reach outside the chain (`_try_capacity_rescue` ->
+    # nano-banana-pro, `_try_xai_image_rescue` -> grok) are refused for this
+    # lane in FrameHandler.generate, and the page call sites assert
+    # `model_used` against COMIC_PAGE_MODEL before stamping an artifact.
     "comic_page": ModelRoute(
         primary="openai/gpt-image-2",
-        fallback=["google/nano-banana-2", "google/nano-banana-pro"],
+        fallback=[],
     ),
     # Reference-to-video on xAI's own API rather than through Replicate's
     # proxy of it. The lane was always r2v; this is the same capability from
@@ -152,6 +163,39 @@ SEEDANCE_ANIMATION_MEDIA_STYLES = frozenset({
 SEEDANCE_VIDEO_MODEL = "bytedance/seedance-2.5"
 
 
+# ── Comic page provider lock ──────────────────────────────────────
+
+# The comic page route name, used for BOTH the model chain and the resolution
+# spec (they used to disagree; see FrameHandler.generate).
+COMIC_PAGE_ROUTE = "comic_page"
+COMIC_PAGE_MODEL = MODEL_ROUTES[COMIC_PAGE_ROUTE].primary
+# `reference_mode` on FrameInput that selects the page lane.
+COMIC_PAGE_REFERENCE_MODE = "page_panels"
+
+
+class ComicPageProviderLockError(RuntimeError):
+    """A comic page was drawn by something other than the locked model.
+
+    Product lock: comic pages render on GPT Image 2 and nothing else. A page is
+    the deliverable a reader looks at; a page quietly drawn by a fallback is a
+    different product shipped under the same name. The route carries no
+    fallback, so this only fires if a rescue path or a future edit reaches
+    around the chain — in which case failing is the correct outcome, because the
+    alternative is an unmarked off-model page in the finished issue.
+    """
+
+
+def assert_comic_page_model(model_used: str, *, page_id: str = "") -> str:
+    """Fail closed unless ``model_used`` is the locked page model."""
+    actual = str(model_used or "").strip()
+    if actual != COMIC_PAGE_MODEL:
+        raise ComicPageProviderLockError(
+            f"comic page{' ' + page_id if page_id else ''} was drawn by "
+            f"{actual or '<no model recorded>'}, not {COMIC_PAGE_MODEL}"
+        )
+    return actual
+
+
 def video_model_for_media_style(media_style: str) -> str:
     """Choose the clip SKU without changing the authored video intent.
 
@@ -209,15 +253,20 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     # the 1K cap above exists to keep frames inside the r2v payload limit, and
     # a page is never sent to r2v. It is also the only output a reader looks at
     # directly, at print proportions rather than screen ones.
-    # 2:3 is the page proportion GPT Image 2 offers: its aspect_ratio accepts
-    # 1:1, 3:2 and 2:3 and nothing else, so the 3:4 US trim this lane used to
-    # ask for is not reachable on the model that now draws it. 2:3 is the
-    # nearest portrait — slightly taller and narrower than a comic trim, still
-    # wide enough for a multi-panel tier to read.
+    # 2:3 ONLY, and that is a lock amendment rather than a preference. GPT
+    # Image 2's aspect_ratio accepts 1:1, 3:2 and 2:3 and nothing else, so the
+    # 3:4 US comic trim the Goal Lock originally offered as the alternative is
+    # not reachable on the locked provider at all. The two halves of the lock —
+    # "GPT Image 2 only" and "2:3 or 3:4" — cannot both hold; the provider half
+    # wins and 3:4 is withdrawn. Moving pages to a model that offers 3:4 is
+    # explicitly not the fix. 2:3 is the nearest portrait: slightly taller and
+    # narrower than a comic trim, still wide enough for a multi-panel tier.
     #
-    # `quality` is GPT Image 2's tier knob, and it has no `resolution` at all;
-    # `resolution` stays for the nano-banana fallbacks, which do. Each is
-    # dropped for the model that does not accept it (adapt_input_for_model).
+    # `quality` is GPT Image 2's tier knob and this lane takes the top one.
+    # `resolution` is inert here — GPT Image 2 has no such parameter and
+    # adapt_input_for_model drops it — and stays only as the tier this lane
+    # reports for itself now that the nano-banana fallbacks, which did read it,
+    # are gone from the route.
     "comic_page": ResolutionSpec(aspect_ratio="2:3", resolution="4K", quality="high"),
     # 480p by direction. On the native SKU this is a speed and bandwidth
     # choice, NOT a saving: docs.x.ai prices grok-imagine-video-1.5 at one

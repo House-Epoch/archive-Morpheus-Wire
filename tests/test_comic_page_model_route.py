@@ -33,12 +33,10 @@ from pipeline.handlers.models import MODEL_ROUTES, RESOLUTION_SPECS
 def test_the_page_route_is_its_own_model_and_the_frame_route_is_not() -> None:
     assert MODEL_ROUTES["comic_page"].primary == "openai/gpt-image-2"
     assert MODEL_ROUTES["frame"].primary == "google/nano-banana-2-lite"
-    # The nano-banana tiers stay behind it, so an outage still produces an
-    # issue rather than none.
-    assert MODEL_ROUTES["comic_page"].fallback == [
-        "google/nano-banana-2",
-        "google/nano-banana-pro",
-    ]
+    # No fallback, by product direction -- see the lock tests in
+    # tests/test_comic_page_provider_lock.py for why the chain has to be empty
+    # rather than merely preferred.
+    assert MODEL_ROUTES["comic_page"].fallback == []
 
 
 def test_the_page_spec_is_the_portrait_that_model_offers() -> None:
@@ -48,8 +46,8 @@ def test_the_page_spec_is_the_portrait_that_model_offers() -> None:
     # model that now draws it. 2:3 is the nearest portrait.
     assert spec.aspect_ratio == "2:3"
     assert spec.aspect_ratio in {"1:1", "3:2", "2:3"}
-    # `quality` is GPT Image 2's tier knob and this lane takes the top one;
-    # `resolution` stays for the nano-banana fallbacks, which have one.
+    # `quality` is GPT Image 2's tier knob and this lane takes the top one.
+    # `resolution` is inert on it and stays only as the tier this lane reports.
     assert spec.quality == "high"
     assert spec.resolution == "4K"
     # The frame lane is deliberately different; this is not a global bump.
@@ -69,11 +67,12 @@ def test_gpt_image_2_keeps_the_quality_tier_and_loses_the_resolution() -> None:
     assert "resolution" not in adapted
 
 
-def test_the_fallback_models_never_see_the_quality_tier() -> None:
+def test_the_nano_models_never_see_the_quality_tier() -> None:
     """A stray input key is a rejected prediction, not an ignored one.
 
-    `quality` belongs to GPT Image 2, and these models are this route's
-    fallback — so it reaches them on every page the primary could not draw.
+    `quality` belongs to GPT Image 2. These models are no longer the page
+    route's fallback, but they still share `adapt_input_for_model` with it, and
+    the frame/cast lanes must stay immune to a page-shaped input dict.
     """
     from pipeline.handlers.base import adapt_input_for_model
 

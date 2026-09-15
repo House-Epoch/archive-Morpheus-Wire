@@ -576,7 +576,7 @@ async def _render_pages(
     publish: Callable[[str], None] | None,
 ) -> None:
     """Draw authorized comic pages directly from Story Atom page/panel nodes."""
-    from pipeline.handlers.models import FrameInput
+    from pipeline.handlers.models import FrameInput, assert_comic_page_model
 
     out_dir = sa.project_dir / PAGE_REL_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -623,6 +623,14 @@ async def _render_pages(
                         raise MediaWorkflowError(
                             f"{page_id} image provider returned no page"
                         )
+                    # The page provider lock, checked where the artifact is
+                    # accepted. This branch used to look only at image_path, so
+                    # a page drawn by anything that produced a file was kept.
+                    # A lock violation fails this page (and refunds its lease);
+                    # it does not ship and get discovered in the printed issue.
+                    assert_comic_page_model(
+                        getattr(output, "model_used", ""), page_id=page_id
+                    )
                     produced_path = Path(produced)
                     if produced_path != target:
                         produced_path.replace(target)

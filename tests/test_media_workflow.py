@@ -18,6 +18,11 @@ from typing import Any
 import pytest
 
 from media.paths import cast_composite_path, location_photo_grid_path
+from pipeline.handlers.models import (
+    COMIC_PAGE_MODEL,
+    COMIC_PAGE_REFERENCE_MODE,
+    MODEL_ROUTES,
+)
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
     authorize_spend_plan,
@@ -58,10 +63,21 @@ def test_revision_staging_is_unique_for_concurrent_aliases(tmp_path: Path) -> No
 class RecordingHandler:
     """Stands in for a provider and remembers whether it was ever reached."""
 
-    def __init__(self, *, image_name: str = "out.png", video_name: str = "out.mp4") -> None:
+    def __init__(
+        self,
+        *,
+        image_name: str = "out.png",
+        video_name: str = "out.mp4",
+        model_used: str | None = None,
+    ) -> None:
         self.calls: list[Any] = []
         self.image_name = image_name
         self.video_name = video_name
+        # A real provider result names the model that drew it, and the page
+        # lane is asserted against that name. Default to the model the route
+        # would actually have used; pass one explicitly to stand in for a
+        # provider that answered off-model.
+        self.model_used = model_used
 
     async def __aenter__(self) -> "RecordingHandler":
         return self
@@ -77,12 +93,18 @@ class RecordingHandler:
         produced = out_dir / f"{payload.frame_id}_{name}"
         produced.parent.mkdir(parents=True, exist_ok=True)
         produced.write_bytes(b"media")
+        drew = self.model_used or (
+            COMIC_PAGE_MODEL
+            if getattr(payload, "reference_mode", "") == COMIC_PAGE_REFERENCE_MODE
+            else MODEL_ROUTES["frame"].primary
+        )
 
         class _Out:
             success = True
             image_path = "" if is_video else str(produced)
             video_path = str(produced) if is_video else ""
             refs_used: list[str] = []
+            model_used = drew
 
         return _Out()
 
