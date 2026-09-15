@@ -676,6 +676,13 @@ class DirectorRuntime:
                    for item in lane['frame_intents' if stage == 'frames' else 'clip_intents']}
         total = len(state['slots'])
         completed = sum(bool(slot.get('accepted_take_id')) for slot in state['slots'])
+        # A thin automatic_clear frames lane never dispatches a paid observer,
+        # so it must not earmark one: the mandatory-observation hold had no
+        # release on the frames commit and drained held_micro_usd and
+        # agent_call_cap once per accepted frame. Read the policy from the
+        # registered lane, which is the same source the reservation trigger and
+        # the commit RPC use, so Python and SQL cannot disagree about the gate.
+        thin_observer = stage == 'frames' and (state.get('lane') or {}).get('review_policy') == 'automatic_clear'
         for index, slot in enumerate(state['slots']):
             if slot.get('accepted_take_id'):
                 continue
@@ -723,7 +730,7 @@ class DirectorRuntime:
             director = self.directors[stage]
             prospective_media_id = await self.attempt_id(target, 'render', revision)
             observer_id = await self.attempt_id(target, 'observer', revision)
-            if director_needs_capacity:
+            if director_needs_capacity and not thin_observer:
                 await self._ensure_observer_affordability(
                     stage=stage, target=target, revision=revision, director_id=director_id,
                     media_id=prospective_media_id, observer_id=observer_id)
@@ -802,9 +809,10 @@ class DirectorRuntime:
                         preflight_still_observer_capacity(prepared, limits=self.limits)
                     elif self.context.get('review_policy') != 'automatic_clear':
                         preflight_video_observer_capacity(prepared, limits=self.limits)
-                    await self._ensure_observer_affordability(
-                        stage=stage, target=target, revision=revision, director_id=director_id,
-                        media_id=media_id, observer_id=observer_id)
+                    if not thin_observer:
+                        await self._ensure_observer_affordability(
+                            stage=stage, target=target, revision=revision, director_id=director_id,
+                            media_id=media_id, observer_id=observer_id)
                 if not media_exists:
                     try:
                         await renderer.reserve(**self.identity, **self.fence, usage_job_id=self.context['usage_job_id'],
