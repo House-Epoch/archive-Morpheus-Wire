@@ -53,7 +53,8 @@ before(async()=>{
     create table morpheuswire_media_item_charges(id uuid primary key,project_id text,status text);
     create table morpheuswire_credit_holds(id uuid primary key,user_id uuid,pipeline_job_id text,status text);
     create table morpheuswire_observer_commitments(id uuid primary key,run_id uuid,stage text,target_id text,
-      media_attempt_id uuid,maximum_micro_usd bigint,repair boolean,state text,canceled_at timestamptz,cancellation jsonb);
+      media_attempt_id uuid,maximum_micro_usd bigint,repair boolean,state text,canceled_at timestamptz,cancellation jsonb,
+      director_attempt_id uuid,observer_attempt_id uuid);
     create table morpheuswire_av_commitments(media_attempt_id uuid primary key,run_id uuid,observer_commitment_id uuid,
       maximum_micro_usd bigint,repair boolean,state text,updated_at timestamptz);
     grant usage on schema public,auth,extensions to service_role;
@@ -77,7 +78,8 @@ before(async()=>{
     '20260913220000_remove_frame_acceptance_gate.sql',
     '20260914070000_thin_automatic_clear_skip_observer_attempt.sql',
     '20260914110000_automatic_continuation_reclaim_usage_fence.sql',
-    '20260914130000_thin_clip_automatic_clear_skip_observer.sql']) {
+    '20260914130000_thin_clip_automatic_clear_skip_observer.sql',
+    '20260915100000_ms_thin_frame_observer_commitment.sql']) {
     try {await db.exec(await readFile(new URL('../../supabase/migrations/'+file,import.meta.url),'utf8'));}
     catch(error) {throw new Error(file+': '+error.message,{cause:error});}
   }
@@ -768,6 +770,33 @@ test('a direct automatic frame acceptance needs no machine verdict',async()=>{
   const f=await machine();
   const take=await accept(f);
   assert.equal(take.acceptance.record.review.reviewer_user_id,null);
+});
+test('automatic_clear frame commits without an observer attempt and releases its earmark',async()=>{
+  // The whole thin frames lane: no paid observer call, and no observation hold
+  // left behind to drain held_micro_usd and agent_call_cap on the next frame.
+  const f=await machine();
+  const before=(await db.query('select held_micro_usd,normal_held_micro_usd,counters from morpheuswire_production_budgets where id=$1',[f.run])).rows[0];
+  const commitmentId=randomUUID(),observerMaximum=100;
+  await db.query(`insert into morpheuswire_observer_commitments values($1,$2,'frames','frame-1',$3,$4,false,'held',null,null,$5,$6)`,
+    [commitmentId,f.run,f.record.image_attempt_id,observerMaximum,f.record.director_attempt_id,randomUUID()]);
+  await db.query(`update morpheuswire_production_budgets set held_micro_usd=held_micro_usd+$2,
+    normal_held_micro_usd=normal_held_micro_usd+$2,
+    counters=jsonb_set(counters,'{agent_call_cap}',to_jsonb((counters->>'agent_call_cap')::bigint+1)) where id=$1`,
+    [f.run,observerMaximum]);
+  const observation={format:'morpheus.observation/v1',observation_id:'frame-clear',artifact_id:f.record.artifact.artifact_id,
+    intent_id:'frame-1',modality:'still',context_manifest_id:'ctx-1',differences:[],
+    uncertainties:['No paid observer inspected this frame.'],evidence:[{artifact_id:f.record.artifact.artifact_id}],
+    recommendation:'accept'};
+  f.record.observation=await asset(f.project,observation,'observation');
+  delete f.record.observer_attempt_id;
+  f.record.review={mode:'automatic',reason:'automatic_clear sequential frame acceptance',reviewer_user_id:null};
+  const accepted=await accept(f);
+  assert.equal(accepted.acceptance.record.observer_attempt_id,undefined);
+  assert.equal((await db.query('select state from morpheuswire_observer_commitments where id=$1',[commitmentId])).rows[0].state,'canceled');
+  const released=(await db.query('select held_micro_usd,normal_held_micro_usd,counters from morpheuswire_production_budgets where id=$1',[f.run])).rows[0];
+  assert.equal(Number(released.held_micro_usd),Number(before.held_micro_usd));
+  assert.equal(Number(released.normal_held_micro_usd),Number(before.normal_held_micro_usd));
+  assert.equal(Number(released.counters.agent_call_cap),Number(before.counters.agent_call_cap));
 });
 test('legacy automatic policy still requires the scene opening human review',async()=>{
   const f=await machine({policy:'automatic_clear_after_scene_opening'});await rpc('record_machine_take_verdict',f.args);

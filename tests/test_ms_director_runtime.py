@@ -612,3 +612,106 @@ async def test_pending_taxonomy_reports_cause_without_authorizing_retry(paid, cl
     assert runtime.put.await_args.args[0].get('repair_classification') == classification
     assert runtime.repair is None
     runtime.board.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_automatic_clear_frame_earmarks_no_observer_and_commits_its_clear_observation(monkeypatch, tmp_path):
+    """The thin frames lane must not buy observation capacity it never spends.
+
+    The commitment it used to mint is a hold plus one agent call that no frame
+    settle path released, so a long lane walked into production_spending_limit.
+    """
+    import json
+
+    runtime, _, _, _ = setup_runtime()
+    state = {'lane': {'coverage_reference': {}, 'review_policy': 'automatic_clear'},
+        'revision_stamp': {'board_revision': 'board-1'},
+        'slots': [{'frame_id': 'frame-1', 'scene_id': 'scene-1', 'accepted_take_id': None}]}
+    runtime.context.update(refs={'coverage': {}}, usage_job_id=str(uuid4()), review_policy='automatic_clear')
+    runtime.config = {'image': {'tariff': {}}}
+    runtime.board = SimpleNamespace(snapshot=AsyncMock(return_value=state), commit=AsyncMock())
+    runtime.runs.publish_review = AsyncMock()
+    runtime._review = AsyncMock(return_value=None)
+    task = {'CALL': {'context_manifest': {'context_manifest_id': 'context-1'}}, 'TARGET_FRAME': {'intent': {}}}
+    prepared = SimpleNamespace(record=lambda: {'format': 'morpheus.director_input/v1',
+        'task_json': json.dumps(task)}, attachments=[])
+    runtime._prepare_target = AsyncMock(return_value=prepared)
+    runtime._attempt_exists = AsyncMock(return_value=False)
+    runtime._attempt_is_reserved = AsyncMock(return_value=False)
+    runtime.client = SimpleNamespace(select_rows=AsyncMock(return_value=[]), rpc=AsyncMock())
+    decision = {'result': {'operation': 'generate'}}
+
+    async def read(_, role):
+        if role == 'intent':
+            return {'frame_intents': [{'frame_id': 'frame-1', 'scene_id': 'scene-1'}]}
+        if role == 'observation':
+            return decision
+        return prepared.record()
+    runtime.read = read
+    stored = []
+
+    async def put(value, role='manifest'):
+        stored.append(value)
+        return {'artifact_id': 'stored-' + str(len(stored))}
+    runtime.put = put
+    runtime.cloud, runtime.limits, runtime.project_dir = object(), object(), tmp_path
+    director = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
+        'status': 'direction_ready', 'attempt': {'id': '11111111-1111-4111-8111-111111111111'},
+        'output_reference': {'artifact_id': 'direction'}}))
+    renderer = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
+        'status': 'delivered', 'output_reference': {'artifact_id': 'paid-frame'}}))
+    runtime.directors, runtime.renderers = {'frames': director}, {'frames': renderer}
+    runtime.observer = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock())
+    monkeypatch.setattr(runtime_module, 'director_route', lambda _: object())
+    monkeypatch.setattr(runtime_module, 'tariff', lambda _: object())
+    monkeypatch.setattr(runtime_module, 'preflight_still_observer_capacity', lambda *_, **__: None)
+    monkeypatch.setattr(runtime_module, 'compile_image_direction',
+        AsyncMock(return_value={'request_digest': 'd' * 64}))
+    monkeypatch.setattr('pipeline.directing.visual_capacity.check_runtime_look_capacity', AsyncMock())
+
+    result = await runtime.execute_lane('frames')
+
+    assert result['status'] == 'accepted'
+    runtime._ensure_observer_affordability.assert_not_awaited()
+    runtime.observer.reserve.assert_not_awaited()
+    runtime.observer.execute.assert_not_awaited()
+    kwargs = runtime.board.commit.await_args.kwargs
+    assert kwargs['review_mode'] == 'automatic' and kwargs['observer_attempt_id'] is None
+    assert kwargs['image_attempt_id'] and kwargs['director_attempt_id']
+    observation = next(value for value in stored if value.get('modality') == 'still')
+    assert observation['recommendation'] == 'accept' and observation['differences'] == []
+
+
+@pytest.mark.asyncio
+async def test_a_reviewed_frames_lane_still_earmarks_its_observation(monkeypatch, tmp_path):
+    """Only the thin lane skips: every policy that dispatches an observer keeps
+    the mandatory allocation the reservation trigger still requires."""
+    import json
+
+    runtime, _, _, _ = setup_runtime()
+    state = {'lane': {'coverage_reference': {}, 'review_policy': 'human_every_frame'},
+        'revision_stamp': {'board_revision': 'board-1'},
+        'slots': [{'frame_id': 'frame-1', 'scene_id': 'scene-1', 'accepted_take_id': None}]}
+    runtime.context.update(refs={'coverage': {}}, usage_job_id=str(uuid4()), review_policy='human_every_frame')
+    runtime.config = {'image': {'tariff': {}}}
+    runtime.board = SimpleNamespace(snapshot=AsyncMock(return_value=state), commit=AsyncMock())
+    runtime.runs.publish_review = AsyncMock()
+    runtime._review = AsyncMock(return_value=None)
+    prepared = SimpleNamespace(record=lambda: {'format': 'morpheus.director_input/v1',
+        'task_json': json.dumps({'CALL': {}})}, attachments=[])
+    runtime._prepare_target = AsyncMock(return_value=prepared)
+    runtime._attempt_exists = AsyncMock(return_value=False)
+    runtime._attempt_is_reserved = AsyncMock(return_value=False)
+    runtime.client = SimpleNamespace(select_rows=AsyncMock(return_value=[]), rpc=AsyncMock())
+    director = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
+        'status': 'needs_input', 'reason': 'stop-before-render'}))
+    runtime.directors, runtime.renderers = {'frames': director}, {'frames': SimpleNamespace()}
+    runtime.read = AsyncMock(return_value={'frame_intents': [{'frame_id': 'frame-1', 'scene_id': 'scene-1'}]})
+    runtime.put = AsyncMock(return_value={'artifact_id': 'stored'})
+    runtime.cloud, runtime.limits, runtime.project_dir = object(), object(), tmp_path
+    monkeypatch.setattr(runtime_module, 'director_route', lambda _: object())
+    monkeypatch.setattr(runtime_module, 'preflight_still_observer_capacity', lambda *_, **__: None)
+    monkeypatch.setattr('pipeline.directing.visual_capacity.check_runtime_look_capacity', AsyncMock())
+
+    assert (await runtime.execute_lane('frames'))['status'] == 'needs_input'
+    runtime._ensure_observer_affordability.assert_awaited_once()
