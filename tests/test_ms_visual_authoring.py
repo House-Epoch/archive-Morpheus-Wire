@@ -122,3 +122,70 @@ class VisualAuthoringTests(unittest.TestCase):
             text=True, capture_output=True, check=False)
         self.assertEqual(response.returncode, 0, response.stdout)
         self.assertEqual(json.loads(response.stdout)['result']['source_bible_id'], approved['bible_id'])
+
+
+    def artifact_ref(self, artifact_id, media_type='image/png'):
+        return {'artifact_id': artifact_id, 'sha256': 'b' * 64, 'media_type': media_type,
+            'durable_uri': 'supabase://bucket/project_fixture/' + artifact_id}
+
+    def visual_catalog(self, panel_ids):
+        panels = []
+        for index, artifact_id in enumerate(panel_ids, 1):
+            reference = self.artifact_ref(artifact_id)
+            panels.append({'panel_id': 'panel_' + str(index), 'artifact_id': artifact_id,
+                'artifact_reference': reference, 'entity_ids': ['cast_plate_' + str(index)],
+                'variant_ids': ['variant_plate_' + str(index)], 'tags': ['cast_plate_' + str(index)],
+                'roles': ['identity'], 'logical_paths': [reference['durable_uri']],
+                'source_ids': ['cast_plate_' + str(index)]})
+        return {'format': 'ms.visual_owner_catalog/v1',
+            'document': self.artifact_ref('catalog_pdf_1', 'application/pdf'),
+            'layout': {'panels_per_page': 6, 'columns': 2},
+            'panel_order': [row['panel_id'] for row in panels], 'panels': panels,
+            'guidance': 'Complete visual survey.'}
+
+    def test_visual_catalog_pdf_satisfies_attached_reference_input(self):
+        panel_ids = ['plate_a', 'plate_b']
+        runtime = self.args['runtime_context']
+        runtime['visual_catalog'] = self.visual_catalog(panel_ids)
+        runtime['reference_artifact_ids'] = list(panel_ids)
+        runtime.pop('reference_images', None)
+        prepared = self.prepared()
+        self.assertEqual(prepared['phase'], 'visuals')
+        self.assertEqual(prepared['task']['runtime_context']['reference_artifact_ids'], panel_ids)
+        self.assertIn('When visual_catalog is supplied', prepared['instruction'])
+        value = self.response()
+        value['result']['reference_artifact_ids'] = list(panel_ids)
+        self.assertEqual(self.accept(value)['status'], 'accepted')
+        runtime['reference_images'] = []
+        self.assertEqual(self.prepared()['phase'], 'visuals')
+
+    def test_visual_catalog_panel_mismatch_requires_exact_attached_input(self):
+        runtime = self.args['runtime_context']
+        runtime['visual_catalog'] = self.visual_catalog(['plate_a', 'plate_b'])
+        runtime['reference_artifact_ids'] = ['plate_a', 'plate_other']
+        with self.assertRaisesRegex(ContractError, 'VISUAL_REFERENCE_INPUT_REQUIRED'):
+            self.prepared()
+
+    def test_visual_catalog_forbids_mixing_individual_plates(self):
+        runtime = self.args['runtime_context']
+        runtime['visual_catalog'] = self.visual_catalog(['plate_a', 'plate_b'])
+        runtime['reference_artifact_ids'] = ['plate_a', 'plate_b']
+        runtime['reference_images'] = [{'reference': self.artifact_ref('plate_a'), 'source_ids': ['cast_mara']}]
+        with self.assertRaisesRegex(ContractError, 'VISUAL_REFERENCE_INPUT_REQUIRED'):
+            self.prepared()
+
+    def test_classic_reference_images_path_still_binds_exact_plates(self):
+        runtime = self.args['runtime_context']
+        plate = self.artifact_ref('plate_classic')
+        runtime.pop('visual_catalog', None)
+        runtime['reference_images'] = [{'reference': plate, 'source_ids': ['cast_mara']}]
+        runtime['reference_artifact_ids'] = ['plate_classic']
+        prepared = self.prepared()
+        self.assertEqual(prepared['task']['runtime_context']['reference_artifact_ids'], ['plate_classic'])
+        value = self.response()
+        value['result']['reference_artifact_ids'] = ['plate_classic']
+        self.assertEqual(self.accept(value)['status'], 'accepted')
+        runtime['reference_artifact_ids'] = ['plate_mismatch']
+        with self.assertRaisesRegex(ContractError, 'VISUAL_REFERENCE_INPUT_REQUIRED'):
+            self.prepared()
+

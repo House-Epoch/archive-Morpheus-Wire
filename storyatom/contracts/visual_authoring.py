@@ -63,13 +63,53 @@ def prepare_visual_development(*, projected_graph, source_text, source_grid, run
     references = runtime.get('reference_artifact_ids', [])
     images = runtime.get('reference_images', [])
     known = {node.cid for node in nodes}
-    for image in images:
-        validate('ArtifactRef', image['reference'])
-        require(isinstance(image['source_ids'], list) and bool(image['source_ids']) and set(image['source_ids']) <= known,
-                'UNKNOWN_SOURCE_ID', '/reference_images/source_ids', 'pictured subject mapping must reference actual authored identities/states')
-    require(isinstance(references, list) and len(references) == len(set(references))
-        and references == [image['reference']['artifact_id'] for image in images],
-        'VISUAL_REFERENCE_INPUT_REQUIRED', '/reference_artifact_ids', 'every visual claim must have its exact attached cloud input')
+    catalog = runtime.get('visual_catalog')
+    if catalog is not None:
+        require(isinstance(catalog, dict) and catalog.get('format') == 'ms.visual_owner_catalog/v1',
+                'VISUAL_REFERENCE_INPUT_REQUIRED', '/visual_catalog',
+                'visual catalog delivery must be ms.visual_owner_catalog/v1')
+        require(isinstance(catalog.get('document'), dict),
+                'VISUAL_REFERENCE_INPUT_REQUIRED', '/visual_catalog/document',
+                'visual catalog requires its PDF document ArtifactRef')
+        validate('ArtifactRef', catalog['document'])
+        panels = catalog.get('panels')
+        require(isinstance(panels, list) and bool(panels),
+                'VISUAL_REFERENCE_INPUT_REQUIRED', '/visual_catalog/panels',
+                'visual catalog requires a non-empty panel survey')
+        panel_ids = []
+        for index, panel in enumerate(panels):
+            require(isinstance(panel, dict),
+                    'VISUAL_REFERENCE_INPUT_REQUIRED', f'/visual_catalog/panels/{index}',
+                    'each catalog panel must be an object')
+            artifact_id = panel.get('artifact_id')
+            require(isinstance(artifact_id, str) and bool(artifact_id),
+                    'VISUAL_REFERENCE_INPUT_REQUIRED', f'/visual_catalog/panels/{index}/artifact_id',
+                    'each catalog panel needs a non-empty artifact_id')
+            if 'artifact_reference' in panel:
+                reference = panel.get('artifact_reference')
+                require(isinstance(reference, dict) and reference.get('artifact_id') == artifact_id,
+                        'VISUAL_REFERENCE_INPUT_REQUIRED',
+                        f'/visual_catalog/panels/{index}/artifact_reference',
+                        'panel artifact_reference must match panel artifact_id')
+            panel_ids.append(artifact_id)
+        require(len(panel_ids) == len(set(panel_ids)),
+                'VISUAL_REFERENCE_INPUT_REQUIRED', '/visual_catalog/panels',
+                'catalog panel artifact_ids must be unique')
+        require(isinstance(images, list) and not images,
+                'VISUAL_REFERENCE_INPUT_REQUIRED', '/reference_images',
+                'visual catalog path forbids mixing individual reference_images plates')
+        require(isinstance(references, list) and len(references) == len(set(references))
+            and references == panel_ids,
+            'VISUAL_REFERENCE_INPUT_REQUIRED', '/reference_artifact_ids',
+            'every visual claim must have its exact attached cloud input')
+    else:
+        for image in images:
+            validate('ArtifactRef', image['reference'])
+            require(isinstance(image['source_ids'], list) and bool(image['source_ids']) and set(image['source_ids']) <= known,
+                    'UNKNOWN_SOURCE_ID', '/reference_images/source_ids', 'pictured subject mapping must reference actual authored identities/states')
+        require(isinstance(references, list) and len(references) == len(set(references))
+            and references == [image['reference']['artifact_id'] for image in images],
+            'VISUAL_REFERENCE_INPUT_REQUIRED', '/reference_artifact_ids', 'every visual claim must have its exact attached cloud input')
     ids = sorted(set(required) | set(references) | {runtime['source_reference']['artifact_id'], runtime['graph_reference']['artifact_id']})
     # This source owner context deliberately has no nonexistent approved look,
     # catalog, board or media acceptance claims. The metered caller binds revision.
