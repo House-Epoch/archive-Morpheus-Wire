@@ -591,7 +591,50 @@ async def _maybe_remint_failed_clip_owner(runtime, owner, paid, phase, target):
     })
 
 
-async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, coverage_compatibility_repair=None, coverage_output_repair=None, owner_prompt_remint=None):
+def _visual_catalog_satisfies_page_image_transport(catalog) -> bool:
+    """True when recorded visual_catalog matches the #845 page-image transport contract.
+
+    Catalogs without page_images (pre–page-image transport) cannot be restored by
+    prepare_story_owner; missing catalog entirely still skips that path.
+    """
+    if catalog is None:
+        return True
+    if not isinstance(catalog, dict):
+        return False
+    panels = catalog.get('panels', [])
+    if not isinstance(panels, list):
+        return False
+    page_images = catalog.get('page_images')
+    expected_pages = ((len(panels) + STORYBOARD_PANELS_PER_PAGE - 1) // STORYBOARD_PANELS_PER_PAGE
+                      if panels else 0)
+    return (
+        catalog.get('format') == 'ms.visual_owner_catalog/v1'
+        and catalog.get('layout') == storyboard_catalog_layout()
+        and catalog.get('panel_order') == [row.get('panel_id') for row in panels]
+        and isinstance(page_images, list)
+        and len(page_images) == expected_pages
+    )
+
+
+async def _recorded_visuals_catalog_satisfies_page_images(runtime, attempt_id: str) -> bool:
+    """Probe the paid owner input's recorded visual_catalog without full restore."""
+    rows = await runtime.client.select_rows('morpheuswire_production_attempts', filters={
+        'id': 'eq.' + attempt_id, 'run_id': 'eq.' + runtime.context['run_id'], 'limit': '1'})
+    if len(rows) != 1 or rows[0].get('id') != attempt_id:
+        return False
+    paid_request = await runtime.read(rows[0]['input_manifest'], 'manifest')
+    input_reference = paid_request.get('input_reference')
+    if not isinstance(input_reference, dict):
+        return False
+    owner_input = await runtime.read(input_reference, 'manifest')
+    if owner_input.get('format') != 'morpheus.owner_input/v1' or not isinstance(owner_input.get('task_json'), str):
+        return False
+    task = json.loads(owner_input['task_json'])
+    catalog = ((task.get('OWNER_REQUEST') or {}).get('task') or {}).get('runtime_context', {}).get('visual_catalog')
+    return _visual_catalog_satisfies_page_image_transport(catalog)
+
+
+async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, coverage_compatibility_repair=None, coverage_output_repair=None, owner_prompt_remint=None, visual_catalog_pages_remint=None):
     """Actual claimed worker preparation entry, called by directing.runtime."""
     from pipeline.directing.executor_config import director_route
     await _bootstrap_source(runtime)
@@ -628,16 +671,29 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
         runtime.clip_capacity_repair = clip_capacity_repair
     if owner_prompt_remint:
         if (phase != 'clip_performance' or clip_capacity_repair or coverage_compatibility_repair
-                or coverage_output_repair):
+                or coverage_output_repair or visual_catalog_pages_remint):
             raise DirectorInputError('Owner prompt remint requires its own clip_performance preparation')
         digest = owner_prompt_remint.get('live_instruction_sha256')
         if not isinstance(digest, str) or len(digest) < 12:
             raise DirectorInputError('Owner prompt remint requires live instruction digest')
         # Distinct attempt id so keep-recorded cannot reopen the failed settle.
         target += '_prompt_' + digest[:16]
+    if visual_catalog_pages_remint:
+        if (phase != 'visuals' or clip_capacity_repair or coverage_compatibility_repair
+                or coverage_output_repair or owner_prompt_remint):
+            raise DirectorInputError('Visual catalog page remint requires its own visuals preparation')
+        # Stable transport-contract remint; keep-recorded must not reopen pre-#845 input.
+        target += '_catalog_pages_v1'
     owner = PaidStoryOwner(runtime.client, transport=runtime.directors['frames'].transport, limits=runtime.limits.images)
     attempt_id = await runtime.attempt_id(target, 'owner', revision)
     if await runtime._attempt_exists(attempt_id):
+        if (phase == 'visuals' and visual_catalog_pages_remint is None
+                and not await _recorded_visuals_catalog_satisfies_page_images(runtime, attempt_id)):
+            return await prepare_claimed_production(runtime, visual_catalog_pages_remint={
+                'original_attempt_id': attempt_id,
+                'reason': ('Recorded visual owner catalog lacks page-image transport required '
+                           'after catalog page-image transport.'),
+            })
         # Recover and settle a purchased response before reading mutable board
         # state or requiring any source/visual artifact to remain available.
         paid = await owner.execute(**runtime.identity, **runtime.fence, attempt_id=attempt_id)
@@ -766,7 +822,7 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
     try:
         await owner.reserve(**runtime.identity, attempt_id=attempt_id, input_reference=input_ref,
             route=route, usage_job_id=runtime.context['usage_job_id'],
-            **({'repair': True, 'purpose': 'contract_repair'} if coverage_output_repair or owner_prompt_remint else
+            **({'repair': True, 'purpose': 'contract_repair'} if coverage_output_repair or owner_prompt_remint or visual_catalog_pages_remint else
                 {'repair': True, 'purpose': 'semantic_replan'} if clip_capacity_repair or coverage_compatibility_repair else
                 runtime.reasoning_reservation_options(attempt_id,
                     purpose=(runtime.repair.get('purpose', 'semantic_replan') if getattr(runtime, 'repair', None) else 'normal'))))
