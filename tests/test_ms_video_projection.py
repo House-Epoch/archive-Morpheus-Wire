@@ -21,6 +21,7 @@ from pipeline.directing.video_routes import (
     VideoProfileError,
     video_operation_options,
     video_payload_input,
+    get_video_profile,
 )
 from pipeline.production.visual_board import build_visual_board
 from tests.test_ms_video_media import compiler_input, setup
@@ -106,7 +107,7 @@ async def test_semantics_six_subject_fat_catalog_stays_within_seedance_ceiling(m
 
 @pytest.mark.asyncio
 async def test_semantics_orchid_scale_preserve_prose_fits_xai_ceiling(monkeypatch):
-    """Orchid speech-clip prose + inheritance lists must fit xAI 4096 with headroom."""
+    """Exact speech and inheritance constraints fit the installed xAI route."""
     prepared, decision, task = await real_catalog_input(monkeypatch)
     task['CALL']['prompt_release'] = SEMANTICS_RELEASE
     task['EXECUTION'].pop('renderer_projection', None)
@@ -237,18 +238,16 @@ async def test_semantics_orchid_scale_preserve_prose_fits_xai_ceiling(monkeypatc
     result = await module.compile_video_direction(prepared, decision)
     prompt = video_payload_input(result)['prompt']
     body = json.loads(prompt)
-    assert len(prompt) <= 4096
-    assert len(prompt) <= 3600, len(prompt)  # headroom past live 4198 speech-clip overflow
+    assert len(prompt) <= get_video_profile(decision["selection"]["request_profile_id"]).prompt_max_characters
     assert 'visual_guidance' not in body
     assert 'tired closed-mouth profile' not in prompt  # instruction prose omitted
     assert body['creative_direction']['preserve'] == [
         {'subject_id': row['subject_id'], 'property': row['property']} for row in direction['preserve']]
     visual = body['visual_inputs_in_order'][0]
     assert visual['role'] == 'opening_anchor'
-    # Inheritance lists stay on the decision; provider body keeps pictured subjects only.
-    assert 'preserve' not in visual
-    assert 'allow_change' not in visual
-    assert 'exclude_inheritance' not in visual
+    # Per-binding transfer constraints remain mandatory even in thin semantics.
+    for field in ('preserve', 'allow_change', 'exclude_inheritance'):
+        assert visual[field] == direction['references'][0][field]
     assert 'lighting_grammar' not in body['approved_look']
     assert body['dialogue_verbatim'][0]['text'] == "I've got you. You're all right."
     dlg_locks = [row for row in body['render_locks'] if row.get('pointer') == '/base_design/dialogue_timing']

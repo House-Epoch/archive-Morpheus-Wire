@@ -84,3 +84,70 @@ ASGI disconnect resource leak and imported text encoding. No remaining blocking
 findings were reported in the consolidation code review. The broad backend run and
 final combined regression run are recorded below when complete; the counts above
 are overlapping suites and must not be added together.
+
+
+## Combined candidate verification
+
+Consolidated implementation commit: `d2a3ed866f1ff16819d0854d9636c7c534318a6f`.
+Final selected combined regression run: **256 passed, one skipped** in 187.10 s.
+This covers frame/video prepare/compose and media restoration, observer evidence,
+cache/rolling board, Project projection, authenticated/streamed exports, saved
+intake recovery, worker/sidecar classification and documentation links.
+
+GitHub CI run [35038978293](https://github.com/House-Epoch/morpheus-wire/actions/runs/35038978293)
+for this exact commit completed with four failed jobs and **zero job steps**.
+The backend check annotation states: "The job was not started because recent
+account payments have failed or your spending limit needs to be increased."
+This is an external CI execution block, not a test failure or a green check.
+
+The broad offline suite began before final fixture/checkpoint refinements. Its
+results are reported separately from the final selected suite. A documentation
+UTF-8 failure was repaired and the documentation test rerun successfully.
+
+
+## Broad-suite reconciliation
+
+The initial broad offline run reported progress through 79% and was interrupted
+while investigating slow progress. On Windows the interrupt terminated the process
+without a final traceback or JUnit report. It had advanced immediately before the
+interrupt; this is **not evidence of a production hang**, and it is not an
+uninterrupted all-green full-suite result.
+
+Remaining test files were selected from collection position 3800 onward (before
+the interrupted boundary, deliberately overlapping completed work), excluding only
+the frozen rehearsal being run independently. This final segment passed **1,226
+tests, three skipped**, in 297.98 s. The frozen rehearsal independently passed in
+141.94 s; its diagnostic stack and CPU progress showed active frame-copy/planning
+work, not a reproduced recovery hang.
+
+The identified broad-run failures were reconciled with focused reruns:
+
+- Documentation index contained an invalid UTF-8 dash; repaired encoding and the
+  entire vault link check passes.
+- Capacity test doubles omitted saved CALL metadata already required by the prior
+  #847 correction. Four constructions now explicitly model historical inputs;
+  all **30 observer capacity tests pass**, without changing production bounds or
+  removing assertions.
+- Two paid-capacity tests had the same missing saved context. One rolling-board
+  test incorrectly expected no originals even though #847 retains verified clean
+  candidates. The test now checks exact IDs, roles and the catalog policy;
+  the combined affected modules pass **48 tests**.
+- A projection test assumed mandatory per-reference inheritance constraints were
+  omitted and imposed an extra 3,600-character margin. Those constraints were
+  deliberately restored by `be0e13a3`, before consolidation. The actual prompt is
+  3,868 characters, below the unchanged installed 4,096-character route limit.
+  The test now checks the installed limit and exact preserved constraints;
+  all **10 projection tests pass**. No provider limit or source constraint changed.
+
+These suites overlap. Do not add their counts or represent the interrupted run
+as a clean full-suite pass. All identified failures have passing scoped reruns;
+required hosted CI and a signed-in live end-to-end canary remain separate gates.
+
+## Cleanup disposition
+
+After #847 is accepted, #762/#803/#806 can be retired as consolidated. #780/#784
+have their historical evidence preserved here. #760/#783 have superseded runtime
+approaches. Do not delete unique deferred #785/#787/#788/#789/#692/#708 work as if
+it shipped; its exact source heads and remaining scope are retained above. #804
+remains a separate approval-policy decision. No older PR was closed or branch
+removed during verification.

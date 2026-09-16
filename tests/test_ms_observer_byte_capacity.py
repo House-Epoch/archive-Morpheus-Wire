@@ -65,7 +65,8 @@ async def test_byte_shortfall_stops_real_lane_before_new_paid_direction_or_rende
 def test_byte_accounting_deduplicates_exact_existing_predecessor_and_keeps_32_slot_config():
     images = tuple(SimpleNamespace(artifact=SimpleNamespace(artifact_id=str(index)), content=b'x'*20)
         for index in range(29))
-    prepared = SimpleNamespace(attachments=(*images, images[0]))
+    prepared = SimpleNamespace(attachments=(*images, images[0]),
+                               assembled=SimpleNamespace(task_json='{"CALL": {}}'))
     limits = VideoEvidenceLimits(DirectorMediaLimits(32, 20, 640, 1000))
     preflight_video_observer_capacity(prepared, limits=limits)
     with pytest.raises(DirectorInputError, match='640 image bytes'):
@@ -76,7 +77,8 @@ def test_byte_accounting_deduplicates_exact_existing_predecessor_and_keeps_32_sl
 
 @pytest.mark.parametrize('content', [b'', None, b'x'*21])
 def test_preflight_requires_exact_usable_per_image_bytes(content):
-    prepared = SimpleNamespace(attachments=(SimpleNamespace(artifact=SimpleNamespace(artifact_id='source'), content=content),))
+    prepared = SimpleNamespace(attachments=(SimpleNamespace(artifact=SimpleNamespace(artifact_id='source'), content=content),),
+                               assembled=SimpleNamespace(task_json='{"CALL": {}}'))
     limits = VideoEvidenceLimits(DirectorMediaLimits(32, 20, 100, 1000))
     with pytest.raises(DirectorInputError, match='exact bounded source image bytes'):
         preflight_still_observer_capacity(prepared, limits=limits)

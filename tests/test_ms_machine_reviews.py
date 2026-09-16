@@ -292,7 +292,10 @@ async def test_runtime_sends_exact_rolling_board_all_originals_and_full_source_t
     task = args['task']
     assert task['BOARDS']['rolling_scene']['panel_order'] == ['frame_0002','frame_0003']
     assert task['BOARDS']['context_reference']
-    assert args['selections'] == []
+    # Catalogs are survey inputs; their verified originals remain selectable.
+    assert {item.reference['artifact_id'] for item in args['selections']} == {first.artifact_id, second.artifact_id}
+    assert all(item.allowed_reference_roles == ('previous_frame',) for item in args['selections'])
+    assert task['CALL']['visual_input_contract'] == 'catalog-originals/v1'
     assert len(args['observation_references']) == 2  # Immediate predecessor is not duplicated.
     assert task['BOARDS']['rolling_scene'].get('frames_catalog')
     assert task['BOARDS']['rolling_scene'].get('reference_catalog')

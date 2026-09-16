@@ -56,6 +56,7 @@ async def test_reserved_director_has_no_post_yet_and_must_pass_capacity(
 ):
     count = 14 if stage == "frames" else 12
     prepared = SimpleNamespace(
+        assembled=SimpleNamespace(task_json=json.dumps({"CALL": {}})),
         attachments=tuple(
             SimpleNamespace(artifact=SimpleNamespace(artifact_id=str(index)))
             for index in range(count)
