@@ -12,6 +12,7 @@ import type {
   OutlineSockets,
   OutlinePackageSnapshot,
   ScriptsPackageSnapshot,
+  ProjectDocument,
   SocketSurface,
   Entity,
   ComicPage,
@@ -189,6 +190,7 @@ interface MorpheusState {
   mediaSockets: SocketSurface | null;
   outlinePackage: OutlinePackageSnapshot | null;
   scriptsPackage: ScriptsPackageSnapshot | null;
+  projectDocument: ProjectDocument | null;
 
   // Skeleton Plan
   skeletonPlan: SkeletonPlan | null;
@@ -300,6 +302,7 @@ interface MorpheusState {
     mediaSockets?: SocketSurface | null;
     outlinePackage?: OutlinePackageSnapshot | null;
     scriptsPackage?: ScriptsPackageSnapshot | null;
+    projectDocument?: ProjectDocument | null;
     scriptText: string;
     entities: Entity[];
     storyboardFrames: StoryboardFrame[];
@@ -493,6 +496,7 @@ export const useMorpheusStore = create<MorpheusState>()(
                   mediaSockets: null,
                   outlinePackage: null,
                   scriptsPackage: null,
+                  projectDocument: null,
                   scriptText: '',
                   entities: [],
                   storyboardFrames: [],
@@ -594,6 +598,7 @@ export const useMorpheusStore = create<MorpheusState>()(
       mediaSockets: null,
       outlinePackage: null,
       scriptsPackage: null,
+      projectDocument: null,
 
       // Skeleton Plan
       skeletonPlan: null,
@@ -933,6 +938,7 @@ export const useMorpheusStore = create<MorpheusState>()(
             mediaSockets: snapshot.mediaSockets ?? null,
             outlinePackage: snapshot.outlinePackage ?? null,
             scriptsPackage: snapshot.scriptsPackage ?? null,
+            projectDocument: snapshot.projectDocument ?? null,
             scriptText: snapshot.scriptText,
             entities: snapshot.entities,
             storyboardFrames: snapshot.storyboardFrames,

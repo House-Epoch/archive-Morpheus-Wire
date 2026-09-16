@@ -8,6 +8,7 @@ from pipeline.directing.media import PreparedImageDirector
 from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE, SEMANTICS_RELEASE
 from pipeline.directing.contract_version import version, version_fields, require_same_version
 from pipeline.storyatom.contracts import contract_call
+from pipeline.directing.direction_content import content_policy, compose_content
 
 
 def _story_atom_frame_envelope(envelope: dict) -> dict:
@@ -99,9 +100,12 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     # Sync before strict `direction` validate so model rewrites of the nested
     # compatibility field do not fail as STALE_CONTEXT.
     summary = envelope.get("decision_summary")
-    if isinstance(summary, str) and summary:
+    if not content_policy(task) and isinstance(summary, str) and summary:
         result["decision_summary"] = summary
     _sync_locked_shot_fields(result, task["TARGET_FRAME"]["intent"])
+    if content_policy(task):
+        envelope = await compose_content(task, envelope)
+        result = envelope["result"]
     # Reported inspection belongs to the director. Catalog availability cannot
     # manufacture an observation claim on its behalf.
 
@@ -212,12 +216,14 @@ async def validate_video_direction(prepared, decision: dict) -> dict:
     if isinstance(envelope, dict):
         result = envelope.get('result')
         summary = envelope.get('decision_summary')
-        if isinstance(result, dict) and isinstance(summary, str) and summary:
+        if not content_policy(task) and isinstance(result, dict) and isinstance(summary, str) and summary:
             # Envelope decision_summary is authoritative (SA direction_content intent).
             result['decision_summary'] = summary
         if isinstance(result, dict):
             _sync_locked_clip_fields(result, task['TARGET_CLIP']['intent'])
             _retain_authored_reference_constraints(result, task['TARGET_CLIP']['intent'])
+    if content_policy(task):
+        decision = await compose_content(task, decision)
     await contract_call({'operation': 'video_direction', 'decision': decision, 'context': {
         **version_fields(task['CALL']),
         'intent': task['TARGET_CLIP']['intent'], 'context': task['CALL']['context_manifest'],

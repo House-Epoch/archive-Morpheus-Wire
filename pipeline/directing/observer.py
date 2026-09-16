@@ -192,12 +192,27 @@ async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: s
         total += len(pixels)
     schema = json.loads((ROOT/'vendors/story_atom/storyatom/contracts/handoff-v1.schema.json').read_text(encoding='utf-8'))
     from pipeline.directing.contract_version import version
-    from pipeline.directing.observed_state import output_schema as state_output_schema
+    from pipeline.directing.observed_state import EVIDENCE_CONTRACT, output_schema as state_output_schema
     selected_release = STATE_RELEASE if version(intent) else RELEASE
+    evidence_policy = (director_task.get('CALL') or {}).get('observer_evidence_contract')
+    if evidence_policy not in {None, EVIDENCE_CONTRACT}:
+        raise DirectorInputError('Unsupported observer evidence contract')
+    closed_evidence = evidence_policy == EVIDENCE_CONTRACT
+    allowed_evidence_ids = {image.artifact.artifact_id for image in attached} | {artifact.artifact_id}
     if version(intent):
-        schema = state_output_schema(schema)
+        schema = state_output_schema(schema, allowed_evidence_ids if closed_evidence else None)
+    elif closed_evidence:
+        schema['$defs']['ObservationEvidence']['properties']['artifact_id'] = {
+            **schema['$defs']['ObservationEvidence']['properties']['artifact_id'],
+            'enum': sorted(allowed_evidence_ids)}
     output_schema = {'$ref': '#/$defs/ArtifactObservation', '$defs': schema['$defs']}
     instruction = (SPEC/'prompts/OBSERVER.md').read_text(encoding='utf-8')+'\n\n'+_json(output_schema)
+    if closed_evidence:
+        instruction += ('\nEvidence artifact IDs are a closed set: use only the exact artifact IDs in the supplied '
+            'output schema. Catalog pages are inspected images; cataloged original IDs are not evidence unless '
+            'their pixels are also supplied. For sampled video the source clip ID is permitted only with '
+            'the existing sampled-time and ending-evidence rules. Never invent or abbreviate an ID, or copy '
+            'one merely mentioned in story text. List each claim citation in the observation evidence array.')
     if version(intent):
         instruction += ('\nReturn observed_state as Morpheus generated-media evidence, not Story Atom authority. '
             'For stills record visible character position/orientation/gaze/expression, props, camera, lighting and continuity. '

@@ -1,0 +1,36 @@
+{
+  "project_id": "fixture-film",
+  "status": "generating_script",
+  "nodes": [
+    {
+      "cid": "chr_0001",
+      "line": "A visitor arrives.",
+      "lane_seq": 1,
+      "lane": "lane_now"
+    },
+    {
+      "cid": "chr_0002",
+      "line": "A visitor arrives.",
+      "lane_seq": 1,
+      "lane": "lane_before"
+    }
+  ],
+  "outline_surface": {
+    "values": {
+      "outline.items": [
+        {
+          "id": "chr_0001",
+          "line": "A visitor arrives.",
+          "lane_seq": 1
+        },
+        {
+          "id": "chr_0002",
+          "line": "A visitor arrives.",
+          "lane_seq": 1
+        }
+      ]
+    }
+  },
+  "outline_packet": null,
+  "scripts_packet": null
+}

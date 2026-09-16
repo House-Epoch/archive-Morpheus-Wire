@@ -136,3 +136,41 @@ A saved director response that omitted required inspection claims may now stop
 for contract repair: runtime no longer fills those claims on behalf of the model.
 Its paid response and settlement remain intact, and already accepted board history
 is not rewritten. This is stricter response validation, not a new provider call.
+
+
+## Consolidated source-owned response contract
+
+New V2 frame/video requests save
+`CALL.direction_content_contract = storyatom.director_content/v1`. After exact
+cloud hydration, Story Atom `prepare_direction_content` supplies the response
+schema and instruction. The model writes one summary. Morpheus retains the
+existing authoritative locked fields, reference constraints and nested version
+normalization before `compose_direction_content` validates and constructs the
+complete envelope. Normal semantic validation and renderer compilation still run.
+
+Absent policy retains historical V2 schema, instructions and replay semantics.
+A new-policy response with the old duplicated summary is rejected, not silently
+pruned. Preparation and restoration use the pinned Story Atom subprocess; no
+second source schema or in-process narrative model is introduced.
+
+New observer requests save `CALL.observer_evidence_contract = closed-artifacts/v1`.
+Only delivered survey images, generated output and supported source-clip/sample
+citations are allowed. Catalog metadata does not prove an omitted original was
+inspected. Historical observer prompts/schemas restore unchanged. Invalid claim
+citations, including mixed valid/invalid lists, now fail without rewriting the
+stored observation. A malformed historical claim can therefore require repair;
+its original artifact and settlement remain preserved.
+
+## Project display and export
+
+The existing server presentation boundary derives an additive `projectDocument`
+from canonical CHR identity and explicit Beat/EVT lineage. Unknown or ambiguous
+lineage stays visible and diagnostic; matching prose or ordinal numbers never
+merges events. Dialogue is deduplicated by source identity, with explicit rewords
+and silence respected. This is a read projection, not a second story store.
+Studio prefers the same-project document, retains historical snapshot support,
+and continues to use current execution state for activity labels.
+
+The export wizard uses the existing authenticated download helper. The gateway
+streams binary exports after authentication/ownership checks, retaining response
+status and headers and releasing the upstream connection on completion or abort.

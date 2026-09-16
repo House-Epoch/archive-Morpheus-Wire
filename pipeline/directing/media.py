@@ -22,6 +22,7 @@ from pipeline.production.artifacts import Artifact, CloudArtifacts
 from pipeline.directing.contract_version import type_for, require_same_version
 from pipeline.directing.observed_state import coerce_artifact_observation, validate_observation
 from pipeline.storyatom.contracts import contract_call
+from pipeline.directing.direction_content import content_policy, prepare_content
 
 _IMAGE_TYPES = {'PNG': 'image/png', 'JPEG': 'image/jpeg', 'WEBP': 'image/webp'}
 _REFERENCE_ROLES = {
@@ -290,8 +291,9 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     if (any(not isinstance(identity, str) or not identity for identity in required_visual)
             or len(set(required_visual)) != len(required_visual)):
         raise DirectorInputError('Required visual identities must be explicit and unique')
-    # Validate the exact prompt envelope before performing cloud reads.
-    assemble('image_director', value)
+    # Historical requests retain early assembly; new content freezes hydrated inputs.
+    if not content_policy(value):
+        assemble('image_director', value)
     if value['PROJECT'].get('project_id') != project_id:
         raise DirectorInputError('Director project does not match the authorized project')
     manifest = value['CALL']['context_manifest']
@@ -413,6 +415,7 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     value['MEDIA'] = {'artifacts': [image.manifest() for image in attached]}
     if documents:
         value['MEDIA']['documents'] = [document.manifest() for document in documents]
+    await prepare_content(value, kind='frame')
     assembled = assemble('image_director', value)
     digest_body = {'instruction_sha256': assembled.instruction_sha256,
                    'task_sha256': assembled.task_sha256,

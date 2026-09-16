@@ -54,7 +54,8 @@ def test_v2_prompt_teaches_authority_and_requires_explicit_input_version(role):
 
 
 @pytest.mark.asyncio
-async def test_v2_frame_cloud_restore_and_semantic_provider_compilation():
+@pytest.mark.parametrize('content_policy', [False, True])
+async def test_v2_frame_cloud_restore_and_semantic_provider_compilation(content_policy):
     import json
     from pipeline.production.artifacts import CloudArtifacts
     from pipeline.production.board import canonical, digest
@@ -87,10 +88,16 @@ async def test_v2_frame_cloud_restore_and_semantic_provider_compilation():
         {'operation': 'schema', 'type': 'AgentEnvelopeV2'}))['result']
     value['CATALOG']['snapshot'] = fixture('catalog')
     value['LOOK']['snapshot'] = fixture('look-snapshot')
+    if content_policy:
+        value['CALL']['direction_content_contract'] = 'storyatom.director_content/v1'
     prepared = await prepare_image_director(**options)
     record = await cloud.put(project_id='test-project', user_id=db.user, content=canonical(prepared.record()),
                              role='manifest', media_type='application/json')
     expected = prepared.record()
+    frozen_task = json.loads(prepared.assembled.task_json)
+    assert ('direction_content' in frozen_task['EXECUTION']) is content_policy
+    if content_policy:
+        assert frozen_task['EXECUTION']['director_response_schema'] == frozen_task['EXECUTION']['direction_content']['response_schema']
     del prepared, cloud
     cloud = CloudArtifacts(db, namespace='test-director')
     restored = await restore_image_director(cloud=cloud, project_id='test-project', user_id=db.user,
@@ -108,6 +115,11 @@ async def test_v2_frame_cloud_restore_and_semantic_provider_compilation():
         strategy='reference_guided_generation', negative_constraints=intent['negative_constraints'],
         intent_sha256=digest(intent), decision_id=value['CALL']['decision_id'], references=[deepcopy(binding)],
         observed_artifact_ids=[prior.artifact_id], decision_summary=envelope['decision_summary'])
+    if content_policy:
+        from pipeline.directing.decision import validate_image_direction
+        with pytest.raises(HandoffContractError):
+            await validate_image_direction(restored, deepcopy(envelope))
+        direction.pop('decision_summary', None)
     saved = await cloud.put(project_id='test-project', user_id=db.user, content=canonical(envelope),
                             role='observation', media_type='application/json')
     del envelope, direction
@@ -152,7 +164,8 @@ async def test_v2_frame_cloud_restore_and_semantic_provider_compilation():
 
 
 @pytest.mark.asyncio
-async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch):
+@pytest.mark.parametrize('content_policy', [False, True])
+async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch, content_policy):
     import json
     from pipeline.production.board import digest
     from pipeline.production.artifacts import CloudArtifacts
@@ -186,9 +199,15 @@ async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch):
         'xai_i2v_480p_native_v2': {'account_access': True, 'budget_authorized': True,
             'transport_canary_passed': True, 'tariff_revision': 't1', 'capability_revision': 'c1'}})
     value['EXECUTION']['director_response_schema'] = (await contract_call({'operation': 'schema', 'type': 'VideoToolDecisionV2'}))['result']
+    if content_policy:
+        value['CALL']['direction_content_contract'] = 'storyatom.director_content/v1'
     prepared = await prepare_video_director(**options)
     ref = await put(prepared.record(), 'manifest')
     expected = prepared.record()
+    frozen_task = json.loads(prepared.assembled.task_json)
+    assert ('direction_content' in frozen_task['EXECUTION']) is content_policy
+    if content_policy:
+        assert frozen_task['EXECUTION']['director_response_schema'] == frozen_task['EXECUTION']['direction_content']['response_schema']
     del prepared
     restored = await restore_video_director(cloud=CloudArtifacts(db, namespace=cloud.namespace),
         project_id='test-project', user_id=db.user, input_reference=ref.reference(), limits=LIMITS)
@@ -214,8 +233,15 @@ async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch):
         context_manifest_id=envelope['context_id'], revision=deepcopy(value['CALL']['context_manifest']['revision']),
         decision_summary=envelope['decision_summary'],
         negative_constraints=intent['negative_constraints'])
+    if content_policy:
+        direction.pop('decision_summary', None)
     direction['references'] = deepcopy(intent['base_design']['references'])
     direction['references'][0]['binding_id'] = candidates[0]['binding_id']
+    if content_policy:
+        envelope.pop('director_contract_version')
+        direction['start_condition'] = 'Model paraphrase of a locked condition'
+        direction['references'][0]['preserve'] = []
+        direction['references'][0]['exclude_inheritance'] = []
     compiled = await compile_video_direction(restored, decision)
     assert compiled['payload']['duration'] == 4
     assert compiled['duration_execution']['director_target_duration_ms'] == 4200
@@ -226,3 +252,11 @@ async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch):
     assert body['visual_inputs_in_order'][0]['preserve'] == ['wardrobe']
     assert body['visual_inputs_in_order'][0]['exclude_inheritance'] == ['prior_pose']
     assert 'authored_intent' not in body
+
+
+@pytest.mark.parametrize('marker', [None, 'unknown-policy'])
+def test_content_policy_rejects_unknown_or_null_marker(marker):
+    from pipeline.directing.direction_content import content_policy
+    with pytest.raises(DirectorInputError, match='Unsupported Director content'):
+        content_policy({'CALL': {'direction_content_contract': marker,
+                                 'director_contract_version': DIRECTOR_V2}})

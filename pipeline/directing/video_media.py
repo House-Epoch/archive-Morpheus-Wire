@@ -28,6 +28,7 @@ from pipeline.production.artifacts import CloudArtifacts
 from pipeline.directing.contract_version import type_for, require_same_version
 from pipeline.directing.observed_state import validate_observation
 from pipeline.storyatom.contracts import contract_call
+from pipeline.directing.direction_content import content_policy, prepare_content
 
 
 @dataclass(frozen=True)
@@ -76,7 +77,8 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
                                  board_provenance_references: Sequence[dict] = ()) -> PreparedVideoDirector:
     limits.validate()
     value = json.loads(_json(task))
-    assemble('video_director', value)
+    if not content_policy(value):
+        assemble('video_director', value)
     if 'renderer_projection' in value['EXECUTION']:
         from pipeline.directing.renderer_projection import validate_policy
         validate_policy(value['EXECUTION']['renderer_projection'])
@@ -337,6 +339,7 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
     value['BOARDS'] = {**value['BOARDS'], 'manifests': manifests}
     value['CONTINUITY'] = {**value['CONTINUITY'], 'observations': observations,
                            'observation_artifacts': list(observation_refs)}
+    await prepare_content(value, kind='video')
     assembled = assemble('video_director', value)
     digest_body = {'instruction': assembled.instruction_sha256, 'task': assembled.task_sha256,
         'attachments': [image.manifest() for image in attached], 'required_visual_artifact_ids': required}

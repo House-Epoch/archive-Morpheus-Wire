@@ -243,6 +243,9 @@ def test_run_stage1_resumes_complete_checkpoint_without_provider_calls(tmp_path:
     (sandbox / "source").mkdir(parents=True)
     (sandbox / "source" / "grid.json").write_text("{}", encoding="utf-8")
     (sandbox / "store.db").write_bytes(b"checkpoint")
+    (sandbox / 'status.json').write_text(json.dumps({
+        'project_id': 'blue_door_001', 'creative_freedom': 'balanced',
+        'scope': 'feature-length', 'expand_prompt': False}), encoding='utf-8')
     graph = sandbox / "graph"
     graph.mkdir(parents=True)
     (graph / "project_graph.json").write_text(

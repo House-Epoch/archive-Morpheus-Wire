@@ -41,3 +41,17 @@ def test_workspace_read_does_not_mutate_production_state(tmp_path):
     workspace_snapshot.build_workspace_snapshot("project_a", tmp_path)
 
     assert state_path.read_bytes() == before
+
+
+def test_document_projection_failure_preserves_workspace(monkeypatch, tmp_path, caplog):
+    from pipeline.storyatom import presentation
+
+    def fail_projection(**_kwargs):
+        raise ValueError("malformed legacy packet")
+
+    monkeypatch.setattr(presentation, "project_document", fail_projection)
+    snapshot = workspace_snapshot.build_workspace_snapshot("project_a", tmp_path)
+    assert not snapshot.get("_incomplete")
+    assert snapshot["project"]["id"] == "project_a"
+    assert snapshot["projectDocument"] is None
+    assert "PROJECT_DOCUMENT_PROJECTION_FAILED" in caplog.text

@@ -6513,6 +6513,8 @@ def _classify_failure_cause(
     # without ``exact outputs are preserved`` or ``problem [agent]``.
     if return_code == 2 and any(code in joined_all for code in ("chrono_output_capacity", "viewer_output_capacity")):
         return "storyatom_output_capacity"
+    if return_code == 2 and "checkpoint_policy_repair" in joined_all:
+        return "storyatom_checkpoint_policy"
     if return_code == 2 and "source_authority_repair" in joined_all:
         return "storyatom_source_authority"
     if return_code == 2 and "semantic_repair_limit" in joined_all:
@@ -11686,7 +11688,7 @@ async def _run_claimed_job_body(
                         "The story package was not ready for this step. "
                         "Retry after Story Atom finishes authoring it."
                     )
-                elif failure_cause in {"storyatom_repair_limit", "storyatom_outcome_unknown", "storyatom_output_capacity", "storyatom_source_authority"}:
+                elif failure_cause in {"storyatom_repair_limit", "storyatom_outcome_unknown", "storyatom_output_capacity", "storyatom_source_authority", "storyatom_checkpoint_policy"}:
                     classification, failure_message = {
                         "storyatom_repair_limit": (
                             "repair_budget_exhausted",
@@ -11699,6 +11701,10 @@ async def _run_claimed_job_body(
                         "storyatom_output_capacity": (
                             "output_contract_capacity",
                             "Story authoring needs a capacity repair before another request can be purchased.",
+                        ),
+                        "storyatom_checkpoint_policy": (
+                            "checkpoint_policy_repair",
+                            "Restore the original cloud checkpoint settings before continuing; existing work is preserved.",
                         ),
                         "storyatom_source_authority": (
                             "source_authority_repair",

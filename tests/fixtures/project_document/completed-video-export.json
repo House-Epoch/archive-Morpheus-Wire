@@ -1,0 +1,79 @@
+{
+  "project_id": "fixture-film",
+  "status": "complete",
+  "nodes": [
+    {
+      "cid": "chr_0001",
+      "line": "A visitor arrives.",
+      "lane_seq": 1,
+      "lane": "lane_now"
+    },
+    {
+      "cid": "chr_0002",
+      "line": "A visitor arrives.",
+      "lane_seq": 1,
+      "lane": "lane_before"
+    },
+    {
+      "cid": "evt_beat_scene_001_001",
+      "source_event_id": "chr_0001"
+    },
+    {
+      "cid": "dlgx_001",
+      "chr_id": "chr_0001",
+      "speaker": "cast_visitor",
+      "text": "Hello."
+    },
+    {
+      "cid": "dlgx_002",
+      "chr_id": "chr_0001",
+      "speaker": "cast_visitor",
+      "text": "Hello."
+    }
+  ],
+  "outline_surface": {
+    "values": {
+      "outline.items": [
+        {
+          "id": "chr_0001",
+          "line": "A visitor arrives.",
+          "lane_seq": 1
+        },
+        {
+          "id": "chr_0002",
+          "line": "A visitor arrives.",
+          "lane_seq": 1
+        }
+      ]
+    }
+  },
+  "outline_packet": null,
+  "scripts_packet": {
+    "events": [],
+    "containers": [
+      {
+        "cid": "scene_001",
+        "frames": [
+          {
+            "cid": "frame_001",
+            "picture": {
+              "strings": {
+                "evt_id": "evt_beat_scene_001_001",
+                "delivery_order": 1
+              }
+            },
+            "dialogue": [
+              {
+                "cid": "dlgx_001",
+                "strings": {
+                  "speaker": "cast_visitor",
+                  "text": "Hello."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
