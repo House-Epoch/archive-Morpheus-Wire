@@ -6,7 +6,7 @@ import unittest
 
 from storyatom.contracts import ContractError, director_v2_schema, schema
 from storyatom.contracts.direction import validate_direction
-from storyatom.contracts.direction_content import FORMAT, prepare_direction_content, compose_direction_content
+from storyatom.contracts.direction_content import FORMAT, ASSIGNED_FORMAT, prepare_direction_content, compose_direction_content
 from storyatom.contracts.director_semantics import VERSION
 from tests import test_ms_director_duration_v2 as fixtures
 
@@ -141,6 +141,65 @@ class DirectionContentTests(unittest.TestCase):
             prepared = deepcopy(self.prepared); prepared[key] = 'changed'
             with self.subTest(key=key), self.assertRaises(ContractError):
                 compose_direction_content(prepared=prepared, raw_response=json.dumps(self.content()))
+
+    def assigned_content(self):
+        value = self.content()
+        for key in ('decision_id', 'revision', 'context_manifest_id', 'look_snapshot_id', 'frame_id', 'intent_sha256'):
+            del value['result'][key]
+        for key in list(value['result']['shot']):
+            if key not in self.context['intent']['allowed_changes'] or key == 'dialogue_timing':
+                del value['result']['shot'][key]
+        return value
+
+    def test_assigned_content_composes_identity_and_locked_fields_without_mutating_inputs(self):
+        prepared = prepare_direction_content(kind='frame', context=self.context, policy=ASSIGNED_FORMAT)
+        content = self.assigned_content()
+        before = deepcopy((prepared, content))
+        output = compose_direction_content(prepared=prepared, raw_response=json.dumps(content))
+        self.assertEqual(output['decision'], self.original)
+        self.assertEqual(output['policy'], ASSIGNED_FORMAT)
+        self.assertIn('/result/frame_id', output['composed_pointers'])
+        self.assertIn('/result/shot/action', output['composed_pointers'])
+        self.assertEqual((prepared, content), before)
+        validate_direction(output['decision'], **self.context)
+
+    def test_assigned_content_rejects_model_supplied_identity_even_if_equal(self):
+        prepared = prepare_direction_content(kind='frame', context=self.context, policy=ASSIGNED_FORMAT)
+        for key in ('frame_id', 'revision', 'intent_sha256'):
+            content = self.assigned_content()
+            content['result'][key] = self.original['result'][key]
+            with self.subTest(key=key), self.assertRaisesRegex(ContractError, 'INVALID_DIRECTOR_CONTENT'):
+                compose_direction_content(prepared=prepared, raw_response=json.dumps(content))
+        content = self.assigned_content()
+        content['result']['shot']['action'] = 'Unauthorized action'
+        with self.assertRaisesRegex(ContractError, 'INVALID_DIRECTOR_CONTENT'):
+            compose_direction_content(prepared=prepared, raw_response=json.dumps(content))
+
+    def test_assigned_content_does_not_invent_inspection(self):
+        prepared = prepare_direction_content(kind='frame', context=self.context, policy=ASSIGNED_FORMAT)
+        content = self.assigned_content()
+        content['result']['observed_artifact_ids'] = []
+        context = deepcopy(self.context)
+        context['context']['prior_accepted_artifact_ids'] = ['00000000-0000-4000-8000-000000000001']
+        prepared = prepare_direction_content(kind='frame', context=context, policy=ASSIGNED_FORMAT)
+        with self.assertRaises(ContractError):
+            compose_direction_content(prepared=prepared, raw_response=json.dumps(content))
+
+    def test_assigned_video_preserves_exact_timing_and_tool_choice(self):
+        fixture = fixtures.DirectorDurationV2Tests(); fixture.setUp(); fixture.enable('fixed'); fixture.check()
+        prepared = prepare_direction_content(kind='video', context=fixture.context, policy=ASSIGNED_FORMAT)
+        content = deepcopy(fixture.decision)
+        result = content['envelope']['result']
+        for key in ('decision_summary', 'decision_id', 'revision', 'context_manifest_id', 'look_snapshot_id', 'clip_id', 'chr_ids'):
+            result.pop(key)
+        intent = fixture.context['intent']
+        for key in intent['base_design']:
+            if key not in intent['allowed_changes'] or key == 'dialogue_timing':
+                result.pop(key, None)
+        output = compose_direction_content(prepared=prepared, raw_response=json.dumps(content))
+        self.assertEqual(output['decision'], fixture.decision)
+        self.assertEqual(output['decision']['selection'], content['selection'])
+        self.assertEqual(output['decision']['envelope']['result']['dialogue_timing'], intent['base_design']['dialogue_timing'])
 
 
 if __name__=='__main__':unittest.main()
