@@ -2,6 +2,8 @@
 
 Return one JSON object and nothing else. Status `ready` is a complete decision. It is forbidden when any field the supplied `director_response_schema` requires is missing, null, blank, or a placeholder. A non-ready status keeps `result` null. Never return a partial plan beside `ready`.
 
+`context_id` is the supplied context manifest id. Copy that id exactly. It is not the frame id, not the clip id, and not a target id. A ready envelope whose `context_id` is any other value is not a decision.
+
 ## Frame shot
 
 On a ready frame, `result.shot` states every shot field that schema still requires. Those fields, each concrete, are:

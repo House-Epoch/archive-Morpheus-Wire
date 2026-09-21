@@ -50,6 +50,7 @@ def test_v2_prompt_teaches_authority_and_requires_explicit_input_version(role):
     assert 'shot.action' in instruction
     assert '`action` — nonempty present-tense description' in instruction
     assert 'Returning `ready` while a schema-required shot field is absent is not a decision.' in instruction
+    assert '`context_id` is the supplied context manifest id.' in instruction
     del value['CALL']['director_contract_version']
     with pytest.raises(DirectorInputError):
         assemble(role, value)
