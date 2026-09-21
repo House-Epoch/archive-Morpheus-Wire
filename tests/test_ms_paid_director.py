@@ -57,10 +57,15 @@ async def test_exact_instruction_and_cloud_pixels_reach_responses_without_persis
     assert medium.payload['reasoning'] == {'effort': 'medium'}
     assert medium.record['parameters']['reasoning'] == {'effort': 'medium'}
     assert medium.record['request_digest'] != request.record['request_digest']
-    with pytest.raises(PaidDirectorError, match='reasoning effort medium'):
-        request_for(prepared, reference, replace(live, reasoning_effort='high'))
-    with pytest.raises(PaidDirectorError, match='reasoning effort medium'):
+    high = request_for(prepared, reference, replace(live, reasoning_effort='high'))
+    assert high.payload['reasoning'] == {'effort': 'high'}
+    assert high.record['request_digest'] != medium.record['request_digest']
+    with pytest.raises(PaidDirectorError, match='medium or high'):
         request_for(prepared, reference, replace(live, reasoning_effort=None))
+    with pytest.raises(PaidDirectorError, match='medium or high'):
+        request_for(prepared, reference, replace(live, reasoning_effort='low'))
+    with pytest.raises(PaidDirectorError, match='medium or high'):
+        request_for(prepared, reference, replace(live, reasoning_effort='xhigh'))
 
 
 @pytest.mark.asyncio

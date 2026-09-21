@@ -271,11 +271,12 @@ class DirectorModelRoute:
         _integer(self.max_output_tokens, 'director output ceiling', positive=True)
         if type(self.stream) is not bool:
             raise PaidDirectorError('Explicit streaming mode required')
-        # grok-4.7 defaults to high when the field is omitted. New calls send
-        # medium. A stored reservation without the field keeps that exact payload.
+        # grok-4.7 defaults to high when the field is omitted. New calls name
+        # medium or high. low, xhigh, and an omitted effort are rejected.
+        # A stored reservation without the field keeps that exact payload.
         if self.model == 'grok-4.7':
-            if self.reasoning_effort != 'medium':
-                raise PaidDirectorError('grok-4.7 calls require reasoning effort medium')
+            if self.reasoning_effort not in {'medium', 'high'}:
+                raise PaidDirectorError('grok-4.7 calls require explicit reasoning effort medium or high')
         elif self.reasoning_effort is not None:
             raise PaidDirectorError('Reasoning effort is only recorded on grok-4.7 calls')
         if self.image_transport is not None:
@@ -343,8 +344,8 @@ def request_for(prepared, input_reference: dict, route: DirectorModelRoute, *, i
         # Deliberately omit input_file parts — catalog pages travel as input_image.
     parameters = {'model': route.model, 'max_output_tokens': route.max_output_tokens, 'store': True,
                   'truncation': 'disabled', 'tools': [], 'text': {'format': {'type': 'json_object'}}}
-    if route.reasoning_effort == 'medium':
-        parameters['reasoning'] = {'effort': 'medium'}
+    if route.reasoning_effort in {'medium', 'high'}:
+        parameters['reasoning'] = {'effort': route.reasoning_effort}
     if route.stream:
         parameters['stream'] = True
     system_content = messages[0]['content']
@@ -530,10 +531,10 @@ class PaidImageDirector:
         recorded_reasoning = record['parameters'].get('reasoning')
         if recorded_reasoning is None:
             reasoning_effort = None
-        elif recorded_reasoning == {'effort': 'medium'}:
-            reasoning_effort = 'medium'
+        elif recorded_reasoning in ({'effort': 'medium'}, {'effort': 'high'}):
+            reasoning_effort = recorded_reasoning['effort']
         else:
-            raise PaidDirectorError('Restored reasoning effort is not the recorded medium setting')
+            raise PaidDirectorError('Restored reasoning effort is not a recorded medium or high setting')
         route = DirectorModelRoute(record['parameters']['model'], record['context_window_tokens'],
             record['parameters']['max_output_tokens'], TariffSnapshot(
                 revision=tariff['revision'], provider=tariff['provider'], model=tariff['model'], operation=tariff['operation'],

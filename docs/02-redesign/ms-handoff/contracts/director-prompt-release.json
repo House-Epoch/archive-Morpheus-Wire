@@ -39,7 +39,7 @@
     },
     {
       "path": "agent_prompts/agents/frame_director_agent/2_emit.md",
-      "sha256": "d59d6e00308f3d45655a7c3951b0e3153156f51414f0be8de28339aec15780df"
+      "sha256": "d37ee539e2a7db15b58677c95cb6b216eb3a912172d34da20489c7ccc1aa40f0"
     },
     {
       "path": "agent_prompts/agents/frame_director_agent/3_thinking.md",

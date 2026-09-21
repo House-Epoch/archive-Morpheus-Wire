@@ -12,6 +12,10 @@
     {
       "path": "video.md",
       "sha256": "5835ddc31da265c4bc31d824e8bff5ce2a706bff17bddb9ce8df775dafd03305"
+    },
+    {
+      "path": "emit.md",
+      "sha256": "75f39a9254028c5e5e5cc998adbe65e528f227ea5fceee9e6c6cbec6454c7da1"
     }
   ]
 }

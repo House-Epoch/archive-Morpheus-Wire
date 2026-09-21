@@ -149,7 +149,11 @@ def assemble(role: str, task: dict) -> AssembledDirector:
             raise DirectorInputError('New prompt requires explicit frozen v2 authority')
         from pipeline.directing.reference_bindings import validate_candidates
         validate_candidates(call)
-        paths = [SEMANTICS_SPEC / 'shared.md', SEMANTICS_SPEC / ('frame.md' if role == 'image_director' else 'video.md')]
+        paths = [
+            SEMANTICS_SPEC / 'shared.md',
+            SEMANTICS_SPEC / ('frame.md' if role == 'image_director' else 'video.md'),
+            SEMANTICS_SPEC / 'emit.md',
+        ]
         if not isinstance(task['EXECUTION'].get('director_response_schema'), dict):
             raise DirectorInputError('New Director prompt requires its exact versioned response schema')
     instruction = "\n\n".join(path.read_text(encoding="utf-8") for path in paths)

@@ -8,7 +8,7 @@ from pipeline.directing.media import PreparedImageDirector
 from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE, SEMANTICS_RELEASE
 from pipeline.directing.contract_version import version, version_fields, require_same_version
 from pipeline.storyatom.contracts import contract_call
-from pipeline.directing.direction_content import content_policy, compose_content
+from pipeline.directing.direction_content import ASSIGNED_POLICY, content_policy, compose_content
 
 
 def _story_atom_frame_envelope(envelope: dict) -> dict:
@@ -103,7 +103,11 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     summary = envelope.get("decision_summary")
     if not content_policy(task) and isinstance(summary, str) and summary:
         result["decision_summary"] = summary
-    _sync_locked_shot_fields(result, task["TARGET_FRAME"]["intent"])
+    # Assigned v2 omits locked design fields from the response schema and
+    # compose writes them after that check. Copying one onto the reply first
+    # is an unexpected property. Older content still syncs before validate.
+    if task["CALL"].get("direction_content_contract") != ASSIGNED_POLICY:
+        _sync_locked_shot_fields(result, task["TARGET_FRAME"]["intent"])
     if content_policy(task):
         envelope = await compose_content(task, envelope)
         result = envelope["result"]
@@ -221,8 +225,10 @@ async def validate_video_direction(prepared, decision: dict) -> dict:
             # Envelope decision_summary is authoritative (SA direction_content intent).
             result['decision_summary'] = summary
         if isinstance(result, dict):
-            _sync_locked_clip_fields(result, task['TARGET_CLIP']['intent'])
-            _retain_authored_reference_constraints(result, task['TARGET_CLIP']['intent'])
+            clip_intent = task['TARGET_CLIP']['intent']
+            if task['CALL'].get('direction_content_contract') != ASSIGNED_POLICY:
+                _sync_locked_clip_fields(result, clip_intent)
+            _retain_authored_reference_constraints(result, clip_intent)
     if content_policy(task):
         decision = await compose_content(task, decision)
     await contract_call({'operation': 'video_direction', 'decision': decision, 'context': {

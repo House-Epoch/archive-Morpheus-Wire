@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from pipeline.directing import decision as decision_module
+from pipeline.directing.direction_content import ASSIGNED_POLICY
 from pipeline.directing.prompts import LEGACY_RELEASE
 
 
@@ -109,6 +110,72 @@ async def test_image_locked_shot_fields_sync_before_contract(monkeypatch):
     # allowed fields keep the model choice
     assert result['shot']['shot_size'] == 'wide'
     assert result['shot']['angle'] == 'low'
+
+
+@pytest.mark.asyncio
+async def test_assigned_frame_leaves_locked_action_for_story_atom_compose(monkeypatch):
+    """A ready reply that omits a locked action is not filled in before compose."""
+    version = 'storyatom.director_semantics/v2'
+    assigned = 'She holds still, hands at her sides, gaze on the unlit lantern.'
+    task = {
+        'CALL': {
+            'agent_role': 'image_director',
+            'prompt_release': LEGACY_RELEASE,
+            'decision_id': 'decision_1',
+            'reference_binding_ids': [],
+            'context_manifest': {'context_manifest_id': 'ctx'},
+            'execution_mode': 'evaluation',
+            'direction_content_contract': ASSIGNED_POLICY,
+            'director_contract_version': version,
+            'reference_candidates': [],
+        },
+        'TARGET_FRAME': {
+            'intent': {
+                'frame_id': 'frame_1',
+                'director_contract_version': version,
+                'allowed_changes': ['shot_size', 'angle'],
+                'base_shot': {'action': assigned, 'shot_size': 'medium', 'angle': 'eye level'},
+            },
+            'pinned_references': None,
+        },
+        'EXECUTION': {'direction_content': {'format': ASSIGNED_POLICY, 'kind': 'frame'}},
+    }
+    prepared = SimpleNamespace(
+        assembled=SimpleNamespace(task_json=json.dumps(task), prompt_release=LEGACY_RELEASE),
+        attachments=[],
+    )
+    prepared.transport_attachments = lambda: prepared.attachments
+    envelope = {
+        'agent_role': 'image_director',
+        'status': 'ready',
+        'director_contract_version': version,
+        'decision_summary': 'Summary.',
+        'missing_ids': [],
+        'errors': [],
+        'result': {
+            'director_contract_version': version,
+            'decision_summary': 'Summary.',
+            'references': [],
+            'observed_artifact_ids': [],
+            'base_artifact_id': None,
+            'operation': 'generate',
+            'shot': {'shot_size': 'wide', 'angle': 'low'},
+        },
+    }
+    seen = {}
+
+    async def compose(task_arg, decision):
+        seen['shot'] = dict(decision['result']['shot'])
+        composed = json.loads(json.dumps(decision))
+        composed['result']['shot']['action'] = task_arg['TARGET_FRAME']['intent']['base_shot']['action']
+        return composed
+
+    monkeypatch.setattr(decision_module, 'compose_content', compose)
+    monkeypatch.setattr(decision_module, 'contract_call', AsyncMock(return_value={'ok': True}))
+    result = await decision_module.validate_image_direction(prepared, envelope)
+    assert 'action' not in seen['shot']
+    assert result['shot']['action'] == assigned
+    assert result['shot']['shot_size'] == 'wide'
 
 
 @pytest.mark.asyncio
