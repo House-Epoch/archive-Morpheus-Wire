@@ -34,7 +34,7 @@ export function mailTransportStatus(env:MailEnv=process.env){
   return {status:'resend' as const,from_configured:Boolean(resolveFromAddress(env))};
 }
 
-export function classifyResendFailure(status?:number,name?:string,message?:string){
+export function classifyResendFailure(status?:number|null,name?:string,message?:string){
   const text=`${name||''} ${message||''}`.toLowerCase();
   if(status===401||text.includes('restricted_api_key')) return 'auth';
   if(status===403||text.includes('not verified')||text.includes('domain')) return 'domain_unverified';
@@ -57,7 +57,10 @@ export function notificationMailBody(title:string,detail:string|null){
   return {subject:heading,text,html};
 }
 
-export async function sendWithResend(input:MailSendInput,env:MailEnv=process.env,client?:{emails:{send:(payload:object,options?:object)=>Promise<{data:null|{id:string};error:null|{name?:string;message?:string;statusCode?:number}>}}}):Promise<MailSendResult>{
+type ResendError={name?:string;message?:string;statusCode?:number};
+type ResendMailClient={emails:{send:(payload:object,options?:object)=>Promise<{data:{id:string}|null;error:ResendError|null}>}};
+
+export async function sendWithResend(input:MailSendInput,env:MailEnv=process.env,client?:ResendMailClient):Promise<MailSendResult>{
   const key=resendApiKey(env);
   if(!key) return {ok:false,class:'transport_unconfigured',message:'Resend key is not configured.'};
   const resend=client??new Resend(key);

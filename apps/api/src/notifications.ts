@@ -1,5 +1,5 @@
 import type postgres from 'postgres';
-import {mailTransportAvailable,processQueuedMailCopy,type MailSendInput,type MailSendResult} from './mail-transport.js';
+import {processQueuedMailCopy,type MailSendInput,type MailSendResult} from './mail-transport.js';
 
 export {mailTransportAvailable,mailTransportStatus,resolveFromAddress} from './mail-transport.js';
 
@@ -54,7 +54,11 @@ export async function deliverDueNotificationEmails(
       for update of n skip locked`;
     let sent=0,failed=0,skipped=0;
     for(const row of claimed){
-      const recipient=await resolveRecipientEmail(tx,row.user_id);
+      let recipient:string|null=null;
+      try{
+        const [user]=await tx`select email from auth.users where id=${row.user_id}`;
+        recipient=typeof user?.email==='string'?user.email.trim()||null:null;
+      }catch{recipient=null;}
       const outcome=await processQueuedMailCopy({
         id:row.id,kind:row.kind,title:row.title,detail:row.detail,recipient,
         prefs:notificationPrefs(row.preferences),timeZone:accountTimeZone(row.preferences),
@@ -68,14 +72,4 @@ export async function deliverDueNotificationEmails(
     }
     return {attempted:claimed.length,sent,failed,skipped};
   });
-}
-
-async function resolveRecipientEmail(db:postgres.Sql,userId:string){
-  try{
-    const [user]=await db`select email from auth.users where id=${userId}`;
-    const email=typeof user?.email==='string'?user.email.trim():'';
-    return email||null;
-  }catch{
-    return null;
-  }
 }

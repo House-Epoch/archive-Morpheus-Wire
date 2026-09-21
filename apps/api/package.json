@@ -24,6 +24,7 @@
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.3.289",
     "postgres": "3.4.9",
+    "resend": "6.28.1",
     "saxes": "6.0.0",
     "sharp": "0.35.4",
     "three": "0.180.0",

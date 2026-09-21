@@ -24,9 +24,21 @@ describe('notification preferences are enforced by the writer',()=>{
   await embedded.query("insert into operations(id,account_id,operation_type,idempotency_key,request_hash,status,request_id) values($1,$2,'video.generate_segment',$3,repeat('b',64),'queued',gen_random_uuid())",[op2,account,op2]);
   await embedded.query("insert into mw2_private.jobs(account_id,operation_id,kind,status) values($1,$2,'video.generate_segment','queued')",[account,op2]);
   await embedded.query("update operations set status='succeeded' where id=$1",[op2]);
-  const row=await one('select deliver_at>created_at as delayed,kind from notifications where operation_id=$1',[op2]);
+  const row=await one('select deliver_at>created_at as delayed,kind,email_status from notifications where operation_id=$1',[op2]);
   expect(row.kind).toBe('operation_completed');
   expect(row.delayed).toBe(true);
+  expect(row.email_status).toBe('not_applicable');
+ });
+ it('queues email copies only when email_enabled is on, including approval and budget kinds',async()=>{
+  const user=randomUUID();
+  await embedded.query('insert into auth.users values($1)',[user]);
+  const account=(await one("insert into accounts(user_id,display_name,preferences) values($1,'Mail unit',$2) returning id",[user,JSON.stringify({locale:'en',timezone:'UTC',notifications:{production_completed:true,operation_failed:true,product_updates:false,approvals_requested:true,change_propagation_done:true,budget_thresholds:true,email_enabled:true,quiet_hours:{enabled:false,start:'22:00',end:'08:00'},batching:'immediate'}})])).id;
+  await embedded.query("select mw2_private.enqueue_notification($1,'approval_requested','Approval requested','An Astra edit is waiting.',null,null,null,null)",[account]);
+  await embedded.query("select mw2_private.enqueue_notification($1,'change_propagation','Change applied','Propagation finished.',null,null,null,null)",[account]);
+  await embedded.query("select mw2_private.enqueue_notification($1,'budget_threshold','Budget threshold','Allowance reached 80%.',null,null,null,null)",[account]);
+  const rows=(await embedded.query<Record<string,any>>("select kind,email_status from notifications where account_id=$1 order by kind",[account])).rows;
+  expect(rows.map(r=>r.kind)).toEqual(['approval_requested','budget_threshold','change_propagation']);
+  expect(rows.every(r=>r.email_status==='queued')).toBe(true);
  });
  it('publishes a scheduled What’s New post through the worker function',async()=>{
   const user=randomUUID();

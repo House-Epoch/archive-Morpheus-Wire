@@ -101,7 +101,7 @@ export {
   type PricingPolicy,
 } from './pricing.js';
 export { machineValidateClip, type ClipMachineValidation } from './clip-validation.js';
-export { computeDeliverAt, emailCopyAllowed, inQuietHours, preferenceAllows } from './notification-delivery.js';
+export { computeDeliverAt, emailCopyAllowed, inQuietHours, preferenceAllows, type NotificationPrefs } from './notification-delivery.js';
 export { AudioPlacementSchema, type AudioPlacement } from './audio.js';
 export { KnowledgeEmitSchema, DialogueEmitSchema, AnalyzeSourceSchema, ResolveConflictSchema, validateKnowledgeEvidence, inventedUnresolvedIdentity, type KnowledgeEmit, type SourceEvidence } from './knowledge-workflow.js';
 export { ProjectCreateSchema, ProjectUpdateSchema, SourceCreateSchema, ProductionCreateSchema, AccountCreateSchema } from './platform.js';
