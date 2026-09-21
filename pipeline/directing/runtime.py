@@ -126,6 +126,44 @@ def _clip_anchor_selections(intent: dict, accepted: dict) -> list[ImageSelection
             for frame_id, anchor_roles in roles.items()]
 
 
+_RESERVATION_RULES = (
+    'production_target_attempt_limit',
+    'production_run_purpose_limit',
+    'production_spending_limit',
+    'production_attempt_or_duration_limit',
+    'production_repair_allowance_reserved',
+    'production_attempt_purpose_invalid',
+)
+
+
+def settled_frame_director_contract_failure(paid: dict) -> bool:
+    """True when a delivered frame direction failed contract validation.
+
+    In-flight and provider-failed attempts stay on keep-recorded restore.
+    Only a settled delivered reply may be superseded by a new attempt.
+    """
+    if paid.get('status') != 'needs_input':
+        return False
+    attempt = paid.get('attempt') or {}
+    if attempt.get('status') != 'complete' or attempt.get('outcome') != 'delivered':
+        return False
+    classification = paid.get('runtime_classification') or {}
+    return (
+        paid.get('repair_classification') == 'contract_repair'
+        or classification.get('class') == 'contract_validation'
+        or classification.get('repairability') == 'contract_repair_required'
+    )
+
+
+def reservation_rule(exc: BaseException) -> str | None:
+    """Return the money-safety rule named by a reservation failure, if any."""
+    text = str(exc)
+    for code in _RESERVATION_RULES:
+        if code in text:
+            return code
+    return None
+
+
 class DirectorRuntime:
     def __init__(self, persistence, *, context: dict, config: dict, project_dir: Path, reasoning_transport,
                  image_execution, video_execution):
@@ -648,6 +686,49 @@ class DirectorRuntime:
         return await prepare_video_director(**args, limits=self.limits, video_sample_references=sample_refs,
             board_provenance_references=board_refs)
 
+    async def _frame_prompt_remint(self, directed, *, restored, target, revision, intent, state, index):
+        """Mint one frame-director attempt when live emit bytes differ from a delivered reply.
+
+        Same shape as owner_prompt_remint: a new attempt id from the live
+        instruction digest, reserved as contract_repair, with the settled
+        attempt left delivered. A later claim resumes that id and does not
+        POST the recorded reply again. A second digest suffix is refused.
+        """
+        if not settled_frame_director_contract_failure(directed):
+            return None
+        live = await self._prepare_target('frames', intent, state, index)
+        live_sha = getattr(getattr(live, 'assembled', None), 'instruction_sha256', None)
+        recorded_sha = getattr(getattr(restored, 'assembled', None), 'instruction_sha256', None)
+        if not isinstance(live_sha, str) or len(live_sha) < 16 or live_sha == recorded_sha:
+            return None
+        suffix = '_prompt_' + live_sha[:16]
+        if target.endswith(suffix):
+            return None
+        remint_id = await self.attempt_id(target + suffix, 'director', revision)
+        director = self.directors['frames']
+        if await self._attempt_exists(remint_id):
+            request = await self._stored_request(remint_id, category='agent', target_id=target + ':director')
+            prepared = await director.restore_input(
+                project_id=self.identity['project_id'], user_id=self.identity['user_id'],
+                input_reference=request['input_reference'])
+            input_ref = request['input_reference']
+        else:
+            prepared = live
+            input_ref = await self.put(prepared.record())
+            try:
+                await director.reserve(**self.identity, attempt_id=remint_id, input_reference=input_ref,
+                    route=director_route(self.config), usage_job_id=self.context['usage_job_id'],
+                    repair=True, purpose='contract_repair')
+            except Exception as exc:
+                code = reservation_rule(exc)
+                if code is None:
+                    raise
+                return {'directed': {'status': 'needs_input', 'reason': code,
+                    'repair_classification': 'contract_repair', 'attempt': directed.get('attempt') or {}},
+                    'prepared': prepared, 'input_ref': input_ref, 'attempt_id': remint_id}
+        fresh = await director.execute(**self.identity, **self.fence, attempt_id=remint_id)
+        return {'directed': fresh, 'prepared': prepared, 'input_ref': input_ref, 'attempt_id': remint_id}
+
     async def execute_lane(self, stage: str) -> dict:
         service = self.board if stage == 'frames' else self.clips
         refs = self.context['refs']
@@ -759,6 +840,17 @@ class DirectorRuntime:
                     route=director_route(self.config), usage_job_id=self.context['usage_job_id'],
                     **self.reasoning_reservation_options(director_id))
             directed = await director.execute(**self.identity, **self.fence, attempt_id=director_id)
+            if directed['status'] != 'direction_ready' and stage == 'frames':
+                # Reliability Contract rule 1: the delivered reply stays. Rule 2:
+                # a new prompt may be issued before any render of this frame.
+                adopted = await self._frame_prompt_remint(
+                    directed, restored=prepared, target=target, revision=revision,
+                    intent=intents[target], state=state, index=index)
+                if adopted is not None:
+                    directed = adopted['directed']
+                    prepared = adopted['prepared']
+                    input_ref = adopted['input_ref']
+                    director_id = adopted['attempt_id']
             if directed['status'] != 'direction_ready':
                 return await self._pending(directed, stage, target, completed, total)
             decision_ref = directed['output_reference']
