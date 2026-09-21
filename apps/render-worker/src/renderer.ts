@@ -10,6 +10,9 @@ import puppeteer from 'puppeteer-core';
 import { build } from 'esbuild';
 import type { SceneDraft,MotionTrack,RuntimeRigProfile } from '@morpheus-wire/spatial';
 export type RenderEntry={entry_id:string;duration_ticks:number;scene:SceneDraft;tracks:MotionTrack[]};
+export function chromiumLaunchArgs(){
+ return ['--no-sandbox','--disable-setuid-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage'];
+}
 export function chromiumPath(){
  if(process.env.MW2_CHROMIUM_PATH){if(!existsSync(process.env.MW2_CHROMIUM_PATH))throw new Error('configured_chromium_not_found');return process.env.MW2_CHROMIUM_PATH;}
  const localRoot=process.env.LOCALAPPDATA;
@@ -28,7 +31,7 @@ function frameSize(aspect:number){
 }
 /** One headless page with the MSR renderer bundle, models and rig profiles loaded; the same evaluator the animatic uses. */
 async function withRendererPage<T>(width:number,height:number,assets:{revision_id:string;base64:string}[],rigProfiles:RuntimeRigProfile[],work:(page:import('puppeteer-core').Page,browser:import('puppeteer-core').Browser)=>Promise<T>):Promise<T>{
- const browser=await puppeteer.launch({executablePath:chromiumPath(),headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage'],timeout:60_000});
+ const browser=await puppeteer.launch({executablePath:chromiumPath(),headless:true,args:chromiumLaunchArgs(),timeout:60_000});
  try{
   const page=await browser.newPage();await page.setViewport({width,height,deviceScaleFactor:1});await page.setRequestInterception(true);page.on('request',request=>void (request.url().startsWith('blob:')||request.url().startsWith('data:')?request.continue():request.abort()));await page.setContent('<!doctype html><html><body style="margin:0"></body></html>');
   const bundlePath=fileURLToPath(new URL('../dist/browser.js',import.meta.url));

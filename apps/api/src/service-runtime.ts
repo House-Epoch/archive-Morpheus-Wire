@@ -15,8 +15,8 @@ export async function probeWorkerDependencies(service:'worker'|'render-worker'):
  if(service==='render-worker') {
   checks.renderer_bundle={ready:existsSync(new URL('../../render-worker/dist/browser.js',import.meta.url)),code:'renderer_build_required'};
   try{
-   const {chromiumPath}=await import('../../render-worker/src/renderer.js');const {default:puppeteer}=await import('puppeteer-core');
-   const browser=await puppeteer.launch({executablePath:chromiumPath(),headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage'],timeout:25000});
+   const {chromiumPath,chromiumLaunchArgs}=await import('../../render-worker/src/renderer.js');const {default:puppeteer}=await import('puppeteer-core');
+   const browser=await puppeteer.launch({executablePath:chromiumPath(),headless:true,args:chromiumLaunchArgs(),timeout:25000});
    try{const page=await browser.newPage();const ready=await page.evaluate(()=>!!document.createElement('canvas').getContext('webgl2'));checks.chromium_webgl2={ready,code:ready?'sandboxed_browser_webgl2_available':'webgl2_unavailable'};}finally{await browser.close();}
   }catch{checks.chromium_webgl2={ready:false,code:'sandboxed_chromium_unavailable'};}
  }
