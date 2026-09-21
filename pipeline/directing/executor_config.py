@@ -42,16 +42,18 @@ def director_route(config: dict) -> DirectorModelRoute:
     settings = config['director']
     result = DirectorModelRoute(model=settings['model'], context_window_tokens=settings['context_window_tokens'],
         max_output_tokens=settings['max_output_tokens'], tariff=tariff(settings['tariff']), stream=True,
-        image_transport=CloudImageURLPolicy(**settings['image_transport']) if 'image_transport' in settings else None)
+        image_transport=CloudImageURLPolicy(**settings['image_transport']) if 'image_transport' in settings else None,
+        reasoning_effort='medium' if settings['model'] == DIRECTOR_MODEL else None)
     result.validate()
     return result
 
 
 def agent_route(config: dict) -> DirectorModelRoute:
-    """Route a new agent call to grok-4.7 without rewriting a stored executor row.
+    """Route a new agent call to grok-4.7 at reasoning effort medium.
 
     grok-4.7 publishes the same <200k token card as grok-4.6, so the reserved
-    meters stay the operator snapshot. Only the model id changes.
+    meters stay the operator snapshot. The model id and effort are request
+    parameters; they do not rewrite a stored executor row.
     """
     from dataclasses import replace
 
@@ -60,7 +62,8 @@ def agent_route(config: dict) -> DirectorModelRoute:
         return route
     if route.model not in _LEGACY_DIRECTOR_MODELS:
         raise DirectorInputError('Director model is outside the installed reasoning adapters')
-    result = replace(route, model=DIRECTOR_MODEL, tariff=replace(route.tariff, model=DIRECTOR_MODEL))
+    result = replace(route, model=DIRECTOR_MODEL, tariff=replace(route.tariff, model=DIRECTOR_MODEL),
+        reasoning_effort='medium')
     result.validate()
     return result
 

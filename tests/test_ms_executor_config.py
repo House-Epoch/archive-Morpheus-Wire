@@ -37,7 +37,9 @@ def test_new_agent_calls_use_grok_4_7_without_rewriting_the_stored_config():
     stored = director_route(value)
     live = agent_route(value)
     assert stored.model == 'grok-4.6'
+    assert stored.reasoning_effort is None
     assert live.model == DIRECTOR_MODEL == 'grok-4.7'
+    assert live.reasoning_effort == 'medium'
     assert live.tariff.model == 'grok-4.7'
     assert [(meter.name, meter.micro_usd_per_unit) for meter in live.tariff.meters] == [
         (meter.name, meter.micro_usd_per_unit) for meter in stored.tariff.meters]

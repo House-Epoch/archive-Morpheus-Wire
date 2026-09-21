@@ -264,12 +264,20 @@ class DirectorModelRoute:
     tariff: TariffSnapshot
     stream: bool = True
     image_transport: CloudImageURLPolicy | None = None
+    reasoning_effort: str | None = None
 
     def validate(self) -> None:
         _integer(self.context_window_tokens, 'model context window', positive=True)
         _integer(self.max_output_tokens, 'director output ceiling', positive=True)
         if type(self.stream) is not bool:
             raise PaidDirectorError('Explicit streaming mode required')
+        # grok-4.7 defaults to high when the field is omitted. New calls send
+        # medium. A stored reservation without the field keeps that exact payload.
+        if self.model == 'grok-4.7':
+            if self.reasoning_effort != 'medium':
+                raise PaidDirectorError('grok-4.7 calls require reasoning effort medium')
+        elif self.reasoning_effort is not None:
+            raise PaidDirectorError('Reasoning effort is only recorded on grok-4.7 calls')
         if self.image_transport is not None:
             if not isinstance(self.image_transport, CloudImageURLPolicy):
                 raise PaidDirectorError('Versioned cloud image transport policy required')
@@ -335,6 +343,8 @@ def request_for(prepared, input_reference: dict, route: DirectorModelRoute, *, i
         # Deliberately omit input_file parts — catalog pages travel as input_image.
     parameters = {'model': route.model, 'max_output_tokens': route.max_output_tokens, 'store': True,
                   'truncation': 'disabled', 'tools': [], 'text': {'format': {'type': 'json_object'}}}
+    if route.reasoning_effort == 'medium':
+        parameters['reasoning'] = {'effort': 'medium'}
     if route.stream:
         parameters['stream'] = True
     system_content = messages[0]['content']
@@ -517,6 +527,13 @@ class PaidImageDirector:
         # Reconstitute the operator tariff without inventing current prices.
         from pipeline.production.tariffs import Meter
         tariff = attempt['tariff_snapshot']
+        recorded_reasoning = record['parameters'].get('reasoning')
+        if recorded_reasoning is None:
+            reasoning_effort = None
+        elif recorded_reasoning == {'effort': 'medium'}:
+            reasoning_effort = 'medium'
+        else:
+            raise PaidDirectorError('Restored reasoning effort is not the recorded medium setting')
         route = DirectorModelRoute(record['parameters']['model'], record['context_window_tokens'],
             record['parameters']['max_output_tokens'], TariffSnapshot(
                 revision=tariff['revision'], provider=tariff['provider'], model=tariff['model'], operation=tariff['operation'],
@@ -524,7 +541,8 @@ class PaidImageDirector:
                 fixed_micro_usd=tariff['fixed_micro_usd'], surcharge_basis_points=tariff['surcharge_basis_points'],
                 fees_and_taxes_included=tariff['fees_and_taxes_included'], additional_max_micro_usd=tariff['additional_max_micro_usd']),
                 stream=record['parameters'].get('stream', False),
-                image_transport=CloudImageURLPolicy(**record['image_transport']['policy']) if 'image_transport' in record else None)
+                image_transport=CloudImageURLPolicy(**record['image_transport']['policy']) if 'image_transport' in record else None,
+                reasoning_effort=reasoning_effort)
         if route.tariff.reservation_snapshot(route.maximum_quantities()) != tariff:
             raise PaidDirectorError('Durable request bounds differ from the paid reservation')
         prepared = await self.restore_input(project_id=project_id, user_id=user_id, input_reference=record['input_reference'])

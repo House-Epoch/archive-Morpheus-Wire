@@ -216,7 +216,7 @@ async def execute_case(client, *, spec: dict, case: str, binding: dict) -> dict:
                     category='image' if case.startswith('image_') else 'video')
             if not existing:
                 if case == 'reasoning':
-                    route = DirectorModelRoute('grok-4.7', 500_000, 8192, tariff(spec['tariffs']['reasoning']))
+                    route = DirectorModelRoute('grok-4.7', 500_000, 8192, tariff(spec['tariffs']['reasoning']), reasoning_effort='medium')
                     await service.reserve(**identity, attempt_id=attempt_id,
                         input_reference=spec['reasoning_input_reference'], route=route, usage_job_id=binding['usage_job_id'])
                 else:

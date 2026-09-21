@@ -49,8 +49,18 @@ async def test_exact_instruction_and_cloud_pixels_reach_responses_without_persis
     assert request.record['request_digest'] != changed.record['request_digest']
     assert prepared.input_digest == request.record['input_digest'] == changed.record['input_digest']
     assert request.payload['stream'] is True
+    assert 'reasoning' not in request.payload
     legacy = request_for(prepared, reference, replace(route(), stream=False))
     assert 'stream' not in legacy.payload and legacy.record['request_digest'] != request.record['request_digest']
+    live = replace(route(), model='grok-4.7', tariff=replace(route().tariff, model='grok-4.7'), reasoning_effort='medium')
+    medium = request_for(prepared, reference, live)
+    assert medium.payload['reasoning'] == {'effort': 'medium'}
+    assert medium.record['parameters']['reasoning'] == {'effort': 'medium'}
+    assert medium.record['request_digest'] != request.record['request_digest']
+    with pytest.raises(PaidDirectorError, match='reasoning effort medium'):
+        request_for(prepared, reference, replace(live, reasoning_effort='high'))
+    with pytest.raises(PaidDirectorError, match='reasoning effort medium'):
+        request_for(prepared, reference, replace(live, reasoning_effort=None))
 
 
 @pytest.mark.asyncio

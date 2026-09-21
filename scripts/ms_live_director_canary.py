@@ -118,7 +118,7 @@ async def canary(args):
         report['priced_capability_reference'] = capability_ref.reference()
         tariff = TariffSnapshot('xai-grok47-canary-'+uuid4().hex, 'xai', 'grok-4.7', 'responses', report['at'],
             (Meter('input_tokens', 4), Meter('output_tokens', 12)), additional_max_micro_usd=500_000)
-        route = DirectorModelRoute('grok-4.7', 500_000, 8192, tariff)
+        route = DirectorModelRoute('grok-4.7', 500_000, 8192, tariff, reasoning_effort='medium')
         if route.tariff.maximum_charge(route.maximum_quantities()) > args.max_micro_usd:
             raise ValueError('Explicit canary cap is smaller than the conservative provider bound')
         if prior_commitment+route.tariff.maximum_charge(route.maximum_quantities()) > args.aggregate_max_micro_usd:
