@@ -41,6 +41,18 @@ async def compose_content(task: dict, decision: dict) -> dict:
     content = task['EXECUTION'].get('direction_content')
     if not isinstance(content, dict):
         raise DirectorInputError('Director content policy requires its frozen prepared contract')
-    return (await contract_call({'operation': 'compose_direction_content', 'prepared': content,
-        'raw_response': json.dumps(decision, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
-    }))['result']['decision']
+    raw_response = json.dumps(decision, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    result = (await contract_call({'operation': 'compose_direction_content', 'prepared': content,
+        'raw_response': raw_response
+    }))['result']
+    if not isinstance(result, dict) or not isinstance(result.get('decision'), dict):
+        raise DirectorInputError('Story Atom returned an invalid composed direction receipt')
+    receipt = {key: result[key] for key in (
+        'format', 'policy', 'prepared_sha256', 'raw_response_sha256',
+        'decision_sha256', 'composed_pointers'
+    ) if key in result}
+    if set(('format', 'policy', 'prepared_sha256', 'raw_response_sha256',
+            'decision_sha256', 'composed_pointers')) - receipt.keys():
+        raise DirectorInputError('Story Atom returned an incomplete composed direction receipt')
+    task['EXECUTION']['direction_content_receipt'] = receipt
+    return result['decision']
