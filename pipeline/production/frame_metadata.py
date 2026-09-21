@@ -1,6 +1,6 @@
 """One provenance mapping for clean accepted frames and their board cells."""
 from pipeline.directing.prompts import DirectorInputError
-from pipeline.directing.decision import _story_atom_frame_envelope
+from pipeline.directing.decision import _story_atom_frame_envelope, _sync_locked_shot_fields
 from pipeline.directing.contract_version import type_for, require_same_version
 from pipeline.production.board import digest
 from pipeline.storyatom.contracts import contract_call
@@ -18,7 +18,11 @@ async def accepted_frame_metadata(*, board, project_id: str, user_id: str, slot:
     require_same_version(intent, direction)
     # Use the same Morpheus-to-Story-Atom boundary as original acceptance.
     # The stored envelope remains immutable, including its renderer prompt.
+    # Assigned replies omit locked shot fields; compose writes those from the
+    # authored baseline before FrameDirection accepts the shot. Project that
+    # same baseline onto this copy. Do not rewrite the delivered reply.
     projected = _story_atom_frame_envelope(envelope)['result']
+    _sync_locked_shot_fields(projected, intent)
     await contract_call({'operation': 'validate', 'type': type_for('FrameDirection', projected), 'value': projected})
     if direction['frame_id'] != intent['frame_id'] or direction['intent_sha256'] != digest(intent):
         raise DirectorInputError('Accepted frame direction differs from its exact authored intent')
