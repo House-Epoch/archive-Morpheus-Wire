@@ -51,21 +51,26 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
         'board': None, 'provenance_reference': None,
         'guidance': 'Analysis only. Use the full original images and their observations for continuity. '
             'Panel borders and labels are not scene composition or approved renderer references.'}
+    predecessor_id = (previous[-1]['acceptance']['record']['artifact']['artifact_id'] if previous else None)
     if native:
         record.update(format='ms.visual_chronicle/v1',
             director_contract_version=version(runtime.context), representation='ordered_accepted_images_and_observations',
-            direct_image_artifact_ids=(requested_direct_ids if completed_frame_sequence
-                else [previous[-1]['acceptance']['record']['artifact']['artifact_id']] if previous else []),
+            # Frame generation never attaches originals; clip Chronicle may still
+            # name deliberate anchors for full-resolution conditioning.
+            direct_image_artifact_ids=(requested_direct_ids if completed_frame_sequence else []),
             direct_reference_reason=(
                 'Authored clip anchors selected for full-resolution conditioning; other accepted frames remain Chronicle lineage.'
                 if completed_frame_sequence else
-                'Immediate accepted predecessor for full-resolution continuity; older sources remain Chronicle lineage.'),
+                'Accepted frames are the storyboard PDF plus panel JSON; originals are not re-attached.'),
             guidance='Derived visual history, not workflow authority. Inspect the frames catalog PDF and panel JSON alongside each accepted observation. '
                 'Older images are represented by labelled catalog cells, not repeated full-image transport. '
                 'Selected generation references use the exact original source pixels. Uncertainty remains uncertainty.')
     result = {'selections': [], 'observations': [], 'observation_references': [],
         'prior_accepted_artifact_ids': [], 'scene_storyboard': record, 'context_reference': None}
     if not scene_slots:
+        if not completed_frame_sequence:
+            from pipeline.directing.visual_preparation import build_approved_reference_catalog
+            record['reference_catalog'] = await build_approved_reference_catalog(runtime)
         if native:
             result['context_reference'] = await runtime.put(record)
         return result
@@ -76,12 +81,9 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
         frame_ids=record['panel_order'], catalog_reference=runtime.context['refs']['catalog'],
         purpose='analysis', annotation_mode='minimal_labels', columns=min(2, len(scene_slots)))
     record.update(board=derived['board'], provenance_reference=derived['provenance'])
-    # Native Visual Chronicle: older accepted stills live on the annotated
-    # contact sheet + panel JSON (including embedded observations). Only the
-    # deliberate direct_image_artifact_ids stay as full-resolution attachments.
-    # Attaching every prior still here overflows director max_images mid-lane
-    # and parks automatic_clear on authored_input_invalid / needs_input.
-    direct_ids = set(record.get('direct_image_artifact_ids') or [])
+    # Frame generation feeds stills only as the storyboard PDF (page images).
+    # Clip Chronicle may still attach deliberate direct_image_artifact_ids.
+    direct_ids = set(record.get('direct_image_artifact_ids') or []) if completed_frame_sequence else set()
     for slot, cell in zip(scene_slots, derived['board']['cells'], strict=True):
         accepted = slot['acceptance']['record']
         reference = accepted['artifact']
@@ -95,19 +97,22 @@ async def prepare_rolling_frame_board(runtime, intent: dict, state: dict, index:
                 or observation['modality'] != 'still'
                 or not any(item['artifact_id'] == reference['artifact_id'] for item in observation['evidence'])):
             raise DirectorInputError('Rolling storyboard observation does not describe its exact accepted frame')
-        attach_full = (not native) or (reference['artifact_id'] in direct_ids)
+        # Selectable originals are distinct from direct director transport.
+        # Frame catalogs suppress duplicate pixels while retaining edit bases.
+        attach_full = not completed_frame_sequence or reference['artifact_id'] in direct_ids
         if attach_full:
             result['selections'].append(ImageSelection(reference, (slot['frame_id'],), ('previous_frame',)))
-            result['observations'].append(observation)
-            result['observation_references'].append(observation_ref)
-            result['prior_accepted_artifact_ids'].append(reference['artifact_id'])
+        result['observations'].append(observation)
+        result['observation_references'].append(observation_ref)
+        result['prior_accepted_artifact_ids'].append(reference['artifact_id'])
         record['accepted_panels'].append({**cell, 'artifact_reference': reference,
             'observation_reference': observation_ref, 'observation_id': observation['observation_id'],
             **({'scene_id': slot['scene_id'], 'accepted_observation': observation, 'status': 'accepted'} if native else {})})
     result['prior_accepted_artifact_ids'] = list(dict.fromkeys(result['prior_accepted_artifact_ids']))
-    board_reference = {key: derived['board'][key] for key in ('artifact_id', 'sha256', 'media_type', 'durable_uri')}
-    result['selections'].append(ImageSelection(board_reference, tuple(record['panel_order']), ()))
     record['frames_catalog'] = await build_accepted_frames_catalog(runtime, scene_slots, derived['board']['cells'])
+    if not completed_frame_sequence:
+        from pipeline.directing.visual_preparation import build_approved_reference_catalog
+        record['reference_catalog'] = await build_approved_reference_catalog(runtime)
     # Immutable manifest keeps complete panel/acceptance/tag/observation lineage.
     result['context_reference'] = await runtime.put(record)
     current = await runtime.board.snapshot(**identity)

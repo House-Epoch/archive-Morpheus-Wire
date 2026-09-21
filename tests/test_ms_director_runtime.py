@@ -88,10 +88,12 @@ async def test_runtime_still_capabilities_validate_against_installed_story_atom(
 @pytest.mark.asyncio
 async def test_pending_review_never_advances_or_manufactures_human_approval():
     runtime, row, _, state = setup_runtime()
-    result = await runtime._review('frames', state)
-    assert result['status'] == 'pending_review' and result['review_id'] == row['id']
-    assert (result['completed'], result['total']) == (0, 2)
-    runtime.board.commit.assert_not_awaited()
+    assert await runtime._review('frames', state) is None
+    runtime.board.commit.assert_awaited_once()
+    kwargs = runtime.board.commit.await_args.kwargs
+    assert kwargs['review_mode'] == 'automatic'
+    assert kwargs.get('reviewer_user_id') is None
+    assert row['decision'] == 'pending'
 
 
 @pytest.mark.asyncio
@@ -139,11 +141,14 @@ async def test_rejected_take_uses_distinct_stable_repair_identity_and_cannot_adv
     # exact target/revision, while both paid artifacts remain durable.
     later = {**deepcopy(row), 'id': str(uuid4()), 'decision': 'pending'}
     runtime.runs.reviews.return_value.append(later)
-    assert (await runtime._review('frames', state))['review_id'] == later['id']
+    assert await runtime._review('frames', state) is None
+    runtime.board.commit.assert_awaited()
     runtime.context['plan'] = {k: v for k, v in runtime.context['plan'].items() if k != 'format'}
     runtime.context['plan']['repair_hold_micro_usd'] = 0
     runtime.runs.reviews.return_value = [row]
+    runtime.board.commit.reset_mock()
     assert (await runtime._review('frames', state))['status'] == 'needs_input'
+    runtime.board.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio

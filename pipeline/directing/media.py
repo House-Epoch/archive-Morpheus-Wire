@@ -22,6 +22,7 @@ from pipeline.production.artifacts import Artifact, CloudArtifacts
 from pipeline.directing.contract_version import type_for, require_same_version
 from pipeline.directing.observed_state import coerce_artifact_observation, validate_observation
 from pipeline.storyatom.contracts import contract_call
+from pipeline.directing.direction_content import content_policy, prepare_content
 
 _IMAGE_TYPES = {'PNG': 'image/png', 'JPEG': 'image/jpeg', 'WEBP': 'image/webp'}
 _REFERENCE_ROLES = {
@@ -91,6 +92,17 @@ class AttachedDocument:
                 'representation': 'catalog_document', 'byte_size': len(self.content)}
 
 
+def transport_omitted_artifact_ids(task: dict) -> set[str]:
+    """Originals represented in the exact director survey, not repeated pixels."""
+    chronicle = task.get('BOARDS', {}).get('rolling_scene', {})
+    represented = ({row['source_artifact_id'] for row in chronicle.get('accepted_panels', [])}
+        - set(chronicle.get('direct_image_artifact_ids', []))) if chronicle.get('format') == 'ms.visual_chronicle/v1' else set()
+    if (task.get('CALL') or {}).get('visual_input_contract') == 'catalog-originals/v1':
+        for catalog in (chronicle.get('frames_catalog'), chronicle.get('reference_catalog')):
+            represented.update(row['artifact_id'] for row in (catalog or {}).get('panels', []))
+    return represented
+
+
 @dataclass(frozen=True)
 class PreparedImageDirector:
     assembled: AssembledDirector
@@ -124,9 +136,7 @@ class PreparedImageDirector:
         construction fails after accepted frames accumulate.
         """
         task = json.loads(self.assembled.task_json)
-        chronicle = task.get('BOARDS', {}).get('rolling_scene', {})
-        represented = ({row['source_artifact_id'] for row in chronicle.get('accepted_panels', [])}
-            - set(chronicle.get('direct_image_artifact_ids', []))) if chronicle.get('format') == 'ms.visual_chronicle/v1' else set()
+        represented = transport_omitted_artifact_ids(task)
         return tuple(image for image in self.attachments
                      if image.artifact.artifact_id not in represented)
 
@@ -205,29 +215,29 @@ async def _hydrate_catalog_page_images(cloud: CloudArtifacts, project_id: str, u
     return tuple(attached)
 
 
-async def _attach_frames_catalog(cloud: CloudArtifacts, project_id: str, user_id: str,
-                                 rolling: dict, *, limits: DirectorMediaLimits,
-                                 total: int) -> tuple[tuple[AttachedDocument, ...], tuple[AttachedImage, ...]]:
-    """Hydrate the current accepted-frames PDF plus its page-image transport."""
+async def _attach_catalog_pdf(cloud: CloudArtifacts, project_id: str, user_id: str,
+                              catalog: dict | None, *, limits: DirectorMediaLimits,
+                              total: int, expected_format: str, source_prefix: str,
+                              panel_id_key: str) -> tuple[tuple[AttachedDocument, ...], tuple[AttachedImage, ...]]:
+    """Hydrate one tagged catalog PDF plus its page-image transport."""
     from pipeline.directing.catalog_pdf import storyboard_catalog_layout
     from pipeline.export_archives import STORYBOARD_PANELS_PER_PAGE
 
-    catalog = rolling.get('frames_catalog')
     if catalog is None:
         return (), ()
     panels = catalog.get('panels') if isinstance(catalog, dict) else None
-    frame_ids = [row.get('frame_id') for row in panels or []]
+    identities = [row.get(panel_id_key) or row.get('artifact_id') for row in panels or []]
     page_images = catalog.get('page_images')
     expected_pages = (len(panels) + STORYBOARD_PANELS_PER_PAGE - 1) // STORYBOARD_PANELS_PER_PAGE if panels else 0
-    if (catalog.get('format') != 'ms.frames_catalog/v1'
+    if (catalog.get('format') != expected_format
             or catalog.get('layout') != storyboard_catalog_layout()
             or catalog.get('panel_order') != [row.get('panel_id') for row in panels or []]
-            or not panels or any(not isinstance(identity, str) or not identity for identity in frame_ids)
-            or len(frame_ids) != len(set(frame_ids))
+            or not panels or any(not isinstance(identity, str) or not identity for identity in identities)
+            or len(identities) != len(set(identities))
             or any(row.get('artifact_reference', {}).get('artifact_id') != row.get('artifact_id')
                    or not row.get('logical_paths') for row in panels)
             or not isinstance(page_images, list) or len(page_images) != expected_pages):
-        raise DirectorInputError('Frames catalog document manifest is invalid')
+        raise DirectorInputError(expected_format + ' document manifest is invalid')
     remaining = limits.max_total_bytes - total
     if remaining < 1:
         raise DirectorInputError('Selected media exceeds the director byte limit; no references were trimmed')
@@ -236,12 +246,28 @@ async def _attach_frames_catalog(cloud: CloudArtifacts, project_id: str, user_id
         artifact_id=reference.get('artifact_id'), maximum_bytes=remaining)
     if (artifact.reference() != reference or artifact.role != 'pdf'
             or artifact.media_type != 'application/pdf' or not content.startswith(b'%PDF-')):
-        raise DirectorInputError('Frames catalog differs from its exact durable PDF')
-    documents = (AttachedDocument(artifact, tuple(frame_ids), content),)
+        raise DirectorInputError(expected_format + ' differs from its exact durable PDF')
+    documents = (AttachedDocument(artifact, tuple(identities), content),)
     pages = await _hydrate_catalog_page_images(
         cloud, project_id, user_id, page_images, limits=limits,
-        total=total + len(content), source_prefix='frames_catalog_page_')
+        total=total + len(content), source_prefix=source_prefix)
     return documents, pages
+
+
+async def _attach_frames_catalog(cloud: CloudArtifacts, project_id: str, user_id: str,
+                                 rolling: dict, *, limits: DirectorMediaLimits,
+                                 total: int) -> tuple[tuple[AttachedDocument, ...], tuple[AttachedImage, ...]]:
+    """Hydrate the storyboard PDF and the references PDF (at most two documents)."""
+    storyboard, storyboard_pages = await _attach_catalog_pdf(
+        cloud, project_id, user_id, rolling.get('frames_catalog'), limits=limits, total=total,
+        expected_format='ms.frames_catalog/v1', source_prefix='frames_catalog_page_',
+        panel_id_key='frame_id')
+    running = total + sum(len(doc.content) for doc in storyboard) + sum(len(page.content) for page in storyboard_pages)
+    references, reference_pages = await _attach_catalog_pdf(
+        cloud, project_id, user_id, rolling.get('reference_catalog'), limits=limits, total=running,
+        expected_format='ms.reference_catalog/v1', source_prefix='reference_catalog_page_',
+        panel_id_key='artifact_id')
+    return storyboard + references, storyboard_pages + reference_pages
 
 
 async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user_id: str,
@@ -265,10 +291,9 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     if (any(not isinstance(identity, str) or not identity for identity in required_visual)
             or len(set(required_visual)) != len(required_visual)):
         raise DirectorInputError('Required visual identities must be explicit and unique')
-    if len(selected) > limits.max_images:
-        raise DirectorInputError('Selected media exceeds the director image limit; no references were trimmed')
-    # Validate the exact prompt envelope before performing cloud reads.
-    assemble('image_director', value)
+    # Historical requests retain early assembly; new content freezes hydrated inputs.
+    if not content_policy(value):
+        assemble('image_director', value)
     if value['PROJECT'].get('project_id') != project_id:
         raise DirectorInputError('Director project does not match the authorized project')
     manifest = value['CALL']['context_manifest']
@@ -284,6 +309,11 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     if manifest['look_snapshot_id'] != intent['look_snapshot_id']:
         raise DirectorInputError('Director intent and context name different look snapshots')
     chronicle = value.get('BOARDS', {}).get('rolling_scene', {})
+    catalog_represented = {}
+    for catalog in (chronicle.get('frames_catalog'), chronicle.get('reference_catalog')):
+        for row in (catalog or {}).get('panels') or []:
+            if row.get('artifact_id'):
+                catalog_represented[row['artifact_id']] = row
     if chronicle.get('format') == 'ms.visual_chronicle/v1':
         require_same_version(value['CALL'], chronicle)
         reference = value['BOARDS'].get('context_reference') or {}
@@ -296,15 +326,20 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
         if (chronicle['panel_order'] != [row['frame_id'] for row in panels]
                 or len(set(sources)) != len(sources)
                 or any(row['status'] != 'accepted' for row in panels)
-                or not set(chronicle['direct_image_artifact_ids']) <= set(sources)):
+                or not set(chronicle.get('direct_image_artifact_ids') or []) <= set(sources)):
             raise DirectorInputError('Visual Chronicle requires ordered accepted lineage and deliberate direct references')
-        if panels and chronicle['board']['artifact_id'] not in [item.reference.get('artifact_id') for item in selected]:
+        if panels and not chronicle.get('frames_catalog'):
             raise DirectorInputError('Visual Chronicle image representation is missing')
     documents, catalog_pages = await _attach_frames_catalog(
         cloud, project_id, user_id, (value.get('BOARDS') or {}).get('rolling_scene') or {},
         limits=limits, total=0)
     document_bytes = (sum(len(document.content) for document in documents)
                       + sum(len(page.content) for page in catalog_pages))
+    omitted_transport = transport_omitted_artifact_ids(value)
+    transport_count = len(catalog_pages) + sum(
+        item.reference.get('artifact_id') not in omitted_transport for item in selected)
+    if transport_count > limits.max_images:
+        raise DirectorInputError('Selected media exceeds the director image limit; no references were trimmed')
     if value['CALL'].get('director_contract_version'):
         from pipeline.directing.reference_bindings import validate_candidates
         validate_candidates(value['CALL'], selected)
@@ -312,7 +347,7 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     if any(not isinstance(identity, str) or not identity for identity in ids) or len(ids) != len(set(ids)):
         raise DirectorInputError('Director attachments require unique exact artifact identities')
     required = set(required_visual) | set(manifest['prior_accepted_artifact_ids'])
-    if not required.issubset(ids):
+    if not required.issubset(set(ids) | set(catalog_represented)):
         raise DirectorInputError('Required visual context is absent, including a prior accepted image')
     attached = []
     total = document_bytes
@@ -351,9 +386,18 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
         observation = coerce_artifact_observation(json.loads(content))
         await validate_observation(observation)
         observed = next((image for image in attached if image.artifact.artifact_id == observation['artifact_id']), None)
-        if (observed is None or observation['modality'] != 'still'
-                or observation['intent_id'] not in observed.source_ids
-                or not any(evidence['artifact_id'] == observed.artifact.artifact_id for evidence in observation['evidence'])):
+        panel = catalog_represented.get(observation['artifact_id'])
+        panel_ids = tuple(panel.get('source_ids') or ([panel.get('frame_id')] if panel and panel.get('frame_id') else [])) if panel else ()
+        if observed is not None:
+            if (observation['modality'] != 'still'
+                    or observation['intent_id'] not in observed.source_ids
+                    or not any(evidence['artifact_id'] == observed.artifact.artifact_id for evidence in observation['evidence'])):
+                raise DirectorInputError('Director observation does not describe its exact attached still/source')
+        elif panel is not None:
+            if (observation['modality'] != 'still' or observation['intent_id'] not in panel_ids
+                    or not any(evidence['artifact_id'] == observation['artifact_id'] for evidence in observation['evidence'])):
+                raise DirectorInputError('Director observation does not describe its catalogued still/source')
+        else:
             raise DirectorInputError('Director observation does not describe its exact attached still/source')
         observations.append(observation)
         total += len(content)
@@ -361,7 +405,8 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     if len(observation_ids) != len(set(observation_ids)) or set(observation_ids) != set(manifest['observation_ids']):
         raise DirectorInputError('Director observation set does not match the pinned context')
     for prior in manifest['prior_accepted_artifact_ids']:
-        if not any(image.artifact.artifact_id == prior and image.artifact.role == 'frame' for image in attached):
+        attached_frame = any(image.artifact.artifact_id == prior and image.artifact.role == 'frame' for image in attached)
+        if not attached_frame and prior not in catalog_represented:
             raise DirectorInputError('A prior frame must resolve to its exact clean frame artifact')
         if not any(observation['artifact_id'] == prior for observation in observations):
             raise DirectorInputError('A prior accepted frame has no paired durable observation')
@@ -370,6 +415,7 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     value['MEDIA'] = {'artifacts': [image.manifest() for image in attached]}
     if documents:
         value['MEDIA']['documents'] = [document.manifest() for document in documents]
+    await prepare_content(value, kind='frame')
     assembled = assemble('image_director', value)
     digest_body = {'instruction_sha256': assembled.instruction_sha256,
                    'task_sha256': assembled.task_sha256,
@@ -414,6 +460,8 @@ async def restore_image_director(*, cloud: CloudArtifacts, project_id: str, user
     live = restored.record()
     if live == record:
         return restored
+    if record.get('instruction_sha256') != _sha(str(record.get('instruction') or '').encode('utf-8')):
+        raise DirectorInputError('Restored director input differs from the recorded exact input')
     # Prompt-file drift only: task and attachment identity must still match Storage.
     stable_keys = ('format', 'prompt_release', 'task_json', 'task_sha256',
                    'required_visual_artifact_ids', 'attachments', 'document_attachments')

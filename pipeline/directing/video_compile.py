@@ -268,14 +268,15 @@ async def compile_video_direction(prepared: PreparedVideoDirector, decision: dic
         selected_variants.extend(identities)
         item = {'input_index': index+1, **provider_visual_binding(selection['request_profile_id'], index, binding['role']),
             'role': binding['role'], 'pictured_subjects': subjects}
+        # V2 transfer boundaries belong on the visual input even in thin mode.
+        # creative_direction cards are the prose form; they do not replace the
+        # per-binding keep/change lists the painter must honor.
+        if version(direction):
+            item.update({key: binding[key] for key in (
+                'preserve', 'allow_change', 'exclude_inheritance') if key in binding})
         if not semantics:
             item.update(reason=binding['reason'], canonical_source_ids=metadata['source_ids'],
                 state_ids=metadata.get('state_ids', []))
-            # Inheritance lists duplicate creative_direction + opening pixels;
-            # keep them on the full (non-semantics) body only.
-            if version(direction):
-                item.update({key: binding[key] for key in (
-                    'preserve', 'allow_change', 'exclude_inheritance') if key in binding})
         if board:
             cells = {cell['cell_id']: cell for cell in board['cells']}
             ordered = []

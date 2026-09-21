@@ -1,4 +1,15 @@
 
+## Pin 0fceb83 (2026-09-21)
+
+Story Atom main includes the merged `storyatom.director_content/v2` contract:
+assignment-owned identity and locked design fields are removed from the model
+response schema and composed from the frozen assignment after validation. The
+change is additive; existing `storyatom.director_content/v1` requests remain
+unchanged, and installing this pin does not upgrade saved requests. Morpheus
+must retain the exact provider response and the returned composition receipt,
+not only the effective decision. New v2 selection remains an explicit consumer
+policy decision and is not activated by the pin alone.
+
 ## Pin 47f9912 (2026-09-15)
 
 Story Atom #144: `prepare_visual_development` accepts Morpheus `ms.visual_owner_catalog/v1` PDF + panel JSON as the attached visual survey when `reference_artifact_ids` match panel plate IDs in order and `reference_images` is empty. Classic N-plate path unchanged. Unblocks Harbor Glass–scale visual owner prepare after MW #843.
@@ -9,13 +20,14 @@ Story Atom #140: `working_set.ids_in` strips list-form `authored_by/...` slash t
 ---
 aliases: [story atom runner, vendor subprocess, storyatom adapter]
 tags: [type/concept, area/pipeline, project/morpheus-wire, project/story-atom]
-updated: 2026-09-13
+updated: 2026-09-21
 source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · vendors/STORY_ATOM_REF · scripts/restore_story_atom.sh
 ---
 # Story Atom Runner
 
 The current integration pins merged Story Atom main
-`47f991211042a25283ae89ab93477ff4ec1e0a3f` (appearance transition chains + Morpheus consumer roster).
+`0fceb83fafe661a5ab72e8e390603585dccf06a4` (assignment-owned Director content
+v2, while preserving the explicit v1 compatibility path).
 Morpheus runs its ordinary CLI
 through the cloud submission journal: exact request/checkpoint persistence before
 POST, acknowledgement before deferred retrieval, and raw response before semantic

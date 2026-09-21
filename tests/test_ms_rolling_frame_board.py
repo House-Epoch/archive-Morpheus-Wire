@@ -71,7 +71,8 @@ async def test_complete_scene_board_preserves_all_originals_observations_and_cas
         for cell in record['accepted_panels'])
     assert result['prior_accepted_artifact_ids'] == [first.artifact_id, second.artifact_id]
     assert len(result['observations']) == len(result['observation_references']) == 2
-    assert len(result['selections']) == 3 and result['selections'][-1].allowed_reference_roles == ()
+    assert len(result['selections']) == 2
+    assert record['frames_catalog']['format'] == 'ms.frames_catalog/v1'
     assert record['board']['purpose'] == 'analysis' and record['board']['annotation_mode'] == 'minimal_labels'
     _, raw = await CloudArtifacts(cloud.client, namespace=cloud.namespace).read(
         project_id=runtime.identity['project_id'], user_id=runtime.identity['user_id'],
@@ -80,10 +81,25 @@ async def test_complete_scene_board_preserves_all_originals_observations_and_cas
 
 
 @pytest.mark.asyncio
+async def test_automatic_clear_without_contract_version_does_not_attach_original_stills(monkeypatch):
+    runtime, state, target, *_rest = await history(monkeypatch)
+    runtime.context['review_policy'] = 'automatic_clear'
+    result = await prepare_rolling_frame_board(runtime, target, state, 2)
+    full = [row for row in result['selections'] if row.allowed_reference_roles == ('previous_frame',)]
+    assert len(full) == 2  # selectable clean bases, omitted from director transport
+    assert result['scene_storyboard']['frames_catalog']['panels']
+    assert result['prior_accepted_artifact_ids'] == [
+        state['slots'][0]['acceptance']['record']['artifact']['artifact_id'],
+        state['slots'][1]['acceptance']['record']['artifact']['artifact_id'],
+    ]
+
+
+@pytest.mark.asyncio
 async def test_exact_scene_history_reaches_real_director_transport_and_cold_restore(monkeypatch):
     runtime, state, target, cloud, _, first, second = await history(monkeypatch)
     result = await prepare_rolling_frame_board(runtime, target, state, 2)
     value = task('image_director')
+    value['CALL']['visual_input_contract'] = 'catalog-originals/v1'
     value['PROJECT'] = {'project_id':'test-project'}
     value['TARGET_FRAME'] = {'intent':target,'intent_sha256':digest(target),'pinned_references':None}
     manifest = fixture('context')
@@ -91,6 +107,9 @@ async def test_exact_scene_history_reaches_real_director_transport_and_cold_rest
         prior_accepted_artifact_ids=result['prior_accepted_artifact_ids'],
         observation_ids=[row['observation_id'] for row in result['observations']])
     value['CALL']['context_manifest'] = manifest
+    value['CALL']['reference_binding_ids'] = ['ref_previous']
+    value['CATALOG']['snapshot'] = fixture('catalog')
+    value['LOOK']['snapshot'] = fixture('look-snapshot')
     value['BOARDS'] = {'rolling_scene':result['scene_storyboard'], 'context_reference':result['context_reference']}
     limits = DirectorMediaLimits(12,2_000_000,8_000_000,2_000_000)
     prepared = await prepare_image_director(cloud=cloud,project_id='test-project',user_id=runtime.identity['user_id'],
@@ -98,9 +117,7 @@ async def test_exact_scene_history_reaches_real_director_transport_and_cold_rest
         observation_references=result['observation_references'],limits=limits)
     sent = prepared.messages()[1]['content']
     images = image_parts(sent)
-    assert base64.b64decode(images[0]['image_url']['url'].split(',',1)[1]) == pixels('red',(64,48))
-    assert base64.b64decode(images[1]['image_url']['url'].split(',',1)[1]) == pixels('blue',(64,48))
-    assert any(image.manifest()['annotated'] is True for image in prepared.attachments)
+    assert images and images[0]['image_url']['url'].startswith('data:image/jpeg')
     catalog = result['scene_storyboard']['frames_catalog']
     assert len(prepared.documents) == 1
     assert prepared.documents[0].artifact.artifact_id == catalog['document']['artifact_id']
@@ -113,6 +130,53 @@ async def test_exact_scene_history_reaches_real_director_transport_and_cold_rest
         project_id='test-project',user_id=runtime.identity['user_id'],input_reference=reference,limits=limits)
     assert restored.record() == prepared.record()
     assert [row['artifact_id'] for row in json.loads(restored.assembled.task_json)['CONTINUITY']['observations']] == [first.artifact_id,second.artifact_id]
+    # A catalog-inspected original remains a real edit input after cold restore.
+    # No labeled PDF page or unselected earlier still reaches the painter.
+    from pipeline.directing.image_compile import compile_image_direction
+    envelope = fixture('agent-envelope')
+    direction = envelope['result']
+    direction.update(frame_id=target['frame_id'], intent_sha256=digest(target), decision_id=value['CALL']['decision_id'],
+        operation='edit', base_artifact_id=second.artifact_id,
+        observed_artifact_ids=[first.artifact_id, second.artifact_id],
+        references=[{'binding_id': 'ref_previous', 'artifact_id': second.artifact_id,
+            'variant_id': None, 'role': 'previous_frame', 'reason': 'Keep identity and change the framing.'}])
+    direction['change'][0]['subject_id'] = target['frame_id']
+    compiled = await compile_image_direction(restored, envelope)
+    assert [row['artifact_id'] for row in compiled['references']] == [second.artifact_id]
+    assert base64.b64decode(compiled['payload']['input']['image_input'][0].split(',', 1)[1]) == pixels('blue', (64, 48))
+    omitted = deepcopy(envelope)
+    omitted['result']['observed_artifact_ids'] = [second.artifact_id]
+    from pipeline.storyatom.contracts import HandoffContractError
+    with pytest.raises(HandoffContractError):
+        await compile_image_direction(restored, omitted)
+    assert omitted['result']['observed_artifact_ids'] == [second.artifact_id]
+    from pipeline.directing.observer import preflight_still_observer_capacity, prepare_observer
+    from pipeline.directing.video_samples import VideoEvidenceLimits
+    observer_limits = VideoEvidenceLimits(DirectorMediaLimits(2, 2_000_000, 8_000_000, 2_000_000))
+    preflight_still_observer_capacity(restored, limits=observer_limits)
+    generated = await cloud.put(project_id='test-project', user_id=runtime.identity['user_id'],
+        content=pixels('green', (64, 48)), media_type='image/png', role='frame')
+    observer = await prepare_observer(cloud=cloud, project_id='test-project', user_id=runtime.identity['user_id'],
+        director_input_reference=reference, artifact_reference=generated.reference(),
+        observation_id='catalog_observation', limits=observer_limits)
+    assert [image.artifact.artifact_id for image in observer.attachments] == [generated.artifact_id, *page_ids]
+
+
+def test_catalog_original_transport_policy_does_not_change_archived_inputs():
+    from pipeline.directing.media import transport_omitted_artifact_ids
+    archived = {'CALL': {'agent_role': 'image_director'}, 'BOARDS': {'rolling_scene': {
+        'reference_catalog': {'panels': [{'artifact_id': 'identity_original'}]}}}}
+    assert transport_omitted_artifact_ids(archived) == set()
+    current = deepcopy(archived)
+    current['CALL']['visual_input_contract'] = 'catalog-originals/v1'
+    assert transport_omitted_artifact_ids(current) == {'identity_original'}
+    from pipeline.directing.observer import _observer_context_images
+    original, page = object(), object()
+    archived_prepared = SimpleNamespace(attachments=(original, page),
+        assembled=SimpleNamespace(task_json=json.dumps(archived)), transport_attachments=lambda: (page,))
+    assert _observer_context_images(archived_prepared) == (original, page)
+    archived_prepared.assembled.task_json = json.dumps(current)
+    assert _observer_context_images(archived_prepared) == (page,)
 
 
 @pytest.mark.asyncio
@@ -228,19 +292,20 @@ async def test_native_chronicle_keeps_exact_history_without_duplicate_full_image
     clip_chronicle = clip_result['scene_storyboard']
     assert clip_chronicle['direct_image_artifact_ids'] == [first.artifact_id]
     assert len(clip_chronicle['accepted_panels']) == 2
-    assert [row.reference['artifact_id'] for row in clip_result['selections'][:-1]] == [first.artifact_id]
+    assert [row.reference['artifact_id'] for row in clip_result['selections'] if row.allowed_reference_roles == ('previous_frame',)] == [first.artifact_id]
     result = await prepare_rolling_frame_board(runtime, target, state, 2)
     assert result == await prepare_rolling_frame_board(runtime, target, state, 2)
     chronicle = result['scene_storyboard']
     assert chronicle['format'] == 'ms.visual_chronicle/v1'
     assert chronicle['panel_order'] == ['frame_0002', 'frame_0003']
-    assert chronicle['direct_image_artifact_ids'] == [second.artifact_id]
+    assert chronicle['direct_image_artifact_ids'] == []
     assert all(row['status'] == 'accepted' for row in chronicle['accepted_panels'])
-    assert result['prior_accepted_artifact_ids'] == [second.artifact_id]
-    assert len(result['selections']) == 2  # immediate predecessor + chronicle board
-    assert len(result['observations']) == 1
+    assert result['prior_accepted_artifact_ids'] == [first.artifact_id, second.artifact_id]
+    assert len(result['selections']) == 2
+    assert len(result['observations']) == 2
     assert len(chronicle['accepted_panels']) == 2  # full lineage remains on the board JSON
     value = task('image_director')
+    value['CALL']['visual_input_contract'] = 'catalog-originals/v1'
     value['PROJECT'] = {'project_id': 'test-project'}
     value['TARGET_FRAME'] = {'intent': target, 'intent_sha256': digest(target), 'pinned_references': None}
     manifest = fixture('context')
@@ -259,12 +324,11 @@ async def test_native_chronicle_keeps_exact_history_without_duplicate_full_image
         task=value, selections=result['selections'], required_visual_artifact_ids=[],
         observation_references=result['observation_references'], limits=limits)
     images = image_parts(prepared.messages()[1]['content'])
-    assert len(images) == 3  # predecessor + Chronicle board + catalog page image
-    assert base64.b64decode(images[0]['image_url']['url'].split(',', 1)[1]) == pixels('blue', (64, 48))
-    assert len(prepared.attachments) == 3  # direct predecessor + chronicle board + catalog page
+    assert images and all(part['image_url']['url'].startswith('data:image/jpeg') for part in images)
     assert len(prepared.documents) == 1
     assert prepared.documents[0].source_ids == tuple(chronicle['panel_order'])
-    assert sum(1 for image in prepared.attachments if image.artifact.role == 'catalog_page') == 1
+    assert prepared.transport_attachments() and all(image.artifact.role == 'catalog_page' for image in prepared.transport_attachments())
+    assert {image.artifact.artifact_id for image in prepared.attachments if image.artifact.role == 'frame'} == {first.artifact_id, second.artifact_id}
     ref = await runtime.put(prepared.record())
     expected = prepared.messages()
     del prepared

@@ -236,6 +236,13 @@ def _overlay_worker_recovery_targets_sync(
         )
         if not targets:
             continue
+        worker_id = str(worker.get("id") or "").strip()
+        if worker_id == "frame_generation":
+            from pipeline.directing.frame_identity import sanitize_frame_lane_targets
+            cleaned = sanitize_frame_lane_targets(targets, fail_closed=False)
+            if not cleaned:
+                continue
+            targets = list(cleaned)
         worker["retryTargets"] = targets
         worker["failedItems"] = [
             {
@@ -2355,13 +2362,22 @@ async def bridge_project_workspace(
                 )
             snapshot = apply_production_projection(snapshot, projection)
         except Exception as exc:
-            # Studio must still open. Accepted media projection is best-effort;
-            # orchid live failed open when an 18MB compiled image request
-            # exceeded the JSON read limit while extracting a prompt.
+            # Studio must still open, but leftover authored storyboard/clips
+            # must not be presented as the current production take. Orchid
+            # failed open here when an 18MB compiled image request exceeded
+            # the JSON read limit; blank the production surface instead of
+            # returning legacy media or 503ing the workspace.
             deps.gateway_log(
                 logging.WARNING, "workspace_production_output_failed",
                 project_id=project_id, error_type=type(exc).__name__,
             )
+            snapshot = apply_production_projection(snapshot, {
+                'project_id': project_id,
+                'run_id': None,
+                'frames': [],
+                'clips': [],
+                'clips_complete': False,
+            })
     return snapshot
 
 

@@ -20,6 +20,7 @@ export interface ProjectEventModel {
   props: string[];
   production: string[];
   refining: boolean;
+  dialogueState?: 'missing' | 'generating' | 'ready' | 'not_applicable';
 }
 
 function entityForLabel(entities: Entity[], label: string): Entity | undefined {
@@ -43,7 +44,7 @@ function EntityRow({ label, values, entities }: { label: string; values: string[
       <dd>
         {values.map((value, index) => (
           <span key={`${value}-${index}`}>
-            {index ? <span className="project-event-separator"> · </span> : null}
+            {index ? <span className="project-event-separator"> &middot; </span> : null}
             <EntityLabel label={value} entities={entities} />
           </span>
         ))}
@@ -74,7 +75,7 @@ export function ProjectEvent({ event, entities }: { event: ProjectEventModel; en
             </div>
           );
         }) : (
-            <p className="project-event-writing">No dialogue in this moment.</p>
+            <p className="project-event-writing">{event.dialogueState === 'missing' ? 'No dialogue is available for this moment.' : 'No dialogue in this moment.'}</p>
         )}
       </div>
 

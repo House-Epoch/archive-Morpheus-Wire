@@ -22,7 +22,9 @@ from pipeline.storyatom.contracts import contract_call
 TABLE = 'morpheuswire_production_runs'
 ENV = 'MORPHEUSWIRE_MS_DIRECTOR_CONTEXT'
 MAX_JSON_BYTES = 16 * 1024 * 1024
-POLICIES = {'human_every_frame', 'automatic_clear_after_scene_opening', 'automatic_clear'}
+# Frame-to-frame production is autonomous.  Human review was never a real
+# production lane and must not be representable in a newly-created run.
+POLICIES = {'automatic_clear'}
 JOBS = {'production_prepare': 'prepare', 'frame_generation': 'frames', 'video_generation': 'clips'}
 
 
@@ -532,6 +534,22 @@ async def load_claimed_run(persistence, *, project_id: str, user_id: str | None 
     only = binding.get('only')
     if only is not None and (not isinstance(only, list) or not only or any(not isinstance(item, str) or not item.strip() for item in only)):
         raise ProductionRunError('Director retry scope must name explicit authored targets')
+    if binding.get('operation') == 'frames' and only is not None:
+        from pipeline.directing.frame_identity import sanitize_frame_lane_targets
+        from pipeline.directing.prompts import DirectorInputError
+        intents = []
+        coverage_ref = (context.get('refs') or {}).get('coverage')
+        if coverage_ref:
+            coverage = await service._json(project_id, user_id, coverage_ref, 'intent', 'CoveragePlan')
+            if any(coverage.get(key) != context['revision_stamp'][key]
+                   for key in ('coverage_revision', 'budget_revision')):
+                raise ProductionRunError('Retry coverage revision differs from the authorized run')
+            require_same_version(context, coverage)
+            intents = coverage.get('frame_intents') or []
+        try:
+            only = sanitize_frame_lane_targets(only, intents, fail_closed=True)
+        except DirectorInputError as exc:
+            raise ProductionRunError(str(exc)) from exc
     if type(binding.get('force', False)) is not bool:
         raise ProductionRunError('Director regeneration must be an explicit boolean')
     return {**context, 'authorized_revision_stamp': dict(context['revision_stamp']),

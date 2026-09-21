@@ -235,6 +235,7 @@ class WorkflowReport:
         self.failed.append({"id": item_id, "error": error})
 
     def to_dict(self) -> dict[str, Any]:
+        from pipeline.media.retry_identity import is_media_retry_identity
         leftover_ids = set(self.leftover)
         failed_ids = [
             str(item.get("id") or "").strip()
@@ -243,6 +244,7 @@ class WorkflowReport:
                 isinstance(item, dict)
                 and str(item.get("id") or "").strip()
                 and str(item.get("id") or "").strip() not in leftover_ids
+                and is_media_retry_identity(str(item.get("id") or ""))
             )
         ]
         payload: dict[str, Any] = {

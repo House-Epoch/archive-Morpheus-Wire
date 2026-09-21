@@ -162,6 +162,9 @@ def target_slice_body(task: dict) -> dict:
 def live_director_call(task: dict) -> dict:
     live = {key: task[key] for key in LIVE_SECTIONS if key in task}
     live["TARGET_SLICE"] = target_slice_body(task)
+    from pipeline.directing.handoff import production_assignment
+    if (task.get("CALL") or {}).get("production_assignment_contract") == "ms.production_assignment/v1":
+        live["PRODUCTION_ASSIGNMENT"] = production_assignment(task)
     return live
 
 

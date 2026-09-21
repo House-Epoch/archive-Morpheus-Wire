@@ -90,14 +90,14 @@ def coverage_attach_format(context: dict) -> str:
     """The attach arithmetic this exact run will perform, never a preference.
 
     ``prepare_rolling_frame_board`` builds a board whenever the run is
-    automatic_clear *or* carries a Director contract version, but only the
-    contract version selects the Chronicle representation that stopped
-    attaching every accepted original (#816). Charging the pre-#816 constant
-    to a Chronicle run falsely blocks long scenes at lane registration.
+    automatic_clear *or* carries a Director contract version. Sequential
+    ``automatic_clear`` must use Chronicle attach math even when the frozen
+    contract version is absent: the pre-#816 rolling-scene charge attaches
+    every accepted original and parks new projects mid-lane on
+    authored_input_invalid. Charging that constant to sequential production
+    falsely blocks long scenes at lane registration.
     """
-    if context.get('director_contract_version'):
-        return CHRONICLE_ATTACH
-    return ROLLING_SCENE_ATTACH if context.get('review_policy') == 'automatic_clear' else LINEAR_ATTACH
+    return CHRONICLE_ATTACH
 
 
 def coverage_constraints(
@@ -188,20 +188,31 @@ def coverage_capacity(coverage: dict, catalog: dict, constraints: dict) -> dict:
         if attach_format == CHRONICLE_ATTACH:
             if constraints.get('chronicle_lineage') != CHRONICLE_LINEAGE:
                 raise DirectorInputError('Exact full Chronicle lineage capacity contract required')
-            # Post-#816 attach set: catalog selections + one direct accepted
-            # predecessor + one Chronicle analysis board. Older accepted stills
-            # ride as labelled board cells, not repeated full attachments, so
-            # a long scene no longer charges one slot per earlier frame.
-            previous = constraints['chronicle_lineage']['accepted_predecessor_after_first_slot'] if index else 0
-            board = constraints['chronicle_lineage']['analysis_board_when_lineage_nonempty'] if index else 0
+            # Sequential frames attach two PDF page-image streams: the
+            # reference catalog and the accepted-frames storyboard. Plate
+            # count and scene length must not charge one image each.
+            from pipeline.export_archives import STORYBOARD_PANELS_PER_PAGE
+            def _pages(count: int) -> int:
+                return (count + STORYBOARD_PANELS_PER_PAGE - 1) // STORYBOARD_PANELS_PER_PAGE if count else 0
+            previous = 0
+            board = 0
+            # The runtime survey contains all approved plates, not just
+            # this intent's eligible subset.
+            survey_ids = {asset['artifact']['artifact_id'] for entry in catalog['entries']
+                for variant in entry['variants'] for asset in variant['assets']}
+            plate_pages = _pages(len(survey_ids))
+            storyboard_pages = _pages(index)
+            initial = plate_pages + storyboard_pages + constraints["generated_still"]
+            repair = initial + constraints["latest_rejected_still_when_retakes_authorized"]
         elif attach_format == ROLLING_SCENE_ATTACH:
             if constraints.get('rolling_scene_history') != ROLLING_SCENE_HISTORY:
                 raise DirectorInputError('Exact full rolling scene capacity contract required')
             scene_count = sum(item['scene_id'] == intent['scene_id'] for item in coverage['frame_intents'][:index])
             previous = scene_count + int(index > 0 and coverage['frame_intents'][index-1]['scene_id'] != intent['scene_id'])
             board = int(scene_count > 0)
-        initial = len(selected) + previous + board + constraints["generated_still"]
-        repair = initial + constraints["latest_rejected_still_when_retakes_authorized"]
+        if attach_format != CHRONICLE_ATTACH:
+            initial = len(selected) + previous + board + constraints["generated_still"]
+            repair = initial + constraints["latest_rejected_still_when_retakes_authorized"]
         row = {
             "frame_id": intent["frame_id"],
             "slot_index": index,

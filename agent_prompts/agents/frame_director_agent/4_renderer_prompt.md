@@ -25,3 +25,5 @@ For this release, the ready result is therefore the existing `FrameDirection` ob
 | `renderer_prompt` | non-empty string for `generate`/`edit`; null for `reuse`; exact provider-facing prompt for this frame |
 
 All other fields and status rules in `2_emit.md` remain unchanged.
+
+Catalog inspection and renderer conditioning are separate. Inspect the tagged reference and accepted-frame PDF page images, then select eligible original artifact IDs from their metadata. The compiler supplies only those clean original images to the renderer. Never select a labeled catalog page as a renderer reference. Select identity/state references for subjects actually visible in this shot, not everyone present in the scene. For a matching accepted base, an edit describes the specific change and the features to preserve. Vary framing, scale, angle and viewpoint when the dramatic beat benefits; a dialogue sequence can move from a two-shot to a close-up and an over-the-shoulder response while preserving eyelines and geography.

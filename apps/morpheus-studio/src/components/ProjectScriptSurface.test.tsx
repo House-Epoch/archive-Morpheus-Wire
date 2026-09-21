@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMorpheusStore } from '../store';
 import { ProjectScriptSurface } from './ProjectScriptSurface';
 import { ProjectJourneyTabs } from './ProjectJourneyTabs';
-import type { Project } from '../types';
+import type { Project, ProjectDocument } from '../types';
+import documents from '../../e2e/fixtures/project-documents.json';
 
 vi.mock('../store', async () => {
   const actual = await vi.importActual<typeof import('../store')>('../store');
@@ -33,6 +34,7 @@ beforeEach(() => {
     outlinePackage: null,
     scriptsPackage: null,
     scriptText: '',
+    projectDocument: null,
     currentProject: null,
     executionState: null,
     workers: [],
@@ -58,7 +60,7 @@ describe('ProjectScriptSurface', () => {
     const { container } = render(<><ProjectJourneyTabs activeTab="outline" onChange={() => {}} /><ProjectScriptSurface /></>);
     expect(screen.getAllByText('Story needs repair')).toHaveLength(2);
     expect(screen.getByText('The pavilion stands silent.')).toBeTruthy();
-    expect(screen.getByText('No dialogue in this moment.')).toBeTruthy();
+    expect(screen.getByText('No dialogue is available for this moment.')).toBeTruthy();
     expect(screen.queryByText('Creating')).toBeNull();
     expect(screen.queryByText('Refining')).toBeNull();
     expect(container.querySelector('.is-working')).toBeNull();
@@ -138,5 +140,39 @@ describe('ProjectScriptSurface', () => {
 
     expect(screen.getAllByTestId('project-event')).toHaveLength(1);
     expect(screen.getByText('I knew it.')).toBeTruthy();
+  });
+});
+
+
+describe('canonical Project document', () => {
+  it('renders five authored moments for seven pictures without duplicating dialogue', () => {
+    const document = documents['completed-film-mixed-event-ids'] as ProjectDocument;
+    useMorpheusStore.setState({ currentProject: { id: document.projectId, status: 'complete' } as Project,
+      projectDocument: document });
+    const { container } = render(<ProjectScriptSurface />);
+    expect(screen.getAllByTestId('project-event')).toHaveLength(5);
+    expect(container.querySelectorAll('[data-dialogue-id]')).toHaveLength(3);
+    expect(screen.queryByText('Refining')).toBeNull();
+    expect(screen.getAllByText('No dialogue in this moment.')).toHaveLength(2);
+  });
+
+  it('keeps saved content visible without stale refining cues when the worker fails', () => {
+    const document = documents['partial-generating-film'] as ProjectDocument;
+    useMorpheusStore.setState({ currentProject: { id: document.projectId, status: 'generating_script' } as Project,
+      projectDocument: document, workers: [{ id: 'atom_outline', name: 'Story', status: 'error', progress: 0,
+        execution: { state: 'failed', jobKey: 'atom_outline', action: 'none', retryable: false,
+          displayMessage: 'Saved response needs reconciliation.' } }] });
+    render(<ProjectScriptSurface />);
+    expect(screen.getAllByTestId('project-event')).toHaveLength(document.events.length);
+    expect(screen.queryByText('Refining')).toBeNull();
+    expect(screen.getByText('Needs attention')).toBeTruthy();
+  });
+
+  it('does not display a previous project document after switching projects', () => {
+    useMorpheusStore.setState({ currentProject: { id: 'another-project', status: 'complete' } as Project,
+      projectDocument: documents['completed-film-mixed-event-ids'] as ProjectDocument });
+    render(<ProjectScriptSurface />);
+    expect(screen.queryAllByTestId('project-event')).toHaveLength(0);
+    expect(screen.getByTestId('project-script-empty')).toBeTruthy();
   });
 });

@@ -158,9 +158,7 @@ _BLOCKED_PHASE_RETRY_TARGETS: dict[int, tuple[str, int]] = {
 # `only=("packages",)`, nothing matched, 0 of 48 frames rendered and the gate
 # contract failed "after subprocess success". A pseudo identity is never a
 # retry scope; with none left the retry is unscoped, as it is without details.
-_NON_MEDIA_RETRY_IDENTITIES: frozenset[str] = frozenset(
-    {"packages", "package", "handoff", "stage", "gate", "authoring", "spend", "pipeline", "manifest"}
-)
+from pipeline.media.retry_identity import NON_MEDIA_RETRY_IDENTITIES as _NON_MEDIA_RETRY_IDENTITIES
 
 
 def media_retry_target_ids(entries: list[Any]) -> tuple[str, ...]:
@@ -176,6 +174,27 @@ def media_retry_target_ids(entries: list[Any]) -> tuple[str, ...]:
         if target not in targets:
             targets.append(target)
     return tuple(targets)
+
+
+def frame_generation_retry_targets(
+    worker_id: str,
+    targets: Sequence[str] | None,
+    frame_intents: Sequence[dict] | None = None,
+) -> tuple[str, ...] | None:
+    """Map Story Atom event CIDs onto coverage frame_ids for the frames lane.
+
+    Source ``evt_*`` retry scope must never become an unscoped sequential
+    resume: the director lane is keyed by coverage ``frame_id``s. When
+    authored intents are attached, this is the uniform adapter for every
+    project. Without intents, source IDs are retained for strict cloud resolution at claim.
+    """
+    if targets is None:
+        return None
+    if str(worker_id or "").strip().lower() != "frame_generation":
+        return tuple(dict.fromkeys(str(item).strip() for item in targets if str(item).strip()))
+    from pipeline.directing.frame_identity import sanitize_frame_lane_targets
+    cleaned = sanitize_frame_lane_targets(list(targets), frame_intents, fail_closed=False)
+    return tuple(cleaned) if cleaned is not None else None
 
 
 def _blocked_manifest_retry_target(manifest: dict[str, Any], worker_id: str) -> int | None:
@@ -337,6 +356,8 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             if isinstance(row, dict) and isinstance(row.get("result"), dict)
             else {}
         )
+        # Resolve against durable run coverage at claim, never a web-pod directory.
+        frame_intents = None
         if allow_persisted_targets:
             candidates = (
                 payload.get("failedItems"),
@@ -349,7 +370,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                     continue
                 targets = media_retry_target_ids(candidate)
                 if targets:
-                    return targets
+                    return frame_generation_retry_targets(worker_id, targets, frame_intents)
         # Some media failures happen after the provider artifact is durable
         # (for example dialogue transcript QA). The CLI's structured report
         # can be outside the worker's bounded stdout tail, leaving
@@ -361,7 +382,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             dict.fromkeys(match.group("id") for match in _FAILED_MEDIA_MESSAGE_RE.finditer(message))
         )
         if message_targets:
-            return message_targets
+            return frame_generation_retry_targets(worker_id, message_targets, frame_intents)
         # Older terminal rows predate failedItems. Reconstruct the exact media
         # scope from authored expectations versus durable artifacts rather than
         # widening that retry back to the whole paid stage.
@@ -384,7 +405,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                     if str(target).strip()
                 )
             )
-            return recovered or None
+            return frame_generation_retry_targets(worker_id, recovered, frame_intents) if recovered else None
         except Exception:
             logging.getLogger(__name__).warning(
                 "retry_target_reconciliation_failed worker=%s",

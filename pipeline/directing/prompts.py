@@ -153,6 +153,12 @@ def assemble(role: str, task: dict) -> AssembledDirector:
         if not isinstance(task['EXECUTION'].get('director_response_schema'), dict):
             raise DirectorInputError('New Director prompt requires its exact versioned response schema')
     instruction = "\n\n".join(path.read_text(encoding="utf-8") for path in paths)
+    from pipeline.directing.direction_content import content_policy
+    if content_policy(task):
+        content = task['EXECUTION'].get('direction_content')
+        if not isinstance(content, dict) or not isinstance(content.get('instruction'), str):
+            raise DirectorInputError('Director content policy requires its frozen prepared contract')
+        instruction += "\n\n" + content['instruction']
     if role == "video_director" and prompt_release != SEMANTICS_RELEASE:
         from pipeline.directing.director_renderer_prompt import instruction_for
         instruction += instruction_for(task)

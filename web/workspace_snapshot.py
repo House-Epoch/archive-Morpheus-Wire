@@ -440,8 +440,23 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             else None,
         )
         pipeline_blocked = derive_pipeline_blocked(manifest, artifact_progress)
+        from pipeline.storyatom.presentation import project_document
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        document = None
+        try:
+            document_graph = open_story_atom_graph(project_dir)
+            document = project_document(
+                project_id=project_id, status=str(project.get('status') or ''),
+                nodes=document_graph.nodes(''), outline_surface=outline_sockets,
+                outline_packet=outline_package, scripts_packet=scripts_package,
+                edges=document_graph.graph.get('edges') or [],
+            )
+        except Exception:  # An additive projection must not blank legacy workspaces.
+            logger.exception("PROJECT_DOCUMENT_PROJECTION_FAILED project_id=%s", project_id)
         return {
             "project": project,
+            "projectDocument": document,
             "creativeConcept": creative_concept,
             "skeletonPlan": skeleton_plan,
             "outlineSockets": outline_sockets,

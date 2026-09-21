@@ -116,21 +116,24 @@ def test_gateway_refresh_reads_current_take_after_reusing_cached_story(workspace
 
 @pytest.mark.parametrize('failure', [ValueError('Conflicting cloud take'), RuntimeError('Persistence unavailable')])
 def test_gateway_projection_error_never_falls_back_to_legacy_media(workspace, failure):
-    deps, control, _cached, _calls = workspace
+    deps, control, cached, _calls = workspace
     control['projection'] = failure
-    with pytest.raises(HTTPException) as caught:
-        asyncio.run(gateway_bridge_projects.bridge_project_workspace('project_1', object(), deps=deps))
-    assert caught.value.status_code == 503
-    assert caught.value.detail == 'Current production output is unavailable.'
+    result = asyncio.run(gateway_bridge_projects.bridge_project_workspace('project_1', object(), deps=deps))
+    assert result['storyboardFrames'] == []
+    assert result['timelineFrames'] == result['beatFrameSets'] == result['timelineBeatSlots'] == result['dialogueBlocks'] == []
+    assert result['productionOutput']['run_id'] is None
+    assert cached['storyboardFrames'] == [{'id': 'legacy_frame'}]
 
 
 def test_gateway_missing_persistence_never_presents_legacy_media(workspace):
-    deps, _control, _cached, calls = workspace
+    deps, _control, cached, calls = workspace
     deps = replace(deps, get_projects_persistence=lambda _client: None)
-    with pytest.raises(HTTPException) as caught:
-        asyncio.run(gateway_bridge_projects.bridge_project_workspace('project_1', object(), deps=deps))
-    assert caught.value.status_code == 503
+    result = asyncio.run(gateway_bridge_projects.bridge_project_workspace('project_1', object(), deps=deps))
+    assert result['storyboardFrames'] == []
+    assert result['timelineFrames'] == []
+    assert result['productionOutput']['run_id'] is None
     assert 'projections' not in calls
+    assert cached['storyboardFrames'] == [{'id': 'legacy_frame'}]
 
 
 def test_gateway_disabled_director_preserves_legacy_workspace(workspace, monkeypatch):

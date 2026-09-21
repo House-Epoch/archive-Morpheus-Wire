@@ -35,6 +35,7 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[Story Atom Runner]] — subprocess contract, pins, exit codes, package leaves.
 - [[Semantic Submission Recovery]] — durable paid request identities, one-shot retrieval limits and Viewer capacity.
 - [[Media Layer]] — handlers, providers, spend authorization, artifact writeback.
+- [[MS Normalized Production Handoff]] — source identity translation, catalog selection and exact retry scope.
 - [[MS Director Media Input]] — exact cloud image/observation input and the remaining per-frame loop.
 - [[MS Paid Director]] — one-request dispatch, cloud recovery and atomic usage accounting.
 - [[MS Missing Response Recovery]] — bounded unavailable-response recovery and planned worker draining; local verification and remaining release gates.
@@ -92,6 +93,9 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[ADR-014 Progressive Studio project journey]]
 
 ## Reports
+
+- [[2026-09-15 PR 847 Consolidation]] - consolidated fixes, older PR disposition, and premerge evidence.
+- [[2026-09-13 Production Readiness Assessment]] - preserved historical assessment; see its evidence cutoff.
 
 - [[2026-09-11 Runtime Failure Audit]] — current revision/schema checks, unavailable
   provider responses blocking frames, asset-index evidence and repair acceptance criteria.

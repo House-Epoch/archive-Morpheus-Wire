@@ -108,7 +108,7 @@ async def compile_image_direction(prepared: PreparedImageDirector, envelope: dic
         if prepared.assembled.prompt_release == SEMANTICS_RELEASE:
             thin_binding = {key: binding[key] for key in (
                 'artifact_id', 'binding_id', 'role', 'variant_id', 'schema_version',
-                'preserve', 'allow_change', 'exclude_inheritance')
+                'reason', 'preserve', 'allow_change', 'exclude_inheritance')
                 if key in binding}
         else:
             thin_binding = dict(binding)

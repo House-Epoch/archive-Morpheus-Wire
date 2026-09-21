@@ -333,6 +333,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_capacity_lookup_failed",
     "worker_claim_prerequisites_missing",
     "worker_claim_transient_supabase_failed",
+    "worker_deferred_salvage_blocks_checkpoint_retry",
     "worker_queue_unclaimable_rows",
     "worker_unclaimable_queue_lookup_failed",
     "worker_empty_progress_contract_failed",

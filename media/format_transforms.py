@@ -231,7 +231,16 @@ def convert_image_format(
     args.append(output_abs)
     result = run_ffmpeg(args, step_label="format_transforms_image")
     if result.returncode != 0:
-        raise RuntimeError(f"ffmpeg image convert failed: {(result.stderr or '').strip()[:500]}")
+        stderr = (result.stderr or "")
+        # Homebrew ffmpeg 8.x often knows the webp codec but ships without
+        # libwebp. Falling back to Pillow keeps the same public convert
+        # contract instead of requiring a custom ffmpeg build.
+        if fmt == "webp" and ("Unknown encoder 'libwebp'" in stderr or "Encoder not found" in stderr):
+            from PIL import Image
+            Image.open(input_abs).convert("RGB").save(
+                output_abs, "WEBP", quality=max(1, min(100, quality)))
+            return
+        raise RuntimeError(f"ffmpeg image convert failed: {stderr.strip()[:500]}")
 
 
 def extract_thumbnail(

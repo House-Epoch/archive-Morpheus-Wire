@@ -6513,6 +6513,8 @@ def _classify_failure_cause(
     # without ``exact outputs are preserved`` or ``problem [agent]``.
     if return_code == 2 and any(code in joined_all for code in ("chrono_output_capacity", "viewer_output_capacity")):
         return "storyatom_output_capacity"
+    if return_code == 2 and "checkpoint_policy_repair" in joined_all:
+        return "storyatom_checkpoint_policy"
     if return_code == 2 and "source_authority_repair" in joined_all:
         return "storyatom_source_authority"
     if return_code == 2 and "semantic_repair_limit" in joined_all:
@@ -9135,14 +9137,21 @@ async def _run_claimed_job_body(
             "job_id": str(job.get("id") or ""), "fence_token": fence_token,
             "fence_version": fence_version,
             "usage_job_id": str(usage_handle.id) if usage_handle is not None else "",
-            "only": payload.get("retryTargets") or payload.get("retry_targets") or None,
+            "only": payload.get("retryTargets", payload.get("retry_targets")),
             "force": bool(payload.get("forcePhase6Regeneration") or payload.get("force_phase6_regeneration")),
         }
         # Missing usage attribution, a stale owner/context, or an expired
         # fence fails before process/provider dispatch. Root runtime reloads it
         # again before use; no resumable state is carried only in this value.
         validated = await load_claimed_run(persistence, project_id=project_id, user_id=owner_user_id, binding=binding)
-        binding.update(context_reference=validated["context_reference"], context_version=validated["context_version"])
+        binding.update(context_reference=validated["context_reference"], context_version=validated["context_version"],
+            only=validated.get("only"))
+        if binding.get("only"):
+            payload["retryTargets"] = list(binding["only"])
+            payload.pop("retry_targets", None)
+        else:
+            payload.pop("retryTargets", None)
+            payload.pop("retry_targets", None)
         payload["ms_director"] = {**payload["ms_director"], "context_reference": binding["context_reference"],
             "context_version": binding["context_version"]}
         env["MORPHEUSWIRE_MS_DIRECTOR_CONTEXT"] = json.dumps(binding, sort_keys=True)
@@ -10323,16 +10332,19 @@ async def _run_claimed_job_body(
                 await settle_job(economy_hold_id, f"{project_id}:{job_key}",
                     usage_job_id=str(usage_handle.id) if usage_handle else None,
                     expected_authoring_revision=expected_authoring_revision or None)
-            from workers.director_result import reconcile_director_usage, finish_director_usage, terminal_claim
+            from workers.director_result import reconcile_director_usage, finish_director_usage, terminal_claim, director_failure_fields
             usage_ids = await reconcile_director_usage(persistence, binding=ms_binding, user_id=owner_user_id,
                 project_id=project_id, job_key=job_key, current_usage_id=str(usage_handle.id) if usage_handle else None,
                 already_settled_ids={str(usage_handle.id)} if economy_hold_id and usage_handle else None)
             final_payload = {**payload, "ms_director_result": ms_result, "artifactProgress": counts,
                 "ms_director_terminal_claim": terminal_claim(job),
                 "completedCount": counts["done"], "expectedCount": counts["expected"],
-                "failureClass": None if ms_status == "complete" else "human_input" if not ms_waiting else "reservation_wait" if ms_status == "awaiting_reservation" else "provider_wait",
-                "failureCause": None if ms_status == "complete" else "ms_director_" + ms_status,
-                "retryable": ms_waiting, "requiresUserInput": ms_status in {"pending_review", "needs_input"} and not restore_drift}
+                **director_failure_fields(ms_result, waiting=ms_waiting)}
+            if job_key == 'frame_generation':
+                from pipeline.directing.frame_identity import adapt_frame_generation_payload
+                # Claim resolved executable scope using exact cloud coverage.
+                # Keep any separately reported source failures losslessly.
+                final_payload = adapt_frame_generation_payload(final_payload)
             await _transition_claimed_job(persistence, job, project_id=project_id, job_key=job_key,
                 status="complete" if ms_status == "complete" else "queued" if ms_waiting else "error",
                 progress=100 if ms_status == "complete" else min(99, int(100 * counts["done"] / max(1, counts["expected"]))),
@@ -11331,6 +11343,14 @@ async def _run_claimed_job_body(
                 failure_payload["failedItemIds"] = list(gate_retry_targets)
                 failure_payload["retryTargets"] = list(gate_retry_targets)
                 failure_payload["resolutionAction"] = "retry_stale_gate_dependencies"
+            if str(job_key or "").strip().lower() == "frame_generation":
+                from pipeline.directing.frame_identity import (
+                    adapt_frame_generation_payload,
+                )
+                failure_payload = adapt_frame_generation_payload(
+                    failure_payload,
+                    None,
+                )
             # Circuit breaker bookkeeping. Compute a signature over the last
             # few stderr lines; if it matches the previous failure we keep
             # incrementing the same_count so the next claim hits the
@@ -11668,7 +11688,7 @@ async def _run_claimed_job_body(
                         "The story package was not ready for this step. "
                         "Retry after Story Atom finishes authoring it."
                     )
-                elif failure_cause in {"storyatom_repair_limit", "storyatom_outcome_unknown", "storyatom_output_capacity", "storyatom_source_authority"}:
+                elif failure_cause in {"storyatom_repair_limit", "storyatom_outcome_unknown", "storyatom_output_capacity", "storyatom_source_authority", "storyatom_checkpoint_policy"}:
                     classification, failure_message = {
                         "storyatom_repair_limit": (
                             "repair_budget_exhausted",
@@ -11681,6 +11701,10 @@ async def _run_claimed_job_body(
                         "storyatom_output_capacity": (
                             "output_contract_capacity",
                             "Story authoring needs a capacity repair before another request can be purchased.",
+                        ),
+                        "storyatom_checkpoint_policy": (
+                            "checkpoint_policy_repair",
+                            "Restore the original cloud checkpoint settings before continuing; existing work is preserved.",
                         ),
                         "storyatom_source_authority": (
                             "source_authority_repair",

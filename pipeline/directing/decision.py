@@ -8,6 +8,7 @@ from pipeline.directing.media import PreparedImageDirector
 from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE, SEMANTICS_RELEASE
 from pipeline.directing.contract_version import version, version_fields, require_same_version
 from pipeline.storyatom.contracts import contract_call
+from pipeline.directing.direction_content import content_policy, compose_content
 
 
 def _story_atom_frame_envelope(envelope: dict) -> dict:
@@ -99,22 +100,14 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     # Sync before strict `direction` validate so model rewrites of the nested
     # compatibility field do not fail as STALE_CONTEXT.
     summary = envelope.get("decision_summary")
-    if isinstance(summary, str) and summary:
+    if not content_policy(task) and isinstance(summary, str) and summary:
         result["decision_summary"] = summary
     _sync_locked_shot_fields(result, task["TARGET_FRAME"]["intent"])
-    # prior_accepted_artifact_ids were attached for inspection. Models often cite
-    # the immediate predecessor + plates but omit earlier board cells; SA requires
-    # every prior_accepted id in observed_artifact_ids. Union before validate.
-    context_manifest = task["CALL"].get("context_manifest") or {}
-    priors = context_manifest.get("prior_accepted_artifact_ids") or []
-    if isinstance(priors, list) and priors:
-        observed = list(result.get("observed_artifact_ids") or [])
-        seen = set(observed)
-        for artifact_id in priors:
-            if isinstance(artifact_id, str) and artifact_id and artifact_id not in seen:
-                observed.append(artifact_id)
-                seen.add(artifact_id)
-        result["observed_artifact_ids"] = observed
+    if content_policy(task):
+        envelope = await compose_content(task, envelope)
+        result = envelope["result"]
+    # Reported inspection belongs to the director. Catalog availability cannot
+    # manufacture an observation claim on its behalf.
 
     await contract_call(
         {
@@ -135,7 +128,12 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
         from pipeline.directing.reference_bindings import validate_selected_bindings
         validate_selected_bindings(task['CALL'], result['references'])
     attached = {item.artifact.artifact_id: item for item in prepared.attachments}
-    if not set(result["observed_artifact_ids"]).issubset(attached):
+    chronicle = (task.get('BOARDS') or {}).get('rolling_scene') or {}
+    represented = {row['artifact_id'] for catalog in (
+        chronicle.get('frames_catalog'), chronicle.get('reference_catalog'))
+        for row in (catalog or {}).get('panels', [])}
+    inspected_inputs = {image.artifact.artifact_id for image in prepared.transport_attachments()} | represented
+    if not set(result["observed_artifact_ids"]).issubset(inspected_inputs):
         raise DirectorInputError("Direction claims to observe an image absent from its actual input")
     for binding in result["references"]:
         item = attached.get(binding["artifact_id"])
@@ -218,12 +216,14 @@ async def validate_video_direction(prepared, decision: dict) -> dict:
     if isinstance(envelope, dict):
         result = envelope.get('result')
         summary = envelope.get('decision_summary')
-        if isinstance(result, dict) and isinstance(summary, str) and summary:
+        if not content_policy(task) and isinstance(result, dict) and isinstance(summary, str) and summary:
             # Envelope decision_summary is authoritative (SA direction_content intent).
             result['decision_summary'] = summary
         if isinstance(result, dict):
             _sync_locked_clip_fields(result, task['TARGET_CLIP']['intent'])
             _retain_authored_reference_constraints(result, task['TARGET_CLIP']['intent'])
+    if content_policy(task):
+        decision = await compose_content(task, decision)
     await contract_call({'operation': 'video_direction', 'decision': decision, 'context': {
         **version_fields(task['CALL']),
         'intent': task['TARGET_CLIP']['intent'], 'context': task['CALL']['context_manifest'],
