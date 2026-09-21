@@ -146,7 +146,7 @@ async def prepare(args):
                 [('generated_ms', 80000, 1000), ('input_images', 10000)], fees_and_taxes_included=True),
             'seedance': price('replicate', 'bytedance/seedance-2.5', 'image_to_video',
                 [('generated_ms', 102800, 1000), ('input_images', 0)], fees_and_taxes_included=True),
-            'reasoning': price('xai', 'grok-4.6', 'responses', [('input_tokens', 4), ('output_tokens', 12)],
+            'reasoning': price('xai', 'grok-4.7', 'responses', [('input_tokens', 4), ('output_tokens', 12)],
                 additional_max_micro_usd=500_000),
         }
         if quality:

@@ -3,15 +3,15 @@
   "files": [
     {
       "path": "shared.md",
-      "sha256": "b2de6dec2eaae8e612bdfa5d182016da14a591d7fe82e6e28af412d1c32e72a9"
+      "sha256": "e5967eb6b8cb5acb708b8730b858c42a86b8e95565374e416983d396c1daf75e"
     },
     {
       "path": "frame.md",
-      "sha256": "443c2a9d4f53ed66b071a61c4860c4f31b642b452de4ca14d40ba7a016a755d3"
+      "sha256": "e76e08b625aaae0e56f9cc111acbf0f6e0a8e202af8e32f63d92250bf8912888"
     },
     {
       "path": "video.md",
-      "sha256": "21f5e16746991b36083445bc457ae8ad844571488418b1e613c69626105929cb"
+      "sha256": "5835ddc31da265c4bc31d824e8bff5ce2a706bff17bddb9ce8df775dafd03305"
     }
   ]
 }

@@ -113,7 +113,12 @@ async def compile_image_direction(prepared: PreparedImageDirector, envelope: dic
         else:
             thin_binding = dict(binding)
         visual_map.append({'input_index': index, **thin_binding, 'source_ids': list(image.source_ids)})
-    if prepared.assembled.prompt_release in {LEGACY_RELEASE, SEMANTICS_RELEASE}:
+    authored_prompt = direction.get('renderer_prompt')
+    if prepared.assembled.prompt_release == SEMANTICS_RELEASE and isinstance(authored_prompt, str) and authored_prompt.strip():
+        # The frame director writes the painter prompt. Reference images were
+        # assembled above from the selected bindings, in that order.
+        prompt = authored_prompt.strip()
+    elif prepared.assembled.prompt_release in {LEGACY_RELEASE, SEMANTICS_RELEASE}:
         intent = task['TARGET_FRAME']['intent']
         look_values = look['values']
         if prepared.assembled.prompt_release == SEMANTICS_RELEASE:

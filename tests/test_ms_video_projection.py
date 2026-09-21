@@ -98,11 +98,10 @@ async def test_semantics_six_subject_fat_catalog_stays_within_seedance_ceiling(m
     decision['envelope']['result']['references'][0]['role'] = 'action_beat'
     result = await module.compile_video_direction(prepared, decision)
     prompt = video_payload_input(result)['prompt']
-    body = json.loads(prompt)
+    assert prompt == decision['selection']['visual_guidance']
     assert len(prompt) <= 2000
     assert sentinel not in prompt
-    assert 'visual_guidance' not in body
-    assert set(body['approved_look']) <= {'medium', 'output_color_space', 'grade_intent'}
+    assert result['references']
 
 
 @pytest.mark.asyncio
@@ -237,21 +236,11 @@ async def test_semantics_orchid_scale_preserve_prose_fits_xai_ceiling(monkeypatc
     prepared = replace(prepared, assembled=replace(prepared.assembled, task_json=json.dumps(task)))
     result = await module.compile_video_direction(prepared, decision)
     prompt = video_payload_input(result)['prompt']
-    body = json.loads(prompt)
+    assert prompt == decision['selection']['visual_guidance']
     assert len(prompt) <= get_video_profile(decision["selection"]["request_profile_id"]).prompt_max_characters
-    assert 'visual_guidance' not in body
-    assert 'tired closed-mouth profile' not in prompt  # instruction prose omitted
-    assert body['creative_direction']['preserve'] == [
-        {'subject_id': row['subject_id'], 'property': row['property']} for row in direction['preserve']]
-    visual = body['visual_inputs_in_order'][0]
-    assert visual['role'] == 'opening_anchor'
-    # Per-binding transfer constraints remain mandatory even in thin semantics.
-    for field in ('preserve', 'allow_change', 'exclude_inheritance'):
-        assert visual[field] == direction['references'][0][field]
-    assert 'lighting_grammar' not in body['approved_look']
-    assert body['dialogue_verbatim'][0]['text'] == "I've got you. You're all right."
-    dlg_locks = [row for row in body['render_locks'] if row.get('pointer') == '/base_design/dialogue_timing']
-    assert dlg_locks and all('value' not in row and 'reason' not in row for row in dlg_locks)
+    assert 'Cool storm window key' not in prompt
+    assert result['references']
+    assert result['references'][0]['role'] == 'opening_anchor'
 
 
 @pytest.mark.asyncio

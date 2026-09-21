@@ -8,7 +8,7 @@ OWNER_OUTPUT_PHASES = frozenset({'coverage', 'clip_planning', 'clip_performance'
 def owner_output_route(route):
     # This is a server-owned owner-call ceiling, priced before reservation.
     # Archived requests retain their persisted route, including the old 8192 cap.
-    if route.model != 'grok-4.6':
+    if route.model not in {'grok-4.6', 'grok-4.7'}:
         return route
     result = replace(route, max_output_tokens=max(route.max_output_tokens, OUTPUT_TOKENS))
     result.validate()
@@ -30,7 +30,8 @@ def truncated_owner_output(plan, request, attempt, response):
             and 'coverage_output_repair' not in runtime
             and attempt['status'] == 'complete' and attempt['outcome'] == 'delivered'
             and response['id'] == attempt['provider_request_id']
-            and response['model'] == attempt['tariff_snapshot']['model'] == 'grok-4.6'
+            and response['model'] == attempt['tariff_snapshot']['model']
+            and response['model'] in {'grok-4.6', 'grok-4.7'}
             and response['status'] == 'incomplete'
             and response['incomplete_details'] == {'reason': 'max_output_tokens'}
             and type(response['max_output_tokens']) is int

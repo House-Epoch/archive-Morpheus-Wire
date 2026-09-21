@@ -96,7 +96,8 @@ _PRICING_MODEL_ALIASES: dict[str, str] = {
     # 62% of input and 42% of output cost once xAI moved it to grok-4.6
     # (2026-09-04 Production Audit, M-1). The default surface is now pinned
     # (core.financials.DEFAULT_TEXT_MODEL); this alias covers env overrides.
-    "grok-latest": "grok-4.6",
+    "grok-latest": "grok-4.7",
+    "grok-4.7-latest": "grok-4.7",
     "grok-4.6-latest": "grok-4.6",
     "grok-4.3-latest": "grok-4.3",
     "grok-4.5-latest": "grok-4.5",
@@ -151,9 +152,10 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # ── xAI Grok text (docs.x.ai, verified 2026-09-04) ────────────────────
     # Reasoning billed at output rate. Rows are the <200k-context tier; the
     # >=200k tier doubles every number and is not modelled here.
-    # grok-latest resolves to grok-4.6 through _PRICING_MODEL_ALIASES; this
-    # row exists for stored rows that carry the alias name verbatim.
+    # grok-latest resolves to grok-4.7 through _PRICING_MODEL_ALIASES.
+    # grok-4.6 stays priced for historical reservations.
     ("xai", "grok-latest"):                   PricingRow("xai", "grok-latest",                   2.00, 6.00, 6.00, 0.50),
+    ("xai", "grok-4.7"):                      PricingRow("xai", "grok-4.7",                      2.00, 6.00, 6.00, 0.50),
     ("xai", "grok-4.6"):                      PricingRow("xai", "grok-4.6",                      2.00, 6.00, 6.00, 0.50),
     ("xai", "grok-4.3"):                      PricingRow("xai", "grok-4.3",                      1.25, 2.50, 2.50, 0.20),
     ("xai", "grok-4.5"):                      PricingRow("xai", "grok-4.5",                      2.00, 6.00, 6.00, 0.30),

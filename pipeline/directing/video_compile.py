@@ -313,19 +313,24 @@ async def compile_video_direction(prepared: PreparedVideoDirector, decision: dic
         provider_duration = duration_execution['provider_execution_duration_ms']
         body['negative_constraints'] = direction['negative_constraints']
         body['execution_duration_ms'] = provider_duration
-        if 'director_renderer_prompt' in task['EXECUTION'] or 'renderer_projection' in task['EXECUTION']:
-            raise DirectorInputError('New semantic compiler cannot silently use a legacy prompt projection')
-    projection, prompt = None, _json(body)
-    if 'director_renderer_prompt' in task['EXECUTION']:
-        from pipeline.directing.director_renderer_prompt import project_director_prompt
-        projection, prompt = project_director_prompt(task, body, input_digest=prepared.input_digest,
-            decision=decision, references=references)
-    elif 'renderer_projection' in task['EXECUTION']:
-        from pipeline.directing.renderer_projection import project_renderer_body
-        from pipeline.production.board import digest
-        projection, prompt = project_renderer_body(
-            task, body, input_digest=prepared.input_digest,
-            decision_digest=digest(decision), references=references)
+    guidance = selection.get('visual_guidance') if isinstance(selection, dict) else None
+    if semantics and isinstance(guidance, str) and guidance.strip():
+        # The video director writes the provider prompt after inspecting the
+        # accepted frames and the story. Structured fields stay on the decision
+        # for validation. Reference images are attached separately, in order.
+        projection, prompt = None, guidance.strip()
+    else:
+        projection, prompt = None, _json(body)
+        if 'director_renderer_prompt' in task['EXECUTION']:
+            from pipeline.directing.director_renderer_prompt import project_director_prompt
+            projection, prompt = project_director_prompt(task, body, input_digest=prepared.input_digest,
+                decision=decision, references=references)
+        elif 'renderer_projection' in task['EXECUTION']:
+            from pipeline.directing.renderer_projection import project_renderer_body
+            from pipeline.production.board import digest
+            projection, prompt = project_renderer_body(
+                task, body, input_digest=prepared.input_digest,
+                decision_digest=digest(decision), references=references)
     compiled = compile_video_request(request_profile_id=selection['request_profile_id'], prompt=prompt,
         references=references, selected_frame_ids=direction['selected_frame_ids'],
         target_duration_ms=provider_duration,

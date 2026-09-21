@@ -66,6 +66,7 @@ def test_cloud_transport_is_explicit_opt_in_without_changing_legacy_config():
 
 def test_verified_default_is_scoped_to_the_model_actually_proved():
     assert verified_new_request_policy('grok-4.6') == CloudImageURLPolicy()
+    assert verified_new_request_policy('grok-4.7') == CloudImageURLPolicy()
     assert verified_new_request_policy('grok-4.3') is None
 
 

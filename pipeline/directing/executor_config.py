@@ -32,11 +32,35 @@ def media_limits(config: dict) -> VideoEvidenceLimits:
     return result
 
 
+# New frame, video, observer and owner calls. Historical attempts keep the
+# model stored on their reservation; execute restores that record.
+DIRECTOR_MODEL = 'grok-4.7'
+_LEGACY_DIRECTOR_MODELS = frozenset({'grok-4.6', 'grok-4.3'})
+
+
 def director_route(config: dict) -> DirectorModelRoute:
     settings = config['director']
     result = DirectorModelRoute(model=settings['model'], context_window_tokens=settings['context_window_tokens'],
         max_output_tokens=settings['max_output_tokens'], tariff=tariff(settings['tariff']), stream=True,
         image_transport=CloudImageURLPolicy(**settings['image_transport']) if 'image_transport' in settings else None)
+    result.validate()
+    return result
+
+
+def agent_route(config: dict) -> DirectorModelRoute:
+    """Route a new agent call to grok-4.7 without rewriting a stored executor row.
+
+    grok-4.7 publishes the same <200k token card as grok-4.6, so the reserved
+    meters stay the operator snapshot. Only the model id changes.
+    """
+    from dataclasses import replace
+
+    route = director_route(config)
+    if route.model == DIRECTOR_MODEL:
+        return route
+    if route.model not in _LEGACY_DIRECTOR_MODELS:
+        raise DirectorInputError('Director model is outside the installed reasoning adapters')
+    result = replace(route, model=DIRECTOR_MODEL, tariff=replace(route.tariff, model=DIRECTOR_MODEL))
     result.validate()
     return result
 
@@ -61,7 +85,7 @@ def validate_config(config: dict) -> dict:
         raise DirectorInputError('Executor requires durable provider schema, tariff and transport evidence')
     media_limits(config)
     route = director_route(config)
-    if route.model not in {'grok-4.6', 'grok-4.3'}:
+    if route.model not in {DIRECTOR_MODEL, *_LEGACY_DIRECTOR_MODELS}:
         raise DirectorInputError('Director model is outside the installed reasoning adapters')
     entries = [config['director'], config['image'], *config['videos']]
     for entry in entries:

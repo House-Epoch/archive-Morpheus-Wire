@@ -101,12 +101,12 @@ async def canary(args):
         # Recheck the actual account's current model prices. The endpoint prices
         # are cents per 100 million tokens; 10,000 such units = one micro-USD/token.
         async with httpx.AsyncClient(timeout=30, follow_redirects=False) as metadata_http:
-            response = await metadata_http.get('https://api.x.ai/v1/language-models/grok-4.6',
+            response = await metadata_http.get('https://api.x.ai/v1/language-models/grok-4.7',
                 headers={'Authorization': 'Bearer '+os.environ['XAI_API_KEY']})
             if response.status_code != 200:
                 raise ValueError('Current provider model metadata unavailable')
             metadata = response.json()
-        expected = {'id': 'grok-4.6', 'prompt_text_token_price_long_context': 40000,
+        expected = {'id': 'grok-4.7', 'prompt_text_token_price_long_context': 40000,
                     'completion_text_token_price_long_context': 120000, 'prompt_image_token_price': 20000}
         if any(metadata.get(key) != value for key, value in expected.items()):
             raise ValueError('Provider tariff changed; reprice before any paid call')
@@ -116,9 +116,9 @@ async def canary(args):
         capability_ref = await cloud.put(project_id=args.project_id, user_id=user, role='manifest', media_type='application/json',
             content=canonical(capability))
         report['priced_capability_reference'] = capability_ref.reference()
-        tariff = TariffSnapshot('xai-grok46-canary-'+uuid4().hex, 'xai', 'grok-4.6', 'responses', report['at'],
+        tariff = TariffSnapshot('xai-grok47-canary-'+uuid4().hex, 'xai', 'grok-4.7', 'responses', report['at'],
             (Meter('input_tokens', 4), Meter('output_tokens', 12)), additional_max_micro_usd=500_000)
-        route = DirectorModelRoute('grok-4.6', 500_000, 8192, tariff)
+        route = DirectorModelRoute('grok-4.7', 500_000, 8192, tariff)
         if route.tariff.maximum_charge(route.maximum_quantities()) > args.max_micro_usd:
             raise ValueError('Explicit canary cap is smaller than the conservative provider bound')
         if prior_commitment+route.tariff.maximum_charge(route.maximum_quantities()) > args.aggregate_max_micro_usd:

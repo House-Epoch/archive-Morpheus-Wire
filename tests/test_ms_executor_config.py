@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from pipeline.directing.executor_config import ENV, server_config, validate_config
+from pipeline.directing.executor_config import DIRECTOR_MODEL, ENV, agent_route, director_route, server_config, validate_config
 from pipeline.directing.image_compile import MODEL, PROFILE_ID, SCHEMA_SHA256
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.directing.video_routes import video_operation_options
@@ -29,6 +29,19 @@ def config_fixture():
             'max_pixels': 40_000_000}, 'max_video_bytes': 100_000_000, 'max_duration_ms': 60_000,
             'max_samples': 16, 'decoder_timeout_seconds': 45},
         'evidence_references': [{'artifact_id': 'test-evidence'}]}
+
+
+def test_new_agent_calls_use_grok_4_7_without_rewriting_the_stored_config():
+    value = config_fixture()
+    assert validate_config(value)['director']['model'] == 'grok-4.6'
+    stored = director_route(value)
+    live = agent_route(value)
+    assert stored.model == 'grok-4.6'
+    assert live.model == DIRECTOR_MODEL == 'grok-4.7'
+    assert live.tariff.model == 'grok-4.7'
+    assert [(meter.name, meter.micro_usd_per_unit) for meter in live.tariff.meters] == [
+        (meter.name, meter.micro_usd_per_unit) for meter in stored.tariff.meters]
+    assert value['director']['model'] == 'grok-4.6'
 
 
 def test_executor_rejects_missing_proof_expired_evidence_and_unimplemented_profile():

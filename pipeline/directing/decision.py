@@ -90,10 +90,11 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     result = envelope.get("result")
     if not isinstance(result, dict):
         raise DirectorInputError("Ready image direction requires one complete result")
-    contract_version = require_same_version(task["CALL"], task["TARGET_FRAME"]["intent"], envelope, result)
-    if contract_version and "renderer_prompt" in result:
-        raise DirectorInputError("V2 frame semantics cannot author the legacy renderer_prompt extension")
-    if prepared.assembled.prompt_release not in {LEGACY_RELEASE, SEMANTICS_RELEASE}:
+    require_same_version(task["CALL"], task["TARGET_FRAME"]["intent"], envelope, result)
+    # renderer_prompt is Morpheus-owned. Present on any release, it must be a
+    # real painter prompt (or null for reuse). Historical semantics decisions
+    # that never carried the field still compile from structured fields.
+    if "renderer_prompt" in result or prepared.assembled.prompt_release not in {LEGACY_RELEASE, SEMANTICS_RELEASE}:
         _validate_renderer_prompt(result)
 
     # Envelope decision_summary is authoritative (SA direction_content intent).

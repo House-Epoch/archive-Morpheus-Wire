@@ -15,7 +15,7 @@ from uuid import UUID, uuid5
 
 from persistence.client import SupabaseRequestError
 from pipeline.directing.executor_config import (
-    director_route,
+    agent_route as director_route,
     load_executor_config,
     media_limits,
     tariff,
@@ -624,7 +624,7 @@ class DirectorRuntime:
             task['CALL']['reference_candidates'] = candidates
             task['CALL']['reference_binding_ids'] = [row['binding_id'] for row in candidates]
             task['CALL']['repair_classification'] = self.repair.get('repair_classification', self.repair['purpose']) if self.repair else None
-            task['CALL']['direction_content_contract'] = 'storyatom.director_content/v1'
+            task['CALL']['direction_content_contract'] = 'storyatom.director_content/v2'
         task['CALL']['observer_evidence_contract'] = 'closed-artifacts/v1'
         task['CALL']['production_assignment_contract'] = 'ms.production_assignment/v1'
         if stage == 'frames':

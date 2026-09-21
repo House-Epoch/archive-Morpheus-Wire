@@ -15,7 +15,7 @@ TARGETS = (
     ('replicate_account', 'REPLICATE_API_TOKEN', 'https://api.replicate.com/v1/account'),
     ('image_model', 'REPLICATE_API_TOKEN', 'https://api.replicate.com/v1/models/google/nano-banana-2-lite'),
     ('seedance_model', 'REPLICATE_API_TOKEN', 'https://api.replicate.com/v1/models/bytedance/seedance-2.5'),
-    ('reasoning_model', 'XAI_API_KEY', 'https://api.x.ai/v1/language-models/grok-4.6'),
+    ('reasoning_model', 'XAI_API_KEY', 'https://api.x.ai/v1/language-models/grok-4.7'),
     ('xai_models', 'XAI_API_KEY', 'https://api.x.ai/v1/models'),
 )
 
@@ -41,7 +41,7 @@ async def collect() -> dict:
                         value['principal_sha256'] = hashlib.sha256(str(body.get('username')).encode()).hexdigest()
                     elif name == 'xai_models':
                         value['model_ids'] = sorted(item['id'] for item in body.get('data', [])
-                            if item.get('id') in {'grok-4.6', 'grok-imagine-video-1.5'})
+                            if item.get('id') in {'grok-4.7', 'grok-4.6', 'grok-imagine-video-1.5'})
                     else:
                         # Model schemas/prices are public metadata; exclude
                         # unrelated account-specific response fields.

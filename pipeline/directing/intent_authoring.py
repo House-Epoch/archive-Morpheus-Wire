@@ -636,7 +636,7 @@ async def _recorded_visuals_catalog_satisfies_page_images(runtime, attempt_id: s
 
 async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, coverage_compatibility_repair=None, coverage_output_repair=None, owner_prompt_remint=None, visual_catalog_pages_remint=None):
     """Actual claimed worker preparation entry, called by directing.runtime."""
-    from pipeline.directing.executor_config import director_route
+    from pipeline.directing.executor_config import agent_route
     await _bootstrap_source(runtime)
     refs, revision = runtime.context['refs'], runtime.context['revision_stamp']
     if refs.get('visual_bible') and refs.get('coverage') and refs.get('clip_lane') and not clip_capacity_repair:
@@ -814,7 +814,7 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
     prepared = await prepare_story_owner(cloud=runtime.cloud, project_id=runtime.identity['project_id'],
         user_id=runtime.identity['user_id'], runtime_context=owner_runtime, limits=runtime.limits.images)
     input_ref = await runtime.put(prepared.record())
-    route = director_route(runtime.config)
+    route = agent_route(runtime.config)
     if (phase in {'coverage', 'clip_planning', 'clip_performance'}
             and runtime.context['plan'].get('format') == 'ms.spend_authorization/v1'):
         from pipeline.production.coverage_output import owner_output_route

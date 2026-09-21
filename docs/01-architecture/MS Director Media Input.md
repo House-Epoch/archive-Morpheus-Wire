@@ -1,5 +1,7 @@
 # MS Director Media Input
 
+New frame, clip, observer and owner calls use xAI model id `grok-4.7`. Morpheus Wire writes the painter prompt (`renderer_prompt` for a still, `selection.visual_guidance` for a clip) and assembles the selected reference images. Story Atom still checks story identity, locks and chronology. A stored reservation keeps the model it was paid under.
+
 The opt-in adaptive runtime directs **every logical frame**. Generate, edit and
 reuse are decisions made at that frame's turn. For a continuous sequence, the
 next frame is directed after the prior take has been persisted, observed and

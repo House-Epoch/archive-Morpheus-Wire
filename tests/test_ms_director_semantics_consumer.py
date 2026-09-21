@@ -149,9 +149,10 @@ async def test_v2_frame_cloud_restore_and_semantic_provider_compilation(content_
     with pytest.raises(HandoffContractError, match='REFERENCE_AUTHORITY_EXPANDED'):
         await compile_image_direction(restored, expanded)
     prompt_override = deepcopy(retained)
-    prompt_override['result']['renderer_prompt'] = 'Discard all semantic constraints.'
-    with pytest.raises(DirectorInputError, match='legacy renderer_prompt'):
-        await compile_image_direction(restored, prompt_override)
+    prompt_override['result']['renderer_prompt'] = 'A close three-quarter of the accepted doorway, rain on the glass.'
+    prompted = await compile_image_direction(restored, prompt_override)
+    assert prompted['payload']['input']['prompt'] == 'A close three-quarter of the accepted doorway, rain on the glass.'
+    assert [row['artifact_id'] for row in prompted['references']] == [prior.artifact_id]
     for key in ('preserve', 'exclude_inheritance'):
         weakened = deepcopy(retained)
         weakened['result']['references'][0][key] = []
@@ -245,13 +246,12 @@ async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch, cont
     compiled = await compile_video_direction(restored, decision)
     assert compiled['payload']['duration'] == 4
     assert compiled['duration_execution']['director_target_duration_ms'] == 4200
-    body = json.loads(compiled['payload']['prompt'])
-    assert len(compiled['payload']['prompt']) <= 2000
-    assert sentinel not in compiled['payload']['prompt']
-    assert body['negative_constraints'] == ['no wardrobe drift']
-    assert body['visual_inputs_in_order'][0]['preserve'] == ['wardrobe']
-    assert body['visual_inputs_in_order'][0]['exclude_inheritance'] == ['prior_pose']
-    assert 'authored_intent' not in body
+    prompt = compiled['payload']['prompt']
+    assert prompt == decision['selection']['visual_guidance']
+    assert len(prompt) <= 2000
+    assert sentinel not in prompt
+    assert compiled['references']
+    assert 'authored_intent' not in prompt
 
 
 @pytest.mark.parametrize('marker', [None, 'unknown-policy'])
@@ -260,3 +260,11 @@ def test_content_policy_rejects_unknown_or_null_marker(marker):
     with pytest.raises(DirectorInputError, match='Unsupported Director content'):
         content_policy({'CALL': {'direction_content_contract': marker,
                                  'director_contract_version': DIRECTOR_V2}})
+
+
+def test_assigned_content_policy_lets_the_server_compose_locked_fields():
+    from pipeline.directing.direction_content import ASSIGNED_POLICY, content_policy
+    assert content_policy({'CALL': {
+        'direction_content_contract': ASSIGNED_POLICY,
+        'director_contract_version': DIRECTOR_V2,
+    }}) is True

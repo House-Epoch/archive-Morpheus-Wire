@@ -122,10 +122,11 @@ MODEL_COSTS: dict[str, dict[str, Any]] = {
 # assistant turn was estimated at 62% of input and 42% of output cost
 # (2026-09-04 Production Audit, M-1). Change the id and LLM_COST_PER_1M
 # together; tests/test_financials.py pins them to the rate card.
-DEFAULT_TEXT_MODEL = "grok-4.6"
+# docs.x.ai/developers/models/grok-4.7 (2026-09-21): model name `grok-4.7`.
+DEFAULT_TEXT_MODEL = "grok-4.7"
 
 # DEFAULT_TEXT_MODEL token pricing (USD per 1,000,000 tokens, <200k context;
-# docs.x.ai verified 2026-09-04).
+# docs.x.ai grok-4.7 page verified 2026-09-21; same card as grok-4.6).
 LLM_COST_PER_1M = {"input": 2.00, "output": 6.00, "reasoning": 6.00, "cached_input": 0.50}
 
 # Infra public rates (USD), 2026-05.
