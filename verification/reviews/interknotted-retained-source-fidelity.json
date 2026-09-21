@@ -1,0 +1,100 @@
+{
+  "audit": "InterKnotted retained DOCX source fidelity",
+  "status": "PASS",
+  "audited_at": "2026-09-20T05:20:42.549Z",
+  "database_read_at": "2026-09-20T05:20:42.292Z",
+  "method": "Python zipfile + lxml; independently traversed original WordprocessingML body paragraphs",
+  "read_only": true,
+  "providers_called": false,
+  "database_mutations": false,
+  "storage_mutations": false,
+  "source": {
+    "project_id": "ccf774b0-b0f1-4fc2-9a8a-2d07de9943da",
+    "source_id": "87e1eee2-af91-46bc-9c37-e64457015242",
+    "source_revision_id": "0f474780-2b67-47d0-a190-0b29591234f8",
+    "upload_id": "e882ae28-881d-47df-abce-499086c4abd6",
+    "upload_revision_id": "239671ed-09d5-4cf9-9345-1b7cb8c6f8a8",
+    "artifact_id": "12e20cbd-290b-4229-b6fc-0a477ff6a949",
+    "artifact_revision_id": "359668ef-1745-404f-967e-d7781d4de0dd",
+    "extraction_revision_id": "0d167471-667e-401b-85c0-39e8bd91d6c0",
+    "operation_id": "6520e626-cbb6-4657-9dd4-d9f8f0e617ee",
+    "parser": "mw2-ooxml@1+saxes@6.0.0",
+    "origin": "uploaded_docx",
+    "original_path": "C:/Users/Nikoles/Dropbox/Inter_Knotted/InterKnotted_Episode_1_The_Last_Fall(1).docx"
+  },
+  "counts": {
+    "original_bytes": 67804,
+    "retained_source_utf8_bytes": 60707,
+    "body_paragraphs": 1019,
+    "body_nonempty_paragraphs": 973,
+    "body_empty_or_break_only_paragraphs": 46,
+    "total_retained_paragraph_anchors": 1021,
+    "auxiliary_paragraphs": 2
+  },
+  "hashes": {
+    "original_sha256": "3cfdd5c4514fc767ac45e3383ac813c0498bed9f85ff89180ad5798a182d583b",
+    "retained_original_sha256": "3cfdd5c4514fc767ac45e3383ac813c0498bed9f85ff89180ad5798a182d583b",
+    "retained_source_sha256": "190ff8849c33aa88e23e19953e5e6f45a84c8ecc0e7e5ace596edabc93e911dd",
+    "original_body_joined_sha256": "8f839ba3628d6108e90f588e64456bbd552ec222efb999ba98cc1554f0c1767b",
+    "retained_body_sha256": "8f839ba3628d6108e90f588e64456bbd552ec222efb999ba98cc1554f0c1767b"
+  },
+  "checks": {
+    "original_file_matches_retained_bytes": true,
+    "artifact_database_hash_matches_original": true,
+    "artifact_byte_length_matches": true,
+    "source_hash_matches_exact_text": true,
+    "source_revision_pin_matches": true,
+    "body_paragraph_count_matches": true,
+    "every_body_paragraph_exact": true,
+    "every_retained_paragraph_anchor_resolves": true,
+    "paragraph_order_and_offsets_monotonic": true,
+    "whole_body_text_order_exact": true,
+    "extraction_text_matches_retained_source": true,
+    "upload_projection_matches_immutable_extraction": true,
+    "auxiliary_parts_exact_and_after_body": true,
+    "no_complex_original_content_omitted": true
+  },
+  "mismatches": {
+    "body_paragraph_indices": [],
+    "paragraph_anchors": [],
+    "ordering_indices": []
+  },
+  "auxiliary_parts": [
+    {
+      "part": "word/footer1.xml",
+      "text": "STORY PAGE 1",
+      "cached_field_instructions": [
+        " PAGE "
+      ],
+      "paragraph_count": 1,
+      "exact_text_match": true,
+      "outside_body": true,
+      "classification": "Informational footer; PAGE instruction was not executed; cached result is not physical pagination."
+    },
+    {
+      "part": "word/header1.xml",
+      "text": "INTER/KNOTTED    |    EPISODE ONE: THE LAST FALL",
+      "cached_field_instructions": [],
+      "paragraph_count": 1,
+      "exact_text_match": true,
+      "outside_body": true,
+      "classification": "Informational repeated title header; not narrative or dialogue."
+    }
+  ],
+  "parser_warnings": [
+    "Field instructions are not executed. Existing visible field results are retained.",
+    "Header, footer, footnote, or endnote text is appended after the document body with its part identified."
+  ],
+  "original_structure": {
+    "tables": 0,
+    "insertions": 0,
+    "deletions": 0,
+    "drawings": 0,
+    "text_boxes": 0,
+    "comments": 0
+  },
+  "limits": [
+    "This audit proves byte/text retention and order. It does not assess the generated Bible or interpretation quality.",
+    "Header and footer fields are informational. Cached PAGE text does not prove physical document pagination."
+  ]
+}

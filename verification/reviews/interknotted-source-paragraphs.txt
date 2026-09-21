@@ -1,0 +1,1062 @@
+P0001 [default] 
+P0002 [default] AN ORIGINAL ANIMATED SERIES
+P0003 [Title] INTER/KNOTTED
+P0004 [default] EPISODE ONE
+P0005 [Subtitle] "The Last Fall"
+P0006 [default] 
+P0007 [default] A NOVELIZED TELEPLAY
+P0008 [default] Full Episode Draft
+P0009 [default] Based on Inter/Knotted No. 1 and the Episode One story outline
+P0010 [default] 
+P0011 [default] STORY PAGE 01
+P0012 [default] ACT ONE - THE PARTY
+P0013 [default] The High Forest did not build halls. It grew them.
+P0014 [default] Tonight, beneath a canopy broad enough to hide half the sky, the oldest living branches of Lyr had been braided into balconies, dance floors, food terraces, and lantern walks. Veins of blue-green light ran through the bark under everyone's feet. Hundreds of small glass globes hung from vines overhead, each holding a warm flame that swayed without wind. Music rolled through the living structure in hand-drum rhythms, reed calls, and the bright ringing of struck crystal.
+P0015 [default] Lyra stood at the top of a descending stair, staring down at the crowd.
+P0016 [default] Her ears rose so sharply they nearly touched.
+P0017 [default] Kirya leaned into her shoulder, triumphant. "I told you the High Forest throws the best parties!"
+P0018 [default] "Yeah!" Lyra shouted over the music. "You got me!"
+P0019 [default] She launched herself down the stairs before Kirya could take the first step.
+P0020 [default] "Lyra - wait!"
+P0021 [default] Lyra did not wait. She slipped between two dancers, ducked under the linked arms of a laughing family, and spun into the open circle at the center of the terrace. Kirya followed with far more grace and only slightly less recklessness.
+P0022 [default] The dancers welcomed them without asking who they were. That was how celebrations worked in Lyr. If you reached the music, the music belonged to you.
+P0023 [default] Lyra caught Kirya's hands. Their feet struck the glowing floor in time.
+P0024 [default] "This place is great!" Lyra cried.
+P0025 [default] Kirya laughed. "You say that about anywhere with food and drums."
+P0026 [default] "Then more places should have food and drums!"
+P0027 [default] The song surged, and the entire terrace turned as one beneath the lanterns.
+P0028 [default] 
+
+P0029 [default] STORY PAGE 02
+P0030 [default] ACT ONE - THE PARTY
+P0031 [default] Lyra danced like someone trying to outrun the end of the song.
+P0032 [default] She copied the High Forest steps badly, invented three of her own, and nearly collided with a drummer who never missed a beat. Kirya slid in behind her, caught her around the waist, and steered her away from disaster.
+P0033 [default] "You are a menace," Kirya said.
+P0034 [default] "I'm adapting to local culture."
+P0035 [default] "Their local culture includes watching where you put your feet."
+P0036 [default] Lyra broke free, turned, and attempted the same elaborate heel-tap the dancers beside them had performed. Her foot landed perfectly. Her second foot did not. She pinwheeled, grabbed Kirya's wrist, and took them both into a laughing collapse against the rail.
+P0037 [default] Below, more platforms spiraled down the colossal trunk. Bridges threaded between neighboring trees. Everywhere there were faces Lyra knew: hunters from the eastern paths, healers from the root district, orchard keepers, bridge builders, children with painted whiskers, elders clapping from cushioned seats.
+P0038 [default] For one bright stretch of time, Lyra belonged to all of it.
+P0039 [default] A singer called for partners to change. Kirya was swept into a ring of dancers. Lyra landed opposite an elderly woman half her height and twice as fierce. They mirrored each other's steps until the elder added a turn Lyra had never seen.
+P0040 [default] Lyra tried it.
+P0041 [default] The crowd gasped.
+P0042 [default] She completed the spin by accident and bowed as though it had all gone to plan.
+P0043 [default] The elder barked a laugh and slapped both hands against Lyra's palms.
+P0044 [default] "Again!" Lyra demanded.
+P0045 [default] "After you learn the first one!"
+P0046 [default] The drums accelerated. Kirya whooped from across the circle. Lyra's smile widened until her cheeks hurt.
+P0047 [default] 
+
+P0048 [default] STORY PAGE 03
+P0049 [default] ACT ONE - THE PARTY
+P0050 [default] The smell of smoked river fish finally pulled Lyra away from the dance floor.
+P0051 [default] She reached the food terrace still breathless, accepted a skewer in each hand, and was halfway through the first before the cook noticed her taking a third.
+P0052 [default] "Lyra!" he yelled. "Don't eat all the smoked river fish!"
+P0053 [default] She pointed the skewer at him. "Then stop making them delicious!"
+P0054 [default] Laughter moved down the serving line. The cook tried to look offended, failed, and pushed a fourth piece onto her plate.
+P0055 [default] An older hunter passed with a cup of spiced nectar and shook his head. "Commander Alsire's daughter hasn't slowed down since she learned to walk."
+P0056 [default] His companion considered Lyra, who was now eating from both hands while scanning the dessert trays.
+P0057 [default] "She's slowed down."
+P0058 [default] A beat.
+P0059 [default] "Only while eating."
+P0060 [default] More laughter. Lyra gave them an exaggerated bow with her mouth full.
+P0061 [default] Kirya arrived carrying two glowing blue drinks. "You know people usually come to parties to talk."
+P0062 [default] "I talk."
+P0063 [default] "You challenge food, dance floors, and basic public safety."
+P0064 [default] "That's still communication."
+P0065 [default] Kirya handed her a drink. Their cups clicked together.
+P0066 [default] On the next terrace, children chased luminous seedpods released from a basket. A carpenter and a seamstress argued amiably over whose roof had survived the last rain better. Someone had brought a drum too large for the bridge beneath it, and four neighbors were quietly reinforcing the boards as the musician played.
+P0067 [default] Nothing here was grand enough to enter a history book.
+P0068 [default] That was why Lyra loved it.
+P0069 [default] It was home without needing to announce itself.
+P0070 [default] 
+
+P0071 [default] STORY PAGE 04
+P0072 [default] ACT ONE - THE PARTY
+P0073 [default] Bok stood near the drink table rehearsing a sentence into his cup.
+P0074 [default] He was tall enough to see Lyra over most of the crowd, which only made pretending not to watch her more difficult. Every time she turned in his direction, he looked somewhere else. A hanging lantern had received a remarkable amount of his attention.
+P0075 [default] Two young bridge workers noticed.
+P0076 [default] "If Bok doesn't ask tonight," one said loudly, "he'll wait until we're old."
+P0077 [default] Bok nearly dropped his drink.
+P0078 [default] The other caught the cup against his chest, spilling half of it down Bok's sleeve.
+P0079 [default] "Perfect," Bok muttered.
+P0080 [default] Across the terrace, Lyra looked over.
+P0081 [default] Bok froze.
+P0082 [default] "What happened?" she called.
+P0083 [default] He opened his mouth.
+P0084 [default] "The dessert line!" Kirya shouted, pointing the other way.
+P0085 [default] Lyra's attention vanished instantly. "They're serving moonfruit cakes?"
+P0086 [default] She was gone before Bok could decide whether to be relieved or devastated.
+P0087 [default] Kirya caught his eye. Her smile said she had understood everything.
+P0088 [default] Bok narrowed his eyes at her.
+P0089 [default] She lifted her cup in a tiny salute, then followed Lyra.
+P0090 [default] Later, Bok found them dancing again. Lyra had convinced three musicians to repeat the same song because she had "almost figured out the hard part." Kirya noticed Bok at the edge of the floor and tried to guide Lyra toward him.
+P0091 [default] Lyra spun in the opposite direction, grabbed a line of strangers, and pulled them into the dance.
+P0092 [default] Bok laughed despite himself.
+P0093 [default] He did not ask.
+P0094 [default] Not during that song. Not during the next.
+P0095 [default] But every time Lyra looked away, his eyes returned to her.
+P0096 [default] 
+
+P0097 [default] STORY PAGE 05
+P0098 [default] ACT ONE - THE PARTY
+P0099 [default] By the final song, even Lyra's boundless energy had begun to fray.
+P0100 [default] The drums softened. Couples and families gathered along the rails while pale seed-lights drifted upward through the canopy. Lyra leaned against Kirya, one ear drooping and the other still trying to keep time.
+P0101 [default] "It's getting late," Kirya said. "How about we call it?"
+P0102 [default] Lyra yawned so widely her answer disappeared inside it. "You bet. Let's get outta here."
+P0103 [default] They made one last circuit of the terrace. Lyra thanked the cooks. Kirya thanked the hosts with far more dignity. When an organizer asked whether they had enjoyed themselves, Kirya threw both hands into the air.
+P0104 [default] "You can tell them I looooved your party!"
+P0105 [default] Lyra bowed beside her. "She means we loved it. She just gets dramatic when she's tired."
+P0106 [default] "I get honest when I'm tired."
+P0107 [default] They left beneath an arch woven from living branches and silver ribbon.
+P0108 [default] Bok watched from the rail above. For one hopeful second, Lyra glanced back.
+P0109 [default] She waved.
+P0110 [default] His heart jumped.
+P0111 [default] Then she called, "Good night, everyone!"
+P0112 [default] The entire terrace answered.
+P0113 [default] Bok lifted his hand after she had already turned away.
+P0114 [default] One of the bridge workers appeared beside him. "Until we're old."
+P0115 [default] "Go reinforce something."
+P0116 [default] "Your courage?"
+P0117 [default] Bok elbowed him without looking. Below, Lyra and Kirya vanished onto the lantern path, their laughter lingering after the forest swallowed them.
+P0118 [default] 
+
+P0119 [default] STORY PAGE 06
+P0120 [default] ACT ONE - THE PARTY
+P0121 [default] The party receded in layers.
+P0122 [default] First the words became indistinct. Then the drums softened to a second heartbeat. Finally only the lantern glow remained, pulsing between distant trunks as Lyra and Kirya crossed from High Forest territory into the older paths toward home.
+P0123 [default] Lyra carried a paper parcel of leftover fish under one arm.
+P0124 [default] Kirya looked at it. "You did eat all of it."
+P0125 [default] "No."
+P0126 [default] "Lyra."
+P0127 [default] "Some of this is technically for tomorrow."
+P0128 [default] Kirya laughed and bumped her shoulder. Lyra bumped back harder. For several steps they swayed across the wide bridge, each refusing to yield the center.
+P0129 [default] Around them, the forest glowed in quiet currents. Green light traveled beneath the bark. Blue mushrooms opened as they passed. Far below the suspended walkway, water moved through roots with a sound like slow breathing.
+P0130 [default] Lyra looked back once at the festival.
+P0131 [default] "We should come again next season."
+P0132 [default] "Definitely," Kirya said.
+P0133 [default] It was an ordinary promise, made carelessly because both of them believed there would be endless seasons in which to keep it.
+P0134 [default] Lyra tucked the food parcel more securely beneath her arm and walked on.
+P0135 [default] Neither of them knew that the party was already becoming a last thing.
+P0136 [default] 
+
+P0137 [default] STORY PAGE 07
+P0138 [default] ACT TWO - THE LIGHTS IN THE FOREST
+P0139 [default] Kirya waited until the festival lights were almost gone.
+P0140 [default] Then, with the patience of a hunter choosing the perfect moment, she said, "So... you and Bok have been together a lot lately. Aaaare you two, like, a thing?"
+P0141 [default] Lyra blinked. "A thing?"
+P0142 [default] "You know he's been after you since we were pups. It's sad, really."
+P0143 [default] "Nyyya, we've been talking. I don't know." Lyra searched for the right word and found the most dangerous possible one. "He's so noble."
+P0144 [default] Kirya's eyebrows climbed.
+P0145 [default] "He reminds me too much of my father," Lyra continued. "But still..."
+P0146 [default] Kirya moved closer, her expression turning wicked. "Ooooh, yes. Who wouldn't want your daddy?"
+P0147 [default] Her purr rolled theatrically through the quiet forest.
+P0148 [default] Lyra's ears flared red. "Stop!"
+P0149 [default] "Commander Alsire," Kirya said dreamily, gazing into the trees. "The mane. The shoulders. The heroic stare into distances only he can see. Those claws -"
+P0150 [default] "I will push you off this bridge."
+P0151 [default] "You'd miss me."
+P0152 [default] "Not immediately."
+P0153 [default] Kirya laughed until she had to hold the railing. Lyra tried to maintain her outrage, but it cracked into helpless laughter too.
+P0154 [default] When they recovered, their footsteps found the slower rhythm of the night.
+P0155 [default] Kirya's teasing softened. "Speaking of your father... any word from him?"
+P0156 [default] Lyra's smile stayed in place for half a second too long.
+P0157 [default] "Not lately."
+P0158 [default] 
+
+P0159 [default] STORY PAGE 08
+P0160 [default] ACT TWO - THE LIGHTS IN THE FOREST
+P0161 [default] Kirya glanced sideways. "How long?"
+P0162 [default] "A few months."
+P0163 [default] "Lyra."
+P0164 [default] "More than a few."
+P0165 [default] Kirya let the silence make room for the truth.
+P0166 [default] "He's busy," Lyra said. "Some frontier dispute, then a rescue convoy, then a survey mission beyond the relay. The messages don't always reach Lyr in order. Sometimes three arrive at once."
+P0167 [default] "And sometimes none arrive."
+P0168 [default] Lyra shrugged, but the movement was small. "That's the job."
+P0169 [default] Kirya watched her friend look up through the narrow breaks in the canopy. One moon burned white. The other hung lower and red, its light caught in the translucent leaves.
+P0170 [default] "Do you miss him?"
+P0171 [default] "Of course."
+P0172 [default] "Are you angry?"
+P0173 [default] Lyra considered that. "Sometimes. Then he comes home with some impossible story, and I remember why he goes."
+P0174 [default] She stepped off the main bridge onto a narrower path where the railings were formed from polished roots.
+P0175 [default] "One day, I want to be just like him," she said. "Exploring the stars. Rescuing planets. Discovering new cultures. Meeting new species. Never a boring day - always something new right around the corner."
+P0176 [default] Kirya's gaze remained on Lyra, not the sky.
+P0177 [default] "You've been planning this forever."
+P0178 [default] Lyra smiled. "Maybe."
+P0179 [default] But now that the door was open, the dream would not stay small.
+P0180 [default] 
+
+P0181 [default] STORY PAGE 09
+P0182 [default] ACT TWO - THE LIGHTS IN THE FOREST
+P0183 [default] "I want to know why the oceans glow," Lyra said.
+P0184 [default] Her voice gathered speed as the images came.
+P0185 [default] "Not what the old songs say. I want to know the real reason. I want to stand at the edge during the deepest tide and watch the light wake up under my feet. I want to know what lives above the clouds on worlds where no one has ever touched the ground."
+P0186 [default] She leaped onto the low root bordering the path and balanced along it with her arms spread.
+P0187 [default] "I want to see creatures nobody has names for. I want to hear languages that don't use sound. I want to know if every forest smells different. If rain tastes different beneath another sun. If there are places where the stars look close enough to gather."
+P0188 [default] Kirya smiled. "You have been planning this forever."
+P0189 [default] "Only since I learned there was somewhere else to go."
+P0190 [default] "Not happy just partying and being the heiress, are you?"
+P0191 [default] Lyra hopped down. "I don't think I could have as much fun if I knew there was more and I never went to see it."
+P0192 [default] The admission left her strangely exposed.
+P0193 [default] Kirya looked ahead, expression thoughtful. "Then go."
+P0194 [default] Lyra studied her.
+P0195 [default] "Whenever the chance comes," Kirya said. "Go."
+P0196 [default] "You make it sound easy."
+P0197 [default] "No. I make it sound necessary."
+P0198 [default] Lyra's tail curled with pleasure. "And what will you do?"
+P0199 [default] Kirya gave her a sidelong smile. "If you go, you know I'll follow you."
+P0200 [default] 
+
+P0201 [default] STORY PAGE 10
+P0202 [default] ACT TWO - THE LIGHTS IN THE FOREST
+P0203 [default] They reached the crossing where their paths divided.
+P0204 [default] Kirya's route descended toward a cluster of homes tucked among broad silver leaves. Lyra's continued across a long, uncovered bridge toward the central trunks, where her family home sat on a high shelf of living wood.
+P0205 [default] "Anyhow," Kirya said, backing down her path. "So long, girlie. Scratch ya tomorrow."
+P0206 [default] "See you!"
+P0207 [default] Kirya disappeared around the bend.
+P0208 [default] Lyra took three steps onto the bridge and stopped.
+P0209 [default] A low hum vibrated through the soles of her feet.
+P0210 [default] She looked down. The water channels below moved normally. The bioluminescent vines along the rails remained still.
+P0211 [default] The hum deepened.
+P0212 [default] It was not coming from beneath her.
+P0213 [default] Lyra slowly raised her head.
+P0214 [default] Between the leaves, faint lights moved against the stars.
+P0215 [default] "That hum..." she whispered. "Where is it coming from?"
+P0216 [default] The lights separated into a deliberate pattern. White at the center. Blue at the edges. Too straight to be fireflies. Too steady to be falling stars.
+P0217 [default] Air pressed down across the canopy.
+P0218 [default] Leaves flattened. Hanging moss streamed away from the bridge. The river fish parcel slipped from Lyra's arm and landed forgotten near the rail.
+P0219 [default] Above the trees, something vast passed without revealing its full shape.
+P0220 [default] Lyra's heart struck once, hard.
+P0221 [default] She knew that engine note.
+P0222 [default] She had fallen asleep to recordings of it when she was little, waiting for a door to open.
+P0223 [default] "Dad?"
+P0224 [default] 
+
+P0225 [default] STORY PAGE 11
+P0226 [default] ACT TWO - THE LIGHTS IN THE FOREST
+P0227 [default] The shuttle descended beyond the western canopy.
+P0228 [default] Its landing lights poured through the forest in long white columns. For an instant every leaf became transparent, every branch black against the glow. Then the vessel lowered behind the trunks, and the light vanished with it.
+P0229 [default] Lyra ran.
+P0230 [default] She crossed the bridge at full speed, bare feet striking the boards, one hand skimming the rail when the path curved. She took the steep route instead of the safe one. Over a root rise. Beneath a hanging garden. Across the narrow service bridge that her mother had forbidden her to use after rain.
+P0231 [default] The village opened around her in tiers.
+P0232 [default] Homes shaped from tree hollows glowed with late lamps. Neighbors leaned from balconies to watch the shuttle settle at the landing shelf. Children called questions. An old shopkeeper shouted that running would not make the ship arrive twice.
+P0233 [default] Lyra barely heard them.
+P0234 [default] She saw the dark hull between the trunks. Saw steam rolling from beneath it. Saw the insignia of the interstellar command on its side.
+P0235 [default] Months of delayed messages and stubborn waiting broke open inside her.
+P0236 [default] She hit the final bridge, nearly slipped, caught herself, and sprinted the rest of the way.
+P0237 [default] The door to her home stood open.
+P0238 [default] Warm light spilled across the platform.
+P0239 [default] A large silhouette filled the doorway.
+P0240 [default] Lyra stopped so abruptly that her feet slid.
+P0241 [default] The figure turned.
+P0242 [default] 
+
+P0243 [default] STORY PAGE 12
+P0244 [default] ACT TWO - THE LIGHTS IN THE FOREST
+P0245 [default] Commander Lyron Alsire seemed too large for the doorway and exactly the right size for every memory Lyra had kept of him.
+P0246 [default] Travel dust dulled the edges of his black-and-white uniform. His golden mane was longer than when she had last seen him. A fresh mark crossed one bracer. He looked tired enough to sleep for a week.
+P0247 [default] Then he saw her.
+P0248 [default] The commander's face disappeared. Her father remained.
+P0249 [default] "Lyra."
+P0250 [default] Her breath caught.
+P0251 [default] "Dad!"
+P0252 [default] She crossed the platform in three strides and hit him with enough force to rock him backward. His arms closed around her immediately.
+P0253 [default] For a while, neither spoke.
+P0254 [default] Lyra pressed her face into his chest and held on past the point when a greeting became an admission. She had missed the weight of his hand between her shoulders. The roughness of his mane against her ear. The faint scent of engine metal and cold air that always followed him home.
+P0255 [default] Lyron lowered his chin onto her hair.
+P0256 [default] "I know," he murmured.
+P0257 [default] Behind him, Lyra's mother watched from the inner room with one hand resting against the doorframe. Relief softened her entire face. She looked happy, but not surprised by how long the embrace lasted.
+P0258 [default] She had seen this return before.
+P0259 [default] She had also seen every leaving that followed.
+P0260 [default] 
+
+P0261 [default] STORY PAGE 13
+P0262 [default] ACT THREE - THE ASK
+P0263 [default] Lyron tried to release her first.
+P0264 [default] Lyra tightened her arms.
+P0265 [default] "Still breathing?" he asked.
+P0266 [default] "Maybe."
+P0267 [default] "I may need one rib back."
+P0268 [default] "You have others."
+P0269 [default] His laugh rumbled through his chest. Only then did she let him lean away far enough to study her.
+P0270 [default] "You've grown."
+P0271 [default] "You always say that."
+P0272 [default] "You keep doing it."
+P0273 [default] Lyra inspected him in return, touching the scrape on his bracer and the torn edge of his travel cloak. "What happened here?"
+P0274 [default] "Docking disagreement."
+P0275 [default] "With another ship?"
+P0276 [default] "With a door."
+P0277 [default] "Did you win?"
+P0278 [default] "Decisively."
+P0279 [default] Her mother gave him a look from inside. "The door required replacement."
+P0280 [default] Lyra laughed, and the last ache of waiting loosened enough to let joy take its place.
+P0281 [default] They moved indoors together, Lyra still holding one of his hands as though he might vanish if she did not. The central room curved with the tree, warm and amber, its open wall looking across the village lights. Lyron's travel case sat near the entrance. He had been home only minutes.
+P0282 [default] There would be questions. There were always questions.
+P0283 [default] What had he seen? Who had he met? How close had he come to danger? What strange thing had he brought home this time?
+P0284 [default] For now, Lyra simply sat beside him.
+P0285 [default] Her mother began setting out tea.
+P0286 [default] 
+
+P0287 [default] STORY PAGE 14
+P0288 [default] ACT THREE - THE ASK
+P0289 [default] The meal grew by instinct.
+P0290 [default] Cold travel bread became soup, then roasted root slices, then the smoked river fish Lyra realized she had abandoned on the bridge. Her mother sent a neighbor's child to retrieve it. The parcel returned damp at one corner but otherwise unharmed.
+P0291 [default] "Proof," Lyra declared, opening it, "that the forest wanted me to have this."
+P0292 [default] Lyron accepted a piece. "The forest has excellent judgment."
+P0293 [default] He ate as if remembering food required practice. Lyra filled every silence with a question. He answered some and redirected others.
+P0294 [default] Yes, the rings beyond Daya were visible without instruments.
+P0295 [default] No, the crystalline miners did not actually eat stone.
+P0296 [default] Yes, the creature that stole his field map had six legs.
+P0297 [default] No, he had not brought it home.
+P0298 [default] "Why not?"
+P0299 [default] "Because it was the size of this room."
+P0300 [default] "So?"
+P0301 [default] Her mother placed the tea tray between them. "Oh, honey. Sorry for the intrusion. We thought we would surprise you. I couldn't find your tea."
+P0302 [default] "Third shelf," Lyra said. "Behind the bitter leaves so Kirya doesn't drink it all."
+P0303 [default] She took the small pot from her mother. "Here, Mom, take this out. It's ready. Two Ciep plums, right? Is that how he likes it?"
+P0304 [default] Lyron smiled at the cup she poured for him. "You remembered."
+P0305 [default] "Somebody has to."
+P0306 [default] The words were playful. The feeling beneath them was not.
+P0307 [default] 
+
+P0308 [default] STORY PAGE 15
+P0309 [default] ACT THREE - THE ASK
+P0310 [default] Lyron lifted the tea and breathed in the steam.
+P0311 [default] "It smells wonderful, Lyra. Thank you." His gaze moved briefly to her mother. "Forgive me for the sudden appearance. A rather pressing issue has come up."
+P0312 [default] The room changed.
+P0313 [default] Not dramatically. Her mother kept her cup steady. Lyron's voice remained calm. But Lyra felt the carefulness that entered the space between them.
+P0314 [default] "Is something wrong?" she asked. "Everything here has been quiet. Are you okay?"
+P0315 [default] "You needn't worry, dear," her mother said. "Your father has a new assignment. We have discussed it and have wonderful news."
+P0316 [default] "Assignment?" Lyra looked at Lyron. "Tell me it is close this time. Six months?"
+P0317 [default] Lyron set down his tea.
+P0318 [default] "A new planet has been approved for settlement in the Maglo system. Lyr is the nearest inhabited world, which makes us the natural point of support. I have been assigned to the colony's founding expedition."
+P0319 [default] Lyra's disappointment flickered behind her eyes. "So you came home to leave again."
+P0320 [default] "I came home because the assignment changes something."
+P0321 [default] Her mother folded her hands. "I spoke with the council yesterday. I will be inheriting the role of High Priestess of Ohe. I will be away from home often for quite a while."
+P0322 [default] Lyra looked from one parent to the other.
+P0323 [default] "If you're here to tell me it's officially time for me to take care of myself, Mom, you are kind of late for that."
+P0324 [default] Her mother almost smiled.
+P0325 [default] 
+
+P0326 [default] STORY PAGE 16
+P0327 [default] ACT THREE - THE ASK
+P0328 [default] "No, Lyra," Lyron said. "We know you have been on your own for quite some time. That is part of why we believe you are ready."
+P0329 [default] Lyra sat very still.
+P0330 [default] Lyron continued. "The colony cruiser is civilian sustained. It will carry builders, researchers, families, pilots, medics, and students. It is not a military deployment. That creates a unique opportunity."
+P0331 [default] His eyes held hers.
+P0332 [default] "You can come with me."
+P0333 [default] The sentence did not seem to reach Lyra all at once.
+P0334 [default] Her ears rose.
+P0335 [default] Her pupils widened.
+P0336 [default] Her hands tightened around the teacup.
+P0337 [default] "You're joking, right?"
+P0338 [default] "I am not."
+P0339 [default] "Yes!" She shot halfway out of her chair. "Yes, I want to go!"
+P0340 [default] Tea sloshed over the rim. Her tail struck the chair back hard enough to make it creak.
+P0341 [default] "Are you sure?" her mother asked. "It has only just been offered."
+P0342 [default] "I am sure. I was sure before anyone asked me."
+P0343 [default] Lyron raised one hand. "There are conditions."
+P0344 [default] "I accept them."
+P0345 [default] "You have not heard them."
+P0346 [default] "I accept them carefully."
+P0347 [default] Her mother covered a laugh with her cup.
+P0348 [default] Lyra leaned across the table, practically vibrating. "When? Where do we meet the cruiser? What do I need? Do I get a uniform? Are there observation decks? How close can we go to the engines?"
+P0349 [default] "One question at a time."
+P0350 [default] "Which one?"
+P0351 [default] "Sit."
+P0352 [default] She sat immediately, ears still straight up.
+P0353 [default] 
+
+P0354 [default] STORY PAGE 17
+P0355 [default] ACT THREE - THE ASK
+P0356 [default] Lyron explained the rules.
+P0357 [default] Ordinarily, interstellar travel required diplomatic clearance or military enrollment. Civilian colonies made limited exceptions. A local shuttle would carry them beyond Lyr's atmosphere to the colony cruiser when its course crossed their sector.
+P0358 [default] The ship maintained its own civil authority, training rooms, navigation school, medical wing, and small academy. Its courses were shorter than military preparation, but they were real. If Lyra completed them, she could earn an interstellar travel license through direct experience rather than years of ground study.
+P0359 [default] "This is a rare set of circumstances," Lyron said. "But there are matters I must warn you about."
+P0360 [default] Lyra nodded with exaggerated seriousness. "Okay, okay. I get it. This is a privilege. I'll do what you say. I'll be on my best behavior. You have no clue how much I really, really wanted this."
+P0361 [default] "That is exactly why I need you to listen."
+P0362 [default] Her smile softened.
+P0363 [default] "Space is not a story," he said. "The distances are real. Help can be days away. Sometimes longer. The colony will be unfinished. The work will be difficult, and there will be people aboard who have left everything behind."
+P0364 [default] "I can work."
+P0365 [default] "I know."
+P0366 [default] "I can learn."
+P0367 [default] "I know that too."
+P0368 [default] He reached across the table and covered her hand with his.
+P0369 [default] "Then listen to the last condition before you answer again."
+P0370 [default] 
+
+P0371 [default] STORY PAGE 18
+P0372 [default] ACT THREE - THE ASK
+P0373 [default] For the first time since the offer, Lyra noticed how quiet her mother had become.
+P0374 [default] The lanterns outside floated beyond the open wall. One passed behind Lyron's shoulder, briefly crowning his mane in gold.
+P0375 [default] "The cruiser will not return directly," he said. "Its route continues through the outer systems before circling back to Lyr."
+P0376 [default] Lyra waited.
+P0377 [default] "How long?"
+P0378 [default] Lyron's thumb moved once against the back of her hand.
+P0379 [default] "Six years."
+P0380 [default] Lyra's smile remained frozen.
+P0381 [default] Her ears lowered by a fraction.
+P0382 [default] "Six... months?"
+P0383 [default] "Years."
+P0384 [default] The room held its breath.
+P0385 [default] Lyra looked at her mother, perhaps expecting the correction to come from her. None did.
+P0386 [default] She looked back to Lyron.
+P0387 [default] "It's a six-year journey," he said gently.
+P0388 [default] Her entire body seemed to shrink behind the teacup.
+P0389 [default] Then the meaning arrived all at once.
+P0390 [default] "WHAAAT?!"
+P0391 [default] The shout burst through the open wall, crossed two bridges, startled a nest of sleeping gliders, and caused a neighbor three platforms away to spill his tea.
+P0392 [default] Lyron closed his eyes.
+P0393 [default] Her mother calmly lifted the pot before Lyra's flailing hands could knock it over.
+P0394 [default] "Six years?" Lyra repeated. "Six actual years? Six Lyr years? Six full circles?"
+P0395 [default] "Those are all the same six years," Lyron said.
+P0396 [default] "That is too many ways to say something terrible!"
+P0397 [default] 
+
+P0398 [default] STORY PAGE 19
+P0399 [default] ACT THREE - THE ASK
+P0400 [default] The questions came faster after that.
+P0401 [default] Would messages reach home? Sometimes.
+P0402 [default] Could the route change? Almost certainly.
+P0403 [default] Could she return early? Only if another licensed vessel crossed close enough to take her, and no one could promise that.
+P0404 [default] Would six years feel like six years aboard the ship? Lyron hesitated just long enough for her mother to notice.
+P0405 [default] "Mostly," he said.
+P0406 [default] Lyra sat back.
+P0407 [default] The dream remained in front of her, impossibly bright. Now it cast a shadow long enough to reach everything behind her.
+P0408 [default] Kirya. Bok. Her room. The food terrace. The bridge where the trees opened to the moons. Six festivals at High Forest. Six rainy seasons. Six years of jokes she would not hear and ordinary mornings no one would think to record.
+P0409 [default] "You don't have to decide tonight," her mother said.
+P0410 [default] Lyra looked at Lyron's travel case by the doorway.
+P0411 [default] "When do you leave?"
+P0412 [default] "The shuttle departs the morning after next."
+P0413 [default] Her laugh was small and unbelieving. "So I get tomorrow."
+P0414 [default] "You get tomorrow," Lyron said. "We leave at dawn the day after."
+P0415 [default] The extra day should have felt generous. It did not.
+P0416 [default] Lyra rose, carried her untouched cup to the tray, and set it down with great care.
+P0417 [default] "I need air."
+P0418 [default] Lyron started to stand.
+P0419 [default] Her mother touched his arm. "Let her go."
+P0420 [default] Lyra stepped outside.
+P0421 [default] For the first time that night, nobody followed her.
+P0422 [default] 
+
+P0423 [default] STORY PAGE 20
+P0424 [default] ACT FOUR - THE DECISION
+P0425 [default] Nobody in the Alsire home slept.
+P0426 [default] Lyron opened and closed the same compartment in his travel case three times. Lyra's mother folded a ceremonial sash that did not need folding. In her room, Lyra lay on her back and watched green light travel through the ceiling roots.
+P0427 [default] Six years.
+P0428 [default] Every time she tried to imagine it, her mind turned it into a number of seasons, then festivals, then birthdays. The number never became real.
+P0429 [default] She got up.
+P0430 [default] The village had gone quiet when she slipped outside. A mist hung between the trunks. Lanterns had dimmed to ember-light, leaving the pathways outlined in soft gold.
+P0431 [default] Lyra walked without choosing a direction until she reached an observation limb beyond the last row of homes. The branch widened into a natural platform over open darkness. Far below, the forest floor shimmered with rivers and luminous moss.
+P0432 [default] Above, the moons were moving toward the horizon.
+P0433 [default] Lyra sat at the edge and let her feet hang over nothing.
+P0434 [default] She was not sad.
+P0435 [default] That surprised her.
+P0436 [default] She was full of too many things for sadness to claim the whole space. Excitement still flashed through her whenever she pictured the cruiser. Fear lived beside it, quiet and unfinished. Love pulled backward toward the sleeping village. Curiosity pulled outward toward every light in the sky.
+P0437 [default] The branch shifted behind her.
+P0438 [default] "You are terrible at sneaking away," Kirya said.
+P0439 [default] 
+
+P0440 [default] STORY PAGE 21
+P0441 [default] ACT FOUR - THE DECISION
+P0442 [default] Lyra looked over her shoulder. "How did you know?"
+P0443 [default] "Your mother came to my window."
+P0444 [default] "That feels like cheating."
+P0445 [default] Kirya sat beside her, close enough that their shoulders touched.
+P0446 [default] For a time, they watched the mist gather around the lower branches.
+P0447 [default] "So..." Kirya said.
+P0448 [default] Lyra waited.
+P0449 [default] "Six years."
+P0450 [default] "Yeah."
+P0451 [default] "You still going?"
+P0452 [default] Lyra stared at the white moon. Her answer had been inside her since the moment Lyron spoke. Everything after had only been an attempt to understand its cost.
+P0453 [default] "I have to."
+P0454 [default] Kirya nodded once. No surprise. No judgment.
+P0455 [default] "Scared?"
+P0456 [default] Lyra took longer with that.
+P0457 [default] "I don't know. I've never even left Lyr." She drew one knee to her chest. "I don't know what I'm scared of yet."
+P0458 [default] The words settled between them.
+P0459 [default] Kirya tipped her head onto Lyra's shoulder. "That's inconvenient."
+P0460 [default] "What is?"
+P0461 [default] "It would be easier to fight if it had a name."
+P0462 [default] Lyra smiled faintly. "I'll name it when I meet it."
+P0463 [default] "Make it something ugly."
+P0464 [default] "Obviously."
+P0465 [default] Kirya's tail curled around the branch behind them, anchoring them both against the height.
+P0466 [default] "You know," she said, "if you don't come back, I'm stealing your room."
+P0467 [default] 
+
+P0468 [default] STORY PAGE 22
+P0469 [default] ACT FOUR - THE DECISION
+P0470 [default] Lyra laughed. "You already steal my clothes."
+P0471 [default] "They fit me better."
+P0472 [default] "You stretch them."
+P0473 [default] "I improve them."
+P0474 [default] The old rhythm returned easily. For several minutes they argued over ownership of a green jacket Kirya had borrowed so often that even Lyra's mother now called it Kirya's.
+P0475 [default] Normal words. Warm words. A small shelter built against the size of six years.
+P0476 [default] Then Kirya asked, "When do you leave?"
+P0477 [default] "The morning after next."
+P0478 [default] Kirya lifted her head.
+P0479 [default] "So we get tomorrow?"
+P0480 [default] "All of it. A whole day to say goodbye and make sure I understand what I'm choosing."
+P0481 [default] The forest seemed to go silent around them.
+P0482 [default] Kirya looked back toward the distant festival glow, now nearly gone.
+P0483 [default] "So that was our last party."
+P0484 [default] Lyra followed her gaze.
+P0485 [default] Neither of them had known.
+P0486 [default] That was the part that hurt: not that the party had ended, but that they had spent its final moments believing there would be another exactly like it.
+P0487 [default] "We would've done something different," Lyra said.
+P0488 [default] "No." Kirya wiped quickly beneath one eye and pretended it was an itch. "You would have tried too hard to remember everything. I would have spent the whole night pretending I wasn't upset. Bok would have stared at you from a corner with tragic dignity."
+P0489 [default] "He does not stare at me."
+P0490 [default] Kirya turned slowly.
+P0491 [default] Lyra frowned. "What?"
+P0492 [default] "Nothing. Six years may actually be enough time for you to notice."
+P0493 [default] 
+
+P0494 [default] STORY PAGE 23
+P0495 [default] ACT FOUR - THE DECISION
+P0496 [default] Kirya stood and pulled Lyra up by both hands.
+P0497 [default] "Come on."
+P0498 [default] "Where?"
+P0499 [default] "Home. You need to pack."
+P0500 [default] Lyra made a face.
+P0501 [default] "And sleep."
+P0502 [default] Lyra made a worse face.
+P0503 [default] Kirya did not release her hands. "Then meet me at the east bridge after breakfast."
+P0504 [default] "Why?"
+P0505 [default] "Because I refuse to let you leave Lyr with your last memory being your father explaining civilian travel law."
+P0506 [default] "It was very informative."
+P0507 [default] "East bridge. After breakfast. Wear trail shoes."
+P0508 [default] "Kirya -"
+P0509 [default] "Do you trust me?"
+P0510 [default] Lyra studied her best friend's expression. Beneath the humor was an urgency Kirya was trying not to show.
+P0511 [default] "Always."
+P0512 [default] "Good. Bring water."
+P0513 [default] They walked back through the sleeping village side by side. At Lyra's door, Kirya caught her wrist and pulled her into a fierce hug.
+P0514 [default] "I thought we had all of tomorrow for the dramatic goodbye," Lyra murmured.
+P0515 [default] "We do. This is practice."
+P0516 [default] "You're squeezing the air out of me."
+P0517 [default] "Practical safety test. Space might do this."
+P0518 [default] Lyra held her just as tightly.
+P0519 [default] When they separated, Kirya pointed toward the east. "After breakfast. If you're late, I'm taking your room immediately."
+P0520 [default] Lyra watched her leave.
+P0521 [default] Inside, her father was still awake. He looked up from the half-packed case, but did not ask what she had decided.
+P0522 [default] He saw the answer in her face.
+P0523 [default] 
+
+P0524 [default] STORY PAGE 24
+P0525 [default] ACT FOUR - THE DECISION
+P0526 [default] Lyra packed badly.
+P0527 [default] She placed three books into her travel bag, removed two, added a carved game board, removed that, then spent five full minutes deciding whether another world's rain required a different kind of coat.
+P0528 [default] Lyron leaned against her doorway.
+P0529 [default] "You can bring one personal case."
+P0530 [default] "This is one case."
+P0531 [default] "It cannot weigh more than you."
+P0532 [default] "That's an unreasonable definition of personal."
+P0533 [default] He crossed the room and began sorting with practiced speed. Essential clothing. Field notebook. Weather layer. Boots. A small keepsake box. He left the green jacket folded on her chair.
+P0534 [default] "Kirya's," Lyra said.
+P0535 [default] "I know."
+P0536 [default] "It used to be mine."
+P0537 [default] "I know that too."
+P0538 [default] When the bag was finally closed, Lyron touched the top of it. "You are certain?"
+P0539 [default] Lyra looked around her room.
+P0540 [default] The wall beside her bed held crude star maps from childhood. Some constellations had been invented because she disliked the official shapes. Marks on the doorframe measured her height year after year. A tiny wooden shuttle Bok had carved for her sat on the shelf, one wing slightly uneven.
+P0541 [default] "No," she said.
+P0542 [default] Lyron's face tightened.
+P0543 [default] "I'm not certain about leaving." She met his eyes. "I'm certain about going."
+P0544 [default] Understanding moved through him, followed by something like pride and something like guilt.
+P0545 [default] "Try to rest," he said.
+P0546 [default] "I told Kirya I'd meet her in the morning."
+P0547 [default] He sighed. "Of course you do."
+P0548 [default] 
+
+P0549 [default] STORY PAGE 25
+P0550 [default] ACT FIVE - ONE LAST MEMORY
+P0551 [default] Kirya was waiting at the east bridge with two packs and a coil of climbing rope.
+P0552 [default] "Why do you have rope?" Lyra asked.
+P0553 [default] "For climbing."
+P0554 [default] "What are we climbing?"
+P0555 [default] "Something that requires rope."
+P0556 [default] "That answer made everything worse."
+P0557 [default] "Good. You're awake."
+P0558 [default] Morning light poured through the eastern leaves, turning their silver undersides bright. Lyra adjusted her trail shoes and peered down the empty path.
+P0559 [default] "Are we going alone?"
+P0560 [default] "No."
+P0561 [default] Kirya turned toward a small bakery built into the next trunk and threw a seedpod at the upper window.
+P0562 [default] It struck the shutter with a hollow knock.
+P0563 [default] Nothing happened.
+P0564 [default] She threw another.
+P0565 [default] The window opened. Bok appeared, hair disordered, one ear flattened from sleep. "What?"
+P0566 [default] "Get dressed," Kirya called.
+P0567 [default] "Why?"
+P0568 [default] "Lyra is leaving for six years."
+P0569 [default] Bok vanished from the window.
+P0570 [default] Lyra stared at Kirya. "That was cruel."
+P0571 [default] "It was efficient."
+P0572 [default] The bakery door burst open moments later. Bok wore two different wrist guards and carried one boot in his hand.
+P0573 [default] "Six years?"
+P0574 [default] Lyra lifted a small wave. "Good morning."
+P0575 [default] "Six years?"
+P0576 [default] "Apparently that's today's favorite number."
+P0577 [default] Bok looked as if he had a hundred questions and none he could ask while hopping into a boot.
+P0578 [default] Kirya handed him the rope.
+P0579 [default] "Come on," she said. "We're not letting her leave without seeing the Fall."
+P0580 [default] 
+
+P0581 [default] STORY PAGE 26
+P0582 [default] ACT FIVE - ONE LAST MEMORY
+P0583 [default] "Twin Moon Falls?" Bok asked. "Today?"
+P0584 [default] "Is there a better day?"
+P0585 [default] He looked toward the brightening canopy. "The lower crystal trail will still be wet."
+P0586 [default] "That's why I brought you."
+P0587 [default] "For my expert trail knowledge?"
+P0588 [default] "To fall first and show us where it's slippery."
+P0589 [default] Lyra grinned. "See? A perfect team."
+P0590 [default] Bok's concern softened when he looked at her. "You really agreed to go?"
+P0591 [default] "Yes."
+P0592 [default] "For six years."
+P0593 [default] "You can stop saying it."
+P0594 [default] "I don't think I can."
+P0595 [default] Kirya pushed the rope into his arms and started down the eastern trail. "Process your feelings while walking. We have a long way to go."
+P0596 [default] The maintained bridge ended after the orchard district. Beyond it, the forest returned to itself. Roots rose in walls. Ferns tall enough to hide houses crowded the slopes. The path became a series of old marks cut into bark and stone by generations of Lyrans traveling toward the coast.
+P0597 [default] Lyra had walked the upper portion before, but never beyond the warning cairn.
+P0598 [default] Kirya stepped over it without slowing.
+P0599 [default] "Do our parents know we're doing this?" Bok asked.
+P0600 [default] "Lyra's father knows she had somewhere to be."
+P0601 [default] "That is not what I asked."
+P0602 [default] "Then stop asking questions you don't want answered."
+P0603 [default] Lyra laughed and ran ahead.
+P0604 [default] For the first time since hearing six years, the number fell behind her.
+P0605 [default] 
+
+P0606 [default] STORY PAGE 27
+P0607 [default] ACT FIVE - ONE LAST MEMORY
+P0608 [default] The trees grew larger as the trail descended.
+P0609 [default] The trunks nearest the village were wide enough to hold homes. These were wide enough to hold neighborhoods. Their roots surfaced from the earth like the backs of sleeping mountains, creating ridges that climbed and dipped beneath fields of glowing moss.
+P0610 [default] Kirya led them through a split in one root and into a chamber of living wood. Pale insects drifted beneath the ceiling. Water fell in a thin silver curtain from a crack high above.
+P0611 [default] Lyra turned slowly. "How have I never been here?"
+P0612 [default] "You run past things," Bok said.
+P0613 [default] "I notice things."
+P0614 [default] "You noticed the dessert line from three terraces away."
+P0615 [default] "Exactly. Exceptional awareness."
+P0616 [default] Kirya found the old trail symbol carved near the chamber floor and pointed them toward a narrow opening.
+P0617 [default] They emerged onto a fallen trunk bridging a green ravine.
+P0618 [default] The trunk had been there so long that another forest grew along its back. Shrubs, flowers, and young silver trees bent in the wind far above the ravine floor.
+P0619 [default] Lyra climbed onto the highest point and spread her arms.
+P0620 [default] "Do not jump," Bok said.
+P0621 [default] "I wasn't going to."
+P0622 [default] "You looked like you were going to."
+P0623 [default] "I was appreciating the possibility."
+P0624 [default] Kirya passed between them. "If she jumps, grab the pack. It has the food."
+P0625 [default] "I can hear you."
+P0626 [default] "Good. Don't jump."
+P0627 [default] Lyra followed, laughing.
+P0628 [default] 
+
+P0629 [default] STORY PAGE 28
+P0630 [default] ACT FIVE - ONE LAST MEMORY
+P0631 [default] The first real obstacle was a break in the fallen trunk where lightning had split it years ago.
+P0632 [default] The gap was not enormous. It was merely enormous enough to make the ravine beneath it relevant.
+P0633 [default] Bok anchored the rope around a branch. "We cross one at a time."
+P0634 [default] Lyra stepped back.
+P0635 [default] "One at a time," he repeated.
+P0636 [default] She ran and jumped.
+P0637 [default] For one suspended instant, there was nothing beneath her. Wind lifted her hair. The far side seemed to pull away.
+P0638 [default] Then her hands caught the mossy edge. Bok lunged, but Lyra kicked against the trunk and hauled herself up before he reached her.
+P0639 [default] She rolled onto her back, laughing at the sky.
+P0640 [default] Kirya landed beside her a moment later with far more control.
+P0641 [default] Bok crossed using the rope.
+P0642 [default] "You know," he said when he reached them, "if the goal is to leave Lyr tomorrow, surviving today should be part of the plan."
+P0643 [default] "I survived."
+P0644 [default] "By luck."
+P0645 [default] "Luck is just skill that hasn't explained itself."
+P0646 [default] Kirya nodded solemnly. "That is the worst thing you've ever said."
+P0647 [default] They continued.
+P0648 [default] At the end of the trunk, the land dropped sharply toward the coast. Through distant breaks in the trees, a strip of luminous ocean appeared, blue as a blade.
+P0649 [default] Lyra stopped speaking.
+P0650 [default] The sight was brief. The trail turned, and the forest hid it again.
+P0651 [default] But now the air tasted faintly of salt.
+P0652 [default] 
+
+P0653 [default] STORY PAGE 29
+P0654 [default] ACT FIVE - ONE LAST MEMORY
+P0655 [default] The crystal descent began beneath an arch of roots.
+P0656 [default] Great mineral sheets pushed from the cliff at steep angles, translucent and pale violet. Rainwater polished them smooth. In places they formed natural slides that dropped from one forest shelf to the next.
+P0657 [default] Bok crouched and tested the nearest surface. "Wet."
+P0658 [default] Kirya sat on it. "Excellent."
+P0659 [default] "That was not approval."
+P0660 [default] She pushed off.
+P0661 [default] Her delighted shout followed her down the slope. She vanished around a bend, then called, "Clear!"
+P0662 [default] Lyra sat immediately.
+P0663 [default] Bok caught the back of her pack. "Wait."
+P0664 [default] "For what?"
+P0665 [default] He removed a thick leaf from his bag and tucked it beneath her. "So you don't tear half your clothes before leaving the planet."
+P0666 [default] Lyra looked back at him. "You planned for crystal slides?"
+P0667 [default] "I planned for you."
+P0668 [default] The words left them both still.
+P0669 [default] Then Kirya shouted from below, "If you two start being strange up there, I am coming back!"
+P0670 [default] Lyra shoved off.
+P0671 [default] The crystal sang beneath her. Forest light fractured around her in green, blue, and violet streaks. She flew down the curve, hit a shallow rise, and lifted into the air.
+P0672 [default] Kirya caught one of her arms when she landed. Momentum spun them both into a bank of soft fern.
+P0673 [default] Bok arrived safely moments later.
+P0674 [default] "Boring," Lyra said.
+P0675 [default] "Alive," he corrected.
+P0676 [default] 
+
+P0677 [default] STORY PAGE 30
+P0678 [default] ACT FIVE - ONE LAST MEMORY
+P0679 [default] They descended by crystal, rope, and root.
+P0680 [default] Each layer of the forest felt like a different world. High above, the leaves had caught moonlight. Here, near the lower cliffs, broad orange flowers opened to the rising sun. Tiny winged creatures slept inside them, wrapped in pollen.
+P0681 [default] Kirya dared Lyra to touch one.
+P0682 [default] Lyra did.
+P0683 [default] The flower sneezed.
+P0684 [default] A cloud of golden dust exploded over all three of them.
+P0685 [default] Bok stared at his yellow-covered arms. Kirya stared at Lyra.
+P0686 [default] Lyra's nose twitched.
+P0687 [default] She sneezed so hard a flock of long-tailed birds launched from a nearby tree.
+P0688 [default] Kirya collapsed against the cliff, laughing.
+P0689 [default] "Beautiful," Bok said, trying and failing to remain serious. "A fearless interstellar explorer. Defeated by a flower."
+P0690 [default] "I was ambushed."
+P0691 [default] "By pollen."
+P0692 [default] "Write an accurate report."
+P0693 [default] They washed in a clear pool beneath the next shelf. Bok splashed Lyra when she leaned too close. She retaliated. Kirya joined neither side and attacked both.
+P0694 [default] Soon all three were soaked, breathless, and laughing too loudly to hear the distant falls.
+P0695 [default] No one spoke about tomorrow.
+P0696 [default] For an hour, there was no tomorrow. There was only cold water, sun through leaves, and the familiar shape of each other's laughter.
+P0697 [default] 
+
+P0698 [default] STORY PAGE 31
+P0699 [default] ACT FIVE - ONE LAST MEMORY
+P0700 [default] At midday, they reached Sunroot Shelf.
+P0701 [default] The ledge projected beyond the forest wall, supported by golden roots gripping the cliff. Below, the land dropped through mist to a coast of black sand. The ocean stretched beyond it, luminous currents moving under the surface like slow lightning.
+P0702 [default] Lyra sat at the edge with her lunch forgotten in her lap.
+P0703 [default] "The oceans glow," she whispered.
+P0704 [default] Kirya sat beside her. "You already knew that."
+P0705 [default] "Knowing isn't the same as seeing."
+P0706 [default] Bok divided flatbread and fruit among them. "The current carries light-spores from the deep reefs."
+P0707 [default] Lyra looked at him. "You knew why?"
+P0708 [default] "There are books."
+P0709 [default] "You could have told me last night."
+P0710 [default] "You did not ask me last night."
+P0711 [default] "I announced it to the forest."
+P0712 [default] "I wasn't in the forest."
+P0713 [default] Kirya glanced between them. "He was at the party. Staring at -"
+P0714 [default] Bok handed her an entire piece of bread, pressing it gently but decisively into her mouth.
+P0715 [default] Lyra turned back to the sea.
+P0716 [default] Far offshore, something enormous broke the surface. A silver back rose, curved, and disappeared. Its wake lit the water in two sweeping lines.
+P0717 [default] Lyra stood so quickly that her food tipped into Bok's lap.
+P0718 [default] "What was that?"
+P0719 [default] "No local name," Bok said.
+P0720 [default] Her face lit with pure wonder.
+P0721 [default] "Then I found one already."
+P0722 [default] 
+
+P0723 [default] STORY PAGE 32
+P0724 [default] ACT FIVE - ONE LAST MEMORY
+P0725 [default] The trail from Sunroot Shelf narrowed along the cliff.
+P0726 [default] They crossed sideways in places, fingers hooked into crystal seams while the coast shone far below. Bok went first and tested each hold. Lyra followed. Kirya came last, claiming this placed her in the safest position if either of them slipped.
+P0727 [default] "How would you catch both of us?" Lyra asked.
+P0728 [default] "I would make a very persuasive effort."
+P0729 [default] The cliff curved inward and formed a hidden grove. Strange red fruit hung from short silver branches, each one covered in harmless soft spines.
+P0730 [default] Kirya reached for one.
+P0731 [default] Bok caught her wrist. "Those make your tongue numb."
+P0732 [default] "How numb?"
+P0733 [default] "You cannot speak for an hour."
+P0734 [default] Lyra and Bok exchanged a look.
+P0735 [default] Kirya narrowed her eyes. "Do not even think about it."
+P0736 [default] They both reached for the fruit.
+P0737 [default] Kirya chased them through the grove.
+P0738 [default] Lyra ducked beneath a branch, Bok hurdled a root, and all three came out on the other side with leaves in their hair and no fruit eaten.
+P0739 [default] The path ended at a suspended rope bridge, old enough that moss covered half the planks. Beyond it, mist poured through the trees.
+P0740 [default] The roar of water finally reached them.
+P0741 [default] Lyra's ears turned toward the sound.
+P0742 [default] Kirya rested a hand on the first rope.
+P0743 [default] "Almost there."
+P0744 [default] 
+
+P0745 [default] STORY PAGE 33
+P0746 [default] ACT FIVE - ONE LAST MEMORY
+P0747 [default] The bridge crossed a gorge cut deep into the cliff.
+P0748 [default] Water flashed below through layers of fog. Each step made the ropes creak. The morning's easy joking faded as they spread out and moved carefully.
+P0749 [default] Halfway across, Lyra stopped.
+P0750 [default] "Don't," Bok said from behind her.
+P0751 [default] "I haven't done anything."
+P0752 [default] "You are thinking about making it swing."
+P0753 [default] "I was thinking about the structural rhythm."
+P0754 [default] "Lyra."
+P0755 [default] She grinned and kept walking.
+P0756 [default] A gust rose from the gorge. The bridge tilted. Kirya whooped. Bok gripped both ropes and muttered something about preventable deaths.
+P0757 [default] On the far side, the mist thickened until the world ended a few paces ahead. The trail wound between giant crystals that emerged from the earth like tilted windows. Within them, trapped light shifted in slow bands.
+P0758 [default] Lyra saw reflections of the three of them walking together: green, black, and earth-toned shapes stretched across violet surfaces. For a moment every crystal held a different version of their final day.
+P0759 [default] In one, Kirya walked beside her.
+P0760 [default] In another, Bok reached toward her shoulder.
+P0761 [default] In the next, Lyra appeared alone.
+P0762 [default] She looked away.
+P0763 [default] The roar deepened into something they could feel in their ribs.
+P0764 [default] Kirya took Lyra's hand.
+P0765 [default] "Ready?"
+P0766 [default] Lyra squeezed back.
+P0767 [default] "No."
+P0768 [default] Together, they stepped through the mist.
+P0769 [default] 
+
+P0770 [default] STORY PAGE 34
+P0771 [default] ACT FIVE - ONE LAST MEMORY
+P0772 [default] Twin Moon Falls opened before them.
+P0773 [default] Two rivers emerged from opposite sides of the forest and met at the cliff's edge. For several shining lengths they braided together, one current pale as the white moon, the other stained red by mineral light. Then they separated in midair and fell in twin columns toward the black coast below.
+P0774 [default] The sun had risen behind the canopy, but both moons still hovered faintly above the horizon. Their reflections trembled inside the falling water.
+P0775 [default] Crystal shelves flanked the falls, catching spray and throwing rainbows into the mist. Far beneath, the rivers struck the sea with a continuous thunder that shook the stone under Lyra's feet.
+P0776 [default] She could not speak.
+P0777 [default] Kirya watched her face and smiled.
+P0778 [default] Bok stood a few steps back, breathing hard from the climb. The sight seemed to quiet him too.
+P0779 [default] Lyra moved to the overlook. The entire journey lay behind her in layers: high forest canopy, descending roots, bright crystal slopes, golden shelf, dark coast. Somewhere beyond the green horizon stood her home. Somewhere above the blue horizon waited the shuttle.
+P0780 [default] "Why is it called the Last Fall?" she asked.
+P0781 [default] Bok answered softly. "Because it is the last fresh water to leave the high forest before the sea."
+P0782 [default] Kirya joined Lyra at the edge. "And because after you see it, every other waterfall is disappointing."
+P0783 [default] Lyra laughed, but tears had already brightened her eyes.
+P0784 [default] "Thank you," she said.
+P0785 [default] This time, neither friend made it into a joke.
+P0786 [default] 
+
+P0787 [default] STORY PAGE 35
+P0788 [default] ACT FIVE - ONE LAST MEMORY
+P0789 [default] They stayed for hours.
+P0790 [default] They climbed down to a lower crystal shelf where the spray soaked their clothes. Lyra stood beneath the edge of the pale current until the water drove her back, shrieking. Kirya found a shallow chute and declared it a slide. Bok objected for nearly a minute before following them down.
+P0791 [default] They discovered a cave behind the red fall, its walls filled with ancient hand marks from other young travelers who had made the same final-day pilgrimage without knowing it.
+P0792 [default] Lyra pressed her palm beside them.
+P0793 [default] "That doesn't stay," Bok said. Water was already washing the print away.
+P0794 [default] "I know."
+P0795 [default] She pressed it there anyway.
+P0796 [default] At the top again, they lay on warm stone and watched cloud-creatures drift over the ocean. Kirya named each shape incorrectly. Bok corrected her until Lyra threatened to throw both of them into the falls.
+P0797 [default] The day stretched, golden and impossible.
+P0798 [default] Eventually the white moon faded from the sky. The red followed.
+P0799 [default] Kirya went to refill their water flasks at a quiet pool above the drop.
+P0800 [default] Lyra remained at the overlook.
+P0801 [default] Bok sat beside her, leaving a careful distance between them.
+P0802 [default] For a while, he said nothing.
+P0803 [default] Lyra knew him well enough to hear the effort in his silence.
+P0804 [default] "You can ask," she said.
+P0805 [default] "Ask what?"
+P0806 [default] "Whatever you've been trying to ask since you woke up."
+P0807 [default] He looked toward the falling water.
+P0808 [default] "It wasn't since I woke up."
+P0809 [default] 
+
+P0810 [default] STORY PAGE 36
+P0811 [default] ACT FIVE - ONE LAST MEMORY
+P0812 [default] Bok's hands closed around the edge of the stone.
+P0813 [default] "I've been trying to ask for years."
+P0814 [default] Lyra's heart sank before he said anything more. Not because she felt nothing, but because she finally saw every moment she had misunderstood.
+P0815 [default] The carved shuttle on her shelf.
+P0816 [default] The repaired strap on her climbing bag.
+P0817 [default] The drink held too carefully at the party.
+P0818 [default] "Bok..."
+P0819 [default] "I know you're going." He forced the words past the roar of the falls. "I know you decided before anyone could talk you out of it. I am not asking you to stay."
+P0820 [default] He turned to her.
+P0821 [default] "I love you. I think I always have. Since we were pups. Maybe before I knew what it meant."
+P0822 [default] Lyra's ears lowered.
+P0823 [default] "I care about you," she said. "More than I knew how to say. Maybe more than I let myself notice."
+P0824 [default] Hope hurt across his face.
+P0825 [default] She did not let it become a promise.
+P0826 [default] "But my mind is made up. I can't ask you to wait six years. I can't leave you with words I don't know how to keep."
+P0827 [default] "You don't have to ask."
+P0828 [default] "Bok."
+P0829 [default] "I just needed you to know. Once. Before you went somewhere I couldn't say it."
+P0830 [default] Lyra reached for his hand.
+P0831 [default] "Then I know."
+P0832 [default] They sat together while the falls thundered beside them, both wishing that honesty could hurt less simply because it was kind.
+P0833 [default] 
+
+P0834 [default] STORY PAGE 37
+P0835 [default] ACT FIVE - ONE LAST MEMORY
+P0836 [default] Kirya returned slowly enough to give them time.
+P0837 [default] Lyra stood first. She squeezed Bok's hand, then released it.
+P0838 [default] "We should go," she said. "My shuttle leaves at first light."
+P0839 [default] "I know."
+P0840 [default] She walked toward the trail, head lowered against the mist.
+P0841 [default] Kirya waited near the crystals. As Lyra passed, Kirya searched her face, understood enough, and said nothing.
+P0842 [default] Bok remained at the overlook.
+P0843 [default] The two girls had almost reached the trail when his voice came, too quiet for Lyra beneath the falls.
+P0844 [default] "Then I'll follow."
+P0845 [default] Kirya heard.
+P0846 [default] She looked back.
+P0847 [default] Bok stood alone against the vast bright water, no longer uncertain. His promise was not a plea for Lyra to change. It was a decision of his own.
+P0848 [default] Kirya held his gaze for a moment.
+P0849 [default] Then she nodded once and followed Lyra into the mist.
+P0850 [default] On the return climb, Bok eventually caught up. No one mentioned the confession. Kirya complained about the ascent. Lyra stole the last piece of fruit. Bok warned them away from the numbing berries again.
+P0851 [default] Their laughter came back, gentler now.
+P0852 [default] The day had changed them, but it had not broken the shape of their friendship.
+P0853 [default] By sunset, the high canopy appeared above them.
+P0854 [default] Home was close.
+P0855 [default] So was morning.
+P0856 [default] 
+
+P0857 [default] STORY PAGE 38
+P0858 [default] ACT SIX - THE ONES WHO STAY
+P0859 [default] The final bridge into the village glowed beneath the rising moons.
+P0860 [default] Lyra walked between Kirya and Bok, exhausted, damp, and streaked with pollen that had somehow survived the pool. For several minutes, none of them spoke.
+P0861 [default] Then Kirya nudged Lyra with her shoulder.
+P0862 [default] "You know... I'm following you too."
+P0863 [default] Lyra laughed. "You hate traveling."
+P0864 [default] "I hate missing my best friend more."
+P0865 [default] "You complained for an hour about coming to High Forest."
+P0866 [default] "That bridge was crowded. Space has no crowds."
+P0867 [default] Bok looked upward. "Space has colony ships."
+P0868 [default] "Then I will complain magnificently."
+P0869 [default] Lyra's smile wavered. "You can't just decide to follow me."
+P0870 [default] "You did."
+P0871 [default] "I was invited."
+P0872 [default] "Details. I'll train. I'll earn passage. I'll find a ship. Wherever you go, I'll get there as soon as I can."
+P0873 [default] Lyra stopped on the bridge.
+P0874 [default] Kirya faced her. The teasing remained in her eyes, but the promise beneath it was real.
+P0875 [default] Lyra pulled her into a hug.
+P0876 [default] Kirya made an offended sound. "Careful. You smell like wet cliff."
+P0877 [default] Bok tried to pass around them.
+P0878 [default] Lyra caught his wrist and pulled him in too.
+P0879 [default] For one moment, the three of them stood tangled together above the glowing forest.
+P0880 [default] "This is humiliating," Bok murmured.
+P0881 [default] "You love it," Kirya said.
+P0882 [default] He did not deny it.
+P0883 [default] 
+
+P0884 [default] STORY PAGE 39
+P0885 [default] ACT SIX - THE ONES WHO STAY
+P0886 [default] The village knew before they returned.
+P0887 [default] News had crossed the bridges faster than they had: Commander Alsire's daughter was leaving Lyr. The colony mission would last six years. The shuttle departed at dawn.
+P0888 [default] Neighbors called to Lyra as she passed. Some offered travel food. Others offered advice, protective charms, written messages for relatives scattered on distant stations. The hunter from the party clasped her shoulder and declared that she had finally found something capable of slowing her down.
+P0889 [default] "Vacuum?" Lyra asked.
+P0890 [default] "Your mother's packing list."
+P0891 [default] At her door, Bok stopped.
+P0892 [default] "I'll see you in the morning," he said.
+P0893 [default] Lyra nodded. "Morning."
+P0894 [default] There was too much behind the word, so they left it alone.
+P0895 [default] Kirya touched Lyra's cheek with hers, a brief familiar greeting turned farewell. "Sleep."
+P0896 [default] "You first."
+P0897 [default] "I have to choose which of your clothes become mine."
+P0898 [default] "Touch the green jacket and I will turn the shuttle around."
+P0899 [default] "Safe travels, then."
+P0900 [default] Kirya walked away before her smile could fail.
+P0901 [default] Inside, Lyron had gone to complete launch checks. Lyra's bag waited closed beside the door.
+P0902 [default] Her mother sat at the table alone, repairing a loose seam on Lyra's travel coat.
+P0903 [default] "You're covered in gold," she said.
+P0904 [default] "A flower attacked me."
+P0905 [default] Her mother nodded as if this explained everything. "Wash first. Then come sit with me."
+P0906 [default] 
+
+P0907 [default] STORY PAGE 40
+P0908 [default] ACT SIX - THE ONES WHO STAY
+P0909 [default] Later, Lyra found her mother on the open balcony.
+P0910 [default] The repaired coat lay folded beside her. Two cups of Ciep plum tea steamed on the rail.
+P0911 [default] Lyra sat and wrapped both hands around hers.
+P0912 [default] "Are you angry that I'm going?" she asked.
+P0913 [default] Her mother looked surprised. "No."
+P0914 [default] "You can be."
+P0915 [default] "I am many things. Angry is not one of them."
+P0916 [default] "Afraid?"
+P0917 [default] "Yes. Proud. Jealous, perhaps. Relieved that you have found your road. Grieved that it begins tomorrow. Love rarely arrives as one feeling at a time."
+P0918 [default] Lyra lowered her eyes to the tea.
+P0919 [default] Her mother watched the distant landing lights through the trees. "Your father inspires you."
+P0920 [default] "He does."
+P0921 [default] "He inspired me too. That is one of the reasons I loved him. He could look beyond the horizon and make the unknown sound as though it were waiting for us personally."
+P0922 [default] She smiled at the memory.
+P0923 [default] "But inspiration is not the same as understanding."
+P0924 [default] Lyra listened.
+P0925 [default] "Travel gives every day to the traveler," her mother said. "New work. New danger. New people. New skies. The one who stays receives the same room, the same empty chair, and the same question each morning: Is today the day they come home?"
+P0926 [default] 
+
+P0927 [default] STORY PAGE 41
+P0928 [default] ACT SIX - THE ONES WHO STAY
+P0929 [default] Her mother's voice stayed gentle.
+P0930 [default] "The hardest part of loving someone who travels is realizing that time moves differently for the one who stays."
+P0931 [default] Lyra stared into the dark tea.
+P0932 [default] "For your father, the months fill themselves. For us, we feel the shape of what is missing. He does not mean to forget. Travelers rarely do. But birthdays become transmissions sent late. Old jokes lose their moment. A room changes. A person changes. Then the traveler returns carrying wonders and is surprised that home did not remain exactly where they left it."
+P0933 [default] "I don't want to do that to you."
+P0934 [default] "You will," her mother said, without cruelty. "And we will do it to you. Life here will continue. Yours will continue elsewhere. Love does not prevent that. It asks us to forgive it."
+P0935 [default] Lyra's eyes filled.
+P0936 [default] "Then how do people keep doing this?"
+P0937 [default] Her mother reached over and rested a hand against her cheek.
+P0938 [default] "By remembering that distance is not abandonment. By returning honestly. By letting the people we love become someone new."
+P0939 [default] Lyra leaned into her palm.
+P0940 [default] "And by sending your mother more messages than your father does."
+P0941 [default] Lyra laughed through the first tear. "I can do that."
+P0942 [default] "Good."
+P0943 [default] They sat until the tea cooled, listening to the familiar night sounds of Lyr.
+P0944 [default] Lyra tried to memorize them.
+P0945 [default] Her mother let her try.
+P0946 [default] 
+
+P0947 [default] STORY PAGE 42
+P0948 [default] ACT SEVEN - THE FIRST LEAVING
+P0949 [default] Morning arrived without asking permission.
+P0950 [default] The entire village crowded the landing shelf. Bridges overflowed with neighbors holding lanterns against the blue dawn. Children sat on shoulders. Elders claimed the front rail. The cooks from High Forest had somehow sent a final parcel of smoked river fish.
+P0951 [default] Lyra wore her travel coat and one personal case across her back.
+P0952 [default] Lyron waited at the shuttle ramp, transformed once more into Commander Alsire except for the softness in his eyes whenever he looked at her.
+P0953 [default] Lyra moved through the goodbyes slowly.
+P0954 [default] The older hunter pressed a small trail token into her hand. The baker promised to keep Bok too busy to brood. Three children demanded descriptions of every alien animal she saw. Someone asked her to bring back rain.
+P0955 [default] Her mother embraced her last.
+P0956 [default] No speech. No warning. Only a long, quiet hold.
+P0957 [default] "Return honestly," her mother whispered.
+P0958 [default] "I will."
+P0959 [default] Bok stood behind the others, hands in his pockets. When Lyra reached him, he offered a smile that did not ask for anything.
+P0960 [default] "Six years," he said.
+P0961 [default] She groaned. "You ruined it."
+P0962 [default] "I had to say it once more."
+P0963 [default] "I'll come back before you learn better jokes."
+P0964 [default] "Then hurry."
+P0965 [default] Their hands met briefly between them.
+P0966 [default] This time, Lyra noticed.
+P0967 [default] 
+
+P0968 [default] STORY PAGE 43
+P0969 [default] ACT SEVEN - THE FIRST LEAVING
+P0970 [default] Kirya refused to cry where Lyra could see her.
+P0971 [default] She climbed onto the rail instead and cupped both hands around her mouth.
+P0972 [default] "Bring me something weird!"
+P0973 [default] Lyra backed toward the ramp, laughing. "That is not specific enough!"
+P0974 [default] "You'll know it when it bites you!"
+P0975 [default] "You are not getting a biting present!"
+P0976 [default] "Then don't come back!"
+P0977 [default] Her voice broke on the final word.
+P0978 [default] Lyra's smile trembled. She turned before her own face could betray her and ran up the ramp.
+P0979 [default] The shuttle door began to close.
+P0980 [default] Through the narrowing space she saw her mother lift one hand, Bok standing quietly beside her, and Kirya still balanced above everyone, shouting promises into the engine noise.
+P0981 [default] The door sealed.
+P0982 [default] For one heartbeat, Lyra stood in the small cabin and heard nothing but her own breathing.
+P0983 [default] Then the engines rose.
+P0984 [default] She threw herself into the seat beside Lyron and fastened the harness with shaking hands.
+P0985 [default] The shuttle lifted through a storm of leaves and light.
+P0986 [default] Lyra pressed toward the window. The landing shelf fell away. Bridges became threads. Homes became lanterns. The colossal trees that had defined the limits of her world sank into one continuous green canopy.
+P0987 [default] Pure excitement swept through her.
+P0988 [default] "We're flying!"
+P0989 [default] Lyron laughed. "We have not reached the difficult part."
+P0990 [default] "This is already the best part!"
+P0991 [default] Lyr opened beneath them.
+P0992 [default] 
+
+P0993 [default] STORY PAGE 44
+P0994 [default] ACT SEVEN - THE FIRST LEAVING
+P0995 [default] The shuttle climbed beyond the clouds.
+P0996 [default] For a few radiant moments, Lyra saw everything she had dreamed of: the curved horizon, the oceans burning electric blue, the forests gathered like dark green continents beneath the twin moons. Sunlight caught the atmosphere in a thin silver arc.
+P0997 [default] Then the color fell away.
+P0998 [default] The engine vibration softened as the shuttle entered orbit.
+P0999 [default] Outside the window, there was no wind. No birds. No branches moving against the stars. The stars themselves did not shimmer. They waited in perfect, merciless stillness.
+P1000 [default] And between them was nothing.
+P1001 [default] Not darkness as Lyra knew it beneath the trees, where darkness always contained roots, water, breathing things, and the promise of morning.
+P1002 [default] This darkness had no edge.
+P1003 [default] The planet slipped lower in the window.
+P1004 [default] Empty space opened above it, below it, around it - an endless absence with no surface to stand on and no horizon to stop the eye.
+P1005 [default] Lyra's excitement vanished.
+P1006 [default] Her breath shortened. Her claws pressed into the seat. Her ears lowered until they nearly disappeared into her hair.
+P1007 [default] Every dream she had named in the forest remained out there.
+P1008 [default] But now the distance between those dreams was visible.
+P1009 [default] It was not beautiful.
+P1010 [default] It was empty.
+P1011 [default] "Dad..."
+P1012 [default] Lyron turned.
+P1013 [default] One look at her face, and he understood.
+P1014 [default] Lyra did not know the word kenophobia. She did not know that fear could be shaped like vastness, or that a person could ache for walls, branches, gravity, anything close enough to touch.
+P1015 [default] She knew only that the universe was larger than wonder had ever warned her.
+P1016 [default] Lyron reached across the silence and took her hand.
+P1017 [default] Outside, the stars did not move.
+P1018 [default] Cut to black.
+P1019 [default] END OF EPISODE ONE

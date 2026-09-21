@@ -1,0 +1,117 @@
+{
+  "scenario": "comic-page",
+  "started_at": "2026-09-20T11:20:25.354Z",
+  "steps": [
+    {
+      "step": "comic_page",
+      "plan": {
+        "id": "dbd3d7ec-e796-4657-9a5c-f0a662db394f",
+        "revision_id": "a14afd1e-73df-4c27-9043-29d324b44a06",
+        "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+        "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+        "production_id": "38cc2c18-414d-4ee2-bc61-76a23938b3af",
+        "storyboard_revision_id": "6a5751f0-b7cf-43fa-b409-a796b9d4200f",
+        "style_revision_id": "eb3dc8b5-037e-48b9-9b1f-9b324e9976e8",
+        "input": {
+          "size": "1024x1536",
+          "quality": "low",
+          "direction": "ltr",
+          "entry_ids": [
+            "53cf4000-253a-4a98-809e-b95c46a9344f"
+          ],
+          "max_cost_usd": 0.8,
+          "reference_ids": [
+            "bb23ef43-74d1-43e6-bb4d-a18a0c0bc456"
+          ],
+          "creative_brief": "Single-panel page: Nara has just stepped through the north door of the abandoned greenhouse in 2044 and stops, seeing the empty tin box between the exposed roots of the central orange tree. Late dust light through broken southern panes. Quiet discovery.",
+          "replaces_page_id": null,
+          "expected_storyboard_revision_id": "6a5751f0-b7cf-43fa-b409-a796b9d4200f"
+        },
+        "input_manifest": [
+          {
+            "id": "f06b4ca8-e97f-4f37-8b55-552466670421",
+            "kind": "moment",
+            "label": "Nara steps in and sees the empty box",
+            "entry_id": "53cf4000-253a-4a98-809e-b95c46a9344f",
+            "event_id": "935a96e1-783a-482c-8d3e-ed59d162b9d7",
+            "revision_id": "5ea5708b-f18d-4bf6-8348-1c95b25a9504",
+            "content_hash": "b884c0bd29c44788f6b1d8b538d43d457e04b89e6527140ae977ef7e040575ba",
+            "storage_path": "accounts/038137b7-4460-4020-8f0c-427a0b2ee96f/artifacts/f06b4ca8-e97f-4f37-8b55-552466670421/revisions/5ea5708b-f18d-4bf6-8348-1c95b25a9504/capture/b884c0bd29c44788f6b1d8b538d43d457e04b89e6527140ae977ef7e040575ba.png",
+            "dialogue_associations": []
+          },
+          {
+            "id": "bb23ef43-74d1-43e6-bb4d-a18a0c0bc456",
+            "kind": "reference",
+            "label": "Nara Sen (root)",
+            "artifact_id": "4d17ba48-2ac2-4b71-ae69-9bf417c7881e",
+            "revision_id": "044f6f42-0938-4b54-ab4f-746ea812e590",
+            "content_hash": "e8e1a943df4797ab9704bc5c450b8895e95490544080e9a3249b3911e7b8298b",
+            "storage_path": "accounts/038137b7-4460-4020-8f0c-427a0b2ee96f/artifacts/4d17ba48-2ac2-4b71-ae69-9bf417c7881e/revisions/e6d0bd70-f24f-4050-9dc6-67dbbcca987e/reference/e8e1a943df4797ab9704bc5c450b8895e95490544080e9a3249b3911e7b8298b.png",
+            "artifact_revision_id": "e6d0bd70-f24f-4050-9dc6-67dbbcca987e"
+          }
+        ],
+        "prompt": "Media style: illustrated. Quiet illustrated realism with weathered glass, soft dust light and restrained colour; verification project.\nPalette: Charcoal, brass, faded orange, cold blue\nLighting: Diffuse daylight through broken panes\nMaterials and line: Ink line with muted wash\n\nCreate exactly one finished comic page, 1024x1536 pixels. Reading direction left to right. Use 1 ordered panels corresponding to the supplied captured moments. Keep readable panel separation and coherent spatial relationships. Preserve identity from the following reference plates.\n\nInput 1: ordered panel composition and staging — Nara steps in and sees the empty box\nInput 2: canonical identity reference — Nara Sen (root)\n\nProduce clean page ART ONLY: no lettering, dialogue, speech balloons, caption boxes, sound effects, labels or watermark. Leave clear negative space for separately authored text overlays. The application adds exact canonical dialogue later.\n\nPage direction and composition brief: Single-panel page: Nara has just stepped through the north door of the abandoned greenhouse in 2044 and stops, seeing the empty tin box between the exposed roots of the central orange tree. Late dust light through broken southern panes. Quiet discovery.",
+        "request_hash": "cbbc5933c5766a629f374e31ab926992f4ffe49ec0db9d86922b54d2b3ec4016",
+        "pricing_evidence": {
+          "model": "gpt-image-2",
+          "source": "https://developers.openai.com/api/docs/pricing#image-generation",
+          "checked_at": "2026-09-19",
+          "estimate_status": "reported_usage_estimate_not_invoice",
+          "input_image_count": 2,
+          "text_input_per_million": 5,
+          "image_input_per_million": 8,
+          "reserve_recommended_usd": 0.72,
+          "image_output_per_million": 30,
+          "image_output_estimate_usd": 0.009000000000000001,
+          "image_output_estimate_method": "area_scaled_square_price_estimate",
+          "conservative_text_estimate_usd": 0.006205
+        },
+        "status": "proposed",
+        "actor_user_id": "0d300b07-5c90-4d42-a29b-8027b501eaab",
+        "created_at": "2026-09-20T11:20:26.711Z",
+        "approved_at": null
+      },
+      "operation": {
+        "id": "82350f8e-4671-4600-a065-9ef9693f7b88",
+        "status": "succeeded",
+        "error_code": null,
+        "operation_type": "comic.page",
+        "result": {
+          "page_id": "a9dd36c8-7fdb-4597-94bd-6bdb73bcde14",
+          "artifact_id": "82e4898b-8cb1-4cd9-840c-75fe85ec2883",
+          "page_revision_id": "03a8b639-f7d2-4a09-a1a1-aa2060e2721e",
+          "layout_review_required": true
+        },
+        "plan_id": "dbd3d7ec-e796-4657-9a5c-f0a662db394f",
+        "format": null
+      },
+      "page": {
+        "id": "a9dd36c8-7fdb-4597-94bd-6bdb73bcde14",
+        "revision_id": "03a8b639-f7d2-4a09-a1a1-aa2060e2721e",
+        "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+        "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+        "production_id": "38cc2c18-414d-4ee2-bc61-76a23938b3af",
+        "plan_id": "dbd3d7ec-e796-4657-9a5c-f0a662db394f",
+        "artifact_id": "82e4898b-8cb1-4cd9-840c-75fe85ec2883",
+        "artifact_revision_id": "0d7df3f0-9170-4c0a-b0ec-d0223698178d",
+        "validation": {
+          "model": "gpt-image-2",
+          "decoded": true,
+          "input_image_count": 2,
+          "exact_output_count": true,
+          "expected_dimensions": true,
+          "layout_review_required": true,
+          "output_has_no_lettering": "human_review_required",
+          "lettering_review_required": true
+        },
+        "operation_id": "82350f8e-4671-4600-a065-9ef9693f7b88",
+        "created_at": "2026-09-20T11:20:49.701Z",
+        "width": 1024,
+        "height": 1536,
+        "content_hash": "98f15497ea3889e069d497165703b69b3db0dc5c7dd9f99c444f6d49d6c8f3e1"
+      }
+    }
+  ],
+  "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+  "finished_at": "2026-09-20T11:20:56.853Z"
+}

@@ -1,0 +1,2163 @@
+{
+  "captured_at": "2026-09-20T05:33:20.669Z",
+  "project": {
+    "id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+    "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+    "revision_id": "99e868b4-b855-4d1a-a49a-2b73287aee2c",
+    "schema_version": "1.0",
+    "name": "[Verification] Last Train",
+    "description": "Authorized original verification story: aliases, distinct siblings, bilingual speech, and an unknown speaker. Real provider execution only.",
+    "status": "active",
+    "created_at": "2026-09-19T19:05:55.979Z",
+    "updated_at": "2026-09-19T19:05:55.979Z"
+  },
+  "sources": [
+    {
+      "id": "c8231638-cd4d-464b-8274-93dc616b5681",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98",
+      "schema_version": "1.0",
+      "title": "The Last Train to Salt Quay — verification input",
+      "authored_text": "THE LAST TRAIN TO SALT QUAY\n\nAt 21:10, rain rattled the glass roof of Salt Quay station. Mira Vale, the night dispatcher, stood inside the ticket booth in a yellow raincoat. Her younger brother Milo Vale waited on the platform, holding a red toolbox. Everyone at the station called Mira \"Sparrow\"; Milo never used that nickname for himself.\n\nMilo tapped the booth window. \"Sparrow, the signal is green, but the bridge is still open.\"\n\nMira lifted the radio. \"Stop the inbound train at marker six.\"\n\nOnly static answered. Across the tracks, a painted sign read STOP HERE FOR TICKETS.\n\n\"¿Me escuchas?\" Mira asked into the radio.\n\nFrom somewhere beyond the dark luggage room, an unseen person said, \"The cable was cut.\"\n\nNeither sibling could see who had spoken. Milo set the toolbox beside the booth door and ran toward the manual signal lever. Mira remained inside, watching the empty track.\n\n\"Don't cross the rails,\" she called. \"Use the footbridge.\"\n\nMilo turned toward the stairs. The toolbox stayed where he had left it. Far out in the rain, a train sounded its horn. It had not yet reached marker six.\n",
+      "content_hash": "8c7dbb917908e9e41c253d40cf043c6ab269b3ad1d6e281aeb728d5e4e35367b",
+      "origin": "authored",
+      "created_at": "2026-09-19T19:06:17.760Z"
+    }
+  ],
+  "source_uploads": [],
+  "entities": [
+    {
+      "id": "0ad0437e-9b9e-4789-bf06-d28bb1627b02",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "f3619da3-f03c-47eb-af2e-18fd2764c68d",
+      "schema_version": "1.0",
+      "entity_kind": "other",
+      "tag": "o1",
+      "display_name": "bridge",
+      "aliases": [],
+      "summary": "A bridge reported by Milo as still open. Whether it is the same structure as the footbridge is unknown.",
+      "appearance": "",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "\"Sparrow, the signal is green, but the bridge is still open.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "1a8037fa-f92d-445e-88ca-0eb8434de074",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "58910efe-1082-4909-b1fe-6943bbacef9a",
+      "schema_version": "1.0",
+      "entity_kind": "other",
+      "tag": "o2",
+      "display_name": "signal",
+      "aliases": [],
+      "summary": "Signal reported by Milo as green.",
+      "appearance": "",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "\"Sparrow, the signal is green, but the bridge is still open.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "1b4b1e4a-c4a5-4058-b9c9-865b8c71f73e",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "1c76d410-e9ae-4899-b872-3eec08a3b8f5",
+      "schema_version": "1.0",
+      "entity_kind": "location",
+      "tag": "l1",
+      "display_name": "Salt Quay station",
+      "aliases": [],
+      "summary": "Rail station where the events occur.",
+      "appearance": "Has a glass roof.",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "At 21:10, rain rattled the glass roof of Salt Quay station.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "2ea37657-a56f-4149-a193-11eb3c26b1f0",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "693bd708-6f76-4be5-833c-825342cb1021",
+      "schema_version": "1.0",
+      "entity_kind": "location",
+      "tag": "l8",
+      "display_name": "rails",
+      "aliases": [
+        "tracks"
+      ],
+      "summary": "Rail area Mira tells Milo not to cross.",
+      "appearance": "",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "Across the tracks, a painted sign read STOP HERE FOR TICKETS.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "\"Don't cross the rails,\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "9b1ce468-0489-4954-be00-3ebe79dfaa99",
+      "schema_version": "1.0",
+      "entity_kind": "cast",
+      "tag": "c1",
+      "display_name": "Mira Vale",
+      "aliases": [
+        "Sparrow"
+      ],
+      "summary": "Night dispatcher at Salt Quay station; inside the ticket booth during the described events.",
+      "appearance": "In a yellow raincoat, standing inside the ticket booth.",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "Mira Vale, the night dispatcher, stood inside the ticket booth in a yellow raincoat.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "Everyone at the station called Mira \"Sparrow\";",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "4ad58a01-582d-4224-8e85-d82368b63ab9",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "4faf77cc-672b-4012-86da-43be4d3145b4",
+      "schema_version": "1.0",
+      "entity_kind": "vehicle",
+      "tag": "v1",
+      "display_name": "inbound train",
+      "aliases": [
+        "train"
+      ],
+      "summary": "A train that Mira attempts to stop at marker six; later heard sounding its horn far out in the rain.",
+      "appearance": "",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "\"Stop the inbound train at marker six.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "Far out in the rain, a train sounded its horn. It had not yet reached marker six.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "65bb85a1-983e-4fa2-b7b6-5573a245e399",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "bca185d6-b3d0-4efe-81b5-0195d4b45563",
+      "schema_version": "1.0",
+      "entity_kind": "prop",
+      "tag": "p1",
+      "display_name": "red toolbox",
+      "aliases": [
+        "toolbox"
+      ],
+      "summary": "Toolbox initially held by Milo and later left beside the booth door.",
+      "appearance": "Red.",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "holding a red toolbox.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "Milo set the toolbox beside the booth door",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "The toolbox stayed where he had left it.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "established",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "7794ec77-1cf6-4b91-9918-f1f7b1bb5bdc",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "6aab96b2-26b4-4117-8d00-c06411e9446b",
+      "schema_version": "1.0",
+      "entity_kind": "other",
+      "tag": "o3",
+      "display_name": "stairs",
+      "aliases": [],
+      "summary": "Stairs toward which Milo turns after Mira tells him to use the footbridge.",
+      "appearance": "",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "Milo turned toward the stairs.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "ad388c38-b867-49cd-9204-2327c7b00e45",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "64bfb357-55f2-4cf1-a44d-25d3c8f96111",
+      "schema_version": "1.0",
+      "entity_kind": "location",
+      "tag": "l5",
+      "display_name": "manual signal lever",
+      "aliases": [],
+      "summary": "Lever toward which Milo runs.",
+      "appearance": "",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "ran toward the manual signal lever",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "b4a9f2ec-e38b-4add-914e-1a51183eca6e",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "1777d9b2-5b06-4fdc-b92d-67e2fa9195d8",
+      "schema_version": "1.0",
+      "entity_kind": "location",
+      "tag": "l2",
+      "display_name": "ticket booth",
+      "aliases": [],
+      "summary": "Booth inside Salt Quay station where Mira stands.",
+      "appearance": "",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "stood inside the ticket booth",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "Milo tapped the booth window.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "be2ca3cb-18d3-4c76-bfdb-c110b937123a",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "10b8ee4b-b83f-4226-b63f-6e933cbc0d4e",
+      "schema_version": "1.0",
+      "entity_kind": "location",
+      "tag": "l6",
+      "display_name": "footbridge",
+      "aliases": [],
+      "summary": "Bridge Mira tells Milo to use instead of crossing the rails.",
+      "appearance": "",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "\"Use the footbridge.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "c3b178b8-b70c-48d0-b493-890af7eb3557",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "ebd34da6-7ddf-4009-b3c0-feeb0dfcfde4",
+      "schema_version": "1.0",
+      "entity_kind": "cast",
+      "tag": "c2",
+      "display_name": "Milo Vale",
+      "aliases": [],
+      "summary": "Mira Vale's younger brother; on the platform at first, holding a red toolbox.",
+      "appearance": "",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "Her younger brother Milo Vale waited on the platform, holding a red toolbox.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "Milo never used that nickname for himself.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "cfaf9bf4-5596-49d4-9976-e67b5c805346",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "6c855652-d74a-4fa0-b46f-cc900ed7c395",
+      "schema_version": "1.0",
+      "entity_kind": "location",
+      "tag": "l4",
+      "display_name": "dark luggage room",
+      "aliases": [
+        "luggage room"
+      ],
+      "summary": "Area beyond which the unseen person speaks.",
+      "appearance": "Dark.",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "From somewhere beyond the dark luggage room, an unseen person said, \"The cable was cut.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "dce1e2f8-76b9-4767-9b40-58af8ece334f",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "62dd8174-0565-4c3f-b0a7-0ccef5553002",
+      "schema_version": "1.0",
+      "entity_kind": "cast",
+      "tag": "c3",
+      "display_name": "Unseen person",
+      "aliases": [
+        "unseen speaker"
+      ],
+      "summary": "An unidentified person somewhere beyond the dark luggage room who says the cable was cut.",
+      "appearance": "Unseen.",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "From somewhere beyond the dark luggage room, an unseen person said, \"The cable was cut.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "Neither sibling could see who had spoken.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unresolved",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "df532353-ad9c-4b86-91f0-ab772063ef86",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "550b18ea-306c-4823-b230-bf996f804481",
+      "schema_version": "1.0",
+      "entity_kind": "prop",
+      "tag": "p2",
+      "display_name": "radio",
+      "aliases": [],
+      "summary": "Radio used by Mira in an attempt to contact someone about the inbound train.",
+      "appearance": "",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "Mira lifted the radio.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "Only static answered.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "e0ccfc5b-4e60-4d81-8b89-d88ae6d07b1b",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "6d18e42d-0435-4cb1-aa62-676a5dab94c5",
+      "schema_version": "1.0",
+      "entity_kind": "location",
+      "tag": "l3",
+      "display_name": "platform",
+      "aliases": [],
+      "summary": "Platform at Salt Quay station where Milo initially waits.",
+      "appearance": "",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "waited on the platform, holding a red toolbox.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "edfffcc6-e67b-4581-91d9-60473c7a47f3",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "c429dadf-8a06-4f03-a888-f8f4c1fb87c2",
+      "schema_version": "1.0",
+      "entity_kind": "location",
+      "tag": "l7",
+      "display_name": "marker six",
+      "aliases": [],
+      "summary": "Rail marker where Mira wants the inbound train stopped; the train has not yet reached it by the end of the passage.",
+      "appearance": "",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "\"Stop the inbound train at marker six.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "It had not yet reached marker six.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    },
+    {
+      "id": "f9539234-46e6-4468-b85a-cd19e29a479d",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "8dacddaf-c753-408a-a2d7-069d884882cf",
+      "schema_version": "1.0",
+      "entity_kind": "prop",
+      "tag": "p3",
+      "display_name": "STOP HERE FOR TICKETS sign",
+      "aliases": [
+        "painted sign"
+      ],
+      "summary": "Painted sign across the tracks.",
+      "appearance": "Painted with the words STOP HERE FOR TICKETS.",
+      "psychology": "",
+      "voice": "",
+      "evidence": [
+        {
+          "quote": "Across the tracks, a painted sign read STOP HERE FOR TICKETS.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:26.557Z",
+      "identity_status": "unreviewed",
+      "library_resource_id": null,
+      "library_revision_id": null
+    }
+  ],
+  "events": [
+    {
+      "id": "05b1cf07-9ac9-456b-b7e6-b49348209a62",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "73d86f2a-b2de-4467-a490-ed3c359f0cb5",
+      "schema_version": "1.0",
+      "title": "Mira stands in the ticket booth and Milo waits on the platform",
+      "description": "Mira stands inside the ticket booth in a yellow raincoat while Milo waits on the platform holding a red toolbox.",
+      "time_description": "Opening moment of the scene",
+      "time_certainty": "established",
+      "location_entity_id": "1b4b1e4a-c4a5-4058-b9c9-865b8c71f73e",
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "evidence": [
+        {
+          "quote": "Mira Vale, the night dispatcher, stood inside the ticket booth in a yellow raincoat. Her younger brother Milo Vale waited on the platform, holding a red toolbox.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "created_at": "2026-09-19T19:12:26.557Z"
+    },
+    {
+      "id": "3acc615e-03d2-471c-bf1a-27ea967828a9",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "b6f3f345-45d5-4c84-bf1d-8633499b8a36",
+      "schema_version": "1.0",
+      "title": "Mira remains inside watching the empty track",
+      "description": "Mira stays inside while watching the empty track.",
+      "time_description": "As Milo runs toward the lever",
+      "time_certainty": "established",
+      "location_entity_id": "b4a9f2ec-e38b-4add-914e-1a51183eca6e",
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "evidence": [
+        {
+          "quote": "Mira remained inside, watching the empty track.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "created_at": "2026-09-19T19:12:26.557Z"
+    },
+    {
+      "id": "3d327a9d-21fe-42c8-95d7-f90e0a81d088",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "24cf1958-4dba-47cb-a4ab-20cfabe9048d",
+      "schema_version": "1.0",
+      "title": "Milo turns toward the stairs",
+      "description": "Milo turns toward the stairs.",
+      "time_description": "After Mira's warning",
+      "time_certainty": "established",
+      "location_entity_id": "1b4b1e4a-c4a5-4058-b9c9-865b8c71f73e",
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "evidence": [
+        {
+          "quote": "Milo turned toward the stairs.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "created_at": "2026-09-19T19:12:26.557Z"
+    },
+    {
+      "id": "431899d1-dd23-473b-a585-b2c96812b41c",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "a0d4c259-7555-4109-945e-f5aa2ef1450c",
+      "schema_version": "1.0",
+      "title": "Only static answers the radio",
+      "description": "Mira's radio receives only static in response.",
+      "time_description": "Immediately after Mira's transmission",
+      "time_certainty": "established",
+      "location_entity_id": "b4a9f2ec-e38b-4add-914e-1a51183eca6e",
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "evidence": [
+        {
+          "quote": "Only static answered.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "created_at": "2026-09-19T19:12:26.557Z"
+    },
+    {
+      "id": "4f60fb9c-aa19-4b39-b5b3-eb846e0cb1bf",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "2bb01331-da08-481e-bac0-2519358bf9c8",
+      "schema_version": "1.0",
+      "title": "Rain at Salt Quay station at 21:10",
+      "description": "Rain rattles the glass roof of Salt Quay station.",
+      "time_description": "At 21:10",
+      "time_certainty": "established",
+      "location_entity_id": "1b4b1e4a-c4a5-4058-b9c9-865b8c71f73e",
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "evidence": [
+        {
+          "quote": "At 21:10, rain rattled the glass roof of Salt Quay station.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "created_at": "2026-09-19T19:12:26.557Z"
+    },
+    {
+      "id": "58df788a-83e8-4c50-900a-31de57bd365a",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "976f2084-4d4d-40df-b48f-5b0f1fa18551",
+      "schema_version": "1.0",
+      "title": "Unseen person says the cable was cut",
+      "description": "An unseen person somewhere beyond the dark luggage room says that the cable was cut.",
+      "time_description": "After Mira's second radio call",
+      "time_certainty": "established",
+      "location_entity_id": "cfaf9bf4-5596-49d4-9976-e67b5c805346",
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "evidence": [
+        {
+          "quote": "From somewhere beyond the dark luggage room, an unseen person said, \"The cable was cut.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "created_at": "2026-09-19T19:12:26.557Z"
+    },
+    {
+      "id": "5d3e722c-2f6b-444d-b207-6181493f6dc0",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "7a566d4a-f88f-41ef-9a43-83a6250cce6e",
+      "schema_version": "1.0",
+      "title": "Mira tells Milo not to cross the rails and to use the footbridge",
+      "description": "Mira calls out instructions to Milo not to cross the rails and to use the footbridge.",
+      "time_description": "After Milo starts running",
+      "time_certainty": "established",
+      "location_entity_id": "1b4b1e4a-c4a5-4058-b9c9-865b8c71f73e",
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "evidence": [
+        {
+          "quote": "\"Don't cross the rails,\" she called. \"Use the footbridge.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "created_at": "2026-09-19T19:12:26.557Z"
+    },
+    {
+      "id": "c3921875-7519-4273-854f-9b297b9746f0",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "fbd24b42-6549-459e-8988-3f4d436a5e21",
+      "schema_version": "1.0",
+      "title": "Milo leaves the toolbox and runs toward the manual signal lever",
+      "description": "Milo sets the toolbox beside the booth door and runs toward the manual signal lever.",
+      "time_description": "After the unseen statement",
+      "time_certainty": "established",
+      "location_entity_id": "b4a9f2ec-e38b-4add-914e-1a51183eca6e",
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "evidence": [
+        {
+          "quote": "Milo set the toolbox beside the booth door and ran toward the manual signal lever.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "created_at": "2026-09-19T19:12:26.557Z"
+    },
+    {
+      "id": "c7b6e89b-3328-40b4-a60d-7cab8aac2d3a",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "191bc94c-4489-4901-aacd-55b14cf78633",
+      "schema_version": "1.0",
+      "title": "Train horn sounds before reaching marker six",
+      "description": "A train sounds its horn far out in the rain and has not yet reached marker six.",
+      "time_description": "Late in the described sequence",
+      "time_certainty": "established",
+      "location_entity_id": null,
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "evidence": [
+        {
+          "quote": "Far out in the rain, a train sounded its horn. It had not yet reached marker six.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "created_at": "2026-09-19T19:12:26.557Z"
+    },
+    {
+      "id": "cf051585-2387-4131-9915-6cab166cb19f",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "8411616f-9d8b-4123-8def-d2ba96404e1d",
+      "schema_version": "1.0",
+      "title": "Milo reports a green signal and open bridge",
+      "description": "Milo taps the booth window and tells Mira that the signal is green but the bridge is still open.",
+      "time_description": "After the opening setup",
+      "time_certainty": "established",
+      "location_entity_id": "b4a9f2ec-e38b-4add-914e-1a51183eca6e",
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "evidence": [
+        {
+          "quote": "Milo tapped the booth window. \"Sparrow, the signal is green, but the bridge is still open.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "created_at": "2026-09-19T19:12:26.557Z"
+    },
+    {
+      "id": "e4d27ad7-adc0-41bd-b4b5-14f0477d9fc6",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "9570abb6-7714-40d9-bde5-173568b6f46e",
+      "schema_version": "1.0",
+      "title": "Mira asks into the radio in Spanish",
+      "description": "Mira asks into the radio, \"¿Me escuchas?\"",
+      "time_description": "After static answers",
+      "time_certainty": "established",
+      "location_entity_id": "b4a9f2ec-e38b-4add-914e-1a51183eca6e",
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "evidence": [
+        {
+          "quote": "\"¿Me escuchas?\" Mira asked into the radio.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "created_at": "2026-09-19T19:12:26.557Z"
+    },
+    {
+      "id": "ec6868eb-943a-4921-931e-f758418c5e76",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "c88a0002-d430-479e-aec1-2f5f4f908abf",
+      "schema_version": "1.0",
+      "title": "Mira orders the inbound train stopped at marker six",
+      "description": "Mira lifts the radio and says to stop the inbound train at marker six.",
+      "time_description": "After Milo's warning",
+      "time_certainty": "established",
+      "location_entity_id": "b4a9f2ec-e38b-4add-914e-1a51183eca6e",
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "evidence": [
+        {
+          "quote": "Mira lifted the radio. \"Stop the inbound train at marker six.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "created_at": "2026-09-19T19:12:26.557Z"
+    }
+  ],
+  "event_participants": [
+    {
+      "id": "03a9ab36-339d-43ce-9e36-caf77b3097de",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "431899d1-dd23-473b-a585-b2c96812b41c",
+      "entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5"
+    },
+    {
+      "id": "23977590-b60c-4ccd-b91b-08b10ddab446",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "3acc615e-03d2-471c-bf1a-27ea967828a9",
+      "entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5"
+    },
+    {
+      "id": "2ccc2652-82ef-432b-b4bc-37f108321799",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "c3921875-7519-4273-854f-9b297b9746f0",
+      "entity_id": "c3b178b8-b70c-48d0-b493-890af7eb3557"
+    },
+    {
+      "id": "33729bc7-9ece-413a-b86b-4d9927af9889",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "ec6868eb-943a-4921-931e-f758418c5e76",
+      "entity_id": "4ad58a01-582d-4224-8e85-d82368b63ab9"
+    },
+    {
+      "id": "390530e3-0fba-4943-afa7-9878443c09e0",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "e4d27ad7-adc0-41bd-b4b5-14f0477d9fc6",
+      "entity_id": "df532353-ad9c-4b86-91f0-ab772063ef86"
+    },
+    {
+      "id": "4205ee46-b78a-4d0a-8e82-2e1c1fd24e70",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "ec6868eb-943a-4921-931e-f758418c5e76",
+      "entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5"
+    },
+    {
+      "id": "46189d5d-c3fa-4003-b65b-34f601799f97",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "ec6868eb-943a-4921-931e-f758418c5e76",
+      "entity_id": "edfffcc6-e67b-4581-91d9-60473c7a47f3"
+    },
+    {
+      "id": "472411c0-19d3-4f60-9e13-0b74328fdc80",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "cf051585-2387-4131-9915-6cab166cb19f",
+      "entity_id": "0ad0437e-9b9e-4789-bf06-d28bb1627b02"
+    },
+    {
+      "id": "47fe39ab-9f51-4d0f-b5ca-2b1e975c9816",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "c3921875-7519-4273-854f-9b297b9746f0",
+      "entity_id": "65bb85a1-983e-4fa2-b7b6-5573a245e399"
+    },
+    {
+      "id": "488b7470-c7d8-407e-9a36-ed9a5166d000",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "ec6868eb-943a-4921-931e-f758418c5e76",
+      "entity_id": "df532353-ad9c-4b86-91f0-ab772063ef86"
+    },
+    {
+      "id": "4fed8f77-2483-481a-b57e-6162d36fcab9",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "c7b6e89b-3328-40b4-a60d-7cab8aac2d3a",
+      "entity_id": "4ad58a01-582d-4224-8e85-d82368b63ab9"
+    },
+    {
+      "id": "64e32657-0455-4c70-892f-3ae080ef056b",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "05b1cf07-9ac9-456b-b7e6-b49348209a62",
+      "entity_id": "65bb85a1-983e-4fa2-b7b6-5573a245e399"
+    },
+    {
+      "id": "64e3b168-3286-4d01-938b-544158996a7f",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "58df788a-83e8-4c50-900a-31de57bd365a",
+      "entity_id": "dce1e2f8-76b9-4767-9b40-58af8ece334f"
+    },
+    {
+      "id": "66e67a16-dda2-4efe-80f8-ce64b430f455",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "431899d1-dd23-473b-a585-b2c96812b41c",
+      "entity_id": "df532353-ad9c-4b86-91f0-ab772063ef86"
+    },
+    {
+      "id": "71ebe5da-fec9-4dad-9a36-6b42e327996b",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "3d327a9d-21fe-42c8-95d7-f90e0a81d088",
+      "entity_id": "7794ec77-1cf6-4b91-9918-f1f7b1bb5bdc"
+    },
+    {
+      "id": "74b0fc16-7267-4e70-815a-c2dfbcc7603e",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "cf051585-2387-4131-9915-6cab166cb19f",
+      "entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5"
+    },
+    {
+      "id": "76cbb145-7e6e-4a3d-b3b8-8f5ec9e77c6c",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "c7b6e89b-3328-40b4-a60d-7cab8aac2d3a",
+      "entity_id": "edfffcc6-e67b-4581-91d9-60473c7a47f3"
+    },
+    {
+      "id": "a2dcdced-d631-4d43-a7db-b97e024d037f",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "cf051585-2387-4131-9915-6cab166cb19f",
+      "entity_id": "1a8037fa-f92d-445e-88ca-0eb8434de074"
+    },
+    {
+      "id": "bca24512-816b-4def-b5d0-ac3056e956d3",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "5d3e722c-2f6b-444d-b207-6181493f6dc0",
+      "entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5"
+    },
+    {
+      "id": "c8a2f9e4-a741-478c-852a-a90766ff5398",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "cf051585-2387-4131-9915-6cab166cb19f",
+      "entity_id": "c3b178b8-b70c-48d0-b493-890af7eb3557"
+    },
+    {
+      "id": "db57f3b0-6058-44a7-bfc4-d656a2d81682",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "e4d27ad7-adc0-41bd-b4b5-14f0477d9fc6",
+      "entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5"
+    },
+    {
+      "id": "dc8edbce-0f51-4973-914f-e9d7e10e2d49",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "5d3e722c-2f6b-444d-b207-6181493f6dc0",
+      "entity_id": "c3b178b8-b70c-48d0-b493-890af7eb3557"
+    },
+    {
+      "id": "df193780-ccc0-43ca-a481-7a067f2c1495",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "3d327a9d-21fe-42c8-95d7-f90e0a81d088",
+      "entity_id": "c3b178b8-b70c-48d0-b493-890af7eb3557"
+    },
+    {
+      "id": "e397d8b3-1606-402c-8dd2-8af86f31807c",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "5d3e722c-2f6b-444d-b207-6181493f6dc0",
+      "entity_id": "be2ca3cb-18d3-4c76-bfdb-c110b937123a"
+    },
+    {
+      "id": "e5a3cb0f-0862-44b7-b35d-9580ede92192",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "05b1cf07-9ac9-456b-b7e6-b49348209a62",
+      "entity_id": "c3b178b8-b70c-48d0-b493-890af7eb3557"
+    },
+    {
+      "id": "e8d202d6-8911-4428-a3cb-69d679e8d743",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "c3921875-7519-4273-854f-9b297b9746f0",
+      "entity_id": "ad388c38-b867-49cd-9204-2327c7b00e45"
+    },
+    {
+      "id": "fd8cd006-d488-4a2c-acea-cd6d6c4e3f0f",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "05b1cf07-9ac9-456b-b7e6-b49348209a62",
+      "entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5"
+    },
+    {
+      "id": "fe36eddc-d5d4-406f-8b13-f90f9a9eace3",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "event_id": "5d3e722c-2f6b-444d-b207-6181493f6dc0",
+      "entity_id": "2ea37657-a56f-4149-a193-11eb3c26b1f0"
+    }
+  ],
+  "claims": [
+    {
+      "id": "0489984b-1def-4f9a-96e9-2fab3e94a60e",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5",
+      "revision_id": "7a864dce-82e0-4af8-821c-2fdcab6e4652",
+      "predicate": "called_by_station",
+      "value": "Sparrow",
+      "certainty": "established",
+      "evidence": [
+        {
+          "quote": "Everyone at the station called Mira \"Sparrow\";",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "3758e7b9-ee86-40b6-99cf-aa7cfd45d980",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "entity_id": "df532353-ad9c-4b86-91f0-ab772063ef86",
+      "revision_id": "a31af8d7-b1fe-430f-af20-2e4e30ae72d8",
+      "predicate": "response_to_mira",
+      "value": "Only static answered",
+      "certainty": "established",
+      "evidence": [
+        {
+          "quote": "Only static answered.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "3b80a114-7284-47d1-b45c-f53c25a3842b",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "entity_id": "c3b178b8-b70c-48d0-b493-890af7eb3557",
+      "revision_id": "c118f8b4-cc3e-47a2-8132-0b5c883926cb",
+      "predicate": "younger_sibling_of",
+      "value": "Mira Vale",
+      "certainty": "established",
+      "evidence": [
+        {
+          "quote": "Her younger brother Milo Vale",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "3e1a53a8-77b3-4dfa-af6b-77b4917a1e8a",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "entity_id": "1a8037fa-f92d-445e-88ca-0eb8434de074",
+      "revision_id": "ca9d65cb-591c-444b-8cda-c5a490b40019",
+      "predicate": "status",
+      "value": "green",
+      "certainty": "established",
+      "evidence": [
+        {
+          "quote": "\"Sparrow, the signal is green, but the bridge is still open.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "408060ed-af50-406f-996c-236299993907",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "entity_id": "1a8037fa-f92d-445e-88ca-0eb8434de074",
+      "revision_id": "e280f4f8-a17f-43ea-8ab1-1ab7c1f47dfd",
+      "predicate": "cause_of_mismatch",
+      "value": "cable was cut",
+      "certainty": "disputed",
+      "evidence": [
+        {
+          "quote": "\"The cable was cut.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "4fdc802f-0dbc-42b4-88b5-db3d2467d4fa",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "entity_id": "0ad0437e-9b9e-4789-bf06-d28bb1627b02",
+      "revision_id": "cb337482-b23f-4476-a3ca-5110e0a99c0e",
+      "predicate": "status",
+      "value": "still open",
+      "certainty": "established",
+      "evidence": [
+        {
+          "quote": "\"Sparrow, the signal is green, but the bridge is still open.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "5131e10e-d0e6-45fb-bad8-46c4172963ba",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5",
+      "revision_id": "f04bb34b-0007-419b-9f92-5885b435ace2",
+      "predicate": "occupation",
+      "value": "night dispatcher",
+      "certainty": "established",
+      "evidence": [
+        {
+          "quote": "Mira Vale, the night dispatcher,",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "5b9e3355-b57d-4869-b295-983d0e639072",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "entity_id": "1a8037fa-f92d-445e-88ca-0eb8434de074",
+      "revision_id": "3d28ee80-4222-4d68-98c7-e2be41700d83",
+      "predicate": "hazardous_mismatch_with_bridge",
+      "value": "signal green while bridge still open",
+      "certainty": "inferred",
+      "evidence": [
+        {
+          "quote": "\"Sparrow, the signal is green, but the bridge is still open.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "755dcfaf-3bac-43be-89db-e7bf4c3e6237",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "entity_id": "c3b178b8-b70c-48d0-b493-890af7eb3557",
+      "revision_id": "24e0ad4b-cd6c-4664-9b93-e811e4145bfe",
+      "predicate": "used_nickname_for_self",
+      "value": "Sparrow",
+      "certainty": "disputed",
+      "evidence": [
+        {
+          "quote": "Milo never used that nickname for himself.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "959ac80d-6992-4273-b380-715d5a5b29c9",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "entity_id": "4ad58a01-582d-4224-8e85-d82368b63ab9",
+      "revision_id": "3851fcea-f810-40fd-a89c-ce365abf2a64",
+      "predicate": "position_relative_to_marker_six",
+      "value": "had not yet reached marker six",
+      "certainty": "established",
+      "evidence": [
+        {
+          "quote": "It had not yet reached marker six.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "e1d594f5-e686-4a4f-a8f8-85c43de3e99c",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "entity_id": "0ad0437e-9b9e-4789-bf06-d28bb1627b02",
+      "revision_id": "b58528c6-c66a-4d39-87dd-5e054afc0443",
+      "predicate": "same_as",
+      "value": "footbridge",
+      "certainty": "unknown",
+      "evidence": [
+        {
+          "quote": "\"Sparrow, the signal is green, but the bridge is still open.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "\"Use the footbridge.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "38e3b60e-2921-4fd3-a268-d33b1f1a6ff0",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "76ce7838-5c97-41b3-86b7-604ca07620ad",
+      "from_entity_id": "c3b178b8-b70c-48d0-b493-890af7eb3557",
+      "to_entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5",
+      "relationship_type": "sibling",
+      "description": "Milo Vale is Mira Vale's younger brother.",
+      "evidence": [
+        {
+          "quote": "Her younger brother Milo Vale",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "5e069aef-a50c-4472-8ef4-a4c1d603a937",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "6e63e6aa-c0f6-4b39-a00d-5dd8115b8840",
+      "from_entity_id": "c3b178b8-b70c-48d0-b493-890af7eb3557",
+      "to_entity_id": "e0ccfc5b-4e60-4d81-8b89-d88ae6d07b1b",
+      "relationship_type": "located_in",
+      "description": "Milo waits on the platform at the opening of the scene.",
+      "evidence": [
+        {
+          "quote": "waited on the platform, holding a red toolbox.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "c9bc8541-c9d8-4cb8-869a-ca6820999142",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "e2b0309f-6ffd-4b72-bbc8-a00a3cdcfd6c",
+      "from_entity_id": "65bb85a1-983e-4fa2-b7b6-5573a245e399",
+      "to_entity_id": "b4a9f2ec-e38b-4add-914e-1a51183eca6e",
+      "relationship_type": "located_near",
+      "description": "The toolbox is left beside the booth door.",
+      "evidence": [
+        {
+          "quote": "Milo set the toolbox beside the booth door",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "The toolbox stayed where he had left it.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "d01535ab-4372-4626-9f99-dbf9b49b957c",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "1eba6475-eee8-4514-8d99-c83b01241308",
+      "from_entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5",
+      "to_entity_id": "df532353-ad9c-4b86-91f0-ab772063ef86",
+      "relationship_type": "using",
+      "description": "Mira uses the radio to try to stop the inbound train.",
+      "evidence": [
+        {
+          "quote": "Mira lifted the radio.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "\"¿Me escuchas?\" Mira asked into the radio.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "d1de585d-48a0-438b-9942-5f028f128cbf",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "9bd559b1-5d11-43ac-b55e-bbc02bfba14b",
+      "from_entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5",
+      "to_entity_id": "b4a9f2ec-e38b-4add-914e-1a51183eca6e",
+      "relationship_type": "located_in",
+      "description": "Mira stands inside the ticket booth.",
+      "evidence": [
+        {
+          "quote": "stood inside the ticket booth",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "d35f349e-9749-40e5-9bf7-94821df0b8cd",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "0e768215-1f83-4806-b431-d8fd41e2a4ee",
+      "from_entity_id": "dce1e2f8-76b9-4767-9b40-58af8ece334f",
+      "to_entity_id": "cfaf9bf4-5596-49d4-9976-e67b5c805346",
+      "relationship_type": "located_beyond",
+      "description": "The unseen person speaks from somewhere beyond the dark luggage room.",
+      "evidence": [
+        {
+          "quote": "From somewhere beyond the dark luggage room, an unseen person said, \"The cable was cut.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    },
+    {
+      "id": "d6e76d1d-270c-431b-a7d2-25b542f44261",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "11043677-847d-4d13-97a2-343adeca63ee",
+      "from_entity_id": "c3b178b8-b70c-48d0-b493-890af7eb3557",
+      "to_entity_id": "65bb85a1-983e-4fa2-b7b6-5573a245e399",
+      "relationship_type": "holding",
+      "description": "Milo is initially holding the red toolbox.",
+      "evidence": [
+        {
+          "quote": "holding a red toolbox.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ]
+    }
+  ],
+  "conflicts": [
+    {
+      "id": "2f5e71a8-c093-4fe8-9445-ca3b1fdd4745",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "revision_id": "3dd4a4f4-ba08-4d72-9063-a1af42a3d093",
+      "description": "Whether the reported open bridge and the footbridge are the same structure is unresolved by the source.",
+      "evidence": [
+        {
+          "quote": "\"Sparrow, the signal is green, but the bridge is still open.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "\"Use the footbridge.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "status": "unresolved",
+      "resolution": null,
+      "resolved_by": null,
+      "resolved_at": null,
+      "kind": "uncertainty"
+    },
+    {
+      "id": "bef2f527-b498-4c2a-bfdf-96ece928ca1a",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "revision_id": "2cc1edcd-182b-46dd-8916-db5b6d8da442",
+      "description": "The cause of the apparent signal/bridge problem is not established. An unseen person says \"The cable was cut,\" but this is not independently confirmed.",
+      "evidence": [
+        {
+          "quote": "\"Sparrow, the signal is green, but the bridge is still open.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        },
+        {
+          "quote": "From somewhere beyond the dark luggage room, an unseen person said, \"The cable was cut.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "status": "unresolved",
+      "resolution": null,
+      "resolved_by": null,
+      "resolved_at": null,
+      "kind": "unreviewed"
+    }
+  ],
+  "dialogues": [
+    {
+      "id": "0d0fd18a-7749-4784-a90a-3c055161f376",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "3a3f2e42-83af-46c9-b5c4-9187a9c994d6",
+      "schema_version": "1.0",
+      "speaker_kind": "cast",
+      "speaker_entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5",
+      "event_id": "5d3e722c-2f6b-444d-b207-6181493f6dc0",
+      "candidate": true,
+      "text": "Don't cross the rails,",
+      "language": "en",
+      "delivery_intent": "warning",
+      "evidence": [
+        {
+          "quote": "\"Don't cross the rails,\" she called.",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "speaker_revision_id": null,
+      "event_revision_id": null,
+      "origin": "source"
+    },
+    {
+      "id": "385c65cc-444a-4dba-82ab-1e7ba44d0d82",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "c30fc7eb-bdf9-4952-a8bc-c2facc43cbfe",
+      "schema_version": "1.0",
+      "speaker_kind": "cast",
+      "speaker_entity_id": "dce1e2f8-76b9-4767-9b40-58af8ece334f",
+      "event_id": "58df788a-83e8-4c50-900a-31de57bd365a",
+      "candidate": true,
+      "text": "The cable was cut.",
+      "language": "en",
+      "delivery_intent": "report",
+      "evidence": [
+        {
+          "quote": "\"The cable was cut.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "speaker_revision_id": null,
+      "event_revision_id": null,
+      "origin": "source"
+    },
+    {
+      "id": "4a1a733d-e8cf-40cf-80ac-4a071a1df3c0",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "29e069df-80ba-4a01-857d-b1a709c98c8d",
+      "schema_version": "1.0",
+      "speaker_kind": "cast",
+      "speaker_entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5",
+      "event_id": "ec6868eb-943a-4921-931e-f758418c5e76",
+      "candidate": true,
+      "text": "Stop the inbound train at marker six.",
+      "language": "en",
+      "delivery_intent": "command",
+      "evidence": [
+        {
+          "quote": "\"Stop the inbound train at marker six.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "speaker_revision_id": null,
+      "event_revision_id": null,
+      "origin": "source"
+    },
+    {
+      "id": "52f0a57a-2a32-4935-891b-259f1cb5b5f4",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "98943c4f-b7f3-49fc-9263-7b5048f2eb1a",
+      "schema_version": "1.0",
+      "speaker_kind": "cast",
+      "speaker_entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5",
+      "event_id": "5d3e722c-2f6b-444d-b207-6181493f6dc0",
+      "candidate": true,
+      "text": "Use the footbridge.",
+      "language": "en",
+      "delivery_intent": "command",
+      "evidence": [
+        {
+          "quote": "\"Use the footbridge.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "speaker_revision_id": null,
+      "event_revision_id": null,
+      "origin": "source"
+    },
+    {
+      "id": "a6f61bc1-f696-43b2-ad49-3482cc7325da",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "6b8a09f5-4230-4a9d-b1d7-19d4ae916145",
+      "schema_version": "1.0",
+      "speaker_kind": "cast",
+      "speaker_entity_id": "3e3677ca-8a95-4d57-bc87-98c08eccf9e5",
+      "event_id": "e4d27ad7-adc0-41bd-b4b5-14f0477d9fc6",
+      "candidate": true,
+      "text": "¿Me escuchas?",
+      "language": "es",
+      "delivery_intent": "query",
+      "evidence": [
+        {
+          "quote": "\"¿Me escuchas?\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "speaker_revision_id": null,
+      "event_revision_id": null,
+      "origin": "source"
+    },
+    {
+      "id": "bb25f8c0-1e94-4271-92ae-fd10b0494cbb",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "revision_id": "35cdaa4a-42db-4d33-a744-44b856e775ae",
+      "schema_version": "1.0",
+      "speaker_kind": "cast",
+      "speaker_entity_id": "c3b178b8-b70c-48d0-b493-890af7eb3557",
+      "event_id": "cf051585-2387-4131-9915-6cab166cb19f",
+      "candidate": true,
+      "text": "Sparrow, the signal is green, but the bridge is still open.",
+      "language": "en",
+      "delivery_intent": "warning",
+      "evidence": [
+        {
+          "quote": "\"Sparrow, the signal is green, but the bridge is still open.\"",
+          "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "speaker_revision_id": null,
+      "event_revision_id": null,
+      "origin": "source"
+    }
+  ],
+  "knowledge_runs": [
+    {
+      "id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+      "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "operation_id": "35941221-3335-4944-9497-9dd4f16f919b",
+      "revision_id": "e6ae5cd3-9adc-402f-96e2-9f20e1572649",
+      "status": "completed",
+      "source_refs": [
+        {
+          "id": "c8231638-cd4d-464b-8274-93dc616b5681",
+          "revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+        }
+      ],
+      "notes": "**Working brief**\n\n**Source used**\n- `c8231638-cd4d-464b-8274-93dc616b5681` / rev `6cd6eb98-5c76-427a-a663-a86700449f98`  \n  Title: *The Last Train to Salt Quay — verification input*\n\n## Entities\n- **Mira Vale**\n  - Established: “**Mira Vale, the night dispatcher**”\n  - Established location/appearance at the described moment: “**stood inside the ticket booth in a yellow raincoat**”\n  - Alias/nickname attribution: “**Everyone at the station called Mira ‘Sparrow’**”\n- **Milo Vale**\n  - Established relation: “**Her younger brother Milo Vale**”\n  - Established location/object: “**waited on the platform, holding a red toolbox**”\n  - Negative identity note: “**Milo never used that nickname for himself**”  \n    - Editorial note: this distinguishes Mira’s nickname from Milo; it does **not** say others called Milo “Sparrow.”\n- **Unseen speaker**\n  - Attributed only: “**From somewhere beyond the dark luggage room, an unseen person said, ‘The cable was cut.’**”\n  - Unknown identity, number of people, and reliability.\n- **Inbound train**\n  - Established as expected/approaching from Mira’s instruction and later horn.\n  - No train operator identified.\n\n## Setting / objects\n- **Salt Quay station**\n  - Established: “**At 21:10, rain rattled the glass roof of Salt Quay station.**”\n- **Ticket booth**\n  - Mira is inside it.\n- **Platform**\n  - Milo starts there.\n- **Manual signal lever**\n  - Milo runs toward it.\n- **Footbridge / rails / bridge**\n  - Distinct mentioned infrastructure; whether “the bridge” and “footbridge” are the same structure is **unknown**.\n- **Marker six**\n  - Reference point for stopping the inbound train.\n- **Sign**\n  - “**STOP HERE FOR TICKETS**”\n- **Radio**\n  - Mira uses it; only static answers.\n- **Red toolbox**\n  - Initially in Milo’s hands, then left “**beside the booth door**”\n\n## Event sequence\n1. **21:10 during rain at Salt Quay station**\n   - “**At 21:10, rain rattled the glass roof**”\n2. **Mira is in booth; Milo is on platform with toolbox**\n3. **Milo alerts Mira**\n   - Dialogue: “**Sparrow, the signal is green, but the bridge is still open.**”\n4. **Mira attempts to stop inbound train**\n   - “**Stop the inbound train at marker six.**”\n5. **Radio fails / gives no reply**\n   - “**Only static answered.**”\n6. **Mira speaks in Spanish into the radio**\n   - “**¿Me escuchas?**”\n7. **Unseen person reports sabotage/damage**\n   - “**The cable was cut.**”\n8. **Milo leaves toolbox and heads toward manual signal lever**\n   - “**Milo set the toolbox beside the booth door and ran toward the manual signal lever.**”\n9. **Mira stays in booth**\n   - “**Mira remained inside, watching the empty track.**”\n10. **Mira warns Milo not to cross rails**\n    - “**Don't cross the rails… Use the footbridge.**”\n11. **Milo turns toward stairs**\n12. **Train horn sounds in the rain**\n    - “**Far out in the rain, a train sounded its horn.**”\n13. **Train has not yet reached marker six**\n    - “**It had not yet reached marker six.**”\n\n## Temporal uncertainty\n- Established exact time for opening moment: **21:10**.\n- Unclear how much time passes between each action after that.\n- The horn occurs before the train reaches marker six; exact distance/speed unknown.\n- No date is given.\n\n## Conflicts / ambiguities\n- **Signal vs bridge status**\n  - Milo reports: “**the signal is green, but the bridge is still open**”\n  - This suggests a hazardous mismatch, but the cause is not established.\n- **Cause of failure**\n  - Attributed testimony: “**The cable was cut.**”\n  - Could explain the malfunction, but this is **not independently confirmed**.\n- **Radio communication**\n  - “**Only static answered**” conflicts with normal contact, but does not prove full radio failure; the unseen voice may or may not be on radio. The text places the voice physically “**beyond the dark luggage room**,” suggesting in-person speech from elsewhere in the station.\n- **Bridge identity**\n  - “**the bridge is still open**” and “**Use the footbridge**” may refer to different bridges. Source does not resolve this.\n- **Track status**\n  - Mira watches the “**empty track**,” while a train horn is heard “**far out in the rain**”; no contradiction, just distance.\n\n## Dialogue candidates\nWith source provenance:\n- Milo to Mira: “**Sparrow, the signal is green, but the bridge is still open.**”\n- Mira on radio: “**Stop the inbound train at marker six.**”\n- Mira on radio: “**¿Me escuchas?**”\n- Unseen person: “**The cable was cut.**”\n- Mira to Milo: “**Don't cross the rails,**” / “**Use the footbridge.**”\n\n## Editorial decisions\n- Treated **Mira Vale** and **“Sparrow”** as the same person because the source explicitly links them.\n- Kept **unseen speaker** unidentified; no inference to gender, role, or motive.\n- Did **not** infer sabotage as fact; only an attributed claim.\n- Did **not** assume the approaching train reached marker six or entered the station.\n- Did **not** merge “bridge” and “footbridge” due to insufficient evidence.",
+      "created_at": "2026-09-19T19:06:38.296Z"
+    }
+  ],
+  "operations": [
+    {
+      "id": "35941221-3335-4944-9497-9dd4f16f919b",
+      "operation_type": "knowledge.analyze",
+      "status": "succeeded",
+      "request_id": "d2b25041-e151-4d2f-890e-f21a3f9abeec",
+      "error_code": null,
+      "result": {
+        "events": 12,
+        "entities": 18,
+        "conflicts": 2,
+        "dialogues": 6,
+        "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94"
+      },
+      "created_at": "2026-09-19T19:06:38.296Z",
+      "updated_at": "2026-09-19T19:12:38.456Z"
+    },
+    {
+      "id": "ea696a08-ccd8-4dbe-9b1c-d7e2742f2a91",
+      "operation_type": "storyboard.export",
+      "status": "failed",
+      "request_id": "d783d43a-96f4-4eec-99b8-4f4af81a06ed",
+      "error_code": "artifact_storage_unavailable",
+      "result": null,
+      "created_at": "2026-09-19T20:04:35.886Z",
+      "updated_at": "2026-09-19T20:04:38.607Z"
+    },
+    {
+      "id": "c17ea5d6-d67c-4afe-92f9-41d09f2df5d1",
+      "operation_type": "storyboard.export",
+      "status": "succeeded",
+      "request_id": "51947939-ff4c-442f-bbe4-9eb80d70967d",
+      "error_code": null,
+      "result": {
+        "artifact_id": "eee6bb1d-91c1-498b-9108-fea9d3b8ebe1",
+        "entry_count": 1,
+        "content_hash": "2560315d931f6e475d57864ff9892e22a196121b2818d0746d76e8f08288116b",
+        "artifact_revision_id": "5a6478f3-6f25-4c9f-97b2-e0c24b4276c4"
+      },
+      "created_at": "2026-09-19T20:06:43.726Z",
+      "updated_at": "2026-09-19T20:06:46.910Z"
+    },
+    {
+      "id": "5ed3675f-37d4-46b4-b11e-e68ba7094d34",
+      "operation_type": "animatic.render",
+      "status": "succeeded",
+      "request_id": "7f7aa6d4-78ff-41c4-8f02-61efb44232a3",
+      "error_code": null,
+      "result": {
+        "artifact_id": "0e4231f0-1d95-4428-8b37-564a9d79a594",
+        "frame_count": 108,
+        "content_hash": "092e282412d374b10751c6e8a4a3c43844127b5c2bac645db37a16901fc38f41",
+        "duration_ticks": 108000
+      },
+      "created_at": "2026-09-19T20:06:44.862Z",
+      "updated_at": "2026-09-19T20:06:52.988Z"
+    },
+    {
+      "id": "8d2f1aab-ca9d-4f98-9d84-f36b2827334f",
+      "operation_type": "entity.review",
+      "status": "succeeded",
+      "request_id": "d4a49102-4310-4d78-b6ab-07f5d0120e4e",
+      "error_code": null,
+      "result": {
+        "record": {
+          "id": "65bb85a1-983e-4fa2-b7b6-5573a245e399",
+          "tag": "p1",
+          "voice": "",
+          "aliases": [
+            "toolbox"
+          ],
+          "summary": "Toolbox initially held by Milo and later left beside the booth door.",
+          "evidence": [
+            {
+              "quote": "holding a red toolbox.",
+              "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+              "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+            },
+            {
+              "quote": "Milo set the toolbox beside the booth door",
+              "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+              "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+            },
+            {
+              "quote": "The toolbox stayed where he had left it.",
+              "source_id": "c8231638-cd4d-464b-8274-93dc616b5681",
+              "source_revision_id": "6cd6eb98-5c76-427a-a663-a86700449f98"
+            }
+          ],
+          "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+          "appearance": "Red.",
+          "created_at": "2026-09-19T19:12:26.557Z",
+          "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+          "psychology": "",
+          "entity_kind": "prop",
+          "revision_id": "bca185d6-b3d0-4efe-81b5-0195d4b45563",
+          "display_name": "red toolbox",
+          "schema_version": "1.0",
+          "identity_status": "established",
+          "knowledge_run_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+          "library_resource_id": null,
+          "library_revision_id": null
+        },
+        "affected_dialogue_count": 0
+      },
+      "created_at": "2026-09-19T20:07:52.700Z",
+      "updated_at": "2026-09-19T20:07:52.700Z"
+    },
+    {
+      "id": "bd027231-3fbc-448d-918f-b57277680f28",
+      "operation_type": "reference.plan",
+      "status": "succeeded",
+      "request_id": "9dace565-d369-4b6e-bc21-f7311def1056",
+      "error_code": null,
+      "result": {
+        "plan": {
+          "id": "81c81893-2f2d-4a6b-9b80-cab47e3faca4",
+          "input": {
+            "kind": "root",
+            "size": "1024x1024",
+            "model": "gpt-image-2",
+            "format": "png",
+            "quality": "low",
+            "entity_id": "65bb85a1-983e-4fa2-b7b6-5573a245e399",
+            "description": "Verification creative direction: one practical red metal toolbox with a top handle, closed lid and two small front clasps. Preserve the source-defined red color. Slightly worn paint, no brand or writing, fully visible on a neutral background. Shape and material are authored design choices for this isolated verification story.",
+            "branch_label": "[Verification] Root toolbox",
+            "max_cost_usd": 0.5,
+            "presentation": "object",
+            "adapter_revision": "images-v1-2026-09-19",
+            "root_reference_id": null,
+            "parent_artifact_id": null,
+            "parent_revision_id": null,
+            "parent_reference_id": null,
+            "maximum_input_images": 1,
+            "expected_entity_revision_id": "bca185d6-b3d0-4efe-81b5-0195d4b45563"
+          },
+          "prompt": "Media style: illustrated. Hand-painted cinematic storybook illustration. Rain-dark coastal railway architecture, restrained ink contours, textured gouache, readable silhouettes, grounded human proportions.\nPalette: Slate blue, wet charcoal, warm signal amber, with the source-defined yellow coat and red toolbox.\n\nCreate one clean, full-subject, front-facing reference image of this prop. One subject only; no grids, multiple views, lettering, captions, labels, watermarks or identity tags. Keep the entire subject visible on a simple neutral backdrop.\n\nSubject: red toolbox. Canonical description: Red.\n\nObject reference: preserve its useful shape and materials without humanoid anatomy or clothing.\n\nEstablish the identity appearance described below.\n\nApproved creative brief ([Verification] Root toolbox): Verification creative direction: one practical red metal toolbox with a top handle, closed lid and two small front clasps. Preserve the source-defined red color. Slightly worn paint, no brand or writing, fully visible on a neutral background. Shape and material are authored design choices for this isolated verification story.",
+          "status": "proposed",
+          "entity_id": "65bb85a1-983e-4fa2-b7b6-5573a245e399",
+          "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+          "created_at": "2026-09-19T20:08:17.534Z",
+          "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+          "approved_at": null,
+          "revision_id": "e4521b9a-22e9-431e-b755-9d88df1b9e8a",
+          "request_hash": "d5b172355d742a72e1a945ffae60b6db4374a9a10d2763a7c5ecb07098bf32a6",
+          "actor_user_id": "0d300b07-5c90-4d42-a29b-8027b501eaab",
+          "pricing_evidence": {
+            "model": "gpt-image-2",
+            "source": "https://developers.openai.com/api/docs/pricing#image-generation",
+            "checked_at": "2026-09-19",
+            "estimate_status": "reported_usage_estimate_not_invoice",
+            "text_input_per_million": 5,
+            "image_input_per_million": 8,
+            "reserve_recommended_usd": 0.22,
+            "image_output_per_million": 30,
+            "image_output_estimate_usd": 0.006,
+            "image_output_estimate_method": "documented_square_price",
+            "conservative_text_estimate_usd": 0.00568
+          },
+          "style_revision_id": "d1090769-2e44-4fcc-8b3e-8e5e32db306b",
+          "entity_revision_id": "bca185d6-b3d0-4efe-81b5-0195d4b45563"
+        }
+      },
+      "created_at": "2026-09-19T20:08:17.534Z",
+      "updated_at": "2026-09-19T20:08:17.534Z"
+    },
+    {
+      "id": "e39e2d1e-3486-4fd9-8828-80f1dc679d44",
+      "operation_type": "reference.image",
+      "status": "succeeded",
+      "request_id": "ff9d638d-0956-463a-8206-c43429872715",
+      "error_code": null,
+      "result": {
+        "status": "generated",
+        "artifact_id": "2a293cac-3e25-4cd2-bac3-0b1be3e04b9f",
+        "reference_id": "7c77f6fa-6bd6-4d2f-96f2-ad80bd3ffc96",
+        "selection_required": true,
+        "reference_revision_id": "5a042caa-598f-49a7-af30-75a647aa49c8"
+      },
+      "created_at": "2026-09-19T20:08:33.505Z",
+      "updated_at": "2026-09-19T20:08:49.888Z"
+    },
+    {
+      "id": "776c5243-170e-4e7f-bce4-5c6c476ffa78",
+      "operation_type": "reference.approve",
+      "status": "succeeded",
+      "request_id": "ff9d638d-0956-463a-8206-c43429872715",
+      "error_code": null,
+      "result": {
+        "operation": {
+          "id": "e39e2d1e-3486-4fd9-8828-80f1dc679d44",
+          "status": "queued"
+        }
+      },
+      "created_at": "2026-09-19T20:08:33.505Z",
+      "updated_at": "2026-09-19T20:08:33.505Z"
+    },
+    {
+      "id": "e27bbb21-be53-4c7e-bae7-fb3eb9583a3d",
+      "operation_type": "reference.select",
+      "status": "succeeded",
+      "request_id": "d9d9de91-829a-41f0-b020-a69b93b26a71",
+      "error_code": null,
+      "result": {
+        "selected": true,
+        "reference_id": "7c77f6fa-6bd6-4d2f-96f2-ad80bd3ffc96"
+      },
+      "created_at": "2026-09-19T20:17:40.856Z",
+      "updated_at": "2026-09-19T20:17:40.856Z"
+    },
+    {
+      "id": "74bfc49e-a404-4a7f-abb1-e23a987d0ce2",
+      "operation_type": "model.plan",
+      "status": "succeeded",
+      "request_id": "148cb58b-d19a-4575-9b2f-a7c6d047231a",
+      "error_code": null,
+      "result": {
+        "plan": {
+          "id": "9234c387-ee36-4ed7-84bb-0b4f6b8b942f",
+          "input": {
+            "model": "meshy-7",
+            "source": "https://docs.meshy.ai/en/api/image-to-3d",
+            "provider": "meshy",
+            "checked_at": "2026-09-19",
+            "entity_kind": "prop",
+            "model_status": "documented_deprecated_no_fallback",
+            "reference_id": "7c77f6fa-6bd6-4d2f-96f2-ad80bd3ffc96",
+            "height_meters": 0.35,
+            "pricing_source": "https://docs.meshy.ai/en/api/pricing",
+            "reference_kind": "root",
+            "adapter_revision": "meshy-image-2026-09-19",
+            "texture_included": true,
+            "estimated_credits": 30,
+            "style_revision_id": "d1090769-2e44-4fcc-8b3e-8e5e32db306b",
+            "max_native_credits": 30,
+            "source_artifact_id": "2a293cac-3e25-4cd2-bac3-0b1be3e04b9f",
+            "reference_branch_label": "[Verification] Root toolbox",
+            "expected_reference_revision_id": "5a042caa-598f-49a7-af30-75a647aa49c8"
+          },
+          "status": "proposed",
+          "entity_id": "65bb85a1-983e-4fa2-b7b6-5573a245e399",
+          "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+          "created_at": "2026-09-19T20:18:32.765Z",
+          "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+          "approved_at": null,
+          "revision_id": "0896adf3-413a-43fa-97c4-6ffb6b3708a2",
+          "reference_id": "7c77f6fa-6bd6-4d2f-96f2-ad80bd3ffc96",
+          "actor_user_id": "0d300b07-5c90-4d42-a29b-8027b501eaab",
+          "entity_revision_id": "bca185d6-b3d0-4efe-81b5-0195d4b45563",
+          "reference_revision_id": "5a042caa-598f-49a7-af30-75a647aa49c8"
+        }
+      },
+      "created_at": "2026-09-19T20:18:32.765Z",
+      "updated_at": "2026-09-19T20:18:32.765Z"
+    },
+    {
+      "id": "b3f51288-fefd-470d-b955-4bd8cfff6e17",
+      "operation_type": "comic.page",
+      "status": "succeeded",
+      "request_id": "e13dd833-5ee5-479a-b4bd-34dc1766fc38",
+      "error_code": null,
+      "result": {
+        "page_id": "65325666-4668-48d4-90fe-e62cbc19ed4b",
+        "artifact_id": "6c269f79-4a80-4f51-9e64-481ce1b23135",
+        "page_revision_id": "22265797-7d31-4656-a126-53e142b0e6e3",
+        "layout_review_required": true
+      },
+      "created_at": "2026-09-19T23:34:39.807Z",
+      "updated_at": "2026-09-19T23:35:01.211Z"
+    }
+  ],
+  "provider_calls": [
+    {
+      "id": "06acfb0d-c44e-4f3f-91e1-63331ccc55c2",
+      "operation_id": "35941221-3335-4944-9497-9dd4f16f919b",
+      "stage": "interpret",
+      "provider": "openai",
+      "model": "gpt-5.4",
+      "status": "completed",
+      "provider_request_id": "req_c7d03f5ecafa406291e53a68372b006b",
+      "provider_response_id": "resp_09ceaf3dabda4791016aaedd454cc887d0958133c7c4a801f3",
+      "usage": {
+        "input_tokens": 501,
+        "total_tokens": 1821,
+        "output_tokens": 1320,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens_details": {
+          "reasoning_tokens": 25
+        }
+      },
+      "estimated_cost_usd": "0.021053",
+      "actual_cost_usd": null,
+      "pricing_evidence": {
+        "per": 1000000,
+        "input": 2.5,
+        "model": "gpt-5.4",
+        "cached": 0.25,
+        "output": 15,
+        "source": "https://developers.openai.com/api/docs/models/gpt-5.4",
+        "checked_at": "2026-09-19",
+        "evidence_status": "estimated_from_reported_usage"
+      },
+      "output_text": "**Working brief**\n\n**Source used**\n- `c8231638-cd4d-464b-8274-93dc616b5681` / rev `6cd6eb98-5c76-427a-a663-a86700449f98`  \n  Title: *The Last Train to Salt Quay — verification input*\n\n## Entities\n- **Mira Vale**\n  - Established: “**Mira Vale, the night dispatcher**”\n  - Established location/appearance at the described moment: “**stood inside the ticket booth in a yellow raincoat**”\n  - Alias/nickname attribution: “**Everyone at the station called Mira ‘Sparrow’**”\n- **Milo Vale**\n  - Established relation: “**Her younger brother Milo Vale**”\n  - Established location/object: “**waited on the platform, holding a red toolbox**”\n  - Negative identity note: “**Milo never used that nickname for himself**”  \n    - Editorial note: this distinguishes Mira’s nickname from Milo; it does **not** say others called Milo “Sparrow.”\n- **Unseen speaker**\n  - Attributed only: “**From somewhere beyond the dark luggage room, an unseen person said, ‘The cable was cut.’**”\n  - Unknown identity, number of people, and reliability.\n- **Inbound train**\n  - Established as expected/approaching from Mira’s instruction and later horn.\n  - No train operator identified.\n\n## Setting / objects\n- **Salt Quay station**\n  - Established: “**At 21:10, rain rattled the glass roof of Salt Quay station.**”\n- **Ticket booth**\n  - Mira is inside it.\n- **Platform**\n  - Milo starts there.\n- **Manual signal lever**\n  - Milo runs toward it.\n- **Footbridge / rails / bridge**\n  - Distinct mentioned infrastructure; whether “the bridge” and “footbridge” are the same structure is **unknown**.\n- **Marker six**\n  - Reference point for stopping the inbound train.\n- **Sign**\n  - “**STOP HERE FOR TICKETS**”\n- **Radio**\n  - Mira uses it; only static answers.\n- **Red toolbox**\n  - Initially in Milo’s hands, then left “**beside the booth door**”\n\n## Event sequence\n1. **21:10 during rain at Salt Quay station**\n   - “**At 21:10, rain rattled the glass roof**”\n2. **Mira is in booth; Milo is on platform with toolbox**\n3. **Milo alerts Mira**\n   - Dialogue: “**Sparrow, the signal is green, but the bridge is still open.**”\n4. **Mira attempts to stop inbound train**\n   - “**Stop the inbound train at marker six.**”\n5. **Radio fails / gives no reply**\n   - “**Only static answered.**”\n6. **Mira speaks in Spanish into the radio**\n   - “**¿Me escuchas?**”\n7. **Unseen person reports sabotage/damage**\n   - “**The cable was cut.**”\n8. **Milo leaves toolbox and heads toward manual signal lever**\n   - “**Milo set the toolbox beside the booth door and ran toward the manual signal lever.**”\n9. **Mira stays in booth**\n   - “**Mira remained inside, watching the empty track.**”\n10. **Mira warns Milo not to cross rails**\n    - “**Don't cross the rails… Use the footbridge.**”\n11. **Milo turns toward stairs**\n12. **Train horn sounds in the rain**\n    - “**Far out in the rain, a train sounded its horn.**”\n13. **Train has not yet reached marker six**\n    - “**It had not yet reached marker six.**”\n\n## Temporal uncertainty\n- Established exact time for opening moment: **21:10**.\n- Unclear how much time passes between each action after that.\n- The horn occurs before the train reaches marker six; exact distance/speed unknown.\n- No date is given.\n\n## Conflicts / ambiguities\n- **Signal vs bridge status**\n  - Milo reports: “**the signal is green, but the bridge is still open**”\n  - This suggests a hazardous mismatch, but the cause is not established.\n- **Cause of failure**\n  - Attributed testimony: “**The cable was cut.**”\n  - Could explain the malfunction, but this is **not independently confirmed**.\n- **Radio communication**\n  - “**Only static answered**” conflicts with normal contact, but does not prove full radio failure; the unseen voice may or may not be on radio. The text places the voice physically “**beyond the dark luggage room**,” suggesting in-person speech from elsewhere in the station.\n- **Bridge identity**\n  - “**the bridge is still open**” and “**Use the footbridge**” may refer to different bridges. Source does not resolve this.\n- **Track status**\n  - Mira watches the “**empty track**,” while a train horn is heard “**far out in the rain**”; no contradiction, just distance.\n\n## Dialogue candidates\nWith source provenance:\n- Milo to Mira: “**Sparrow, the signal is green, but the bridge is still open.**”\n- Mira on radio: “**Stop the inbound train at marker six.**”\n- Mira on radio: “**¿Me escuchas?**”\n- Unseen person: “**The cable was cut.**”\n- Mira to Milo: “**Don't cross the rails,**” / “**Use the footbridge.**”\n\n## Editorial decisions\n- Treated **Mira Vale** and **“Sparrow”** as the same person because the source explicitly links them.\n- Kept **unseen speaker** unidentified; no inference to gender, role, or motive.\n- Did **not** infer sabotage as fact; only an attributed claim.\n- Did **not** assume the approaching train reached marker six or entered the station.\n- Did **not** merge “bridge” and “footbridge” due to insufficient evidence.",
+      "output_status": "completed"
+    },
+    {
+      "id": "8d2b99f5-8921-480a-91cf-60a523fe9c27",
+      "operation_id": "35941221-3335-4944-9497-9dd4f16f919b",
+      "stage": "emit",
+      "provider": "openai",
+      "model": "gpt-5.4",
+      "status": "completed",
+      "provider_request_id": "req_240b2107c44c4e3a9900c122b8f608bc",
+      "provider_response_id": "resp_0c175f51ae5545ae016aaedd51a90487d0b97e28506c970da7",
+      "usage": {
+        "input_tokens": 3070,
+        "total_tokens": 9768,
+        "output_tokens": 6698,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens_details": {
+          "reasoning_tokens": 10
+        }
+      },
+      "estimated_cost_usd": "0.108145",
+      "actual_cost_usd": null,
+      "pricing_evidence": {
+        "per": 1000000,
+        "input": 2.5,
+        "model": "gpt-5.4",
+        "cached": 0.25,
+        "output": 15,
+        "source": "https://developers.openai.com/api/docs/models/gpt-5.4",
+        "checked_at": "2026-09-19",
+        "evidence_status": "estimated_from_reported_usage"
+      },
+      "output_text": "{\"entities\":[{\"key\":\"c1\",\"entity_kind\":\"cast\",\"display_name\":\"Mira Vale\",\"aliases\":[\"Sparrow\"],\"summary\":\"Night dispatcher at Salt Quay station; inside the ticket booth during the described events.\",\"appearance\":\"In a yellow raincoat, standing inside the ticket booth.\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira Vale, the night dispatcher, stood inside the ticket booth in a yellow raincoat.\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Everyone at the station called Mira \\\"Sparrow\\\";\"}]},{\"key\":\"c2\",\"entity_kind\":\"cast\",\"display_name\":\"Milo Vale\",\"aliases\":[],\"summary\":\"Mira Vale's younger brother; on the platform at first, holding a red toolbox.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Her younger brother Milo Vale waited on the platform, holding a red toolbox.\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo never used that nickname for himself.\"}]},{\"key\":\"c3\",\"entity_kind\":\"cast\",\"display_name\":\"Unseen person\",\"aliases\":[\"unseen speaker\"],\"summary\":\"An unidentified person somewhere beyond the dark luggage room who says the cable was cut.\",\"appearance\":\"Unseen.\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"From somewhere beyond the dark luggage room, an unseen person said, \\\"The cable was cut.\\\"\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Neither sibling could see who had spoken.\"}]},{\"key\":\"v1\",\"entity_kind\":\"vehicle\",\"display_name\":\"inbound train\",\"aliases\":[\"train\"],\"summary\":\"A train that Mira attempts to stop at marker six; later heard sounding its horn far out in the rain.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Stop the inbound train at marker six.\\\"\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Far out in the rain, a train sounded its horn. It had not yet reached marker six.\"}]},{\"key\":\"l1\",\"entity_kind\":\"location\",\"display_name\":\"Salt Quay station\",\"aliases\":[],\"summary\":\"Rail station where the events occur.\",\"appearance\":\"Has a glass roof.\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"At 21:10, rain rattled the glass roof of Salt Quay station.\"}]},{\"key\":\"l2\",\"entity_kind\":\"location\",\"display_name\":\"ticket booth\",\"aliases\":[],\"summary\":\"Booth inside Salt Quay station where Mira stands.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"stood inside the ticket booth\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo tapped the booth window.\"}]},{\"key\":\"l3\",\"entity_kind\":\"location\",\"display_name\":\"platform\",\"aliases\":[],\"summary\":\"Platform at Salt Quay station where Milo initially waits.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"waited on the platform, holding a red toolbox.\"}]},{\"key\":\"l4\",\"entity_kind\":\"location\",\"display_name\":\"dark luggage room\",\"aliases\":[\"luggage room\"],\"summary\":\"Area beyond which the unseen person speaks.\",\"appearance\":\"Dark.\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"From somewhere beyond the dark luggage room, an unseen person said, \\\"The cable was cut.\\\"\"}]},{\"key\":\"l5\",\"entity_kind\":\"location\",\"display_name\":\"manual signal lever\",\"aliases\":[],\"summary\":\"Lever toward which Milo runs.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"ran toward the manual signal lever\"}]},{\"key\":\"l6\",\"entity_kind\":\"location\",\"display_name\":\"footbridge\",\"aliases\":[],\"summary\":\"Bridge Mira tells Milo to use instead of crossing the rails.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Use the footbridge.\\\"\"}]},{\"key\":\"l7\",\"entity_kind\":\"location\",\"display_name\":\"marker six\",\"aliases\":[],\"summary\":\"Rail marker where Mira wants the inbound train stopped; the train has not yet reached it by the end of the passage.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Stop the inbound train at marker six.\\\"\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"It had not yet reached marker six.\"}]},{\"key\":\"l8\",\"entity_kind\":\"location\",\"display_name\":\"rails\",\"aliases\":[\"tracks\"],\"summary\":\"Rail area Mira tells Milo not to cross.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Across the tracks, a painted sign read STOP HERE FOR TICKETS.\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Don't cross the rails,\\\"\"}]},{\"key\":\"p1\",\"entity_kind\":\"prop\",\"display_name\":\"red toolbox\",\"aliases\":[\"toolbox\"],\"summary\":\"Toolbox initially held by Milo and later left beside the booth door.\",\"appearance\":\"Red.\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"holding a red toolbox.\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo set the toolbox beside the booth door\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"The toolbox stayed where he had left it.\"}]},{\"key\":\"p2\",\"entity_kind\":\"prop\",\"display_name\":\"radio\",\"aliases\":[],\"summary\":\"Radio used by Mira in an attempt to contact someone about the inbound train.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira lifted the radio.\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Only static answered.\"}]},{\"key\":\"p3\",\"entity_kind\":\"prop\",\"display_name\":\"STOP HERE FOR TICKETS sign\",\"aliases\":[\"painted sign\"],\"summary\":\"Painted sign across the tracks.\",\"appearance\":\"Painted with the words STOP HERE FOR TICKETS.\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Across the tracks, a painted sign read STOP HERE FOR TICKETS.\"}]},{\"key\":\"o1\",\"entity_kind\":\"other\",\"display_name\":\"bridge\",\"aliases\":[],\"summary\":\"A bridge reported by Milo as still open. Whether it is the same structure as the footbridge is unknown.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"}]},{\"key\":\"o2\",\"entity_kind\":\"other\",\"display_name\":\"signal\",\"aliases\":[],\"summary\":\"Signal reported by Milo as green.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"}]},{\"key\":\"o3\",\"entity_kind\":\"other\",\"display_name\":\"stairs\",\"aliases\":[],\"summary\":\"Stairs toward which Milo turns after Mira tells him to use the footbridge.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo turned toward the stairs.\"}]}],\"events\":[{\"key\":\"e1\",\"title\":\"Rain at Salt Quay station at 21:10\",\"description\":\"Rain rattles the glass roof of Salt Quay station.\",\"participant_keys\":[],\"location_key\":\"l1\",\"time_description\":\"At 21:10\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"At 21:10, rain rattled the glass roof of Salt Quay station.\"}]},{\"key\":\"e2\",\"title\":\"Mira stands in the ticket booth and Milo waits on the platform\",\"description\":\"Mira stands inside the ticket booth in a yellow raincoat while Milo waits on the platform holding a red toolbox.\",\"participant_keys\":[\"c1\",\"c2\",\"p1\"],\"location_key\":\"l1\",\"time_description\":\"Opening moment of the scene\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira Vale, the night dispatcher, stood inside the ticket booth in a yellow raincoat. Her younger brother Milo Vale waited on the platform, holding a red toolbox.\"}]},{\"key\":\"e3\",\"title\":\"Milo reports a green signal and open bridge\",\"description\":\"Milo taps the booth window and tells Mira that the signal is green but the bridge is still open.\",\"participant_keys\":[\"c1\",\"c2\",\"o1\",\"o2\"],\"location_key\":\"l2\",\"time_description\":\"After the opening setup\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo tapped the booth window. \\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"}]},{\"key\":\"e4\",\"title\":\"Mira orders the inbound train stopped at marker six\",\"description\":\"Mira lifts the radio and says to stop the inbound train at marker six.\",\"participant_keys\":[\"c1\",\"v1\",\"p2\",\"l7\"],\"location_key\":\"l2\",\"time_description\":\"After Milo's warning\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira lifted the radio. \\\"Stop the inbound train at marker six.\\\"\"}]},{\"key\":\"e5\",\"title\":\"Only static answers the radio\",\"description\":\"Mira's radio receives only static in response.\",\"participant_keys\":[\"c1\",\"p2\"],\"location_key\":\"l2\",\"time_description\":\"Immediately after Mira's transmission\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Only static answered.\"}]},{\"key\":\"e6\",\"title\":\"Mira asks into the radio in Spanish\",\"description\":\"Mira asks into the radio, \\\"¿Me escuchas?\\\"\",\"participant_keys\":[\"c1\",\"p2\"],\"location_key\":\"l2\",\"time_description\":\"After static answers\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"¿Me escuchas?\\\" Mira asked into the radio.\"}]},{\"key\":\"e7\",\"title\":\"Unseen person says the cable was cut\",\"description\":\"An unseen person somewhere beyond the dark luggage room says that the cable was cut.\",\"participant_keys\":[\"c3\"],\"location_key\":\"l4\",\"time_description\":\"After Mira's second radio call\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"From somewhere beyond the dark luggage room, an unseen person said, \\\"The cable was cut.\\\"\"}]},{\"key\":\"e8\",\"title\":\"Milo leaves the toolbox and runs toward the manual signal lever\",\"description\":\"Milo sets the toolbox beside the booth door and runs toward the manual signal lever.\",\"participant_keys\":[\"c2\",\"p1\",\"l5\"],\"location_key\":\"l2\",\"time_description\":\"After the unseen statement\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo set the toolbox beside the booth door and ran toward the manual signal lever.\"}]},{\"key\":\"e9\",\"title\":\"Mira remains inside watching the empty track\",\"description\":\"Mira stays inside while watching the empty track.\",\"participant_keys\":[\"c1\"],\"location_key\":\"l2\",\"time_description\":\"As Milo runs toward the lever\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira remained inside, watching the empty track.\"}]},{\"key\":\"e10\",\"title\":\"Mira tells Milo not to cross the rails and to use the footbridge\",\"description\":\"Mira calls out instructions to Milo not to cross the rails and to use the footbridge.\",\"participant_keys\":[\"c1\",\"c2\",\"l6\",\"l8\"],\"location_key\":\"l1\",\"time_description\":\"After Milo starts running\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Don't cross the rails,\\\" she called. \\\"Use the footbridge.\\\"\"}]},{\"key\":\"e11\",\"title\":\"Milo turns toward the stairs\",\"description\":\"Milo turns toward the stairs.\",\"participant_keys\":[\"c2\",\"o3\"],\"location_key\":\"l1\",\"time_description\":\"After Mira's warning\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo turned toward the stairs.\"}]},{\"key\":\"e12\",\"title\":\"Train horn sounds before reaching marker six\",\"description\":\"A train sounds its horn far out in the rain and has not yet reached marker six.\",\"participant_keys\":[\"v1\",\"l7\"],\"location_key\":\"/\",\"time_description\":\"Late in the described sequence\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Far out in the rain, a train sounded its horn. It had not yet reached marker six.\"}]}],\"claims\":[{\"entity_key\":\"c1\",\"predicate\":\"occupation\",\"value\":\"night dispatcher\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira Vale, the night dispatcher,\"}]},{\"entity_key\":\"c1\",\"predicate\":\"called_by_station\",\"value\":\"Sparrow\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Everyone at the station called Mira \\\"Sparrow\\\";\"}]},{\"entity_key\":\"c2\",\"predicate\":\"younger_sibling_of\",\"value\":\"Mira Vale\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Her younger brother Milo Vale\"}]},{\"entity_key\":\"c2\",\"predicate\":\"used_nickname_for_self\",\"value\":\"Sparrow\",\"certainty\":\"disputed\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo never used that nickname for himself.\"}]},{\"entity_key\":\"o2\",\"predicate\":\"status\",\"value\":\"green\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"}]},{\"entity_key\":\"o1\",\"predicate\":\"status\",\"value\":\"still open\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"}]},{\"entity_key\":\"o1\",\"predicate\":\"same_as\",\"value\":\"footbridge\",\"certainty\":\"unknown\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Use the footbridge.\\\"\"}]},{\"entity_key\":\"p2\",\"predicate\":\"response_to_mira\",\"value\":\"Only static answered\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Only static answered.\"}]},{\"entity_key\":\"o2\",\"predicate\":\"hazardous_mismatch_with_bridge\",\"value\":\"signal green while bridge still open\",\"certainty\":\"inferred\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"}]},{\"entity_key\":\"o2\",\"predicate\":\"cause_of_mismatch\",\"value\":\"cable was cut\",\"certainty\":\"disputed\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"The cable was cut.\\\"\"}]},{\"entity_key\":\"v1\",\"predicate\":\"position_relative_to_marker_six\",\"value\":\"had not yet reached marker six\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"It had not yet reached marker six.\"}]}],\"conflicts\":[{\"description\":\"The cause of the apparent signal/bridge problem is not established. An unseen person says \\\"The cable was cut,\\\" but this is not independently confirmed.\",\"entity_keys\":[\"c3\",\"o1\",\"o2\"],\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"From somewhere beyond the dark luggage room, an unseen person said, \\\"The cable was cut.\\\"\"}]},{\"description\":\"Whether the reported open bridge and the footbridge are the same structure is unresolved by the source.\",\"entity_keys\":[\"o1\",\"l6\"],\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Use the footbridge.\\\"\"}]}],\"relationships\":[{\"from_key\":\"c2\",\"to_key\":\"c1\",\"relationship_type\":\"sibling\",\"description\":\"Milo Vale is Mira Vale's younger brother.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Her younger brother Milo Vale\"}]},{\"from_key\":\"c1\",\"to_key\":\"l2\",\"relationship_type\":\"located_in\",\"description\":\"Mira stands inside the ticket booth.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"stood inside the ticket booth\"}]},{\"from_key\":\"c2\",\"to_key\":\"l3\",\"relationship_type\":\"located_in\",\"description\":\"Milo waits on the platform at the opening of the scene.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"waited on the platform, holding a red toolbox.\"}]},{\"from_key\":\"c2\",\"to_key\":\"p1\",\"relationship_type\":\"holding\",\"description\":\"Milo is initially holding the red toolbox.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"holding a red toolbox.\"}]},{\"from_key\":\"c1\",\"to_key\":\"p2\",\"relationship_type\":\"using\",\"description\":\"Mira uses the radio to try to stop the inbound train.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira lifted the radio.\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"¿Me escuchas?\\\" Mira asked into the radio.\"}]},{\"from_key\":\"p1\",\"to_key\":\"l2\",\"relationship_type\":\"located_near\",\"description\":\"The toolbox is left beside the booth door.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo set the toolbox beside the booth door\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"The toolbox stayed where he had left it.\"}]},{\"from_key\":\"c3\",\"to_key\":\"l4\",\"relationship_type\":\"located_beyond\",\"description\":\"The unseen person speaks from somewhere beyond the dark luggage room.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"From somewhere beyond the dark luggage room, an unseen person said, \\\"The cable was cut.\\\"\"}]}]}",
+      "output_status": "completed"
+    },
+    {
+      "id": "03b6c2f0-d86b-4202-9fb8-86d66122089c",
+      "operation_id": "35941221-3335-4944-9497-9dd4f16f919b",
+      "stage": "emit_repair",
+      "provider": "openai",
+      "model": "gpt-5.4",
+      "status": "completed",
+      "provider_request_id": "req_8cbf36dc81e34e40a0f3e1d9c8a0fc32",
+      "provider_response_id": "resp_0ba4d498904fd7ba016aaede7ed97487d0a0db91f55e678d76",
+      "usage": {
+        "input_tokens": 10225,
+        "total_tokens": 16960,
+        "output_tokens": 6735,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens_details": {
+          "reasoning_tokens": 45
+        }
+      },
+      "estimated_cost_usd": "0.126588",
+      "actual_cost_usd": null,
+      "pricing_evidence": {
+        "per": 1000000,
+        "input": 2.5,
+        "model": "gpt-5.4",
+        "cached": 0.25,
+        "output": 15,
+        "source": "https://developers.openai.com/api/docs/models/gpt-5.4",
+        "checked_at": "2026-09-19",
+        "evidence_status": "estimated_from_reported_usage"
+      },
+      "output_text": "{\"entities\":[{\"key\":\"c1\",\"entity_kind\":\"cast\",\"display_name\":\"Mira Vale\",\"aliases\":[\"Sparrow\"],\"summary\":\"Night dispatcher at Salt Quay station; inside the ticket booth during the described events.\",\"appearance\":\"In a yellow raincoat, standing inside the ticket booth.\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira Vale, the night dispatcher, stood inside the ticket booth in a yellow raincoat.\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Everyone at the station called Mira \\\"Sparrow\\\";\"}]},{\"key\":\"c2\",\"entity_kind\":\"cast\",\"display_name\":\"Milo Vale\",\"aliases\":[],\"summary\":\"Mira Vale's younger brother; on the platform at first, holding a red toolbox.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Her younger brother Milo Vale waited on the platform, holding a red toolbox.\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo never used that nickname for himself.\"}]},{\"key\":\"c3\",\"entity_kind\":\"cast\",\"display_name\":\"Unseen person\",\"aliases\":[\"unseen speaker\"],\"summary\":\"An unidentified person somewhere beyond the dark luggage room who says the cable was cut.\",\"appearance\":\"Unseen.\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"From somewhere beyond the dark luggage room, an unseen person said, \\\"The cable was cut.\\\"\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Neither sibling could see who had spoken.\"}]},{\"key\":\"v1\",\"entity_kind\":\"vehicle\",\"display_name\":\"inbound train\",\"aliases\":[\"train\"],\"summary\":\"A train that Mira attempts to stop at marker six; later heard sounding its horn far out in the rain.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Stop the inbound train at marker six.\\\"\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Far out in the rain, a train sounded its horn. It had not yet reached marker six.\"}]},{\"key\":\"l1\",\"entity_kind\":\"location\",\"display_name\":\"Salt Quay station\",\"aliases\":[],\"summary\":\"Rail station where the events occur.\",\"appearance\":\"Has a glass roof.\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"At 21:10, rain rattled the glass roof of Salt Quay station.\"}]},{\"key\":\"l2\",\"entity_kind\":\"location\",\"display_name\":\"ticket booth\",\"aliases\":[],\"summary\":\"Booth inside Salt Quay station where Mira stands.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"stood inside the ticket booth\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo tapped the booth window.\"}]},{\"key\":\"l3\",\"entity_kind\":\"location\",\"display_name\":\"platform\",\"aliases\":[],\"summary\":\"Platform at Salt Quay station where Milo initially waits.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"waited on the platform, holding a red toolbox.\"}]},{\"key\":\"l4\",\"entity_kind\":\"location\",\"display_name\":\"dark luggage room\",\"aliases\":[\"luggage room\"],\"summary\":\"Area beyond which the unseen person speaks.\",\"appearance\":\"Dark.\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"From somewhere beyond the dark luggage room, an unseen person said, \\\"The cable was cut.\\\"\"}]},{\"key\":\"l5\",\"entity_kind\":\"location\",\"display_name\":\"manual signal lever\",\"aliases\":[],\"summary\":\"Lever toward which Milo runs.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"ran toward the manual signal lever\"}]},{\"key\":\"l6\",\"entity_kind\":\"location\",\"display_name\":\"footbridge\",\"aliases\":[],\"summary\":\"Bridge Mira tells Milo to use instead of crossing the rails.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Use the footbridge.\\\"\"}]},{\"key\":\"l7\",\"entity_kind\":\"location\",\"display_name\":\"marker six\",\"aliases\":[],\"summary\":\"Rail marker where Mira wants the inbound train stopped; the train has not yet reached it by the end of the passage.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Stop the inbound train at marker six.\\\"\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"It had not yet reached marker six.\"}]},{\"key\":\"l8\",\"entity_kind\":\"location\",\"display_name\":\"rails\",\"aliases\":[\"tracks\"],\"summary\":\"Rail area Mira tells Milo not to cross.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Across the tracks, a painted sign read STOP HERE FOR TICKETS.\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Don't cross the rails,\\\"\"}]},{\"key\":\"p1\",\"entity_kind\":\"prop\",\"display_name\":\"red toolbox\",\"aliases\":[\"toolbox\"],\"summary\":\"Toolbox initially held by Milo and later left beside the booth door.\",\"appearance\":\"Red.\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"holding a red toolbox.\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo set the toolbox beside the booth door\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"The toolbox stayed where he had left it.\"}]},{\"key\":\"p2\",\"entity_kind\":\"prop\",\"display_name\":\"radio\",\"aliases\":[],\"summary\":\"Radio used by Mira in an attempt to contact someone about the inbound train.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira lifted the radio.\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Only static answered.\"}]},{\"key\":\"p3\",\"entity_kind\":\"prop\",\"display_name\":\"STOP HERE FOR TICKETS sign\",\"aliases\":[\"painted sign\"],\"summary\":\"Painted sign across the tracks.\",\"appearance\":\"Painted with the words STOP HERE FOR TICKETS.\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Across the tracks, a painted sign read STOP HERE FOR TICKETS.\"}]},{\"key\":\"o1\",\"entity_kind\":\"other\",\"display_name\":\"bridge\",\"aliases\":[],\"summary\":\"A bridge reported by Milo as still open. Whether it is the same structure as the footbridge is unknown.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"}]},{\"key\":\"o2\",\"entity_kind\":\"other\",\"display_name\":\"signal\",\"aliases\":[],\"summary\":\"Signal reported by Milo as green.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"}]},{\"key\":\"o3\",\"entity_kind\":\"other\",\"display_name\":\"stairs\",\"aliases\":[],\"summary\":\"Stairs toward which Milo turns after Mira tells him to use the footbridge.\",\"appearance\":\"\",\"psychology\":\"\",\"voice\":\"\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo turned toward the stairs.\"}]}],\"events\":[{\"key\":\"e1\",\"title\":\"Rain at Salt Quay station at 21:10\",\"description\":\"Rain rattles the glass roof of Salt Quay station.\",\"participant_keys\":[],\"location_key\":\"l1\",\"time_description\":\"At 21:10\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"At 21:10, rain rattled the glass roof of Salt Quay station.\"}]},{\"key\":\"e2\",\"title\":\"Mira stands in the ticket booth and Milo waits on the platform\",\"description\":\"Mira stands inside the ticket booth in a yellow raincoat while Milo waits on the platform holding a red toolbox.\",\"participant_keys\":[\"c1\",\"c2\",\"p1\"],\"location_key\":\"l1\",\"time_description\":\"Opening moment of the scene\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira Vale, the night dispatcher, stood inside the ticket booth in a yellow raincoat. Her younger brother Milo Vale waited on the platform, holding a red toolbox.\"}]},{\"key\":\"e3\",\"title\":\"Milo reports a green signal and open bridge\",\"description\":\"Milo taps the booth window and tells Mira that the signal is green but the bridge is still open.\",\"participant_keys\":[\"c1\",\"c2\",\"o1\",\"o2\"],\"location_key\":\"l2\",\"time_description\":\"After the opening setup\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo tapped the booth window. \\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"}]},{\"key\":\"e4\",\"title\":\"Mira orders the inbound train stopped at marker six\",\"description\":\"Mira lifts the radio and says to stop the inbound train at marker six.\",\"participant_keys\":[\"c1\",\"v1\",\"p2\",\"l7\"],\"location_key\":\"l2\",\"time_description\":\"After Milo's warning\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira lifted the radio. \\\"Stop the inbound train at marker six.\\\"\"}]},{\"key\":\"e5\",\"title\":\"Only static answers the radio\",\"description\":\"Mira's radio receives only static in response.\",\"participant_keys\":[\"c1\",\"p2\"],\"location_key\":\"l2\",\"time_description\":\"Immediately after Mira's transmission\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Only static answered.\"}]},{\"key\":\"e6\",\"title\":\"Mira asks into the radio in Spanish\",\"description\":\"Mira asks into the radio, \\\"¿Me escuchas?\\\"\",\"participant_keys\":[\"c1\",\"p2\"],\"location_key\":\"l2\",\"time_description\":\"After static answers\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"¿Me escuchas?\\\" Mira asked into the radio.\"}]},{\"key\":\"e7\",\"title\":\"Unseen person says the cable was cut\",\"description\":\"An unseen person somewhere beyond the dark luggage room says that the cable was cut.\",\"participant_keys\":[\"c3\"],\"location_key\":\"l4\",\"time_description\":\"After Mira's second radio call\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"From somewhere beyond the dark luggage room, an unseen person said, \\\"The cable was cut.\\\"\"}]},{\"key\":\"e8\",\"title\":\"Milo leaves the toolbox and runs toward the manual signal lever\",\"description\":\"Milo sets the toolbox beside the booth door and runs toward the manual signal lever.\",\"participant_keys\":[\"c2\",\"p1\",\"l5\"],\"location_key\":\"l2\",\"time_description\":\"After the unseen statement\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo set the toolbox beside the booth door and ran toward the manual signal lever.\"}]},{\"key\":\"e9\",\"title\":\"Mira remains inside watching the empty track\",\"description\":\"Mira stays inside while watching the empty track.\",\"participant_keys\":[\"c1\"],\"location_key\":\"l2\",\"time_description\":\"As Milo runs toward the lever\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira remained inside, watching the empty track.\"}]},{\"key\":\"e10\",\"title\":\"Mira tells Milo not to cross the rails and to use the footbridge\",\"description\":\"Mira calls out instructions to Milo not to cross the rails and to use the footbridge.\",\"participant_keys\":[\"c1\",\"c2\",\"l6\",\"l8\"],\"location_key\":\"l1\",\"time_description\":\"After Milo starts running\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Don't cross the rails,\\\" she called. \\\"Use the footbridge.\\\"\"}]},{\"key\":\"e11\",\"title\":\"Milo turns toward the stairs\",\"description\":\"Milo turns toward the stairs.\",\"participant_keys\":[\"c2\",\"o3\"],\"location_key\":\"l1\",\"time_description\":\"After Mira's warning\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo turned toward the stairs.\"}]},{\"key\":\"e12\",\"title\":\"Train horn sounds before reaching marker six\",\"description\":\"A train sounds its horn far out in the rain and has not yet reached marker six.\",\"participant_keys\":[\"v1\",\"l7\"],\"location_key\":\"\" ,\"time_description\":\"Late in the described sequence\",\"time_certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Far out in the rain, a train sounded its horn. It had not yet reached marker six.\"}]}],\"claims\":[{\"entity_key\":\"c1\",\"predicate\":\"occupation\",\"value\":\"night dispatcher\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira Vale, the night dispatcher,\"}]},{\"entity_key\":\"c1\",\"predicate\":\"called_by_station\",\"value\":\"Sparrow\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Everyone at the station called Mira \\\"Sparrow\\\";\"}]},{\"entity_key\":\"c2\",\"predicate\":\"younger_sibling_of\",\"value\":\"Mira Vale\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Her younger brother Milo Vale\"}]},{\"entity_key\":\"c2\",\"predicate\":\"used_nickname_for_self\",\"value\":\"Sparrow\",\"certainty\":\"disputed\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo never used that nickname for himself.\"}]},{\"entity_key\":\"o2\",\"predicate\":\"status\",\"value\":\"green\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"}]},{\"entity_key\":\"o1\",\"predicate\":\"status\",\"value\":\"still open\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"}]},{\"entity_key\":\"o1\",\"predicate\":\"same_as\",\"value\":\"footbridge\",\"certainty\":\"unknown\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Use the footbridge.\\\"\"}]},{\"entity_key\":\"p2\",\"predicate\":\"response_to_mira\",\"value\":\"Only static answered\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Only static answered.\"}]},{\"entity_key\":\"o2\",\"predicate\":\"hazardous_mismatch_with_bridge\",\"value\":\"signal green while bridge still open\",\"certainty\":\"inferred\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"}]},{\"entity_key\":\"o2\",\"predicate\":\"cause_of_mismatch\",\"value\":\"cable was cut\",\"certainty\":\"disputed\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"The cable was cut.\\\"\"}]},{\"entity_key\":\"v1\",\"predicate\":\"position_relative_to_marker_six\",\"value\":\"had not yet reached marker six\",\"certainty\":\"established\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"It had not yet reached marker six.\"}]}],\"conflicts\":[{\"description\":\"The cause of the apparent signal/bridge problem is not established. An unseen person says \\\"The cable was cut,\\\" but this is not independently confirmed.\",\"entity_keys\":[\"c3\",\"o1\",\"o2\"],\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"From somewhere beyond the dark luggage room, an unseen person said, \\\"The cable was cut.\\\"\"}]},{\"description\":\"Whether the reported open bridge and the footbridge are the same structure is unresolved by the source.\",\"entity_keys\":[\"o1\",\"l6\"],\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Use the footbridge.\\\"\"}]}],\"relationships\":[{\"from_key\":\"c2\",\"to_key\":\"c1\",\"relationship_type\":\"sibling\",\"description\":\"Milo Vale is Mira Vale's younger brother.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Her younger brother Milo Vale\"}]},{\"from_key\":\"c1\",\"to_key\":\"l2\",\"relationship_type\":\"located_in\",\"description\":\"Mira stands inside the ticket booth.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"stood inside the ticket booth\"}]},{\"from_key\":\"c2\",\"to_key\":\"l3\",\"relationship_type\":\"located_in\",\"description\":\"Milo waits on the platform at the opening of the scene.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"waited on the platform, holding a red toolbox.\"}]},{\"from_key\":\"c2\",\"to_key\":\"p1\",\"relationship_type\":\"holding\",\"description\":\"Milo is initially holding the red toolbox.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"holding a red toolbox.\"}]},{\"from_key\":\"c1\",\"to_key\":\"p2\",\"relationship_type\":\"using\",\"description\":\"Mira uses the radio to try to stop the inbound train.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Mira lifted the radio.\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"¿Me escuchas?\\\" Mira asked into the radio.\"}]},{\"from_key\":\"p1\",\"to_key\":\"l2\",\"relationship_type\":\"located_near\",\"description\":\"The toolbox is left beside the booth door.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"Milo set the toolbox beside the booth door\"},{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"The toolbox stayed where he had left it.\"}]},{\"from_key\":\"c3\",\"to_key\":\"l4\",\"relationship_type\":\"located_beyond\",\"description\":\"The unseen person speaks from somewhere beyond the dark luggage room.\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"From somewhere beyond the dark luggage room, an unseen person said, \\\"The cable was cut.\\\"\"}]}]}",
+      "output_status": "completed"
+    },
+    {
+      "id": "391828d9-a54b-4408-9757-a08fa7ce9efc",
+      "operation_id": "35941221-3335-4944-9497-9dd4f16f919b",
+      "stage": "dialogue",
+      "provider": "openai",
+      "model": "gpt-5.4",
+      "status": "completed",
+      "provider_request_id": "req_53666f4516eb47229cd06640714c2f3b",
+      "provider_response_id": "resp_04d6b2e2e7a68028016aaedea1108487d085b24fedc913bd25",
+      "usage": {
+        "input_tokens": 7585,
+        "total_tokens": 8610,
+        "output_tokens": 1025,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens_details": {
+          "reasoning_tokens": 120
+        }
+      },
+      "estimated_cost_usd": "0.034338",
+      "actual_cost_usd": null,
+      "pricing_evidence": {
+        "per": 1000000,
+        "input": 2.5,
+        "model": "gpt-5.4",
+        "cached": 0.25,
+        "output": 15,
+        "source": "https://developers.openai.com/api/docs/models/gpt-5.4",
+        "checked_at": "2026-09-19",
+        "evidence_status": "estimated_from_reported_usage"
+      },
+      "output_text": "{\"dialogues\":[{\"speaker_kind\":\"cast\",\"speaker_entity_id\":\"c3b178b8-b70c-48d0-b493-890af7eb3557\",\"event_id\":\"cf051585-2387-4131-9915-6cab166cb19f\",\"text\":\"Sparrow, the signal is green, but the bridge is still open.\",\"language\":\"en\",\"delivery_intent\":\"warning\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Sparrow, the signal is green, but the bridge is still open.\\\"\"}]},{\"speaker_kind\":\"cast\",\"speaker_entity_id\":\"3e3677ca-8a95-4d57-bc87-98c08eccf9e5\",\"event_id\":\"ec6868eb-943a-4921-931e-f758418c5e76\",\"text\":\"Stop the inbound train at marker six.\",\"language\":\"en\",\"delivery_intent\":\"command\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Stop the inbound train at marker six.\\\"\"}]},{\"speaker_kind\":\"cast\",\"speaker_entity_id\":\"3e3677ca-8a95-4d57-bc87-98c08eccf9e5\",\"event_id\":\"e4d27ad7-adc0-41bd-b4b5-14f0477d9fc6\",\"text\":\"¿Me escuchas?\",\"language\":\"es\",\"delivery_intent\":\"query\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"¿Me escuchas?\\\"\"}]},{\"speaker_kind\":\"cast\",\"speaker_entity_id\":\"dce1e2f8-76b9-4767-9b40-58af8ece334f\",\"event_id\":\"58df788a-83e8-4c50-900a-31de57bd365a\",\"text\":\"The cable was cut.\",\"language\":\"en\",\"delivery_intent\":\"report\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"The cable was cut.\\\"\"}]},{\"speaker_kind\":\"cast\",\"speaker_entity_id\":\"3e3677ca-8a95-4d57-bc87-98c08eccf9e5\",\"event_id\":\"5d3e722c-2f6b-444d-b207-6181493f6dc0\",\"text\":\"Don't cross the rails,\",\"language\":\"en\",\"delivery_intent\":\"warning\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Don't cross the rails,\\\" she called.\"}]},{\"speaker_kind\":\"cast\",\"speaker_entity_id\":\"3e3677ca-8a95-4d57-bc87-98c08eccf9e5\",\"event_id\":\"5d3e722c-2f6b-444d-b207-6181493f6dc0\",\"text\":\"Use the footbridge.\",\"language\":\"en\",\"delivery_intent\":\"command\",\"evidence\":[{\"source_id\":\"c8231638-cd4d-464b-8274-93dc616b5681\",\"source_revision_id\":\"6cd6eb98-5c76-427a-a663-a86700449f98\",\"quote\":\"\\\"Use the footbridge.\\\"\"}]}]}",
+      "output_status": "completed"
+    },
+    {
+      "id": "518424fe-e8ef-4e01-afa4-dc4c1c389ed5",
+      "operation_id": "b3f51288-fefd-470d-b955-4bd8cfff6e17",
+      "stage": "comic_page",
+      "provider": "openai",
+      "model": "gpt-image-2",
+      "status": "completed",
+      "provider_request_id": "req_5fdfe600158f46f591f32cb24dd76b12",
+      "provider_response_id": null,
+      "usage": {
+        "input_tokens": 2243,
+        "total_tokens": 2424,
+        "output_tokens": 181,
+        "input_tokens_details": {
+          "text_tokens": 299,
+          "image_tokens": 1944
+        },
+        "output_tokens_details": {
+          "text_tokens": 0,
+          "image_tokens": 181
+        }
+      },
+      "estimated_cost_usd": "0.022477",
+      "actual_cost_usd": null,
+      "pricing_evidence": {
+        "model": "gpt-image-2",
+        "source": "https://developers.openai.com/api/docs/pricing#image-generation",
+        "checked_at": "2026-09-19",
+        "estimate_status": "reported_usage_estimate_not_invoice",
+        "text_input_per_million": 5,
+        "image_input_per_million": 8,
+        "image_output_per_million": 30
+      },
+      "output_text": null,
+      "output_status": null
+    },
+    {
+      "id": "e86fb787-1386-48bb-9646-fc8cff3adc54",
+      "operation_id": "e39e2d1e-3486-4fd9-8828-80f1dc679d44",
+      "stage": "reference_image",
+      "provider": "openai",
+      "model": "gpt-image-2",
+      "status": "completed",
+      "provider_request_id": "req_0d2c92255be84436a7e3698e5efd5e8b",
+      "provider_response_id": null,
+      "usage": {
+        "input_tokens": 214,
+        "total_tokens": 410,
+        "output_tokens": 196,
+        "input_tokens_details": {
+          "text_tokens": 214,
+          "image_tokens": 0
+        },
+        "output_tokens_details": {
+          "text_tokens": 0,
+          "image_tokens": 196
+        }
+      },
+      "estimated_cost_usd": "0.006950",
+      "actual_cost_usd": null,
+      "pricing_evidence": {
+        "model": "gpt-image-2",
+        "source": "https://developers.openai.com/api/docs/pricing#image-generation",
+        "checked_at": "2026-09-19",
+        "estimate_status": "reported_usage_estimate_not_invoice",
+        "text_input_per_million": 5,
+        "image_input_per_million": 8,
+        "image_output_per_million": 30
+      },
+      "output_text": null,
+      "output_status": null
+    }
+  ],
+  "audit": [
+    {
+      "request_id": "58870f2c-ddf2-4da8-8a3d-3d8c03145632",
+      "operation_id": "ed208abc-ec2e-4e91-8e1a-db6349aed416",
+      "action": "project.create",
+      "target_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+      "created_at": "2026-09-19T19:05:55.979Z"
+    },
+    {
+      "request_id": "d2b25041-e151-4d2f-890e-f21a3f9abeec",
+      "operation_id": "35941221-3335-4944-9497-9dd4f16f919b",
+      "action": "knowledge.analyze",
+      "target_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:06:38.296Z"
+    },
+    {
+      "request_id": "add8d75c-ca69-439a-906b-4ef10f020725",
+      "operation_id": "35941221-3335-4944-9497-9dd4f16f919b",
+      "action": "knowledge.resume",
+      "target_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:11:54.786Z"
+    },
+    {
+      "request_id": "d2b25041-e151-4d2f-890e-f21a3f9abeec",
+      "operation_id": "35941221-3335-4944-9497-9dd4f16f919b",
+      "action": "knowledge.publish",
+      "target_id": "6ee145c0-c080-4dba-9517-51accc7d2f94",
+      "created_at": "2026-09-19T19:12:38.456Z"
+    },
+    {
+      "request_id": "d783d43a-96f4-4eec-99b8-4f4af81a06ed",
+      "operation_id": "ea696a08-ccd8-4dbe-9b1c-d7e2742f2a91",
+      "action": "storyboard.export",
+      "target_id": "0bbff966-8504-4359-b02a-2b01bd283f33",
+      "created_at": "2026-09-19T20:04:35.886Z"
+    },
+    {
+      "request_id": "51947939-ff4c-442f-bbe4-9eb80d70967d",
+      "operation_id": "c17ea5d6-d67c-4afe-92f9-41d09f2df5d1",
+      "action": "storyboard.export",
+      "target_id": "0bbff966-8504-4359-b02a-2b01bd283f33",
+      "created_at": "2026-09-19T20:06:43.726Z"
+    },
+    {
+      "request_id": "7f7aa6d4-78ff-41c4-8f02-61efb44232a3",
+      "operation_id": "5ed3675f-37d4-46b4-b11e-e68ba7094d34",
+      "action": "animatic.approve_and_render",
+      "target_id": "4d310825-39b4-43fa-a095-2a995f641763",
+      "created_at": "2026-09-19T20:06:44.862Z"
+    },
+    {
+      "request_id": "d4a49102-4310-4d78-b6ab-07f5d0120e4e",
+      "operation_id": "8d2f1aab-ca9d-4f98-9d84-f36b2827334f",
+      "action": "entity.review",
+      "target_id": "65bb85a1-983e-4fa2-b7b6-5573a245e399",
+      "created_at": "2026-09-19T20:07:52.700Z"
+    },
+    {
+      "request_id": "9dace565-d369-4b6e-bc21-f7311def1056",
+      "operation_id": "bd027231-3fbc-448d-918f-b57277680f28",
+      "action": "reference.plan",
+      "target_id": "81c81893-2f2d-4a6b-9b80-cab47e3faca4",
+      "created_at": "2026-09-19T20:08:17.534Z"
+    },
+    {
+      "request_id": "ff9d638d-0956-463a-8206-c43429872715",
+      "operation_id": "776c5243-170e-4e7f-bce4-5c6c476ffa78",
+      "action": "reference.approve",
+      "target_id": "81c81893-2f2d-4a6b-9b80-cab47e3faca4",
+      "created_at": "2026-09-19T20:08:33.505Z"
+    },
+    {
+      "request_id": "ff9d638d-0956-463a-8206-c43429872715",
+      "operation_id": "e39e2d1e-3486-4fd9-8828-80f1dc679d44",
+      "action": "reference.publish",
+      "target_id": "7c77f6fa-6bd6-4d2f-96f2-ad80bd3ffc96",
+      "created_at": "2026-09-19T20:08:49.888Z"
+    },
+    {
+      "request_id": "d9d9de91-829a-41f0-b020-a69b93b26a71",
+      "operation_id": "e27bbb21-be53-4c7e-bae7-fb3eb9583a3d",
+      "action": "reference.select",
+      "target_id": "7c77f6fa-6bd6-4d2f-96f2-ad80bd3ffc96",
+      "created_at": "2026-09-19T20:17:40.856Z"
+    },
+    {
+      "request_id": "148cb58b-d19a-4575-9b2f-a7c6d047231a",
+      "operation_id": "74bfc49e-a404-4a7f-abb1-e23a987d0ce2",
+      "action": "model.plan",
+      "target_id": "9234c387-ee36-4ed7-84bb-0b4f6b8b942f",
+      "created_at": "2026-09-19T20:18:32.765Z"
+    }
+  ],
+  "original_integrity": []
+}

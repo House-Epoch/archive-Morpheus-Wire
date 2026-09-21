@@ -1,0 +1,12 @@
+import postgres from 'postgres';
+import {readFile} from 'node:fs/promises';
+import {parseEnv} from 'node:util';
+const env=parseEnv(await readFile(new URL('../.env',import.meta.url),'utf8'));
+if(!env.DATABASE_URL)throw new Error('DATABASE_URL missing');
+const db=postgres(env.DATABASE_URL,{max:1});
+const sql=await readFile(new URL('../supabase/migrations/20260920223000_mcp_ops_observe_scope.sql',import.meta.url),'utf8');
+await db.unsafe(sql);
+const inserted=await db.unsafe(`insert into supabase_migrations.schema_migrations(version) values('20260920223000') on conflict do nothing returning version`);
+const checks=await db.unsafe(`select pg_get_constraintdef(c.oid) as def from pg_constraint c join pg_class t on t.oid=c.conrelid join pg_namespace n on n.oid=t.relnamespace where n.nspname='public' and t.relname='mcp_grants' and c.contype='c'`);
+console.log(JSON.stringify({inserted:inserted.map(r=>r.version),checks:checks.map(r=>r.def)}));
+await db.end();

@@ -1,0 +1,21 @@
+{
+  "name": "morpheus-wire",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Morpheus Wire — online creative-production platform",
+  "packageManager": "npm@10.9.2",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace @mw2/api",
+    "start": "npm run start --workspace @mw2/api",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

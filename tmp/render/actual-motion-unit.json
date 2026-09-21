@@ -1,0 +1,42 @@
+{
+  "width": 1280,
+  "height": 720,
+  "frame_count": 24,
+  "duration_ticks": 24000,
+  "fps": 24,
+  "profile": {
+    "evaluator_version": "msr-motion-1.0.0",
+    "renderer": "three-0.180.0",
+    "browser": "Edg/153.0.4234.48",
+    "encoder": "ffmpeg version 8.1.1-essentials_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers\r",
+    "graphics": "angle-swiftshader",
+    "color_space": "srgb",
+    "pixel_ratio": 1
+  },
+  "sampled_frames": [
+    {
+      "frame": 0,
+      "sha256": "f5cd544c56686508e17d03827dba9431dd9927efc2a42908c4dbacdfa5cce01a"
+    },
+    {
+      "frame": 23,
+      "sha256": "a93c5d47db484cf4ef63ad8c4583212a1f6a7779dd1b45b80427226b36e569f2"
+    }
+  ],
+  "probe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1280,
+        "height": 720,
+        "r_frame_rate": "24/1",
+        "nb_read_frames": "24"
+      }
+    ],
+    "format": {
+      "duration": "1.000000"
+    }
+  }
+}

@@ -1,0 +1,293 @@
+{
+  "product": "Morpheus Wire",
+  "contract_version": "1.0",
+  "updated": "2026-09-20",
+  "owner_decisions": {
+    "video_synthetic_model": {
+      "date": "2026-09-20",
+      "status": "locked",
+      "model": "bytedance/seedance-2.0-fast",
+      "provider": "replicate",
+      "version": "8a876cb913d631d9a4d47b3f777df7326d5571f37c49ed020fdcf4103240b158",
+      "replaces": "Seedance 2.5 Lite",
+      "xai_fallback": "grok-imagine-video-1.5 (live_action_person_visible; automatic_failover false)"
+    },
+    "audio_suno": {
+      "date_removed": "2026-09-19",
+      "confirmed": "2026-09-20",
+      "status": "removed",
+      "reason": "no API support",
+      "decision": "D-AUDIO"
+    }
+  },
+  "handoff": {
+    "title": "Morpheus Wire Full-Platform Development Handoff",
+    "version": "1.0",
+    "date": "2026-09-19",
+    "source_path": "C:/Users/Nikoles/Downloads/Morpheus_Wire_Full_Platform_Handoff.md",
+    "companion_registry_files": "not_supplied_with_dropped_markdown"
+  },
+  "repository_reconciliation": {
+    "workspace": "C:/Users/Nikoles/Documents/MW2",
+    "prior_code": "contracts and in-memory domain scaffold preserved",
+    "migrations": "ops/schema-manifest.json rebuilt for 36 files including 20260920223000_mcp_ops_observe_scope.sql (applied live). Local API is documented on port 3000. Nothing listens on 3001.",
+    "credentials": "Fresh Supabase configured; local OPENAI_API_KEY, XAI_API_KEY, REPLICATE_API_TOKEN imported from authorized global provider section; no other provider keys copied",
+    "deployment": "Railway foundation previously answered ready. Current local studio is http://127.0.0.1:3000 (not 3001). Changes are NOT assumed deployed to Railway.",
+    "classification": "greenfield_additive",
+    "legacy_one_shot_brief": "does_not_govern"
+  },
+  "work_packages": {
+    "WP00": {
+      "status": "complete",
+      "evidence": [
+        "BUILD-STATE.json",
+        "DECISIONS.md"
+      ]
+    },
+    "WP01": {
+      "status": "complete_spine",
+      "evidence": [
+        "packages/contracts/src/spine.test.ts",
+        "packages/contracts/src/station.fixture.test.ts"
+      ],
+      "remaining": "full field-level schemas for every registry record"
+    },
+    "WP02": {
+      "status": "in_progress",
+      "evidence": [
+        "packages/domain/src/foundation.test.ts",
+        "apps/api/src/database.test.ts",
+        "apps/api/src/app.test.ts",
+        "supabase/migrations/20260919173250_mw2_foundation.sql"
+      ],
+      "remaining": "Remaining live validation, multi-process recovery, operation lifecycle completion, credit release and storage. Stripe is an authorized isolated stub; live billing integration deferred until platform acceptance."
+    },
+    "WP03": {
+      "status": "in_progress",
+      "evidence": [
+        "apps/api/src/cover.ts",
+        "apps/api/src/cover.database.test.ts",
+        "apps/web/src/StoryCover.tsx",
+        "supabase/migrations/20260920140000_project_covers.sql",
+        "verification/creative-proof/files/cover-glass-orchard-d04fdf8b.png"
+      ],
+      "live_runs": {
+        "cover_generate": "dec3fa56-500d-48a1-8ad2-a584cdca99da"
+      },
+      "remaining": "Shelf cover capture and responsive walkthrough. Verification account now has admin (not it/super_admin). Library has no saved resources so fork/pin radios were not placed."
+    },
+    "WP04": {
+      "status": "implemented_live_exercised",
+      "contract_version": "4",
+      "evidence": [
+        "packages/contracts/src/story-understanding.ts",
+        "packages/contracts/src/story-understanding.test.ts",
+        "apps/api/src/story-understanding.ts",
+        "apps/api/src/story-understanding-plan.ts",
+        "apps/api/src/bible.ts",
+        "apps/api/src/story-understanding.database.test.ts",
+        "supabase/migrations/20260920070000_story_understanding_v4.sql",
+        "apps/web/src/BiblePanel.tsx",
+        "apps/web/src/EntityDossier.tsx",
+        "apps/web/src/ChronologyTimeline.tsx",
+        "apps/web/src/NotebookPanel.tsx",
+        "apps/web/src/AstraDrawer.tsx",
+        "apps/web/src/BibleApprovalCard.tsx",
+        "verification/creative-proof/story-understanding-v4-20260920.md"
+      ],
+      "delivered": "Story understanding harness: reading briefs, bounded notebook (vault), fresh identity emit with typed dossiers (core identity, life stages, appearance states, psychology, voice; location spatial structure; prop capability class), chronology with state changes, dialogue second pass, incremental reconciliation to committed identities, Bible approval (G1) pinning a scope snapshot and gating reference plans, Astra edit proposals applied only by explicit decision (GE), notebook and dossier read tools on remote MCP, Bible workspace UI with dossiers, chronology timeline, deep links, notebook and review queue.",
+      "live_runs": {
+        "glass_orchard": {
+          "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+          "reading": "39b97599-2866-42f2-bc5a-02af02966781",
+          "approval": "c7a8d450-3c2f-49e6-87c4-c808c51bc3b0",
+          "edit_proposal": "d0b6edbb-46d1-4c09-b250-cdd35b3d9b31",
+          "apply": "a6ea50fe-4510-4832-9888-347d39cc4527",
+          "estimated_cost_usd": 0.38
+        },
+        "lantern_harbor": {
+          "project_id": "7eacad46-b04c-446b-973f-a5228ce54d7e",
+          "initial": "8ea823e7-3ef7-43eb-9e03-c6887ab42ef4",
+          "incremental_blocked_then_fixed": "0e747351-5278-490e-b3ca-26c5da704f6c",
+          "incremental": "c0c3c528-b7f7-44ce-8136-07185557db46",
+          "estimated_cost_usd": 1.37
+        }
+      },
+      "remaining": "Creative acceptance scoring against independent inventories; reviewer reclassification of disputes recorded as uncertainty; image clarification loop for uploaded stills beyond the existing proposal/review; full responsive browser walkthrough; variability acceptance across the remaining verification scenarios."
+    },
+    "WP05": {
+      "status": "in_progress_live_exercised",
+      "evidence": [
+        "apps/api/src/locations.ts",
+        "packages/spatial/src/location-recipe.ts",
+        "packages/spatial/src/location-recipe.test.ts",
+        "apps/api/src/locations.database.test.ts",
+        "apps/web/src/LocationStage.tsx",
+        "supabase/migrations/20260920110000_location_blockouts_hero.sql",
+        "verification/creative-proof/files/nara-sen-root-plate-bb23ef43.png",
+        "verification/creative-proof/files/hero-f459f77d-ad8c-4806-980f-3adb48b98631.png"
+      ],
+      "live_runs": {
+        "root_plate_gpt_image_2": "89cc801e-809f-4346-8f60-94ace628b653",
+        "meshy_7_image_to_3d": "1745c527-a2f2-4275-8050-93e05be82721",
+        "location_recipe_astra": "33dda3ae-5420-4cc6-a22b-6d4f338c1a48",
+        "location_hero_gpt_image_2": "2b561a10-08fb-40cf-bf88-e993106727bc"
+      },
+      "gates": {
+        "X01_meshy_7": "answered_for_image_to_3d_2026-09-20",
+        "X13": "open"
+      },
+      "remaining": "Age and state plates (adapter present, not yet run), Meshy rigging behind the human humanoid review, library import of reusable resources, hero regeneration review, xAI live-action video (X02 still open; Seedance route resolved 2026-09-20)."
+    },
+    "WP06": {
+      "status": "in_progress_live_exercised",
+      "evidence": [
+        "packages/spatial/src/staging-ops.ts",
+        "packages/spatial/src/staging-ops.test.ts",
+        "apps/api/src/staging.ts",
+        "apps/api/src/staging-observe.ts",
+        "apps/render-worker/src/renderer.ts",
+        "apps/api/src/staging.database.test.ts",
+        "apps/web/src/StageEventCard.tsx",
+        "verification/creative-proof/files/staging-final-frame-418e4061.png",
+        "packages/spatial/src/motion-solve.ts",
+        "apps/api/src/spatial.ts",
+        "apps/web/src/SpatialPanel.tsx",
+        "apps/api/src/spatial-motion.database.test.ts"
+      ],
+      "live_runs": {
+        "astra_staging": "68193d79-b388-487c-856c-7bd49ca5042d",
+        "observation_loop_first_catch": "e8179678-fba9-44b6-b104-aae94ffb5300",
+        "observation_loop_clean": "418e4061-f20a-41c2-a8c3-a8a03809bfec",
+        "production_id": "38cc2c18-414d-4ee2-bc61-76a23938b3af"
+      },
+      "observation_loop": "render (render worker) -> Astra review with the frame (reasoning worker) -> one bounded adjustment -> final frame; live-verified 2026-09-20",
+      "remaining": "Age/state plates unpaid. Motion pose, look-at, sockets, connective, placeholder and unpaid Meshy observe are routed and in Spatial UI. Paid Meshy text-to-motion is still not dispatched."
+    },
+    "WP07": {
+      "status": "g3_pin_surfaced",
+      "evidence": [
+        "apps/api/src/spatial.ts",
+        "apps/web/src/SpatialPanel.tsx",
+        "supabase/migrations/20260920180000_commercial_ops_motion.sql"
+      ],
+      "remaining": "Live G3 pin on a verification production before animatic; Chromium still required for new animatics."
+    },
+    "WP08": {
+      "status": "exercised_live",
+      "evidence": [
+        "verification/creative-proof/files/comic-page-a9dd36c8-7fdb-4597-94bd-6bdb73bcde14.png",
+        "apps/api/src/comic.ts"
+      ],
+      "remaining": "Lettering overlay review on the generated page, PDF/ZIP export of a lettered edition with real dialogue, storyboard export acceptance."
+    },
+    "WP09": {
+      "status": "animatic_and_first_synthetic_clip_exercised_live",
+      "evidence": [
+        "verification/creative-proof/files/animatic-d2635f3f-6320-4a48-b2e9-658928ae7a5c.mp4",
+        "verification/reviews/seedance-2-0-fast-probe.json",
+        "verification/reviews/seedance-live-3s-rejection-20260920.json",
+        "verification/reviews/seedance-live-4s-clip-20260920.json",
+        "verification/creative-proof/files/seedance-clip-1fcba061-cd66-406a-9ab3-3cd33cec5af4.mp4",
+        "verification/creative-proof/files/video-panel-clip-review-20260920.png",
+        "apps/api/src/video-worker.ts",
+        "apps/api/src/video-plans.database.test.ts"
+      ],
+      "synthetic_route": {
+        "model": "bytedance/seedance-2.0-fast",
+        "provider": "replicate",
+        "version": "8a876cb913d631d9a4d47b3f777df7326d5571f37c49ed020fdcf4103240b158",
+        "decision": "owner 2026-09-20 (D-SEEDANCE locked; replaces Seedance 2.5 Lite)",
+        "live_minimum_seconds": 4,
+        "xai_fallback": {
+          "provider": "xai",
+          "model": "grok-imagine-video-1.5",
+          "role": "live_action_person_visible",
+          "automatic_failover": false,
+          "sequential_dispatch_enabled": false,
+          "gate": "X02"
+        }
+      },
+      "live_runs": {
+        "rejected_3s_prediction": "6drqzye97hrmy0d0qxc81j6gcw",
+        "rejected_3s_operation": "2b14cec9-fe1a-4337-974f-32a9b4e81356",
+        "clip_prediction": "c1svk5a6dnrmr0d0qxfvahqnp8",
+        "clip_operation": "2f2da597-9ef1-4835-8eae-49bc63a045cd",
+        "clip_output": "1fcba061-cd66-406a-9ab3-3cd33cec5af4",
+        "clip_cost_usd": 0.32,
+        "human_clip_accept": "removed_2026-09-20_machine_validated_clip"
+      },
+      "gates": {
+        "X01_video": "answered by owner decision 2026-09-20; synthetic locked to bytedance/seedance-2.0-fast; one clip generated with animatic + identity references",
+        "X02": "open (xAI live-action/person-visible fallback; combined inputs unproven; predecessor chaining on Seedance implemented, not yet run live)",
+        "X03": "open",
+        "X05": "open (imported audio correctness; Suno retired — no API support, owner confirmed 2026-09-20)"
+      }
+    },
+    "WP10": {
+      "status": "contracts_and_admin_surface",
+      "evidence": [
+        "apps/api/src/commercial.ts",
+        "apps/web/src/AccountPanels.tsx",
+        "supabase/migrations/20260920180000_commercial_ops_motion.sql"
+      ],
+      "promotions": "trial links remain",
+      "remaining": "Live Stripe credentials; MRR stays 0 until real billing. Railway/Supabase COGS inputs in policy are 0 until measured. Pricing policy v1 is in live DB. Admin finance UI is in AccountPanels, not live-clicked this pass.",
+      "gates": [
+        "X07",
+        "X14"
+      ]
+    },
+    "WP11": {
+      "status": "gated",
+      "gates": [
+        "X08",
+        "X12"
+      ]
+    },
+    "WP12": {
+      "status": "not_started"
+    }
+  },
+  "open_gates": [
+    "X01",
+    "X02",
+    "X03",
+    "X04",
+    "X05",
+    "X06",
+    "X07",
+    "X08",
+    "X09",
+    "X10",
+    "X11",
+    "X12",
+    "X13",
+    "X14"
+  ],
+  "blockers": [
+    "Companion record_registry.json / operation catalog / acceptance matrix were cited by the handoff but not present next to the dropped markdown.",
+    "OpenAI/xAI/Replicate/Meshy credentials configured locally but adapters unfinished. Reasonable small paid verification runs and original fictional verification sources are now explicitly authorized. Stripe uses an isolated stub pending later credentials; no fabricated provider outputs or balances.",
+    "Meshy 7 availability remains unresolved. Seedance synthetic route locked by owner 2026-09-20 (bytedance/seedance-2.0-fast); xAI grok-imagine-video-1.5 is the live-action/person-visible fallback (no automatic Seedance failover). Suno completely removed: owner confirmed 2026-09-20 there is no API support; imported audio track editing remains in scope."
+  ],
+  "next_dependency": "Verification account is admin (not member-only). Glass Orchard motion routes were live-exercised 2026-09-20 with clean Chromium frames. Workers listen on 3002/3003 and must not inherit API PORT=3000. No new animatic was claimed. Email copies stay unavailable (no RESEND_API_KEY).",
+  "resumable_tasks": [
+    "Add remaining family C–H field-level Zod schemas beyond the spine envelopes",
+    "WP02: Complete cancellation, uncertain-submission reconciliation, dead-letter handling, scoped permission integration, private artifact storage and recovery tests",
+    "WP03: Logged-in REP-WEB evidence recorded for email-first, hash leave-story, and empty library. Verification account granted admin on 2026-09-20; Admin nav and console exercised.",
+    "WP04: Unknown-speaker bind is refused by heuristic; independent inventory scoring remains open. Canon-review migration is a real file.",
+    "WP04: Glass Orchard / Last Train semantic acceptance vs independent inventories is still open; unknown speakers must not bind as established cast"
+  ],
+  "verification_checkpoint": {
+    "release_status": "NO_GO_INCOMPLETE",
+    "test_account": "authorized confirmed verification user; credentials only in ignored local .env; live roles include admin (it and super_admin not granted)",
+    "project_id": "d39dbfc8-e60e-417c-8f56-625d73d61c69",
+    "operation_id": "35941221-3335-4944-9497-9dd4f16f919b",
+    "provider": "OpenAI gpt-5.4",
+    "outcome": "real interpretation, emit, bounded repair and dialogue calls; 18 entities, 12 events, 6 dialogue records; semantic acceptance failed",
+    "cost": "approximately USD 0.29 estimated from reported tokens; not invoice reconciliation",
+    "last_completed_test_run": "2026-09-20 night: GET /ready 200 with worker+render-worker fresh_instances 1 each, required_workers gated. Schema manifest 36. Motion live on production 38cc2c18. Promoter-audience GET /updates proven. ops:observe role gate tested.",
+    "browser": "REP-WEB signed in as the authorized verification account on http://host.docker.internal:3000/. Admin is a real nav button (also Share via admin promotions permission). Admin console showed overview, workers, operations, members, What’s New draft+audience, governance. Finance meters API returned MRR 0; worker heartbeat list crowded the a11y dump so MRR labels were not framed. Stories/settings still work with Admin present. Member What’s New / notifications frames were empty after long admin scrolling (API both 200). Cursor IDE browser still could not attach a tab.",
+    "chromium_animatic": "Edge exists at the default Program Files (x86) path; Chrome does not. MW2_CHROMIUM_PATH unset. Do not claim a new animatic without a successful Chromium launch."
+  }
+}

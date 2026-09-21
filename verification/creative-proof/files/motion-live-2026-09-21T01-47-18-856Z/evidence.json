@@ -1,0 +1,917 @@
+{
+  "stamp": "2026-09-21T01-47-18-856Z",
+  "production_id": "38cc2c18-414d-4ee2-bc61-76a23938b3af",
+  "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+  "account": {
+    "roles": [
+      "member",
+      "admin"
+    ],
+    "permissions": {
+      "admin": true,
+      "operations": true,
+      "promotions": true,
+      "super_admin": false
+    },
+    "display_name": "MW2 verification studio",
+    "mail_transport": {
+      "status": "unavailable",
+      "reason": "No mail provider is configured. Email copies are not offered."
+    }
+  },
+  "chromium": {
+    "path_configured": true,
+    "resolved": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+  },
+  "routes": [
+    {
+      "route": "PUT /scene",
+      "status": 200,
+      "ok": true,
+      "note": "added verification placeholder"
+    },
+    {
+      "route": "POST /scene/pose",
+      "status": 200,
+      "ok": true,
+      "label": "live pose",
+      "nodes": [
+        {
+          "id": "c154fed9-e1d4-48bb-8a85-174cc6007394",
+          "name": "abandoned greenhouse",
+          "kind": "room",
+          "role": "structure",
+          "parent_id": null,
+          "y": 0,
+          "sockets": []
+        },
+        {
+          "id": "a967e8e6-c91a-42b0-82b6-0173eecea99f",
+          "name": "tree area",
+          "kind": "cylinder",
+          "role": "landmark",
+          "parent_id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "y": 0.7255848742511933,
+          "sockets": [
+            "grip"
+          ]
+        },
+        {
+          "id": "47c56cad-e756-41a7-8c14-8538c0823a88",
+          "name": "central orange tree",
+          "kind": "cylinder",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.6,
+          "sockets": []
+        },
+        {
+          "id": "5c226134-a3b2-4766-87f3-88a184660c49",
+          "name": "root-side burial site",
+          "kind": "box",
+          "role": "landmark",
+          "parent_id": null,
+          "y": 0.05,
+          "sockets": []
+        },
+        {
+          "id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "name": "Nara Sen",
+          "kind": "model",
+          "role": "cast_representation",
+          "parent_id": null,
+          "y": 0,
+          "sockets": [
+            "right_hand"
+          ]
+        },
+        {
+          "id": "65224a01-e88f-452b-8ef3-a394cf5bde04",
+          "name": "brass key (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "cec351e7-10f5-4b5d-8512-b87237214072",
+          "name": "blue ribbon (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "0559566d-965c-4c1f-8e88-bff8b188e730",
+          "name": "tin box (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.30000000000000004,
+          "sockets": []
+        },
+        {
+          "id": "1b405008-61bc-47f6-be7b-303053fb9604",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "77b97605-c7af-4cde-9b42-7f66d3730146",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "fae1c794-c575-4dec-aefe-117a31d6aebd",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        }
+      ]
+    },
+    {
+      "route": "POST /scene/constraints",
+      "status": 200,
+      "ok": true,
+      "label": "grounding constraint",
+      "nodes": [
+        {
+          "id": "c154fed9-e1d4-48bb-8a85-174cc6007394",
+          "name": "abandoned greenhouse",
+          "kind": "room",
+          "role": "structure",
+          "parent_id": null,
+          "y": 0,
+          "sockets": []
+        },
+        {
+          "id": "a967e8e6-c91a-42b0-82b6-0173eecea99f",
+          "name": "tree area",
+          "kind": "cylinder",
+          "role": "landmark",
+          "parent_id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "y": 0.7255848742511933,
+          "sockets": [
+            "grip"
+          ]
+        },
+        {
+          "id": "47c56cad-e756-41a7-8c14-8538c0823a88",
+          "name": "central orange tree",
+          "kind": "cylinder",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.6,
+          "sockets": []
+        },
+        {
+          "id": "5c226134-a3b2-4766-87f3-88a184660c49",
+          "name": "root-side burial site",
+          "kind": "box",
+          "role": "landmark",
+          "parent_id": null,
+          "y": 0.05,
+          "sockets": []
+        },
+        {
+          "id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "name": "Nara Sen",
+          "kind": "model",
+          "role": "cast_representation",
+          "parent_id": null,
+          "y": 0,
+          "sockets": [
+            "right_hand"
+          ]
+        },
+        {
+          "id": "65224a01-e88f-452b-8ef3-a394cf5bde04",
+          "name": "brass key (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "cec351e7-10f5-4b5d-8512-b87237214072",
+          "name": "blue ribbon (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "0559566d-965c-4c1f-8e88-bff8b188e730",
+          "name": "tin box (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.30000000000000004,
+          "sockets": []
+        },
+        {
+          "id": "1b405008-61bc-47f6-be7b-303053fb9604",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "77b97605-c7af-4cde-9b42-7f66d3730146",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "fae1c794-c575-4dec-aefe-117a31d6aebd",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        }
+      ]
+    },
+    {
+      "route": "POST /scene/look-at",
+      "status": 200,
+      "ok": true,
+      "label": "look-at",
+      "nodes": [
+        {
+          "id": "c154fed9-e1d4-48bb-8a85-174cc6007394",
+          "name": "abandoned greenhouse",
+          "kind": "room",
+          "role": "structure",
+          "parent_id": null,
+          "y": 0,
+          "sockets": []
+        },
+        {
+          "id": "a967e8e6-c91a-42b0-82b6-0173eecea99f",
+          "name": "tree area",
+          "kind": "cylinder",
+          "role": "landmark",
+          "parent_id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "y": 0.7255848742511933,
+          "sockets": [
+            "grip"
+          ]
+        },
+        {
+          "id": "47c56cad-e756-41a7-8c14-8538c0823a88",
+          "name": "central orange tree",
+          "kind": "cylinder",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.6,
+          "sockets": []
+        },
+        {
+          "id": "5c226134-a3b2-4766-87f3-88a184660c49",
+          "name": "root-side burial site",
+          "kind": "box",
+          "role": "landmark",
+          "parent_id": null,
+          "y": 0.05,
+          "sockets": []
+        },
+        {
+          "id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "name": "Nara Sen",
+          "kind": "model",
+          "role": "cast_representation",
+          "parent_id": null,
+          "y": 0,
+          "sockets": [
+            "right_hand"
+          ]
+        },
+        {
+          "id": "65224a01-e88f-452b-8ef3-a394cf5bde04",
+          "name": "brass key (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "cec351e7-10f5-4b5d-8512-b87237214072",
+          "name": "blue ribbon (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "0559566d-965c-4c1f-8e88-bff8b188e730",
+          "name": "tin box (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.30000000000000004,
+          "sockets": []
+        },
+        {
+          "id": "1b405008-61bc-47f6-be7b-303053fb9604",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "77b97605-c7af-4cde-9b42-7f66d3730146",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "fae1c794-c575-4dec-aefe-117a31d6aebd",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        }
+      ]
+    },
+    {
+      "route": "POST /scene/sockets/attach",
+      "status": 200,
+      "ok": true,
+      "label": "socket attach",
+      "nodes": [
+        {
+          "id": "c154fed9-e1d4-48bb-8a85-174cc6007394",
+          "name": "abandoned greenhouse",
+          "kind": "room",
+          "role": "structure",
+          "parent_id": null,
+          "y": 0,
+          "sockets": []
+        },
+        {
+          "id": "a967e8e6-c91a-42b0-82b6-0173eecea99f",
+          "name": "tree area",
+          "kind": "cylinder",
+          "role": "landmark",
+          "parent_id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "y": 0.7212555599572195,
+          "sockets": [
+            "grip"
+          ]
+        },
+        {
+          "id": "47c56cad-e756-41a7-8c14-8538c0823a88",
+          "name": "central orange tree",
+          "kind": "cylinder",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.6,
+          "sockets": []
+        },
+        {
+          "id": "5c226134-a3b2-4766-87f3-88a184660c49",
+          "name": "root-side burial site",
+          "kind": "box",
+          "role": "landmark",
+          "parent_id": null,
+          "y": 0.05,
+          "sockets": []
+        },
+        {
+          "id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "name": "Nara Sen",
+          "kind": "model",
+          "role": "cast_representation",
+          "parent_id": null,
+          "y": 0,
+          "sockets": [
+            "right_hand"
+          ]
+        },
+        {
+          "id": "65224a01-e88f-452b-8ef3-a394cf5bde04",
+          "name": "brass key (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "cec351e7-10f5-4b5d-8512-b87237214072",
+          "name": "blue ribbon (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "0559566d-965c-4c1f-8e88-bff8b188e730",
+          "name": "tin box (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.30000000000000004,
+          "sockets": []
+        },
+        {
+          "id": "1b405008-61bc-47f6-be7b-303053fb9604",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "77b97605-c7af-4cde-9b42-7f66d3730146",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "fae1c794-c575-4dec-aefe-117a31d6aebd",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        }
+      ]
+    },
+    {
+      "route": "POST /scene/connective",
+      "status": 200,
+      "ok": true,
+      "label": "connective space",
+      "nodes": [
+        {
+          "id": "c154fed9-e1d4-48bb-8a85-174cc6007394",
+          "name": "abandoned greenhouse",
+          "kind": "room",
+          "role": "structure",
+          "parent_id": null,
+          "y": 0,
+          "sockets": []
+        },
+        {
+          "id": "a967e8e6-c91a-42b0-82b6-0173eecea99f",
+          "name": "tree area",
+          "kind": "cylinder",
+          "role": "landmark",
+          "parent_id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "y": 0.7212555599572195,
+          "sockets": [
+            "grip"
+          ]
+        },
+        {
+          "id": "47c56cad-e756-41a7-8c14-8538c0823a88",
+          "name": "central orange tree",
+          "kind": "cylinder",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.6,
+          "sockets": []
+        },
+        {
+          "id": "5c226134-a3b2-4766-87f3-88a184660c49",
+          "name": "root-side burial site",
+          "kind": "box",
+          "role": "landmark",
+          "parent_id": null,
+          "y": 0.05,
+          "sockets": []
+        },
+        {
+          "id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "name": "Nara Sen",
+          "kind": "model",
+          "role": "cast_representation",
+          "parent_id": null,
+          "y": 0,
+          "sockets": [
+            "right_hand"
+          ]
+        },
+        {
+          "id": "65224a01-e88f-452b-8ef3-a394cf5bde04",
+          "name": "brass key (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "cec351e7-10f5-4b5d-8512-b87237214072",
+          "name": "blue ribbon (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "0559566d-965c-4c1f-8e88-bff8b188e730",
+          "name": "tin box (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.30000000000000004,
+          "sockets": []
+        },
+        {
+          "id": "1b405008-61bc-47f6-be7b-303053fb9604",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "77b97605-c7af-4cde-9b42-7f66d3730146",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "fae1c794-c575-4dec-aefe-117a31d6aebd",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "cf074ded-0652-494c-8f51-d7e86cf9149b",
+          "name": "path 1",
+          "kind": "box",
+          "role": "structure",
+          "parent_id": null,
+          "y": 0.025,
+          "sockets": []
+        },
+        {
+          "id": "b95b6b14-e5f2-4f94-8e76-3b1bd0dcef53",
+          "name": "path 2",
+          "kind": "box",
+          "role": "structure",
+          "parent_id": null,
+          "y": 0.025,
+          "sockets": []
+        }
+      ]
+    },
+    {
+      "route": "POST /scene/meshy-motion",
+      "status": 200,
+      "ok": true,
+      "label": "unpaid meshy observe",
+      "paid_dispatch": false,
+      "meshy": {
+        "status": "unpaid_blocked",
+        "code": "meshy_text_to_motion_not_dispatched",
+        "paid_dispatch": false,
+        "configured": true,
+        "profile": {
+          "provider": "meshy",
+          "operation": "text_to_motion",
+          "source": "https://docs.meshy.ai/en/api/text-to-motion",
+          "paid_dispatch": "blocked_this_pass",
+          "checked_at": "2026-09-20"
+        }
+      },
+      "nodes": [
+        {
+          "id": "c154fed9-e1d4-48bb-8a85-174cc6007394",
+          "name": "abandoned greenhouse",
+          "kind": "room",
+          "role": "structure",
+          "parent_id": null,
+          "y": 0,
+          "sockets": []
+        },
+        {
+          "id": "a967e8e6-c91a-42b0-82b6-0173eecea99f",
+          "name": "tree area",
+          "kind": "cylinder",
+          "role": "landmark",
+          "parent_id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "y": 0.7212555599572195,
+          "sockets": [
+            "grip"
+          ]
+        },
+        {
+          "id": "47c56cad-e756-41a7-8c14-8538c0823a88",
+          "name": "central orange tree",
+          "kind": "cylinder",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.6,
+          "sockets": []
+        },
+        {
+          "id": "5c226134-a3b2-4766-87f3-88a184660c49",
+          "name": "root-side burial site",
+          "kind": "box",
+          "role": "landmark",
+          "parent_id": null,
+          "y": 0.05,
+          "sockets": []
+        },
+        {
+          "id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "name": "Nara Sen",
+          "kind": "model",
+          "role": "cast_representation",
+          "parent_id": null,
+          "y": 0,
+          "sockets": [
+            "right_hand"
+          ]
+        },
+        {
+          "id": "65224a01-e88f-452b-8ef3-a394cf5bde04",
+          "name": "brass key (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "cec351e7-10f5-4b5d-8512-b87237214072",
+          "name": "blue ribbon (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "0559566d-965c-4c1f-8e88-bff8b188e730",
+          "name": "tin box (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.30000000000000004,
+          "sockets": []
+        },
+        {
+          "id": "1b405008-61bc-47f6-be7b-303053fb9604",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "77b97605-c7af-4cde-9b42-7f66d3730146",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "fae1c794-c575-4dec-aefe-117a31d6aebd",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "cf074ded-0652-494c-8f51-d7e86cf9149b",
+          "name": "path 1",
+          "kind": "box",
+          "role": "structure",
+          "parent_id": null,
+          "y": 0.025,
+          "sockets": []
+        },
+        {
+          "id": "b95b6b14-e5f2-4f94-8e76-3b1bd0dcef53",
+          "name": "path 2",
+          "kind": "box",
+          "role": "structure",
+          "parent_id": null,
+          "y": 0.025,
+          "sockets": []
+        }
+      ]
+    },
+    {
+      "route": "POST /scene/placeholders/promote",
+      "status": 200,
+      "ok": true,
+      "label": "placeholder promotion",
+      "nodes": [
+        {
+          "id": "c154fed9-e1d4-48bb-8a85-174cc6007394",
+          "name": "abandoned greenhouse",
+          "kind": "room",
+          "role": "structure",
+          "parent_id": null,
+          "y": 0,
+          "sockets": []
+        },
+        {
+          "id": "a967e8e6-c91a-42b0-82b6-0173eecea99f",
+          "name": "tree area",
+          "kind": "cylinder",
+          "role": "landmark",
+          "parent_id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "y": 0.7212555599572195,
+          "sockets": [
+            "grip"
+          ]
+        },
+        {
+          "id": "47c56cad-e756-41a7-8c14-8538c0823a88",
+          "name": "central orange tree",
+          "kind": "cylinder",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.6,
+          "sockets": []
+        },
+        {
+          "id": "5c226134-a3b2-4766-87f3-88a184660c49",
+          "name": "root-side burial site",
+          "kind": "box",
+          "role": "landmark",
+          "parent_id": null,
+          "y": 0.05,
+          "sockets": []
+        },
+        {
+          "id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+          "name": "Nara Sen",
+          "kind": "model",
+          "role": "cast_representation",
+          "parent_id": null,
+          "y": 0,
+          "sockets": [
+            "right_hand"
+          ]
+        },
+        {
+          "id": "65224a01-e88f-452b-8ef3-a394cf5bde04",
+          "name": "brass key (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "cec351e7-10f5-4b5d-8512-b87237214072",
+          "name": "blue ribbon (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 1.135,
+          "sockets": []
+        },
+        {
+          "id": "0559566d-965c-4c1f-8e88-bff8b188e730",
+          "name": "tin box (placeholder)",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.30000000000000004,
+          "sockets": []
+        },
+        {
+          "id": "1b405008-61bc-47f6-be7b-303053fb9604",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "77b97605-c7af-4cde-9b42-7f66d3730146",
+          "name": "Verification placeholder",
+          "kind": "box",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "fae1c794-c575-4dec-aefe-117a31d6aebd",
+          "name": "Verification placeholder",
+          "kind": "model",
+          "role": "prop",
+          "parent_id": null,
+          "y": 0.8,
+          "sockets": []
+        },
+        {
+          "id": "cf074ded-0652-494c-8f51-d7e86cf9149b",
+          "name": "path 1",
+          "kind": "box",
+          "role": "structure",
+          "parent_id": null,
+          "y": 0.025,
+          "sockets": []
+        },
+        {
+          "id": "b95b6b14-e5f2-4f94-8e76-3b1bd0dcef53",
+          "name": "path 2",
+          "kind": "box",
+          "role": "structure",
+          "parent_id": null,
+          "y": 0.025,
+          "sockets": []
+        }
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "label": "01-before-pose-grounding",
+      "path": "C:\\Users\\Nikoles\\Documents\\MW2\\verification\\creative-proof\\files\\motion-live-2026-09-21T01-47-18-856Z\\01-before-pose-grounding.png",
+      "bytes": 62085,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "label": "02-after-pose",
+      "path": "C:\\Users\\Nikoles\\Documents\\MW2\\verification\\creative-proof\\files\\motion-live-2026-09-21T01-47-18-856Z\\02-after-pose.png",
+      "bytes": 194975,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "label": "03-after-grounding",
+      "path": "C:\\Users\\Nikoles\\Documents\\MW2\\verification\\creative-proof\\files\\motion-live-2026-09-21T01-47-18-856Z\\03-after-grounding.png",
+      "bytes": 194975,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "label": "04-after-socket-attach",
+      "path": "C:\\Users\\Nikoles\\Documents\\MW2\\verification\\creative-proof\\files\\motion-live-2026-09-21T01-47-18-856Z\\04-after-socket-attach.png",
+      "bytes": 144138,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "label": "05-after-placeholder-promote",
+      "path": "C:\\Users\\Nikoles\\Documents\\MW2\\verification\\creative-proof\\files\\motion-live-2026-09-21T01-47-18-856Z\\05-after-placeholder-promote.png",
+      "bytes": 181373,
+      "width": 1280,
+      "height": 720
+    }
+  ],
+  "operations": []
+}

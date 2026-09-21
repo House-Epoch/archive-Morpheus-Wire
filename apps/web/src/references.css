@@ -1,0 +1,38 @@
+.reference-panel{min-width:0;padding-top:20px;color:var(--text,#e7ecf4)}
+.reference-panel>h3{margin:0 0 9px;font-size:20px;letter-spacing:-.02em}
+.reference-panel>p{max-width:76ch;line-height:1.55}
+.reference-plan-form{margin:22px 0;padding:20px;border:1px solid var(--line,#2b3546);border-radius:14px;background:var(--panel,#141b26)}
+.reference-plan-form fieldset{min-width:0;margin:0 0 16px;padding:0;border:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.reference-plan-form label{display:flex;flex-direction:column;gap:7px;min-width:0;font-size:12px;font-weight:600;color:var(--muted,#a6b3c7)}
+.reference-plan-form label:has(textarea){grid-column:1/-1}
+.reference-plan-form input,.reference-plan-form select,.reference-plan-form textarea{width:100%;box-sizing:border-box;min-height:40px;border:1px solid var(--line,#344056);border-radius:8px;background:var(--bg,#101722);color:var(--text,#e7ecf4);padding:10px 12px;font:inherit;font-size:13px;line-height:1.45}
+.reference-plan-form textarea{resize:vertical;min-height:108px}
+.reference-plan-form input:focus,.reference-plan-form select:focus,.reference-plan-form textarea:focus{outline:2px solid #668af0;outline-offset:2px}
+.reference-panel button.primary,.reference-panel button.secondary,.reference-panel a.secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:39px;padding:9px 14px;border:1px solid var(--line,#344056);border-radius:8px;background:var(--panel,#192334);color:var(--text,#e7ecf4);font:inherit;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer;line-height:1.4}
+.reference-panel button.primary{background:var(--accent,#83d7bc);border-color:var(--accent,#83d7bc);color:#10281f}
+.reference-panel button:disabled{opacity:.45;cursor:not-allowed}
+.reference-plan{margin:14px 0;padding:20px;border:1px solid var(--line,#33405a);border-radius:12px;background:var(--panel,#18202d)}
+.reference-plan h4{margin:0 0 10px;font-size:16px}
+.reference-plan p{font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.reference-plan details{margin:12px 0 18px}
+.reference-plan summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--accent,#83d7bc)}
+.reference-plan .working-notes{white-space:pre-wrap;max-height:320px;overflow:auto;padding:12px;border:1px solid var(--line,#33405a);border-radius:8px}
+.reference-operation{display:flex;flex-wrap:wrap;gap:6px;padding:10px 0;border-bottom:1px solid var(--line,#293448);font-size:12px}
+.reference-operation code{overflow-wrap:anywhere;font-size:11px;color:var(--muted,#a6b3c7)}
+.reference-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;margin-top:20px;align-items:start}
+.reference-card{min-width:0;overflow:hidden;padding:12px;border:1px solid var(--line,#33405a);border-radius:12px;background:var(--panel,#172131)}
+.reference-card>img{display:block;width:100%;max-height:320px;aspect-ratio:1;object-fit:contain;background:#f0f0ec;border-radius:8px}
+.reference-card h4{margin:13px 0 6px;font-size:15px;line-height:1.4}
+.reference-card p{font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.reference-card button{width:100%;margin-top:8px}
+.rigging-panel{margin-top:30px;padding-top:24px;border-top:1px solid var(--line,#33405a)}
+.reference-plan-form label.rig-check{flex-direction:row;align-items:center;line-height:1.5}
+.reference-plan-form .rig-check input{width:18px;min-height:18px;flex:none}
+.rig-preview{position:relative;width:100%;height:350px;margin:16px 0;border-radius:10px;overflow:hidden;background:#202a38}
+.rig-preview canvas{display:block;width:100%;height:100%;touch-action:none}
+.rig-preview .feedback{position:absolute;z-index:1;inset:10px auto auto 10px}
+.rig-mapping{display:grid;gap:10px;margin:20px 0}
+.rig-mapping fieldset{margin:0;padding:10px;border:1px solid var(--line,#33405a);border-radius:8px;grid-template-columns:minmax(0,2fr) minmax(100px,1fr)}
+@media(max-width:640px){.reference-plan-form{padding:14px}.reference-plan-form fieldset{grid-template-columns:1fr;gap:13px}.reference-plan{padding:14px}.reference-gallery{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}.reference-plan-form>button,.reference-plan>button{width:100%}}
+
+.reference-form-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}

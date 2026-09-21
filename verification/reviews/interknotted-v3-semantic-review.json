@@ -1,0 +1,140 @@
+{
+  "audit": "Independent semantic review of actual InterKnotted v3 analysis",
+  "operation_id": "7a07e0cc-1252-4253-ad6f-150431130f3a",
+  "request_id": "f78a432a-9a20-4667-a626-c4a75d1c368a",
+  "project_id": "ccf774b0-b0f1-4fc2-9a8a-2d07de9943da",
+  "knowledge_run_id": "5d3535fd-e57e-46c1-88dc-3c130c83f955",
+  "reference": "interknotted-source-expectations.json",
+  "source_revision_id": "0f474780-2b67-47d0-a190-0b29591234f8",
+  "read_only": true,
+  "provider_calls_by_auditor": false,
+  "database_or_storage_mutations": false,
+  "authorized_run_cap_usd": 4.5,
+  "review_status": "BLOCKED_SOURCE_EVIDENCE_VALIDATION_NO_CANON",
+  "snapshot_read_at": "2026-09-20T05:44:12.923Z",
+  "reviewed_working_notes": [
+    "v3_notes_c0001",
+    "v3_notes_c0002",
+    "v3_notes_c0003",
+    "v3_notes_c0004",
+    "v3_notes_c0005",
+    "v3_notes_c0006"
+  ],
+  "final_canon_available": false,
+  "interim_findings": [
+    {
+      "id": "notes_chronology_01",
+      "status": "TRACK_FINAL_EVENTS",
+      "stage": "v3_notes_c0003",
+      "checkpoint_hash": "84ca63150a6f38d9b90a00f5a473c332164f0adf517c0bd27a91826e44beed73",
+      "finding": "The brief places the father's recognition line as a closing/later moment after packing. In the retained source it precedes the packing scene.",
+      "brief_excerpt": "The closing line states that later, when Lyra returns inside,",
+      "source_evidence": [
+        {
+          "quote": "He saw the answer in her face.",
+          "start_utf16": 32217
+        },
+        {
+          "quote": "Lyra packed badly.",
+          "start_utf16": 32292
+        }
+      ],
+      "qualification": "This is an interim working-note chronology error. Final Event chronology has not been emitted or assessed."
+    },
+    {
+      "id": "notes_anchor_01",
+      "status": "TRACK_FINAL_EVIDENCE",
+      "stages": [
+        "v3_notes_c0001",
+        "v3_notes_c0002",
+        "v3_notes_c0003",
+        "v3_notes_c0004"
+      ],
+      "finding": "Working briefs use c1/c2/c4 or s0018-style labels instead of the actual chunk anchor IDs, and some quoted contractions use typographic apostrophes differing from the retained source.",
+      "qualification": "Structured evidence must use actual chunk IDs and exact retained quotations. No invalid final evidence has been accepted at this snapshot."
+    }
+  ],
+  "interim_positive_checks": [
+    "Five principal characters appear in the briefs; mother remains unnamed and Commander Alsire/Lyron are treated as one identity.",
+    "Six Lyr years is a planned voyage, not six months or elapsed episode time; future passage and licensing remain plans.",
+    "Bok's explicit love and Lyra's care without a romantic promise are preserved in c0005.",
+    "Bok's following decision is heard by Kirya, not Lyra, in c0005.",
+    "The numbing fruit is not eaten; no invented numbing event is described in c0004.",
+    "The final brief ends in orbit with Lyra's fear and Lyron taking her hand; it invents no cruiser arrival or colony landing.",
+    "Header/footer are explicitly document auxiliaries rather than narrative events in c0006.",
+    "Notes caution against exact species/age invention and preserve Ohe's unspecified nature."
+  ],
+  "limits": [
+    "Working briefs are not final canon. Presence in notes does not prove complete entity, relationship, event, state or dialogue coverage.",
+    "Final acceptance requires actual persisted records and all 452 mechanical quote candidate dispositions, including exclusion of the title and classification of the recalled fragment.",
+    "No recommendation to cancel or increase the approved spend cap is made from interim prose."
+  ],
+  "audited_at": "2026-09-20T05:47:47.620Z",
+  "operation_status": "blocked",
+  "error_code": "v3_validation_failed:v3_identities:invalid_source_quote",
+  "canon_counts": {
+    "entities": 0,
+    "events": 0,
+    "claims": 0,
+    "relationships": 0,
+    "conflicts": 0,
+    "dialogues": 0,
+    "coverage": 0
+  },
+  "provider_evidence": {
+    "calls": 8,
+    "estimated_from_reported_usage_usd": 0.61946,
+    "not_invoice_cost": true,
+    "identity_attempts": [
+      {
+        "stage": "v3_identities",
+        "entities": 39,
+        "evidence_valid": 112,
+        "evidence_invalid": 10,
+        "provider_call_id": "a5e96264-a4f1-4e4d-9d8b-7f2c4c831ee6",
+        "provider_request_id": "req_6383dfbaae6b45569202cef6cd80a06e",
+        "provider_response_id": "resp_0e0a148ed698dd76016aaf723fefb487d0a56293f393da2ec9"
+      },
+      {
+        "stage": "v3_identities_repair",
+        "entities": 47,
+        "evidence_valid": 122,
+        "evidence_invalid": 8,
+        "provider_call_id": "58123710-253f-4b62-90f2-52f7ee0e5516",
+        "provider_request_id": "req_b2a11e2a27ba4d49926008e274e34658",
+        "provider_response_id": "resp_008e19e8e3e2f15e016aaf7269427c87d0bff2534483e9e2e0"
+      }
+    ]
+  },
+  "structured_evidence_failure_report": "interknotted-v3-identity-evidence-failure.json",
+  "draft_findings": [
+    {
+      "id": "draft_uniform_insignia",
+      "status": "REJECTED_DRAFT_ONLY",
+      "entity_key": "lyron_alsire",
+      "finding": "Appearance attaches the interstellar-command insignia to Lyron’s uniform; the source attaches it to the shuttle.",
+      "draft_excerpt": "Returns in a \"black-and-white uniform\" with \"the insignia of the interstellar command.\" Travel has altered his look: \"His golden mane was longer,\" a \"fresh mark crossed one bracer,\" and he looks deeply tired.",
+      "source_evidence": [
+        {
+          "paragraph": "P0234",
+          "quote": "the insignia of the interstellar command"
+        },
+        {
+          "paragraph": "P0246",
+          "quote": "his black-and-white uniform"
+        }
+      ]
+    },
+    {
+      "id": "draft_missing_hunter_companion",
+      "status": "REJECTED_DRAFT_ONLY",
+      "finding": "The distinct speaking hunter’s companion is absent from the repaired registry. The source gives this role two speech spans at P0056 and P0059; later section emits cannot add an identity."
+    },
+    {
+      "id": "draft_missing_settlement_planet",
+      "status": "REJECTED_DRAFT_ONLY",
+      "finding": "The repaired registry retains Maglo system but omits a separate identity for its unnamed approved settlement planet. These locations are distinct in P0318."
+    }
+  ],
+  "completion_assessment": "Actual Bible acceptance was not achieved. Six real note stages and two real identity calls completed, but exact-evidence validation rejected both identity outputs. No entity, event, relationship, claim, conflict, dialogue, or candidate disposition was committed. The auditor made no provider request or application mutation."
+}

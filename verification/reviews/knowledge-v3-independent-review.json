@@ -1,0 +1,177 @@
+{
+  "review": "Knowledge v3 independent deterministic/lifecycle audit",
+  "audited_at": "2026-09-20T05:34:40.653Z",
+  "read_only": true,
+  "providers_called": false,
+  "database_mutations": false,
+  "isolated_sql_select_only": true,
+  "file_hashes": {
+    "apps/api/src/source-segmentation.ts": "e774fda7038ae978c5e3da405173a1cb2b4a6ee9dedcd5346039abaedd0e7425",
+    "packages/contracts/src/source-segmentation.ts": "6558a526206d68b10198e5caaa52309de995043ea8efda1de79e77780013394d",
+    "apps/api/src/provider.ts": "b841485cff34620e577b855ed85740f9f03bd90e1a62c4b5ca9843da1c242dc9",
+    "apps/api/src/knowledge-v3.ts": "f89a431e38f63b986996d1487d608ec386dceb6ee8ef17ae36c9dcab43aa7ac2",
+    "apps/api/src/knowledge-v3-plan.ts": "06b5c024a776ac001e47c2e62c37fc33ff90e8c5deb2d08620dcf3473598434c",
+    "packages/contracts/src/knowledge-v3.ts": "660dfbe091f27dd0725f6aa8960ecee0dc7efdf8a87db736e0132649668f69c1",
+    "apps/api/src/knowledge-analysis-plan.ts": "512fd441693c0d69255e3af79edb743ff0dd5b926475ede007ef522b90c1143e",
+    "apps/api/src/worker.ts": "1eef9c657f9181aeb0d8138b40d2e5be08eb051fd4bb2154fb26d1eb459e12d2",
+    "supabase/migrations/20260920051326_knowledge_v3_sections_and_coverage.sql": "cee06f0b48b58668d9e8f6672022b588c30798b0983b2e58cd2f8077fa9ed5aa"
+  },
+  "profile": {
+    "version": "3",
+    "chunk_characters": 12000,
+    "notes_output_tokens": 4000,
+    "identity_output_tokens": 14000,
+    "section_output_tokens": 9000,
+    "dialogue_output_tokens": 6000,
+    "candidates_per_call": 32,
+    "max_source_bytes": 160000
+  },
+  "probes": {
+    "provider_schema_compilation": [
+      {
+        "name": "v3_identities",
+        "compiled": true,
+        "strict": true,
+        "additional_properties": false
+      },
+      {
+        "name": "v3_emit_c0001",
+        "compiled": true,
+        "strict": true,
+        "additional_properties": false
+      },
+      {
+        "name": "v3_dialogue_b0001",
+        "compiled": true,
+        "strict": true,
+        "additional_properties": false
+      }
+    ],
+    "scoped_event_evidence": {
+      "outside_section_errors": [
+        "event_section_evidence_missing"
+      ],
+      "locally_grounded_errors": []
+    },
+    "reverse_coverage_mapping": {
+      "errors": [
+        "coverage_event_section_mismatch"
+      ],
+      "incorrectly_accepted": false
+    },
+    "unjustified_background_exclusion": {
+      "errors": [
+        "schema_rejects_empty_reason"
+      ],
+      "incorrectly_accepted": false
+    },
+    "jsonb_decision_resume": {
+      "before": "a3496a0d9b645f6738dac4a2c3be0e5760f22ffa08566f3936dae1a3c282f090",
+      "after": "a3496a0d9b645f6738dac4a2c3be0e5760f22ffa08566f3936dae1a3c282f090",
+      "hash_changes_after_jsonb": false
+    },
+    "dialogue_payload_bound": {
+      "candidate_count": 64,
+      "minimum_cast_event_json_bytes": 14864,
+      "note": "This byte count is measured. Exact token capacity is not inferred from byte count; requires tokenizer or smaller batch bound."
+    }
+  },
+  "real_source_plans": [
+    {
+      "name": "power_rangers",
+      "source_text_sha256": "9f842a36ce1f8f0c4646763738c4933209c83480e80d0cbe829baf772a86e608",
+      "nested_heading_count": 0,
+      "counts": {
+        "sources": 1,
+        "chunks": 11,
+        "sections": 90,
+        "scene_headings": 89,
+        "story_pages": 0,
+        "candidates": 564
+      },
+      "plan": {
+        "normal_calls": 45,
+        "repair_calls_maximum": 45,
+        "output_token_ceiling": 289000,
+        "output_component_ceiling_usd": 4.335,
+        "input_cost_note": "Input tokens and any single bounded repair per stage are additional. Every dispatch is checked against the explicitly authorized operation cap using a conservative input-byte bound; this output-only ceiling is not a full cost quote."
+      },
+      "batch_sizes": [
+        32,
+        17,
+        32,
+        18,
+        32,
+        16,
+        32,
+        32,
+        32,
+        32,
+        1,
+        32,
+        29,
+        32,
+        27,
+        32,
+        17,
+        32,
+        12,
+        32,
+        13,
+        30
+      ],
+      "unmatched_quotes": 0,
+      "cross_chunk_candidates": 0,
+      "label_only_story_pages": 0,
+      "all_literal_spans_exact": true
+    },
+    {
+      "name": "interknotted",
+      "source_text_sha256": "190ff8849c33aa88e23e19953e5e6f45a84c8ecc0e7e5ace596edabc93e911dd",
+      "nested_heading_count": 44,
+      "counts": {
+        "sources": 1,
+        "chunks": 6,
+        "sections": 47,
+        "scene_headings": 0,
+        "story_pages": 44,
+        "candidates": 452
+      },
+      "plan": {
+        "normal_calls": 31,
+        "repair_calls_maximum": 31,
+        "output_token_ceiling": 200000,
+        "output_component_ceiling_usd": 3,
+        "input_cost_note": "Input tokens and any single bounded repair per stage are additional. Every dispatch is checked against the explicitly authorized operation cap using a conservative input-byte bound; this output-only ceiling is not a full cost quote."
+      },
+      "batch_sizes": [
+        32,
+        32,
+        14,
+        32,
+        32,
+        17,
+        32,
+        32,
+        32,
+        4,
+        32,
+        32,
+        32,
+        7,
+        32,
+        32,
+        17,
+        9
+      ],
+      "unmatched_quotes": 0,
+      "cross_chunk_candidates": 0,
+      "label_only_story_pages": 0,
+      "all_literal_spans_exact": true
+    }
+  ],
+  "limits": [
+    "This is a read-only code and deterministic probe review; no provider output or generated Bible is claimed verified.",
+    "Owners may have updated files while this review ran; file hashes pin the reviewed code."
+  ]
+}

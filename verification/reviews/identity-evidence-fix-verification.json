@@ -1,0 +1,220 @@
+{
+  "operation_id": "7a07e0cc-1252-4253-ad6f-150431130f3a",
+  "providers_called": false,
+  "database_accessed": false,
+  "exact_raw_chunks_in_identity_request": 6,
+  "notes_retained": 6,
+  "new_execution_profile": "exact-identity-evidence-v1",
+  "manifest_hash_without_reuse": "a2d9eb53eebef60dc136bc39755f33236577971241ba40be0f0f0be81eecca70",
+  "normal_plan_before_reuse": {
+    "normal_calls": 31,
+    "repair_calls_maximum": 31,
+    "output_token_ceiling": 200000,
+    "output_component_ceiling_usd": 3,
+    "input_cost_note": "Input tokens (including the complete exact source in global identity extraction) and any single bounded repair per stage are additional. Every dispatch is checked against the explicitly authorized operation cap using a conservative input-byte bound; this output-only ceiling is not a full cost quote."
+  },
+  "stages": [
+    {
+      "stage": "v3_identities",
+      "invalid_evidence_count": 10,
+      "all_remain_rejected": true,
+      "diagnostics": {
+        "invalid_evidence_count": 10,
+        "evidence_errors": [
+          {
+            "path": "entities[0].evidence[4]",
+            "entity_key": "lyra",
+            "display_name": "Lyra",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0002",
+            "quote": "One day, I want to be just like him",
+            "exact_matching_anchor_ids": [
+              "c0001"
+            ]
+          },
+          {
+            "path": "entities[1].evidence[6]",
+            "entity_key": "kirya",
+            "display_name": "Kirya",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0005",
+            "quote": "I’ll train. I’ll earn passage. I’ll find a ship",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[2].evidence[5]",
+            "entity_key": "bok",
+            "display_name": "Bok",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0005",
+            "quote": "Then I’ll follow",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[20].evidence[0]",
+            "entity_key": "twin_moon_falls",
+            "display_name": "Twin Moon Falls",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "We’re not letting her leave without seeing the Fall.",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[20].evidence[1]",
+            "entity_key": "twin_moon_falls",
+            "display_name": "Twin Moon Falls",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "Twin Moon Falls? Today?",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[21].evidence[0]",
+            "entity_key": "sunroot_shelf",
+            "display_name": "Sunroot Shelf",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "At midday they reach Sunroot Shelf",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[23].evidence[0]",
+            "entity_key": "orchard_district",
+            "display_name": "orchard district",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "the “maintained bridge” ends after the “orchard district”",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[29].evidence[1]",
+            "entity_key": "green_jacket",
+            "display_name": "green jacket",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0003",
+            "quote": "called it Kirya’s",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[31].evidence[2]",
+            "entity_key": "climbing_rope",
+            "display_name": "climbing rope",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "Descent continues “by crystal, rope, and root”",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[38].evidence[1]",
+            "entity_key": "unnamed_sea_creature",
+            "display_name": "unidentified sea creature",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "No local name.",
+            "exact_matching_anchor_ids": []
+          }
+        ],
+        "valid_anchor_ids": [
+          "c0001",
+          "c0002",
+          "c0003",
+          "c0004",
+          "c0005",
+          "c0006"
+        ],
+        "repair_instruction": "For each identified evidence field, consult exact_source_anchors. Choose an exact contiguous source quotation supporting the same entity/fact and copy its matching anchor_id. An empty exact_matching_anchor_ids list means the supplied text occurs in no source anchor; do not preserve or normalize that quotation. Do not delete a grounded entity merely to avoid repairing its evidence."
+      }
+    },
+    {
+      "stage": "v3_identities_repair",
+      "invalid_evidence_count": 8,
+      "all_remain_rejected": true,
+      "diagnostics": {
+        "invalid_evidence_count": 8,
+        "evidence_errors": [
+          {
+            "path": "entities[1].evidence[6]",
+            "entity_key": "kirya",
+            "display_name": "Kirya",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0005",
+            "quote": "I’ll train. I’ll earn passage. I’ll find a ship",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[2].evidence[5]",
+            "entity_key": "bok",
+            "display_name": "Bok",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0005",
+            "quote": "Then I’ll follow",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[23].evidence[0]",
+            "entity_key": "twin_moon_falls",
+            "display_name": "Twin Moon Falls",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "We’re not letting her leave without seeing the Fall.",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[23].evidence[1]",
+            "entity_key": "twin_moon_falls",
+            "display_name": "Twin Moon Falls",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "Twin Moon Falls? Today?",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[24].evidence[0]",
+            "entity_key": "sunroot_shelf",
+            "display_name": "Sunroot Shelf",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "The oceans glow.",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[31].evidence[1]",
+            "entity_key": "green_jacket",
+            "display_name": "green jacket",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0003",
+            "quote": "called it Kirya’s",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[40].evidence[0]",
+            "entity_key": "travel_coat",
+            "display_name": "travel coat",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0005",
+            "quote": "repairing Lyra’s travel coat",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[45].evidence[1]",
+            "entity_key": "unnamed_sea_creature",
+            "display_name": "unidentified sea creature",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "No local name.",
+            "exact_matching_anchor_ids": []
+          }
+        ],
+        "valid_anchor_ids": [
+          "c0001",
+          "c0002",
+          "c0003",
+          "c0004",
+          "c0005",
+          "c0006"
+        ],
+        "repair_instruction": "For each identified evidence field, consult exact_source_anchors. Choose an exact contiguous source quotation supporting the same entity/fact and copy its matching anchor_id. An empty exact_matching_anchor_ids list means the supplied text occurs in no source anchor; do not preserve or normalize that quotation. Do not delete a grounded entity merely to avoid repairing its evidence."
+      }
+    }
+  ]
+}

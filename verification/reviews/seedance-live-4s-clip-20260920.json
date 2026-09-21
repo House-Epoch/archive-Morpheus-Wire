@@ -1,0 +1,213 @@
+{
+  "scenario": "video-generate",
+  "started_at": "2026-09-20T15:11:17.299Z",
+  "steps": [
+    {
+      "step": "video_generate",
+      "operation": {
+        "id": "2f2da597-9ef1-4835-8eae-49bc63a045cd",
+        "status": "succeeded",
+        "error_code": null,
+        "result": {
+          "mode": "sequential_segment",
+          "output_id": "1fcba061-cd66-406a-9ab3-3cd33cec5af4",
+          "artifact_id": "61c982f7-073a-43f5-8786-44b220efb094",
+          "prediction_id": "c1svk5a6dnrmr0d0qxfvahqnp8",
+          "review_required": true,
+          "measured_seconds": 4.096,
+          "provider_cost_usd": 0.32768,
+          "usd_per_output_second": 0.08
+        },
+        "operation_type": "video.generate_segment",
+        "created_at": "2026-09-20T15:11:18.613Z",
+        "segment_id": "f4f07183-71de-4640-add8-8b197d36fc0e",
+        "max_cost_usd": 0.5,
+        "provider_calls": [
+          {
+            "stage": "replicate_seedance_segment",
+            "status": "completed",
+            "rejection": null,
+            "prediction": {
+              "id": "c1svk5a6dnrmr0d0qxfvahqnp8",
+              "error": null,
+              "model": "bytedance/seedance-2.0-fast",
+              "output": "https://replicate.delivery/xezq/c94aluftXoWkLKs9l4MtUsY7swkriQY2epmTsowB4OPGoaPXA/tmpec25j14a.mp4",
+              "status": "succeeded",
+              "metrics": {
+                "total_time": 102.95320338,
+                "predict_time": 102.906877721,
+                "model_variant": "video_in",
+                "resolution_target": "480p",
+                "token_output_count": 80770,
+                "video_output_duration_seconds": 4
+              },
+              "version": "hidden",
+              "logs_tail": "Using seed: 752532073\nPrompt length 2022 exceeds 2000 characters, truncating to 2000 characters\nGenerating video... (request ID: cgt-20260920231132-gkfpw)\nGenerated video in 99.1sec\nDownloading 1702271 bytes\nDownloaded 1.62MB in 2.58sec\n",
+              "created_at": "2026-09-20T15:11:27.341Z",
+              "started_at": "2026-09-20T15:11:27.387325659Z",
+              "completed_at": "2026-09-20T15:13:10.29420338Z"
+            },
+            "actual_cost_usd": 0.32768,
+            "pricing_evidence": [
+              {
+                "tier": "video_in:480p",
+                "source": "https://replicate.com/bytedance/seedance-2.0-fast",
+                "checked_at": "2026-09-20",
+                "estimate_basis": "requested_seconds_times_tier",
+                "usd_per_output_second": 0.08
+              },
+              "{\"measured_output_seconds\":4.096,\"estimate_basis\":\"max(requested, measured) output seconds times tier\"}"
+            ],
+            "estimated_cost_usd": 0.32768,
+            "provider_response_id": "c1svk5a6dnrmr0d0qxfvahqnp8"
+          }
+        ]
+      },
+      "output": {
+        "id": "1fcba061-cd66-406a-9ab3-3cd33cec5af4",
+        "revision_id": "31ecafd0-4db2-46ad-8fb0-8ab1c9ea1885",
+        "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+        "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+        "production_id": "38cc2c18-414d-4ee2-bc61-76a23938b3af",
+        "segment_id": "f4f07183-71de-4640-add8-8b197d36fc0e",
+        "artifact_id": "61c982f7-073a-43f5-8786-44b220efb094",
+        "artifact_revision_id": "c6cc3703-0724-4c05-9226-87caa75bf0ad",
+        "mode": "sequential_segment",
+        "validation": {
+          "continuity": "unverified",
+          "full_decode": true,
+          "music_absence": "unverified",
+          "review_required": true,
+          "semantic_review": "pending",
+          "expected_duration": false,
+          "dialogue_correctness": "unverified",
+          "duration_delta_ticks": 2304,
+          "native_audio_present": true,
+          "continuation_eligible": false
+        },
+        "operation_id": "2f2da597-9ef1-4835-8eae-49bc63a045cd",
+        "created_at": "2026-09-20T15:13:11.902Z",
+        "provenance": {
+          "mode": "sequential_segment",
+          "model": "bytedance/seedance-2.0-fast",
+          "plan_id": "7be22f21-e256-4bee-a7e3-f60b381452d0",
+          "version": "8a876cb913d631d9a4d47b3f777df7326d5571f37c49ed020fdcf4103240b158",
+          "provider": "replicate",
+          "resolution": "480p",
+          "segment_id": "f4f07183-71de-4640-add8-8b197d36fc0e",
+          "inputs_sent": [
+            "exact_prompt",
+            "animatic_segment",
+            "identity_reference",
+            "identity_reference",
+            "identity_reference"
+          ],
+          "input_mapping": {
+            "sent": [
+              {
+                "field": "prompt",
+                "input": "exact_prompt",
+                "detail": "Style prefix, direction, timed reference legend, exact dialogue and camera/continuity notes.",
+                "prompt_token": null
+              },
+              {
+                "field": "reference_videos[0]",
+                "input": "animatic_segment",
+                "detail": "Clean animatic interval as the motion and camera reference.",
+                "prompt_token": "[Video1]"
+              },
+              {
+                "field": "reference_images[0]",
+                "input": "identity_reference",
+                "detail": "Selected appearance plate for a visible subject.",
+                "prompt_token": "[Image1]"
+              },
+              {
+                "field": "reference_images[1]",
+                "input": "identity_reference",
+                "detail": "Selected appearance plate for a visible subject.",
+                "prompt_token": "[Image2]"
+              },
+              {
+                "field": "reference_images[2]",
+                "input": "identity_reference",
+                "detail": "Selected appearance plate for a visible subject.",
+                "prompt_token": "[Image3]"
+              }
+            ],
+            "audio": "native_dialogue_and_effects",
+            "limits": {
+              "reference_images": {
+                "max": 9,
+                "used": 3
+              },
+              "reference_videos": {
+                "max": 3,
+                "used": 1,
+                "seconds_max": 15,
+                "seconds_used": 4
+              }
+            },
+            "not_sent": [
+              {
+                "input": "terminal_frame",
+                "detail": "The model accepts a first-frame image only without reference images or videos; continuity is carried by the predecessor clip instead.",
+                "reason": "first_frame_input_cannot_combine_with_reference_inputs"
+              }
+            ]
+          },
+          "prediction_id": "c1svk5a6dnrmr0d0qxfvahqnp8",
+          "segment_index": 0,
+          "inputs_not_sent": [
+            {
+              "input": "terminal_frame",
+              "detail": "The model accepts a first-frame image only without reference images or videos; continuity is carried by the predecessor clip instead.",
+              "reason": "first_frame_input_cannot_combine_with_reference_inputs"
+            }
+          ],
+          "segment_revision_id": "6a68102e-ce82-479d-93eb-112277cbe711",
+          "animatic_conditioned": true,
+          "predecessor_output_id": null,
+          "continuation_conditioned": false
+        },
+        "metadata": {
+          "kind": "video",
+          "name": "Segment 1 clip",
+          "width": 864,
+          "height": 496,
+          "extension": "mp4",
+          "has_audio": true,
+          "media_type": "video/mp4",
+          "validation": {
+            "continuity": "unverified",
+            "full_decode": true,
+            "music_absence": "unverified",
+            "review_required": true,
+            "semantic_review": "pending",
+            "expected_duration": false,
+            "dialogue_correctness": "unverified",
+            "duration_delta_ticks": 2304,
+            "native_audio_present": true,
+            "continuation_eligible": false
+          },
+          "audio_codec": "aac",
+          "frame_count": 97,
+          "sample_rate": "32000",
+          "video_codec": "h264",
+          "duration_ticks": 98304,
+          "native_frame_rate": "24/1"
+        },
+        "content_hash": "9772c4025e085cfb11bc8db6b2573e306e2dd7871624f3d98d73b1c74a88ba59",
+        "byte_length": "1702271",
+        "review": null
+      },
+      "budget_after": {
+        "authorized_usd": "5.000000",
+        "spent_usd": "4.346910",
+        "held_usd": "0.000000"
+      }
+    }
+  ],
+  "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+  "finished_at": "2026-09-20T15:13:40.625Z"
+}
