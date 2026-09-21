@@ -99,6 +99,7 @@ export {
   parsePricingPolicy,
   productUpdateVisibleTo,
   type PricingPolicy,
+  type SubscriptionPlanCode,
 } from './pricing.js';
 export { machineValidateClip, type ClipMachineValidation } from './clip-validation.js';
 export { computeDeliverAt, emailCopyAllowed, inQuietHours, preferenceAllows, type NotificationPrefs } from './notification-delivery.js';

@@ -11,7 +11,7 @@ import { mediaStorage,ensureArtifactBucket,uploadArtifactBytes,signedArtifactUrl
 const json=(value:unknown)=>value as postgres.JSONValue;
 const digest=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
 const requestSchema=z.object({expected_storyboard_revision_id:z.string().uuid(),format:z.enum(['pdf','png_zip'])}).strict();
-type ExportEntry={id:string;moment_id:string;moment_revision_id:string;name:string;capture_storage_path:string;capture_hash:string;start_tick:number;end_tick:number;duration_ticks:number;transition:'cut'|'hold'};
+type ExportEntry={id:string;moment_id:string;moment_revision_id:string;name:string;capture_storage_path:string;capture_hash:string;start_tick:number;end_tick:number;duration_ticks:number;transition:'cut'|'hold'|'continuous'};
 type ExportSnapshot={schema_version:'1.0';project_id:string;production_id:string;storyboard_id:string;storyboard_revision_id:string;format:'pdf'|'png_zip';snapshot_policy:'export_pinned_revision';entries:ExportEntry[];cues:unknown[];ticks_per_second:number;duration_ticks:number;artifact_id:string;artifact_revision_id:string;requested_at:string};
 
 export async function packageStoryboard(snapshot:ExportSnapshot,images:Buffer[]){
