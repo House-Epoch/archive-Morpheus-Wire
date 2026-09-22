@@ -38,6 +38,14 @@ def test_harbor_shaped_event_list_collapses_to_one_authored_slot():
     ) == ['scene_0001_003']
 
 
+def test_events_outside_coverage_do_not_cancel_mapped_slots():
+    assert sanitize_frame_lane_targets(
+        ['evt_beat_scene_0001_0002_0001', 'evt_beat_scene_0003_0001_0001'],
+        COVERAGE,
+        fail_closed=True,
+    ) == ['scene_0001_003']
+
+
 def test_unmapped_events_never_widen_explicit_scope():
     with pytest.raises(DirectorInputError, match='no authored frame slot'):
         sanitize_frame_lane_targets(['evt_unknown'], COVERAGE)

@@ -7,7 +7,9 @@ whole retry. Harbor Glass parked after 2/29 accepted frames because of that
 namespace mismatch, not because ``scene_0001_003`` was absent from coverage.
 
 Source evt identities remain valid provenance. Resolve them against exact cloud
-coverage before binding executable only scope; never discard unresolved targets.
+coverage before binding executable scope. An event that no frame intent names
+is not a slot, so it does not cancel the slots that did map. A scope that maps
+to nothing, or an id that is not an event, still fails closed.
 """
 from __future__ import annotations
 
@@ -104,10 +106,21 @@ def sanitize_frame_lane_targets(
         return None
     adapted = adapt_frame_retry_targets(selected_ids, frame_intents or ())
     if adapted['unresolved']:
-        if fail_closed:
+        outside_events = [
+            item for item in adapted['unresolved'] if is_story_atom_event_cid(item)
+        ]
+        other = [
+            item for item in adapted['unresolved'] if item not in outside_events
+        ]
+        # An event that no frame intent names is not a slot in this lane.
+        # It must not cancel the slots that did map. A scope that maps to
+        # nothing, or an id that is not an event, still fails closed.
+        if fail_closed and (other or not adapted['mapped']):
             raise DirectorInputError(
                 'Retry target has no authored frame slot in current coverage: '
                 + ', '.join(adapted['unresolved']))
+        if fail_closed:
+            return adapted['mapped']
         return adapted['selected']
     return adapted['mapped']
 

@@ -359,5 +359,5 @@ async def test_frame_retry_rehydrates_exact_cloud_coverage_without_scratch(tmp_p
     assert restored['only'] == [target]
     assert binding['only'] == [source_event]
     binding['only'] = [source_event, 'evt_unmapped']
-    with pytest.raises(ProductionRunError, match='no authored frame slot'):
-        await load_claimed_run(db, project_id='test-project', user_id=db.user, binding=binding)
+    restored = await load_claimed_run(db, project_id='test-project', user_id=db.user, binding=binding)
+    assert restored['only'] == [target]
