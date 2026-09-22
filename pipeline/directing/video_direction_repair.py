@@ -34,11 +34,11 @@ _PROMPT_TAIL = ('The complete compiled prompt must fit the selected limit. '
 _REFERENCE_INSTRUCTION = (
     'Re-bind selection.references to the input_slots of the route you select. '
     'Use only the roles that slot declares, keep the reference count within its max_count, and keep the '
-    'declared slot order. When the authored anchors cannot all bind to your first choice, select an '
-    'eligible route whose input_slots accept them instead of dropping or reordering a required reference. ')
+    'declared slot order. When the authored anchors cannot all bind to your first choice, select a '
+    'route whose input_slots accept them instead of dropping or reordering a required reference. ')
 _DURATION_INSTRUCTION = (
     'Return a target_duration_ms inside the selected route minimum/maximum output duration, in whole '
-    'seconds. When no eligible route range contains the authorized timing, return blocked with '
+    'seconds. When no offered route range contains the authorized timing, return blocked with '
     'duration_authority_conflict; never clamp, trim or re-time authored dialogue to fit a route. ')
 
 
@@ -57,7 +57,7 @@ def repair_class(exc: Exception) -> str | None:
 def _profile_contract(task: dict, decision: dict | None) -> dict:
     """The selected and eligible routes' own declared slot/timing contracts."""
     options = [row for row in task['EXECUTION'].get('operation_options', [])
-               if row.get('enabled') and row.get('eligibility') == 'eligible']
+               if row.get('enabled')]
     selection = (decision or {}).get('selection') if isinstance(decision, dict) else None
     return {'selected_request_profile_id': (selection or {}).get('request_profile_id'),
         'selected_route_id': (selection or {}).get('route_id'),

@@ -31,4 +31,4 @@ On a ready clip, `selection` is a route choice and is never null. Copy one exact
 - `board_artifact_id` — when `visual_input_mode` is `storyboard`, the exact attached board artifact id; otherwise null
 - `visual_guidance` — nonempty complete provider prompt for this one clip
 
-The chosen option must be enabled and eligible. A non-ready status keeps `selection` null. Returning `ready` while `selection` is null, or while one of those fields is missing, blank, or not one of the offered values, is not a decision.
+A non-ready status keeps `selection` null. Returning `ready` while `selection` is null, or while one of those fields is missing, blank, or not one of the offered values, is not a decision.
