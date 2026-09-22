@@ -64,7 +64,7 @@ def validate_video_tool_decision(decision: dict, *, intent: dict, context: dict,
                (selection["route_id"], selection["request_profile_id"])]
     require(len(matches) == 1, "UNKNOWN_PROFILE", "/selection", "choose one exact offered profile")
     option = matches[0]
-    require(option["enabled"] and option.get("eligibility") == "eligible", "INELIGIBLE_PROFILE", "/selection", "selected profile must be enabled and eligible")
+    require(option["enabled"], "INELIGIBLE_PROFILE", "/selection", "selected profile must be enabled")
     capability = option["capability"]
     require(result["operation"] == capability["operation"], "OPERATION_MISMATCH", "/operation", "operation must match selected profile")
     mode = selection["visual_input_mode"]
@@ -105,8 +105,8 @@ def validate_video_tool_decision(decision: dict, *, intent: dict, context: dict,
         require(reference["artifact_id"] not in board_index or reference["role"] == "storyboard",
                 "BOARD_BINDING", "/references", "a board cannot masquerade as a clean image reference")
         variant = reference["variant_id"]
-        require(variant is None or (variant in artifact.get("source_ids", []) and variant in intent["eligible_variant_ids"]),
-                "INELIGIBLE_VARIANT", "/references", "variant must own supplied artifact and be eligible")
+        require(variant is None or variant in artifact.get("source_ids", []),
+                "INELIGIBLE_VARIANT", "/references", "variant must own the supplied artifact")
         if reference["role"] in ("opening_anchor", "closing_anchor", "action_beat"):
             require(artifact["artifact_id"] in {row["artifact_id"] for row in selected_sources.values()},
                     "FRAME_SELECTION", "/references", "frame anchor must be a selected accepted frame")
@@ -122,10 +122,6 @@ def validate_video_tool_decision(decision: dict, *, intent: dict, context: dict,
     if operation == "temporal_anchors":
         require(capability["supports_temporal_anchors"] and roles.count("opening_anchor") == 1 and roles.count("closing_anchor") == 1,
                 "TEMPORAL_ANCHORS_REQUIRED", "/references", "verified temporal anchors require opening and closing images")
-    if intent["opening_frame_id"] and "opening_anchor" in roles:
-        expected = selected_sources[intent["opening_frame_id"]]["artifact_id"]
-        require(all(reference["artifact_id"] == expected for reference in references if reference["role"] == "opening_anchor"),
-                "FRAME_SELECTION", "/references", "opening anchor differs from authored opening frame")
     if operation in ("edit_video", "extend"):
         require(mode == "video_source" and any(attached[reference["artifact_id"]]["media_type"].startswith("video/") for reference in references),
                 "VIDEO_SOURCE_REQUIRED", "/references", "edit and extension require actual source video")

@@ -71,12 +71,3 @@ def validate_direction(envelope: dict, *, intent: dict, context: dict,
         require((result["operation"] == "generate") == (result["base_artifact_id"] is None), "BASE_REQUIRED", "/base_artifact_id", "edit/reuse require exact base; generate has none")
         require(result["operation"] != "reuse" or not result["change"], "REUSE_CHANGED", "/change", "reuse is unchanged")
         require(set(context["prior_accepted_artifact_ids"]) <= set(result["observed_artifact_ids"]), "OBSERVATION_REQUIRED", "/observed_artifact_ids", "required predecessor must be inspected")
-    else:
-        require(result["chr_ids"] == intent["chr_ids"], "CHRONOLOGY_CHANGED", "/chr_ids", "chronology must be preserved")
-        selected, candidates = result["selected_frame_ids"], intent["base_design"]["selected_frame_ids"]
-        if intent["selection_mode"] == "exact":
-            require(selected == candidates, "FRAME_SELECTION", "/selected_frame_ids", "exact selection changed")
-        require(set(selected) <= set(candidates), "FRAME_SELECTION", "/selected_frame_ids", "unselected frame added")
-        require(selected == [x for x in candidates if x in selected], "FRAME_SELECTION", "/selected_frame_ids", "candidate order changed")
-        require(set(intent["required_frame_ids"]) <= set(selected), "FRAME_SELECTION", "/selected_frame_ids", "required frame omitted")
-        require(intent["opening_frame_id"] is None or intent["opening_frame_id"] in selected, "FRAME_SELECTION", "/selected_frame_ids", "opening frame omitted")

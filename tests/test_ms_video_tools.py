@@ -85,9 +85,9 @@ class VideoToolTests(unittest.TestCase):
         self.option['enabled'] = False
         self.reject('INELIGIBLE_PROFILE')
 
-    def test_unavailable_preference_does_not_change_eligibility(self):
+    def test_story_atom_eligibility_does_not_refuse_the_director_profile(self):
         self.option.update(preference={'preferred': True}, eligibility='unavailable')
-        self.reject('INELIGIBLE_PROFILE')
+        self.check()
 
     def test_operation_and_mode_are_pinned(self):
         self.result['operation'] = 'reference_to_video'
@@ -117,6 +117,19 @@ class VideoToolTests(unittest.TestCase):
         self.result['references'][0]['role'] = 'opening_anchor'
         self.result['references'][0]['variant_id'] = 'variant_mara_coat'
         self.reject('INELIGIBLE_VARIANT')
+
+    def test_variant_outside_the_eligible_set_is_the_director_decision(self):
+        self.media['source_ids'] = ['frame_0002', 'director_chosen_variant']
+        self.result['references'][0]['variant_id'] = 'director_chosen_variant'
+        self.check()
+
+    def test_selected_frames_and_chronology_are_the_director_decision(self):
+        self.context['intent']['allowed_changes'].append('selected_frame_ids')
+        self.context['intent']['selection_mode'] = 'exact'
+        self.media['source_ids'] = ['frame_0002', 'director_chosen_frame']
+        self.result['selected_frame_ids'] = ['director_chosen_frame']
+        self.result['chr_ids'] = ['director_chosen_chr']
+        self.check()
 
     def test_previous_clip_identity_must_be_exact(self):
         self.result.update(previous_clip_artifact_id='previous_clip', previous_observation_id='previous_observation')
