@@ -41,6 +41,9 @@ def test_v2_prompt_teaches_authority_and_requires_explicit_input_version(role):
     assert 'blocked' in instruction
     if role == 'video_director':
         assert 'For fixed mode copy fixed_ms exactly; there is no duration choice' in instruction
+        assert 'On a ready clip, `selection` is a route choice and is never null.' in instruction
+        assert '`visual_guidance` — nonempty complete provider prompt' in instruction
+        assert 'Returning `ready` while `selection` is null' in instruction
         assert 'director_selectable mode deliberately return target_duration_ms' in instruction
         assert 'duration_reason' in instruction
         assert 'Range intersection alone does not establish executability' in instruction

@@ -718,17 +718,21 @@ class DirectorRuntime:
         return await prepare_video_director(**args, limits=self.limits, video_sample_references=sample_refs,
             board_provenance_references=board_refs)
 
-    async def _frame_prompt_remint(self, directed, *, restored, target, revision, intent, state, index):
-        """Mint one frame-director attempt when live emit bytes differ from a delivered reply.
+    async def _frame_prompt_remint(self, directed, *, restored, target, revision, intent, state, index,
+                                    stage: str = 'frames'):
+        """Mint one director attempt when live emit bytes differ from a delivered reply.
 
         Same shape as owner_prompt_remint: a new attempt id from the live
         instruction digest, reserved as contract_repair, with the settled
         attempt left delivered. A later claim resumes that id and does not
         POST the recorded reply again. A second digest suffix is refused.
+        Frames and clips share this path. The settled reply is not rewritten.
         """
+        if stage not in ('frames', 'clips'):
+            return None
         if not settled_frame_director_contract_failure(directed):
             return None
-        live = await self._prepare_target('frames', intent, state, index)
+        live = await self._prepare_target(stage, intent, state, index)
         live_sha = getattr(getattr(live, 'assembled', None), 'instruction_sha256', None)
         recorded_sha = getattr(getattr(restored, 'assembled', None), 'instruction_sha256', None)
         if not isinstance(live_sha, str) or len(live_sha) < 16 or live_sha == recorded_sha:
@@ -737,7 +741,7 @@ class DirectorRuntime:
         if target.endswith(suffix):
             return None
         remint_id = await self.attempt_id(target + suffix, 'director', revision)
-        director = self.directors['frames']
+        director = self.directors[stage]
         if await self._attempt_exists(remint_id):
             request = await self._stored_request(remint_id, category='agent', target_id=target + ':director')
             prepared = await director.restore_input(
@@ -872,12 +876,12 @@ class DirectorRuntime:
                     route=director_route(self.config), usage_job_id=self.context['usage_job_id'],
                     **self.reasoning_reservation_options(director_id))
             directed = await director.execute(**self.identity, **self.fence, attempt_id=director_id)
-            if directed['status'] != 'direction_ready' and stage == 'frames':
+            if directed['status'] != 'direction_ready' and stage in ('frames', 'clips'):
                 # Reliability Contract rule 1: the delivered reply stays. Rule 2:
-                # a new prompt may be issued before any render of this frame.
+                # a new prompt may be issued before any render of this target.
                 adopted = await self._frame_prompt_remint(
                     directed, restored=prepared, target=target, revision=revision,
-                    intent=intents[target], state=state, index=index)
+                    intent=intents[target], state=state, index=index, stage=stage)
                 if adopted is not None:
                     directed = adopted['directed']
                     prepared = adopted['prepared']

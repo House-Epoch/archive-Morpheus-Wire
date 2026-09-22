@@ -98,6 +98,43 @@ async def test_frame_prompt_remint_reserves_one_contract_repair_under_the_live_i
     director.execute.assert_awaited_once()
     assert director.execute.await_args.kwargs['attempt_id'] == 'remint-attempt'
     director.restore_input.assert_not_awaited()
+    runtime._prepare_target.assert_awaited_once()
+    assert runtime._prepare_target.await_args.args[0] == 'frames'
+
+
+@pytest.mark.asyncio
+async def test_clip_prompt_remint_uses_the_clip_director_under_the_live_instruction(monkeypatch):
+    runtime = _runtime()
+    recorded = _prepared('a' * 64)
+    live = _prepared('b' * 64)
+    runtime._prepare_target = AsyncMock(return_value=live)
+    runtime.attempt_id = AsyncMock(return_value='clip-remint')
+    runtime._attempt_exists = AsyncMock(return_value=False)
+    runtime.put = AsyncMock(return_value={'artifact_id': 'live-clip-input'})
+    route = object()
+    monkeypatch.setattr('pipeline.directing.runtime.director_route', lambda config: route)
+    frames = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(), restore_input=AsyncMock())
+    clips = SimpleNamespace(
+        reserve=AsyncMock(),
+        execute=AsyncMock(return_value={'status': 'direction_ready', 'attempt': {'id': 'clip-remint'},
+                                        'output_reference': {'artifact_id': 'new-clip-direction'}}),
+        restore_input=AsyncMock(),
+    )
+    runtime.directors = {'frames': frames, 'clips': clips}
+
+    adopted = await runtime._frame_prompt_remint(
+        _paid(), restored=recorded, target='clip_scene_0001', revision={'board_revision': 'b'},
+        intent={'clip_id': 'clip_scene_0001'}, state={'slots': []}, index=4, stage='clips')
+
+    assert adopted['attempt_id'] == 'clip-remint'
+    runtime._prepare_target.assert_awaited_once()
+    assert runtime._prepare_target.await_args.args[0] == 'clips'
+    frames.reserve.assert_not_awaited()
+    frames.execute.assert_not_awaited()
+    clips.reserve.assert_awaited_once()
+    assert clips.reserve.await_args.kwargs['purpose'] == 'contract_repair'
+    assert clips.reserve.await_args.kwargs['repair'] is True
+    clips.execute.assert_awaited_once()
 
 
 @pytest.mark.asyncio

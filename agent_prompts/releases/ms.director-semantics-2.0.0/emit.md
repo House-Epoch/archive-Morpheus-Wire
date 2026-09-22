@@ -21,6 +21,14 @@ On a ready frame, `result.shot` states every shot field that schema still requir
 
 If the supplied schema omits a locked design field, do not emit it. The server composes that field from the frozen assignment after it accepts your reply. A locked `shot.action` is still part of the finished frame: `base_shot.action` is already that nonempty value, and you do not invent a second one. If the schema includes `action`, it is required: copy the locked value verbatim when `action` is not in `allowed_changes`; when editing it is permitted, write a nonempty concrete action. Returning `ready` while a schema-required shot field is absent is not a decision.
 
-## Clip
+## Clip selection
 
-On a ready clip, the same rule applies to every field the supplied schema requires. Each required string is concrete and nonempty. Do not emit a locked field the schema omitted. Returning `ready` while one of those required fields is missing or blank is not a decision.
+On a ready clip, `selection` is a route choice and is never null. Copy one exact offered profile from the supplied operation options:
+
+- `route_id` — that option's `route_id`, copied exactly, not a paraphrase
+- `request_profile_id` — the `request_profile_id` paired with that same option
+- `visual_input_mode` — one mode that option permits: `single_frame`, `reference_set`, `storyboard`, `video_source`, or `editorial`
+- `board_artifact_id` — when `visual_input_mode` is `storyboard`, the exact attached board artifact id; otherwise null
+- `visual_guidance` — nonempty complete provider prompt for this one clip
+
+The chosen option must be enabled and eligible. A non-ready status keeps `selection` null. Do not emit a locked direction field the schema omitted. Returning `ready` while `selection` is null, or while one of those fields is missing, blank, or not one of the offered values, is not a decision.
