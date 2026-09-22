@@ -270,3 +270,56 @@ async def test_execute_lane_adopts_the_remint_instead_of_pending_the_replay(monk
     director.reserve.assert_not_awaited()
     director.execute.assert_awaited_once()
     assert director.execute.await_args.kwargs['attempt_id'] == 'original-attempt'
+
+
+@pytest.mark.asyncio
+async def test_clip_video_reserve_names_the_held_director(monkeypatch, tmp_path):
+    """A contract-repair successor does not retarget the unpaid observation."""
+    runtime = _runtime()
+    runtime.project_dir = tmp_path
+    predecessor = '887a063c-d537-5d6d-b307-9c9c798b708f'
+    successor = '6734bfc6-a1fe-5529-b361-b88a184c5858'
+    runtime.context.update(refs={'clip_lane': {}}, review_policy='automatic_clear')
+    state = {'lane': {'review_policy': 'automatic_clear'}, 'revision_stamp': {'board_revision': 'b'},
+             'slots': [{'clip_id': 'clip-5', 'accepted_take_id': None}]}
+    runtime.clips = SimpleNamespace(snapshot=AsyncMock(return_value=state))
+    runtime._review = AsyncMock(return_value=None)
+    runtime.read = AsyncMock(return_value={'clip_intents': [{'clip_id': 'clip-5'}]})
+    runtime.attempt_id = AsyncMock(side_effect=lambda target, role, revision: {
+        'director': predecessor, 'render': 'media-id', 'observer': 'observer-id'}[role])
+    runtime._attempt_exists = AsyncMock(side_effect=lambda attempt_id: attempt_id == predecessor)
+    runtime._attempt_is_reserved = AsyncMock(return_value=False)
+    runtime._restore_clip_director_input = AsyncMock(return_value=_prepared('a' * 64))
+    runtime.put = AsyncMock(return_value={'artifact_id': 'stored'})
+    seen = {}
+
+    async def ensure(**kwargs):
+        seen.update(kwargs)
+        raise RuntimeError('stop-after-hold-check')
+
+    runtime._ensure_observer_affordability = ensure
+    director = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value=_paid()))
+    runtime.directors = {'clips': director}
+    runtime.renderers = {'clips': SimpleNamespace(reserve=AsyncMock())}
+    successor_reply = {'status': 'direction_ready', 'attempt': {'id': successor},
+                       'output_reference': {'artifact_id': 'successor-direction'}}
+    runtime._frame_prompt_remint = AsyncMock(return_value={
+        'directed': successor_reply, 'prepared': _prepared('b' * 64),
+        'input_ref': {'artifact_id': 'live-input'}, 'attempt_id': successor})
+    compiled = {'request_profile_id': 'profile', 'timing': {'target_duration_ms': 4000}, 'references': []}
+    decision = {'envelope': {'result': {'operation': 'image_to_video'}}}
+    monkeypatch.setattr('pipeline.directing.runtime.preflight_video_renderer', lambda prepared: None)
+    monkeypatch.setattr('pipeline.directing.runtime.director_route', lambda config: object())
+    monkeypatch.setattr('pipeline.directing.video_direction_repair.compile_with_repairs', AsyncMock(return_value={
+        'status': 'ready', 'prepared': _prepared('b' * 64), 'directed': successor_reply,
+        'decision': decision, 'compiled': compiled}))
+    runtime.config['videos'] = [{'request_profile_id': 'profile', 'tariff': {}}]
+
+    with pytest.raises(RuntimeError, match='stop-after-hold-check'):
+        await runtime.execute_lane('clips')
+
+    assert seen['director_id'] == predecessor
+    assert seen['media_id'] == 'media-id'
+    assert seen['stage'] == 'clips'
+    director.reserve.assert_not_awaited()
+    runtime.renderers['clips'].reserve.assert_not_awaited()

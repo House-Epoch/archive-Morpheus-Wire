@@ -949,7 +949,11 @@ class DirectorRuntime:
                     directed = adopted['directed']
                     prepared = adopted['prepared']
                     input_ref = adopted['input_ref']
-                    director_id = adopted['attempt_id']
+                    # The unpaid observation stays on the settled clip director.
+                    # Video reserve must name that director. Acceptance records
+                    # the successor from the delivered reply.
+                    if stage != 'clips':
+                        director_id = adopted['attempt_id']
             if directed['status'] != 'direction_ready':
                 return await self._pending(directed, stage, target, completed, total)
             decision_ref = directed['output_reference']
