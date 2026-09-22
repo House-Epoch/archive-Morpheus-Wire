@@ -4416,7 +4416,8 @@ async def _spawn_pipeline_phase_job(
             if revision_payload["ms_director"] and job_name != "production_prepare":
                 stage = "frames" if job_name == "frame_generation" else "clips"
                 grant = await bundle.client.get_media_execution_authorization(
-                    project_id, stage, authoring_revision=resolved_authoring_revision)
+                    project_id, stage, authoring_revision=resolved_authoring_revision,
+                    production_run_id=active_run["run_id"])
                 active_run = await ProductionRuns(bundle.client).get(project_id=project_id,
                     user_id=str(current_request_user_ctx().get("id") or ""),
                     run_id=revision_payload["ms_director"]["run_id"])

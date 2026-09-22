@@ -635,6 +635,16 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                     continue
                 raise
 
+    def _director_bound_job(row: dict[str, Any] | None) -> bool:
+        """A director job already holds its stage grant on the production run."""
+        payload = row.get("payload") if isinstance(row, dict) and isinstance(row.get("payload"), dict) else {}
+        director = payload.get("ms_director")
+        return (
+            isinstance(director, dict)
+            and director.get("mode") == "ms.director"
+            and bool(str(director.get("run_id") or "").strip())
+        )
+
     def _is_unpaid_post_provider_tail(row: dict[str, Any] | None) -> bool:
         """True when paid renders succeeded and only deterministic assembly remains."""
         if not isinstance(row, dict):
@@ -1265,13 +1275,16 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             )
             await _clear_circuit_breaker_for_retry(project_id, worker_id, failed_job)
             await _release_stale_retry_hold(project_id, worker_id, current_revision)
-            await _authorize_retry_spend(
-                project_dir,
-                worker_id,
-                retry_targets,
-                current_revision,
-                _is_unpaid_post_provider_tail(failed_job),
-            )
+            # The director stage grant is the spend consent. A legacy gate
+            # authorization is a newer row for the same stage and would hide it.
+            if not _director_bound_job(failed_job):
+                await _authorize_retry_spend(
+                    project_dir,
+                    worker_id,
+                    retry_targets,
+                    current_revision,
+                    _is_unpaid_post_provider_tail(failed_job),
+                )
             revision_after_authorization = _current_retry_authoring_revision(
                 project_dir, failed_job, prefer_observed=False
             ) or current_revision
@@ -1364,13 +1377,14 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             allow_persisted_targets=revision_matches,
         )
         await _release_stale_retry_hold(project_id, worker_id, current_revision)
-        await _authorize_retry_spend(
-            project_dir,
-            worker_id,
-            retry_targets,
-            current_revision,
-            _is_unpaid_post_provider_tail(retry_job),
-        )
+        if not _director_bound_job(retry_job):
+            await _authorize_retry_spend(
+                project_dir,
+                worker_id,
+                retry_targets,
+                current_revision,
+                _is_unpaid_post_provider_tail(retry_job),
+            )
         revision_after_authorization = _current_retry_authoring_revision(
             project_dir, retry_job, prefer_observed=False
         ) or current_revision

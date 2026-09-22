@@ -986,6 +986,33 @@ def test_retry_of_a_paid_worker_records_spend_consent_before_spawning(tmp_path: 
     ) in calls
 
 
+def test_director_frame_retry_does_not_write_a_legacy_stage_grant(tmp_path: Path) -> None:
+    """The director grant already funds the run. A newer gate:retry row hides it."""
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job={
+            "job_key": "frame_generation",
+            "target_phase": 5,
+            "payload": {
+                "ms_director": {
+                    "mode": "ms.director",
+                    "run_id": "3e3a9396-590f-425e-9d83-2d23936376d2",
+                    "operation": "frames",
+                },
+                "failedItems": [{"id": "frame-a"}],
+            },
+        },
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/frame_generation/retry")
+
+    assert response.status_code == 200, response.text
+    assert [name for name, _ in calls if name == "authorize_spend"] == []
+    assert any(name == "spawn" for name, _ in calls)
+
+
 def test_legacy_media_retry_derives_exact_targets_from_durable_recovery(
     tmp_path: Path,
     monkeypatch,

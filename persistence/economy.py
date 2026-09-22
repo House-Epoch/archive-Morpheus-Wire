@@ -20,6 +20,37 @@ CREDIT_WALLETS_TABLE = "morpheuswire_credit_wallets"
 CREDIT_TRANSACTIONS_TABLE = "morpheuswire_credit_transactions"
 CREDIT_HOLDS_TABLE = "morpheuswire_credit_holds"
 MEDIA_EXECUTION_AUTHORIZATIONS_TABLE = "morpheuswire_media_execution_authorizations"
+
+
+def select_media_execution_authorization(
+    rows: list[dict[str, Any]],
+    *,
+    authoring_revision: str | None = None,
+    production_run_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Pick the grant that actually funds this call.
+
+    A newer legacy retry consent shares the stage and revision. It is not the
+    director grant for the production run, and it must not hide that grant.
+    """
+    revision = str(authoring_revision or "").strip()
+    run_id = str(production_run_id or "").strip()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+        if run_id:
+            if metadata.get("mode") != "ms.director" or metadata.get("production_run_id") != run_id:
+                continue
+            if bool(row.get("defer_authoring_binding")):
+                continue
+        elif bool(row.get("defer_authoring_binding")):
+            return row
+        if not revision or str(row.get("authoring_revision") or "").strip() == revision:
+            return row
+    return None
+
+
 MEDIA_ITEM_CHARGES_TABLE = "morpheuswire_media_item_charges"
 PAYMENT_ORDERS_TABLE = "morpheuswire_payment_orders"
 
@@ -504,6 +535,7 @@ class Economy(Usage):
         stage: str,
         *,
         authoring_revision: str | None = None,
+        production_run_id: str | None = None,
     ) -> dict[str, Any] | None:
         filters: dict[str, str] = {
             "project_id": f"eq.{str(project_id).strip()}",
@@ -512,18 +544,20 @@ class Economy(Usage):
             "order": "authorized_at.desc",
             "limit": "10",
         }
+        run_id = str(production_run_id or "").strip()
+        if run_id:
+            filters["metadata->>mode"] = "eq.ms.director"
+            filters["metadata->>production_run_id"] = f"eq.{run_id}"
         rows = await self.select_rows(
             MEDIA_EXECUTION_AUTHORIZATIONS_TABLE,
             filters=filters,
             columns=MEDIA_EXECUTION_AUTHORIZATION_COLUMNS,
         )
-        revision = str(authoring_revision or "").strip()
-        for row in rows:
-            if bool(row.get("defer_authoring_binding")):
-                return row
-            if not revision or str(row.get("authoring_revision") or "").strip() == revision:
-                return row
-        return None
+        return select_media_execution_authorization(
+            rows,
+            authoring_revision=authoring_revision,
+            production_run_id=run_id or None,
+        )
 
     async def reserve_media_item(
         self,

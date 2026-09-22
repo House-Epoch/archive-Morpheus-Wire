@@ -9,6 +9,7 @@ import pytest
 import core.economy
 import pipeline.media.billing as billing
 from core.usage_tracking import get_current_context, set_current_context
+from persistence.economy import select_media_execution_authorization
 
 
 class _Persistence:
@@ -258,4 +259,33 @@ def test_stale_reservation_without_artifact_is_released_and_retried(
     assert lease.lease_token == "lease-2"
     assert len(persistence.reservations) == 2
     assert persistence.releases[0]["reason"] == "stale_reservation_recovered"
+
+
+def test_director_grant_is_not_hidden_by_a_newer_legacy_retry_consent() -> None:
+    revision = "sha256:story"
+    run_id = "3e3a9396-590f-425e-9d83-2d23936376d2"
+    legacy = {
+        "status": "authorized",
+        "authoring_revision": revision,
+        "defer_authoring_binding": False,
+        "metadata": {"gate": "retry", "billing_mode": "per_item"},
+    }
+    director = {
+        "status": "authorized",
+        "authoring_revision": revision,
+        "defer_authoring_binding": False,
+        "metadata": {
+            "mode": "ms.director",
+            "production_run_id": run_id,
+            "budget_revision": "financial-3e3a9396",
+        },
+    }
+    rows = [legacy, director]
+    assert select_media_execution_authorization(rows, authoring_revision=revision) is legacy
+    assert select_media_execution_authorization(
+        rows, authoring_revision=revision, production_run_id=run_id,
+    ) is director
+    assert select_media_execution_authorization(
+        rows, authoring_revision=revision, production_run_id="other-run",
+    ) is None
 

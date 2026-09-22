@@ -208,7 +208,7 @@ class PaidMediaExecution:
             raise PaidDirectorError('Paid request wallet binding unavailable; preserve receipt for operator reconciliation')
         else:
             authorization = await self.client.get_media_execution_authorization(project_id, stage,
-                authoring_revision=facts['revision']['story_revision'])
+                authoring_revision=facts['revision']['story_revision'], production_run_id=run_id)
             metadata = (authorization or {}).get('metadata') or {}
             if (not authorization or authorization.get('actor_id') != user_id
                     or authorization.get('project_id') != project_id or authorization.get('stage') != stage

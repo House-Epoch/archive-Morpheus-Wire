@@ -443,10 +443,15 @@ async def reserve_media_item(
     persistence = get_persistence_client()
     if persistence is None:
         raise MediaItemBillingError("media item billing persistence unavailable")
+    charge_metadata = metadata or {}
+    director_run_id = ""
+    if charge_metadata.get("mode") == "ms.director":
+        director_run_id = str(charge_metadata.get("production_run_id") or "").strip()
     authorization = await persistence.get_media_execution_authorization(
         project_id,
         stage,
         authoring_revision=revision,
+        production_run_id=director_run_id or None,
     )
     if not authorization:
         raise MediaItemBillingError(

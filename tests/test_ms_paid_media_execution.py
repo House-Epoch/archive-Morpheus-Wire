@@ -80,8 +80,9 @@ async def setup(monkeypatch, tmp_path, category='image', provider='xai', profile
     db.authorization = {'id': str(uuid4()), 'actor_id': db.user, 'project_id': 'test-project',
         'stage': facts['stage'], 'status': 'authorized', 'authoring_revision': revision['story_revision'], 'metadata': {'mode': 'ms.director', 'production_run_id': run_id,
             'budget_revision': revision['budget_revision']}}
-    async def get_authorization(project_id, stage, *, authoring_revision):
-        assert (project_id, stage, authoring_revision) == ('test-project', facts['stage'], revision['story_revision'])
+    async def get_authorization(project_id, stage, *, authoring_revision, production_run_id=None):
+        assert (project_id, stage, authoring_revision, production_run_id) == (
+            'test-project', facts['stage'], revision['story_revision'], run_id)
         return deepcopy(db.authorization)
     db.get_media_execution_authorization = get_authorization
     original_select = db.select_rows
