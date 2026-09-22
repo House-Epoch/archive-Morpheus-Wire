@@ -21,8 +21,6 @@ On a ready frame, `result.shot` states every shot field that schema still requir
 
 If the schema includes `action`, `shot.action` is required: copy the locked value verbatim when `action` is not in `allowed_changes`; when editing it is permitted, write a nonempty concrete action. Returning `ready` while a schema-required shot field is absent is not a decision.
 
-On a ready frame, `visible_variant_ids` names the variants in this still. Copy each id from the supplied intent field `eligible_variant_ids`. Include every id from `required_variant_ids`. When `required_variant_ids` is empty and this still shows none of those eligible variants, `visible_variant_ids` is `[]`.
-
 ## Clip selection
 
 On a ready clip, `selection` is a route choice and is never null. Copy one exact offered profile from the supplied operation options:

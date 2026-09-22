@@ -56,9 +56,7 @@ def test_v2_prompt_teaches_authority_and_requires_explicit_input_version(role):
     else:
         assert 'exactly one next cinematic still' in instruction
         assert 'angle_variation' in instruction
-        assert 'On a ready frame, `visible_variant_ids` names the variants in this still.' in instruction
-        assert 'Copy each id from the supplied intent field `eligible_variant_ids`.' in instruction
-        assert 'Include every id from `required_variant_ids`.' in instruction
+        assert 'eligible_variant_ids' not in instruction
     assert 'shot.action' in instruction
     assert '`action` — nonempty present-tense description' in instruction
     assert 'Returning `ready` while a schema-required shot field is absent is not a decision.' in instruction
