@@ -22,24 +22,23 @@ Agent: `thematic_agent`.
 | `cid` | yes | `nar_<slug>` |
 | `title` | yes | short thread name |
 | `spine` | yes | causal/attention line through the piece -- citation-heavy, not a synopsis |
-| `events[]` | cond | source coordinate ranges the thread occupies; empty on graph-authored threads |
+| `events[]` | cond | source coordinate ranges the thread occupies |
 | `dialogue[]` | yes | supporting `spk_` ids; empty when none exist yet |
 | `principals[]` | yes | primary `cast_` / related ids |
 | `themes[]` | yes | related `thm_` ids |
 | `resolution` | yes | open / resolved / suspended (story state) |
-| `warrant` / `authored_from` | graph | graph-authored threads only -- omit forged coordinates |
+| `warrant` / `authored_from` | graph | graph-authored threads only |
 
 ### `ke_` key turn
 
 | Field | Req | Contents |
 |------|-----|----------|
 | `cid` | yes | `ke_<slug>` |
-| `extent` | cond | precise coordinate range when source-backed; omit on graph-authored |
 | `dialogue[]` | yes | load-bearing `spk_` ids; empty when none exist yet |
 | `weight` | yes | why the piece cannot lose this moment |
 | `narratives[]` | yes | `nar_` ids it belongs to |
 | `why` | yes | why it is indispensable (not an event-boundary order) |
-| `warrant` / `authored_from` | graph | graph-authored turns only -- omit forged `extent` |
+| `warrant` / `authored_from` | graph | graph-authored turns only |
 | `edges[]` | no | `belongs_to` related `nar_` |
 
 ### `cfl_` conflict
@@ -52,7 +51,7 @@ Agent: `thematic_agent`.
 | `kind` | yes | interpersonal · internal · institutional · environmental · circumstantial |
 | `over` | no | contested object / stake locus (`prop_`, etc.) |
 | `stakes` | yes | per-side map of what is at risk |
-| `escalations[]` | cond | coordinate ranges and/or `spk_` ids when attested; empty on graph-authored |
+| `escalations[]` | cond | coordinate ranges and/or `spk_` ids when attested |
 | `resolution` | yes | how it ends (or that it does not) |
 | `warrant` / `authored_from` | graph | graph-authored conflicts only |
 | `edges[]` | no | `belongs_to` related `nar_` |
@@ -64,8 +63,8 @@ Agent: `thematic_agent`.
 | `cid` | yes | `thm_<slug>` |
 | `name` | yes | claim in this story's terms |
 | `statement` | yes | what the piece argues -- not a generic label |
-| `showcases[]` | yes | `{extent, how, carriers[], narratives[]}` -- how it is shown/tested/inverted |
-| `evidence[]` | cond | coordinate ranges when attested; empty on graph-authored arguments |
+| `showcases[]` | yes | `{how, carriers[], narratives[]}` -- how it is shown/tested/inverted |
+| `evidence[]` | cond | coordinate ranges when attested |
 | `warrant` / `authored_from` | graph | graph-authored themes only |
 
 Envelope is `nodes` / `edges` only.
@@ -85,7 +84,7 @@ Envelope is `nodes` / `edges` only.
       "resolution": "resolved"
     },
     {
-      "cid": "ke_ledger_refused", "extent": [412, 437],
+      "cid": "ke_ledger_refused",
       "dialogue": ["spk_dlg_0041_0001", "spk_dlg_0042_0001"],
       "weight": "Hinge of the piece: everything before is deciding to call the debt; everything after is living with not calling it.",
       "narratives": ["nar_the_ledger"],
@@ -110,19 +109,16 @@ Envelope is `nodes` / `edges` only.
       "statement": "An exact record is a kind of care; acting on it is a kind of violence. The story refuses to pick which is honest.",
       "showcases": [
         {
-          "extent": [412, 428],
           "how": "States it -- book on the counter, hand on it, doing nothing but being present.",
           "carriers": ["cast_ren", "cast_sett", "prop_ledger", "spk_dlg_0041_0001"],
           "narratives": ["nar_the_ledger"]
         },
         {
-          "extent": [429, 437],
           "how": "Tests it -- Sett says leave it; Ren does, and it costs him the scene.",
           "carriers": ["cast_sett", "prop_ledger", "spk_dlg_0042_0001"],
           "narratives": ["nar_the_ledger"]
         },
         {
-          "extent": [1655, 1702],
           "how": "Inverts it -- Ren finds his hand stopped being exact in the eighth year.",
           "carriers": ["cast_ren", "prop_ledger"],
           "narratives": ["nar_the_ledger"]

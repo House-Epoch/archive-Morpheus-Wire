@@ -17,6 +17,6 @@
 
 You read **no source**. The trace is over the event set, not over the prose.
 
-Cover the complete authored event set exactly once in a single call. Begin with empty audience knowledge. A partial trace fails; no event splitting or continuation follows.
+Cover the complete authored event set exactly once in a single call. Begin with empty audience knowledge. A partial trace fails.
 
 **You are blind to your siblings.** `arc_agent`, `movement_action_agent` and `states_agent` are running now and you read none of them. The division is exact: interior change is `arc_agent`'s, physical motion is `movement_action_agent`'s, and what a person looks like is `states_agent`'s. You say only what the audience has been given — never what a character became, never what they did with their body, never what they were wearing while it happened.

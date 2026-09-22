@@ -19,7 +19,7 @@ Every `2_emit.md` is a JSON-only demand, in this fixed shape, so the runner and 
 3. `## Naming and tags` — mint only the named namespaces; copy existing ids byte-for-byte.
 4. `## You mint` or `## You patch`, matching the roster's `emits`.
 5. `## Structure` — the field tables; `###` subsections are allowed.
-6. **## A worked answer — `<name>`** as the last section, holding exactly one ```json fence: a real, complete answer in the agent's declared envelope. Ordinary agents use `nodes[]`/`edges[]` or `patches[]`; versioned compact formats retain their exact declared envelope. Never include `has_more` or a continuation cursor.
+6. **## A worked answer — `<name>`** as the last section, holding exactly one ```json fence: a real, complete answer in the agent's declared envelope. Ordinary agents use `nodes[]`/`edges[]` or `patches[]`; versioned compact formats retain their exact declared envelope.
 
 `storyatom/agents/roles.py` seats the whole file as segment 8 and lifts the fenced example from under the worked-answer heading. `scripts/check_emit_syntax.py` (and `tests/test_emit_syntax.py`) enforce this shape.
 

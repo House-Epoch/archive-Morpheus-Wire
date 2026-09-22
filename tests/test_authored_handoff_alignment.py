@@ -101,7 +101,9 @@ def test_semantic_namespace_ownership_is_singular() -> None:
 def test_page_schema_uses_current_agent_envelope() -> None:
     root = Path(__file__).resolve().parents[1]
     schema = json.loads((root / "schemas" / "pages.schema.json").read_text(encoding="utf-8"))
-    assert {"nodes", "has_more"}.issubset(schema["required"])
+    assert "nodes" in schema["required"]
+    assert "has_more" not in schema["required"]
+    assert "has_more" not in schema["properties"]
     page = schema["properties"]["nodes"]["items"]
     assert {"cid", "number", "tiling", "panel_budget"}.issubset(page["required"])
 

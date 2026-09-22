@@ -148,14 +148,16 @@ class WorkedExamplesTeachBothProvenanceKinds(unittest.TestCase):
 class FieldContractsStaySchemaNotExtractBriefs(unittest.TestCase):
     def test_chrono_field_table_names_both_event_kinds(self) -> None:
         text = PROMPTS.emit_path("chrono_agent").read_text(encoding="utf-8")
-        self.assertIn("omit on graph-authored", text)
-        self.assertIn("Graph-authored bullets omit `extent`", text)
+        self.assertIn("pair of source row bounds for a source-backed happening", text)
+        self.assertNotIn("omit `extent`", text)
+        self.assertNotIn("omit on graph-authored", text)
         self.assertNotIn("lane in the source's terms", text)
         self.assertNotIn("Index to the last source row", text)
 
     def test_thematic_field_table_allows_empty_coordinates(self) -> None:
         text = PROMPTS.emit_path("thematic_agent").read_text(encoding="utf-8")
-        self.assertIn("empty on graph-authored", text)
+        self.assertNotIn("`extent`", text)
+        self.assertNotIn("empty on graph-authored", text)
         self.assertNotIn("Inventing unsupported conflicts/themes", text)
 
     def test_scene_fail_conditions_distinguish_skim_from_creative_wrap(self) -> None:

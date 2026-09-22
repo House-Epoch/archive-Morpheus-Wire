@@ -11,7 +11,7 @@ Agent: `synopsis_agent`.
 - Existing registry `cid`s, names, and identity tags are unaltered: copy them byte-for-byte. Do not respell, re-slug, or invent near matches.
 
 ## You mint
-Exactly one `syn_main` node. Never mint any other id or namespace. No `evidence[]`, `extent`, `edges`, or `kind` on this node.
+Exactly one `syn_main` node. Never mint any other id or namespace. No `evidence[]`, `edges`, or `kind` on this node.
 
 ## Structure
 

@@ -9,7 +9,7 @@
 | 5 | wave-3 **and 3.5** registries — the chrono index, the `spk_` speech tags with the `dlgx_` lines authored at 3.2, the narrative registry, `arc_`, the viewer trace, `mov_`, `state_` |
 | 7 | this role prompt — page-turn discipline, the budgets, the uniform-grid failure |
 | 8 | the output mandate |
-| 9 | — no fan-out and no continuation; one call over the whole event index |
+| 9 | — one call over the whole event index |
 | 10 | the ask |
 
 **What you actually need.** `chr_` · `nar_` · `vw_` · `spk_` · `dlgx_` · the scope. The event

@@ -909,8 +909,7 @@ def check_envelope(run: Run) -> list[Finding]:
             tally.add(
                 agent=agent, check=ENVELOPE_HAS_MORE_TRUE, wave=wave,
                 what=(
-                    "the agent set `has_more: true`, which is its own statement "
-                    "that it did not finish the job in its role prompt"
+                    "the answer stopped short of the job in its role prompt"
                     if not truncated
                     else "the provider stopped the call at the output token "
                          "ceiling, so the answer breaks off rather than ending"

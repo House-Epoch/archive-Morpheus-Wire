@@ -26,7 +26,7 @@ Agent: `visuals_agent`.
 | `texture` | yes | surfaces, condition, edge behaviour -- never manufacture of the image |
 | `depth` | yes | layer separation; what stays readable behind a person |
 | `signature_image` | yes | one recurring composition (what/where/light), not a plot moment |
-| `evidence[]` | yes | evidence ranges, never extent |
+| `evidence[]` | yes | evidence ranges |
 | `kind` | yes | `stated` · `implied` |
 
 ### `palette` roles (closed; never rename)

@@ -16,7 +16,7 @@ new frame. Mint frame IDs only in their assigned scene namespace and keep scene
 ordinals contiguous. An omitted close-up, supporting person or exit is not
 automatically optional merely because the old selected frames omitted it.
 
-The source owner retains exact words and source extents. Do not rename an
+The source owner retains exact words and source citations. Do not rename an
 identity, merge a clerk into another person, invent a speaker alias, repair a
 source quote or move its citation. Required detail missing from source authorship
 needs_context with the responsible author; an authorized frame budget too small

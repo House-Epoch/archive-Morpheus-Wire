@@ -23,7 +23,7 @@ Agent: `cultures_agent`.
 | `definition` | yes | way of life: living, building, eating, marking time, households, manners/taboo; belief named plainly if shown -- not theology-as-lens |
 | `registers` | yes | four occasions x four wardrobe slots (closed set) |
 | `markers[]` | yes | observable signs a person puts on, does, or withholds (not anatomy) |
-| `evidence[]` | yes | evidence ranges, never extent |
+| `evidence[]` | yes | evidence ranges |
 | `kind` | yes | `stated` · `implied` |
 
 ### `registers` occasions (closed)

@@ -25,7 +25,7 @@ Agent: `aesthetic_agent`.
 | `advancements` | yes | what this world can do / make (tools, light, transport, textiles) -- as look, not lore |
 | `principles[]` | yes | rules that show on surfaces |
 | `restraint` | yes | specific refusals (at least three named things this look will not do) |
-| `evidence[]` | yes | coordinate ranges the reading rests on (evidence, never extent) |
+| `evidence[]` | yes | coordinate ranges the reading rests on |
 | `kind` | yes | `stated` · `implied` |
 
 ### `qualities[]`

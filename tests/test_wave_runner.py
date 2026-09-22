@@ -548,7 +548,7 @@ class TestOneCallPerTarget(RunnerTestCase):
         self.assertTrue(report.calls[0].has_more)
         joined = " ".join(report.problems)
         self.assertIn("chrono_agent", joined)
-        self.assertIn("forbidden", joined)
+        self.assertIn("complete response", joined)
         # A problem and not a note: an agent that says it did not finish its job
         # has not done its job, and the gate reads `problems`.
         self.assertEqual(report.notes, [])
@@ -615,8 +615,9 @@ class TestOneCallPerTarget(RunnerTestCase):
         self.assertIn("complete authored chronology", ask)
         self.assertIn("not raw source", ask)
         self.assertIn("exactly once", ask)
-        self.assertIn("no continuation call", ask)
-        self.assertNotIn("Set has_more", ask)
+        self.assertIn("Partial coverage fails", ask)
+        self.assertNotIn("has_more", ask)
+        self.assertNotIn("continuation", ask)
         self.assertNotIn("Read the whole source", ask)
 
     def test_the_ask_tells_the_agent_there_is_no_second_call(self) -> None:
@@ -2463,12 +2464,14 @@ class TestOutputMandate(unittest.TestCase):
         for prefix in ("cast_", "age_", "xtr_", "crd_"):
             self.assertIn(prefix, text)
         self.assertIn('"nodes"', text)
-        self.assertIn("has_more", text)
+        self.assertNotIn("has_more", text)
+        self.assertNotIn("continuation", text)
         self.assertNotIn('"patches"', text)
 
     def test_viewer_mandate_has_no_continuation_flag(self) -> None:
         text = roles.output_mandate("viewer_agent")
-        self.assertIn("Do not emit `has_more`", text)
+        self.assertNotIn("has_more", text)
+        self.assertNotIn("continuation", text)
         self.assertNotIn('"has_more": false', text)
 
     def test_a_wave_seven_mandate_is_a_patch_shape_and_names_its_field(self) -> None:

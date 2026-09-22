@@ -64,7 +64,7 @@ def replacement_diagnostic(previous, required_speech):
         f'of {counts.get("expected", "unknown")} then-required speech units. '
         f'The current canonical registry requires {required_speech} speech units. '
         'The previous partial answer is diagnostic evidence, not accepted chronology. '
-        'Return a complete replacement chronology in one response; do not continue its tail, '
-        'copy its obsolete registry, or stop at a round-number subset. '
-        'There is no continuation field. Preserve global ordering and place every current speech unit exactly once.'
+        'Return a complete replacement chronology in one response. '
+        'Do not copy its obsolete registry or stop at a round-number subset. '
+        'Preserve global ordering and place every current speech unit exactly once.'
     )

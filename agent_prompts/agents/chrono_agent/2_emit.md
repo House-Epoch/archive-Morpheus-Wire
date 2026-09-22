@@ -30,21 +30,16 @@ Agent: `chrono_agent`.
 | `cid` | yes | `chr_0031` -- sequential in mint/index order |
 | `lane` | yes | owning `lane_` id |
 | `line` | yes | one temporal happening in ids — never “A and later B”, never a next-day jump; what is occurring while any attached `spk_` is spoken, or one verbal-act cue when speech is needed without `spk_` |
-| `extent` | cond | source range for source-backed happening; omit on graph-authored-only happening |
+| `extent` | cond | pair of source row bounds for a source-backed happening |
 | `participants[]` | yes | declared `cast_` / `xtr_` / `crd_` / `loc_` / `subloc_` / `prop_` / `mode_` actually participating in this happening |
 | `dialogue[]` | yes | the one `spk_` speech tag this happening holds — exactly one per speech-bearing `chr_`, never two, never a parent `dlg_` id; every registry `spk_` placed exactly once; empty on verbal cues for later `dlgx_` |
 | `lane_seq` | yes | position within its lane in story order |
 | `grain_check` | no | semantic consistency note when useful; record a `cho_` place/path divergence here; never rows-per-event arithmetic as a quality target |
-| `warrant` / `authored_from` | graph | required for graph-authored events; omit `extent`, invent no `spk_`, tag freedom tier |
+| `warrant` / `authored_from` | graph | required for graph-authored events; invent no `spk_`, tag freedom tier |
 
 ### Runtime-owned fields
 
-Do not emit `grain`, `sweep_close`, or node `edges`. The run's scope policy owns the
-event-grain directive once; the runtime derives `delivers` from `dialogue[]` and
-`participates_in` from `participants[]` (except `mode_`). Do not repeat wave,
-kind, scope, or authored_by tags: execution identity comes from this call.
-The chronology still requires every registry speech unit exactly once. There
-is no continuation flag and no event-count ceiling. Return the whole chronology.
+The chronology still requires every registry speech unit exactly once. Return the whole chronology.
 
 A `chr_` is one selectable canonical happening in story time with one dominant story motion. A night-to-morning change, a request then an answer, or an arrival then a listen are separate `chr_`.
 

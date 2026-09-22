@@ -719,9 +719,9 @@ class RunPolicy:
                 f"{frames} angles on the paragraph.",
                 "",
                 f"Write toward on the order of **{happenings} distinct happenings**. "
-                "Cover every seed row with honest source-backed events (extent + "
-                "real dlg_ claims). Then **author the rest as graph-authored "
-                "events**: no extent, no invented dlg_, `warrant` + "
+                "Cover every seed row with honest source-backed events and "
+                "real dlg_ claims. Then **author the rest as graph-authored "
+                "events**: no invented dlg_, `warrant` + "
                 "`authored_from` naming the exact upstream ids (syn_ / nar_ / "
                 "cfl_ / ke_ / thm_) that require them. Tag `attested: required` "
                 "and `freedom: creative`.",
@@ -730,7 +730,7 @@ class RunPolicy:
                 "prior cause, a second pressure, a midpoint choice and its cost, "
                 "an aftermath, a thread that returns. They are not a finer slice "
                 "of a sentence already covered. Splitting one seed beat into two "
-                "extents to hit the count is a failed pass.",
+                "source-backed events to hit the count is a failed pass.",
                 "",
                 "Keep this seed's people and dramatic center. Grow a **full "
                 "authored story** from it; do not swap in a different premise. "

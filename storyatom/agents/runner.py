@@ -1687,9 +1687,7 @@ def _has_more(
     # Retain the internal result flag for historical receipt readers; new
     # authored envelopes never contain a model-controlled completion flag.
     if HAS_MORE_KEY in raw:
-        problems.append(
-            f"{spec.name}: `{HAS_MORE_KEY}` is forbidden; return one complete response"
-        )
+        problems.append(f"{spec.name}: return one complete response")
         return True
     return truncated
 

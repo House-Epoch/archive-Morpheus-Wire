@@ -24,7 +24,7 @@ Agent: `lore_agent`.
 | `residue` | yes | present leftover a reader can see (not a one-off mention) |
 | `era` | yes | source's own terms -- never a calendar you invent |
 | `constraints[]` | yes | what is not possible here (world limits) |
-| `evidence[]` | yes | coordinate ranges and/or `spk_` ids (evidence, not extent) |
+| `evidence[]` | yes | coordinate ranges and/or `spk_` ids |
 | `kind` | yes | `stated` · `implied` |
 | `contested` | no | when source gives conflicting accounts; record both, do not resolve |
 

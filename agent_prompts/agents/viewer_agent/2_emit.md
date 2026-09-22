@@ -6,7 +6,7 @@ Output only correct, syntax-parsable JSON of this demanded output.
 
 Agent: `viewer_agent`.
 
-Return one minified JSON object in `viewer.inline_delta.v1`. Process the complete authored chronology in one call. Cover every event exactly once in the supplied story order. A partial response fails; no fan-out or continuation follows.
+Return one minified JSON object in `viewer.inline_delta.v1`. Process the complete authored chronology in one call. Cover every event exactly once in the supplied story order. A partial response fails.
 
 ## Naming and tags
 

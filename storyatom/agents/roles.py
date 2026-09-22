@@ -255,9 +255,8 @@ class PromptSet:
         """Segment 8: the JSON envelope plus this agent's ``2_emit.md``.
 
         That file is the emit contract — field tables, mint/patch rules, worked
-        example. The generated envelope is the shared shape (one JSON object,
-        ``cid``, with no
-        continuation flag). What the agent fills is decided above.
+        example. The generated envelope is the shared shape (one JSON object
+        and ``cid``). What the agent fills is decided above.
         """
         body = _mandate_body(agent)
         emit = _read(self.emit_path(agent))
@@ -404,14 +403,14 @@ def _mandate_body(agent: str) -> str:
         return '''# OUTPUT — your emit contract
 Return exactly one JSON object with format="viewer.inline_delta.v1" and nodes[].
 Author semantic strings directly in state edits, disclosures and tension. No text table or text indices.
-Do not emit `has_more`. No continuation, prose outside JSON, edges or metadata.
+No prose outside JSON, edges or metadata.
 Each event row requires `cid`, spelled exactly that; `vw_id` is not its identity
 key. A row without the exact matching CID is not written, and an incomplete
 chronology is refused as a whole.
 The emit contract below defines a lossless wire encoding: the runtime copies
 your exact text and applies your explicit state edits. It derives chr_id and
 fixed execution tags; it never invents knowledge, silently truncates prose,
-fixes references, or requests another part. All chronology events remain in
+or fixes references. All chronology events remain in
 one call and every matching vw_ CID must appear in authoritative story order.''' + '\n\n' + _EXISTING_IDENTITY
     return _node_mandate(spec)
 
@@ -463,10 +462,6 @@ def _node_mandate(spec: AgentSpec) -> str:
     minted = ", ".join(f"`{prefix}`" for prefix in spec.namespaces) or "your own prefix"
     wrong = ", ".join(f"`{prefix}id`" for prefix in spec.namespaces) or "`<prefix>_id`"
     envelope_keys = f'  "{NODES_KEY}": [ … ],\n  "{EDGES_KEY}": [ … ]'
-    has_more_section = """## Complete response
-
-There is no continuation field. Do not emit `has_more`. The runtime validates
-coverage and accepts or rejects this complete response; it never requests a remainder."""
     return f"""# OUTPUT — your emit contract
 
 This segment is the **contract for this call**. It is special to you. The
@@ -517,8 +512,6 @@ Mint only in {minted}.
 ```json
 {{"from": "<cid>", "to": "<cid>", "type": "cites", "evidence": "why", "span": [412, 428]}}
 ```
-
-{has_more_section}
 {_roster_mandate(spec)}"""
 
 

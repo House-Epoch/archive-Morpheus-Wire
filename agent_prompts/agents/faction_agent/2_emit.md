@@ -29,7 +29,7 @@ Agent: `faction_agent`.
 | `standing` | yes | sanctioned · tolerated · hunted · secret (record contradiction, do not resolve) |
 | `rivals[]` / `allies[]` | yes | other `fac_` ids (attested only) |
 | `territory[]` | yes | `loc_` ids |
-| `evidence[]` | yes | coordinate ranges (evidence, not extent) |
+| `evidence[]` | yes | coordinate ranges |
 | `kind` | yes | `stated` · `implied` |
 | `edges[]` | no | e.g. `participates_in`, `owns` |
 

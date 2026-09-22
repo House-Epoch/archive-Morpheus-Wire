@@ -770,8 +770,7 @@ class WaveRunner:
             "the provider stopped it at the output token ceiling, so the answer "
             "breaks off rather than ending"
             if result.truncated
-            else "it set `has_more` itself, which is its own statement that the job "
-            "in its role prompt is not finished"
+            else "the answer stopped short of the job in its role prompt"
         )
         ctx.report.problems.append(
             f"{ctx.spec.name}: {subject} did not finish — {why}. No second call was "
@@ -2192,7 +2191,7 @@ class WaveRunner:
                 "source. Cover every chr_ exactly once in story order with its exact "
                 "chr_id and matching vw_ ordinal. Begin with empty audience knowledge "
                 "and carry holds through the whole trace. Return one JSON object with "
-                "nodes and edges. Partial coverage fails; there is no continuation call."
+                "nodes and edges. Partial coverage fails."
             )
         if spec.name == "dialogue_agent":
             return (
@@ -2201,7 +2200,7 @@ class WaveRunner:
                 "source coordinates and canonical speaker identities, or explicitly "
                 "unresolved speakers. Do not invent or rewrite dialogue, decide chronology, "
                 "or author performance. Do not split lines for timing: mechanical spk_ "
-                "segmentation follows extraction. There is no continuation call."
+                "segmentation follows extraction."
             )
         ask_prefix = ""
         freedom_tier = getattr(getattr(self.policy, "freedom", None), "tier", "")
@@ -2214,9 +2213,9 @@ class WaveRunner:
                     "things under pressure, choosing, paying for it — then write that "
                     "story as the event list. Covering every source row is the floor, "
                     "not the piece. Most of a short seed's index should be "
-                    "graph-authored hours the seed never narrated (omit extent; "
-                    "warrant + authored_from). Do not split one seed sentence into "
-                    "two extents to look bigger. Never fake a source coordinate or a "
+                    "graph-authored hours the seed never narrated "
+                    "(warrant + authored_from). Do not split one seed sentence into "
+                    "two source-backed events to look bigger. Never fake a source coordinate or a "
                     "dialogue id. If a commissioned size is in this payload, write "
                     "toward that many distinct happenings.\n\n"
                 )
@@ -2249,8 +2248,8 @@ class WaveRunner:
                     "relationship development, aftermath, consequences, and earned "
                     "payoffs. Source coverage is the floor, not the whole outline, but "
                     "do not replace the story with a more novel one. Source-backed "
-                    "events keep honest extents and exact dlg_ claims; graph-authored "
-                    "fulfillment events omit extent and carry honest upstream graph "
+                    "events keep honest source ranges and exact dlg_ claims; graph-authored "
+                    "fulfillment events carry honest upstream graph "
                     "provenance.\n\n"
                 )
             elif spec.name == "dlgx_agent":
@@ -2446,7 +2445,7 @@ class WaveRunner:
             "and answer for all of it — nothing continues you, nothing asks you again, "
             "and no later call goes back for what you leave out. Do not budget the "
             "answer and do not stop early meaning to carry on. Return the complete "
-            "answer without a continuation field; partial coverage is rejected."
+            "answer; partial coverage is rejected."
         )
 
     def _image_parts(self) -> list[tuple[Path, str]]:
@@ -2888,7 +2887,7 @@ def run_report_document(
                             f"{P.CALL_PROBLEMS_SUFFIX}",
                             "problems": list(call.problems),
                             "blocking_problems": list(call.blocking_problems) +
-                                (["authoring_incomplete: has_more is true"] if call.has_more else []) +
+                                (["authoring_incomplete"] if call.has_more else []) +
                                 (["delivery_incomplete: response was not fully parsed"] if not call.parsed or call.truncated else []),
                         }
                         for call in agent.calls
@@ -2915,7 +2914,7 @@ def run_report_document(
                 problems = list(call.blocking_problems)
                 codes = []
                 if call.has_more:
-                    problems.append("authoring_incomplete: has_more is true")
+                    problems.append("authoring_incomplete")
                     codes.append("AUTHORING_INCOMPLETE")
                 if not call.parsed or call.truncated:
                     codes.append("DELIVERY_INCOMPLETE" if call.truncated else "UNPARSED_OUTPUT")

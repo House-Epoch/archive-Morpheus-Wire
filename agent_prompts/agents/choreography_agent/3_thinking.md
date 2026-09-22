@@ -404,7 +404,7 @@ Example:
 
 The story needs Bowen to leave Martoni's and reach Sinatra at United Western. Those `loc_` and `cast_` already exist. The night crossing, the studio entrance, and the finding are a contextually faithful realization.
 
-That is one `authored` journey (or a short chain of them), with `warrant` and `authored_from[]`, and **no fake source extent**.
+That is one `authored` journey (or a short chain of them), with `warrant` and `authored_from[]`.
 
 Do NOT:
 
@@ -474,8 +474,6 @@ The logic should be:
 → **minimal necessary crossing**
 
 → **established subsequent position**
-
-This is why required bridges omit ordinary source extent.
 
 They exist because the two surrounding physical truths require them.
 

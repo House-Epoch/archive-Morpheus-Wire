@@ -27,7 +27,7 @@ Agent: `choreography_agent`.
 | `activity` | no | posture/basic activity when it establishes the next physical state |
 | `in_motion` | yes | true when speech continues while people move |
 | `attested` | yes | `stated` · `implied` · `required` · `authored` |
-| `extent` | cond | row pair for stated/implied; **omit** on `required` and `authored` |
+| `extent` | cond | row pair when `attested` is `stated` or `implied` |
 | `warrant` | cond | why this journey is the faithful realization; **required** on `authored` |
 | `authored_from[]` | cond | existing `cho_` / `loc_` / `subloc_` / identity ids this journey is built from; **required** on `authored` |
 | `evidence[]` | yes | `spk_` ids and/or row coords (flanking `cho_` for required; `authored_from` ids may repeat here) |
@@ -37,7 +37,7 @@ Order nodes as the story-space journey, not as a mere source-row extract.
 - `stated` = directly established
 - `implied` = strongly inferable
 - `required` = minimal continuity bridge. Thinnest claim: crossing happened.
-- `authored` = deliberately constructed spatial/story journey under the active creative-freedom tier, through **existing** world pieces. No fake source extent. Do not invent foreign entities or rewrite canonical outcome.
+- `authored` = deliberately constructed spatial/story journey under the active creative-freedom tier, through **existing** world pieces. Do not invent foreign entities or rewrite canonical outcome.
 
 ## A worked answer — `choreography_agent`
 

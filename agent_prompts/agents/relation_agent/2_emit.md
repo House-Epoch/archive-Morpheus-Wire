@@ -24,8 +24,8 @@ Agent: `relation_agent`.
 | `from` / `to` | yes | existing entity ids (any namespace); kinship requires singular persons both ends |
 | `statement` | yes | free prose -- what the relation is in the story's terms |
 | `evidence[]` | cond | prefer `spk_` when spoken and attested; empty on graph-authored |
-| `span` | cond | coordinate range where it holds when source-backed; omit on graph-authored |
-| `warrant` / `authored_from` | graph | graph-authored relations only -- omit forged `span` / evidence |
+| `span` | cond | coordinate range where it holds when source-backed |
+| `warrant` / `authored_from` | graph | graph-authored relations only |
 | `asymmetric` | yes | boolean -- whether it runs the same both ways |
 | `contested` | yes | boolean -- source disagrees; record, do not resolve |
 | `edges[]` | no | e.g. `participates_in` endpoints |
@@ -40,7 +40,7 @@ Agent: `relation_agent`.
 | `evidence[]` | yes | same rules as edges |
 | `missing_endpoint` | yes | prose naming the undeclared end |
 
-`dangling[]` is envelope-level. Omit `dangling` when every endpoint exists — do not emit `"dangling": null`. Do not invent `fac_` -- name the group in `statement`. Membership into `cul_` may cite the id.
+`dangling[]` is envelope-level. Do not invent `fac_` -- name the group in `statement`. Membership into `cul_` may cite the id.
 
 ## A worked answer — `relation_agent`
 

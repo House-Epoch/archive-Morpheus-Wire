@@ -14,8 +14,8 @@ fit, which is code judging content and is what v1.5 §12 deletes. A shape that i
 documented in the prompt and recorded verbatim in the store cannot drift from
 itself.
 
-The envelope every agent answers in — `nodes[]`, `edges[]`, `patches[]`,
-`has_more` — is composed per agent by `storyatom/agents/roles.py::output_mandate`
+The envelope every agent answers in — `nodes[]`, `edges[]`, `patches[]` —
+is composed per agent by `storyatom/agents/roles.py::output_mandate`
 from that agent's `AgentSpec`, so the namespaces it names are the namespaces the
 roster gave it. There is no file here to keep in step with it.
 

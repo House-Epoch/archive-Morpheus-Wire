@@ -30,7 +30,7 @@ Agent: `species_agent`.
 | `limits` | yes | what it cannot do -- required pressure for downstream |
 | `sensory` | yes | how it perceives, esp. where unlike human |
 | `reproduction_and_kinship` | yes | only where source establishes it *and* it bears on how members stand |
-| `evidence[]` | yes | first-use / claim evidence (not extents) |
+| `evidence[]` | yes | first-use / claim evidence |
 | `kind` | yes | `stated` · `implied` |
 
 ### `aliases[]`
