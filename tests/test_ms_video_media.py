@@ -20,7 +20,11 @@ from pipeline.directing.video_media import (
     restore_video_director,
 )
 from pipeline.directing.video_routes import VideoProfileError
-from pipeline.directing.video_samples import VideoEvidenceLimits, derive_video_samples
+from pipeline.directing.video_samples import (
+    VideoEvidenceLimits,
+    derive_video_samples,
+    video_observer_sample_timestamps,
+)
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.board import ProductionBoard, canonical, digest
 from pipeline.production.clips import ClipAcceptance
@@ -288,6 +292,30 @@ async def test_real_mp4_is_decoded_and_samples_rehydrate_without_source_scratch(
             artifact_id=sample['artifact']['artifact_id'])
         assert artifact.role == 'video_sample' and raw.startswith(b'\x89PNG\r\n\x1a\n')
     assert not source.exists()
+
+
+@pytest.mark.asyncio
+async def test_measured_sample_plan_stays_inside_a_shorter_delivered_clip(monkeypatch, tmp_path):
+    if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):
+        pytest.skip('ffmpeg and ffprobe required for actual decode regression')
+    db, cloud, _, _, _, _, _, put = await setup(monkeypatch)
+    source = tmp_path/'short.mp4'
+    await asyncio.to_thread(subprocess.run, ['ffmpeg', '-v', 'error', '-nostdin', '-f', 'lavfi',
+        '-i', 'testsrc2=size=64x48:rate=8', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+        str(source)], check=True, capture_output=True, timeout=30)
+    clip = await put(source.read_bytes(), 'clip', 'video/mp4')
+    with pytest.raises(DirectorInputError, match='outside measured source duration'):
+        await derive_video_samples(cloud=cloud, project_id='test-project', user_id=db.user,
+            reference=clip.reference(), clip_id='clip_1',
+            timestamps_ms=video_observer_sample_timestamps(5000), limits=LIMITS)
+    derived = await derive_video_samples(cloud=cloud, project_id='test-project', user_id=db.user,
+        reference=clip.reference(), clip_id='clip_1', timestamps_ms=(), limits=LIMITS,
+        plan_from_measured_duration=True)
+    duration = derived['evidence']['measured_media']['duration_ms']
+    stamps = [row['timestamp_ms'] for row in derived['evidence']['samples']]
+    assert stamps == list(video_observer_sample_timestamps(duration))
+    assert all(0 <= stamp < duration for stamp in stamps)
+    assert 'resolved_timestamps_ms' not in derived['evidence']['measured_media']
 
 
 async def compiler_input(monkeypatch):

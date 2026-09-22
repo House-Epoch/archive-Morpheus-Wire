@@ -49,7 +49,7 @@ class VideoEvidenceLimits:
             raise DirectorInputError('Explicit positive video evidence limits required')
 
 
-def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits, *, include_frame_rate=False, full_stream_decode=False, include_track_timing=False) -> tuple[dict, list[bytes]]:
+def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits, *, include_frame_rate=False, full_stream_decode=False, include_track_timing=False, plan_from_measured_duration=False) -> tuple[dict, list[bytes]]:
     with TemporaryDirectory(prefix='morpheus-video-evidence-') as scratch:
         source = Path(scratch)/'source.mp4'
         source.write_bytes(raw)
@@ -81,7 +81,13 @@ def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits
                 or not 0 < duration_ms <= limits.max_duration_ms
                 or videos[0].get('width', 0)*videos[0].get('height', 0) > limits.images.max_pixels):
             raise DirectorInputError('Source is not a supported bounded single-stream MP4')
-        if any(timestamp >= duration_ms for timestamp in timestamps):
+        if plan_from_measured_duration:
+            # The authored target can be longer than the returned file. The
+            # near-end sample is target-200ms, which is then outside the
+            # measured duration. Replan from the measured duration; a caller
+            # timestamp at or past that duration still fails below.
+            timestamps = video_observer_sample_timestamps(duration_ms)
+        if not timestamps or any(timestamp >= duration_ms for timestamp in timestamps):
             raise DirectorInputError('Requested sample lies outside measured source duration')
         if full_stream_decode:
             # Decode every packet in the sole motion track and every audio
@@ -119,6 +125,7 @@ def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits
                 'audio_duration_ms': milliseconds(audios[0]) if len(audios) == 1 else None,
                 'audio_stream_count': len(audios), 'motion_frame_count': frame_count}
         return {'duration_ms': duration_ms, 'width': videos[0]['width'], 'height': videos[0]['height'],
+                'resolved_timestamps_ms': list(timestamps),
                 **({'frame_rate': frame_rate} if include_frame_rate else {}),
                 **track_timing,
                 **({'full_stream_decode_passed': True} if full_stream_decode else {}),
@@ -127,18 +134,29 @@ def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits
 
 async def derive_video_samples(*, cloud: CloudArtifacts, project_id: str, user_id: str,
                                reference: dict, clip_id: str, timestamps_ms: Sequence[int],
-                               limits: VideoEvidenceLimits) -> dict:
+                               limits: VideoEvidenceLimits, plan_from_measured_duration: bool = False) -> dict:
     limits.validate()
+    if type(plan_from_measured_duration) is not bool:
+        raise DirectorInputError('Measured sample plan selection must be explicit')
     timestamps = tuple(timestamps_ms)
-    if (not clip_id or not timestamps or len(timestamps) > limits.max_samples
+    if plan_from_measured_duration:
+        if timestamps:
+            raise DirectorInputError('Measured sample plan does not accept caller timestamps')
+    elif (not clip_id or not timestamps or len(timestamps) > limits.max_samples
             or any(type(timestamp) is not int or timestamp < 0 for timestamp in timestamps)
             or tuple(sorted(set(timestamps))) != timestamps):
+        raise DirectorInputError('Video samples require explicit ordered unique nonnegative timestamps')
+    if not clip_id:
         raise DirectorInputError('Video samples require explicit ordered unique nonnegative timestamps')
     artifact, raw = await cloud.read(project_id=project_id, user_id=user_id,
         artifact_id=reference.get('artifact_id'), maximum_bytes=limits.max_video_bytes)
     if artifact.reference() != reference or artifact.role != 'clip' or artifact.media_type != 'video/mp4':
         raise DirectorInputError('Video samples require the exact pinned cloud clip')
-    probe, samples = await asyncio.to_thread(_decode, raw, timestamps, limits)
+    probe, samples = await asyncio.to_thread(
+        _decode, raw, timestamps, limits, plan_from_measured_duration=plan_from_measured_duration)
+    timestamps = tuple(probe.pop('resolved_timestamps_ms'))
+    if len(timestamps) > limits.max_samples:
+        raise DirectorInputError('Video samples require explicit ordered unique nonnegative timestamps')
     if sum(map(len, samples)) > limits.images.max_total_bytes:
         raise DirectorInputError('Video samples exceed the configured total image byte bound')
     derived = []
