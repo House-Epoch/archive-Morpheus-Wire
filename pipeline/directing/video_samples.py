@@ -86,8 +86,9 @@ def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits
             # near-end sample is target-200ms, which is then outside the
             # measured duration. Replan from the measured duration; a caller
             # timestamp at or past that duration still fails below.
+            # Empty timestamps stay a measure-only probe for acceptance.
             timestamps = video_observer_sample_timestamps(duration_ms)
-        if not timestamps or any(timestamp >= duration_ms for timestamp in timestamps):
+        if any(timestamp >= duration_ms for timestamp in timestamps):
             raise DirectorInputError('Requested sample lies outside measured source duration')
         if full_stream_decode:
             # Decode every packet in the sole motion track and every audio
@@ -124,12 +125,14 @@ def _decode(raw: bytes, timestamps: tuple[int, ...], limits: VideoEvidenceLimits
             track_timing = {'motion_duration_ms': milliseconds(videos[0]),
                 'audio_duration_ms': milliseconds(audios[0]) if len(audios) == 1 else None,
                 'audio_stream_count': len(audios), 'motion_frame_count': frame_count}
-        return {'duration_ms': duration_ms, 'width': videos[0]['width'], 'height': videos[0]['height'],
-                'resolved_timestamps_ms': list(timestamps),
+        measured = {'duration_ms': duration_ms, 'width': videos[0]['width'], 'height': videos[0]['height'],
                 **({'frame_rate': frame_rate} if include_frame_rate else {}),
                 **track_timing,
                 **({'full_stream_decode_passed': True} if full_stream_decode else {}),
-                'has_audio_stream': any(stream.get('codec_type') == 'audio' for stream in streams)}, samples
+                'has_audio_stream': any(stream.get('codec_type') == 'audio' for stream in streams)}
+        if plan_from_measured_duration:
+            measured['resolved_timestamps_ms'] = list(timestamps)
+        return measured, samples
 
 
 async def derive_video_samples(*, cloud: CloudArtifacts, project_id: str, user_id: str,
@@ -154,7 +157,8 @@ async def derive_video_samples(*, cloud: CloudArtifacts, project_id: str, user_i
         raise DirectorInputError('Video samples require the exact pinned cloud clip')
     probe, samples = await asyncio.to_thread(
         _decode, raw, timestamps, limits, plan_from_measured_duration=plan_from_measured_duration)
-    timestamps = tuple(probe.pop('resolved_timestamps_ms'))
+    if plan_from_measured_duration:
+        timestamps = tuple(probe.pop('resolved_timestamps_ms'))
     if len(timestamps) > limits.max_samples:
         raise DirectorInputError('Video samples require explicit ordered unique nonnegative timestamps')
     if sum(map(len, samples)) > limits.images.max_total_bytes:
