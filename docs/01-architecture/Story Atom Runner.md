@@ -1,4 +1,8 @@
 
+## Pin d2ef296 (2026-09-21)
+
+Story Atom main deletes `has_more` and thematic `extent` from the instructions, schemas, and examples a model sees. A source coordinate range stays on dialogue, on a source-backed chrono happening, and on stated or implied choreography. Waves, subcommands, and exit codes are unchanged.
+
 ## Pin 0fceb83 (2026-09-21)
 
 Story Atom main includes the merged `storyatom.director_content/v2` contract:
@@ -26,8 +30,8 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 # Story Atom Runner
 
 The current integration pins merged Story Atom main
-`0fceb83fafe661a5ab72e8e390603585dccf06a4` (assignment-owned Director content
-v2, while preserving the explicit v1 compatibility path).
+`d2ef2968652886f7a114a74e9aa0c6dd74f9c836` (model-facing `has_more` and thematic
+`extent` removed; assignment-owned Director content v2 from `0fceb83` remains).
 Morpheus runs its ordinary CLI
 through the cloud submission journal: exact request/checkpoint persistence before
 POST, acknowledgement before deferred retrieval, and raw response before semantic
