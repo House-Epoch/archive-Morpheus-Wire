@@ -126,18 +126,21 @@ def _clip_anchor_selections(intent: dict, accepted: dict) -> list[ImageSelection
             for frame_id, anchor_roles in roles.items()]
 
 
-def _clip_transported_evidence(selections, observation_refs, observations, prior_ids):
+def _clip_transported_evidence(selections, observation_refs, observations, prior_ids, *,
+                               retain_artifact_ids=()):
     """Send observations only for images this request actually attaches.
 
     Chronicle lineage still names every accepted frame. Video preparation
     rejects an observation whose pixels were not attached, so unattached
     chronicle frames stay in the board record and stay out of this evidence.
+    An accepted predecessor clip is retained: its temporal sample is attached
+    separately from the still selections.
     """
-    attached = {row.reference['artifact_id'] for row in selections}
+    retained = {row.reference['artifact_id'] for row in selections} | set(retain_artifact_ids)
     paired = [(reference, observation) for reference, observation in zip(
-        observation_refs, observations, strict=True) if observation.get('artifact_id') in attached]
+        observation_refs, observations, strict=True) if observation.get('artifact_id') in retained]
     return ([row[0] for row in paired], [row[1] for row in paired],
-            [item for item in prior_ids if item in attached])
+            [item for item in prior_ids if item in retained])
 
 
 def _clip_board_selection(storyboard: dict) -> ImageSelection:
@@ -636,8 +639,10 @@ class DirectorRuntime:
         observations = [row[1] for row in exact_observations.values()]
         prior_ids = list(dict.fromkeys(prior_ids))
         if stage == 'clips':
+            predecessor_id = continuity.get('previous_clip_artifact_id')
             observation_refs, observations, prior_ids = _clip_transported_evidence(
-                selected, observation_refs, observations, prior_ids)
+                selected, observation_refs, observations, prior_ids,
+                retain_artifact_ids=(predecessor_id,) if predecessor_id else ())
         target = intent['frame_id' if stage == 'frames' else 'clip_id']
         source, graph = await self.read(refs['source'], 'source'), await self.read(refs['graph'], 'graph')
         from pipeline.storyatom.budget_plan_adapter import story_atom_budget_plan
