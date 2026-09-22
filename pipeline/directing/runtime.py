@@ -734,6 +734,7 @@ class DirectorRuntime:
     async def _prepare_clip_emit_repair(self, live, *, remint_id, predecessor, pointer, code,
                                         output_reference, instruction_sha256):
         """Attach the rejected pointer to a new clip request. The settled reply stays put."""
+        from pipeline.directing.clip_selection_contract import clip_selection_repair_instruction
         from pipeline.directing.video_media import prepare_video_director
         task = json.loads(live.assembled.task_json)
         task['CALL']['decision_id'] = 'direction_' + remint_id
@@ -741,10 +742,7 @@ class DirectorRuntime:
             'format': 'ms.director_contract_repair/v1', 'actor': 'machine',
             'previous_attempt_id': predecessor, 'previous_decision_reference': output_reference,
             'instruction_sha256': instruction_sha256, 'upstream_code': code, 'field_path': pointer,
-            'instruction': (
-                'The previous ready reply was rejected by Story Atom at ' + pointer
-                + ' with ' + code + '. Return one ready selection that copies one exact offered, '
-                'enabled, eligible profile. A ready clip selection is never null. Do not replay the rejected reply.')}
+            'instruction': clip_selection_repair_instruction(pointer=pointer, code=code)}
         return await prepare_video_director(
             cloud=self.cloud, project_id=self.identity['project_id'], user_id=self.identity['user_id'],
             task=task, selections=[ImageSelection(row['reference'], tuple(row['source_ids']),

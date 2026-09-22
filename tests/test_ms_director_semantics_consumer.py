@@ -1,8 +1,14 @@
 from copy import deepcopy
+from pathlib import Path
+
 import pytest
 
+from pipeline.directing.clip_selection_contract import (
+    clip_selection_repair_instruction,
+    route_selection_contract,
+)
 from pipeline.directing.contract_version import DIRECTOR_V2, require_same_version, type_for, version
-from pipeline.directing.prompts import DirectorInputError, SEMANTICS_RELEASE, assemble, verify_release
+from pipeline.directing.prompts import SEMANTICS_SPEC, DirectorInputError, SEMANTICS_RELEASE, assemble, verify_release
 from tests.test_ms_director_release import task
 
 
@@ -58,6 +64,58 @@ def test_v2_prompt_teaches_authority_and_requires_explicit_input_version(role):
     with pytest.raises(DirectorInputError):
         assemble(role, value)
     assert verify_release(SEMANTICS_RELEASE)['release'] == SEMANTICS_RELEASE
+
+
+def test_ready_clip_selection_matches_story_atom_route_contract(monkeypatch):
+    """emit.md, the repair prompt, and Story Atom agree on a ready selection."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'vendors/story_atom'))
+    from jsonschema import Draft202012Validator
+    from storyatom.contracts import director_v2_schema
+
+    schema = director_v2_schema()
+    route = schema['$defs']['RouteSelection']
+    contract = route_selection_contract()
+    assert contract['required'] == tuple(route['required'])
+    assert contract['modes'] == tuple(route['properties']['visual_input_mode']['enum'])
+    section = (SEMANTICS_SPEC / 'emit.md').read_text(encoding='utf-8').split('## Clip selection', 1)[1]
+    for field in contract['required']:
+        assert f'`{field}`' in section
+    for mode in contract['modes']:
+        assert f'`{mode}`' in section
+    assert 'On a ready clip, `selection` is a route choice and is never null.' in section
+    assert 'A non-ready status keeps `selection` null.' in section
+    repair = clip_selection_repair_instruction(pointer='/selection', code='INVALID_DIRECTOR_CONTENT')
+    for field in contract['required']:
+        assert field in repair
+    for mode in contract['modes']:
+        assert mode in repair
+    assert 'never null' in repair
+    tool = schema['$defs']['VideoToolDecisionV2']
+    validator = Draft202012Validator({'$defs': schema['$defs'], 'allOf': tool['allOf']})
+    rejected = sorted(
+        validator.iter_errors({'selection': None, 'envelope': {'status': 'ready'}}),
+        key=lambda error: [str(part) for part in error.path])
+    assert rejected
+    assert '/' + '/'.join(str(part) for part in rejected[0].path) == '/selection'
+    concrete = {
+        'route_id': 'xai.image_to_video.v2',
+        'request_profile_id': 'xai_i2v_480p_native_v2',
+        'visual_input_mode': 'single_frame',
+        'board_artifact_id': None,
+        'visual_guidance': 'Hold the accepted opening still and move only the authorized beat.',
+    }
+    assert list(validator.iter_errors({'selection': concrete, 'envelope': {'status': 'ready'}})) == []
+    assert list(validator.iter_errors({'selection': None, 'envelope': {'status': 'blocked'}})) == []
+    storyboard = {**concrete, 'visual_input_mode': 'storyboard', 'board_artifact_id': None}
+    assert list(validator.iter_errors({'selection': storyboard, 'envelope': {'status': 'ready'}}))
+    value = task('video_director')
+    value['CALL'].update(prompt_release=SEMANTICS_RELEASE, director_contract_version=DIRECTOR_V2)
+    value['TARGET_CLIP']['intent'] = {'director_contract_version': DIRECTOR_V2}
+    value['EXECUTION']['operation_options'] = []
+    value['CALL']['reference_candidates'] = []
+    value['EXECUTION']['director_response_schema'] = {'type': 'object'}
+    instruction = assemble('video_director', value).instruction
+    assert section.strip() in instruction
 
 
 @pytest.mark.asyncio

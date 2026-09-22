@@ -156,6 +156,9 @@ async def test_clip_prompt_remint_binds_the_unpaid_hold_before_the_new_director(
     assert feedback['format'] == 'ms.director_contract_repair/v1'
     assert feedback['field_path'] == '/selection'
     assert feedback['upstream_code'] == 'INVALID_DIRECTOR_CONTENT'
+    assert 'route_id' in feedback['instruction']
+    assert 'visual_guidance' in feedback['instruction']
+    assert 'never null' in feedback['instruction']
     frames.reserve.assert_not_awaited()
     clips.reserve.assert_awaited_once()
     assert clips.reserve.await_args.kwargs['attempt_id'] == expected
