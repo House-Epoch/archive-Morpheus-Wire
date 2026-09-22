@@ -4415,12 +4415,12 @@ async def _spawn_pipeline_phase_job(
                 raise ProductionRunError("Director execution requires the durable Supabase queue and worker fence")
             if revision_payload["ms_director"] and job_name != "production_prepare":
                 stage = "frames" if job_name == "frame_generation" else "clips"
-                grant = await bundle.client.get_media_execution_authorization(
-                    project_id, stage, authoring_revision=resolved_authoring_revision,
-                    production_run_id=active_run["run_id"])
                 active_run = await ProductionRuns(bundle.client).get(project_id=project_id,
                     user_id=str(current_request_user_ctx().get("id") or ""),
                     run_id=revision_payload["ms_director"]["run_id"])
+                grant = await bundle.client.get_media_execution_authorization(
+                    project_id, stage, authoring_revision=resolved_authoring_revision,
+                    production_run_id=active_run["run_id"])
                 if not stage_grant_matches(grant, project_id=project_id,
                         user_id=str(current_request_user_ctx().get("id") or ""), stage=stage,
                         authoring_revision=resolved_authoring_revision, run_id=active_run["run_id"],
