@@ -1,6 +1,9 @@
 """Clip requests cite only observations whose pixels are attached."""
+import pytest
+
 from pipeline.directing.media import ImageSelection
-from pipeline.directing.runtime import _clip_transported_evidence
+from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.runtime import _clip_board_selection, _clip_transported_evidence
 
 
 def _selection(artifact_id: str):
@@ -23,3 +26,19 @@ def test_clip_evidence_keeps_attached_frames_and_leaves_chronicle_only_frames_ou
     assert refs == [{'artifact_id': attached}]
     assert observations == [_observation(attached)]
     assert prior == [attached]
+
+
+def test_clip_board_selection_names_the_derived_board_and_every_panel():
+    selection = _clip_board_selection({
+        'panel_order': ['frame_0001', 'frame_0002'],
+        'board': {'artifact_id': 'board-1', 'sha256': 'b' * 64, 'media_type': 'image/png',
+                  'durable_uri': 'mem://board', 'cells': []},
+    })
+    assert selection.reference['artifact_id'] == 'board-1'
+    assert selection.source_ids == ('frame_0001', 'frame_0002')
+    assert selection.allowed_reference_roles == ()
+
+
+def test_clip_board_selection_rejects_a_missing_board():
+    with pytest.raises(DirectorInputError):
+        _clip_board_selection({'panel_order': ['frame_0001'], 'board': {}})

@@ -140,6 +140,18 @@ def _clip_transported_evidence(selections, observation_refs, observations, prior
             [item for item in prior_ids if item in attached])
 
 
+def _clip_board_selection(storyboard: dict) -> ImageSelection:
+    """Attach the derived Chronicle board; video preparation requires its pixels."""
+    board = storyboard.get('board') if isinstance(storyboard, dict) else None
+    panels = tuple(storyboard.get('panel_order') or ()) if isinstance(storyboard, dict) else ()
+    if (not isinstance(board, dict) or not board.get('artifact_id') or not panels
+            or len(set(panels)) != len(panels)):
+        raise DirectorInputError('Clip Chronicle is missing its derived board image')
+    return ImageSelection(
+        {key: board[key] for key in ('artifact_id', 'sha256', 'media_type', 'durable_uri')},
+        panels, ())
+
+
 _RESERVATION_RULES = (
     'production_target_attempt_limit',
     'production_run_purpose_limit',
@@ -585,6 +597,7 @@ class DirectorRuntime:
                     completed_frame_sequence=True,
                     direct_image_artifact_ids=[row.reference['artifact_id'] for row in anchors])
                 selected.extend(rolling['selections'])
+                selected.append(_clip_board_selection(rolling['scene_storyboard']))
                 observations.extend(rolling['observations'])
                 observation_refs.extend(rolling['observation_references'])
                 prior_ids.extend(rolling['prior_accepted_artifact_ids'])
