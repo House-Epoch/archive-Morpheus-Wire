@@ -159,7 +159,20 @@ _RESERVATION_RULES = (
     'production_attempt_or_duration_limit',
     'production_repair_allowance_reserved',
     'production_attempt_purpose_invalid',
+    'production_observer_commitment_required',
+    'production_rewrite_evidence_conflict',
+    'production_rewrite_identity_conflict',
+    'production_rewrite_settled_predecessor_required',
+    'production_rewrite_unpurchased_take_required',
+    'production_rewrite_input_hash',
+    'production_rewrite_claim_required',
+    'production_rewrite_policy_required',
 )
+
+
+def live_emit_clip_attempt_id(predecessor_id: str, instruction_sha256: str) -> str:
+    """One successor id for a settled clip reply under a changed emit contract."""
+    return str(uuid5(UUID(predecessor_id), 'live-emit-repair/v1:' + instruction_sha256))
 
 
 def settled_frame_director_contract_failure(paid: dict) -> bool:
@@ -718,6 +731,29 @@ class DirectorRuntime:
         return await prepare_video_director(**args, limits=self.limits, video_sample_references=sample_refs,
             board_provenance_references=board_refs)
 
+    async def _prepare_clip_emit_repair(self, live, *, remint_id, predecessor, pointer, code,
+                                        output_reference, instruction_sha256):
+        """Attach the rejected pointer to a new clip request. The settled reply stays put."""
+        from pipeline.directing.video_media import prepare_video_director
+        task = json.loads(live.assembled.task_json)
+        task['CALL']['decision_id'] = 'direction_' + remint_id
+        task['EXECUTION']['compiler_feedback'] = {
+            'format': 'ms.director_contract_repair/v1', 'actor': 'machine',
+            'previous_attempt_id': predecessor, 'previous_decision_reference': output_reference,
+            'instruction_sha256': instruction_sha256, 'upstream_code': code, 'field_path': pointer,
+            'instruction': (
+                'The previous ready reply was rejected by Story Atom at ' + pointer
+                + ' with ' + code + '. Return one ready selection that copies one exact offered, '
+                'enabled, eligible profile. A ready clip selection is never null. Do not replay the rejected reply.')}
+        return await prepare_video_director(
+            cloud=self.cloud, project_id=self.identity['project_id'], user_id=self.identity['user_id'],
+            task=task, selections=[ImageSelection(row['reference'], tuple(row['source_ids']),
+                tuple(row['allowed_reference_roles'])) for row in live.selection_records],
+            required_visual_artifact_ids=live.required_visual_artifact_ids, limits=self.limits,
+            observation_references=task['CONTINUITY']['observation_artifacts'],
+            video_sample_references=live.video_sample_references,
+            board_provenance_references=live.board_provenance_references)
+
     async def _frame_prompt_remint(self, directed, *, restored, target, revision, intent, state, index,
                                     stage: str = 'frames'):
         """Mint one director attempt when live emit bytes differ from a delivered reply.
@@ -740,7 +776,20 @@ class DirectorRuntime:
         suffix = '_prompt_' + live_sha[:16]
         if target.endswith(suffix):
             return None
-        remint_id = await self.attempt_id(target + suffix, 'director', revision)
+        predecessor = (directed.get('attempt') or {}).get('id')
+        if stage == 'clips':
+            pointer = directed.get('field_path')
+            code = directed.get('upstream_code')
+            output_reference = directed.get('output_reference')
+            if (not isinstance(predecessor, str)
+                    or not isinstance(pointer, str) or not pointer.startswith('/')
+                    or not isinstance(code, str) or not code.isascii() or not code.replace('_', '').isalnum()
+                    or not code.isupper()
+                    or not isinstance(output_reference, dict) or not output_reference.get('artifact_id')):
+                return None
+            remint_id = live_emit_clip_attempt_id(predecessor, live_sha)
+        else:
+            remint_id = await self.attempt_id(target + suffix, 'director', revision)
         director = self.directors[stage]
         if await self._attempt_exists(remint_id):
             request = await self._stored_request(remint_id, category='agent', target_id=target + ':director')
@@ -750,8 +799,24 @@ class DirectorRuntime:
             input_ref = request['input_reference']
         else:
             prepared = live
+            if stage == 'clips':
+                prepared = await self._prepare_clip_emit_repair(
+                    live, remint_id=remint_id, predecessor=predecessor, pointer=pointer,
+                    code=code, output_reference=output_reference, instruction_sha256=live_sha)
+                if getattr(getattr(prepared, 'assembled', None), 'instruction_sha256', None) != live_sha:
+                    raise DirectorInputError('Live emit repair changed the instruction digest')
             input_ref = await self.put(prepared.record())
             try:
+                if stage == 'clips':
+                    from pipeline.production.board import canonical
+                    await self.client.rpc('morpheuswire_bind_clip_director_rewrite', {
+                        'p_run_id': self.identity['run_id'],
+                        'p_owner_user_id': self.identity['user_id'],
+                        'p_predecessor_id': predecessor, 'p_attempt_id': remint_id,
+                        'p_input_reference': input_ref,
+                        'p_input_canonical': canonical(prepared.record()).decode('utf-8'),
+                        **{'p_' + key: value for key, value in self.fence.items()},
+                    })
                 await director.reserve(**self.identity, attempt_id=remint_id, input_reference=input_ref,
                     route=director_route(self.config), usage_job_id=self.context['usage_job_id'],
                     repair=True, purpose='contract_repair')

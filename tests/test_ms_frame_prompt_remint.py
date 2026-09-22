@@ -7,8 +7,11 @@ from uuid import uuid4
 
 import pytest
 
+import json
+
 from pipeline.directing.runtime import (
     DirectorRuntime,
+    live_emit_clip_attempt_id,
     reservation_rule,
     settled_frame_director_contract_failure,
 )
@@ -103,37 +106,60 @@ async def test_frame_prompt_remint_reserves_one_contract_repair_under_the_live_i
 
 
 @pytest.mark.asyncio
-async def test_clip_prompt_remint_uses_the_clip_director_under_the_live_instruction(monkeypatch):
+async def test_clip_prompt_remint_binds_the_unpaid_hold_before_the_new_director(monkeypatch):
     runtime = _runtime()
-    recorded = _prepared('a' * 64)
-    live = _prepared('b' * 64)
+    sha = 'b' * 64
+    task = {'CALL': {'decision_id': 'old'}, 'EXECUTION': {},
+            'CONTINUITY': {'observation_artifacts': []}}
+    live = SimpleNamespace(
+        assembled=SimpleNamespace(instruction_sha256=sha, task_json=json.dumps(task)),
+        selection_records=(), required_visual_artifact_ids=(),
+        video_sample_references=(), board_provenance_references=(),
+        record=lambda: {'format': 'morpheus.video_director_input/v2', 'instruction_sha256': sha})
     runtime._prepare_target = AsyncMock(return_value=live)
-    runtime.attempt_id = AsyncMock(return_value='clip-remint')
+    runtime.attempt_id = AsyncMock()
     runtime._attempt_exists = AsyncMock(return_value=False)
-    runtime.put = AsyncMock(return_value={'artifact_id': 'live-clip-input'})
+    runtime.put = AsyncMock(return_value={'artifact_id': 'live-clip-input', 'sha256': 'c' * 64})
+    runtime.client = SimpleNamespace(rpc=AsyncMock(return_value={}))
+    runtime.cloud = object()
+    runtime.limits = object()
     route = object()
     monkeypatch.setattr('pipeline.directing.runtime.director_route', lambda config: route)
+    monkeypatch.setattr('pipeline.production.board.canonical', lambda value: b'{}')
+    prepared = AsyncMock(return_value=live)
+    monkeypatch.setattr('pipeline.directing.video_media.prepare_video_director', prepared)
     frames = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(), restore_input=AsyncMock())
+    predecessor = 'd346dcf8-896c-5376-9a6d-2a7bd227c12b'
+    expected = live_emit_clip_attempt_id(predecessor, sha)
     clips = SimpleNamespace(
         reserve=AsyncMock(),
-        execute=AsyncMock(return_value={'status': 'direction_ready', 'attempt': {'id': 'clip-remint'},
+        execute=AsyncMock(return_value={'status': 'direction_ready', 'attempt': {'id': expected},
                                         'output_reference': {'artifact_id': 'new-clip-direction'}}),
         restore_input=AsyncMock(),
     )
     runtime.directors = {'frames': frames, 'clips': clips}
+    paid = _paid()
+    paid.update(upstream_code='INVALID_DIRECTOR_CONTENT', field_path='/selection',
+                output_reference={'artifact_id': 'settled-direction'})
 
     adopted = await runtime._frame_prompt_remint(
-        _paid(), restored=recorded, target='clip_scene_0001', revision={'board_revision': 'b'},
+        paid, restored=_prepared('a' * 64), target='clip_scene_0001', revision={'board_revision': 'b'},
         intent={'clip_id': 'clip_scene_0001'}, state={'slots': []}, index=4, stage='clips')
 
-    assert adopted['attempt_id'] == 'clip-remint'
-    runtime._prepare_target.assert_awaited_once()
-    assert runtime._prepare_target.await_args.args[0] == 'clips'
+    assert adopted['attempt_id'] == expected
+    runtime.attempt_id.assert_not_awaited()
+    runtime.client.rpc.assert_awaited_once()
+    assert runtime.client.rpc.await_args.args[0] == 'morpheuswire_bind_clip_director_rewrite'
+    assert runtime.client.rpc.await_args.args[1]['p_predecessor_id'] == predecessor
+    assert runtime.client.rpc.await_args.args[1]['p_attempt_id'] == expected
+    feedback = prepared.await_args.kwargs['task']['EXECUTION']['compiler_feedback']
+    assert feedback['format'] == 'ms.director_contract_repair/v1'
+    assert feedback['field_path'] == '/selection'
+    assert feedback['upstream_code'] == 'INVALID_DIRECTOR_CONTENT'
     frames.reserve.assert_not_awaited()
-    frames.execute.assert_not_awaited()
     clips.reserve.assert_awaited_once()
+    assert clips.reserve.await_args.kwargs['attempt_id'] == expected
     assert clips.reserve.await_args.kwargs['purpose'] == 'contract_repair'
-    assert clips.reserve.await_args.kwargs['repair'] is True
     clips.execute.assert_awaited_once()
 
 
