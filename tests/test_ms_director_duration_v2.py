@@ -191,6 +191,11 @@ class FrameDirectorV2Tests(unittest.TestCase):
             decision_id=result['decision_id'], binding_ids=[ref['binding_id'] for ref in result['references']],
             director_contract_version=VERSION)
 
+    def test_visible_variants_are_the_director_decision(self):
+        result = self.envelope['result']
+        result['visible_variant_ids'] = list(result.get('visible_variant_ids') or []) + ['director_chosen_variant']
+        self.check()
+
     def test_new_strategy_and_reference_semantics_preserve_narrative_lock(self):
         result = self.envelope['result']
         result['references'][0].update(preserve=['wardrobe'], allow_change=['gaze'], exclude_inheritance=['pose'])

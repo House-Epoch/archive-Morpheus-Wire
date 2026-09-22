@@ -65,8 +65,6 @@ def validate_direction(envelope: dict, *, intent: dict, context: dict,
             require(actual == expected, "LOCKED_FIELD", path, "explicit lock overrides editing permission")
     if image:
         require(result["intent_sha256"] == digest(intent), "STALE_INTENT", "/intent_sha256", "intent bytes changed")
-        visible = set(result["visible_variant_ids"])
-        require(set(intent["required_variant_ids"]) <= visible <= set(intent["eligible_variant_ids"]), "INELIGIBLE_VARIANT", "/visible_variant_ids", "visible variants must retain required and eligible identities")
         if "reference_selection" not in allowed:
             require(pinned_references is not None, "REFERENCES_REQUIRED", "/pinned_references", "locked selection must be supplied")
             require(result["references"] == pinned_references, "LOCKED_FIELD", "/references", "locked reference selection changed")
