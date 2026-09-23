@@ -1,7 +1,7 @@
-"""Deterministic cloud boards built only from current accepted frame takes.
+"""Deterministic cloud boards built only from current generated frame facts.
 
 Board pixels are derived media. They do not author new events, select a new
-take, or certify visual quality. The acceptance snapshot and exact authored
+take, or certify visual quality. The generated-media snapshot and exact authored
 coverage are retained with every board, including after the branch advances.
 """
 from __future__ import annotations
@@ -17,7 +17,8 @@ from PIL import Image, ImageDraw, ImageOps
 from pipeline.directing.media import _dimensions
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.production.board import ProductionBoard, canonical
-from pipeline.production.frame_metadata import accepted_frame_metadata
+from pipeline.production.frame_metadata import generated_frame_metadata
+from pipeline.production.generated_media import artifact as media_artifact, fact as media_fact, fact_id as media_id
 from pipeline.storyatom.contracts import contract_call
 
 
@@ -62,14 +63,14 @@ async def build_visual_board(*, board: ProductionBoard, project_id: str, user_id
     # inputs. `max_images` bounds what a director may attach, and the board is
     # exactly one such attachment however many cells it carries; bounding cells
     # by it capped the whole project's frame count at the provider ceiling,
-    # because the clip Chronicle passes every accepted frame as `panel_order`.
+    # because the clip Chronicle passes every generated frame as `panel_order`.
     # Pixels and bytes are the real bounds, and every one of them is enforced
     # below: `max_pixels` on the derived canvas before any read, `max_pixels`
     # per source, `max_total_bytes` across the sources and `max_image_bytes`
     # on the render.
     if (not selected or len(set(selected)) != len(selected)
             or any(not isinstance(value, str) or not value for value in selected)):
-        raise DirectorInputError('Board needs explicit unique accepted frame IDs')
+        raise DirectorInputError('Board needs explicit unique generated frame IDs')
     if purpose not in {'analysis', 'provider_guidance'} or annotation_mode not in {'none', 'minimal_labels'}:
         raise DirectorInputError('Explicit supported board purpose and annotation mode required')
     if columns is None:
@@ -83,7 +84,7 @@ async def build_visual_board(*, board: ProductionBoard, project_id: str, user_id
         raise DirectorInputError('Derived board exceeds the configured pixel bound')
     snapshot = await board.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
     if snapshot['revision_stamp'] != revision:
-        raise DirectorInputError('Board revision changed; rebuild context from the current accepted takes')
+        raise DirectorInputError('Board revision changed; rebuild context from the current generated images')
     coverage = await board._json(project_id, user_id, snapshot['lane']['coverage_reference'], 'intent')
     catalog = await board._json(project_id, user_id, catalog_reference, 'catalog')
     await contract_call({'operation': 'validate', 'type': 'EntityCatalog', 'value': catalog})
@@ -102,29 +103,29 @@ async def build_visual_board(*, board: ProductionBoard, project_id: str, user_id
     total = 0
     for index, frame_id in enumerate(selected):
         slot = slots.get(frame_id)
-        acceptance = slot.get('acceptance') if slot else None
-        if (not acceptance or acceptance['id'] != slot['accepted_take_id']
+        generated = media_fact(slot) if slot else None
+        if (not generated or media_id(slot) != generated.get('id')
                 or frame_id not in intents):
-            raise DirectorInputError('Board source is not a current accepted authored frame: '+frame_id)
-        reference = acceptance['record']['artifact']
+            raise DirectorInputError('Board source is not a current generated authored frame: '+frame_id)
+        reference = media_artifact(slot)
         remaining = min(board.limits.max_image_bytes, board.limits.max_total_bytes-total)
         if remaining < 1:
             raise DirectorInputError('Board sources exceed configured total byte bound')
         artifact, raw = await board.cloud.read(project_id=project_id, user_id=user_id,
             artifact_id=reference['artifact_id'], maximum_bytes=remaining)
         if artifact.reference() != reference or artifact.role != 'frame':
-            raise DirectorInputError('Board source differs from its accepted clean cloud frame')
+            raise DirectorInputError('Board source differs from its generated clean cloud frame')
         await asyncio.to_thread(_dimensions, raw, artifact.media_type, board.limits.max_pixels)
         intent = intents[frame_id]
         if not set(intent['required_variant_ids']).issubset(variants):
             raise DirectorInputError('Board required variant is absent from the canonical catalog')
         sources.append(raw)
         total += len(raw)
-        metadata = await accepted_frame_metadata(board=board, project_id=project_id, user_id=user_id,
+        metadata = await generated_frame_metadata(board=board, project_id=project_id, user_id=user_id,
             slot=slot, intent=intent, catalog=catalog)
         cells.append({'cell_id': 'cell_'+str(index+1), 'source_artifact_id': artifact.artifact_id,
             'source_sha256': artifact.sha256, 'frame_id': frame_id, **metadata,
-            'acceptance_id': acceptance['id']})
+            'generated_media_id': media_id(slot)})
     raw, boxes = await asyncio.to_thread(_render, sources, [cell['cell_id'] for cell in cells],
         columns=columns, cell_width=cell_width, cell_height=cell_height, annotate=annotation_mode != 'none')
     if len(raw) > board.limits.max_image_bytes:

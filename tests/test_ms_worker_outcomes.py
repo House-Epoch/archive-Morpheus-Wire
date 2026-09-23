@@ -104,7 +104,6 @@ def test_application_message_requires_the_exact_postgrest_application_sqlstate(s
     "status,expected",
     [
         ("complete", "complete"),
-        ("pending_review", "controlled_pending"),
         ("awaiting_provider", "controlled_pending"),
         ("needs_input", "needs_input"),
     ],

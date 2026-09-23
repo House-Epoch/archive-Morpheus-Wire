@@ -1,32 +1,15 @@
-"""Cloud-backed frame acceptance; no story authorship or provider dispatch.
-
-The trusted worker supplies an authored CoveragePlan and already settled media.
-Every frame (including reuse) needs direction and observation. The transaction
-owns order, lease, revision and current accepted pointers; Storage owns bytes.
-"""
+"""Cloud-backed frame lanes and generated-media persistence."""
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 from uuid import UUID
 
-from pipeline.directing.decision import validate_image_direction
-from pipeline.directing.media import (
-    DirectorMediaLimits,
-    _dimensions,
-    restore_image_director,
-)
-from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.media import DirectorMediaLimits
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.budget import ProductionBudget
-from pipeline.production.media_contract import (
-    MediaContractError,
-    require_clean_media_contract,
-)
 from pipeline.production.tariffs import _integer
-from pipeline.directing.contract_version import type_for, require_same_version, lane_format
-from pipeline.directing.observed_state import validate_observation
+from pipeline.directing.contract_version import type_for
 from pipeline.storyatom.contracts import contract_call
 
 
@@ -38,7 +21,7 @@ def digest(value: object) -> str:
     return hashlib.sha256(canonical(value)).hexdigest()
 
 
-class FrameAcceptanceError(ValueError):
+class GeneratedMediaFrameError(ValueError):
     pass
 
 
@@ -58,28 +41,119 @@ class ProductionBoard:
         artifact, content = await self.cloud.read(project_id=project_id, user_id=user_id,
             artifact_id=reference.get('artifact_id'), maximum_bytes=self.limits.max_total_bytes)
         if artifact.reference() != reference or artifact.role != role or artifact.media_type != 'application/json':
-            raise FrameAcceptanceError('Acceptance evidence differs from its exact cloud reference')
+            raise GeneratedMediaFrameError('Cloud evidence differs from its exact generated-media reference')
         value = json.loads(content)
         if not isinstance(value, dict):
-            raise FrameAcceptanceError('Acceptance evidence must be a JSON object')
-        # Legacy settled observer attempts may store a ready envelope; acceptance
-        # provenance keeps that artifact id, but validation needs the inner body.
+            raise GeneratedMediaFrameError('Generated-media evidence must be a JSON object')
+        # Observer artifacts may store a ready envelope; validate its inner body.
         if (role == 'observation' and value.get('agent_role') == 'observer'
                 and isinstance(value.get('result'), dict) and value.get('status') == 'ready'):
             value = value['result']
             if not isinstance(value, dict):
-                raise FrameAcceptanceError('Observer envelope result must be a JSON object')
+                raise GeneratedMediaFrameError('Observer envelope result must be a JSON object')
         return value
 
-    async def register(self, *, project_id: str, user_id: str, run_id: str, revision_stamp: dict,
-                       coverage_reference: dict, review_policy: str,
-                       job_id: str, fence_token: str, fence_version: int) -> dict:
-        """Index the coverage owner's exact array order, without adding slots.
+    async def snapshot(self, *, project_id: str, user_id: str, run_id: str) -> dict:
+        """One database statement, no catch-up writes or mutable local cache."""
+        await self.cloud.authorize(project_id, user_id)
+        ids = ProductionBudget._ids(run_id, user_id)
+        result = await self.client.rpc('morpheuswire_generated_media_snapshot',
+            {**ids, 'p_target_kind': 'frame'})
+        if result['project_id'] != project_id:
+            raise GeneratedMediaFrameError('Board does not belong to the requested project')
+        return result
 
-        This is the initial lane only. Adaptive changes must return to the
-        coverage owner and use a separate revision transaction, not call this
-        method with a replacement plan.
+    async def commit_generated(self, *, project_id: str, user_id: str, run_id: str,
+                               generated_media_id: str, frame_id: str,
+                               expected_revision_stamp: dict, board_revision: str,
+                               predecessor_id: str | None, record: dict,
+                               job_id: str, fence_token: str, fence_version: int) -> dict:
+        """Persist one generated frame as the next durable visual context.
+
+        This path checks only mechanical cloud/provider evidence in the
+        generated-media RPC. It has no review mode, verdict, or creative gate.
         """
+        if record.get('format') != 'morpheus.generated_media/v1':
+            raise GeneratedMediaFrameError('Generated frame record has an unknown format')
+        return await self.client.rpc('morpheuswire_commit_generated_media', {
+            **ProductionBudget._ids(run_id, user_id),
+            'p_generated_media_id': str(UUID(generated_media_id)), 'p_target_kind': 'frame',
+            'p_target_id': frame_id, 'p_expected_revision_stamp': expected_revision_stamp,
+            'p_board_revision': board_revision,
+            'p_predecessor_id': str(UUID(predecessor_id)) if predecessor_id else None,
+            'p_record': record, **self._fence(job_id, fence_token, fence_version),
+        })
+
+    async def append_director_moment(self, *, project_id: str, user_id: str, run_id: str,
+                                     revision_stamp: dict, position: int, frame_budget: int,
+                                     turn_attempt_id: str,
+                                     chronology_context: dict, decision_reference: dict,
+                                     job_id: str, fence_token: str, fence_version: int) -> dict:
+        """Persist one director-selected moment before rendering it.
+
+        Story Atom chronology is supplied as context only. This append is the
+        first durable production identity for a selected moment and is fenced
+        and idempotent, so a lost response cannot create a second target.
+        """
+        if type(position) is not int or position < 1:
+            raise GeneratedMediaFrameError('Director moment position must be positive')
+        if type(frame_budget) is not int or frame_budget < 0 or position > frame_budget:
+            raise GeneratedMediaFrameError('Director moment position exceeds the authorized frame budget')
+        turn_attempt_id = str(UUID(turn_attempt_id))
+        if not isinstance(chronology_context, dict) or not isinstance(decision_reference, dict):
+            raise GeneratedMediaFrameError('Director moment context must be object-shaped')
+        if not decision_reference.get('decision_id'):
+            raise GeneratedMediaFrameError('Director moment decision identity is required')
+        return await self.client.rpc('morpheuswire_append_director_moment', {
+            **ProductionBudget._ids(run_id, user_id), 'p_revision_stamp': revision_stamp,
+            'p_position': position, 'p_frame_budget': frame_budget,
+            'p_turn_attempt_id': turn_attempt_id, 'p_chronology_context': chronology_context,
+            'p_decision_reference': decision_reference, **self._fence(job_id, fence_token, fence_version),
+        })
+
+    async def director_moment_snapshot(self, *, project_id: str, user_id: str, run_id: str) -> dict:
+        """Read durable selected decisions and their generated artifacts."""
+        await self.cloud.authorize(project_id, user_id)
+        result = await self.client.rpc('morpheuswire_director_moment_snapshot', {
+            **ProductionBudget._ids(run_id, user_id),
+        })
+        if result.get('project_id') != project_id or result.get('run_id') != run_id:
+            raise GeneratedMediaFrameError('Director moment state does not belong to the requested run')
+        return result
+
+    async def mark_director_finished(self, *, project_id: str, user_id: str, run_id: str,
+                                     revision_stamp: dict, frame_budget: int,
+                                     decision_reference: dict, job_id: str,
+                                     fence_token: str, fence_version: int) -> dict:
+        """Persist an explicit early finish or exhausted-budget decision."""
+        if not isinstance(decision_reference, dict) or not decision_reference.get('decision_id'):
+            raise GeneratedMediaFrameError('Finished Director decision identity is required')
+        if type(frame_budget) is not int or frame_budget < 0:
+            raise GeneratedMediaFrameError('Frame budget must be a non-negative integer')
+        return await self.client.rpc('morpheuswire_finish_director_turn', {
+            **ProductionBudget._ids(run_id, user_id), 'p_revision_stamp': revision_stamp,
+            'p_frame_budget': frame_budget, 'p_decision_reference': decision_reference,
+            **self._fence(job_id, fence_token, fence_version),
+        })
+
+    async def commit_selected_moment(self, *, project_id: str, user_id: str, run_id: str,
+                                     moment_id: str, generated_media_id: str,
+                                     expected_revision_stamp: dict, board_revision: str,
+                                     record: dict, job_id: str, fence_token: str,
+                                     fence_version: int) -> dict:
+        """Commit a frame against a Director-selected moment, never a slot."""
+        if record.get('format') != 'morpheus.generated_media/v1':
+            raise GeneratedMediaFrameError('Generated frame record has an unknown format')
+        return await self.client.rpc('morpheuswire_commit_selected_moment', {
+            **ProductionBudget._ids(run_id, user_id), 'p_moment_id': str(UUID(moment_id)),
+            'p_generated_media_id': str(UUID(generated_media_id)),
+            'p_expected_revision_stamp': expected_revision_stamp, 'p_board_revision': board_revision,
+            'p_record': record, **self._fence(job_id, fence_token, fence_version),
+        })
+    async def register_generated(self, *, project_id: str, user_id: str, run_id: str, revision_stamp: dict,
+                                 coverage_reference: dict, job_id: str, fence_token: str,
+                                 fence_version: int) -> dict:
+        """Register the authored frame lane for automatic generated-media execution."""
         revision_stamp, coverage_reference = json.loads(canonical([revision_stamp, coverage_reference]))
         await contract_call({'operation': 'validate', 'type': 'RevisionStamp', 'value': revision_stamp})
         coverage = await self._json(project_id, user_id, coverage_reference, 'intent')
@@ -87,122 +161,12 @@ class ProductionBoard:
         if (coverage['coverage_revision'] != revision_stamp['coverage_revision']
                 or coverage['budget_revision'] != revision_stamp['budget_revision']
                 or coverage['unmet_required_chr_ids']):
-            raise FrameAcceptanceError('Coverage is incomplete or does not match the frozen run revisions')
+            raise GeneratedMediaFrameError('Coverage is incomplete or does not match the frozen run revisions')
         intents = coverage['frame_intents']
-        if not intents or len({item['frame_id'] for item in intents}) != len(intents):
-            raise FrameAcceptanceError('Coverage must contain unique authored frame slots')
-        for intent in intents:
-            require_same_version(coverage, intent)
-            await contract_call({'operation': 'validate', 'type': type_for('FrameIntent', intent), 'value': intent})
-        return await self.client.rpc('morpheuswire_register_frame_lane', {
+        slots = [{'frame_id': item['frame_id'], 'scene_id': item['scene_id'], 'intent_sha256': digest(item)}
+                 for item in intents]
+        return await self.client.rpc('morpheuswire_register_generated_frame_lane', {
             **ProductionBudget._ids(run_id, user_id), 'p_revision_stamp': revision_stamp,
-            'p_coverage_reference': coverage_reference, 'p_review_policy': review_policy,
-            'p_slots': [{'frame_id': item['frame_id'], 'scene_id': item['scene_id'], 'intent_sha256': digest(item)} for item in intents],
+            'p_coverage_reference': coverage_reference, 'p_slots': slots,
             **self._fence(job_id, fence_token, fence_version),
-        })
-
-    async def snapshot(self, *, project_id: str, user_id: str, run_id: str) -> dict:
-        """One database statement, no catch-up writes or mutable local cache."""
-        await self.cloud.authorize(project_id, user_id)
-        result = await self.client.rpc('morpheuswire_production_board_snapshot', ProductionBudget._ids(run_id, user_id))
-        if result['project_id'] != project_id:
-            raise FrameAcceptanceError('Board does not belong to the requested project')
-        return result
-
-    async def commit(self, *, project_id: str, user_id: str, run_id: str, acceptance_id: str, frame_id: str,
-                     expected_revision_stamp: dict, board_revision: str, predecessor_take_id: str | None,
-                     input_reference: dict, direction_reference: dict, artifact_reference: dict,
-                     observation_reference: dict, director_attempt_id: str, image_attempt_id: str | None,
-                     observer_attempt_id: str | None, review_mode: str, review_reason: str,
-                     job_id: str, fence_token: str, fence_version: int,
-                     machine_verdict_reference: dict | None = None) -> dict:
-        """Accept verified evidence under the frozen review policy using a CAS.
-
-        Human mode is an explicit authenticated owner's review action, never an
-        LLM-generated approval. The caller must not map model output to that
-        parameter. `automatic_clear` records the creator's successful paid take
-        directly; observation remains durable evidence and telemetry, not an
-        acceptance gate. Human and legacy automatic policies retain review rules.
-        Replaying identical arguments recovers an uncertain commit; its returned
-        current revision may be newer than the historical acceptance.
-        """
-        expected_revision_stamp, input_reference, direction_reference, artifact_reference, observation_reference = json.loads(
-            canonical([expected_revision_stamp, input_reference, direction_reference, artifact_reference, observation_reference]))
-        if review_mode not in {'human', 'automatic'} or not isinstance(review_reason, str) or not review_reason.strip():
-            raise FrameAcceptanceError('An explicit review mode and reason are required')
-        await contract_call({'operation': 'validate', 'type': 'RevisionStamp', 'value': expected_revision_stamp})
-        state = await self.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
-        # The snapshot's revision need not match during replay. Only the locked
-        # RPC decides whether this is a new current commit or identical history.
-        coverage = await self._json(project_id, user_id, state['lane']['coverage_reference'], 'intent')
-        intent = next((item for item in coverage['frame_intents'] if item['frame_id'] == frame_id), None)
-        if intent is None or coverage['coverage_revision'] != expected_revision_stamp['coverage_revision']:
-            raise FrameAcceptanceError('Frame is absent from the registered coverage revision')
-        prepared = await restore_image_director(cloud=self.cloud, project_id=project_id, user_id=user_id,
-            input_reference=input_reference, limits=self.limits)
-        task = json.loads(prepared.assembled.task_json)
-        context = task['CALL']['context_manifest']
-        if task['TARGET_FRAME']['intent'] != intent or context['revision'] != expected_revision_stamp:
-            raise FrameAcceptanceError('Direction was not made from the exact authored intent and expected board')
-        slots = state['slots']
-        position = next(i for i, row in enumerate(slots) if row['frame_id'] == frame_id)
-        if position == 0 and predecessor_take_id is not None or position > 0 and predecessor_take_id is None:
-            raise FrameAcceptanceError('An exact accepted predecessor is required for every dependent frame')
-        if predecessor_take_id is not None:
-            rows = await self.client.select_rows('morpheuswire_production_frame_acceptances', filters={
-                'id': 'eq.'+str(UUID(predecessor_take_id)), 'run_id': 'eq.'+str(UUID(run_id)), 'limit': '1'})
-            if not rows or rows[0]['frame_id'] != slots[position-1]['frame_id']:
-                raise FrameAcceptanceError('Predecessor does not occupy the preceding authored slot')
-            prior = rows[0]['record']
-            if (prior['artifact']['artifact_id'] not in context['prior_accepted_artifact_ids']
-                    or prior['observation'] not in task['CONTINUITY']['observation_artifacts']):
-                raise FrameAcceptanceError('Direction omitted the accepted predecessor image or exact observation')
-        direction = await self._json(project_id, user_id, direction_reference, 'observation')
-        try:
-            result = await validate_image_direction(prepared, direction)
-        except DirectorInputError as exc:
-            raise FrameAcceptanceError(str(exc)) from exc
-        if result['operation'] == 'reuse':
-            if image_attempt_id is not None or result['base_artifact_id'] != artifact_reference['artifact_id']:
-                raise FrameAcceptanceError('Reuse must preserve the exact approved image without an image request')
-        elif image_attempt_id is None:
-            raise FrameAcceptanceError('Generated or edited takes require a settled image attempt')
-        artifact, pixels = await self.cloud.read(project_id=project_id, user_id=user_id,
-            artifact_id=artifact_reference.get('artifact_id'), maximum_bytes=self.limits.max_image_bytes)
-        if artifact.reference() != artifact_reference or artifact.role != 'frame':
-            raise FrameAcceptanceError('Accepted media must be an exact clean cloud frame')
-        await asyncio.to_thread(_dimensions, pixels, artifact.media_type, self.limits.max_pixels)
-        observation = await self._json(project_id, user_id, observation_reference, 'observation')
-        await validate_observation(observation, require_state=bool(intent.get('director_contract_version')))
-        if (observation['artifact_id'] != artifact.artifact_id or observation['intent_id'] != frame_id
-                or observation['modality'] != 'still'
-                or observation['context_manifest_id'] != context['context_manifest_id']
-                or not any(item['artifact_id'] == artifact.artifact_id for item in observation['evidence'])):
-            raise FrameAcceptanceError('Observation must inspect this exact frame and pinned intent context')
-        automatic_clear = review_mode == 'automatic' and state['lane']['review_policy'] == 'automatic_clear'
-        if not automatic_clear and any(item['severity'] == 'blocking' for item in observation['differences']):
-            raise FrameAcceptanceError('Blocking differences need repair or an authored revision; the paid take is retained')
-        if review_mode == 'automatic' and not automatic_clear and (observation['recommendation'] != 'accept'
-                or observation['uncertainties'] or observation['differences']):
-            raise FrameAcceptanceError('Uncertainty or differences require explicit human review; the paid take is retained')
-        if not automatic_clear and machine_verdict_reference is not None:
-            raise FrameAcceptanceError('Machine verdict cannot change a legacy or human review')
-        try:
-            await require_clean_media_contract(self.client, self.cloud, project_id=project_id, user_id=user_id,
-                run_id=run_id, attempt_id=image_attempt_id, output_reference=artifact_reference)
-        except MediaContractError as exc:
-            raise FrameAcceptanceError(str(exc)) from exc
-        record = {'format': 'morpheus.frame_acceptance/v1', 'intent_sha256': digest(intent),
-            'operation': result['operation'], 'input': input_reference, 'direction': direction_reference,
-            'artifact': artifact_reference, 'observation': observation_reference,
-            'director_attempt_id': str(UUID(director_attempt_id)),
-            'image_attempt_id': str(UUID(image_attempt_id)) if image_attempt_id else None,
-            'observer_attempt_id': str(UUID(observer_attempt_id)) if observer_attempt_id else None,
-            'review': {'mode': review_mode, 'reason': review_reason,
-                       'reviewer_user_id': str(UUID(user_id)) if review_mode == 'human' else None}}
-        return await self.client.rpc('morpheuswire_commit_frame_acceptance', {
-            **ProductionBudget._ids(run_id, user_id), 'p_acceptance_id': str(UUID(acceptance_id)), 'p_frame_id': frame_id,
-            'p_expected_revision_stamp': expected_revision_stamp, 'p_board_revision': board_revision,
-            'p_predecessor_take_id': str(UUID(predecessor_take_id)) if predecessor_take_id else None,
-            'p_record': record, **self._fence(job_id, fence_token, fence_version),
         })

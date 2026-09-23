@@ -8,8 +8,7 @@ def test_contract_errors_preserve_machine_ownership_and_cause():
         'requiresUserInput': False, 'retryable': False}
 
 
-def test_explicit_human_decision_remains_human_and_wait_is_retryable():
-    assert director_failure_fields({'status': 'pending_review'})['requiresUserInput'] is True
+def test_explicit_human_input_remains_blocking_and_provider_wait_is_retryable():
     assert director_failure_fields({'status': 'needs_input', 'repairability': 'human_input_required'})['requiresUserInput'] is True
     fields = director_failure_fields({'status': 'awaiting_provider'}, waiting=True)
     assert fields['retryable'] is True and fields['requiresUserInput'] is False

@@ -20,6 +20,23 @@ scene-level quotas.
 
 Local and hosted execution follow the same contract ([[ADR-011 One runtime architecture]]).
 
+## Morpheus runtime amendment (2026-09-22)
+
+The financial-model section below describes the earlier reservation design and
+is superseded for the Morpheus Director runtime by [[MS Frame Director Runtime]].
+The current runtime checks the configured start minimum once, then checks only
+that the current wallet balance is positive before each paid operation. A
+completed Director call is settled at actual usage before another provider
+call. The next single operation may exceed the remaining balance; its actual
+charge is settled once, and a depleted balance prevents a subsequent call.
+There is no maximum-tariff wallet hold in this path. Per-item media settlement
+remains idempotent and separately represented; reporting it beside Director
+token settlement does not debit it again.
+
+The current frame/video authority is Morpheus-owned durable selected moments,
+per-clip selected-moment decisions and generated-media facts. The historical
+accepted-frame/observer language in this ADR does not govern that runtime.
+
 ## Invariants
 
 1. No user-authored frame/video production budget.

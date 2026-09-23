@@ -1,8 +1,8 @@
 """Opt-in Studio run configuration and claimed-worker bootstrap.
 
-Supabase owns the configuration, budget, and review decisions. Missing typed
-artifacts are prerequisites, never synthetic story or permission to use the
-legacy renderer. An environment value carries identity only and is re-read.
+Supabase owns the configuration and budget. Missing typed artifacts are
+prerequisites, never synthetic story or permission to use the legacy renderer.
+An environment value carries identity only and is re-read.
 """
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ ENV = 'MORPHEUSWIRE_MS_DIRECTOR_CONTEXT'
 MAX_JSON_BYTES = 16 * 1024 * 1024
 # Frame-to-frame production is autonomous.  Human review was never a real
 # production lane and must not be representable in a newly-created run.
-POLICIES = {'automatic_clear'}
 JOBS = {'production_prepare': 'prepare', 'frame_generation': 'frames', 'video_generation': 'clips'}
 
 
@@ -136,7 +135,6 @@ class ProductionRuns:
         missing = []
         coverage = catalog = config = None
         for key, role, type_name, pins in (
-            ('coverage', 'intent', 'CoveragePlan', ('coverage_revision', 'budget_revision')),
             ('catalog', 'catalog', 'EntityCatalog', ('catalog_revision', 'story_revision', 'look_revision')),
         ):
             reference = refs.get(key)
@@ -150,11 +148,6 @@ class ProductionRuns:
                 raise ProductionRunError('Catalog belongs to another project')
             if key == 'catalog':
                 catalog = value
-            if key == 'coverage':
-                require_same_version(authority, value)
-                coverage = value
-                if value['unmet_required_chr_ids']:
-                    missing.extend('coverage.required:' + item for item in value['unmet_required_chr_ids'])
         looks = refs.get('looks') or {}
         if not isinstance(looks, dict):
             raise ProductionRunError('Look references must be indexed by exact scene ID')
@@ -162,17 +155,22 @@ class ProductionRuns:
             value = await self._json(project_id, user_id, reference, 'look', 'LookSnapshot')
             if value['scene_id'] != scene_id or value['look_revision'] != revision_stamp['look_revision']:
                 raise ProductionRunError('Look snapshot scene/revision differs from the authorized run')
-        if coverage is None:
-            if not looks:
-                missing.append('looks')
-        else:
-            missing.extend('look:' + scene for scene in sorted({f['scene_id'] for f in coverage['frame_intents']} - set(looks)))
+        # Existing coverage may inform downstream consumers, but it never
+        # allocates Frame Director targets or creates required look/CHR slots.
+        if refs.get('coverage') is not None:
+            coverage = await self._json(project_id, user_id, refs['coverage'], 'intent', 'CoveragePlan')
+            if any(coverage.get(pin) != revision_stamp[pin] for pin in ('coverage_revision', 'budget_revision')):
+                raise ProductionRunError('Coverage context revision does not match the authorized run')
+            require_same_version(authority, coverage)
         for key, role, type_name in (('source', 'source', None), ('graph', 'graph', None), ('visual_bible', 'look', 'VisualBible')):
             if refs.get(key) is not None:
                 value = await self._json(project_id, user_id, refs[key], role, type_name)
                 if key == 'visual_bible' and (value['approval'] != 'approved' or value['unresolved_decisions']
                         or value['look_revision'] != revision_stamp['look_revision']):
                     raise ProductionRunError('Visual development requires an approved, resolved bible at this look revision')
+        for key in ('source', 'graph'):
+            if refs.get(key) is None:
+                missing.append(key)
         if refs.get('executor_config') is None:
             missing.append('executor_config')
         else:
@@ -184,9 +182,17 @@ class ProductionRuns:
             require_same_version(authority, lane)
             if lane.get('format') != lane_format(lane) or not lane.get('clip_intents'):
                 raise ProductionRunError('Authored clip lane required')
-            for intent in lane['clip_intents']:
-                require_same_version(authority, intent)
-                await contract_call({'operation': 'validate', 'type': type_for('ClipIntent', intent), 'value': intent})
+            if lane.get('planner') == 'morpheus.default_video_lane/v1':
+                from pipeline.production.video_lane import validate_default_lane
+                try:
+                    validate_default_lane(lane, revision_stamp=revision_stamp,
+                        director_contract_version=director_contract_version)
+                except ValueError as exc:
+                    raise ProductionRunError(str(exc)) from exc
+            else:
+                for intent in lane['clip_intents']:
+                    require_same_version(authority, intent)
+                    await contract_call({'operation': 'validate', 'type': type_for('ClipIntent', intent), 'value': intent})
         if refs.get('clip_plan') is not None:
             import hashlib
 
@@ -217,28 +223,21 @@ class ProductionRuns:
             )
             policy = await self._json(project_id, user_id, refs['authoring_authorization'], 'manifest')
             await validate_authoring_authorization(policy, project_id=project_id, user_id=user_id, revision_stamp=revision_stamp)
-        if coverage is not None and catalog is not None and config is not None and budget_plan is not None:
-            from pipeline.directing.coverage_capacity import (
-                coverage_attach_format,
-                coverage_capacity,
-                coverage_constraints,
-            )
-            constraints = coverage_constraints(
-                config=config, executor_reference=refs['executor_config'],
-                catalog=catalog, catalog_reference=refs['catalog'], plan=budget_plan,
-                attach_format=coverage_attach_format(authority))
-            evidence = coverage_capacity(coverage, catalog, constraints)
-            missing.extend('coverage.observer_capacity:' + issue['frame_id'] for issue in evidence['issues'])
         return missing
 
     async def create(self, *, project_id: str, user_id: str, run_id: str, authoring_revision: str,
-                     plan: dict, revision_stamp: dict, review_policy: str = 'automatic_clear', refs: dict | None = None,
+                     plan: dict, revision_stamp: dict, refs: dict | None = None,
                      desired_frame_count: int | None = None, web_build_revision: str | None = None,
-                     director_contract_version: str | None = None) -> dict:
+                     director_contract_version: str | None = None, video_duration_selectable: bool = True,
+                     preferred_video_duration_ms: int = 5000, video_brief: str | None = None) -> dict:
         await self.cloud.authorize(project_id, user_id)
         run_id = str(UUID(run_id))
-        if not authoring_revision or review_policy not in POLICIES:
-            raise ProductionRunError('An authored revision and explicit review policy are required')
+        if not authoring_revision:
+            raise ProductionRunError('An authored revision is required')
+        if type(preferred_video_duration_ms) is not int or not 1000 <= preferred_video_duration_ms <= 8000:
+            raise ProductionRunError('Preferred video duration must be between one and eight seconds')
+        if video_brief is not None and (not isinstance(video_brief, str) or len(video_brief) > 4000):
+            raise ProductionRunError('Video brief must be text of at most 4000 characters')
         # IDs may name future owner outputs; refs alone indicate existence.
         revision_stamp = frozen_revisions(run_id, revision_stamp)
         from pipeline.production.spend_envelope import validate_spend_authorization
@@ -255,11 +254,14 @@ class ProductionRuns:
             director_contract_version=director_contract_version)
         context = {'format': 'ms.director_runtime/v1', 'mode': 'ms.director', 'run_id': run_id,
             'project_id': project_id, 'authoring_revision': authoring_revision, 'revision_stamp': revision_stamp,
-            'review_policy': review_policy, 'refs': refs, 'prerequisites': missing,
+            'refs': refs, 'prerequisites': missing,
             **version_fields(authority),
             'production_guidance': {
                 'desired_frame_count': desired_frame_count,
                 'accepted_frames': 0,
+                'preferred_video_duration_ms': preferred_video_duration_ms,
+                'video_brief': video_brief,
+                'video_duration_selectable': video_duration_selectable,
             }}
         # Creation retries must reproduce the original content-addressed
         # context, even across web deployments. Unknown historical attribution
@@ -275,12 +277,6 @@ class ProductionRuns:
             context['web_build_revision'] = web_build_revision
         artifact = await self.cloud.put(project_id=project_id, user_id=user_id, content=canonical(context),
             media_type='application/json', role='manifest', source_request_id=run_id)
-        if review_policy == 'automatic_clear':
-            from pipeline.production.automatic_policy import cloud_dispatch_revision
-            return await self.client.rpc('morpheuswire_create_automatic_run', {
-                'p_run_id': run_id, 'p_project_id': project_id, 'p_owner_user_id': str(UUID(user_id)),
-                'p_plan': plan, 'p_context_canonical': canonical(context).decode(),
-                'p_context_reference': artifact.reference(), 'p_worker_revision': cloud_dispatch_revision()})
         return await self.client.rpc('morpheuswire_create_production_run', {
             'p_run_id': run_id, 'p_project_id': project_id, 'p_owner_user_id': str(UUID(user_id)),
             'p_plan': plan, 'p_context': context, 'p_context_reference': artifact.reference()})
@@ -347,25 +343,15 @@ class ProductionRuns:
             raise ProductionRunError('Authored revision changed; prepare and authorize the current revision')
         if job_key != 'production_prepare' and row['status'] != 'ready':
             raise ProductionRunError('Production prerequisites: ' + ', '.join(context['prerequisites']))
-        if job_key == 'frame_generation':
-            # A previously published ready row predates this guard. Check the
-            # whole plan before registering its first media lane. Existing
-            # lanes recover their purchased work using exact stored inputs.
-            lanes = await self.client.select_rows(
-                'morpheuswire_production_frame_lanes',
-                filters={'run_id': 'eq.' + row['run_id']}, columns='run_id')
-            if not lanes:
-                evidence = await self.coverage_capacity(project_id=project_id, user_id=user_id, row=row)
-                if evidence and evidence['blocked']:
-                    raise ProductionRunError('; '.join(issue['message'] for issue in evidence['issues']))
         if job_key == 'video_generation':
-            slots = await self.client.select_rows('morpheuswire_production_frame_slots',
-                filters={'run_id': 'eq.' + row['run_id']}, columns='accepted_take_id')
-            if not slots or any(not slot.get('accepted_take_id') for slot in slots):
-                raise ProductionRunError('Accept every required frame before approving video production')
-            # The clip-stage approval includes its metered source-owner
-            # planning/performance calls. The runtime persists their clip lane
-            # before it can dispatch any renderer.
+            moment_state = await self.client.rpc('morpheuswire_director_moment_snapshot', {
+                'p_run_id': row['run_id'], 'p_owner_user_id': user_id})
+            moments = moment_state.get('moments') or []
+            if (not moment_state.get('finished') or not moments or any(
+                    not item.get('generated_media_id') or
+                    (item.get('generated_media') or {}).get('id') != item.get('generated_media_id')
+                    for item in moments)):
+                raise ProductionRunError('Complete Morpheus Frame Director selections before starting video production')
         return {'mode': 'ms.director', 'run_id': row['run_id'], 'context_reference': row['context_reference'],
                 'context_version': row['version'], 'operation': JOBS[job_key]}
 
@@ -379,111 +365,6 @@ class ProductionRuns:
 
         return await frozen_coverage_capacity(read, {**row['context'], 'plan': snapshot['plan']})
 
-    async def publish_review(self, *, project_id: str, user_id: str, run_id: str, review_id: str,
-                             stage: str, target_id: str, revision_stamp: dict, candidate_reference: dict,
-                             job_id: str, fence_token: str, fence_version: int) -> dict:
-        await self.get(project_id=project_id, user_id=user_id, run_id=run_id)
-        candidate = await self._json(project_id, user_id, candidate_reference, 'manifest')
-        if (candidate.get('format') != 'ms.director_review/v1' or candidate.get('stage') != stage
-                or candidate.get('target_id') != target_id or candidate.get('revision_stamp') != revision_stamp):
-            raise ProductionRunError('Review candidate does not bind this exact target/revision')
-        return await self.client.rpc('morpheuswire_publish_production_review', {
-            'p_run_id': str(UUID(run_id)), 'p_owner_user_id': str(UUID(user_id)), 'p_review_id': str(UUID(review_id)),
-            'p_stage': stage, 'p_target_id': target_id, 'p_revision_stamp': revision_stamp,
-            'p_candidate_reference': candidate_reference, 'p_job_id': str(UUID(job_id)),
-            'p_fence_token': str(UUID(fence_token)), 'p_fence_version': fence_version})
-
-    async def reviews(self, *, project_id: str, user_id: str, run_id: str) -> list[dict]:
-        await self.get(project_id=project_id, user_id=user_id, run_id=run_id)
-        return await self.client.select_rows('morpheuswire_production_reviews', filters={
-            'run_id': 'eq.' + str(UUID(run_id)), 'order': 'created_at.asc'})
-
-    async def look_review(self, *, project_id: str, user_id: str, row: dict, context: dict) -> dict:
-        """Re-read every exact visual artifact for display and again for approval."""
-        candidate = await self._json(project_id, user_id, row['candidate_reference'], 'manifest')
-        if (candidate.get('format') != 'ms.director_review/v1' or candidate.get('stage') != 'look'
-                or candidate.get('target_id') != row['target_id'] or candidate.get('revision_stamp') != row['revision_stamp']):
-            raise ProductionRunError('Visual review identity differs from its immutable candidate')
-        stamp = row['revision_stamp']
-        bible = await self._json(project_id, user_id, candidate['visual_bible_reference'], 'look', 'VisualBible')
-        if bible['bible_id'] != row['target_id'] or bible['look_revision'] != stamp['look_revision']:
-            raise ProductionRunError('Visual bible does not match this exact target and look revision')
-        artifacts = {}
-        async def image(reference_id: str, reference: dict | None = None):
-            artifact, content = await self.cloud.read(project_id=project_id, user_id=user_id,
-                artifact_id=reference_id, maximum_bytes=MAX_JSON_BYTES)
-            if not artifact.media_type.startswith('image/') or (reference is not None and artifact.reference() != reference):
-                raise ProductionRunError('Visual reference differs from its exact image identity')
-            import asyncio
-            from io import BytesIO
-
-            from PIL import Image
-            def dimensions():
-                with Image.open(BytesIO(content)) as opened:
-                    size = opened.size
-                    opened.verify()
-                    return size
-            size = await asyncio.to_thread(dimensions)
-            artifacts[reference_id] = artifact
-            return size
-        for identity in bible['reference_artifact_ids']:
-            await image(identity)
-        catalog = None
-        if candidate.get('catalog_reference') is not None:
-            catalog = await self._json(project_id, user_id, candidate['catalog_reference'], 'catalog', 'EntityCatalog')
-            if catalog['project_id'] != project_id or any(catalog[key] != stamp[key]
-                    for key in ('catalog_revision', 'story_revision', 'look_revision')):
-                raise ProductionRunError('Visual catalog does not match this project and authorized revision')
-            for entry in catalog['entries']:
-                for variant in entry['variants']:
-                    for asset in variant['assets']:
-                        if asset['look_revision'] != stamp['look_revision']:
-                            raise ProductionRunError('Catalog plate belongs to another look revision')
-                        size = await image(asset['artifact']['artifact_id'], asset['artifact'])
-                        if size != (asset['width'], asset['height']):
-                            raise ProductionRunError('Catalog plate dimensions differ from its actual image')
-        component_names = {}
-        if candidate.get('catalog_sources_reference') is not None:
-            sources = await self._json(project_id, user_id, candidate['catalog_sources_reference'], 'manifest')
-            if sources.get('format') != 'storyatom.catalog_sources/v1' or sources.get('revision_stamp') != stamp:
-                raise ProductionRunError('Catalog source names are not bound to this authorized revision')
-            component_names = sources.get('component_names', {})
-            if (not isinstance(component_names, dict) or any(not isinstance(key, str) or not isinstance(value, str)
-                    for key, value in component_names.items()) or candidate.get('component_names', {}) != component_names):
-                raise ProductionRunError('Catalog component names differ from their exact canonical source')
-        elif candidate.get('component_names'):
-            raise ProductionRunError('Catalog component names require their exact canonical source artifact')
-        async def read(reference, role):
-            return await self._json(project_id, user_id, reference, role)
-        constraints = await frozen_renderer_constraints(read, context)
-        return {'visual_bible': bible, 'catalog': catalog, 'artifacts': artifacts, 'component_names': component_names,
-                'look_preflight': await preflight_visual_bible(bible),
-                'renderer_capacity': visual_renderer_capacity(bible, constraints)}
-
-    async def review(self, *, project_id: str, user_id: str, run_id: str, review_id: str,
-                     revision_stamp: dict, decision: str, reason: str) -> dict:
-        run = await self.get(project_id=project_id, user_id=user_id, run_id=run_id)
-        if decision not in {'approved', 'rejected'} or not reason.strip():
-            raise ProductionRunError('Explicit owner decision and reason are required')
-        rows = [row for row in await self.reviews(project_id=project_id, user_id=user_id, run_id=run_id)
-                if row['id'] == review_id]
-        if not rows:
-            raise FileNotFoundError('Review unavailable')
-        if run['context'].get('review_policy') == 'automatic_clear' and rows[0]['stage'] in {'frames', 'clips'}:
-            raise ProductionRunError('This candidate is machine-managed; the worker owns its decision and continuation')
-        if rows[0]['stage'] == 'look' and decision == 'approved':
-            budget = await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
-            visual = await self.look_review(project_id=project_id, user_id=user_id, row=rows[0],
-                context={**run['context'], 'plan': budget['plan']})
-            if not visual['look_preflight']['valid']:
-                raise ProductionRunError('Request visual changes to repair conflicting look rules before approval')
-            if visual['renderer_capacity']['blocked']:
-                raise ProductionRunError(' '.join(item['message'] for item in visual['renderer_capacity']['issues']))
-            if visual['visual_bible']['unresolved_decisions'] or rows[0]['revision_stamp'] != revision_stamp:
-                raise ProductionRunError('Resolve every visual decision at the current look revision before approval')
-        return await self.client.rpc('morpheuswire_decide_production_review', {
-            'p_run_id': str(UUID(run_id)), 'p_owner_user_id': str(UUID(user_id)), 'p_review_id': str(UUID(review_id)),
-            'p_revision_stamp': revision_stamp, 'p_decision': decision, 'p_reason': reason.strip()})
 
 
 async def load_claimed_run(persistence, *, project_id: str, user_id: str | None = None,
@@ -535,21 +416,11 @@ async def load_claimed_run(persistence, *, project_id: str, user_id: str | None 
     if only is not None and (not isinstance(only, list) or not only or any(not isinstance(item, str) or not item.strip() for item in only)):
         raise ProductionRunError('Director retry scope must name explicit authored targets')
     if binding.get('operation') == 'frames' and only is not None:
-        from pipeline.directing.frame_identity import sanitize_frame_lane_targets
-        from pipeline.directing.prompts import DirectorInputError
-        intents = []
-        coverage_ref = (context.get('refs') or {}).get('coverage')
-        if coverage_ref:
-            coverage = await service._json(project_id, user_id, coverage_ref, 'intent', 'CoveragePlan')
-            if any(coverage.get(key) != context['revision_stamp'][key]
-                   for key in ('coverage_revision', 'budget_revision')):
-                raise ProductionRunError('Retry coverage revision differs from the authorized run')
-            require_same_version(context, coverage)
-            intents = coverage.get('frame_intents') or []
-        try:
-            only = sanitize_frame_lane_targets(only, intents, fail_closed=True)
-        except DirectorInputError as exc:
-            raise ProductionRunError(str(exc)) from exc
+        state = await persistence.rpc('morpheuswire_director_moment_snapshot', {
+            'p_run_id': row['run_id'], 'p_owner_user_id': user_id})
+        selected_ids = {item.get('decision_reference', {}).get('decision_id') for item in state.get('moments', [])}
+        if not set(only).issubset(selected_ids):
+            raise ProductionRunError('Frame retry scope must identify a durable Morpheus Director decision')
     if type(binding.get('force', False)) is not bool:
         raise ProductionRunError('Director regeneration must be an explicit boolean')
     return {**context, 'authorized_revision_stamp': dict(context['revision_stamp']),

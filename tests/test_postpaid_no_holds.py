@@ -51,6 +51,9 @@ def test_completed_usage_is_charged_once_without_a_hold(monkeypatch) -> None:
     assert persistence.calls[0]["total_credits_now"] > 0
     assert persistence.calls[0]["metadata"]["usage_row_count"] == 1
     assert persistence.calls[0]["metadata"]["media_item_rows_excluded"] == 1
+    assert result["billable_usd"] == persistence.calls[0]["metadata"]["billable_usd"]
+    assert result["actual_base_cost_usd"] == result["billable_usd"]
+    assert result["cost_route"]["basis"] == persistence.calls[0]["metadata"]["cost_basis"]
 
 
 def test_preflight_never_writes_a_hold(monkeypatch) -> None:

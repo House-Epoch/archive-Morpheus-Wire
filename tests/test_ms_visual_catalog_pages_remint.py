@@ -184,14 +184,13 @@ async def test_existing_visuals_attempt_without_page_images_remints_stable_targe
         record=lambda: {'format': 'test-owner-input', 'instruction': 'FRESH'})))
     monkeypatch.setattr(owner, '_finish_owner', AsyncMock(return_value={'status': 'awaiting_provider'}))
     monkeypatch.setattr('pipeline.directing.visual_preparation.prepare_visual_catalog', AsyncMock())
-    monkeypatch.setattr('pipeline.directing.visual_preparation.consume_visual_review', AsyncMock(return_value=None))
     monkeypatch.setattr('pipeline.directing.visual_preparation.build_visual_owner_catalog', fake_build)
     monkeypatch.setattr('pipeline.directing.visual_capacity.frozen_renderer_constraints',
                         AsyncMock(return_value={'executor_reference': {'artifact_id': 'exec'}}))
     monkeypatch.setattr('pipeline.storyatom.budget_plan_adapter.story_atom_budget_plan',
                         lambda plan: {'scene_allocations': []})
-    monkeypatch.setattr('pipeline.directing.executor_config.director_route',
-                        lambda config: SimpleNamespace(max_output_tokens=8192, stream=True))
+    monkeypatch.setattr('pipeline.directing.executor_config.agent_route',
+                        lambda config: SimpleNamespace(model='grok-4.7', max_output_tokens=8192, stream=True))
 
     result = await owner.prepare_claimed_production(runtime)
     assert result == {'status': 'awaiting_provider'}
@@ -265,7 +264,6 @@ async def test_existing_visuals_attempt_with_page_images_keeps_recorded(monkeypa
     finish = AsyncMock(return_value={'status': 'awaiting_provider'})
     monkeypatch.setattr(owner, '_finish_owner', finish)
     monkeypatch.setattr('pipeline.directing.visual_preparation.prepare_visual_catalog', AsyncMock())
-    monkeypatch.setattr('pipeline.directing.visual_preparation.consume_visual_review', AsyncMock(return_value=None))
     build = AsyncMock()
     monkeypatch.setattr('pipeline.directing.visual_preparation.build_visual_owner_catalog', build)
 
@@ -277,38 +275,3 @@ async def test_existing_visuals_attempt_with_page_images_keeps_recorded(monkeypa
     paid_holder['owner'].reserve.assert_not_awaited()
     build.assert_not_awaited()
     finish.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_visual_catalog_pages_remint_does_not_touch_clip_or_coverage(monkeypatch):
-    """Remint flag is visuals-only; clip/coverage keep their own repair paths."""
-    runtime = SimpleNamespace(
-        context={
-            'refs': {
-                'source': {'artifact_id': 'src'}, 'graph': {'artifact_id': 'graph'},
-                'catalog': {'artifact_id': 'catalog'}, 'looks': {},
-                'visual_bible': {'artifact_id': 'bible'},
-                'coverage': {'artifact_id': 'coverage'},
-            },
-            'revision_stamp': {'board_revision': 'b1', 'coverage_revision': 'c1',
-                               'capability_revision': 'cap', 'budget_revision': 'bud',
-                               'tariff_revision': 'tar'},
-            'plan': {},
-            'run_id': 'run',
-        },
-        identity={'project_id': 'p', 'user_id': 'u', 'run_id': 'run'},
-        fence={},
-        client=object(),
-        directors={'frames': SimpleNamespace(transport=object())},
-        limits=SimpleNamespace(images=_limits()),
-        _attempt_exists=AsyncMock(return_value=False),
-        attempt_id=AsyncMock(return_value='x'),
-        id=lambda *a: 'id',
-        read=AsyncMock(return_value={'nodes': [{'scope': 'full-feature'}]}),
-    )
-    monkeypatch.setattr(owner, '_bootstrap_source', AsyncMock())
-    with pytest.raises(DirectorInputError, match='visuals preparation'):
-        await owner.prepare_claimed_production(runtime, visual_catalog_pages_remint={
-            'original_attempt_id': 'old',
-            'reason': 'test',
-        })

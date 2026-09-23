@@ -14,6 +14,9 @@ import { bridgeService } from '../services/bridge';
 import { showFullErrorToast } from '../lib/errorToast';
 import { showsComicPageStrip } from '../lib/projectScopes';
 import { projectDisplayName } from '../lib/projectDisplay';
+import { applyProgressiveRunEvent, emptyProgressiveRun, normalizeProgressiveRunEvent, type ProgressiveRunProjection } from '../lib/progressiveRun';
+import { ProgressiveCostSummary } from './ProgressiveCostSummary';
+import { ProgressiveRunActivity } from './ProgressiveRunActivity';
 import type { ProjectStatus, TimelineFrame, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
 import { DEFAULT_POLLING_STRATEGY, type PollingAction } from '../hooks/useAdaptivePolling';
@@ -108,6 +111,7 @@ export function ProjectWorkspace() {
   } = useMorpheusStore();
   const { isMobile } = useWindowSize();
   const [workspaceSplit, setWorkspaceSplit] = useState(64);
+  const [progressiveRun, setProgressiveRun] = useState<ProgressiveRunProjection>(emptyProgressiveRun);
   const workspaceResizeActive = useRef(false);
 
   const resizeWorkspaceFromPointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
@@ -369,6 +373,7 @@ export function ProjectWorkspace() {
     let cancelled = false;
     const controllers = activeControllersRef.current;
     API.ws.disconnect();
+    setProgressiveRun(emptyProgressiveRun());
 
     void refreshWorkspace();
     API.ws.connect(projectId);
@@ -392,11 +397,25 @@ export function ProjectWorkspace() {
     const offWorkerUpdate = API.ws.on<WorkerStatus>('worker_update', (worker) => {
       if (!cancelled && worker?.id) updateWorkerStatus(worker.id, worker);
     });
+    const offWorkerComplete = API.ws.on('worker_complete', () => {
+      // Settlement is authoritative only after the worker completion path.
+      // This refresh is a prompt reconciliation hint, not a charge.
+      window.dispatchEvent(new Event('morpheus:economy-refresh'));
+      window.dispatchEvent(new Event('morpheus:pipeline-refresh'));
+    });
     const offEntityImage = API.ws.on<{ entityId: string; imageUrl: string }>('entity_image_generated', (asset) => {
       if (!cancelled && asset?.entityId && asset.imageUrl) uploadEntityImage(asset.entityId, asset.imageUrl);
+      if (!cancelled) window.dispatchEvent(new Event('morpheus:pipeline-refresh'));
     });
     const offFrameImage = API.ws.on<{ frameId: string; imageUrl: string }>('frame_generated', (asset) => {
       if (!cancelled && asset?.frameId && asset.imageUrl) updateFrameImage(asset.frameId, asset.imageUrl, asset.imageUrl);
+      if (!cancelled) window.dispatchEvent(new Event('morpheus:pipeline-refresh'));
+    });
+    const offProgressiveEvent = API.ws.on<Record<string, unknown>>('progressive_run_event', (raw) => {
+      const event = normalizeProgressiveRunEvent(raw || {});
+      if (!cancelled && event) {
+        setProgressiveRun((current) => applyProgressiveRunEvent(current, event));
+      }
     });
     return () => {
       cancelled = true;
@@ -411,8 +430,10 @@ export function ProjectWorkspace() {
       offDisconnected();
       offProjectUpdate();
       offWorkerUpdate();
+      offWorkerComplete();
       offEntityImage();
       offFrameImage();
+      offProgressiveEvent();
       API.ws.disconnect();
     };
   }, [projectId, refreshWorkspace, hydrateWorkspace, setWorkers, updateFrameImage, updateProjectProgress, updateProjectStatus, updateWorkerStatus, uploadEntityImage]);
@@ -581,6 +602,8 @@ export function ProjectWorkspace() {
           style={{ '--workspace-detail-pct': `${workspaceSplit}%` } as CSSProperties}
         >
           <StudioJourneyPanel />
+          <ProgressiveRunActivity projection={progressiveRun} />
+          <ProgressiveCostSummary projection={progressiveRun} />
           <div
             className="workspace-splitter"
             role="separator"

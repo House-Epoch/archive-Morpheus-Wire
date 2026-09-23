@@ -1540,6 +1540,11 @@ class Assets(Economy):
             and int(row.get("byte_size") or 0) == byte_size
             and str(row.get("content_type") or "") == content_type
         ):
+            # A retry may arrive after the Storage object and metadata row were
+            # committed but before its durable progressive event was appended.
+            # Re-publish the deterministic event here as well; the RPC makes
+            # that recovery idempotent.
+            await self._publish_reference_asset_event(project_dir, normalized_rel, row)
             return row
 
         expected_cache_control = self._cache_control_for_kind(asset_kind)
@@ -1606,6 +1611,11 @@ class Assets(Economy):
         rows = await self.upsert_rows(MORPHEUSWIRE_PROJECT_ASSETS_TABLE, asset_payload, on_conflict="project_id,logical_path")
         asset_row = rows[0] if rows else asset_payload
 
+        # This is the first boundary at which both the Storage bytes and their
+        # authoritative project_assets pointer are known committed. Never use
+        # local filesystem watcher/sentinel notifications as durable evidence.
+        await self._publish_reference_asset_event(project_dir, normalized_rel, asset_row)
+
         if asset_kind == "video_export":
             export_payload = {
                 "project_id": project_dir.name,
@@ -1622,6 +1632,77 @@ class Assets(Economy):
             await self.upsert_rows(MORPHEUSWIRE_PROJECT_EXPORTS_TABLE, export_payload, on_conflict="project_id,logical_path")
 
         return asset_row
+
+    async def _publish_reference_asset_event(
+        self, project_dir: Path, logical_path: str, asset_row: dict[str, Any]
+    ) -> None:
+        """Append a durable event for a published cast/location/prop image.
+
+        Event ownership comes from the authoritative user_projects row, not
+        project-directory layout, manifest content, or a caller-provided id.
+        """
+        descriptor = entity_descriptor_from_relative_path(logical_path)
+        normalized = _normalize_rel_path(logical_path)
+        parts = normalized.split("/")
+        if (
+            len(parts) == 3
+            and descriptor
+            and descriptor[0] in {"cast_asset", "location_asset", "prop_asset"}
+        ):
+            asset_kind, entity_id = descriptor
+        elif (
+            len(parts) == 3
+            and parts[0] == "cast"
+            and parts[1] == "variants"
+            and Path(normalized).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+        ):
+            asset_kind, entity_id = "cast_asset", ""
+        elif (
+            len(parts) == 3
+            and parts[0] == "props"
+            and parts[1] == "variants"
+            and Path(normalized).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+        ):
+            asset_kind, entity_id = "prop_asset", ""
+        else:
+            return
+        bucket = str(asset_row.get("storage_bucket") or "").strip()
+        object_path = str(asset_row.get("storage_object_path") or "").strip()
+        checksum = str(asset_row.get("checksum_sha256") or "").strip()
+        if not bucket or not object_path or not checksum:
+            raise RuntimeError("durable reference event requires a complete project asset row")
+
+        owner_rows = await self.select_rows(
+            "user_projects",
+            filters={"id": f"eq.{project_dir.name}", "limit": "1"},
+            columns="id,owner_user_id",
+        )
+        owner_user_id = str(
+            (owner_rows[0] if owner_rows else {}).get("owner_user_id") or ""
+        ).strip()
+        if not owner_user_id:
+            raise RuntimeError("durable reference event requires authoritative project ownership")
+
+        await self.rpc(
+            "morpheuswire_append_progressive_project_event",
+            {
+                "p_project_id": project_dir.name,
+                "p_owner_user_id": owner_user_id,
+                "p_event_id": f"reference_asset:{logical_path}:{checksum}",
+                "p_kind": "reference_asset",
+                "p_artifact_id": normalized,
+                "p_artifact_reference": {
+                    "bucket": bucket,
+                    "objectPath": object_path,
+                    "checksumSha256": checksum,
+                },
+                "p_metadata": {
+                    "assetKind": asset_kind,
+                    "logicalPath": logical_path,
+                    **({"entityId": entity_id} if entity_id else {}),
+                },
+            },
+        )
 
     async def get_signed_url_for_rel_path(self, project_dir: Path, rel_path: str | Path) -> str:
         normalized_rel = _normalize_rel_path(rel_path)

@@ -1,8 +1,8 @@
-"""Assemble accepted outputs inside the video worker's existing fenced claim.
+"""Assemble generated outputs inside the video worker's existing fenced claim.
 
 Each export kind is durable on its own. A kind that already landed for this
 exact input fingerprint is reused instead of rebuilt, and a kind that fails
-reports which one it was together with the lane's real accepted counts —
+reports which one it was together with the lane's real generated counts —
 never `completed=0 / total=0` after a complete clip lane (orchid #838).
 """
 from pathlib import Path
@@ -40,7 +40,7 @@ async def assemble(runtime, *, progress=None):
     projection = await service.current(**identity,
         authoring_revision=runtime.context['authoring_revision'], previews=False)
     if not projection or projection['run_id'] != runtime.identity['run_id']:
-        raise ProductionOutputError('Assembly requires the current accepted production run')
+        raise ProductionOutputError('Assembly requires the current generated production run')
     counts = {key: (progress or {}).get(key, 0) for key in ('completed', 'total')}
     exports, landed = [], []
     for kind in EXPORT_KINDS:
@@ -76,7 +76,7 @@ async def verify(client, runs, *, project_id, user_id, run_id, reference):
             or not projection or projection['run_id'] != run_id
             or projection['fingerprint'] != result.get('input_fingerprint')
             or [item['kind'] for item in result.get('exports', [])] != list(EXPORT_KINDS)):
-        raise ProductionOutputError('Final assembly differs from current accepted outputs')
+        raise ProductionOutputError('Final assembly differs from current generated outputs')
     for item in result['exports']:
         manifest = await runs._json(project_id, user_id, item['manifest'], 'manifest')
         artifact = await runs.cloud.describe(project_id=project_id, user_id=user_id,

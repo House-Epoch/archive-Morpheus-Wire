@@ -1,7 +1,7 @@
 import json
 from copy import deepcopy
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -86,8 +86,7 @@ def test_coverage_capacity_is_priced_without_mutating_archived_route():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('phase', ['clip_planning', 'clip_performance'])
-async def test_clip_owner_prepare_reserves_elevated_route_without_mutating_archived_route(monkeypatch, phase):
+async def test_ready_visual_owner_uses_durable_visuals_without_paid_repreparation(monkeypatch):
     authorized = fixture('context')['revision']
     current = {**authorized, 'board_revision': 'accepted_board_2'}
     plan = build_spend_authorization(budget_revision=authorized['budget_revision'],
@@ -103,8 +102,6 @@ async def test_clip_owner_prepare_reserves_elevated_route_without_mutating_archi
     async def read(ref, role):
         return values[ref['artifact_id']]
     refs = {key: {'artifact_id': key} for key in ('source', 'graph', 'catalog', 'coverage', 'visual_bible')}
-    if phase == 'clip_performance':
-        refs['clip_plan'] = {'artifact_id': 'clip_plan'}
     refs.update(looks={'scene_01': {'artifact_id': 'look'}},
         authoring_authorization={'artifact_id': 'policy'}, executor_config={'artifact_id': 'executor'})
     runtime = SimpleNamespace(context={'refs': refs, 'revision_stamp': current,
@@ -119,17 +116,19 @@ async def test_clip_owner_prepare_reserves_elevated_route_without_mutating_archi
                 'acceptance': {'record': {'artifact': {'artifact_id': 'accepted_frame'}}}}]})),
         cloud=object(), config={**config_fixture(), 'videos': [],
             'capability_revision': current['capability_revision'], 'tariff_revision': 'test-prices'},
-        reasoning_reservation_options=lambda *args, **kwargs: {})
+        reasoning_reservation_options=lambda *args, **kwargs: {},
+        result=Mock(return_value={'status': 'complete', 'stage': 'prepare'}))
     paid_owner = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={'status': 'awaiting_same_response'}))
     monkeypatch.setattr(owner, 'PaidStoryOwner', lambda *args, **kwargs: paid_owner)
     monkeypatch.setattr(owner, 'prepare_story_owner', AsyncMock(return_value=SimpleNamespace(
         record=lambda: {'format': 'test-owner-input'})))
     monkeypatch.setattr(owner, '_finish_owner', AsyncMock(return_value={'status': 'awaiting_provider'}))
     archived = director_route(runtime.config)
-    assert (await owner.prepare_claimed_production(runtime))['status'] == 'awaiting_provider'
-    reserved = paid_owner.reserve.await_args.kwargs['route']
+    result = await owner.prepare_claimed_production(runtime)
+    assert result == {'status': 'complete', 'stage': 'prepare'}
+    runtime.result.assert_called_once_with('complete', stage='prepare', completed=1, total=1)
+    paid_owner.reserve.assert_not_awaited()
     assert archived.max_output_tokens == 8192
-    assert reserved.max_output_tokens == 32768
 
 
 @pytest.mark.asyncio

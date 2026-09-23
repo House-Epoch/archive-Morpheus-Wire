@@ -36,10 +36,12 @@ async def test_unavailable_graph_bootstrap_keeps_complete_blocked_response(monke
 def harness(monkeypatch):
     monkeypatch.setenv('MORPHEUSWIRE_MS_DIRECTOR_ENABLED', '1')
     user, run_id = str(uuid4()), str(uuid4())
-    row = {'run_id': run_id, 'version': 2, 'status': 'ready', 'context': {'authoring_revision': 'revision-1',
+    row = {'run_id': run_id, 'owner_user_id': user, 'version': 2, 'status': 'ready', 'context': {'authoring_revision': 'revision-1',
         'revision_stamp': {'budget_revision': 'budget-1'}, 'refs': {}, 'prerequisites': []}}
-    persistence = SimpleNamespace(create_media_execution_authorization=AsyncMock())
+    persistence = SimpleNamespace(create_media_execution_authorization=AsyncMock(),
+        select_rows=AsyncMock(return_value=[]), rpc=AsyncMock(return_value={'moments': [], 'finished': None}))
     service = SimpleNamespace(client=persistence, cloud=SimpleNamespace(authorize=AsyncMock()),
+        budget=SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}, 'plan': {}})),
         current=AsyncMock(return_value=row), get=AsyncMock(return_value=row),
         coverage_capacity=AsyncMock(return_value=None),
         dispatch=AsyncMock(return_value={'mode': 'ms.director', 'run_id': run_id}),
@@ -86,6 +88,25 @@ def test_stage_approval_creates_exact_non_deferred_grant_before_queued_claim(har
     assert later['metadata'] == grant['metadata']
 
 
+def test_generated_media_preview_resolves_fact_uuid_not_authored_target(harness, monkeypatch):
+    client, service, _spawn, run_id, _ = harness
+    fact_id = str(uuid4())
+    project_id = 'test-project'
+    generated = {'id': fact_id, 'run_id': run_id, 'target_kind': 'frame',
+                 'artifact_reference': {'artifact_id': str(uuid4()), 'sha256': 'a' * 64,
+                     'media_type': 'image/png', 'durable_uri': 'supabase://frame'}}
+    service.client.select_rows = AsyncMock(return_value=[generated])
+    service.client.create_signed_url = AsyncMock(return_value='signed-preview')
+    artifact = SimpleNamespace(reference=lambda: generated['artifact_reference'], role='frame',
+        bucket='production', object_key='frame.png')
+    monkeypatch.setattr('pipeline.production.artifacts.CloudArtifacts',
+        lambda *_args, **_kwargs: SimpleNamespace(describe=AsyncMock(return_value=artifact)))
+    response = client.get(f'/api/projects/{project_id}/production-runs/{run_id}/generated-media/{fact_id}/preview')
+    assert response.status_code == 200
+    assert response.json()['generated_media_id'] == fact_id
+    assert service.client.select_rows.await_args.kwargs['filters']['id'] == 'eq.' + fact_id
+
+
 def test_autonomous_recovery_does_not_report_a_legacy_human_gate(harness, monkeypatch):
     client, service, spawn, run_id, _ = harness
     service.get.return_value['context']['review_policy'] = 'automatic_clear'
@@ -96,65 +117,37 @@ def test_autonomous_recovery_does_not_report_a_legacy_human_gate(harness, monkey
     response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages', json={
         'authoring_revision': 'revision-1', 'expected_version': 2, 'stage': 'clips', 'authorize': True})
     assert response.status_code == 200
-    assert response.json()['message'] == 'Autonomous production queued'
+    assert response.json()['message'] == 'Queued: References ready for review.'
 
 
-def test_review_only_records_owner_decision_and_never_implicitly_spends(harness):
+def test_legacy_review_endpoint_is_removed(harness):
     client, service, spawn, run_id, _ = harness
     response = client.post(f'/api/projects/test-project/production-runs/{run_id}/reviews/{uuid4()}', json={
         'revision_stamp': {'board_revision': 'board-1'}, 'decision': 'approved', 'reason': 'I inspected the exact pixels'})
-    assert response.status_code == 200
-    assert service.review.await_args.kwargs['decision'] == 'approved'
-    assert 'fence_token' not in service.review.await_args.kwargs
+    assert response.status_code == 404
     spawn.assert_not_awaited()
 
 
-def test_look_get_returns_exact_semantic_preflight_and_never_starts_work(harness):
+def test_run_summary_exposes_no_acceptance_or_review_projection(harness):
     client, service, spawn, run_id, deps = harness
-    stamp = service.get.return_value['context']['revision_stamp']
-    review = {'id': str(uuid4()), 'stage': 'look', 'target_id': 'bible-1', 'decision': 'pending',
-        'revision_stamp': stamp, 'candidate_reference': {'artifact_id': 'candidate'}}
-    checked = {'valid': False, 'bible_sha256': 'a'*64, 'issues': [
-        {'code': 'LOOK_LOCKED', 'pointer': '/values/lighting_grammar', 'message': '<script>private text</script>'}]}
-    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': stamp, 'plan': {}}))
-    service.reviews = AsyncMock(return_value=[review])
-    service._json = AsyncMock(return_value={'stage': 'look'})
-    capacity = {'applicable': True, 'blocked': True, 'bible_sha256': checked['bible_sha256'],
-        'issues': [{'code': 'VISUAL_RENDERER_CAPACITY', 'message': 'Exact look alone exceeds 4096.'}]}
-    service.look_review = AsyncMock(return_value={'visual_bible': {'bible_id': 'bible-1'},
-        'look_preflight': checked, 'renderer_capacity': capacity, 'catalog': None, 'component_names': {}, 'artifacts': {}})
-    service.client.select_rows = AsyncMock(return_value=[])
     response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
-    assert response.status_code == 200 and response.json()['reviews'][0]['look_preflight'] == checked
-    assert response.json()['reviews'][0]['renderer_capacity'] == capacity
-    service.look_review.assert_awaited_once_with(project_id='test-project', user_id=deps.current_actor_id(), row=review,
-        context={**service.get.return_value['context'], 'plan': {}})
-    spawn.assert_not_awaited()
-    service.review.assert_not_awaited()
-    service.look_review.side_effect = routes.ProductionRunError('Exact look bytes changed')
-    assert client.get(f'/api/projects/test-project/production-runs/{run_id}').status_code == 409
+    assert response.status_code == 200
+    assert 'reviews' not in response.json()
+    assert response.json()['execution']['automatic'] is True
     spawn.assert_not_awaited()
 
 
-def test_summary_get_preserves_owned_review_state_without_reading_preview_bytes(harness):
+def test_summary_get_reports_current_run_without_reading_review_artifacts(harness):
     client, service, spawn, run_id, deps = harness
-    stamp = service.get.return_value['context']['revision_stamp']
-    review = {'id': str(uuid4()), 'stage': 'look', 'target_id': 'bible-1', 'decision': 'pending',
-        'revision_stamp': stamp, 'candidate_reference': {'artifact_id': 'candidate'}}
-    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': stamp, 'plan': {}}))
-    service.reviews = AsyncMock(return_value=[review])
     service._json = AsyncMock(side_effect=AssertionError('Summary must not download candidate bytes'))
-    service.look_review = AsyncMock(side_effect=AssertionError('Summary must not enrich previews'))
-    service.client.select_rows = AsyncMock(return_value=[])
 
     response = client.get(f'/api/projects/test-project/production-runs/{run_id}?summary_only=true')
 
     assert response.status_code == 200
-    assert response.json()['reviews'] == [{**review, 'current': True}]
+    assert 'reviews' not in response.json()
     assert response.json()['run']['run_id'] == run_id
     service.get.assert_awaited_once_with(project_id='test-project', user_id=deps.current_actor_id(), run_id=run_id)
     service._json.assert_not_awaited()
-    service.look_review.assert_not_awaited()
     service.coverage_capacity.assert_not_awaited()
     spawn.assert_not_awaited()
     service.client.create_media_execution_authorization.assert_not_awaited()
@@ -162,21 +155,12 @@ def test_summary_get_preserves_owned_review_state_without_reading_preview_bytes(
     assert client.get(f'/api/projects/test-project/production-runs/{run_id}?summary_only=true').status_code == 409
 
 
-def test_promoted_look_is_historical_without_fabricating_a_human_decision(harness):
+def test_run_summary_does_not_fabricate_a_human_decision_for_legacy_look(harness):
     client, service, _, run_id, _ = harness
-    stamp = service.get.return_value['context']['revision_stamp']
-    service.get.return_value['context']['refs'] = {'visual_bible': {'artifact_id': 'exact-approved-bible'}}
-    review = {'id': str(uuid4()), 'stage': 'look', 'target_id': 'bible-1', 'decision': 'pending',
-        'reviewer_user_id': None, 'revision_stamp': stamp, 'candidate_reference': {'artifact_id': 'draft'}}
-    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': stamp, 'plan': {}}))
-    service.reviews = AsyncMock(return_value=[review])
     service._json = AsyncMock(side_effect=AssertionError('Promoted drafts do not require preview reads'))
-    service.client.select_rows = AsyncMock(return_value=[])
     response = client.get(f'/api/projects/test-project/production-runs/{run_id}?summary_only=true')
     assert response.status_code == 200, response.text
-    assert response.json()['reviews'] == [{**review, 'current': False}]
-    assert response.json()['reviews'][0]['decision'] == 'pending'
-    assert response.json()['reviews'][0]['reviewer_user_id'] is None
+    assert 'reviews' not in response.json()
     service._json.assert_not_awaited()
 
 
@@ -205,28 +189,32 @@ def test_get_reports_latest_owned_run_job_without_granting_work(harness, status)
     service.client.create_media_execution_authorization.assert_not_awaited()
 
 
-@pytest.mark.parametrize('frames,clips,expected', [
-    ([], [], 'frames'),
-    ([None, 'frame-take'], ['clip-take'], 'frames'),
-    (['frame-take'], [], 'clips'),
-    (['frame-take'], ['clip-take', None], 'clips'),
-    (['frame-take'], ['clip-take'], None),
+@pytest.mark.parametrize('frames,finished,clips,expected_next,expected_video_pending', [
+    ([], False, [], 'frames', False),
+    ([None, 'media-frame-2'], False, ['media-clip-1'], 'frames', False),
+    (['media-frame-1'], True, [], None, True),
+    (['media-frame-1'], True, ['media-clip-1', None], None, True),
+    (['media-frame-1'], True, ['media-clip-1'], None, True),
 ])
-def test_next_stage_follows_owned_current_acceptances_not_last_job_name(harness, frames, clips, expected):
+def test_next_stage_follows_durable_selected_moments_and_video_plan(harness, frames, finished, clips,
+        expected_next, expected_video_pending):
     client, service, spawn, run_id, _ = harness
-    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}, 'plan': {}}))
-    service.reviews = AsyncMock(return_value=[])
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}, 'plan': {'video_enabled': True}}))
     rows = {'morpheuswire_pipeline_jobs': [{'id': str(uuid4()), 'job_key': 'production_prepare',
             'status': 'complete', 'payload': {}}],
-        'morpheuswire_production_frame_slots': [{'frame_id': f'frame-{i}', 'accepted_take_id': value} for i, value in enumerate(frames)],
-        'morpheuswire_production_clip_slots': [{'clip_id': f'clip-{i}', 'accepted_take_id': value} for i, value in enumerate(clips)]}
+        'morpheuswire_production_clip_slots': [{'clip_id': f'clip-{i}', 'generated_media_id': value} for i, value in enumerate(clips)]}
     service.client.select_rows = AsyncMock(side_effect=lambda table, **kwargs: rows[table])
+    moments = [{'generated_media_id': value,
+        'generated_media': {'id': value} if value else None} for value in frames]
+    service.client.rpc = AsyncMock(return_value={'moments': moments,
+        'finished': {'decision_reference': {'decision_id': 'finished'}} if finished else None})
     response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
-    assert response.status_code == 200 and response.json()['next_stage'] == expected
-    for call in service.client.select_rows.await_args_list[1:]:
-        assert call.kwargs['filters']['run_id'] == 'eq.' + run_id
-        assert 'accepted_take_id' in call.kwargs['columns']
-    assert response.json()['execution']['lanes']['frames']['accepted'] == sum(bool(value) for value in frames)
+    assert response.status_code == 200
+    assert response.json()['next_stage'] == expected_next
+    assert response.json()['video_pending'] is expected_video_pending
+    service.client.rpc.assert_awaited_with('morpheuswire_director_moment_snapshot', {
+        'p_run_id': run_id, 'p_owner_user_id': service.get.return_value['owner_user_id']})
+    assert response.json()['execution']['lanes']['frames']['generated'] == sum(bool(value) for value in frames)
     spawn.assert_not_awaited()
     service.dispatch.assert_not_awaited()
     service.client.create_media_execution_authorization.assert_not_awaited()
@@ -263,16 +251,21 @@ def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness,
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
     monkeypatch.setattr('pipeline.production.automatic_policy.cloud_dispatch_revision', lambda: '1234567abcde')
-    monkeypatch.setattr('core.economy.economy_preflight_gate', AsyncMock(return_value=SimpleNamespace(allowed=True, audit_only=False, balance_credits=100)))
+    preflight = AsyncMock(return_value=SimpleNamespace(allowed=True, audit_only=False, balance_credits=100))
+    monkeypatch.setattr('core.economy.economy_preflight_gate', preflight)
     deps.bootstrap.return_value = {'prerequisites': [], 'scenes': [{'scene_id': 'scene-1', 'scope': 'short-film'}],
         'scopes': ['short-film'], 'tariff_revision': 'tariff-1', 'capability_revision': 'capability-1',
         'desired_frame_count': 30}
     monkeypatch.setattr('pipeline.directing.executor_config.persist_server_config', AsyncMock(return_value={'artifact_id': 'server-config'}))
     service.cloud.put = AsyncMock(return_value=SimpleNamespace(reference=lambda: {'artifact_id': 'owner-consent'}))
     body = {'mode': 'ms.director', 'run_id': run_id, 'authoring_revision': 'revision-1',
-        'review_policy': 'automatic_clear', 'authorize_clip_timing': timing,
+        'authorize_clip_timing': timing,
         'scope': 'short-film'}
+    assert client.post('/api/projects/test-project/production-runs', json={**body,
+        'review_policy': 'automatic_clear'}).status_code == 422
     assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 200
+    assert preflight.await_args.kwargs['estimated_base_cost_usd'] == 0.0
+    assert preflight.await_args.kwargs['min_hold_credits'] >= 0
     consent = json.loads(service.cloud.put.await_args.kwargs['content'])
     assert ('target_duration_ms' in consent['clip_policy']['allowed_changes']) is timing
     assert consent['approved_omission_chr_ids'] == []
@@ -282,6 +275,7 @@ def test_new_run_timing_permission_is_explicit_and_current_story_pinned(harness,
     assert 'scene_allocations' not in plan and 'per_image_attempt_cap' not in plan
     assert service.create.await_args.kwargs['desired_frame_count'] == 30
     assert service.create.await_args.kwargs['web_build_revision'] == 'web123456789'
+    assert 'review_policy' not in service.create.await_args.kwargs
     assert 'plan' not in body
     spawn.assert_not_awaited()
     service.create.reset_mock()
@@ -300,26 +294,12 @@ def test_paid_stage_cannot_start_without_wallet_reconciliation(harness, monkeypa
     spawn.assert_not_awaited()
 
 
-def test_automatic_policy_amendment_is_one_owned_transaction_with_no_separate_stage_post(harness, monkeypatch):
+def test_legacy_automatic_policy_endpoint_is_removed(harness, monkeypatch):
     client, service, spawn, run_id, deps = harness
-    monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
-    monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
-    monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
-    monkeypatch.setattr('pipeline.production.automatic_policy.cloud_dispatch_revision', lambda: '1234567abcde')
-    gate = AsyncMock(return_value=SimpleNamespace(allowed=True, audit_only=False, balance_credits=40))
-    monkeypatch.setattr('core.economy.economy_preflight_gate', gate)
-    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'plan': {'authorized_micro_usd': 40000000}}))
-    amend = AsyncMock(return_value={'id': 'immutable-amendment'})
-    monkeypatch.setattr('pipeline.production.automatic_policy.AutomaticPolicy', lambda _: SimpleNamespace(amend=amend))
-    identity = str(uuid4())
     response = client.post(f'/api/projects/test-project/production-runs/{run_id}/automatic-policy', json={
-        'expected_version': 2, 'amendment_id': identity, 'review_policy': 'automatic_clear',
+        'expected_version': 2, 'amendment_id': str(uuid4()),
         'reason': 'Continue within the current budget; retain nonblocking observations.'})
-    assert response.status_code == 200, response.text
-    assert amend.await_args.kwargs == {'project_id': 'test-project', 'user_id': deps.current_actor_id(),
-        'run_id': run_id, 'expected_version': 2, 'amendment_id': identity,
-        'reason': 'Continue within the current budget; retain nonblocking observations.'}
-    gate.assert_awaited_once()
+    assert response.status_code == 404
     spawn.assert_not_awaited()
     service.client.create_media_execution_authorization.assert_not_awaited()
     service.dispatch.assert_not_awaited()
@@ -341,7 +321,9 @@ def test_default_automatic_run_checks_wallet_and_rejects_client_budget_plan(harn
     body = {'mode': 'ms.director', 'run_id': run_id, 'authoring_revision': 'revision-1',
         'scope': 'short-film'}
     assert client.post('/api/projects/test-project/production-runs', json=body).status_code == 200
-    assert service.create.await_args.kwargs['review_policy'] == 'automatic_clear'
+    assert 'review_policy' not in service.create.await_args.kwargs
+    assert gate.await_args.kwargs['estimated_base_cost_usd'] == 0.0
+    assert gate.await_args.kwargs['min_hold_credits'] >= 0
     assert service.create.await_args.kwargs['plan']['authorized_micro_usd'] == 4_000_000
     assert client.post('/api/projects/test-project/production-runs', json={**body, 'plan': {'image_attempt_cap': 9}}).status_code == 422
     gate.assert_awaited_once()
@@ -461,7 +443,7 @@ def test_replacement_rpc_conflicts_offer_a_safe_action_without_exposing_database
 
 
 @pytest.mark.parametrize('known', [True, False])
-def test_get_projects_exact_saved_recovery_or_safe_operator_action_without_raw_errors(harness, known):
+def test_get_projects_exact_saved_recovery_or_safe_operator_action_without_raw_errors(harness, known, monkeypatch):
     from tests.test_ms_recovery_display import fixture
     from web.production_recovery import OPERATOR_MESSAGE, SAVED_MESSAGE
 
@@ -486,7 +468,7 @@ def test_get_projects_exact_saved_recovery_or_safe_operator_action_without_raw_e
         **args['result'], 'status': 'needs_input', 'diagnostic_reference': ref}}}
     original_select = service.client.select_rows
     async def select(table, **kwargs):
-        if table in {'morpheuswire_production_frame_slots', 'morpheuswire_production_clip_slots'}:
+        if table == 'morpheuswire_production_attempts' and kwargs.get('columns') == 'target_id,category,repair':
             return []
         if table == 'morpheuswire_pipeline_jobs':
             assert kwargs['filters']['owner_user_id'] == 'eq.' + args['user_id']
@@ -494,6 +476,7 @@ def test_get_projects_exact_saved_recovery_or_safe_operator_action_without_raw_e
             return [job]
         return await original_select(table, **kwargs)
     service.client.select_rows = select
+    service.client.rpc = AsyncMock(return_value={'moments': [], 'finished': None})
     response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
     assert response.status_code == 200, response.text
     diagnostic = response.json()['diagnostic']
@@ -504,55 +487,6 @@ def test_get_projects_exact_saved_recovery_or_safe_operator_action_without_raw_e
     assert response.json()['next_stage'] is None
     service._json.assert_awaited_once_with('test-project', args['user_id'], ref, 'manifest')
     service.dispatch.assert_not_awaited()
-    service.client.rpc.assert_not_awaited()
-    spawn.assert_not_awaited()
-
-@pytest.mark.parametrize('replay', [False, True])
-@pytest.mark.parametrize('fault', [None, 'legacy', 'closed_budget', 'capacity', 'unresolved', 'stale', 'other_issue', 'candidate'])
-def test_saved_machine_look_reads_observation_and_only_resumes_current_schema_repair(harness, fault, replay):
-    client, service, spawn, run_id, deps = harness
-    row = service.get.return_value
-    row['status'] = 'pending_preparation'
-    row['context']['review_policy'] = 'automatic_clear'
-    stamp = row['context']['revision_stamp']
-    candidate = {'artifact_id': 'candidate'}
-    review = {'stage': 'look', 'decision': 'pending', 'target_id': 'bible',
-              'revision_stamp': stamp, 'candidate_reference': candidate}
-    budget = {'state': 'authorized', 'revision_stamp': stamp, 'plan': {'format': 'ms.spend_authorization/v1'}}
-    detail = {'format': 'ms.machine_look_verdict/v1', 'run_id': run_id, 'project_id': 'test-project',
-              'owner_user_id': deps.current_actor_id(), 'revision_stamp': stamp, 'actor': 'machine',
-              'decision': 'repair', 'stage': 'look', 'policy': 'automatic_clear', 'target_id': 'bible',
-              'candidate_reference': candidate, 'unresolved_decisions': [],
-              'look_preflight': {'issues': [{'code': 'LOOK_APPEND'}]},
-              'renderer_capacity': {'available': True, 'blocked': False, 'issues': []}}
-    if fault == 'legacy': budget['plan']['format'] = 'legacy'
-    if fault == 'closed_budget': budget['state'] = 'closed'
-    if fault == 'capacity': detail['renderer_capacity']['blocked'] = True
-    if fault == 'unresolved': detail['unresolved_decisions'] = ['Keep owner choice']
-    if fault == 'stale': detail['revision_stamp'] = {'budget_revision': 'stale'}
-    if fault == 'other_issue': detail['look_preflight']['issues'].append({'code': 'LOOK_LOCKED'})
-    if fault == 'candidate': detail['candidate_reference'] = {'artifact_id': 'other'}
-    ref = {'artifact_id': 'verdict'}
-    result = {'status': 'needs_input', 'stage': 'prepare', 'run_id': run_id,
-              'reason': 'automatic_look_repair_budget_exhausted', 'diagnostic_reference': ref}
-    job = {'id': 'job', 'status': 'error', 'job_key': 'production_prepare', 'payload': {'ms_director_result': result}}
-    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value=budget))
-    service.reviews = AsyncMock(return_value=[review])
-    service._json = AsyncMock(return_value=detail)
-    if replay:
-        result.pop('reason')
-        result['diagnostic_reference'] = {'artifact_id': 'replay-error'}
-        service._json.side_effect = [
-            {'format': 'ms.director_runtime_diagnostic/v1', 'run_id': run_id, 'stage': 'prepare',
-             'error_type': 'SupabaseRequestError', 'database_code': 'P0001',
-             'failure_details': {'call_sites': [{'function': 'record_machine_look',
-                 'path': 'pipeline/directing/machine_visual_review.py'}]}}, detail]
-    service.client.select_rows = AsyncMock(side_effect=lambda table, **kw:
-        [job] if table == 'morpheuswire_pipeline_jobs' else
-        [{'verdict_reference': ref}] if table == 'morpheuswire_machine_look_verdicts' else [])
-    response = client.get(f'/api/projects/test-project/production-runs/{run_id}')
-    assert response.status_code == 200, response.text
-    service._json.assert_any_await('test-project', deps.current_actor_id(), ref, 'observation')
-    assert response.json()['diagnostic']['resolution']['action'] == (
-        'operator_attention' if fault else 'resume_authorized_look_repair')
+    assert {call.args[0] for call in service.client.rpc.await_args_list} == {
+        'morpheuswire_director_moment_snapshot'}
     spawn.assert_not_awaited()

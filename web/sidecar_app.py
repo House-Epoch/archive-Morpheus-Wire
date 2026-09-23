@@ -4780,6 +4780,10 @@ async def _spawn_pipeline_phase_job(
 
     # Economy credit gate: solvency doorway only. Completed usage charges later.
     _economy_hold_id: str | None = None
+    # Frame/Video Director work is postpaid per completed operation. It must
+    # not reserve the whole bundle before the first provider call; the worker
+    # charges each settled usage job incrementally after durable completion.
+    _director_postpaid = bool(revision_payload.get("ms_director"))
     _prelaunch_only_unbilled = job_name == "media_style_change"
     # A first frame/video claim with no package family is authoring-only.  The
     # bridge exits before any media provider call, the worker persists the new
@@ -4808,7 +4812,7 @@ async def _spawn_pipeline_phase_job(
             job_key=job_name,
             target_phase=target_phase,
         )
-    if not _prelaunch_only_unbilled and not _authoring_only_claim_without_media_hold:
+    if not _prelaunch_only_unbilled and not _authoring_only_claim_without_media_hold and not _director_postpaid:
         try:
             from core.economy import (
                 economy_preflight_gate,
@@ -6360,6 +6364,57 @@ app.include_router(
 )
 
 
+async def _project_progressive_run_events(
+    project_id: str, owner_user_id: str, after_project_sequence: int,
+    after_run_sequence: int, cursor_run_id: str
+) -> dict[str, Any] | None:
+    """Replay owner-scoped project and current-run events.
+
+    The project cursor covers early Story Atom checkpoints. The run cursor is
+    scoped to the server-resolved current run; a stale client run id resets it.
+    """
+    if not owner_user_id or supabase_http_client is None:
+        return None
+    from pipeline.production.artifacts import CloudArtifacts
+    from pipeline.production.runs import ProductionRuns
+
+    bundle = get_persistence_bundle(supabase_http_client)
+    if bundle is None:
+        return None
+    # Project authorization is mandatory even before a production run exists.
+    await CloudArtifacts(bundle.client, namespace="production").authorize(
+        project_id, owner_user_id
+    )
+    project_rows = await bundle.client.rpc(
+        "morpheuswire_read_progressive_project_events",
+        {
+            "p_project_id": project_id,
+            "p_owner_user_id": owner_user_id,
+            "p_after_sequence": max(0, int(after_project_sequence)),
+            "p_limit": 100,
+        },
+    )
+    run = await ProductionRuns(bundle.client).current(
+        project_id=project_id, user_id=owner_user_id
+    )
+    run_id = str((run or {}).get("run_id") or "").strip()
+    run_rows: Any = []
+    if run_id:
+        run_rows = await bundle.client.rpc(
+            "morpheuswire_read_progressive_run_events",
+            {
+                "p_run_id": run_id,
+                "p_after_sequence": max(0, int(after_run_sequence)) if cursor_run_id == run_id else 0,
+                "p_limit": 100,
+            },
+        )
+    return {
+        "runId": run_id,
+        "projectEvents": project_rows if isinstance(project_rows, list) else [],
+        "runEvents": run_rows if isinstance(run_rows, list) else [],
+    }
+
+
 app.include_router(
     create_project_ws_router(
         ProjectWebSocketDependencies(
@@ -6373,6 +6428,7 @@ app.include_router(
             get_project_asset_event=lambda: project_asset_event,
             bind_user_context=lambda socket: _request_user_var.set(current_request_user(socket)),
             reset_user_context=_request_user_var.reset,
+            progressive_run_events=_project_progressive_run_events,
         )
     )
 )

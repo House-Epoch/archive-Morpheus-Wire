@@ -49,12 +49,14 @@ async def record_media_contract(persistence, *, run_id, user_id, attempt_id, req
 async def require_clean_media_contract(persistence, cloud, *, project_id, user_id, run_id,
         attempt_id, output_reference):
     if attempt_id is None:
-        origins = await persistence.select_rows('morpheuswire_production_frame_acceptances', filters={
-            'run_id': 'eq.' + str(UUID(run_id)), 'record->artifact->>artifact_id': 'eq.' + output_reference['artifact_id'],
-            'record->>image_attempt_id': 'not.is.null', 'order': 'created_at.asc', 'limit': '1'})
-        if not origins or origins[0]['record'].get('artifact') != output_reference:
-            raise MediaContractError('Original accepted paid media contract proof required for reuse')
-        attempt_id = origins[0]['record'].get('image_attempt_id')
+        origins = await persistence.select_rows('morpheuswire_production_generated_media', filters={
+            'run_id': 'eq.' + str(UUID(run_id)), 'target_kind': 'eq.frame',
+            'artifact_reference->>artifact_id': 'eq.' + output_reference['artifact_id'],
+            'provider_receipt->>image_attempt_id': 'not.is.null', 'order': 'created_at.asc', 'limit': '1'})
+        if not origins or origins[0].get('artifact_reference') != output_reference:
+            raise MediaContractError('Original paid media contract proof required for reuse')
+        source = origins[0]
+        attempt_id = (source.get('provider_receipt') or {}).get('image_attempt_id')
         if attempt_id is None:
             raise MediaContractError('Original paid attempt required for reuse')
     filters = {'run_id': 'eq.' + str(UUID(run_id)), 'output_reference->>artifact_id':
@@ -62,9 +64,9 @@ async def require_clean_media_contract(persistence, cloud, *, project_id, user_i
     filters['attempt_id'] = 'eq.' + str(UUID(attempt_id))
     rows = await persistence.select_rows('morpheuswire_media_contract_checks', filters=filters)
     if len(rows) != 1 or rows[0].get('output_reference') != output_reference:
-        raise MediaContractError('Exact paid media contract proof required before acceptance')
+        raise MediaContractError('Exact paid media contract proof required before generated-media reuse')
     proof = rows[0]
     diagnostic = await _diagnostic(cloud, project_id=project_id, user_id=user_id,
         reference=proof['diagnostic_reference'], request_digest=proof['request_digest'], output_reference=output_reference)
     if diagnostic['contract_warnings'] != proof['contract_warnings'] or proof['contract_warnings']:
-        raise MediaContractError('Unresolved media contract warnings prevent acceptance; the paid artifact is retained')
+        raise MediaContractError('Unresolved media contract warnings prevent generated-media reuse; the paid artifact is retained')

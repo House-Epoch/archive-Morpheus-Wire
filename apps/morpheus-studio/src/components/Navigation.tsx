@@ -54,10 +54,11 @@ function readyDirectorPlan(projectId: string, runId: string,
   if (full.run.run_id !== runId || full.run.status !== 'ready'
     || full.run.context.mode !== 'ms.director' || full.run.context.project_id !== projectId
     || full.diagnostic || job === undefined
-    || (full.next_stage !== 'frames' && full.next_stage !== 'clips' && full.next_stage !== null)) return null;
+    || (full.next_stage !== 'frames' && full.next_stage !== null)) return null;
   if (job !== null && (job.run_id !== runId || !job.id || job.status !== 'complete'
     || !['production_prepare', 'frame_generation', 'video_generation'].includes(job.job_key))) return null;
-  return { projectId, jobKey: job?.job_key ?? null, stage: full.next_stage };
+  return { projectId, jobKey: job?.job_key ?? null, stage: full.next_stage,
+    videoPending: Boolean(full.video_pending) };
 }
 
 function getContinueGate(
@@ -138,12 +139,6 @@ function formatBlockedReason(reason: string): string {
     pipeline_fail: 'This step stopped early. Check the activity feed, or ask Morpheus to retry it.',
     phase_4_references_blocked: 'The reference images stopped early. Retry, or ask Morpheus to remake them.',
     phase_6_video_generation_blocked: 'Video is unavailable right now. Try again in a few minutes.',
-    automatic_look_repair_requires_input: 'Machine Look could not approve the current visual draft. A human decision is needed.',
-    automatic_look_repair_capability_blocked: 'Machine Look could not approve the current visual draft. A renderer capability issue is blocking production.',
-    automatic_look_repair_spend_unavailable: 'Machine Look could not approve the current visual draft. Spending authorization is exhausted.',
-    automatic_look_repair_attempt_limit_reached: 'Machine Look could not approve the current visual draft. The retry limit was reached.',
-    automatic_look_repair_request_fuse_reached: 'Machine Look could not approve the current visual draft. The request fuse was reached.',
-    automatic_look_repair_budget_exhausted: 'Machine Look could not approve the current visual draft. Legacy repair allowance is exhausted.',
     unknown: 'This step stopped early. Check the activity feed for details.',
     provider_transient: 'Things are busy right now. Try again in a minute.',
     waiting_for_story_atom: 'Some clips are waiting for Story Atom. Ready clips already rendered.',
@@ -170,7 +165,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const [replacementDialog, setReplacementDialog] = useState<{ projectId: string; stage: 'frames' | 'clips' } | null>(null);
   const [directorRefresh, setDirectorRefresh] = useState(0);
   const [directorReadyPlan, setDirectorReadyPlan] = useState<{
-    projectId: string; jobKey: string | null; stage: 'frames' | 'clips' | null;
+    projectId: string; jobKey: string | null; stage: 'frames' | null; videoPending: boolean;
   } | null>(null);
   const {
     currentView,
@@ -365,8 +360,8 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
         if (current.enabled && current.run) {
           const full = await API.productionRuns.get(projectId, current.run.run_id);
           if (active) {
-            setDirectorAutomatic(full.run.context.review_policy === 'automatic_clear');
-            setDirectorReviewStage((full.reviews || []).find(item => item.decision === 'pending' && item.current !== false)?.stage || null);
+            setDirectorAutomatic(true);
+            setDirectorReviewStage(null);
             // The owned run endpoint exposes a diagnostic only for its latest
             // needs_input result. Reviewing it must precede a new stage grant.
             const needsInput = full.run.run_id === current.run.run_id
@@ -377,9 +372,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
             setDirectorReplacement(needsInput && full.diagnostic?.replacement
               ? { projectId, stage: full.diagnostic.replacement.stage === 'clips' ? 'clips' : 'frames' } : null);
             const reason = String(full.diagnostic?.reason || '');
-            setDirectorNeedsInputMessage(needsInput && reason.startsWith('automatic_look_repair_')
-              ? (full.diagnostic?.message || formatBlockedReason(reason))
-              : null);
+            setDirectorNeedsInputMessage(needsInput ? (full.diagnostic?.message || formatBlockedReason(reason)) : null);
             setDirectorReadyPlan(readyDirectorPlan(projectId, current.run.run_id, full));
           }
         } else if (active) {
@@ -699,12 +692,13 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       && (worker.status === 'error' || worker.execution?.state === 'failed')
       && (worker.id !== 'video_generation' || worker.id === directorReadyPlan?.jobKey));
   const directorReadyAction = directorIdlePlan && Boolean(directorReadyPlan?.stage);
-  const directorCompleted = directorIdlePlan && directorReadyPlan?.stage === null;
+  const directorVideoPending = directorIdlePlan && directorReadyPlan?.stage === null && directorReadyPlan.videoPending;
+  const directorCompleted = directorIdlePlan && directorReadyPlan?.stage === null && !directorReadyPlan.videoPending;
   const lookRepairAttention = directorNeedsInputAction && Boolean(directorNeedsInputMessage);
   const autonomousProgressView = directorAutomatic && !lookRepairAttention && (hasInflightWorker || (directorNeedsInputAction && directorReviewAction !== 'look')
     || directorReviewAction === 'frames' || directorReviewAction === 'clips');
   const directorReviewLabel = lookRepairAttention
-    ? directorNeedsInputMessage
+    ? 'Retry production'
     : directorAutomatic ? null : directorReviewAction
     ? `Review the production ${directorReviewAction === 'look' ? 'look' : directorReviewAction === 'frames' ? 'frame' : 'clip'}`
     : directorNeedsInputAction ? 'Retry production'
@@ -862,7 +856,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                 />
               ) : null}
               {showProgressButton ? (
-                <ProgressButton
+                directorVideoPending ? (
+                  <span className="nav-video-pending" role="status">
+                    Frames are ready. Video generation is not available yet.
+                  </span>
+                ) : <ProgressButton
                   className="nav-progress-button"
                   status={currentProject.status}
                   projectProgress={currentProject.progress}
@@ -910,11 +908,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     directorAutomatic && hasInflightWorker
                       ? 'Production is running. Click to pause.'
                       : directorCompleted
-                      ? 'All required clips are accepted. Export from the Video workspace.'
+                      ? 'All generated work is ready. Export from the Video workspace.'
                       : directorReviewLabel
                       ? directorReviewLabel
                       : directorNeedsInputAction
-                      ? 'Production needs attention. Click approve to resume from saved work.'
+                      ? directorNeedsInputMessage || 'Production needs attention. Click to resume from saved work.'
                       : uploadLockTitle
                       ? uploadLockTitle
                       : hasRevisionRetryAction

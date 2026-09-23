@@ -5360,6 +5360,11 @@ class JobProgressState:
         # project-tree walk before Studio can paint its thumbnail.
         self.pending_sync_paths: list[str] = []
         self._pending_sync_path_set: set[str] = set()
+        # CHECKPOINT markers are only intents until their bytes and the
+        # production-state pointer are in cloud storage. Keep a separate
+        # queue so the worker can publish a durable Story Atom event only
+        # after both uploads have succeeded.
+        self.pending_checkpoint_events: list[dict[str, str]] = []
         self.dirty = True
         self.carry_payload: dict[str, Any] = {}
 
@@ -5446,6 +5451,12 @@ class JobProgressState:
                 if checkpoint_path not in self._pending_sync_path_set:
                     self._pending_sync_path_set.add(checkpoint_path)
                     self.pending_sync_paths.append(checkpoint_path)
+                self.pending_checkpoint_events.append({
+                    "kind": str(entry.get("kind") or ""),
+                    "id": str(entry.get("id") or ""),
+                    "status": status,
+                    "path": checkpoint_path,
+                })
                 self.sync_requested = True
         else:
             self.failed_items.append(entry)
@@ -5475,6 +5486,16 @@ class JobProgressState:
         if self.pending_sync_paths:
             self.sync_requested = True
 
+    def take_pending_checkpoint_events(self) -> list[dict[str, str]]:
+        events = self.pending_checkpoint_events
+        self.pending_checkpoint_events = []
+        return events
+
+    def restore_pending_checkpoint_events(self, events: Sequence[dict[str, str]]) -> None:
+        self.pending_checkpoint_events = [*events, *self.pending_checkpoint_events]
+        if events:
+            self.sync_requested = True
+
     def absorb(self, marker_kind: str, fields: dict[str, str]) -> None:
         if marker_kind == "SUBSTAGE":
             self.apply_substage(fields)
@@ -5502,6 +5523,121 @@ class JobProgressState:
         if self.carry_payload:
             snapshot.update(self.carry_payload)
         return snapshot
+
+
+_STORY_ATOM_PROGRESS_JOB_KEYS = frozenset({
+    "atom_outline", "skeleton_generation", "script_generation",
+})
+
+
+async def _append_story_atom_checkpoint_event(
+    persistence: Any,
+    *,
+    project_id: str,
+    owner_user_id: str,
+    job_id: str,
+    job_key: str,
+    target_phase: int,
+    checkpoint: dict[str, str],
+) -> None:
+    """Append an owner-scoped, idempotent event for a cloud-committed step.
+
+    Callers must invoke this only after the checkpoint object and authoritative
+    production-state pointer have both been durably uploaded. Marker content is
+    untrusted, so the event contains only a bounded type and optional opaque
+    step label; it never includes checkpoint paths or graph content.
+    """
+    project = str(project_id or "").strip()
+    owner = str(owner_user_id or "").strip()
+    job = str(job_id or "").strip()
+    if not project or not owner or not job:
+        raise ValueError("Story Atom progress event requires trusted project, owner, and job identity")
+    # These values originate from the claimed durable job row. Parse UUIDs to
+    # reject malformed payload values before calling the privileged RPC.
+    owner_uuid = str(uuid.UUID(owner))
+    job_uuid = str(uuid.UUID(job))
+    step_kind = re.sub(r"[^A-Za-z0-9_.:-]", "", str(checkpoint.get("kind") or ""))[:48] or "step"
+    raw_step_id = str(checkpoint.get("id") or "")
+    step_id = raw_step_id[:96] if re.fullmatch(r"[A-Za-z0-9_.:-]{1,96}", raw_step_id) else ""
+    rel_path = str(checkpoint.get("path") or "").strip().replace("\\", "/")
+    digest = hashlib.sha256(
+        f"{job_uuid}\0{step_kind}\0{step_id}\0{rel_path}".encode("utf-8")
+    ).hexdigest()
+    await persistence.rpc(
+        "morpheuswire_append_progressive_project_event",
+        {
+            "p_project_id": project,
+            "p_owner_user_id": owner_uuid,
+            "p_event_id": f"story_atom:{job_uuid}:{digest}",
+            "p_kind": "story_atom",
+            "p_operation_id": str(job_key or "")[:80],
+            "p_metadata": {
+                "format": "ms.story_atom_step_completed/v1",
+                "stepType": step_kind,
+                "stepLabel": step_id or step_kind.replace("_", " ").title(),
+                "status": "succeeded",
+                "targetPhase": int(target_phase),
+            },
+        },
+    )
+
+
+async def _sync_checkpoint_batch_and_publish_story_events(
+    persistence: Any,
+    project_dir: Path,
+    *,
+    checkpoint_paths: Sequence[str],
+    checkpoint_events: Sequence[dict[str, str]],
+    project_id: str,
+    owner_user_id: str,
+    job_id: str,
+    job_key: str,
+    target_phase: int,
+) -> dict[str, int]:
+    """Upload checkpoint bytes and pointer before publishing UI events."""
+    synced_paths: set[str] = set()
+    synced = 0
+    for rel in checkpoint_paths:
+        local_path = project_dir / rel
+        if not local_path.is_file():
+            continue
+        await persistence.ensure_asset_synced(
+            project_dir, rel, local_path=local_path, _skip_ensure_project=True,
+        )
+        synced += 1
+        synced_paths.add(rel)
+
+    production_rel = "graph/production_state.json"
+    production_path = project_dir / production_rel
+    production_pointer_synced = production_path.is_file()
+    if production_pointer_synced:
+        await persistence.ensure_asset_synced(
+            project_dir, production_rel, local_path=production_path,
+            _skip_ensure_project=True,
+        )
+        synced += 1
+
+    eligible_events = [
+        event for event in checkpoint_events
+        if event.get("status") == "succeeded" and event.get("path") in synced_paths
+    ]
+    if eligible_events and not production_pointer_synced:
+        raise RuntimeError("Story Atom checkpoint event requires a durable production-state pointer")
+    for checkpoint_event in eligible_events:
+        await _append_story_atom_checkpoint_event(
+            persistence,
+            project_id=project_id,
+            owner_user_id=owner_user_id,
+            job_id=job_id,
+            job_key=job_key,
+            target_phase=target_phase,
+            checkpoint=checkpoint_event,
+        )
+    return {
+        "synced": synced,
+        "total": len(checkpoint_paths) + int(production_pointer_synced),
+        "published_events": len(eligible_events),
+    }
 
 
 class StuckProgressWatchdog:
@@ -9125,6 +9261,8 @@ async def _run_claimed_job_body(
         # attach media spend to this pipeline_run. The id itself must
         # travel: usage_jobs.run_id holds the job_key, not a join key.
         env["MORPHEUSWIRE_CURRENT_USAGE_JOB_ID"] = usage_handle.id
+    if isinstance(payload.get("ms_director"), dict) and not economy_hold_id:
+        env["MORPHEUSWIRE_DIRECTOR_POSTPAID"] = "1"
     if isinstance(payload.get("ms_director"), dict):
         from pipeline.production.runs import load_claimed_run
         from core.economy_settlement import economy_enabled, get_economy_persistence
@@ -10128,6 +10266,7 @@ async def _run_claimed_job_body(
             periodic_sync_due = now >= next_sync_not_before and now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS
             if not isinstance(payload.get("ms_director"), dict) and (checkpoint_sync_requested or periodic_sync_due):
                 checkpoint_paths: list[str] = []
+                checkpoint_events: list[dict[str, str]] = []
                 try:
                     progress_state.sync_requested = False
 
@@ -10170,36 +10309,29 @@ async def _run_claimed_job_body(
 
                     if checkpoint_sync_requested:
                         checkpoint_paths = progress_state.take_pending_sync_paths()
-                        synced = 0
-                        for rel in checkpoint_paths:
-                            local_path = project_dir / rel
-                            if not local_path.is_file():
-                                continue
-                            await persistence.ensure_asset_synced(
-                                project_dir,
-                                rel,
-                                local_path=local_path,
-                                _skip_ensure_project=True,
-                            )
-                            synced += 1
-
-                        # Publish the small mutable pointer file after the
-                        # media bytes so readers never see a not-yet-existing
-                        # object reference.
-                        production_rel = "graph/production_state.json"
-                        production_path = project_dir / production_rel
-                        if production_path.is_file():
-                            await persistence.ensure_asset_synced(
-                                project_dir,
-                                production_rel,
-                                local_path=production_path,
-                                _skip_ensure_project=True,
-                            )
-                            synced += 1
-                        sync_result = {
-                            "synced": synced,
-                            "total": len(checkpoint_paths) + int(production_path.is_file()),
-                        }
+                        if job_key in _STORY_ATOM_PROGRESS_JOB_KEYS:
+                            checkpoint_events = progress_state.take_pending_checkpoint_events()
+                        sync_result = await _sync_checkpoint_batch_and_publish_story_events(
+                            persistence,
+                            project_dir,
+                            checkpoint_paths=checkpoint_paths,
+                            checkpoint_events=checkpoint_events,
+                            project_id=project_id,
+                            owner_user_id=str(owner_user_id or ""),
+                            job_id=str(job.get("id") or ""),
+                            job_key=job_key,
+                            target_phase=target_phase,
+                        )
+                        unsynced_events = [
+                            event for event in checkpoint_events
+                            if event.get("status") != "succeeded"
+                            or event.get("path") not in {
+                                str(path) for path in checkpoint_paths
+                                if (project_dir / str(path)).is_file()
+                            }
+                        ]
+                        if unsynced_events:
+                            progress_state.restore_pending_checkpoint_events(unsynced_events)
                     else:
                         sync_result = await persistence.sync_project_tree(
                             project_dir,
@@ -10223,6 +10355,7 @@ async def _run_claimed_job_body(
                 except Exception as sync_exc:
                     if checkpoint_sync_requested:
                         progress_state.restore_pending_sync_paths(checkpoint_paths)
+                        progress_state.restore_pending_checkpoint_events(checkpoint_events)
                     sync_failures += 1
                     backoff = min(30 * (2 ** (sync_failures - 1)), 300)
                     next_sync_not_before = now + backoff
@@ -10303,7 +10436,10 @@ async def _run_claimed_job_body(
                 persistence, project_id=project_id, user_id=owner_user_id,
                 binding=ms_binding, value=ms_result, job=job)
             ms_status = ms_result["status"]
-            ms_waiting = ms_status in {"awaiting_provider", "awaiting_reservation"}
+            # A generated result is one durable lane step, not whole-run
+            # completion. Reclaim this same fenced job to generate the next
+            # target (or record the Director's final decision).
+            ms_waiting = ms_status in {"generated", "awaiting_provider", "awaiting_reservation"}
             # Prompt-release drift after reserve (recovery_class from runtime):
             # requeue unpaid automatic frames instead of a terminal human block.
             restore_drift = (
@@ -10313,8 +10449,8 @@ async def _run_claimed_job_body(
             )
             if restore_drift:
                 ms_waiting = True
-            ms_message = {"complete": "Every required production output is accepted.",
-                "pending_review": "Waiting for your review of the generated take.",
+            ms_message = {"complete": "Every required production output is durably generated.",
+                "generated": "One production output is durable; continuing the same run.",
                 "awaiting_provider": "Waiting for the existing provider request; recovery will not submit it again.",
                 "awaiting_reservation": "Waiting to retry the production reservation after a temporary database conflict.",
                 "needs_input": (
@@ -10324,19 +10460,35 @@ async def _run_claimed_job_body(
                 )}[ms_status]
             if ms_status == "complete" and ms_binding["operation"] == "prepare":
                 ms_message = "Production inputs are ready."
-            # Paid director/observer usage belongs to the approved run even
-            # when execution parks for a review. Item-settled media rows are
+            # Paid director/observer usage belongs to the authorized run even
+            # when execution parks for recovery. Item-settled media rows are
             # excluded by the standard wallet reconciliation function.
+            director_settlement = {'credit_fee': 0, 'provider_actual_cost_usd': 0.0, 'cost_routes': []}
             if economy_hold_id:
                 from core.economy_settlement import settle_job
-                await settle_job(economy_hold_id, f"{project_id}:{job_key}",
+                hold_settlement = await settle_job(economy_hold_id, f"{project_id}:{job_key}",
                     usage_job_id=str(usage_handle.id) if usage_handle else None,
                     expected_authoring_revision=expected_authoring_revision or None)
+                if hold_settlement:
+                    director_settlement['credit_fee'] += int(hold_settlement.get('actual_credits') or 0)
+                    director_settlement['provider_actual_cost_usd'] += float(hold_settlement.get('actual_base_cost_usd') or 0.0)
+                    if hold_settlement.get('cost_route'):
+                        director_settlement['cost_routes'].append(hold_settlement['cost_route'])
+                    if usage_handle:
+                        director_settlement['settlements'].append({
+                            'usage_job_id': str(usage_handle.id),
+                            'credit_fee': int(hold_settlement.get('actual_credits') or 0),
+                            'provider_actual_cost_usd': round(float(hold_settlement.get('actual_base_cost_usd') or 0.0), 10),
+                            'cost_route': hold_settlement.get('cost_route'),
+                        })
             from workers.director_result import reconcile_director_usage, finish_director_usage, terminal_claim, director_failure_fields
             usage_ids = await reconcile_director_usage(persistence, binding=ms_binding, user_id=owner_user_id,
                 project_id=project_id, job_key=job_key, current_usage_id=str(usage_handle.id) if usage_handle else None,
-                already_settled_ids={str(usage_handle.id)} if economy_hold_id and usage_handle else None)
+                already_settled_ids={str(usage_handle.id)} if economy_hold_id and usage_handle else None,
+                settlement_summary=director_settlement)
+            director_settlement['provider_actual_cost_usd'] = round(director_settlement['provider_actual_cost_usd'], 10)
             final_payload = {**payload, "ms_director_result": ms_result, "artifactProgress": counts,
+                "director_cost": director_settlement,
                 "ms_director_terminal_claim": terminal_claim(job),
                 "completedCount": counts["done"], "expectedCount": counts["expected"],
                 **director_failure_fields(ms_result, waiting=ms_waiting)}
@@ -10359,15 +10511,6 @@ async def _run_claimed_job_body(
             await finish_director_usage(persistence, binding=ms_binding, user_id=owner_user_id, job=job,
                 usage_ids=usage_ids, status="succeeded",
                 keep_usage_id=str(usage_handle.id) if usage_handle and ms_waiting else None)
-            if ms_status == "complete":
-                # The runtime saved only an intent. Admission must follow both
-                # the durable terminal CAS and real usage/wallet settlement.
-                # A crash here is recovered by the same bounded cloud sweep.
-                from pipeline.production.automatic_continuation import (
-                    advance_after_completion,
-                )
-                await advance_after_completion(persistence,
-                    worker_revision=_normalise_revision(WORKER_BUILD_REVISION))
             await _append_worker_lifecycle_event(persistence, project_id=project_id, job_key=job_key,
                 target_phase=target_phase, event="ms_director_" + ms_status, stage=ms_binding["operation"],
                 message=ms_message, job=job, details={"run_id": ms_binding["run_id"], **counts,
@@ -12590,14 +12733,6 @@ async def main() -> None:
                     await _with_transient_supabase_retry(
                         lambda: persistence.rpc('morpheuswire_reconcile_stopped_av_audits', {}),
                         operation_name='reconcile_stopped_av_audits',
-                    )
-                    from pipeline.production.automatic_continuation import (
-                        advance_ready_continuations,
-                    )
-                    await _with_transient_supabase_retry(
-                        lambda: advance_ready_continuations(persistence,
-                            worker_revision=_normalise_revision(WORKER_BUILD_REVISION)),
-                        operation_name='advance_automatic_continuations',
                     )
                 if shutdown_event.is_set():
                     slot_sem.release()

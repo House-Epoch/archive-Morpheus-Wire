@@ -77,39 +77,45 @@ def workspace(monkeypatch, tmp_path):
     return deps, control, cached, calls
 
 
-def projection(accepted=False):
+def projection(generated=False):
     return {'project_id': 'project_1', 'run_id': 'active-run', 'frames': [{
-        'id': 'accepted_frame', 'scene_id': 'scene_1', 'sequence': 1,
-        'intent': {'narrative_purpose': 'The current accepted frame.'},
+        'id': 'frame_1', 'generated_media_id': 'media_1', 'scene_id': 'scene_1', 'sequence': 1,
+        'chronology_context': {'chr_id': 'chr_1', 'summary': 'Current generated moment.'},
         'prompt': 'Exact current prompt', 'preview_url': 'https://storage.example/current.png',
-        'accepted': True, 'media_status': 'accepted'}] if accepted else [], 'clips': [], 'clips_complete': False}
+        'generated': True, 'media_status': 'generated'}] if generated else [], 'clips': [], 'clips_complete': False}
 
 
-@pytest.mark.parametrize('stage', ['pending_preparation', 'accepted', 'no_active_run'])
+@pytest.mark.parametrize('stage', ['pending_preparation', 'generated', 'no_active_run'])
 def test_gateway_replaces_legacy_media_for_every_active_run(workspace, stage):
     deps, control, cached, calls = workspace
-    control['projection'] = None if stage == 'no_active_run' else projection(stage == 'accepted')
+    control['projection'] = None if stage == 'no_active_run' else projection(stage == 'generated')
     result = asyncio.run(gateway_bridge_projects.bridge_project_workspace('project_1', object(), deps=deps))
     assert calls['projections'] == 1
     if stage == 'no_active_run':
         assert result['storyboardFrames'] == [{'id': 'legacy_frame'}]
         assert result['beatFrameSets'] == [{'ready': True}]
     else:
-        assert [row['id'] for row in result['storyboardFrames']] == (['accepted_frame'] if stage == 'accepted' else [])
+        assert [row['id'] for row in result['storyboardFrames']] == (['frame_1'] if stage == 'generated' else [])
+        if stage == 'generated':
+            assert result['productionOutput']['frames'][0]['generated_media_id'] == 'media_1'
+            assert result['storyboardFrames'][0]['imageUrl'] == 'https://storage.example/current.png'
+            assert not ({'accepted', 'acceptance', 'reviews'}
+                & set(result['productionOutput']['frames'][0]))
         assert result['productionOutput']['run_id'] == 'active-run'
         assert result['timelineFrames'] == result['beatFrameSets'] == result['timelineBeatSlots'] == result['dialogueBlocks'] == []
         assert result['reports']['finalExport'] is None
     assert cached['storyboardFrames'] == [{'id': 'legacy_frame'}]
 
 
-def test_gateway_refresh_reads_current_take_after_reusing_cached_story(workspace):
+def test_gateway_refresh_reads_current_generated_media_after_reusing_cached_story(workspace):
     deps, control, cached, calls = workspace
     control['projection'] = projection()
     pending = asyncio.run(gateway_bridge_projects.bridge_project_workspace('project_1', object(), deps=deps))
-    control['projection'] = projection(accepted=True)
-    accepted = asyncio.run(gateway_bridge_projects.bridge_project_workspace('project_1', object(), deps=deps))
+    control['projection'] = projection(generated=True)
+    generated = asyncio.run(gateway_bridge_projects.bridge_project_workspace('project_1', object(), deps=deps))
     assert pending['storyboardFrames'] == []
-    assert accepted['storyboardFrames'][0]['id'] == 'accepted_frame'
+    assert generated['storyboardFrames'][0]['id'] == 'frame_1'
+    assert generated['productionOutput']['frames'][0]['generated_media_id'] == 'media_1'
     assert calls['projections'] == 2
     assert cached['storyboardFrames'] == [{'id': 'legacy_frame'}]
 

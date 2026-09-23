@@ -6,12 +6,12 @@ afterEach(() => vi.restoreAllMocks());
 const run: ProductionRun = {
   run_id: 'run-1', version: 3, status: 'ready', context_reference: {},
   context: { format: 'ms.director_runtime/v1', mode: 'ms.director', project_id: 'project-1',
-    authoring_revision: 'story-1', revision_stamp: {}, review_policy: 'automatic_clear', refs: {}, prerequisites: [] },
+    authoring_revision: 'story-1', revision_stamp: {}, refs: {}, prerequisites: [] },
 };
 
 it.each([false, true])('refuses direct resume while a replacement needs authorization (conflicting resolution: %s)', async conflicting => {
   vi.spyOn(API.productionRuns, 'current').mockResolvedValue({ enabled: true, run });
-  vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
+  vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, diagnostic: {
     job_id: 'job-1', message: 'Original charge remains uncertain.', reference: {},
     replacement: { attempt_id: 'attempt-1', stage: 'frames', failure_kind: 'provider_response_unavailable' },
     ...(conflicting ? { resolution: { action: 'resume_authorized_replacement' as const, stage: 'clips' as const } } : {}),
@@ -23,7 +23,7 @@ it.each([false, true])('refuses direct resume while a replacement needs authoriz
 
 it('resumes the exact stage after durable replacement authorization', async () => {
   vi.spyOn(API.productionRuns, 'current').mockResolvedValue({ enabled: true, run });
-  vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, reviews: [], diagnostic: {
+  vi.spyOn(API.productionRuns, 'get').mockResolvedValue({ run, budget: {}, diagnostic: {
     job_id: 'job-1', message: 'Replacement authorized.', reference: {},
     resolution: { action: 'resume_authorized_replacement', stage: 'clips' },
   } });

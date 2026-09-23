@@ -13,7 +13,7 @@ INSTRUCTION = '''
 
 For this request, selection.visual_guidance is the COMPLETE final provider prompt,
 not a fragment for a compiler to expand. Write it yourself after examining the
-actual images and preceding observations. It is sent byte-for-byte as the video
+actual storyboard and selected visual references. It is sent byte-for-byte as the video
 provider's prompt. The compiler appends ZERO characters. This contract supersedes
 earlier statements that the compiler joins audio, look or dialogue prose.
 

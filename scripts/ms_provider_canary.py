@@ -44,11 +44,10 @@ CEILING = 30_000_000
 MEDIA_CASES = ('image_opening', 'image_closing', 'xai_opening', 'xai_references',
     'seedance_opening', 'seedance_anchors', 'seedance_references')
 JPEG_CASES = ('image_opening', 'image_opening_jpeg', *MEDIA_CASES[1:])
-QUALITY_CASES = ('xai_1080p_opening', 'xai_720p_references')
+QUALITY_CASES = ()  # Higher-resolution routes are not installed or production-selectable.
 NEUTRAL_CASES = ('seedance_neutral_opening',)
 ADAPTIVE_CASES = ('seedance_adaptive_opening',)
 PROFILES = {'xai_opening': 'xai_i2v_480p_native_v2', 'xai_references': 'xai_r2v_480p_native_v2',
-    'xai_1080p_opening': 'xai_i2v_1080p_native_v3', 'xai_720p_references': 'xai_r2v_720p_native_v3',
     'seedance_opening': 'seedance_i2v_v2', 'seedance_anchors': 'seedance_anchors_v2',
     'seedance_references': 'seedance_references_v2'}
 PROFILES['seedance_neutral_opening'] = 'seedance_i2v_v2'
@@ -82,7 +81,7 @@ def case_id(run_id: str, case: str) -> str:
 def validate_spec(value: dict) -> dict:
     required = {'format', 'project_id', 'user_id', 'run_id', 'authorized_micro_usd',
         'new_calls_expires_at', 'evidence_references', 'tariffs', 'cases', 'reasoning_input_reference'}
-    quality = value.get('cases') == list(QUALITY_CASES)
+    quality = bool(QUALITY_CASES) and value.get('cases') == list(QUALITY_CASES)
     neutral = value.get('cases') in (list(NEUTRAL_CASES), list(ADAPTIVE_CASES))
     shapes = (required | {'image_request_profile_id', 'source_image_references'},) if quality or neutral else (required, required | {'image_request_profile_id'})
     if set(value) not in shapes or value['format'] != 'ms.provider_canary/v1':

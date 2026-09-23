@@ -201,6 +201,7 @@ def worker_outcome(
     status = value.get("status")
     defaults = {
         "complete": ("none", "complete"),
+        "generated": ("production_lane_progress", "controlled_pending"),
         "pending_review": ("owner_review_required", "controlled_pending"),
         "awaiting_provider": ("provider_response_pending", "controlled_pending"),
         "awaiting_reservation": ("cloud_transaction_retry", "controlled_pending"),

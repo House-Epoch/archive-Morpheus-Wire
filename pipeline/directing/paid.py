@@ -359,7 +359,10 @@ def request_for(prepared, input_reference: dict, route: DirectorModelRoute, *, i
     role = task['CALL']['agent_role']
     suffix = ':director'
     if role == 'image_director' and isinstance(prepared, PreparedImageDirector):
-        request_format, target = 'morpheus.paid_image_director/v1', task['TARGET_FRAME']['intent']['frame_id']
+        target = (task['TARGET_FRAME']['turn_id']
+            if task['CALL'].get('frame_turn_contract') == 'morpheus.frame_director_turn/v1'
+            else task['TARGET_FRAME']['intent']['frame_id'])
+        request_format, target = 'morpheus.paid_image_director/v1', target
     elif role == 'video_director':
         from pipeline.directing.video_media import PreparedVideoDirector
         if not isinstance(prepared, PreparedVideoDirector):

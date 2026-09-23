@@ -1,5 +1,29 @@
 # MS Director Media Input
 
+> [!warning] Frame and video loop superseded
+> This note records the earlier accepted-slot frame and clip media contract.
+> The current Morpheus Frame Director and selected-moment Video Director
+> persist their decisions and generated-media facts in Supabase; see
+> [[MS Frame Director Runtime]]. The input-integrity and cloud-artifact
+> constraints below remain applicable where those paths are used.
+
+The current frame/video progression does not wait for creative acceptance or
+observer approval between paid operations. Each exact Director decision is
+persisted before its renderer call; each completed output is a generated-media
+fact. Completed token usage is settled before the next paid operation. A
+positive current balance permits that next operation even when it is below the
+provider's maximum tariff; actual settlement may take the balance below zero,
+after which no following paid operation may start. The completed purchase is
+still retained and accounted for.
+
+Model routing belongs to the Video Director. It receives project settings and
+the selected visual context and should choose Seedance for suitable animation,
+3D, or shots without live-action people; it should choose xAI when live-action
+people are present or Seedance is otherwise unsuitable. The project-wide style
+is context, not a replacement for inspecting the actual shot. There is no
+separate runtime people-detection rule; the Director's route selection remains
+subject to the existing capability, tariff, access, budget and policy checks.
+
 New frame, clip, observer and owner calls use xAI model id `grok-4.7`. Morpheus Wire writes the painter prompt (`renderer_prompt` for a still, `selection.visual_guidance` for a clip) and assembles the selected reference images. Story Atom still checks story identity, locks and chronology. A stored reservation keeps the model it was paid under.
 
 The opt-in adaptive runtime directs **every logical frame**. Generate, edit and

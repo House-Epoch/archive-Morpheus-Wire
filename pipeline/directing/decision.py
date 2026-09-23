@@ -2,22 +2,10 @@
 from __future__ import annotations
 
 import json
-from copy import deepcopy
 
 from pipeline.directing.media import PreparedImageDirector
 from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE, SEMANTICS_RELEASE
-from pipeline.directing.contract_version import version, version_fields, require_same_version
-from pipeline.storyatom.contracts import contract_call
-from pipeline.directing.direction_content import ASSIGNED_POLICY, content_policy, compose_content
-
-
-def _story_atom_frame_envelope(envelope: dict) -> dict:
-    """Project the Morpheus-only renderer prompt out of Story Atom validation."""
-    projected = deepcopy(envelope)
-    result = projected.get("result")
-    if isinstance(result, dict):
-        result.pop("renderer_prompt", None)
-    return projected
+from pipeline.directing.contract_version import version, require_same_version
 
 
 def _validate_renderer_prompt(result: dict) -> None:
@@ -38,96 +26,100 @@ def _validate_renderer_prompt(result: dict) -> None:
             "Generate/edit image direction requires an exact renderer prompt"
         )
 
-
-
-def _sync_locked_baseline_fields(proposed, baseline, allowed_changes) -> None:
-    """Restore baseline fields the director is not allowed to change.
-
-    Mirrors Story Atom direction.py: anything outside allowed_changes (and
-    always dialogue_timing) must match the authored baseline exactly.
-    """
-    if not isinstance(proposed, dict) or not isinstance(baseline, dict):
-        return
-    allowed = set(allowed_changes or [])
-    for key, value in baseline.items():
-        if key not in allowed or key == "dialogue_timing":
-            proposed[key] = value
-
-
-def _sync_locked_shot_fields(result: dict, intent: dict) -> None:
-    """Restore intent-authored shot fields the model is not allowed to change.
-
-    Mirrors Story Atom direction locks: anything outside allowed_changes (and
-    dialogue_timing) must match base_shot exactly. Envelope decision_summary
-    sync is separate.
-    """
-    _sync_locked_baseline_fields(
-        result.get("shot") if isinstance(result, dict) else None,
-        intent.get("base_shot") if isinstance(intent, dict) else None,
-        intent.get("allowed_changes") if isinstance(intent, dict) else None,
-    )
-
-
-def _sync_locked_clip_fields(result: dict, intent: dict) -> None:
-    """Restore locked ClipDesign fields onto a video direction result.
-
-    VideoDirection is the proposed design (not nested under shot). Story Atom
-    LOCKED_FIELD requires every base_design key outside allowed_changes — at
-    least start_condition / end_condition on orchid — to match the intent
-    verbatim. Models paraphrase those strings; copy the authored values
-    before SA validate, same as frame `_sync_locked_shot_fields`.
-    """
-    _sync_locked_baseline_fields(
-        result,
-        intent.get("base_design") if isinstance(intent, dict) else None,
-        intent.get("allowed_changes") if isinstance(intent, dict) else None,
-    )
-
 async def validate_image_direction(prepared: PreparedImageDirector, envelope: dict) -> dict:
     task = json.loads(prepared.assembled.task_json)
+    if task['CALL'].get('frame_turn_contract') == 'morpheus.frame_director_turn/v1':
+        from pipeline.directing.director_moments import validate_director_frame_result
+        if (not isinstance(envelope, dict) or set(envelope) != {'agent_role', 'status', 'result'}
+                or envelope.get('agent_role') != 'image_director' or envelope.get('status') != 'ready'):
+            raise DirectorInputError('Frame Director turn must return one ready structured result')
+        result = envelope.get('result')
+        if not isinstance(result, dict):
+            raise DirectorInputError('Frame Director turn result must be an object')
+        story_slice = task.get('STORY_SLICE') or {}
+        attached = {image.artifact.artifact_id for image in prepared.attachments
+            if image.artifact.role != 'pdf'}
+        allowed_models = {capability.get('model_id') for option in task['EXECUTION'].get('operation_options', [])
+            if isinstance(option, dict) and isinstance((capability := option.get('capability')), dict)
+            and isinstance(capability.get('model_id'), str)}
+        try:
+            selected = validate_director_frame_result(result,
+                frame_budget=story_slice['frame_budget'], selected_count=story_slice['selected_count'],
+                chronology=story_slice['chronology_context'], available_reference_ids=attached,
+                allowed_models=allowed_models)
+        except (KeyError, ValueError, TypeError) as exc:
+            raise DirectorInputError(str(exc)) from None
+        if selected['status'] == 'render_frame':
+            prior_ids = {image.artifact.artifact_id for image in prepared.attachments
+                if image.artifact.role == 'frame'}
+            selected_prior = [identity for identity in selected['reference_ids'] if identity in prior_ids]
+            if selected_prior and selected['reference_ids'][0] != selected_prior[0]:
+                raise DirectorInputError('A prior generated frame must be the first selected render reference')
+            if selected_prior and not selected['prompt'].startswith('Edit image, get new.'):
+                raise DirectorInputError('A prior-frame prompt must begin exactly with “Edit image, get new.”')
+        return selected
     if envelope.get("agent_role") != "image_director" or envelope.get("status") != "ready":
         raise DirectorInputError("Only a ready image director decision can produce an accepted take")
     result = envelope.get("result")
     if not isinstance(result, dict):
         raise DirectorInputError("Ready image direction requires one complete result")
+    # Validate scheduler identities and owner-pinned semantic constraints on
+    # the raw response before optional source composition can normalize it.
+    # A composer may add assigned fields; it must not conceal an invalid choice.
+    if task['CALL'].get('director_contract_version'):
+        from pipeline.directing.reference_bindings import validate_selected_bindings
+        refs = result.get('references')
+        if not isinstance(refs, list):
+            raise DirectorInputError('Image direction references must be a list')
+        validate_selected_bindings(task['CALL'], refs)
+        from pipeline.production.board import digest
+        intent = task['TARGET_FRAME']['intent']
+        if result.get('intent_sha256') != digest(intent):
+            raise DirectorInputError('Image direction intent hash differs from its frozen authored intent')
+        if result.get('decision_id') != task['CALL'].get('decision_id'):
+            raise DirectorInputError('Image direction decision ID differs from its frozen call')
+        authored_negative = intent.get('negative_constraints') or []
+        current_negative = result.get('negative_constraints')
+        if (not isinstance(current_negative, list)
+                or not set(authored_negative).issubset(current_negative)):
+            raise DirectorInputError('Image direction dropped authored negative constraints')
+        _validate_authored_reference_constraints(result, task['TARGET_FRAME']['intent'],
+            task['TARGET_FRAME'].get('pinned_references'))
+    from pipeline.directing.direction_content import content_policy, compose_content
+    if content_policy(task):
+        envelope = await compose_content(task, envelope)
+        result = envelope['result']
+        if task['CALL'].get('director_contract_version'):
+            _validate_authored_reference_constraints(result, task['TARGET_FRAME']['intent'],
+                task['TARGET_FRAME'].get('pinned_references'))
     require_same_version(task["CALL"], task["TARGET_FRAME"]["intent"], envelope, result)
+    if version(task['CALL']):
+        from pipeline.directing.contract_version import type_for
+        from pipeline.directing.direction_content import _lift_renderer_prompt
+        from pipeline.storyatom.contracts import contract_call
+        contract_envelope, _renderer_prompt = _lift_renderer_prompt(envelope)
+        await contract_call({'operation': 'validate',
+            'type': type_for('AgentEnvelope', contract_envelope), 'value': contract_envelope})
     # renderer_prompt is Morpheus-owned. Present on any release, it must be a
     # real painter prompt (or null for reuse). Historical semantics decisions
     # that never carried the field still compile from structured fields.
     if "renderer_prompt" in result or prepared.assembled.prompt_release not in {LEGACY_RELEASE, SEMANTICS_RELEASE}:
         _validate_renderer_prompt(result)
 
-    # Envelope decision_summary is authoritative (SA direction_content intent).
-    # Sync before strict `direction` validate so model rewrites of the nested
-    # compatibility field do not fail as STALE_CONTEXT.
-    summary = envelope.get("decision_summary")
-    if not content_policy(task) and isinstance(summary, str) and summary:
-        result["decision_summary"] = summary
-    # Assigned v2 omits locked design fields from the response schema and
-    # compose writes them after that check. Copying one onto the reply first
-    # is an unexpected property. Older content still syncs before validate.
-    if task["CALL"].get("direction_content_contract") != ASSIGNED_POLICY:
-        _sync_locked_shot_fields(result, task["TARGET_FRAME"]["intent"])
-    if content_policy(task):
-        envelope = await compose_content(task, envelope)
-        result = envelope["result"]
-    # Reported inspection belongs to the director. Catalog availability cannot
-    # manufacture an observation claim on its behalf.
-
-    await contract_call(
-        {
-            "operation": "direction",
-            "envelope": _story_atom_frame_envelope(envelope),
-            "context": {
-                **version_fields(task["CALL"]),
-                "intent": task["TARGET_FRAME"]["intent"],
-                "context": task["CALL"]["context_manifest"],
-                "decision_id": task["CALL"]["decision_id"],
-                "binding_ids": task["CALL"]["reference_binding_ids"],
-                "pinned_references": task["TARGET_FRAME"].get("pinned_references"),
-            },
-        }
-    )
+    # Morpheus owns creative direction. Story Atom is intentionally absent from
+    # this boundary: only payload shape, supplied identities and reference roles
+    # may block dispatch.
+    references = result.get("references")
+    if not isinstance(references, list):
+        raise DirectorInputError("Image direction references must be a list")
+    previous = [item for item in references if item.get("role") == "previous_frame"]
+    if previous and references[0] is not previous[0]:
+        raise DirectorInputError("A previous frame must be the first renderer reference")
+    if (previous and result.get("operation") != "reuse"
+            and not task['CALL'].get('director_contract_version')):
+        prompt = result.get("renderer_prompt")
+        if not isinstance(prompt, str) or not prompt.startswith("Edit image, get new. "):
+            raise DirectorInputError("Previous-frame directions must begin with the exact new-shot prefix")
 
     if task['CALL'].get('director_contract_version'):
         from pipeline.directing.reference_bindings import validate_selected_bindings
@@ -155,19 +147,13 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
 
 
 
-def _retain_authored_reference_constraints(result: dict, intent: dict) -> None:
-    """Union authored preserve/exclude_inheritance onto matching selected refs.
-
-    Story Atom REFERENCE_CONSTRAINT_DROPPED requires baseline preserve and
-    exclude_inheritance to survive when the director re-selects the same
-    (artifact_id, role). Models often rewrite those strings as richer prose;
-    mirror frame `_sync_locked_shot_fields` by restoring the authored subset
-    before contract validation. Also clamp allow_change to the authored set
-    when the baseline declares one (REFERENCE_AUTHORITY_EXPANDED).
-    """
+def _validate_authored_reference_constraints(result: dict, intent: dict, pinned_references=None) -> None:
+    """Reject dropped or expanded owner-pinned authority without rewriting it."""
     references = result.get('references')
     baselines = (intent.get('base_design') or {}).get('references') if isinstance(intent, dict) else None
-    if not isinstance(references, list) or not isinstance(baselines, list):
+    baselines = [*(baselines if isinstance(baselines, list) else []),
+        *(pinned_references if isinstance(pinned_references, list) else [])]
+    if not isinstance(references, list):
         return
     for reference in references:
         if not isinstance(reference, dict):
@@ -180,30 +166,35 @@ def _retain_authored_reference_constraints(result: dict, intent: dict) -> None:
                 continue
             for field in ('preserve', 'exclude_inheritance'):
                 required = baseline.get(field) or []
-                if not isinstance(required, list) or not required:
-                    continue
+                if not isinstance(required, list):
+                    raise DirectorInputError('Owner-pinned reference constraints must be lists')
                 current = reference.get(field) or []
-                if not isinstance(current, list):
-                    current = []
-                merged = list(dict.fromkeys([*required, *current]))
-                reference[field] = merged
+                if not isinstance(current, list) or not set(required).issubset(current):
+                    raise DirectorInputError('Image direction dropped owner-pinned ' + field)
+                if not required:
+                    continue
             if 'allow_change' in baseline:
                 allowed = baseline.get('allow_change') or []
                 if not isinstance(allowed, list):
-                    continue
-                allowed_set = set(allowed)
+                    raise DirectorInputError('Owner-pinned allow_change constraints must be a list')
                 current = reference.get('allow_change') or []
-                if not isinstance(current, list):
-                    current = []
-                # Keep authored order for the intersection; drop expansions.
-                retained = [item for item in current if item in allowed_set]
-                # If the model dropped allowed items, do not invent them back —
-                # only prevent expansion beyond authored authority.
-                reference['allow_change'] = retained
+                if not isinstance(current, list) or not set(current).issubset(allowed):
+                    raise DirectorInputError('REFERENCE_AUTHORITY_EXPANDED: image direction expanded owner-pinned allow_change')
 
 
 async def validate_video_direction(prepared, decision: dict) -> dict:
     """Keep route selection and direction together through the shared boundary."""
+    import json
+    task = json.loads(prepared.assembled.task_json)
+    from pipeline.directing.prompts import SEMANTICS_RELEASE
+    from pipeline.directing.contract_version import DIRECTOR_V2
+    if ((prepared.assembled.prompt_release == SEMANTICS_RELEASE
+            or task['CALL'].get('director_contract_version') == DIRECTOR_V2)
+            and task['CALL'].get('selected_moment_video_contract') != 'morpheus.selected_moment_video/v1'):
+        raise DirectorInputError('Current semantics video release requires the selected-moment authority contract')
+    if task['CALL'].get('selected_moment_video_contract') == 'morpheus.selected_moment_video/v1':
+        from pipeline.directing.moment_video import validate_decision
+        return validate_decision(prepared, decision)
     from pipeline.directing.prompts import VIDEO_RELEASE
     if prepared.assembled.prompt_release not in {VIDEO_RELEASE, SEMANTICS_RELEASE}:
         raise DirectorInputError('Video tool decisions require their exact v2 prompt release')
@@ -220,25 +211,12 @@ async def validate_video_direction(prepared, decision: dict) -> dict:
                          *([envelope] if isinstance(envelope, dict) else []))
     if isinstance(envelope, dict):
         result = envelope.get('result')
-        summary = envelope.get('decision_summary')
-        if not content_policy(task) and isinstance(result, dict) and isinstance(summary, str) and summary:
-            # Envelope decision_summary is authoritative (SA direction_content intent).
-            result['decision_summary'] = summary
         if isinstance(result, dict):
-            clip_intent = task['TARGET_CLIP']['intent']
-            if task['CALL'].get('direction_content_contract') != ASSIGNED_POLICY:
-                _sync_locked_clip_fields(result, clip_intent)
-            _retain_authored_reference_constraints(result, clip_intent)
-    if content_policy(task):
-        decision = await compose_content(task, decision)
-    await contract_call({'operation': 'video_direction', 'decision': decision, 'context': {
-        **version_fields(task['CALL']),
-        'intent': task['TARGET_CLIP']['intent'], 'context': task['CALL']['context_manifest'],
-        'decision_id': task['CALL']['decision_id'], 'binding_ids': task['CALL']['reference_binding_ids'],
-        'operation_options': task['EXECUTION']['operation_options'],
-        'media': task['MEDIA']['artifacts'], 'boards': task['BOARDS'].get('manifests', []),
-        'continuity': task['CONTINUITY'],
-        'pinned_references': task['TARGET_CLIP'].get('pinned_references')}})
+            if not isinstance(result.get('references'), list):
+                raise DirectorInputError('Video direction references must be a list')
+    # No Story Atom creative approval or rewrite is performed here. Provider
+    # capability, exact bindings and durable execution receipts are checked by
+    # the Morpheus compiler/executor boundary.
     if decision['envelope']['status'] != 'ready':
         raise DirectorInputError('Only a ready video tool decision can dispatch a clip')
     if task['CALL'].get('director_contract_version'):

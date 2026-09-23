@@ -15,6 +15,97 @@ import pytest
 from workers import supabase_pipeline_worker as worker
 
 
+class _ProgressiveCheckpointPersistence:
+    def __init__(self, *, fail_path: str | None = None) -> None:
+        self.fail_path = fail_path
+        self.calls: list[tuple[str, object]] = []
+
+    async def ensure_asset_synced(self, _project_dir, rel_path, **_kwargs):
+        self.calls.append(("upload", rel_path))
+        if rel_path == self.fail_path:
+            raise RuntimeError("durable upload failed")
+        return {"path": rel_path}
+
+    async def rpc(self, name, payload):
+        self.calls.append(("rpc", {"name": name, **payload}))
+        return {"event_id": payload["p_event_id"]}
+
+
+@pytest.mark.asyncio
+async def test_story_atom_progress_event_follows_checkpoint_and_pointer_uploads(tmp_path):
+    checkpoint = "story_atom/run-a/agents/outline/step.json"
+    (tmp_path / checkpoint).parent.mkdir(parents=True)
+    (tmp_path / checkpoint).write_text("checkpoint", encoding="utf-8")
+    pointer = tmp_path / "graph" / "production_state.json"
+    pointer.parent.mkdir()
+    pointer.write_text("{}", encoding="utf-8")
+    persistence = _ProgressiveCheckpointPersistence()
+    event = {"kind": "agent", "id": "outline_step_1", "status": "succeeded", "path": checkpoint}
+
+    await worker._sync_checkpoint_batch_and_publish_story_events(
+        persistence, tmp_path, checkpoint_paths=[checkpoint], checkpoint_events=[event],
+        project_id="project-1", owner_user_id="00000000-0000-0000-0000-000000000011",
+        job_id="00000000-0000-0000-0000-000000000022", job_key="atom_outline", target_phase=1,
+    )
+
+    assert [call[0:2] for call in persistence.calls] == [
+        ("upload", checkpoint), ("upload", "graph/production_state.json"),
+        ("rpc", persistence.calls[-1][1]),
+    ]
+    rpc = persistence.calls[-1][1]
+    assert rpc["name"] == "morpheuswire_append_progressive_project_event"
+    assert rpc["p_kind"] == "story_atom"
+    assert rpc["p_metadata"]["stepLabel"] == "outline_step_1"
+    assert "checkpoint" not in json.dumps(rpc["p_metadata"]).lower()
+
+
+@pytest.mark.asyncio
+async def test_story_atom_progress_event_retry_uses_same_idempotency_key(tmp_path):
+    checkpoint = "story_atom/run-a/step.json"
+    (tmp_path / checkpoint).parent.mkdir(parents=True)
+    (tmp_path / checkpoint).write_text("checkpoint", encoding="utf-8")
+    pointer = tmp_path / "graph" / "production_state.json"
+    pointer.parent.mkdir()
+    pointer.write_text("{}", encoding="utf-8")
+    persistence = _ProgressiveCheckpointPersistence()
+    kwargs = dict(
+        checkpoint_paths=[checkpoint],
+        checkpoint_events=[{"kind": "agent", "id": "outline_step_1", "status": "succeeded", "path": checkpoint}],
+        project_id="project-1", owner_user_id="00000000-0000-0000-0000-000000000011",
+        job_id="00000000-0000-0000-0000-000000000022", job_key="atom_outline", target_phase=1,
+    )
+
+    await worker._sync_checkpoint_batch_and_publish_story_events(persistence, tmp_path, **kwargs)
+    await worker._sync_checkpoint_batch_and_publish_story_events(persistence, tmp_path, **kwargs)
+    event_ids = [payload[1]["p_event_id"] for payload in persistence.calls if payload[0] == "rpc"]
+    assert len(event_ids) == 2
+    assert event_ids[0] == event_ids[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail_path", [
+    "story_atom/run-a/step.json", "graph/production_state.json",
+])
+async def test_story_atom_progress_event_not_emitted_when_durable_upload_fails(tmp_path, fail_path):
+    checkpoint = "story_atom/run-a/step.json"
+    (tmp_path / checkpoint).parent.mkdir(parents=True)
+    (tmp_path / checkpoint).write_text("checkpoint", encoding="utf-8")
+    pointer = tmp_path / "graph" / "production_state.json"
+    pointer.parent.mkdir()
+    pointer.write_text("{}", encoding="utf-8")
+    persistence = _ProgressiveCheckpointPersistence(fail_path=fail_path)
+
+    with pytest.raises(RuntimeError, match="durable upload failed"):
+        await worker._sync_checkpoint_batch_and_publish_story_events(
+            persistence, tmp_path, checkpoint_paths=[checkpoint],
+            checkpoint_events=[{"kind": "agent", "id": "step_1", "status": "succeeded", "path": checkpoint}],
+            project_id="project-1", owner_user_id="00000000-0000-0000-0000-000000000011",
+            job_id="00000000-0000-0000-0000-000000000022", job_key="atom_outline", target_phase=1,
+        )
+
+    assert not any(call[0] == "rpc" for call in persistence.calls)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize('job_key', ['frame_generation', 'video_generation'])
 async def test_pending_cloud_hydrated_edits_block_stale_media_packages(tmp_path, monkeypatch, job_key):

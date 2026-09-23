@@ -1,5 +1,5 @@
 {
-  "prompt_release": "ms.directors/1.1.0",
+  "prompt_release": "ms.directors/1.2.0",
   "contract_schema_version": "1.0.0",
   "status": "authored_and_structurally_checked_pending_model_evaluation",
   "assembly_order": [
@@ -59,7 +59,7 @@
     },
     {
       "path": "agent_prompts/agents/video_director_agent/3_thinking.md",
-      "sha256": "2deba8af2d8b8d9bf5604f55d600479c6f9f43e51d1fa8fe1258ca685bb50e37"
+      "sha256": "7f7f2cae61440b3d7762a17b881fea69b69fc73ccf5fd3a6d9db4e9e34c65c88"
     }
   ]
 }

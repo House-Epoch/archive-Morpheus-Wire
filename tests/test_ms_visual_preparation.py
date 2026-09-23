@@ -1,4 +1,4 @@
-"""Exact human visual review and cloud plate identity; no model calls."""
+"""Canonical cloud reference import and exact plate identity; no model calls."""
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -16,7 +16,7 @@ from tests.test_ms_director_media import fixture, pixels
 from tests.test_ms_video_media import LIMITS
 
 
-async def setup(monkeypatch, decision='approved'):
+async def setup(monkeypatch):
     db = StorageDouble()
     cloud = CloudArtifacts(db, namespace='test-visual')
     runtime = DirectorRuntime.__new__(DirectorRuntime)
@@ -50,21 +50,9 @@ async def setup(monkeypatch, decision='approved'):
     refs = runtime.context['refs']
     refs['catalog_draft'] = await put(catalog, 'catalog')
     refs['catalog_sources'] = await put({'format': 'storyatom.catalog_sources/v1'})
-    bible = fixture('visual-bible')
-    bible.update(approval='draft', unresolved_decisions=[], reference_artifact_ids=[plate.artifact_id])
-    candidate = {'format': 'ms.director_review/v1', 'stage': 'look', 'target_id': bible['bible_id'],
-        'revision_stamp': runtime.context['revision_stamp'], 'catalog_reference': refs['catalog_draft'],
-        'catalog_sources_reference': refs['catalog_sources'], 'visual_bible_reference': await put(bible, 'look')}
-    review = {'id': str(uuid4()), 'stage': 'look', 'revision_stamp': runtime.context['revision_stamp'],
-        'target_id': bible['bible_id'], 'decision': decision, 'reviewer_user_id': db.user,
-        'reason': 'Reviewed this bible and each exact supplied reference.', 'candidate_reference': await put(candidate)}
-    runtime.runs = SimpleNamespace(reviews=AsyncMock(return_value=[review]))
     original_contract = module.contract_call
 
     async def contracts(request):
-        if request['operation'] == 'resolve_look':
-            assert request['context']['bible'] == {**bible, 'approval': 'approved'}
-            return {'result': fixture('look-snapshot')}
         return await original_contract(request)
 
     async def attach(_runtime, values):
@@ -72,56 +60,7 @@ async def setup(monkeypatch, decision='approved'):
 
     monkeypatch.setattr(module, 'contract_call', contracts)
     monkeypatch.setattr(module, '_attach', AsyncMock(side_effect=attach))
-    return runtime, review, plate, catalog
-
-
-@pytest.mark.asyncio
-async def test_pending_and_rejected_visuals_never_promote_approval(monkeypatch):
-    runtime, row, _, _ = await setup(monkeypatch, 'pending')
-    assert (await module.consume_visual_review(runtime))['status'] == 'pending_review'
-    row['decision'] = 'rejected'
-    assert await module.consume_visual_review(runtime) is None
-    assert runtime.repair['purpose'] == 'semantic_replan'
-    assert 'visual_bible' not in runtime.context['refs']
-    module._attach.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_exact_approved_plates_promote_but_missing_variants_stay_missing(monkeypatch):
-    runtime, _, _, original = await setup(monkeypatch)
-    assert await module.consume_visual_review(runtime) is None
-    catalog = await runtime.read(runtime.context['refs']['catalog'], 'catalog')
-    original_missing = {v['variant_id'] for e in original['entries'] for v in e['variants'] if not v['assets']}
-    for entry in catalog['entries']:
-        for variant in entry['variants']:
-            if variant['variant_id'] in original_missing:
-                assert variant['availability'] == 'reference_pending' and not variant['assets']
-            else:
-                assert variant['availability'] == 'ready' and variant['assets'][0]['approval'] == 'approved'
-    bible = await runtime.read(runtime.context['refs']['visual_bible'], 'look')
-    assert bible['approval'] == 'approved'
-    assert set(runtime.context['refs']['looks']) == {'scene_01'}
-
-
-@pytest.mark.asyncio
-async def test_foreign_reviewer_and_changed_cloud_plate_cannot_promote(monkeypatch):
-    runtime, row, plate, _ = await setup(monkeypatch)
-    row['reviewer_user_id'] = str(uuid4())
-    with pytest.raises(DirectorInputError, match='actual authenticated owner'):
-        await module.consume_visual_review(runtime)
-    row['reviewer_user_id'] = runtime.identity['user_id']
-    original_read = runtime.cloud.read
-
-    async def altered(**kwargs):
-        artifact, raw = await original_read(**kwargs)
-        if artifact.artifact_id == plate.artifact_id:
-            raw = pixels('blue', (32, 32))
-        return artifact, raw
-
-    monkeypatch.setattr(runtime.cloud, 'read', altered)
-    with pytest.raises(DirectorInputError, match='dimensions or revision changed'):
-        await module.consume_visual_review(runtime)
-    module._attach.assert_not_awaited()
+    return runtime, plate, catalog
 
 
 @pytest.mark.asyncio
@@ -130,7 +69,7 @@ async def test_foreign_reviewer_and_changed_cloud_plate_cannot_promote(monkeypat
 async def test_cloud_catalog_import_respects_explicit_reference_clear(monkeypatch, ledger_row, expected_imports):
     import hashlib
 
-    runtime, _, _, catalog = await setup(monkeypatch)
+    runtime, _, catalog = await setup(monkeypatch)
     refs = runtime.context['refs']
     refs.clear()
     refs.update(source=await runtime.put({'text': 'source', 'grid': [], 'source_sha256': 'a' * 64}, 'source'),

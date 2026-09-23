@@ -295,6 +295,10 @@ async def test_reserved_historical_director_uses_recorded_input_not_new_projecti
         not in json.loads(prepared.assembled.task_json)["EXECUTION"]
     )
     runtime = lane_runtime(prepared, LIMITS, stage="clips")
+    runtime.context["revision_stamp"] = {"board_revision": "board-1"}
+    runtime.board.director_moment_snapshot = AsyncMock(return_value={
+        "revision_stamp": {"board_revision": "board-1"}, "finished": None, "moments": []
+    })
     del runtime._restore_clip_director_input  # Use real runtime restoration.
     runtime.attempt_id = AsyncMock(return_value="director")
     runtime._attempt_exists = AsyncMock(return_value=True)
@@ -367,6 +371,10 @@ async def test_existing_media_restores_exact_compiled2_instead_of_recompiling(
     compiled = await video_compile.compile_video_direction(prepared, decision)
     original = canonical(compiled)
     runtime = lane_runtime(prepared, LIMITS, stage="clips")
+    runtime.context["revision_stamp"] = {"board_revision": "board-1"}
+    runtime.board.director_moment_snapshot = AsyncMock(return_value={
+        "revision_stamp": {"board_revision": "board-1"}, "finished": None, "moments": []
+    })
     runtime.attempt_id = AsyncMock(
         side_effect=lambda _target, purpose, _revision: purpose
     )

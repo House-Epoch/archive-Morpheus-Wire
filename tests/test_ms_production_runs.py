@@ -79,8 +79,7 @@ async def setup(monkeypatch=None):
     stamp = fixture('context')['revision']
     stamp['budget_revision'] = db.plan['budget_revision']
     row = await runs.create(project_id='test-project', user_id=db.user, run_id=str(uuid4()),
-        authoring_revision='authoring-v1', plan=db.plan, revision_stamp=stamp,
-        review_policy='automatic_clear')
+        authoring_revision='authoring-v1', plan=db.plan, revision_stamp=stamp)
     return db, runs, row
 
 
@@ -96,10 +95,55 @@ async def test_media_dispatch_requires_current_director_run(job_key):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('policy', ['automatic_clear'])
+@pytest.mark.parametrize(('snapshot', 'message'), [
+    ({'finished': None, 'moments': []}, 'Complete Morpheus Frame Director selections'),
+    ({'finished': {'decision_reference': {'decision_id': 'done'}}, 'moments': [
+        {'generated_media_id': 'media-1', 'generated_media': {'id': 'different'}}]},
+     'Complete Morpheus Frame Director selections'),
+])
+async def test_video_dispatch_requires_complete_frame_selection_before_dispatch(snapshot, message):
+    db = AsyncMock()
+    db.select_rows = AsyncMock(return_value=[])
+    db.rpc = AsyncMock(return_value=snapshot)
+    runs = ProductionRuns(db)
+    run_id, owner_id = str(uuid4()), str(uuid4())
+    runs.current = AsyncMock(return_value={
+        'run_id': run_id,
+        'status': 'ready',
+        'context': {'authoring_revision': 'story', 'prerequisites': []},
+    })
+
+    with pytest.raises(ProductionRunError, match=message):
+        await runs.dispatch(project_id='project', user_id=owner_id,
+            job_key='video_generation', authoring_revision='story')
+
+    db.rpc.assert_awaited_once_with('morpheuswire_director_moment_snapshot', {
+        'p_run_id': run_id, 'p_owner_user_id': owner_id,
+    })
+
+
+@pytest.mark.asyncio
+async def test_video_dispatch_proceeds_after_completed_selected_moments():
+    db = AsyncMock()
+    db.select_rows = AsyncMock(return_value=[])
+    db.rpc = AsyncMock(return_value={'finished': {'decision_reference': {'decision_id': 'done'}},
+        'moments': [{'generated_media_id': 'media-1', 'generated_media': {'id': 'media-1'}}]})
+    runs = ProductionRuns(db)
+    run_id, owner_id = str(uuid4()), str(uuid4())
+    context_reference = {'artifact_id': 'context-1'}
+    runs.current = AsyncMock(return_value={'run_id': run_id, 'status': 'ready',
+        'context': {'authoring_revision': 'story', 'prerequisites': []},
+        'context_reference': context_reference, 'version': 3})
+    result = await runs.dispatch(project_id='project', user_id=owner_id,
+        job_key='video_generation', authoring_revision='story')
+    assert result == {'mode': 'ms.director', 'run_id': run_id,
+        'context_reference': context_reference, 'context_version': 3, 'operation': 'clips'}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('original_build', [None, 'a' * 12])
 @pytest.mark.parametrize('semantics', [None, 'storyatom.director_semantics/v2'])
-async def test_creation_replay_keeps_original_web_build_and_authorization(monkeypatch, policy, original_build, semantics):
+async def test_creation_replay_keeps_original_web_build_and_authorization(monkeypatch, original_build, semantics):
     import json
 
     class ReplayRuns(RunsDouble):
@@ -122,7 +166,7 @@ async def test_creation_replay_keeps_original_web_build_and_authorization(monkey
     stamp = fixture('context')['revision']
     stamp['budget_revision'] = db.plan['budget_revision']
     inputs = dict(project_id='test-project', user_id=db.user, run_id=str(uuid4()),
-        authoring_revision='authoring-v1', plan=db.plan, revision_stamp=stamp, review_policy=policy,
+        authoring_revision='authoring-v1', plan=db.plan, revision_stamp=stamp,
         director_contract_version=semantics)
     first = await ProductionRuns(db).create(**inputs, web_build_revision=original_build)
     # A new process hydrates cloud authority; deployment B cannot relabel A or
@@ -139,7 +183,8 @@ async def test_budget_is_authorized_without_claiming_missing_owner_outputs_exist
     db, runs, row = await setup()
     assert row['status'] == 'pending_preparation'
     assert row['context']['refs'] == {}
-    assert row['context']['prerequisites'] == ['coverage', 'catalog', 'looks', 'executor_config', 'authoring_authorization']
+    assert row['context']['prerequisites'] == [
+        'catalog', 'source', 'graph', 'executor_config', 'authoring_authorization']
     queued = await runs.dispatch(project_id='test-project', user_id=db.user, run_id=row['run_id'],
         job_key='production_prepare', authoring_revision='authoring-v1')
     assert queued['operation'] == 'prepare'
@@ -154,7 +199,7 @@ async def test_budget_is_authorized_without_claiming_missing_owner_outputs_exist
 
 
 @pytest.mark.asyncio
-async def test_typed_cloud_outputs_add_prerequisites_without_guessing_missing_looks():
+async def test_coverage_is_optional_context_and_does_not_allocate_frame_slots():
     db, runs, row = await setup()
     coverage = fixture('coverage-plan')
     coverage['budget_revision'] = row['context']['revision_stamp']['budget_revision']
@@ -164,8 +209,8 @@ async def test_typed_cloud_outputs_add_prerequisites_without_guessing_missing_lo
     coverage_ref = await put(coverage, 'intent')
     updated = await runs.attach(project_id='test-project', user_id=db.user, run_id=row['run_id'],
         expected_version=1, refs={'coverage': coverage_ref})
-    assert 'look:scene_01' in updated['context']['prerequisites']
-    assert 'coverage' not in updated['context']['prerequisites']
+    assert updated['context']['prerequisites'] == [
+        'catalog', 'source', 'graph', 'executor_config', 'authoring_authorization']
     with pytest.raises(ProductionRunError, match='context changed'):
         await runs.attach(project_id='test-project', user_id=db.user, run_id=row['run_id'], expected_version=1, refs={})
     look = fixture('look-snapshot')
@@ -234,11 +279,11 @@ async def test_wrong_owner_and_budget_revision_fail_before_run_creation():
     db.rpc.reset_mock()
     with pytest.raises(PermissionError):
         await runs.create(project_id='test-project', user_id=str(uuid4()), run_id=str(uuid4()),
-            authoring_revision='v1', plan=db.plan, revision_stamp=row['context']['revision_stamp'], review_policy='automatic_clear')
+            authoring_revision='v1', plan=db.plan, revision_stamp=row['context']['revision_stamp'])
     stamp = {**row['context']['revision_stamp'], 'budget_revision': 'different'}
     with pytest.raises(ProductionRunError, match='Budget revision'):
         await runs.create(project_id='test-project', user_id=db.user, run_id=str(uuid4()),
-            authoring_revision='v1', plan=db.plan, revision_stamp=stamp, review_policy='automatic_clear')
+            authoring_revision='v1', plan=db.plan, revision_stamp=stamp)
     db.rpc.assert_not_awaited()
 
 
@@ -256,7 +301,7 @@ async def test_replacement_claim_recovers_only_immutable_cloud_preparation_addit
     recovered = await load_claimed_run(db, project_id='test-project', user_id=db.user, binding=binding)
     assert recovered['context_reference'] == added['context_reference'] and recovered['context_version'] == 2
     assert recovered['usage_job_id'] == binding['usage_job_id']
-    changed = {**added['context'], 'review_policy': 'human_every_frame'}
+    changed = {**added['context'], 'legacy_slot_policy': 'forbidden'}
     replacement = await runs.cloud.put(project_id='test-project', user_id=db.user,
         content=canonical(changed), role='manifest', media_type='application/json')
     db.run.update(context=changed, context_reference=replacement.reference(), version=3)
@@ -264,100 +309,32 @@ async def test_replacement_claim_recovers_only_immutable_cloud_preparation_addit
         await load_claimed_run(db, project_id='test-project', user_id=db.user, binding=binding)
 
 
-async def visual_review_setup():
-    from io import BytesIO
-
-    from PIL import Image
-    db, runs, row = await setup()
-    async def put(value, role):
-        return (await runs.cloud.put(project_id='test-project', user_id=db.user,
-            content=canonical(value), role=role, media_type='application/json')).reference()
-    from tests.test_ms_executor_config import config_fixture
-    row['context']['refs']['executor_config'] = await put(config_fixture(), 'manifest')
-    db.run['context']['refs']['executor_config'] = row['context']['refs']['executor_config']
-    bible = fixture('visual-bible'); bible['approval'] = 'draft'
-    catalog = fixture('catalog'); catalog['project_id'] = 'test-project'
-    catalog['entries'] = catalog['entries'][:1]
-    stamp = row['context']['revision_stamp']
-    for key in ('story_revision', 'look_revision', 'catalog_revision'):
-        catalog[key] = stamp[key]
-    bible['look_revision'] = stamp['look_revision']
-    content = BytesIO(); Image.new('RGB', (3, 2), 'red').save(content, format='PNG')
-    image = await runs.cloud.put(project_id='test-project', user_id=db.user, content=content.getvalue(),
-        role='identity', media_type='image/png')
-    asset = catalog['entries'][0]['variants'][0]['assets'][0]
-    asset.update(artifact=image.reference(), width=3, height=2, approval='pending', look_revision=stamp['look_revision'])
-    candidate = {'format': 'ms.director_review/v1', 'stage': 'look', 'target_id': bible['bible_id'],
-        'revision_stamp': stamp, 'visual_bible_reference': await put(bible, 'look'), 'catalog_reference': await put(catalog, 'catalog')}
-    review = {'id': str(uuid4()), 'stage': 'look', 'target_id': bible['bible_id'],
-        'revision_stamp': stamp, 'candidate_reference': await put(candidate, 'manifest')}
-    runs.reviews = AsyncMock(return_value=[review])
-    return db, runs, row, review, candidate, bible, catalog, put
-
-
 @pytest.mark.asyncio
-async def test_visual_review_rechecks_exact_plate_bytes_before_recording_owner_approval():
-    db, runs, row, review, *_ = await visual_review_setup()
-    visual = await runs.look_review(project_id='test-project', user_id=db.user, row=review,
-        context={**row['context'], 'plan': db.plan})
-    assert visual['catalog']['entries'][0]['variants'][0]['assets'][0]['approval'] == 'pending'
-    assert len(visual['artifacts']) == 1
-    db.rpc.reset_mock()
-    image = next(iter(visual['artifacts'].values()))
-    db.objects[image.bucket + '/' + image.object_key] = b'changed after preview'
-    with pytest.raises(RuntimeError, match='checksum'):
-        await runs.review(project_id='test-project', user_id=db.user, run_id=row['run_id'], review_id=review['id'],
-            revision_stamp=review['revision_stamp'], decision='approved', reason='Reviewed exact shown images')
-    db.rpc.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_visual_review_blocks_unresolved_bible_and_wrong_catalog_revision():
-    db, runs, row, review, candidate, bible, catalog, put = await visual_review_setup()
-    bible['unresolved_decisions'] = ['Choose the delivery color space']
-    candidate['visual_bible_reference'] = await put(bible, 'look')
-    review['candidate_reference'] = await put(candidate, 'manifest')
-    db.rpc.reset_mock()
-    with pytest.raises(ProductionRunError, match='Resolve every visual'):
-        await runs.review(project_id='test-project', user_id=db.user, run_id=row['run_id'], review_id=review['id'],
-            revision_stamp=review['revision_stamp'], decision='approved', reason='Viewed')
-    db.rpc.assert_not_awaited()
-    catalog['story_revision'] = 'different'
-    candidate['catalog_reference'] = await put(catalog, 'catalog')
-    review['candidate_reference'] = await put(candidate, 'manifest')
-    with pytest.raises(ProductionRunError, match='authorized revision'):
-        await runs.look_review(project_id='test-project', user_id=db.user, row=review,
-            context={**row['context'], 'plan': db.plan})
-
-
-@pytest.mark.asyncio
-async def test_frame_retry_rehydrates_exact_cloud_coverage_without_scratch(tmp_path):
+async def test_frame_retry_scope_uses_durable_selected_decision_ids_without_scratch(tmp_path):
     from shutil import rmtree
     db, runs, row = await setup()
-    coverage = fixture('coverage-plan')
-    coverage['budget_revision'] = row['context']['revision_stamp']['budget_revision']
-    coverage['coverage_revision'] = row['context']['revision_stamp']['coverage_revision']
-    source_event = coverage['frame_intents'][0]['evt_ids'][0]
-    target = coverage['frame_intents'][0]['frame_id']
-    ref = (await runs.cloud.put(project_id='test-project', user_id=db.user,
-        content=canonical(coverage), role='intent', media_type='application/json')).reference()
+    decision_id = str(uuid4())
     context = deepcopy(row['context'])
-    context['refs']['coverage'] = ref
     context['prerequisites'] = []
     context_ref = (await runs.cloud.put(project_id='test-project', user_id=db.user,
         content=canonical(context), role='manifest', media_type='application/json')).reference()
     db.run.update(context=context, context_reference=context_ref, status='ready')
+    async def rpc(name, args):
+        if name == 'morpheuswire_director_moment_snapshot':
+            return {'moments': [{'decision_reference': {'decision_id': decision_id}}]}
+        return await db.call(name, args)
+    db.rpc = AsyncMock(side_effect=rpc)
     binding = {'mode': 'ms.director', 'run_id': row['run_id'], 'context_reference': context_ref,
         'context_version': 1, 'operation': 'frames', 'authoring_revision': 'authoring-v1',
         'job_id': str(uuid4()), 'fence_token': str(uuid4()), 'fence_version': 1,
-        'usage_job_id': str(uuid4()), 'only': [source_event]}
+        'usage_job_id': str(uuid4()), 'only': [decision_id]}
     scratch = tmp_path / 'discarded-worker'
     scratch.mkdir()
-    (scratch / 'wrong-coverage.json').write_text('{}')
+    (scratch / 'stale-slot-lane.json').write_text('{}')
     rmtree(scratch)
     restored = await load_claimed_run(db, project_id='test-project', user_id=db.user, binding=binding)
-    assert restored['only'] == [target]
-    assert binding['only'] == [source_event]
-    binding['only'] = [source_event, 'evt_unmapped']
-    restored = await load_claimed_run(db, project_id='test-project', user_id=db.user, binding=binding)
-    assert restored['only'] == [target]
+    assert restored['only'] == [decision_id]
+    assert binding['only'] == [decision_id]
+    binding['only'] = [str(uuid4())]
+    with pytest.raises(ProductionRunError, match='durable Morpheus Director decision'):
+        await load_claimed_run(db, project_id='test-project', user_id=db.user, binding=binding)

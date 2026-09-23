@@ -10,10 +10,10 @@ from pipeline.production.runs import ProductionRunError, ProductionRuns
 def director_failure_fields(value: dict, *, waiting: bool = False) -> dict:
     """Project actor ownership without calling every machine failure human input."""
     status = value['status']
-    if status == 'complete':
+    if status in {'complete', 'generated'}:
         return {'failureClass': None, 'failureCause': None, 'retryable': False, 'requiresUserInput': False}
     classification = value.get('runtime_classification') or {}
-    human = (status == 'pending_review' or value.get('requires_user_input') is True
+    human = (value.get('requires_user_input') is True
         or classification.get('requires_user_input') is True
         or value.get('repairability') == 'human_input_required') and not waiting
     machine_class = classification.get('class') or (
@@ -54,7 +54,8 @@ async def stop_unsubmitted_director(persistence, *, binding: dict, user_id: str,
 
 async def reconcile_director_usage(persistence, *, binding: dict, user_id: str, project_id: str,
                                    job_key: str, current_usage_id: str | None,
-                                   already_settled_ids: set[str] | None = None) -> set[str]:
+                                   already_settled_ids: set[str] | None = None,
+                                   settlement_summary: dict | None = None) -> set[str]:
     from core.economy_settlement import settle_postpaid_usage_job
     attempts = await persistence.select_rows('morpheuswire_production_attempts', filters={
         'run_id': 'eq.' + binding['run_id'], 'usage_job_id': 'not.is.null'}, columns='usage_job_id')
@@ -65,6 +66,42 @@ async def reconcile_director_usage(persistence, *, binding: dict, user_id: str, 
         result = await settle_postpaid_usage_job(user_id, f'{project_id}:{job_key}', usage_job_id=usage_id)
         if result is None:
             raise RuntimeError('Director wallet reconciliation did not persist its settlement')
+        charged = int(result.get('charged_credits') or result.get('actual_credits') or 0)
+        actual_cost = float(result.get('actual_base_cost_usd') or result.get('billable_usd') or 0.0)
+        if charged or actual_cost:
+            route = result.get('cost_route') or result.get('cost_basis')
+            await persistence.rpc('morpheuswire_append_progressive_run_event', {
+                'p_run_id': binding['run_id'],
+                'p_event_id': 'director_cost_reconciled:' + usage_id,
+                'p_kind': 'director_cost_settled',
+                'p_operation_id': 'reconciled:' + usage_id,
+                'p_usage_job_id': usage_id,
+                'p_metadata': {'format': 'ms.director_cost_settled/v1', 'settlement': {
+                    'usageJobId': usage_id, 'attemptId': 'reconciled:' + usage_id,
+                    'operationId': 'reconciled:' + usage_id,
+                    'creditFee': charged, 'providerActualCostUsd': actual_cost,
+                    'costRoutes': [route] if route else [],
+                    'components': [{'component': 'director_tokens', 'usage_job_id': usage_id,
+                        'credit_fee': charged, 'provider_actual_cost_usd': actual_cost,
+                        'already_settled': bool(result.get('reason') == 'no_delta')}],
+                }},
+            })
+        if settlement_summary is not None:
+            settlement_summary.setdefault('credit_fee', 0)
+            settlement_summary.setdefault('provider_actual_cost_usd', 0.0)
+            settlement_summary.setdefault('cost_routes', [])
+            settlement_summary.setdefault('settlements', [])
+            settlement_summary['credit_fee'] += charged
+            settlement_summary['provider_actual_cost_usd'] += actual_cost
+            route = result.get('cost_route') or result.get('cost_basis')
+            if route and route not in settlement_summary['cost_routes']:
+                settlement_summary['cost_routes'].append(route)
+            settlement_summary['settlements'].append({
+                'usage_job_id': usage_id,
+                'credit_fee': charged,
+                'provider_actual_cost_usd': round(actual_cost, 10),
+                'cost_route': route,
+            })
     return usage_ids
 
 
@@ -91,7 +128,7 @@ def parse_director_result(lines: list[str], *, run_id: str, operation: str, exit
     value = values[0]
     if value.get('run_id') != run_id or value.get('stage') != operation:
         raise ProductionRunError('Director result differs from the claimed run/stage')
-    if value.get('status') not in {'complete', 'pending_review', 'awaiting_provider', 'awaiting_reservation', 'needs_input'}:
+    if value.get('status') not in {'complete', 'generated', 'awaiting_provider', 'awaiting_reservation', 'needs_input'}:
         raise ProductionRunError('Unknown director terminal state')
     if exit_code != (0 if value['status'] == 'complete' else 75):
         raise ProductionRunError('Director exit status contradicts its terminal result')
@@ -105,9 +142,28 @@ async def durable_progress(persistence, *, project_id: str, user_id: str, run_id
     row = await runs.get(project_id=project_id, user_id=user_id, run_id=run_id)
     if operation == 'prepare':
         return {'done': int(row['status'] == 'ready'), 'expected': 1}
-    table = 'morpheuswire_production_frame_slots' if operation == 'frames' else 'morpheuswire_production_clip_slots'
-    slots = await persistence.select_rows(table, filters={'run_id': 'eq.' + run_id}, columns='accepted_take_id')
-    return {'done': sum(bool(slot.get('accepted_take_id')) for slot in slots), 'expected': len(slots)}
+    if operation == 'frames':
+        snapshot = await persistence.rpc('morpheuswire_director_moment_snapshot', {
+            'p_run_id': run_id, 'p_owner_user_id': user_id})
+        moments = snapshot.get('moments') or []
+        done = sum(bool(item.get('generated_media_id') and
+            (item.get('generated_media') or {}).get('id') == item.get('generated_media_id')) for item in moments)
+        finished = snapshot.get('finished')
+        expected = done if finished else None
+        if not finished:
+            context = row.get('context') or {}
+            plan = context.get('plan') or {}
+            cap = plan.get('runaway_request_fuse')
+            cap = cap // 2 if type(cap) is int else plan.get('upper_frames') or plan.get('image_attempt_cap')
+            guidance = context.get('production_guidance') or {}
+            if type(cap) is int and type(guidance.get('desired_frame_count')) is int:
+                cap = min(cap, guidance['desired_frame_count'])
+            expected = cap if type(cap) is int and cap >= 0 else done
+        return {'done': done, 'expected': expected, 'finished': bool(finished),
+            'frame_budget': (finished or {}).get('frame_budget')}
+    table = 'morpheuswire_production_clip_slots'
+    slots = await persistence.select_rows(table, filters={'run_id': 'eq.' + run_id}, columns='generated_media_id')
+    return {'done': sum(bool(slot.get('generated_media_id')) for slot in slots), 'expected': len(slots)}
 
 
 async def verify_director_result(persistence, *, project_id: str, user_id: str, binding: dict, value: dict,
@@ -117,26 +173,29 @@ async def verify_director_result(persistence, *, project_id: str, user_id: str, 
     budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id, run_id=binding['run_id'])
     counts = await durable_progress(persistence, project_id=project_id, user_id=user_id,
         run_id=binding['run_id'], operation=binding['operation'])
-    if value['status'] == 'complete':
-        if not counts['expected'] or counts['done'] != counts['expected']:
-            raise ProductionRunError('Director declared completion before every required cloud output was accepted')
+    if value['status'] == 'generated':
+        if binding['operation'] not in {'frames', 'clips'}:
+            raise ProductionRunError('Only a media lane can report generated progress')
+        if counts['done'] < 1 or (binding['operation'] == 'frames' and counts.get('finished')):
+            raise ProductionRunError('Generated progress must record one unfinished durable media step')
         if (value['completed'], value['total']) != (counts['done'], counts['expected']):
-            raise ProductionRunError('Director completion counts differ from durable acceptance')
-        if binding['operation'] == 'clips' and row['context'].get('review_policy') == 'automatic_clear':
+            raise ProductionRunError('Generated progress counts differ from durable generated-media facts')
+    elif value['status'] == 'complete':
+        if binding['operation'] == 'frames':
+            if value['status'] == 'complete' and not counts.get('finished'):
+                raise ProductionRunError('Frame Director completion is missing its durable finished decision')
+            if counts['done'] != counts['expected']:
+                raise ProductionRunError('Frame Director progress differs from durable selected-moment media facts')
+        elif not counts['expected'] or counts['done'] != counts['expected']:
+            raise ProductionRunError('Director declared completion before every required cloud output was durably generated')
+        if (value['completed'], value['total']) != (counts['done'], counts['expected']):
+            raise ProductionRunError('Director completion counts differ from durable generated-media facts')
+        if binding['operation'] == 'clips':
             if not value.get('assembly_reference'):
                 raise ProductionRunError('Automatic video completion requires durable final assembly')
             from pipeline.production.autonomous_output import verify
             await verify(persistence, runs, project_id=project_id, user_id=user_id,
                 run_id=binding['run_id'], reference=value['assembly_reference'])
-    elif value['status'] == 'pending_review':
-        if row['context'].get('review_policy') == 'automatic_clear' and binding['operation'] in {'frames', 'clips'}:
-            raise ProductionRunError('Autonomous media cannot wait for a human decision')
-        reviews = await runs.reviews(project_id=project_id, user_id=user_id, run_id=binding['run_id'])
-        matching = [item for item in reviews if item['id'] == value.get('review_id')]
-        if (not matching or matching[0]['decision'] != 'pending'
-                or matching[0]['target_id'] != value.get('target_id')
-                or matching[0]['revision_stamp'] != budget['revision_stamp']):
-            raise ProductionRunError('Director wait has no exact pending owner review')
     elif value['status'] == 'awaiting_reservation':
         await verify_reservation_retry(persistence, runs=runs, project_id=project_id, user_id=user_id,
             binding=binding, value=value, budget=budget, job=job)
@@ -146,12 +205,7 @@ async def verify_director_result(persistence, *, project_id: str, user_id: str, 
         if not attempts:
             raise ProductionRunError('Provider wait has no durable submitted or uncertain attempt')
     else:
-        rejected = []
-        if value.get('review_id'):
-            rejected = [item for item in await runs.reviews(project_id=project_id, user_id=user_id, run_id=binding['run_id'])
-                        if item['id'] == value['review_id'] and item['decision'] == 'rejected'
-                        and item['revision_stamp'] == budget['revision_stamp']]
-        if not value.get('diagnostic_reference') and not row['context']['prerequisites'] and not rejected:
+        if not value.get('diagnostic_reference') and not row['context']['prerequisites']:
             raise ProductionRunError('Input wait must identify durable missing prerequisites or a diagnostic')
     diagnostic = None
     if value.get('diagnostic_reference'):

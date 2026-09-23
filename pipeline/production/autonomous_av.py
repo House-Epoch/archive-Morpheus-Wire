@@ -23,7 +23,7 @@ class ProductionAVObservation(PaidAVObservation):
                 or value.get('project_id') != project_id or value.get('owner_user_id') != user_id
                 or value.get('run_id') != run_id or value.get('source_reference') != source
                 or value.get('request_profile_ids') != [AV] or value.get('actor') != 'machine'
-                or value.get('policy') != 'automatic_clear' or value.get('reviewer_user_id') is not None
+                or value.get('reviewer_user_id') is not None
                 or value.get('automatic_acceptance') is not False or value.get('evidence_sha256') != EVIDENCE_SHA):
             raise AVAuditError('Exact production audiovisual authorization required')
         if await self._read(project_id, user_id, value['evidence_reference']) != EVIDENCE:
@@ -33,8 +33,8 @@ class ProductionAVObservation(PaidAVObservation):
                 'run_id': 'eq.'+run_id, 'project_id': 'eq.'+project_id,
                 'owner_user_id': 'eq.'+user_id, 'limit': '1'})
             if (len(rows) != 1 or rows[0]['status'] == 'closed'
-                    or rows[0]['context'].get('review_policy') != 'automatic_clear'):
-                raise AVAuditError('Autonomous production authorization is no longer active')
+                    ):
+                raise AVAuditError('Production authorization is no longer active')
         return value
 
 
@@ -78,7 +78,7 @@ async def observe_clip(runtime, *, artifact_reference, input_reference, request_
             'project_id': runtime.identity['project_id'], 'owner_user_id': runtime.identity['user_id'],
             'run_id': runtime.identity['run_id'], 'source_reference': artifact_reference,
             'director_input_reference': input_reference, 'request_reference': request_reference,
-            'request_profile_ids': [AV], 'actor': 'machine', 'policy': 'automatic_clear',
+            'request_profile_ids': [AV], 'actor': 'machine',
             'reviewer_user_id': None, 'automatic_acceptance': False,
             'evidence_reference': evidence, 'evidence_sha256': EVIDENCE_SHA,
             'revision_stamp': snapshot['revision_stamp'], 'recorded_at': runtime.config['recorded_at']})

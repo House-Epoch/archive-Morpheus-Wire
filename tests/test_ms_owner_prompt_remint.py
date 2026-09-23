@@ -17,7 +17,7 @@ from pipeline.directing.intent_authoring import (
     _settled_clip_owner_contract_failure,
 )
 from pipeline.directing.media import DirectorMediaLimits
-from pipeline.directing.prompts import AssembledDirector
+from pipeline.directing.prompts import AssembledDirector, DirectorInputError
 
 
 def _sha(text: str) -> str:
@@ -223,7 +223,7 @@ async def test_finish_owner_does_not_remint_when_clip_lane_attached(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_prepare_prompt_remint_uses_distinct_target_and_contract_repair(monkeypatch):
+async def test_retired_clip_owner_remint_cannot_run_in_visual_preparation(monkeypatch):
     """owner_prompt_remint appends a live-digest target and reserves as contract_repair."""
     live_sha = 'b' * 64
     attempt_targets = []
@@ -326,16 +326,14 @@ async def test_prepare_prompt_remint_uses_distinct_target_and_contract_repair(mo
     monkeypatch.setattr('pipeline.directing.contract_version.version_fields', lambda ctx: {})
     monkeypatch.setattr('pipeline.directing.contract_version.version', lambda ctx: False)
 
-    result = await owner.prepare_claimed_production(runtime, owner_prompt_remint={
-        'original_attempt_id': str(uuid4()),
-        'live_instruction_sha256': live_sha,
-        'reason': 'test remint',
-    })
-    assert result == {'status': 'awaiting_provider'}
-    assert attempt_targets == ['authoring_clip_performance_prompt_' + live_sha[:16]]
-    reserved = paid_holder['owner'].reserve.await_args.kwargs
-    assert reserved['repair'] is True
-    assert reserved['purpose'] == 'contract_repair'
+    with pytest.raises(DirectorInputError, match='requires its own clip_performance preparation'):
+        await owner.prepare_claimed_production(runtime, owner_prompt_remint={
+            'original_attempt_id': str(uuid4()),
+            'live_instruction_sha256': live_sha,
+            'reason': 'test remint',
+        })
+    assert attempt_targets == []
+    assert paid_holder == {}
 
 
 @pytest.mark.asyncio

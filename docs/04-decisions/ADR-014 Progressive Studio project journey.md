@@ -28,6 +28,13 @@ This is a presentation decision only. Existing workflow gates, project status
 contracts, durable state, spend authorization, Director execution, media
 acceptance and retry semantics remain authoritative.
 
+For the current Morpheus sequential frame/video runtime, durable Director
+decisions and generated-media facts are the progression authority described in
+[[MS Frame Director Runtime]]. The older acceptance/retry phrasing here applies
+only to paths that still implement those states; it does not add an acceptance
+gate to selected-moment generation. Progressive previews identify the generated
+media fact UUID, while the authored scene/clip target remains event metadata.
+
 ## Runtime boundary
 
 The shell may translate internal state into client language, but it does not

@@ -120,8 +120,8 @@ def build_production_workspace_output(project_id: str, project_dir: Path, projec
             ('clips-zip', 'video', 'archive', 'Video clips ZIP', 'clips', 'video/clips.zip')):
         complete = projection[stage + '_complete'] and not projection['stale']
         missing = projection[stage + '_missing']
-        message = ('Every accepted ' + stage[:-1] + ' in the authored run order.' if complete else
-            'Waiting for current accepted ' + stage + (': ' + ', '.join(missing) if missing else ' and authored lane preparation.'))
+        message = ('Every generated ' + stage[:-1] + ' in the authored run order.' if complete else
+            'Waiting for current generated ' + stage + (': ' + ', '.join(missing) if missing else ' and authored lane preparation.'))
         rows.append(_output_item(item_id=item_id, form=form, scope='film' if stage == 'clips' else None,
             kind=kind, label=label, description=message,
             url=f'/api/projects/{project_id}/{endpoint}' if complete else None, count=len(projection[stage])))

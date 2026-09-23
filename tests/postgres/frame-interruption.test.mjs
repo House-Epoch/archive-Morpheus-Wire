@@ -139,7 +139,7 @@ test('lost submission identity retains the exact hold and every duplicate Resume
   assert.equal((await db.query('select held_micro_usd from morpheuswire_production_budgets where id=$1',[row.id])).rows[0].held_micro_usd,15000);
 });
 
-test('empty-worker RPC replay yields one wallet debit, one budget settlement, one accepted frame and the next ordered slot',async()=>{
+test('paid frame recovery preserves one generated artifact without creating review or acceptance state',async()=>{
   const row=await fixture(),old={...row};
   await rotate(row);
   await assert.rejects(begin(old),/stale_fence/);
@@ -175,36 +175,18 @@ test('empty-worker RPC replay yields one wallet debit, one budget settlement, on
   const settled=await Promise.all(Array.from({length:5},()=>rpc('settle_media_request',settlement)));
   assert.ok(settled.every(v=>v.status==='complete'));
   assert.equal((await rpc('economy_reserve_media_item',row.reserve,'')).reason,'already_settled');
-  const observer=await agent(row,'frame-1:observer',{deferSettlement:true});
   await rotate(row);
-  assert.equal((await recover(row,observer.attempt)).attempt.status,'submitted');
-  const record={format:'morpheus.frame_acceptance/v1',intent_sha256:sha,operation:'generate',input:row.input,
-    direction:director.output,observation:observer.output,artifact:output,director_attempt_id:director.attempt,
-    image_attempt_id:row.attempt,observer_attempt_id:observer.attempt,
-    review:{mode:'human',reason:'Synthetic explicit owner review',reviewer_user_id:owner}};
-  const take=randomUUID(),args=[row.id,owner,take,'frame-1',stamp,'board-after-frame-1',null,record,row.job,row.fence,row.version];
-  await assert.rejects(rpc('commit_frame_acceptance',args),/attempt_unsettled: observer/);
-  assert.equal((await rpc('production_board_snapshot',[row.id,owner])).next_frame_id,'frame-1');
-  await rpc('settle_director_request',observer.settlement);await rpc('settle_director_request',observer.settlement);
-  assert.equal((await recover(row,observer.attempt)).attempt.artifact_id,observer.output.artifact_id);
-  const committed=await Promise.all(Array.from({length:5},()=>rpc('commit_frame_acceptance',args)));
-  assert.equal(committed.filter(v=>!v.replayed).length,1);
-  await rotate(row);args[9]=row.fence;args[10]=row.version;
-  assert.equal((await rpc('commit_frame_acceptance',args)).replayed,true);
+  assert.equal((await recover(row)).attempt.artifact_id,output.artifact_id);
   const snapshot=await rpc('production_board_snapshot',[row.id,owner]);
-  assert.equal(snapshot.next_frame_id,'frame-2');
-  assert.equal(snapshot.slots[0].accepted_take_id,take);assert.equal(snapshot.slots[1].accepted_take_id,null);
-  assert.equal(snapshot.revision_stamp.board_revision,'board-after-frame-1');
-  const accepted=(await db.query('select record from morpheuswire_production_frame_acceptances where id=$1',[take])).rows[0].record;
-  assert.deepEqual(accepted.artifact,output);assert.deepEqual(accepted.observation,observer.output);
+  assert.equal(snapshot.next_frame_id,'frame-1');
+  assert.equal(snapshot.slots[0].accepted_take_id,null);
+  assert.equal((await db.query('select count(*)::int n from morpheuswire_production_frame_acceptances where run_id=$1',[row.id])).rows[0].n,0);
   const ledger=(await db.query('select * from morpheuswire_credit_transactions where reference_id=$1',[row.wallet])).rows;
   assert.equal(ledger.length,1);assert.equal(Number(ledger[0].credits),-1);
   const usage=(await db.query('select * from morpheuswire_token_usage where usage_job_id in ($1,$2)',[row.usage,row.activeUsage])).rows;
-  assert.equal(usage.length,3);assert.equal(usage.filter(v=>v.billing_item_id===row.wallet).length,1);
+  assert.equal(usage.length,2);assert.equal(usage.filter(v=>v.billing_item_id===row.wallet).length,1);
   assert.equal(usage.find(v=>v.id===row.attempt).usage_job_id,row.usage);
-  assert.equal(usage.find(v=>v.id===observer.attempt).usage_job_id,row.activeUsage);
   const budget=(await db.query('select * from morpheuswire_production_budgets where id=$1',[row.id])).rows[0];
-  assert.equal(budget.held_micro_usd,0);assert.equal(budget.committed_micro_usd,15002);
+  assert.equal(budget.held_micro_usd,0);assert.equal(budget.committed_micro_usd,15001);
   assert.deepEqual((await db.query('select * from morpheuswire_media_creation_usages where attempt_id=$1',[row.attempt])).rows[0],row.creation);
-  assert.equal((await db.query('select count(*)::int n from morpheuswire_production_frame_acceptances where run_id=$1',[row.id])).rows[0].n,1);
 });

@@ -152,6 +152,13 @@ drops it) and remains only as the tier the lane reports for itself.
 
 ## Money safety (never relax these)
 
+For Morpheus Director frame/video production, the current decision and
+postpaid-settlement model is specified in [[MS Frame Director Runtime]] and
+[[ADR-013 Sequential Director production without creative budget plans]]. It
+does not use the legacy MS maximum-tariff reservation or acceptance pause below.
+The generic per-item media debit remains authoritative and must not be charged
+again when included in a combined progressive cost summary.
+
 1. **No provider call without an authorized plan** for the current authoring
    revision. Stale or underfunded authorizations fail closed.
 2. **Per-item post-paid billing.** `economy_reserve_media_item` takes only an

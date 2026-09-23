@@ -12,7 +12,6 @@ import pipeline.directing.intent_authoring as owner
 from pipeline.directing.catalog_pdf import storyboard_catalog_layout
 from pipeline.directing.media import DirectorMediaLimits
 from pipeline.directing.prompts import DirectorInputError
-from pipeline.directing.rolling_frame_board import prepare_rolling_frame_board
 from pipeline.directing.visual_preparation import build_visual_owner_catalog
 from pipeline.directing.paid import request_for
 from pipeline.export_archives import (
@@ -26,7 +25,6 @@ from pipeline.export_archives import (
 from pipeline.production.board import canonical
 from tests.test_ms_paid_director import route
 from tests.test_ms_director_media import fixture, pixels
-from tests.test_ms_rolling_frame_board import history
 from tests.test_ms_visual_preparation import setup as visual_setup
 
 
@@ -92,7 +90,7 @@ async def _harbor_catalog(runtime, cloud, count=33):
 
 @pytest.mark.asyncio
 async def test_reference_catalog_pdf_packages_every_active_plate(monkeypatch):
-    runtime, _, _, _ = await visual_setup(monkeypatch)
+    runtime, _, _ = await visual_setup(monkeypatch)
     catalog, plates = await _harbor_catalog(runtime, runtime.cloud, 33)
     delivery = await build_visual_owner_catalog(runtime)
     assert delivery['format'] == 'ms.visual_owner_catalog/v1'
@@ -126,7 +124,7 @@ async def test_reference_catalog_pdf_packages_every_active_plate(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_visual_owner_prepare_uses_reference_pdf_instead_of_thirty_three_images(monkeypatch):
-    runtime, _, _, _ = await visual_setup(monkeypatch)
+    runtime, _, _ = await visual_setup(monkeypatch)
     _, plates = await _harbor_catalog(runtime, runtime.cloud, 33)
     delivery = await build_visual_owner_catalog(runtime)
     text = 'Complete canonical source. Never trim this sentence.'
@@ -181,37 +179,3 @@ async def test_visual_owner_prepare_uses_reference_pdf_instead_of_thirty_three_i
             runtime_context={**bound, 'visual_catalog': None,
                 'reference_images': [{'reference': plate.reference(), 'source_ids': ['cast_plate_0']}
                     for plate in plates]}, limits=limits)
-
-
-@pytest.mark.asyncio
-async def test_frames_catalog_pdf_packages_current_accepted_takes_and_rebuilds(monkeypatch):
-    runtime, state, target, cloud, _, first, second = await history(monkeypatch)
-    first_pass = await prepare_rolling_frame_board(runtime, target, state, 2)
-    catalog = first_pass['scene_storyboard']['frames_catalog']
-    assert catalog['format'] == 'ms.frames_catalog/v1'
-    assert catalog['layout'] == storyboard_catalog_layout()
-    assert catalog['panel_order'] == ['panel_1', 'panel_2']
-    assert [row['page'] for row in catalog['page_images']] == [1]
-    assert [row['frame_id'] for row in catalog['panels']] == ['frame_0002', 'frame_0003']
-    assert [row['artifact_id'] for row in catalog['panels']] == [first.artifact_id, second.artifact_id]
-    assert catalog['panels'][0]['logical_paths'] and catalog['panels'][0]['entity_ids']
-    _, pdf = await cloud.read(project_id='test-project', user_id=runtime.identity['user_id'],
-        artifact_id=catalog['document']['artifact_id'])
-    assert pdf.startswith(b'%PDF-')
-    assert len(PdfReader(BytesIO(pdf)).pages) == 1
-    assert first_pass == await prepare_rolling_frame_board(runtime, target, state, 2)
-    replacement = await cloud.put(project_id='test-project', user_id=runtime.identity['user_id'],
-        content=pixels('green', (64, 48)), role='frame', media_type='image/png')
-    slot = state['slots'][1]
-    record = slot['acceptance']['record']
-    observation = await runtime.read(record['observation'], 'observation')
-    observation.update(artifact_id=replacement.artifact_id)
-    observation['evidence'][0]['artifact_id'] = replacement.artifact_id
-    stored = await cloud.put(project_id='test-project', user_id=runtime.identity['user_id'],
-        content=canonical(observation), media_type='application/json', role='observation')
-    record['artifact'] = replacement.reference()
-    record['observation'] = stored.reference()
-    rebuilt = await prepare_rolling_frame_board(runtime, target, state, 2)
-    rebuilt_catalog = rebuilt['scene_storyboard']['frames_catalog']
-    assert rebuilt_catalog['document'] != catalog['document']
-    assert [row['artifact_id'] for row in rebuilt_catalog['panels']] == [first.artifact_id, replacement.artifact_id]
