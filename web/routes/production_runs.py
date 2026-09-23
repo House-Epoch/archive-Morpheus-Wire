@@ -10,7 +10,6 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from pipeline.directing.video_routes import validate_compiled_video_request
 from pipeline.production.runs import (
     ProductionRunError,
     ProductionRuns,
@@ -19,22 +18,6 @@ from pipeline.production.runs import (
     production_director_enabled,
 )
 
-LOOK_REPAIR_MESSAGES = {
-    'automatic_look_repair_requires_input': 'Machine Look could not approve the current visual draft. A human decision is needed.',
-    'automatic_look_repair_capability_blocked': 'Machine Look could not approve the current visual draft. A renderer capability issue is blocking production.',
-    'automatic_look_repair_spend_unavailable': 'Machine Look could not approve the current visual draft. Spending authorization is exhausted.',
-    'automatic_look_repair_attempt_limit_reached': 'Machine Look could not approve the current visual draft. The retry limit was reached.',
-    'automatic_look_repair_request_fuse_reached': 'Machine Look could not approve the current visual draft. The request fuse was reached.',
-    'automatic_look_repair_budget_exhausted': 'Machine Look could not approve the current visual draft. Legacy repair allowance is exhausted.',
-}
-
-
-def look_repair_message(reason: str) -> str:
-    if reason in LOOK_REPAIR_MESSAGES:
-        return LOOK_REPAIR_MESSAGES[reason]
-    if str(reason).startswith('automatic_look_repair_'):
-        return 'Machine Look could not approve the current visual draft. Visual contract repair is needed.'
-    return str(reason)
 
 
 class StrictRequest(BaseModel):
@@ -45,11 +28,12 @@ class RunRequest(StrictRequest):
     mode: Literal['ms.director']
     run_id: UUID
     authoring_revision: str = Field(min_length=1, max_length=220)
-    review_policy: Literal['automatic_clear'] = 'automatic_clear'
     refs: dict[str, Any] = Field(default_factory=dict)
     director_contract_version: Literal['storyatom.director_semantics/v2'] | None = None
     authorize_clip_timing: bool = True
     scope: str = Field(min_length=1, max_length=120)
+    preferred_video_duration_ms: int = Field(default=5000, ge=1000, le=8000)
+    video_brief: str | None = Field(default=None, max_length=4000)
 
 
 class ArtifactRequest(StrictRequest):
@@ -66,11 +50,6 @@ class ReplacementRequest(CloseRequest):
     attempt_id: UUID
     acknowledge_uncertain_charge: Literal[True]
     failure_kind: Literal['provider_storage_limit', 'provider_response_unavailable'] = 'provider_storage_limit'
-
-
-class AutomaticPolicyRequest(CloseRequest):
-    amendment_id: UUID
-    review_policy: Literal['automatic_clear']
 
 
 def storage_replacement_target(detail: dict, *, failure_kind: str = 'provider_storage_limit') -> str | None:
@@ -103,12 +82,6 @@ class StageRequest(StrictRequest):
     authorize: Literal[True]
 
 
-class ReviewRequest(StrictRequest):
-    revision_stamp: dict[str, Any]
-    decision: Literal['approved', 'rejected']
-    reason: str = Field(min_length=1, max_length=8000)
-
-
 @dataclass(frozen=True)
 class ProductionRunRouteDependencies:
     assert_project: Callable[[str], Path]
@@ -118,46 +91,6 @@ class ProductionRunRouteDependencies:
     spawn_pipeline_phase_job: Callable[..., Awaitable[dict[str, Any]]]
     bootstrap: Callable[[str], Awaitable[dict[str, Any]]]
     web_build_revision: Callable[[], str]
-
-
-async def enrich_clip_review(runs: ProductionRuns, *, project_id: str, actor: str,
-                            review: dict, candidate: dict, observation: dict) -> dict:
-    """Read the exact saved renderer decision; this read never starts work."""
-    acceptance = candidate.get('acceptance') or {}
-    if (candidate.get('format') != 'ms.director_review/v1' or candidate.get('stage') != 'clips'
-            or candidate.get('target_id') != review['target_id']
-            or candidate.get('revision_stamp') != review['revision_stamp']
-            or acceptance.get('clip_id') != review['target_id']
-            or acceptance.get('expected_revision_stamp') != review['revision_stamp']
-            or acceptance.get('artifact_reference') != candidate.get('artifact_reference')
-            or acceptance.get('observation_reference') != candidate.get('observation_reference')
-            or not acceptance.get('direction_reference') or not acceptance.get('request_reference')):
-        raise ProductionRunError('Clip explanation differs from the exact review candidate')
-    decision = await runs._json(project_id, actor, acceptance['direction_reference'], 'observation', 'VideoToolDecision')
-    envelope = decision['envelope']
-    direction = envelope['result']
-    if (envelope['status'] != 'ready' or envelope['agent_role'] != 'video_director' or not direction
-            or direction['clip_id'] != review['target_id'] or direction['revision'] != review['revision_stamp']
-            or envelope['context_id'] != direction['context_manifest_id']
-            or envelope['decision_summary'] != direction['decision_summary']
-            or observation.get('context_manifest_id') != envelope['context_id']
-            or observation.get('intent_id') != review['target_id']
-            or observation.get('artifact_id') != candidate['artifact_reference']['artifact_id']):
-        raise ProductionRunError('Clip explanation differs from the reviewed clip or observation')
-    request = validate_compiled_video_request(await runs._json(project_id, actor, acceptance['request_reference'], 'manifest'))
-    selection = decision['selection']
-    if (request['route_id'] != selection['route_id'] or request['request_profile_id'] != selection['request_profile_id']
-            or request['visual_input_mode'] != selection['visual_input_mode']
-            or request['profile']['operation'] != direction['operation']
-            or request['branch_revision'] != review['revision_stamp']
-            or request['selected_frame_ids'] != direction['selected_frame_ids']
-            or request['timing']['target_duration_ms'] != direction['target_duration_ms']
-            or [(item['artifact_id'], item['role']) for item in request['references']]
-                != [(item['artifact_id'], item['role']) for item in direction['references']]):
-        raise ProductionRunError('Clip explanation differs from the exact rendered request')
-    profile = request['profile']
-    return {'video_direction': decision, 'renderer': {key: profile[key] for key in (
-        'provider', 'model', 'request_profile_id', 'route_id', 'operation')}}
 
 
 def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRouter:
@@ -180,13 +113,15 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
     async def automatic_preflight(project_id: str, actor: str, authoring_revision: str) -> float:
         from core.economy import economy_preflight_gate
         from core.economy_settlement import economy_enabled, get_economy_persistence
+        from core.spend_guard import job_start_minimum_credits
         from pipeline.media.billing import per_item_media_billing_enabled
         from pipeline.production.automatic_policy import cloud_dispatch_revision
         if not per_item_media_billing_enabled() or not economy_enabled() or get_economy_persistence() is None:
             raise ProductionRunError('Automatic production requires active per-item billing and wallet reconciliation')
         cloud_dispatch_revision()
         gate = await economy_preflight_gate(actor, project_id + ':production_prepare',
-            estimated_base_cost_usd=0.05, authoring_revision=authoring_revision)
+            estimated_base_cost_usd=0.0, min_hold_credits=job_start_minimum_credits(),
+            authoring_revision=authoring_revision)
         if not gate.allowed or gate.audit_only:
             raise HTTPException(402, 'The wallet cannot fund the next provider request')
         return float(gate.balance_credits or 0)
@@ -278,10 +213,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                 raise ProductionRunError('Authored scenes are required before sequential production')
             if not draft.get('tariff_revision') or not draft.get('capability_revision'):
                 raise ProductionRunError('Server pricing or capabilities changed; refresh before starting')
-            if req.review_policy == 'automatic_clear':
-                balance = await automatic_preflight(project_id, actor, req.authoring_revision)
-            else:
-                balance = 0.0
+            balance = await automatic_preflight(project_id, actor, req.authoring_revision)
             from pipeline.production.spend_envelope import (
                 build_spend_authorization,
                 credits_to_authorized_micro_usd,
@@ -308,8 +240,8 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                     'composition', 'focus', 'performance', 'motion_phase', 'reference_selection', 'camera_motion'], 'locks': []},
                 'clip_policy': {'allowed_changes': ['operation', 'selected_frame_ids', 'references',
                     'camera_motion', 'performance', 'transition', 'target_duration_ms'], 'locks': []},
-                'approved_omission_chr_ids': [], 'permitted_treatments_by_chr': {},
-                'reason': 'Sequential Director production from current story and accepted media.'}
+                 'approved_omission_chr_ids': [], 'permitted_treatments_by_chr': {},
+                 'reason': 'Sequential Director production from current story and durable generated media.'}
             if not req.authorize_clip_timing:
                 policy['clip_policy']['allowed_changes'] = [item for item in policy['clip_policy']['allowed_changes']
                     if item != 'target_duration_ms']
@@ -317,8 +249,11 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                 content=canonical(policy), media_type='application/json', role='manifest')).reference()
             return await runs.create(project_id=project_id, user_id=actor, run_id=str(req.run_id),
                 authoring_revision=req.authoring_revision, plan=plan, revision_stamp=stamp,
-                review_policy=req.review_policy, refs=refs,
+                refs=refs,
                 desired_frame_count=draft.get('desired_frame_count'),
+                preferred_video_duration_ms=req.preferred_video_duration_ms,
+                video_brief=req.video_brief,
+                video_duration_selectable=req.authorize_clip_timing,
                 web_build_revision=deps.web_build_revision(),
                 **({"director_contract_version": req.director_contract_version} if req.director_contract_version else {}))
         except HTTPException:
@@ -332,51 +267,6 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             runs, actor = service(project_id)
             row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
             budget = await runs.budget.snapshot(project_id=project_id, user_id=actor, run_id=str(run_id))
-            reviews = await runs.reviews(project_id=project_id, user_id=actor, run_id=str(run_id))
-            for item in reviews:
-                item['machine_managed'] = row['context'].get('review_policy') == 'automatic_clear'
-                item['current'] = item['revision_stamp'] == budget['revision_stamp']
-                if item['stage'] == 'look' and row['context'].get('refs', {}).get('visual_bible'):
-                    # The approved context supersedes the draft, without
-                    # changing its historical human decision or reviewer.
-                    item['current'] = False
-            # Poll metadata without downloading review media or running image preflights.
-            # The full read still authenticates and enriches the exact displayed candidate.
-            display_reviews = list(reversed(reviews)) if row['context'].get('review_policy') == 'automatic_clear' else reviews
-            for item in ([] if summary_only else display_reviews):
-                if not item['machine_managed'] and (item['decision'] != 'pending' or not item['current']):
-                    continue
-                if item['machine_managed'] and item['stage'] == 'look':
-                    continue
-                candidate = await runs._json(project_id, actor, item['candidate_reference'], 'manifest')
-                if item['stage'] == 'look':
-                    visual = await runs.look_review(project_id=project_id, user_id=actor, row=item,
-                        context={**row['context'], 'plan': budget['plan']})
-                    item['visual_bible'] = visual['visual_bible']
-                    item['look_preflight'] = visual['look_preflight']
-                    item['renderer_capacity'] = visual['renderer_capacity']
-                    item['catalog'] = visual['catalog']
-                    item['component_names'] = visual['component_names']
-                    item['reference_previews'] = []
-                    for reference_id, artifact in visual['artifacts'].items():
-                        item['reference_previews'].append({'artifact_id': reference_id,
-                            'url': await runs.client.create_signed_url(artifact.bucket, artifact.object_key, expires_in=300)})
-                    break
-                reference = candidate.get('artifact_reference')
-                observation_ref = candidate.get('observation_reference')
-                if not reference or not observation_ref:
-                    raise ProductionRunError('Review candidate lacks exact generated media and observation references')
-                artifact, _ = await runs.cloud.read(project_id=project_id, user_id=actor, artifact_id=reference['artifact_id'])
-                if artifact.reference() != reference or artifact.role != ('frame' if item['stage'] == 'frames' else 'clip'):
-                    raise ProductionRunError('Review media differs from the exact candidate')
-                item['preview_url'] = await runs.client.create_signed_url(artifact.bucket, artifact.object_key, expires_in=300)
-                item['observation'] = await runs._json(project_id, actor, observation_ref, 'observation', 'ArtifactObservation')
-                if item['stage'] == 'clips':
-                    item.update(await enrich_clip_review(runs, project_id=project_id, actor=actor,
-                        review=item, candidate=candidate, observation=item['observation']))
-                # The user acts on one ordered take at a time. Other candidates
-                # stay available by identity, with no accidental batch approval.
-                break
             jobs = await runs.client.select_rows('morpheuswire_pipeline_jobs', filters={
                 'project_id': 'eq.' + project_id, 'owner_user_id': 'eq.' + actor,
                 'payload->ms_director->>run_id': 'eq.' + str(run_id), 'order': 'updated_at.desc', 'limit': '1'},
@@ -390,12 +280,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                 result = (jobs[0].get('payload') or {}).get('ms_director_result') or {}
                 if result.get('run_id') == str(run_id) and result.get('status') == 'needs_input':
                     reference = result.get('diagnostic_reference')
-                    # Machine look verdicts/blocks are observations; runtime
-                    # exception and paid-recovery envelopes are manifests.
-                    diagnostic_role = ('observation' if result.get('reason') in {
-                        'automatic_look_repair_budget_exhausted', 'automatic_look_repair_capability_blocked',
-                        'automatic_look_repair_requires_input'} else 'manifest')
-                    detail = await runs._json(project_id, actor, reference, diagnostic_role) if reference else {}
+                    detail = await runs._json(project_id, actor, reference, 'manifest') if reference else {}
                     from web.production_recovery import saved_media_recovery
                     diagnostic = {
                         'job_id': jobs[0]['id'], 'reference': reference,
@@ -409,42 +294,12 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                         diagnostic['repair_causes'] = result.get('repair_causes') or []
                         diagnostic['repairability'] = result.get('repairability')
                         diagnostic['stage'] = result.get('stage')
-                        diagnostic['message'] = look_repair_message(reason)
-                    from web.production_recovery import saved_look_repair
-                    look_detail = detail
-                    replay_conflict = (detail.get('format') == 'ms.director_runtime_diagnostic/v1'
-                        and detail.get('run_id') == str(run_id) and detail.get('stage') == 'prepare'
-                        and detail.get('error_type') == 'SupabaseRequestError' and detail.get('database_code') == 'P0001'
-                        and any(site.get('function') == 'record_machine_look'
-                            and site.get('path') == 'pipeline/directing/machine_visual_review.py'
-                            for site in detail.get('failure_details', {}).get('call_sites', [])))
-                    if replay_conflict:
-                        prior = await runs.client.select_rows('morpheuswire_machine_look_verdicts', filters={
-                            'run_id': 'eq.' + str(run_id), 'owner_user_id': 'eq.' + actor,
-                            'order': 'created_at.desc', 'limit': '1'})
-                        look_detail = (await runs._json(project_id, actor, prior[0]['verdict_reference'], 'observation')
-                            if prior else {})
-                    look_resume = saved_look_repair(run=row, job=jobs[0], result=result, detail=look_detail,
-                        budget=budget, reviews=reviews, project_id=project_id, user_id=actor,
-                        replay_conflict=replay_conflict)
-                    if look_resume:
-                        diagnostic['resolution'] = look_resume
-                        diagnostic['message'] = ('The saved visual plan needs a formatting repair. '
-                            'Resume repairs it within the existing authorization and attempt limits.')
-                    if (row['context'].get('review_policy') == 'automatic_clear'
-                            and detail.get('format') == 'ms.machine_take_blocked/v1'
-                            and detail.get('actor') == 'machine' and detail.get('stage') == result.get('stage')):
-                        verdict = await runs._json(project_id, actor, detail['verdict_reference'], 'observation')
-                        if (verdict.get('run_id') == str(run_id) and verdict.get('decision') == 'blocked'
-                                and verdict.get('target_id') == detail.get('target_id')):
-                            diagnostic['message'] = verdict['reason']
+                        diagnostic['message'] = str(reason)
                     failure_kind = 'provider_storage_limit'
                     target = storage_replacement_target(detail)
                     if not target:
                         failure_kind = 'provider_response_unavailable'
                         target = storage_replacement_target(detail, failure_kind=failure_kind)
-                        if row['context'].get('review_policy') != 'automatic_clear':
-                            target = None
                     if target and result.get('stage') in {'prepare', 'frames', 'clips'}:
                         from pipeline.production.replacements import (
                             ReasoningReplacements,
@@ -461,26 +316,25 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                         else:
                             diagnostic['resolution'] = {'action': 'resume_authorized_replacement', 'stage': result['stage']}
             next_stage = None
+            video_pending = False
             if (row['status'] == 'ready' and not diagnostic
-                    and not any(item['decision'] == 'pending' and item['current'] and not item['machine_managed'] for item in reviews)
                     and (latest_job is None or latest_job['status'] == 'complete')):
-                # Every slot is required. These are the current accepted-take
-                # pointers, not historical images or the last operation name.
-                frames = await runs.client.select_rows('morpheuswire_production_frame_slots',
-                    filters={'run_id': 'eq.' + str(run_id)}, columns='accepted_take_id')
-                if not frames or any(not slot.get('accepted_take_id') for slot in frames):
+                frames = await runs.client.rpc('morpheuswire_director_moment_snapshot', {
+                    'p_run_id': str(run_id), 'p_owner_user_id': actor})
+                selected = frames.get('moments') or []
+                if (not frames.get('finished') or any(not item.get('generated_media_id') or
+                        (item.get('generated_media') or {}).get('id') != item.get('generated_media_id')
+                        for item in selected)):
                     next_stage = 'frames'
                 else:
-                    clips = await runs.client.select_rows('morpheuswire_production_clip_slots',
-                        filters={'run_id': 'eq.' + str(run_id)}, columns='accepted_take_id')
-                    if not clips or any(not slot.get('accepted_take_id') for slot in clips):
-                        next_stage = 'clips'
-            capacity = None if summary_only else await runs.coverage_capacity(project_id=project_id, user_id=actor, row=row)
+                    video_pending = budget['plan'].get('video_enabled') is True
+            capacity = None
             from pipeline.production.execution_state import execution_state
             execution = await execution_state(runs.client, run=row, budget=budget, jobs=jobs,
-                reviews=reviews, diagnostic=diagnostic)
-            return {'run': row, 'budget': budget, 'reviews': reviews, 'diagnostic': diagnostic,
-                    'latest_job': latest_job, 'next_stage': next_stage, 'coverage_capacity': capacity, 'execution': execution}
+                diagnostic=diagnostic)
+            return {'run': row, 'budget': budget, 'diagnostic': diagnostic,
+                    'latest_job': latest_job, 'next_stage': next_stage, 'video_pending': video_pending,
+                    'coverage_capacity': capacity, 'execution': execution}
         except HTTPException:
             raise
         except Exception as exc:
@@ -502,6 +356,34 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
         except Exception as exc:
             raise problem(exc) from exc
 
+    @router.get('/api/projects/{project_id}/production-runs/{run_id}/generated-media/{generated_media_id}/preview')
+    async def generated_media_preview(project_id: str, run_id: UUID, generated_media_id: UUID) -> dict:
+        """Resolve a generated-media fact to a short-lived signed preview.
+
+        The browser supplies only the durable fact ID.  Ownership, run scope,
+        role, and the immutable Storage reference are all checked server-side;
+        event payloads never become URL authorities.
+        """
+        try:
+            runs, actor = service(project_id)
+            await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
+            rows = await runs.client.select_rows('morpheuswire_production_generated_media', filters={
+                'id': 'eq.' + str(generated_media_id), 'run_id': 'eq.' + str(run_id), 'limit': '1'},
+                columns='id,run_id,target_kind,artifact_reference')
+            if len(rows) != 1 or not isinstance(rows[0].get('artifact_reference'), dict):
+                raise HTTPException(404, 'Generated media is unavailable')
+            from pipeline.production.artifacts import CloudArtifacts
+            artifact = await CloudArtifacts(runs.client, namespace='production').describe(
+                project_id=project_id, user_id=actor, artifact_id=rows[0]['artifact_reference'].get('artifact_id'))
+            if artifact.reference() != rows[0]['artifact_reference'] or artifact.role not in {'frame', 'clip'}:
+                raise HTTPException(404, 'Generated media preview is unavailable')
+            return {'generated_media_id': str(generated_media_id), 'target_kind': rows[0]['target_kind'],
+                    'preview_url': await runs.client.create_signed_url(artifact.bucket, artifact.object_key, expires_in=300)}
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise problem(exc) from exc
+
     @router.post('/api/projects/{project_id}/production-runs/{run_id}/close')
     async def close(project_id: str, run_id: UUID, req: CloseRequest) -> dict:
         try:
@@ -510,21 +392,6 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             # it. SQL still requires exact run version and no unsettled work.
             return await runs.close(project_id=project_id, user_id=actor, run_id=str(run_id),
                 expected_version=req.expected_version, reason=req.reason)
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise problem(exc) from exc
-
-    @router.post('/api/projects/{project_id}/production-runs/{run_id}/automatic-policy')
-    async def automatic_policy(project_id: str, run_id: UUID, req: AutomaticPolicyRequest) -> dict:
-        try:
-            from pipeline.production.automatic_policy import AutomaticPolicy
-            runs, actor = service(project_id)
-            row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
-            await current_revision(project_id, row['context']['authoring_revision'])
-            await automatic_preflight(project_id, actor, row['context']['authoring_revision'])
-            return await AutomaticPolicy(runs.client).amend(project_id=project_id, user_id=actor, run_id=str(run_id),
-                amendment_id=str(req.amendment_id), expected_version=req.expected_version, reason=req.reason)
         except HTTPException:
             raise
         except Exception as exc:
@@ -561,11 +428,6 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
                               'budget_revision': row['context']['revision_stamp']['budget_revision']})
             queued = await deps.spawn_pipeline_phase_job(job_key, phase, expected_authoring_revision=req.authoring_revision,
                 production_run_id=str(run_id), display_name='Production preparation' if req.stage == 'prepare' else None)
-            if row['context'].get('review_policy') == 'automatic_clear':
-                # A legacy phase snapshot can still say references/script are
-                # ready for review. This request resumes an authorized worker.
-                queued = {**queued, 'message': 'Autonomous production queued' if queued.get('status') == 'queued'
-                    else 'Autonomous production is managed by the worker'}
             return queued
         except HTTPException:
             raise
@@ -582,19 +444,6 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             return await ReasoningReplacements(runs.client).authorize(project_id=project_id, user_id=actor,
                 run_id=str(run_id), expected_version=req.expected_version, attempt_id=str(req.attempt_id), reason=req.reason,
                 **({'unavailable_response': True} if req.failure_kind == 'provider_response_unavailable' else {}))
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise problem(exc) from exc
-
-    @router.post('/api/projects/{project_id}/production-runs/{run_id}/reviews/{review_id}')
-    async def review(project_id: str, run_id: UUID, review_id: UUID, req: ReviewRequest) -> dict:
-        try:
-            runs, actor = service(project_id)
-            row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
-            await current_revision(project_id, row['context']['authoring_revision'])
-            return await runs.review(project_id=project_id, user_id=actor, run_id=str(run_id), review_id=str(review_id),
-                revision_stamp=req.revision_stamp, decision=req.decision, reason=req.reason)
         except HTTPException:
             raise
         except Exception as exc:

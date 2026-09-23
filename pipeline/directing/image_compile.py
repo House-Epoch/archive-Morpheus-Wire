@@ -21,12 +21,15 @@ MAX_PROMPT_CHARACTERS = 30_000
 
 
 def compile_image_request(*, prompt: str, references: list[dict], operation: str,
-                          base_artifact_id: str | None, revision: dict) -> dict:
+                          base_artifact_id: str | None, revision: dict,
+                          director_contract_version: str | None = None) -> dict:
     return _compile_image_request(prompt=prompt, references=references, operation=operation,
-        base_artifact_id=base_artifact_id, revision=revision, request_profile_id=PROFILE_ID)
+        base_artifact_id=base_artifact_id, revision=revision, request_profile_id=PROFILE_ID,
+        director_contract_version=director_contract_version)
 
 
-def _compile_image_request(*, prompt, references, operation, base_artifact_id, revision, request_profile_id):
+def _compile_image_request(*, prompt, references, operation, base_artifact_id, revision, request_profile_id,
+                           director_contract_version=None):
     if request_profile_id not in {PROFILE_ID, _RECOVERY_PNG_PROFILE}:
         raise DirectorInputError('Image profile is not installed for exact request recovery')
     if operation not in {'generate', 'edit'}:
@@ -42,6 +45,12 @@ def _compile_image_request(*, prompt, references, operation, base_artifact_id, r
         raise DirectorInputError('Edit requires the exact base as the first selected image')
     if operation == 'generate' and base_artifact_id is not None:
         raise DirectorInputError('Generate cannot silently become an edit')
+    if any(item.get('role') == 'previous_frame' for item in references):
+        if references[0].get('role') != 'previous_frame':
+            raise DirectorInputError('A previous frame must be the first renderer reference')
+        if (director_contract_version != 'storyatom.director_semantics/v2'
+                and not prompt.startswith('Edit image, get new. ')):
+            raise DirectorInputError('Previous-frame directions must begin with the exact new-shot prefix')
     for item in references:
         media_type = item.get('media_type')
         prefix = 'data:' + str(media_type) + ';base64,'
@@ -60,6 +69,10 @@ def _compile_image_request(*, prompt, references, operation, base_artifact_id, r
         'schema_sha256': SCHEMA_SHA256, 'schema_model_version': SCHEMA_MODEL_VERSION,
         'operation': operation, 'base_artifact_id': base_artifact_id, 'revision': deepcopy(revision),
         'references': deepcopy(references), 'payload': payload}
+    if director_contract_version is not None:
+        if director_contract_version != 'storyatom.director_semantics/v2':
+            raise DirectorInputError('Unknown compiled image Director contract')
+        value['director_contract_version'] = director_contract_version
     return {**value, 'request_digest': digest(value)}
 
 
@@ -69,7 +82,8 @@ def validate_compiled_image_request(value: dict, *, for_submission: bool = False
     try:
         expected = _compile_image_request(prompt=value['payload']['input']['prompt'], references=value['references'],
             operation=value['operation'], base_artifact_id=value['base_artifact_id'], revision=value['revision'],
-            request_profile_id=value['request_profile_id'])
+            request_profile_id=value['request_profile_id'],
+            director_contract_version=value.get('director_contract_version'))
     except (KeyError, TypeError):
         raise DirectorInputError('Malformed compiled image request') from None
     if canonical(expected) != canonical(value):
@@ -80,6 +94,28 @@ def validate_compiled_image_request(value: dict, *, for_submission: bool = False
 async def compile_image_direction(prepared: PreparedImageDirector, envelope: dict) -> dict:
     direction = await validate_image_direction(prepared, envelope)
     task = json.loads(prepared.assembled.task_json)
+    if task['CALL'].get('frame_turn_contract') == 'morpheus.frame_director_turn/v1':
+        if direction['status'] != 'render_frame':
+            raise DirectorInputError('A finished Director turn has no image request to compile')
+        if direction['model'] != MODEL:
+            raise DirectorInputError('Selected image model has no matching configured renderer profile')
+        attached = {image.artifact.artifact_id: image for image in prepared.attachments}
+        references = []
+        for artifact_id in direction['reference_ids']:
+            image = attached.get(artifact_id)
+            if image is None:
+                raise DirectorInputError('Selected reference is absent from the exact Director input')
+            role = ('previous_frame' if 'previous_frame' in image.allowed_reference_roles
+                    else image.allowed_reference_roles[0] if image.allowed_reference_roles else 'reference')
+            references.append({**image.artifact.reference(), 'role': role,
+                'uri': 'data:' + image.artifact.media_type + ';base64,' + base64.b64encode(image.content).decode()})
+        previous = next((row for row in references if row['role'] == 'previous_frame'), None)
+        if previous is not None and references[0] is not previous:
+            raise DirectorInputError('A prior generated frame must be the first selected render reference')
+        return compile_image_request(prompt=direction['prompt'], references=references,
+            operation='edit' if previous else 'generate',
+            base_artifact_id=previous['artifact_id'] if previous else None,
+            revision=task['CALL']['context_manifest']['revision'])
     if direction['operation'] == 'reuse':
         raise DirectorInputError('Reuse must retain the exact accepted image without paid rendering')
     catalog, look = task['CATALOG'].get('snapshot'), task['LOOK'].get('snapshot')
@@ -138,4 +174,5 @@ async def compile_image_direction(prepared: PreparedImageDirector, envelope: dic
     else:
         prompt = direction['renderer_prompt']
     return compile_image_request(prompt=prompt, references=references, operation=direction['operation'],
-        base_artifact_id=direction['base_artifact_id'], revision=direction['revision'])
+        base_artifact_id=direction['base_artifact_id'], revision=direction['revision'],
+        director_contract_version=direction.get('director_contract_version'))

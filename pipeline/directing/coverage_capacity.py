@@ -89,13 +89,8 @@ CHRONICLE_LINEAGE = {
 def coverage_attach_format(context: dict) -> str:
     """The attach arithmetic this exact run will perform, never a preference.
 
-    ``prepare_rolling_frame_board`` builds a board whenever the run is
-    automatic_clear *or* carries a Director contract version. Sequential
-    ``automatic_clear`` must use Chronicle attach math even when the frozen
-    contract version is absent: the pre-#816 rolling-scene charge attaches
-    every accepted original and parks new projects mid-lane on
-    authored_input_invalid. Charging that constant to sequential production
-    falsely blocks long scenes at lane registration.
+    Sequential Director production uses Chronicle attach math. This is a
+    capacity invariant, not a media acceptance or review policy.
     """
     return CHRONICLE_ATTACH
 

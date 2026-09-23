@@ -2,7 +2,7 @@
 import json
 from copy import deepcopy
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -63,150 +63,66 @@ def test_reused_pixels_preserve_every_source_id_and_role_in_one_attachment():
         _merge_image_selections([first,ImageSelection({**ref,'sha256':'c'*64},('frame-2',),())])
 
 
+def frame_turn_runtime(*, moments, finished=False, only=None):
+    runtime = object.__new__(DirectorRuntime)
+    stamp = {'board_revision': 'board-1'}
+    snapshot = {'revision_stamp': stamp, 'moments': moments, 'finished': finished}
+    runtime.identity = {'project_id': 'project-1', 'user_id': 'owner-1', 'run_id': 'run-1'}
+    runtime.context = {'revision_stamp': stamp, 'plan': {'runaway_request_fuse': 4}, 'only': only}
+    runtime.board = SimpleNamespace(director_moment_snapshot=AsyncMock(return_value=snapshot))
+    runtime._ensure_default_video_lane = AsyncMock()
+    runtime.result = Mock(return_value={'status': 'complete', 'stage': 'frames'})
+    runtime.read = AsyncMock(side_effect=AssertionError('retry guard must run before reading or paying'))
+    runtime.directors = {'frames': SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock())}
+    runtime.renderers = {'frames': SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock())}
+    return runtime
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize('only,force,accepted,reason',[
-    (['frame-2'],False,False,'outside this authorized retry scope'),
-    (['absent'],False,False,'no authored frame slot'),
-    (['frame-1'],True,True,'revised retake authorization'),
-])
-async def test_retry_scope_and_forced_accepted_takes_never_start_unapproved_work(only,force,accepted,reason):
-    runtime=object.__new__(DirectorRuntime)
-    state={'lane':{'coverage_reference':{}},'revision_stamp':{},'slots':[
-        {'frame_id':'frame-1','accepted_take_id':'take-1' if accepted else None},
-        {'frame_id':'frame-2','accepted_take_id':None}]}
-    runtime.board=SimpleNamespace(snapshot=AsyncMock(return_value=state))
-    runtime.identity={};runtime.fence={};runtime.context={'only':only,'force':force,'refs':{'coverage':{}}}
-    runtime._review=AsyncMock(return_value=None)
-    runtime.read=AsyncMock(return_value={'frame_intents':[{'frame_id':'frame-1'},{'frame_id':'frame-2'}]})
-    runtime._prepare_target=AsyncMock(side_effect=AssertionError('No input preparation or paid call is authorized'))
-    with pytest.raises(DirectorInputError,match=reason):
+@pytest.mark.parametrize('only,force', [(['decision-1'], False), (['decision-1'], True), (['event-1'], False)])
+async def test_retry_cannot_create_or_replace_a_generated_selected_moment(only, force):
+    runtime = frame_turn_runtime(moments=[{
+        'id': 'moment-1', 'position': 1, 'generated_media_id': 'media-1',
+        'decision_reference': {'decision_id': 'decision-1'},
+    }], only=only)
+    runtime.context['force'] = force
+
+    with pytest.raises(DirectorInputError, match='no unresolved selected decision'):
         await runtime.execute_lane('frames')
-    runtime._prepare_target.assert_not_awaited()
+
+    runtime.directors['frames'].reserve.assert_not_awaited()
+    runtime.directors['frames'].execute.assert_not_awaited()
+    runtime.renderers['frames'].reserve.assert_not_awaited()
+    runtime.renderers['frames'].execute.assert_not_awaited()
+    runtime.read.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_frame_event_retry_targets_are_normalized_to_authored_frame_ids():
-    runtime = object.__new__(DirectorRuntime)
-    state = {'lane': {'coverage_reference': {}}, 'revision_stamp': {}, 'slots': [
-        {'frame_id': 'scene_0001_001', 'accepted_take_id': 'take-1'},
-        {'frame_id': 'scene_0001_003', 'accepted_take_id': None},
-    ]}
-    runtime.board = SimpleNamespace(snapshot=AsyncMock(return_value=state))
-    runtime.identity = {}
-    runtime.fence = {}
-    runtime.context = {
-        'only': [
-            'evt_beat_scene_0001_0002_0001',
-            'evt_beat_scene_0001_0002_0002',
-            'evt_beat_scene_0002_0001_0001',
-        ],
-        'force': False,
-        'refs': {'coverage': {}},
-    }
-    runtime.read = AsyncMock(return_value={
-        'frame_intents': [{
-            'frame_id': 'scene_0001_003',
-            'evt_ids': [
-                'evt_beat_scene_0001_0002_0001',
-                'evt_beat_scene_0001_0002_0002',
-                'evt_beat_scene_0002_0001_0001',
-            ],
-        }],
-    })
-    runtime._review = AsyncMock(return_value={
-        'status': 'continue_proof', 'next': 'scene_0001_003',
-    })
+@pytest.mark.parametrize('only', [['different-decision'], ['evt_beat_scene_0001_0002_0001']])
+async def test_retry_scope_must_name_the_exact_unresolved_selected_decision(only):
+    runtime = frame_turn_runtime(moments=[{
+        'id': 'moment-1', 'position': 1, 'generated_media_id': None,
+        'decision_reference': {'decision_id': 'decision-current'},
+    }], only=only)
+
+    with pytest.raises(DirectorInputError, match='no unresolved selected decision'):
+        await runtime.execute_lane('frames')
+
+    runtime.directors['frames'].reserve.assert_not_awaited()
+    runtime.renderers['frames'].execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_finished_frame_sequence_reuses_durable_generated_media_without_review():
+    runtime = frame_turn_runtime(moments=[{
+        'id': 'moment-1', 'position': 1, 'generated_media_id': 'media-1',
+        'decision_reference': {'decision_id': 'decision-1'},
+    }], finished=True)
 
     result = await runtime.execute_lane('frames')
 
-    assert result == {'status': 'continue_proof', 'next': 'scene_0001_003'}
-    assert runtime.context['only'] == ['scene_0001_003']
-    runtime._review.assert_awaited_once_with('frames', state)
-
-
-@pytest.mark.asyncio
-async def test_legacy_singular_evt_id_retry_targets_normalize_to_frame_ids():
-    runtime = object.__new__(DirectorRuntime)
-    state = {'lane': {'coverage_reference': {}}, 'revision_stamp': {}, 'slots': [
-        {'frame_id': 'scene_0001_003', 'accepted_take_id': None},
-    ]}
-    runtime.board = SimpleNamespace(snapshot=AsyncMock(return_value=state))
-    runtime.identity = {}
-    runtime.fence = {}
-    runtime.context = {
-        'only': ['evt_beat_scene_0001_0002_0001'],
-        'force': False,
-        'refs': {'coverage': {}},
-    }
-    runtime.read = AsyncMock(return_value={
-        'frame_intents': [{
-            'frame_id': 'scene_0001_003',
-            'evt_id': 'evt_beat_scene_0001_0002_0001',
-        }],
-    })
-    runtime._review = AsyncMock(return_value={
-        'status': 'continue_proof', 'next': 'scene_0001_003',
-    })
-
-    result = await runtime.execute_lane('frames')
-
-    assert result == {'status': 'continue_proof', 'next': 'scene_0001_003'}
-    assert runtime.context['only'] == ['scene_0001_003']
-
-
-def test_frame_event_target_mapping_rejects_ambiguous_coverage():
-    from pipeline.directing.runtime import _normalize_frame_only_targets
-
-    with pytest.raises(DirectorInputError, match='multiple authored frame slots'):
-        _normalize_frame_only_targets(
-            ['evt_shared'],
-            [
-                {'frame_id': 'frame_a', 'evt_ids': ('evt_shared',)},
-                {'frame_id': 'frame_b', 'evt_ids': ('evt_shared',)},
-            ],
-        )
-
-
-def test_single_string_frame_event_target_is_not_iterated_character_by_character():
-    from pipeline.directing.runtime import _normalize_frame_only_targets
-
-    assert _normalize_frame_only_targets(
-        'evt_one',
-        [{'frame_id': 'frame_a', 'evt_ids': ('evt_one',)}],
-    ) == ['frame_a']
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('stage,target_key,lane_key,attr', [
-    ('frames', 'frame_id', 'coverage', 'board'),
-    ('clips', 'clip_id', 'clip_lane', 'clips'),
-])
-async def test_force_continues_unaccepted_after_prior_accepts(stage, target_key, lane_key, attr):
-    """Sticky forcePhase6 must not false-gate automatic_clear after prior accepts.
-
-    Replacement still requires explicit only= naming an accepted slot (covered
-    by test_retry_scope_and_forced_accepted_takes_never_start_unapproved_work).
-    """
-    first = 'frame-1' if stage == 'frames' else 'clip-1'
-    second = 'frame-2' if stage == 'frames' else 'clip-2'
-    runtime = object.__new__(DirectorRuntime)
-    state = {'lane': True, 'revision_stamp': {}, 'slots': [
-        {target_key: first, 'accepted_take_id': 'take-1'},
-        {target_key: second, 'accepted_take_id': None}]}
-    service = SimpleNamespace(snapshot=AsyncMock(return_value=state))
-    setattr(runtime, attr, service)
-    if stage == 'clips':
-        runtime.board = SimpleNamespace()
-    runtime.identity = {}
-    runtime.fence = {}
-    runtime.context = {
-        'only': None, 'force': True, 'refs': {lane_key: {}},
-        'review_policy': 'automatic_clear',
-    }
-    # Return after the retake gate so we do not need full prepare/capacity stubs.
-    runtime._review = AsyncMock(return_value={'status': 'continue_proof', 'next': second})
-    runtime._prepare_target = AsyncMock(
-        side_effect=AssertionError('must not prepare before review returns'))
-    result = await runtime.execute_lane(stage)
-    assert result == {'status': 'continue_proof', 'next': second}
-    runtime._review.assert_awaited()
-    runtime._prepare_target.assert_not_awaited()
+    assert result == {'status': 'complete', 'stage': 'frames'}
+    runtime._ensure_default_video_lane.assert_awaited_once()
+    runtime.directors['frames'].reserve.assert_not_awaited()
+    runtime.renderers['frames'].execute.assert_not_awaited()
+    assert runtime.board.director_moment_snapshot.await_args.kwargs == runtime.identity

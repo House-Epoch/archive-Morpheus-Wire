@@ -1,6 +1,10 @@
 import path from "path"
+import { fileURLToPath } from "node:url"
 import react from "@vitejs/plugin-react"
-import { defineConfig, loadEnv } from "vite"
+import { defineConfig } from "vitest/config"
+import { loadEnv } from "vite"
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // CONCURRENCY_ROADMAP E3 — stamp the build commit into the bundle so
 // the frontend footer can read it. Falls back to "dev" for local
@@ -152,6 +156,11 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
+  },
+  test: {
+    environment: 'jsdom',
+    environmentOptions: { jsdom: { url: 'http://localhost/' } },
+    setupFiles: ['./src/testSetup.ts'],
   },
   };
 });

@@ -103,8 +103,7 @@ async def test_executor_requires_exact_active_supabase_record_not_browser_flags(
         await server_config(client)
 
 
-def test_quality_profiles_may_remain_registered_without_default_eligibility():
-    """1080p/720p stay attested in a registry without becoming default-eligible."""
+def test_executor_rejects_uninstalled_higher_resolution_adapters():
     value = config_fixture()
     proof = value['videos'][0]
     value['videos'] = [
@@ -117,6 +116,10 @@ def test_quality_profiles_may_remain_registered_without_default_eligibility():
         {**proof, 'request_profile_id': 'xai_r2v_720p_native_v3',
          'tariff': {**proof['tariff'], 'operation': 'reference_to_video'}},
     ]
+    with pytest.raises(DirectorInputError, match='unimplemented video adapter'):
+        validate_config(value)
+    value['videos'] = [row for row in value['videos']
+        if row['request_profile_id'] in {'xai_i2v_480p_native_v2', 'xai_r2v_480p_native_v2'}]
     assert validate_config(value) == value
     evidence = {row['request_profile_id']: {
         'account_access': True, 'budget_authorized': True, 'transport_canary_passed': True,

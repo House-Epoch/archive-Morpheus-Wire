@@ -10,7 +10,7 @@ from pipeline.directing.image_compile import MODEL, PROFILE_ID, SCHEMA_SHA256
 from pipeline.directing.media import DirectorMediaLimits
 from pipeline.directing.paid import DirectorModelRoute
 from pipeline.directing.prompts import DirectorInputError
-from pipeline.directing.video_routes import HIGHER_RESOLUTION_PROFILES, video_operation_options
+from pipeline.directing.video_routes import video_operation_options
 from pipeline.directing.video_samples import VideoEvidenceLimits
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.board import canonical, digest
@@ -106,7 +106,6 @@ def validate_config(config: dict) -> dict:
         raise DirectorInputError('Image tariff differs from the installed exact profile')
     image_tariff.maximum_charge({'output_images': 1})
     evidence = {}
-    demoted_higher_resolution = set()
     for entry in config['videos']:
         identity = entry['request_profile_id']
         if identity in evidence:
@@ -114,17 +113,10 @@ def validate_config(config: dict) -> dict:
         fact = {'account_access': True, 'budget_authorized': True, 'transport_canary_passed': True,
             'schema_sha256': entry.get('schema_sha256'),
             'capability_revision': config['capability_revision'], 'tariff_revision': config['tariff_revision']}
-        if identity in HIGHER_RESOLUTION_PROFILES:
-            if entry.get('explicit_resolution_authorized') is True:
-                fact['explicit_resolution_authorized'] = True
-            else:
-                demoted_higher_resolution.add(identity)
         evidence[identity] = fact
     options = video_operation_options(evidence=evidence)
     eligible = {item['request_profile_id'] for item in options if item['eligibility'] == 'eligible'}
-    # Higher-resolution profiles may remain registry-attested without default
-    # eligibility; only unimplemented / retired / schema-broken adapters fail.
-    if set(evidence) - eligible - demoted_higher_resolution:
+    if set(evidence) - eligible:
         raise DirectorInputError('Executor attempted to enable an unimplemented video adapter')
     by_id = {option['request_profile_id']: option for option in options}
     for entry in config['videos']:

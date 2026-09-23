@@ -6,6 +6,19 @@ updated: 2026-09-12
 
 Status: consumer implementation in progress, not deployed or production-proven.
 
+> [!warning] Runtime authority update
+> The implementation now uses Morpheus-owned durable selected moments and
+> per-clip selected-moment decisions; this note's accepted-slot/observer
+> authority above describes the earlier consumer design. See
+> [[MS Frame Director Runtime]]. Postpaid calls use a start-minimum doorway,
+> settle actual completed usage, and check the remaining wallet before each
+> following paid operation. They do not reserve the maximum tariff.
+> Model choice belongs to the Video Director, which should infer suitability
+> from project settings and selected visual context. It should prefer Seedance
+> for suitable animation/3D or shots without live-action people, and xAI when
+> live-action people are present or Seedance is otherwise unsuitable. No
+> runtime people-detection rule is added.
+
 ## Published contract
 
 Story Atom #125 merged as `cb2d530a925207399036ee53aa3b7d855b1a05ae`.
@@ -31,7 +44,7 @@ recovery services retain all paid authorization and settlement authority.
 - `pipeline/directing/runtime.py`: sequential target preparation, accepted
   predecessor lookup, durable repair replay, capability checks before reserve.
 - `pipeline/directing/prompts.py`: frozen prompt release selection and exact
-  task/instruction hashes. New release `ms.director-semantics/2.0.0`; legacy
+  task/instruction hashes. New release `ms.director-semantics/2.0.2`; legacy
   instruction leaves remain unchanged.
 - `media.py`, `video_media.py`, `decision.py`: exact Storage hydration, subprocess
   contract checks, image/sample transport and immutable input restoration.

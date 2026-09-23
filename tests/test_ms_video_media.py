@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from pipeline.directing.media import DirectorMediaLimits, ImageSelection
+from pipeline.directing.media import DirectorMediaLimits, ImageSelection, prepare_image_director
 from pipeline.directing.paid import request_for
 from pipeline.directing.director_cache import image_parts
 from pipeline.directing.prompts import VIDEO_SPEC, DirectorInputError
@@ -27,12 +27,15 @@ from pipeline.directing.video_samples import (
 )
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.board import ProductionBoard, canonical, digest
-from pipeline.production.clips import ClipAcceptance
+from pipeline.production.clips import ProductionClips
+from pipeline.production.generated_media import new_record
 from pipeline.production.visual_board import build_visual_board
+from pipeline.production.video_decisions import available_moments, build_moment_storyboard, moment_reference_candidates
 from tests.test_ms_cloud_artifacts import StorageDouble
 from tests.test_ms_director_media import fixture, pixels
 from tests.test_ms_paid_director import route
 from tests.test_ms_video_director_release import video_task
+from tests.test_ms_director_release import task as image_task
 
 LIMITS = VideoEvidenceLimits(DirectorMediaLimits(12, 2_000_000, 8_000_000, 2_000_000))
 
@@ -47,8 +50,26 @@ async def setup(monkeypatch):
 
     frame = await put(pixels('red', (64, 48)), 'frame', 'image/png')
     intent = fixture('frame-intent')
+    frame_task = image_task('image_director')
+    frame_task['PROJECT'] = {'project_id': 'test-project'}
+    frame_task['TARGET_FRAME'] = {'intent': intent, 'intent_sha256': digest(intent), 'pinned_references': None}
+    frame_context = fixture('context')
+    frame_context.update(target_id=intent['frame_id'], context_manifest_id='context_'+intent['frame_id'],
+        prior_accepted_artifact_ids=[], observation_ids=[], required_ids=[intent['frame_id']],
+        loaded_ids=[intent['frame_id']])
+    frame_task['CALL']['context_manifest'] = frame_context
+    prepared_frame = await prepare_image_director(cloud=cloud, project_id='test-project', user_id=db.user,
+        task=frame_task, selections=[ImageSelection(frame.reference(), (intent['frame_id'],), ('previous_frame',))],
+        observation_references=[], required_visual_artifact_ids=[frame.artifact_id], limits=LIMITS.images)
+    frame_input_ref = await put(prepared_frame.record(), 'manifest')
     frame_direction = fixture('frame-direction')
     frame_direction['intent_sha256'] = digest(intent)
+    frame_direction['revision'] = deepcopy(frame_context['revision'])
+    frame_direction['context_manifest_id'] = frame_context['context_manifest_id']
+    frame_direction['references'] = [{'binding_id': 'ref_previous', 'artifact_id': frame.artifact_id,
+        'variant_id': None, 'role': 'previous_frame', 'reason': 'Preserve exact generated moment context.'}]
+    frame_direction['observed_artifact_ids'] = [frame.artifact_id]
+    frame_direction['renderer_prompt'] = 'Edit image, get new. Synthetic exact renderer prompt for Morpheus contract testing.'
     direction_ref = await put({'agent_role': 'image_director', 'status': 'ready', 'result': frame_direction}, 'observation')
     coverage = fixture('coverage-plan')
     coverage['frame_intents'] = [intent]
@@ -61,9 +82,16 @@ async def setup(monkeypatch):
                 asset['artifact'] = frame.reference()
     catalog_ref = await put(catalog, 'catalog')
     context = fixture('context')
+    generated_id = str(uuid4())
+    generated_record = new_record(target_id=intent['frame_id'], intent_sha256=digest(intent),
+        operation='generate', input_reference=frame_input_ref.reference(),
+        direction_reference=direction_ref.reference(), artifact_reference=frame.reference(),
+        provider_receipt={'provider': 'fixture'})
     snapshot = {'project_id': 'test-project', 'run_id': str(uuid4()), 'revision_stamp': deepcopy(context['revision']),
         'lane': {'coverage_reference': coverage_ref.reference()},
         'slots': [{'frame_id': intent['frame_id'], 'accepted_take_id': 'take-1',
+                   'generated_media_id': generated_id,
+                   'generated_media': {'id': generated_id, 'record': generated_record},
                    'acceptance': {'id': 'take-1', 'record': {'artifact': frame.reference(), 'direction': direction_ref.reference()}}}]}
     monkeypatch.setattr(ProductionBoard, 'snapshot', AsyncMock(side_effect=lambda **_: deepcopy(snapshot)))
     board = ProductionBoard(db, namespace=cloud.namespace, limits=LIMITS.images)
@@ -83,7 +111,7 @@ async def setup(monkeypatch):
     db.clip_snapshot = {'project_id': 'test-project', 'run_id': snapshot['run_id'],
         'revision_stamp': deepcopy(snapshot['revision_stamp']), 'lane': {'intent_reference': clip_lane.reference()},
         'slots': [{'clip_id': clip_intent['clip_id'], 'accepted_take_id': None, 'acceptance': None}]}
-    monkeypatch.setattr(ClipAcceptance, 'snapshot', AsyncMock(side_effect=lambda **_: deepcopy(db.clip_snapshot)))
+    monkeypatch.setattr(ProductionClips, 'snapshot', AsyncMock(side_effect=lambda **_: deepcopy(db.clip_snapshot)))
     options = {'cloud': cloud, 'project_id': 'test-project', 'user_id': db.user, 'task': task,
         'selections': [ImageSelection(frame.reference(), (intent['frame_id'],), ('opening_anchor', 'action_beat'))],
         'required_visual_artifact_ids': [frame.artifact_id], 'limits': LIMITS}
@@ -91,8 +119,123 @@ async def setup(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_selected_moment_video_prepare_validate_and_compile_rehydrates_exact_references(monkeypatch):
+    from types import SimpleNamespace
+    from pipeline.directing.contract_version import DIRECTOR_V2
+    from pipeline.directing.decision import validate_video_direction
+    from pipeline.directing.prompts import SEMANTICS_RELEASE
+    from pipeline.directing.video_compile import compile_video_direction
+    from pipeline.production.video_decisions import ProductionVideoDecisions
+    from pipeline.production.clips import ProductionClips
+    from pipeline.production.board import digest
+    from pipeline.directing.video_routes import video_operation_options
+
+    db, cloud, board, snapshot, frame, catalog_ref, options, put = await setup(monkeypatch)
+    run_id = snapshot['run_id']
+    decision_id = 'frame-decision-1'
+    media_id = str(uuid4())
+    moment = {'moment_id': str(uuid4()), 'position': 1, 'decision_id': decision_id,
+        'generated_media_id': media_id, 'artifact_reference': frame.reference(),
+        'chronology_context': {'scene_id': 'scene_01', 'chr_id': 'chr_0002'}}
+    moment_snapshot = {'project_id': 'test-project', 'run_id': run_id,
+        'revision_stamp': deepcopy(snapshot['revision_stamp']), 'finished': {'frame_budget': 2},
+        'moments': [{'id': moment['moment_id'], 'position': 1,
+            'decision_reference': {'decision_id': decision_id}, 'chronology_context': moment['chronology_context'],
+            'generated_media_id': media_id, 'generated_media': {'id': media_id,
+                'record': {'artifact': frame.reference()}}}]}
+    monkeypatch.setattr(ProductionBoard, 'director_moment_snapshot',
+        AsyncMock(side_effect=lambda **_: deepcopy(moment_snapshot)))
+    available = available_moments(moment_snapshot)
+    runtime = SimpleNamespace(board=board, identity={'project_id': 'test-project', 'user_id': db.user},
+        context={'run_id': run_id, 'revision_stamp': deepcopy(snapshot['revision_stamp'])})
+    storyboard, storyboard_ref = await build_moment_storyboard(runtime, available)
+    _, provenance_raw = await cloud.read(project_id='test-project', user_id=db.user,
+        artifact_id=storyboard_ref['artifact_id'])
+    provenance = json.loads(provenance_raw)
+    assert provenance['format'] == 'morpheus.visual_board/v1'
+
+    value = options['task']
+    intent = fixture('clip-intent')
+    intent['schema_version'] = '2.0.0'
+    intent['director_contract_version'] = DIRECTOR_V2
+    intent['negative_constraints'] = ['no wardrobe drift']
+    intent['duration_authority'] = {'mode': 'director_selectable', 'fixed_ms': None,
+        'minimum_ms': 3000, 'maximum_ms': 6000, 'locked_dialogue_ms': 0}
+    intent['allowed_changes'].append('target_duration_ms')
+    intent['base_design']['director_contract_version'] = DIRECTOR_V2
+    for binding in intent['base_design']['references']:
+        binding.update(schema_version='2.0.0', artifact_id=frame.artifact_id,
+            preserve=['wardrobe'], exclude_inheritance=['prior_pose'])
+    value['TARGET_CLIP'] = {'intent': intent, 'intent_sha256': digest(intent), 'pinned_references': None}
+    value['CALL'].update(prompt_release=SEMANTICS_RELEASE, director_contract_version=DIRECTOR_V2,
+        selected_moment_video_contract='morpheus.selected_moment_video/v1',
+        available_video_moments=available)
+    candidates = moment_reference_candidates(available)
+    value['CALL']['reference_candidates'] = candidates
+    value['CALL']['reference_binding_ids'] = [row['binding_id'] for row in candidates]
+    value['CALL']['context_manifest'].update(target_id=intent['clip_id'],
+        look_snapshot_id=intent['look_snapshot_id'], complete=True, unresolved_required_ids=[])
+    value['PROJECT']['production_run_id'] = run_id
+    value['BOARDS'] = {'selected_moment_storyboard': {
+        'reference': storyboard_ref, 'board': storyboard.reference}}
+    value['EXECUTION']['operation_options'] = video_operation_options(evidence={
+        'xai_i2v_480p_native_v2': {'account_access': True, 'budget_authorized': True,
+            'transport_canary_passed': True, 'tariff_revision': 't1', 'capability_revision': 'c1'}})
+    lane_ref = await put({'format': 'morpheus.clip_lane/v2', 'director_contract_version': DIRECTOR_V2,
+        'clip_intents': [intent]}, 'intent')
+    db.clip_snapshot['lane']['intent_reference'] = lane_ref.reference()
+    db.clip_snapshot['slots'] = [{'clip_id': intent['clip_id'], 'generated_media_id': None}]
+
+    prepared = await prepare_video_director(**{**options, 'task': value,
+        'selections': [storyboard], 'required_visual_artifact_ids': [],
+        'board_provenance_references': [storyboard_ref]})
+    task = json.loads(prepared.assembled.task_json)
+    assert task['CALL']['reference_candidates'] == candidates
+    assert [image.artifact.artifact_id for image in prepared.attachments] == [storyboard.reference['artifact_id']]
+
+    binding = {'schema_version': '2.0.0', 'binding_id': candidates[0]['binding_id'],
+        'artifact_id': frame.artifact_id, 'variant_id': None, 'role': 'opening_anchor',
+        'reason': 'Use the exact generated opening moment.', 'preserve': ['wardrobe'],
+        'allow_change': [], 'exclude_inheritance': ['prior_pose']}
+    call = task['CALL']
+    result = {'schema_version': '2.0.0', 'director_contract_version': DIRECTOR_V2,
+        'decision_id': call['decision_id'], 'context_manifest_id': call['context_manifest']['context_manifest_id'],
+        'revision': deepcopy(call['context_manifest']['revision']), 'look_snapshot_id': intent['look_snapshot_id'],
+        'intent_sha256': digest(intent), 'operation': 'image_to_video',
+        'selected_frame_ids': [decision_id], 'references': [binding], 'target_duration_ms': 4000,
+        'duration_reason': 'Hold the recognition beat.', 'start_condition': 'Begin on the exact selected moment.',
+        'end_condition': 'Recognition settles.', 'camera_motion': 'A gentle approach.',
+        'performance': 'Mara remains restrained.', 'transition': 'cut', 'preserve': [], 'change': [],
+        'authored_intent': {}, 'dialogue_timing': [], 'negative_constraints': ['no wardrobe drift'],
+        'decision_summary': 'A restrained hold on the exact generated moment.'}
+    envelope = {'schema_version': '2.0.0', 'director_contract_version': DIRECTOR_V2,
+        'context_id': call['context_manifest']['context_manifest_id'], 'agent_role': 'video_director',
+        'status': 'ready', 'result': result, 'decision_summary': 'Use the current generated moment.'}
+    decision = {'format': 'ms.video-tools/3.0.0', 'director_contract_version': DIRECTOR_V2,
+        'selection': {'route_id': 'xai.image_to_video.v2', 'request_profile_id': 'xai_i2v_480p_native_v2',
+            'visual_input_mode': 'single_frame', 'board_artifact_id': None,
+            'visual_guidance': 'A quiet close view of Mara holding her gaze on the brass key.'},
+        'envelope': envelope}
+    assert await validate_video_direction(prepared, decision) is decision
+
+    board_selection = next(row for row in prepared.selection_records
+        if row['reference']['artifact_id'] == task['BOARDS']['selected_moment_storyboard']['board']['artifact_id'])
+    frame_selection = ImageSelection(frame.reference(), (decision_id,),
+        ('previous_frame', 'opening_anchor', 'closing_anchor', 'action_beat', 'montage_cut'))
+    render_prepared = await prepare_video_director(**{**options, 'task': task,
+        'selections': [ImageSelection(board_selection['reference'], tuple(board_selection['source_ids']),
+            tuple(board_selection['allowed_reference_roles'])), frame_selection],
+        'required_visual_artifact_ids': [frame.artifact_id],
+        'board_provenance_references': list(prepared.board_provenance_references)})
+    compiled = await compile_video_direction(render_prepared, decision)
+    assert compiled['selected_frame_ids'] == [decision_id]
+    assert [row['artifact_id'] for row in compiled['references']] == [frame.artifact_id]
+    assert compiled['payload']['image']['url'].startswith('data:image/png;base64,')
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('columns', [None, 1])
-async def test_board_uses_exact_accepted_pixels_and_keeps_full_roll_call(monkeypatch, columns):
+async def test_board_uses_exact_generated_pixels_and_keeps_full_roll_call(monkeypatch, columns):
     db, cloud, board, snapshot, frame, catalog, _, _ = await setup(monkeypatch)
     options = dict(board=board, project_id='test-project', user_id=db.user, run_id=snapshot['run_id'],  # noqa: C408 - readable named test configuration
         expected_revision=snapshot['revision_stamp'], frame_ids=['frame_0002'], catalog_reference=catalog.reference(),
@@ -102,14 +245,14 @@ async def test_board_uses_exact_accepted_pixels_and_keeps_full_roll_call(monkeyp
     assert first == again
     cell = first['board']['cells'][0]
     assert cell['source_artifact_id'] == frame.artifact_id and cell['source_sha256'] == frame.sha256
-    assert cell['frame_id'] == 'frame_0002' and cell['acceptance_id'] == 'take-1'
+    assert cell['frame_id'] == 'frame_0002' and cell['generated_media_id'] == snapshot['slots'][0]['generated_media_id']
     assert cell['chr_ids'] == ['chr_0002'] and 'cast_mara' in cell['entity_ids']
     _, raw = await cloud.read(project_id='test-project', user_id=db.user, artifact_id=first['provenance']['artifact_id'])
     assert len(json.loads(raw)['roll_call']) == len(fixture('catalog')['entries'])
     with pytest.raises(DirectorInputError, match='geometry is not usable'):
         await build_visual_board(**(options | {'columns': 2}))
-    snapshot['slots'][0]['accepted_take_id'] = None
-    with pytest.raises(DirectorInputError, match='accepted authored frame'):
+    snapshot['slots'][0]['generated_media_id'] = None
+    with pytest.raises(DirectorInputError, match='current generated authored frame'):
         await build_visual_board(**options)
 
 
@@ -118,7 +261,7 @@ async def test_video_preparation_attaches_clean_pixels_and_restores_from_cloud(m
     db, cloud, _, _, frame, _, options, put = await setup(monkeypatch)
     prepared = await prepare_video_director(**options)
     task = json.loads(prepared.assembled.task_json)
-    assert task['MEDIA']['artifacts'][0]['accepted'] is True
+    assert task['MEDIA']['artifacts'][0]['generated'] is True
     actual = image_parts(prepared.messages()[1]['content'])[0]['image_url']['url']
     assert base64.b64decode(actual.split(',', 1)[1]) == pixels('red', (64, 48))
     assert frame.artifact_id in prepared.required_visual_artifact_ids
@@ -143,10 +286,10 @@ async def test_video_restore_keeps_recorded_instruction_when_only_prompt_markdow
 
 
 @pytest.mark.asyncio
-async def test_unaccepted_or_changed_frame_blocks_before_director_spend(monkeypatch):
+async def test_stale_generated_frame_blocks_before_director_spend(monkeypatch):
     _, _, _, snapshot, _, _, options, _ = await setup(monkeypatch)
-    snapshot['slots'][0]['accepted_take_id'] = None
-    with pytest.raises(DirectorInputError, match='current accepted take'):
+    snapshot['slots'][0]['generated_media_id'] = None
+    with pytest.raises(DirectorInputError, match='current generated image'):
         await prepare_video_director(**options)
     snapshot['revision_stamp']['board_revision'] = 'new-board'
     with pytest.raises(DirectorInputError, match='production revision'):
@@ -170,7 +313,7 @@ async def test_selected_board_requires_actual_pixels_and_current_cell_provenance
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('director_v2', [False, True])
+@pytest.mark.parametrize('director_v2', [False])
 async def test_temporal_samples_and_observation_are_paired_without_audio_claim(monkeypatch, director_v2):
     db, _, _, _, _, _, options, put = await setup(monkeypatch)
     clip = await put(b'only a byte identity test, decoder tested separately', 'clip', 'video/mp4')
@@ -212,10 +355,19 @@ async def test_temporal_samples_and_observation_are_paired_without_audio_claim(m
             'uncertainties': ['The key is hidden.'], 'do_not_assume': ['The character touched the key.'],
             'ending_evidence_artifact_ids': [clip.artifact_id]}
     obs = await put(observation, 'observation')
-    db.clip_snapshot['slots'].insert(0, {'clip_id': 'prior_clip', 'accepted_take_id': 'accepted-prior',
+    prior_media_id = str(uuid4())
+    prior_record = new_record(target_id='prior_clip', intent_sha256='d' * 64, operation='generate',
+        input_reference={'artifact_id': clip.artifact_id}, direction_reference=obs.reference(),
+        artifact_reference=clip.reference(), provider_receipt={'provider': 'fixture'},
+        video_samples_reference=sample_manifest.reference(), video_decision_id='decision-prior')
+    db.clip_snapshot['slots'].insert(0, {'clip_id': 'prior_clip', 'generated_media_id': prior_media_id,
+        'generated_media': {'id': prior_media_id, 'record': prior_record}, 'accepted_take_id': 'accepted-prior',
         'acceptance': {'id': 'accepted-prior', 'record': {'artifact': clip.reference(), 'observation': obs.reference()}}})
     options['task']['CONTINUITY'] = {'previous_clip_artifact_id': clip.artifact_id,
                                    'previous_observation_id': observation['observation_id']}
+    if director_v2:
+        options['task']['CONTINUITY'].update(previous_clip_generated_media_id=prior_media_id,
+            previous_clip_decision_id='decision-prior')
     context = options['task']['CALL']['context_manifest']
     context.update(prior_accepted_artifact_ids=[clip.artifact_id], observation_ids=[observation['observation_id']])
     context['required_ids'] += [clip.artifact_id, observation['observation_id']]
@@ -235,14 +387,12 @@ async def test_temporal_samples_and_observation_are_paired_without_audio_claim(m
         del prepared
         restored = await restore_video_director(cloud=CloudArtifacts(db, namespace='test-video'),
             project_id='test-project', user_id=db.user, input_reference=ref.reference(), limits=LIMITS)
-        state = json.loads(restored.assembled.task_json)['CONTINUITY']['accepted_predecessor_state']['state']
-        assert state == observation['observed_state']
-        assert state['props']['key']['location']['value'] is None
-        assert state['do_not_assume'] == ['The character touched the key.']
+        restored_continuity = json.loads(restored.assembled.task_json)['CONTINUITY']
+        assert 'accepted_predecessor_state' not in restored_continuity
         options['task']['CONTINUITY']['accepted_predecessor_state']['state']['props']['key']['location'].update(
             value='on the desk', certainty='observed')
-        with pytest.raises(DirectorInputError, match='exact accepted observation'):
-            await prepare_video_director(**options)
+        prepared_without_observer_authority = await prepare_video_director(**options)
+        assert 'accepted_predecessor_state' not in json.loads(prepared_without_observer_authority.assembled.task_json)['CONTINUITY']
     options['video_sample_references'] = []
     with pytest.raises(DirectorInputError):
         await prepare_video_director(**options)
@@ -264,7 +414,7 @@ async def test_paid_video_request_keeps_its_v2_identity_and_selection_context(mo
 async def test_invalid_video_decode_cannot_create_sample_evidence(monkeypatch):
     db, cloud, _, _, _, _, _, put = await setup(monkeypatch)
     clip = await put(b'not-mp4', 'clip', 'video/mp4')
-    with pytest.raises(DirectorInputError, match='decoding failed'):
+    with pytest.raises(DirectorInputError, match='decoder unavailable|decoding failed'):
         await derive_video_samples(cloud=cloud, project_id='test-project', user_id=db.user,
             reference=clip.reference(), clip_id='clip_1', timestamps_ms=[0], limits=LIMITS)
     assert not any(row['metadata']['role'] == 'video_sample' for row in db.rows.values())

@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -45,7 +46,7 @@ def contract(path, *, identity='clip'):
     from pipeline.directing.media import DirectorMediaLimits
     from pipeline.directing.video_samples import VideoEvidenceLimits, _decode
 
-    # This is the exact default decoder call used by ClipAcceptance.commit.
+    # This is the exact default decoder call used by generated-media commit.
     measured, _ = _decode(path.read_bytes(), (), VideoEvidenceLimits(
         DirectorMediaLimits(14, 7_000_000, 70_000_000, 8_300_000)))
     assert set(measured) == {'duration_ms', 'width', 'height', 'has_audio_stream'}
@@ -187,25 +188,49 @@ def test_native_preflight_selects_motion_not_leading_cover_and_checks_acceptance
 
 @pytest.mark.asyncio
 async def test_cloud_export_retains_old_bytes_and_rehydrates_native_master(tmp_path):
-    from tests.test_ms_production_output import setup
-    db, service, identity, put = await setup()
+    from tests.test_ms_cloud_artifacts import StorageDouble
+    from pipeline.production.board import digest
+    from pipeline.production.output import ProductionOutput
+
+    db = StorageDouble()
+    service = ProductionOutput(db, namespace='native-export-test')
+    identity = {'project_id': 'test-project', 'user_id': db.user}
+    run_id = str(uuid4())
+    revision = {'story_revision': 'story-1', 'board_revision': 'board-1'}
+    production_snapshot = {'run': {'run_id': run_id, 'project_id': identity['project_id']}}
+    moment_snapshot, video_snapshot = {'moments': []}, {'decisions': []}
+
+    async def rpc(name, _args):
+        return {'morpheuswire_production_output_snapshot': production_snapshot,
+            'morpheuswire_director_moment_snapshot': moment_snapshot,
+            'morpheuswire_director_video_decision_snapshot': video_snapshot}[name]
+
+    db.rpc = rpc
     sources = []
+    rows = []
     for index in range(2):
         path = tmp_path/f'source{index}.mp4'
         await asyncio.to_thread(clip, path, width=1920 if index == 0 else 1280,
             height=1088 if index == 0 else 720, stripes=index == 0)
-        record = db.snapshot['clips'][index]['acceptance']['record']
-        record.update(contract(path))
-        record['artifact'] = await put(path.read_bytes(), 'clip', 'video/mp4')
+        measured = contract(path)
+        artifact = (await service.cloud.put(**identity, content=path.read_bytes(),
+            role='clip', media_type='video/mp4')).reference()
         sources.append(path)
+        rows.append({'id': 'clip-'+str(index+1), 'scene_id': 'scene-1', 'sequence': index+1,
+            'generated_media_id': str(uuid4()), 'artifact': artifact,
+            'delivery': measured['delivery'], 'measured_media': measured['measured_media']})
+    projection = {'format': 'ms.production_output/v1', 'project_id': identity['project_id'],
+        'run_id': run_id, 'revision_stamp': revision,
+        'fingerprint': digest({'production': production_snapshot, 'director_moments': moment_snapshot,
+            'video_decisions': video_snapshot}), 'stale': False, 'clips_complete': True, 'clips': rows}
     old_export = await asyncio.to_thread(export_ordered_clips, tmp_path, project_id=identity['project_id'],
         ordered_clip_paths=sources, variant='ms_final', output_dir=tmp_path/'first')
     old_raw = (tmp_path/'first'/Path(old_export.artifact_id).name).read_bytes()
     assert old_export.resolution == '1280x720'
-    old = await put(old_raw, 'export', 'video/mp4')
+    old = (await service.cloud.put(**identity, content=old_raw, role='export',
+        media_type='video/mp4')).reference()
     for path in sources:
         path.unlink()
-    projection = await service.current(**identity)
     result = await service.export(**identity, projection=projection, kind='film', destination=tmp_path/'first')
     _, manifest_raw = await service.cloud.read(**identity, artifact_id=result['manifest']['artifact_id'])
     manifest = json.loads(manifest_raw)
@@ -216,8 +241,7 @@ async def test_cloud_export_retains_old_bytes_and_rehydrates_native_master(tmp_p
         row['artifact'] for row in projection['clips']]
     shutil.rmtree(tmp_path/'first')
     assert (await service.cloud.read(**identity, artifact_id=old['artifact_id']))[1] == old_raw
-    recovered = await service.export(**identity, projection=await service.current(**identity),
-        kind='film', destination=tmp_path/'fresh')
+    recovered = await service.export(**identity, projection=projection, kind='film', destination=tmp_path/'fresh')
     _, recovered_raw = await service.cloud.read(**identity, artifact_id=recovered['artifact']['artifact_id'])
     assert recovered_raw == recovered['path'].read_bytes()
     assert next(s for s in _probe(recovered['path'], tools()[1])['streams']

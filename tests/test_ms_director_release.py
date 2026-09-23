@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import pytest
 
-from pipeline.directing.prompts import AGENTS, COMMON_SECTIONS, DirectorInputError, RELEASE, ROOT, SPEC, assemble, release_path, verify_release
+from pipeline.directing.prompts import AGENTS, COMMON_SECTIONS, DirectorInputError, PREVIOUS_RELEASE, RELEASE, ROOT, SPEC, assemble, release_path, verify_release
 from pipeline.storyatom.contracts import HandoffContractError, contract_call
 
 
@@ -28,6 +28,23 @@ def test_exact_release_files_and_instruction_order():
             (ROOT / f"agent_prompts/agents/{agent}/{leaf}.md").read_text(encoding="utf-8") for leaf in leaves]])
         assert assembled.instruction == expected
         assert len(assembled.instruction) > 30_000
+
+
+def test_video_model_guidance_is_versioned_and_previous_release_replays_exactly():
+    current = verify_release(RELEASE)
+    assert current['prompt_release'] == 'ms.directors/1.2.0'
+    current_task = task()
+    current_task['CALL']['prompt_release'] = RELEASE
+    instruction = assemble('video_director', current_task).instruction
+    assert 'Choose the model/profile as a Director reasoning decision' in instruction
+    assert 'selected visual/storyboard context' in instruction
+
+    previous = verify_release(PREVIOUS_RELEASE)
+    assert previous['prompt_release'] == PREVIOUS_RELEASE
+    previous_task = task()
+    previous_task['CALL']['prompt_release'] = PREVIOUS_RELEASE
+    historical = assemble('video_director', previous_task).instruction
+    assert 'Choose the model/profile as a Director reasoning decision' not in historical
 
 
 def test_untrusted_source_stays_outside_instruction():

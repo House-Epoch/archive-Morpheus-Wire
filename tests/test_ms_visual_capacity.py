@@ -20,7 +20,6 @@ from pipeline.production.board import canonical, digest
 from pipeline.production.runs import ProductionRunError
 from tests.test_ms_director_media import fixture
 from tests.test_ms_executor_config import config_fixture
-from tests.test_ms_production_runs import visual_review_setup
 from tests.test_ms_story_owner import LIMITS, inputs
 from tests.test_ms_visual_preparation import setup
 
@@ -109,54 +108,6 @@ def test_only_frozen_eligible_profiles_and_exact_serializer_determine_bounds():
 
 
 @pytest.mark.asyncio
-async def test_historical_candidate_get_and_approval_recheck_capacity_with_expired_executor():
-    db, runs, run, review, candidate, bible, _, put = await visual_review_setup()
-    bible['values']['lighting_grammar'] = large_bible()['values']['lighting_grammar']
-    candidate['visual_bible_reference'] = await put(bible, 'look')
-    review['candidate_reference'] = await put(candidate, 'manifest')
-    config = config_fixture(); config['expires_at'] = '2021-01-01T00:00:00Z'
-    reference = await put(config, 'manifest')
-    run['context']['refs']['executor_config'] = reference
-    db.run['context']['refs']['executor_config'] = reference
-    checked = await runs.look_review(project_id='test-project', user_id=db.user, row=review,
-        context={**run['context'], 'plan': db.plan})
-    assert checked['look_preflight']['valid'] and checked['renderer_capacity']['blocked']
-    assert checked['visual_bible'] == bible
-    assert checked['renderer_capacity']['constraints']['executor_reference'] == reference
-    db.rpc.reset_mock()
-    with pytest.raises(ProductionRunError, match='look alone'):
-        await runs.review(project_id='test-project', user_id=db.user, run_id=run['run_id'], review_id=review['id'],
-            revision_stamp=review['revision_stamp'], decision='approved', reason='Exact inspected draft')
-    db.rpc.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('decision', ['approved', 'rejected'])
-async def test_worker_promotion_and_explicit_repair_preserve_separate_exact_evidence(monkeypatch, decision):
-    runtime, row, _, _ = await setup(monkeypatch, decision)
-    runtime.context['plan'] = fixture('budget')
-    runtime.context['plan']['repair_hold_micro_usd'] = 1_000_000
-    runtime.context['refs']['executor_config'] = await runtime.put(config_fixture())
-    candidate = await runtime.read(row['candidate_reference'], 'manifest')
-    bible = await runtime.read(candidate['visual_bible_reference'], 'look')
-    bible['values']['lighting_grammar'] = large_bible()['values']['lighting_grammar']
-    candidate['visual_bible_reference'] = await runtime.put(bible, 'look')
-    row['candidate_reference'] = await runtime.put(candidate)
-    if decision == 'approved':
-        with pytest.raises(DirectorInputError, match='look alone'):
-            await visuals.consume_visual_review(runtime)
-        assert runtime.repair is None
-    else:
-        assert await visuals.consume_visual_review(runtime) is None
-        assert runtime.repair['purpose'] == 'contract_repair'
-        assert runtime.repair['look_preflight']['valid']
-        assert runtime.repair['renderer_capacity']['bible_sha256'] == digest(bible)
-        assert runtime.repair['reason'] == row['reason']
-    visuals._attach.assert_not_awaited()
-    assert 'visual_bible' not in runtime.context['refs']
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize('version', ['v1', 'v2'])
 async def test_new_owner_exact_constraints_restore_and_tampering_fails(monkeypatch, version):
     db, cloud, runtime, sdk = await inputs(monkeypatch)
@@ -197,46 +148,3 @@ async def test_still_only_runtime_does_not_require_video_evidence_or_read_any_ar
     runtime = SimpleNamespace(context={'plan': {'video_attempt_cap': 0}}, read=AsyncMock())
     assert await check_runtime_look_capacity(runtime) == {'applicable': False, 'blocked': False}
     runtime.read.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('existing_paid,accepted', [(False, False), (True, False), (False, True)])
-async def test_new_frame_gate_precedes_preparation_without_blocking_paid_or_accepted_history(existing_paid, accepted):
-    from tests.test_ms_director_runtime import setup_runtime
-    runtime, _, _, _ = setup_runtime()
-    runtime.context['plan'] = fixture('budget')
-    runtime.context['refs'] = {key: {'artifact_id': key} for key in ('coverage', 'visual_bible', 'executor_config')}
-    state = {'lane': {'coverage_reference': {}}, 'revision_stamp': {'board_revision': 'board-1'},
-        'slots': [{'frame_id': 'frame-1', 'accepted_take_id': 'accepted-take' if accepted else None}]}
-    runtime.board = SimpleNamespace(snapshot=AsyncMock(return_value=state))
-    runtime._review = AsyncMock(return_value=None)
-    reads = []
-    async def read(ref, role):
-        reads.append(ref['artifact_id'])
-        return {'coverage': {'frame_intents': [{'frame_id': 'frame-1'}]},
-            'executor_config': config_fixture(), 'visual_bible': large_bible()}[ref['artifact_id']]
-    runtime.read = read
-    runtime.attempt_id = AsyncMock(return_value='paid-director-identity')
-    runtime._attempt_exists = AsyncMock(return_value=existing_paid)
-    runtime._attempt_is_reserved = AsyncMock(return_value=False)
-    runtime._prepare_target = AsyncMock(side_effect=RuntimeError('Existing preparation path reached'))
-    runtime._restore_frame_director_input = AsyncMock(side_effect=RuntimeError('Existing paid restoration reached'))
-    runtime.put = AsyncMock(side_effect=AssertionError('No new input or reservation permitted'))
-    runtime.directors = {'frames': SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock())}
-    if accepted:
-        assert (await runtime.execute_lane('frames'))['status'] == 'complete'
-        runtime.attempt_id.assert_not_awaited()
-    elif existing_paid:
-        with pytest.raises(RuntimeError, match='Existing paid restoration reached'):
-            await runtime.execute_lane('frames')
-        runtime._restore_frame_director_input.assert_awaited_once()
-        runtime._prepare_target.assert_not_awaited()
-    else:
-        with pytest.raises(DirectorInputError, match='look alone'):
-            await runtime.execute_lane('frames')
-        runtime._prepare_target.assert_not_awaited()
-    if accepted or existing_paid:
-        assert reads == ['coverage']
-    runtime.put.assert_not_awaited()
-    runtime.directors['frames'].reserve.assert_not_awaited()
-    runtime.directors['frames'].execute.assert_not_awaited()

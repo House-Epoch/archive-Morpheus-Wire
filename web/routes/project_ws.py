@@ -38,6 +38,7 @@ _ACTIVE_SNAPSHOT_POLL_INTERVAL = _interval_env(
 # How often a connected client wakes to check the feed. Pure in-memory check,
 # no network, so this stays tight for responsiveness.
 _CLIENT_TICK_SECONDS = 1.0
+_PROGRESSIVE_POLL_SECONDS = 2.0
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,7 @@ class ProjectWebSocketDependencies:
     get_project_asset_event: Callable[[], dict[str, Any] | None]
     bind_user_context: Callable[[WebSocket], Any] | None = None
     reset_user_context: Callable[[Any], None] | None = None
+    progressive_run_events: Callable[[str, str, int, int, str], Awaitable[dict[str, Any] | None]] | None = None
 
 
 class _ProjectFeed:
@@ -244,6 +246,23 @@ def create_project_ws_router(deps: ProjectWebSocketDependencies) -> APIRouter:
         # authenticated identity before the shared feed task is created so
         # durable production reads inherit the same authorization context.
         user_token = deps.bind_user_context(websocket) if deps.bind_user_context else None
+        user_id = ""
+        try:
+            from web.sidecar_identity_context import current_request_user_ctx
+            user_id = str(current_request_user_ctx().get("id") or "").strip()
+        except Exception:
+            user_id = ""
+        try:
+            after_run_sequence = max(0, int(websocket.query_params.get("after_run_sequence", "0")))
+        except (TypeError, ValueError):
+            after_run_sequence = 0
+        try:
+            after_project_sequence = max(0, int(websocket.query_params.get("after_project_sequence", "0")))
+        except (TypeError, ValueError):
+            after_project_sequence = 0
+        cursor_run_id = str(websocket.query_params.get("after_run_id") or "").strip()
+        progressive_run_id: str | None = None
+        last_progressive_poll = 0.0
         feed: _ProjectFeed | None = None
         try:
             await websocket.accept()
@@ -279,6 +298,58 @@ def create_project_ws_router(deps: ProjectWebSocketDependencies) -> APIRouter:
                     )
                 except asyncio.TimeoutError:
                     pass
+
+                # Durable events are read per authenticated socket, never from
+                # the project-wide in-memory feed. This keeps two owners on a
+                # shared project isolated while preserving the shared workspace
+                # snapshot polling behavior.
+                now = time.monotonic()
+                if (deps.progressive_run_events is not None and user_id
+                        and now - last_progressive_poll >= _PROGRESSIVE_POLL_SECONDS):
+                    last_progressive_poll = now
+                    try:
+                        result = await deps.progressive_run_events(
+                            project_id, user_id, after_project_sequence,
+                            after_run_sequence, cursor_run_id
+                        )
+                        if isinstance(result, dict):
+                            run_id = str(result.get("runId") or "").strip()
+                            if run_id != progressive_run_id:
+                                progressive_run_id = run_id or None
+                                after_run_sequence = 0
+                                cursor_run_id = run_id
+                            for scope, rows, cursor in (
+                                ("project", result.get("projectEvents", []), after_project_sequence),
+                                ("run", result.get("runEvents", []), after_run_sequence),
+                            ):
+                                for event in rows if isinstance(rows, list) else []:
+                                    if not isinstance(event, dict):
+                                        continue
+                                    try:
+                                        sequence = int(event.get("sequence") or 0)
+                                    except (TypeError, ValueError):
+                                        continue
+                                    if sequence <= cursor:
+                                        continue
+                                    await websocket.send_json({
+                                        "type": "progressive_run_event",
+                                        "scope": scope,
+                                        "data": event,
+                                        "runId": progressive_run_id if scope == "run" else None,
+                                        "seq": sequence,
+                                    })
+                                    if scope == "project":
+                                        after_project_sequence = sequence
+                                    else:
+                                        after_run_sequence = sequence
+                    except WebSocketDisconnect:
+                        raise
+                    except Exception:
+                        logging.getLogger("WebSocket").warning(
+                            "Progressive run event replay failed",
+                            exc_info=True,
+                            extra={"event": "ws_progressive_events_failed", "project_id": project_id},
+                        )
 
                 if feed.version == seen_version:
                     continue

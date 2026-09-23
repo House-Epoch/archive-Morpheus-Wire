@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -59,7 +60,19 @@ def record_project_asset_event(
     *,
     current_revision: int,
 ) -> tuple[int, dict[str, Any] | None]:
-    return current_revision + 1, parse_asset_event(project_dir, project_file_url, path)
+    revision = current_revision + 1
+    event = parse_asset_event(project_dir, project_file_url, path)
+    if event is not None:
+        # The asset has already been written before the sentinel reaches this
+        # function.  The stable identity lets reconnecting clients collapse a
+        # replay without treating it as a second artifact or charge.
+        try:
+            relative = path.relative_to(project_dir).as_posix()
+        except ValueError:
+            relative = str(path)
+        event["eventId"] = hashlib.sha256(relative.encode("utf-8")).hexdigest()
+        event["durableRevision"] = revision
+    return revision, event
 
 
 def notify_project_asset_event(

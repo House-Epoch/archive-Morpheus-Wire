@@ -21,7 +21,7 @@ from pipeline.directing.prompts import DirectorInputError
 def compiled():
     import base64
     raw = b'pixel bytes bound independently of the provider transport'
-    return compile_image_request(prompt='Exact authored shot and look.', operation='edit', base_artifact_id='frame-old',
+    return compile_image_request(prompt='Edit image, get new. Exact authored shot and look.', operation='edit', base_artifact_id='frame-old',
         references=[{'artifact_id': 'frame-old', 'media_type': 'image/png', 'sha256': hashlib.sha256(raw).hexdigest(),
                      'uri': 'data:image/png;base64,' + base64.b64encode(raw).decode(), 'role': 'previous_frame'}],
         revision={'board_revision': 'board-1'})
@@ -44,6 +44,18 @@ def test_compiled_image_never_drops_inputs_reorders_base_or_adds_fallback():
     with pytest.raises(DirectorInputError, match='authored rewrite'):
         compile_image_request(prompt='x' * (MAX_PROMPT_CHARACTERS+1), operation='generate', base_artifact_id=None,
             references=[], revision={})
+
+
+def test_previous_frame_prefix_is_legacy_only_when_v2_direction_is_structured():
+    request = compiled()
+    references = request['references']
+    with pytest.raises(DirectorInputError, match='exact new-shot prefix'):
+        compile_image_request(prompt='A quiet close-up, warm rain on the window.', operation='edit',
+            base_artifact_id='frame-old', references=references, revision={'board_revision': 'board-1'})
+    structured = compile_image_request(prompt='A quiet close-up, warm rain on the window.', operation='edit',
+        base_artifact_id='frame-old', references=references, revision={'board_revision': 'board-1'},
+        director_contract_version='storyatom.director_semantics/v2')
+    assert validate_compiled_image_request(structured) == structured
 
 
 def test_image_payload_matches_authenticated_schema_without_a_fictitious_resolution():

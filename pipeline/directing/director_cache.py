@@ -142,6 +142,12 @@ def cached_scene_body(task: dict) -> dict:
 
 def target_slice_body(task: dict) -> dict:
     slice_ = task.get("STORY_SLICE") if isinstance(task.get("STORY_SLICE"), dict) else {}
+    if (task.get('CALL') or {}).get('frame_turn_contract') == 'morpheus.frame_director_turn/v1':
+        return {'contract': 'morpheus.frame_director_turn/v1',
+            'chronology_context': slice_.get('chronology_context', []),
+            'selected_count': slice_.get('selected_count', 0),
+            'frame_budget': slice_.get('frame_budget', 0),
+            'prior_generated_artifact_ids': list((task.get('CONTINUITY') or {}).get('prior_generated_artifact_ids') or [])}
     nested = slice_.get("target_slice")
     if isinstance(nested, dict) and nested:
         return nested

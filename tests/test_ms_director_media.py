@@ -73,13 +73,16 @@ async def setup_inputs(*, color='red', role='frame', observation_changes=None, s
 def args(db, cloud, prior, receipt, value):
     return {'cloud': cloud, 'project_id': 'test-project', 'user_id': db.user, 'task': value,
         'selections': [ImageSelection(prior.reference(), ('frame_0001',), ('previous_frame',))],
-        'observation_references': [receipt.reference()], 'required_visual_artifact_ids': [], 'limits': LIMITS}
+        'observation_references': [receipt.reference()], 'required_visual_artifact_ids': [prior.artifact_id], 'limits': LIMITS}
 
 
 @pytest.mark.asyncio
-async def test_actual_prior_pixels_and_cloud_observation_reach_multimodal_transport():
+async def test_actual_prior_pixels_reach_multimodal_transport_without_observer_output():
     db, cloud, raw, prior, receipt, value = await setup_inputs()
-    prepared = await prepare_image_director(**args(db, cloud, prior, receipt, value))
+    options = args(db, cloud, prior, receipt, value)
+    options['observation_references'] = []
+    value['CALL']['context_manifest']['observation_ids'] = []
+    prepared = await prepare_image_director(**options)
     messages = prepared.messages()
     sent = messages[1]['content']
     loaded = live_call_from_user_content(sent)
@@ -88,8 +91,8 @@ async def test_actual_prior_pixels_and_cloud_observation_reach_multimodal_transp
     assert image['image_url']['detail'] == 'high'
     assert loaded['MEDIA']['artifacts'][0]['sha256'] == hashlib.sha256(raw).hexdigest()
     assert loaded['MEDIA']['artifacts'][0]['source_ids'] == ['frame_0001']
-    assert loaded['CONTINUITY']['observations'][0]['artifact_id'] == prior.artifact_id
-    assert loaded['CONTINUITY']['observation_artifacts'] == [receipt.reference()]
+    assert not loaded.get('CONTINUITY', {}).get('observations')
+    assert 'observation_artifacts' not in loaded.get('CONTINUITY', {})
     assert prepared.assembled.instruction == assemble('image_director', value).instruction
     # The exact durable input record is resumable by artifact ID, with no
     # data URLs or local scratch paths; pixel transport stays out of logs.
@@ -127,9 +130,11 @@ async def test_stale_prior_selection_fails_and_new_context_changes_input_digest(
     alternate = await cloud.put(project_id='test-project', user_id=db.user, content=pixels('blue'),
         media_type='image/png', role='frame')
     options = args(db, cloud, alternate, receipt, value)
+    options['required_visual_artifact_ids'] = [prior.artifact_id]
     with pytest.raises(DirectorInputError, match='Required visual context'):
         await prepare_image_director(**options)
     changed = deepcopy(value)
+    changed['CONTINUITY']['prior_generated_artifact_ids'] = [alternate.artifact_id]
     manifest = changed['CALL']['context_manifest']
     manifest['revision']['board_revision'] = 'board_v2'
     for field in ('required_ids', 'loaded_ids', 'prior_accepted_artifact_ids'):
@@ -144,22 +149,20 @@ async def test_stale_prior_selection_fails_and_new_context_changes_input_digest(
 
 
 @pytest.mark.asyncio
-async def test_missing_observer_blocks_dependent_visual_input():
+async def test_malformed_optional_observer_cannot_block_generated_frame_context():
     db, cloud, _, prior, receipt, value = await setup_inputs()
     options = args(db, cloud, prior, receipt, value)
-    options['observation_references'] = []
-    with pytest.raises(DirectorInputError, match='observation set'):
-        await prepare_image_director(**options)
+    options['observation_references'] = [{'artifact_id': 'missing-observer'}]
     value['CALL']['context_manifest']['observation_ids'] = []
-    with pytest.raises(DirectorInputError, match='no paired durable observation'):
-        await prepare_image_director(**options)
+    prepared = await prepare_image_director(**options)
+    assert image_parts(prepared.messages()[1]['content'])
 
 
 @pytest.mark.asyncio
-async def test_observation_cannot_be_borrowed_from_another_frame():
+async def test_observer_interpretation_is_not_authoritative_over_generated_pixels():
     db, cloud, _, prior, receipt, value = await setup_inputs(observation_changes={'intent_id': 'frame_9999'})
-    with pytest.raises(DirectorInputError, match='exact attached still/source'):
-        await prepare_image_director(**args(db, cloud, prior, receipt, value))
+    prepared = await prepare_image_director(**args(db, cloud, prior, receipt, value))
+    assert image_parts(prepared.messages()[1]['content'])
 
 
 @pytest.mark.asyncio
@@ -168,8 +171,8 @@ async def test_annotated_analysis_is_not_a_clean_previous_frame():
     options = args(db, cloud, prior, receipt, value)
     with pytest.raises(DirectorInputError, match='durable artifact role'):
         await prepare_image_director(**options)
-    options['selections'] = [ImageSelection(prior.reference(), ('frame_0001',), ())]
-    with pytest.raises(DirectorInputError, match='exact clean frame'):
+    options['selections'] = [ImageSelection(prior.reference(), ('frame_0001',), ('previous_frame',))]
+    with pytest.raises(DirectorInputError, match='reference roles'):
         await prepare_image_director(**options)
 
 
@@ -217,18 +220,19 @@ async def test_incomplete_context_and_wrong_project_fail_before_media_reads():
 
 
 @pytest.mark.asyncio
-async def test_first_frame_explicitly_has_no_predecessor_or_observation():
+async def test_first_frame_needs_no_predecessor_or_observation():
     db, cloud, _, prior, receipt, value = await setup_inputs()
     manifest = value['CALL']['context_manifest']
     manifest['prior_accepted_artifact_ids'] = []
     manifest['observation_ids'] = []
     manifest['required_ids'] = manifest['loaded_ids'] = ['frame_0002']
     options = args(db, cloud, prior, receipt, value)
+    options['required_visual_artifact_ids'] = []
     options['observation_references'] = []
     options['selections'] = []
     prepared = await prepare_image_director(**options)
     assert prepared.attachments == ()
-    assert json.loads(prepared.assembled.task_json)['CONTINUITY']['observations'] == []
+    assert 'observations' not in json.loads(prepared.assembled.task_json).get('CONTINUITY', {})
     # Media preparation alone does not certify that this intent's complete
     # catalog/coverage/review and execution prerequisites are met.
 

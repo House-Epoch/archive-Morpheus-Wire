@@ -40,7 +40,8 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[MS Paid Director]] — one-request dispatch, cloud recovery and atomic usage accounting.
 - [[MS Missing Response Recovery]] — bounded unavailable-response recovery and planned worker draining; local verification and remaining release gates.
 - [[MS Observer Affordability]] — reserve mandatory observation money and call capacity before buying a new take.
-- [[MS Frame Acceptance]] — ordered coverage slots, cloud evidence, accepted takes and board revision transactions.
+- [[MS Frame Director Runtime]] — one-at-a-time Morpheus decisions over read-only Story Atom chronology, durable selected moments, generated-media commits and the current video boundary.
+- [[MS Director Contract Sweep]] — ordered producer-to-consumer contract matrix for Frame/Video Director input, decisions, paid recovery, Supabase facts, events, Studio projection, output and settlement.
 - [[MS Coverage Observer Capacity]] — complete frame-plan image counts and authorized retake headroom before the first lane.
 - [[Coverage Identity Ownership]] — server-composed coverage identity and reuse of retained semantic responses.
 - [[MS Production Run Approval]] — Progress Approve starts sequential production; durable bootstrap and claimed director worker routing.

@@ -642,7 +642,7 @@ export interface StoryboardFrame {
   sourceImageUrl?: string;
   thumbnailUrl?: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
-  /** Generated previews remain separate from accepted continuity and exports. */
+  /** Generated media facts remain separate from export assembly state. */
   productionMediaStatus?: ProductionMediaStatus;
   /**
    * The authored Story Atom frame/panel node, whole: shot, view, focus,

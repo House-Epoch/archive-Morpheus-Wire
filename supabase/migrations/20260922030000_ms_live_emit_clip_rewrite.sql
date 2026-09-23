@@ -47,7 +47,7 @@ begin
   if not found or exists(select 1 from public.morpheuswire_production_attempts where id in
     (commitment.media_attempt_id,commitment.observer_attempt_id))
     or not exists(select 1 from public.morpheuswire_production_clip_slots where run_id=p_run_id
-      and clip_id=commitment.target_id and accepted_take_id is null)
+      and clip_id=commitment.target_id and generated_media_id is null)
     then raise exception 'production_rewrite_unpurchased_take_required'; end if;
   perform public.morpheuswire_assert_production_artifact(budget.project_id,p_input_reference,'manifest');
   if p_input_canonical is null or octet_length(p_input_canonical)>16000000

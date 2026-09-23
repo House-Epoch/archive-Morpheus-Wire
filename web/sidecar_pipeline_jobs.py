@@ -738,40 +738,6 @@ def _row_payload_text(row: dict[str, Any], payload: dict[str, Any], *keys: str) 
     return value or _payload_text(payload, *keys)
 
 
-def _ms_pending_review(row: dict[str, Any], payload: dict[str, Any]) -> bool:
-    """Recognize the worker's parked review protocol, never arbitrary error prose."""
-    binding = payload.get("ms_director")
-    result = payload.get("ms_director_result")
-    if (
-        row.get("status") not in {"error", "failed"}
-        or payload.get("requiresUserInput") is not True
-        or not isinstance(binding, dict)
-        or not isinstance(result, dict)
-        or binding.get("mode") != "ms.director"
-        or binding.get("operation") not in {"prepare", "frames", "clips"}
-        or row.get("job_key") != {
-            "prepare": "production_prepare", "frames": "frame_generation", "clips": "video_generation",
-        }.get(binding.get("operation"))
-        or result.get("format") != "ms.director_runtime_result/v1"
-        or result.get("status") != "pending_review"
-        or result.get("run_id") != binding.get("run_id")
-        or result.get("stage") != binding.get("operation")
-    ):
-        return False
-    try:
-        UUID(result["run_id"])
-        UUID(result["review_id"])
-    except (ValueError, TypeError, KeyError, AttributeError):
-        return False
-    stored_result = row.get("result")
-    return stored_result is None or (
-        isinstance(stored_result, dict)
-        and all(stored_result.get(key) == result.get(key) for key in (
-            "format", "status", "run_id", "stage", "review_id",
-        ))
-    )
-
-
 def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
     """Project one queue row into a stable, user-safe execution DTO."""
     if not isinstance(row, dict):
@@ -791,7 +757,6 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         "failureCause",
     ).lower()
     reason_code = _REASON_ALIASES.get(raw_reason, raw_reason)
-    pending_review = reason_code == "ms_director_pending_review" and _ms_pending_review(row, payload)
     explicit_state = _payload_text(payload, "execution_state", "executionState").lower()
     cancel_requested = bool(row.get("cancel_requested"))
     revision_state = _row_payload_text(
@@ -808,8 +773,6 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
 
     if cancel_requested or status in {"cancel_requested", "cancelled"}:
         state, reason_code = "paused", reason_code or "job_cancelled"
-        if reason_code == "ms_director_pending_review":
-            reason_code = "job_cancelled"
     elif reason_code == "authoring_revision_mismatch" or replan_required:
         # Revision fences are a planning transition, even when the durable
         # attempt row is terminal `error`. Calling this a provider failure
@@ -826,8 +789,6 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         # Leftover Story Atom clips are a wait, never a retry/block. Ready
         # siblings already rendered in this produce claim.
         state, reason_code = "blocked", "waiting_for_story_atom"
-    elif pending_review:
-        state = "awaiting_user_gate"
     elif explicit_state in _EXECUTION_STATES:
         state = explicit_state
     elif status in {"error", "failed"}:
@@ -890,9 +851,6 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
     if reason_code == "waiting_for_story_atom":
         retryable = False
         resolution_action = "wait_story_atom"
-    if pending_review and state == "awaiting_user_gate":
-        retryable = False
-        resolution_action = "review_production"
     action = {
         "awaiting_user_gate": "review_gate",
         "replanning": "wait",
@@ -984,9 +942,7 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         "requiresUserInput": requires_user_input if isinstance(requires_user_input, bool) else None,
         "recoveryMode": recovery_mode if recovery_mode in {"automatic", "system"} else None,
         "displayMessage": (
-            "Review the generated production draft to continue."
-            if pending_review and state == "awaiting_user_gate"
-            else safe_failure[1]
+            safe_failure[1]
             if safe_failure is not None
             else (
                 "Story changes need a new plan. Resume this step to continue."

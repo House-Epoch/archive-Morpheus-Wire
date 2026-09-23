@@ -8,11 +8,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = ROOT / "docs/02-redesign/ms-handoff"
-RELEASE = "ms.directors/1.1.0"
+RELEASE = "ms.directors/1.2.0"
+PREVIOUS_RELEASE = "ms.directors/1.1.0"
 LEGACY_RELEASE = "ms.directors/1.0.0"
 VIDEO_RELEASE = "ms.video-tools/2.0.0"
-SEMANTICS_RELEASE = "ms.director-semantics/2.0.0"
-SEMANTICS_SPEC = ROOT / "agent_prompts/releases/ms.director-semantics-2.0.0"
+SEMANTICS_RELEASE = "ms.director-semantics/2.0.2"
+FRAME_TURN_RELEASE = 'morpheus.frame-director-turn/1'
+SEMANTICS_SPEC = ROOT / "agent_prompts/releases/ms.director-semantics-2.0.2"
 VIDEO_SPEC = SPEC / "amendments/video-tools-v2"
 LEGACY_FRAME_ROOT = ROOT / "agent_prompts/releases/ms.directors-1.0.0/frame_director_agent"
 AGENTS = {"image_director": "frame_director_agent", "video_director": "video_director_agent"}
@@ -32,11 +34,27 @@ def release_path(relative: str, prompt_release: str = RELEASE) -> Path:
             and relative.startswith("agent_prompts/agents/frame_director_agent/")
         ):
             return LEGACY_FRAME_ROOT / Path(relative).name
+        if (prompt_release in {LEGACY_RELEASE, PREVIOUS_RELEASE}
+                and relative == "agent_prompts/agents/video_director_agent/3_thinking.md"):
+            return ROOT / "agent_prompts/releases/ms.directors-1.1.0/video_director_agent/3_thinking.md"
         return ROOT / relative
     return SPEC / relative
 
 
 def verify_release(prompt_release: str = RELEASE) -> dict:
+    if prompt_release == FRAME_TURN_RELEASE:
+        root = ROOT / 'agent_prompts/releases/ms.frame-director-turn-1.0.0'
+        release = json.loads((root / 'release.json').read_text(encoding='utf-8'))
+        if release.get('release') != FRAME_TURN_RELEASE:
+            raise DirectorInputError('Unexpected Morpheus Frame Director turn release')
+        for entry in release.get('files', []):
+            path = (root / entry['path']).resolve()
+            if not path.is_relative_to(root.resolve()):
+                raise DirectorInputError('Invalid Frame Director turn release leaf')
+            content = path.read_bytes().replace(b'\r\n', b'\n')
+            if hashlib.sha256(content).hexdigest() != entry['sha256']:
+                raise DirectorInputError('Frame Director turn prompt release drift')
+        return release
     if prompt_release == SEMANTICS_RELEASE:
         release = json.loads((SEMANTICS_SPEC / 'release.json').read_text(encoding='utf-8'))
         if release['release'] != prompt_release:
@@ -60,13 +78,13 @@ def verify_release(prompt_release: str = RELEASE) -> dict:
             if hashlib.sha256(content).hexdigest() != entry["sha256"]:
                 raise DirectorInputError("Video director release drift: " + entry["path"])
         return release
-    if prompt_release not in {RELEASE, LEGACY_RELEASE}:
+    if prompt_release not in {RELEASE, PREVIOUS_RELEASE, LEGACY_RELEASE}:
         raise DirectorInputError("Unknown director prompt release")
-    manifest = (
-        "director-prompt-release.json"
-        if prompt_release == RELEASE
-        else "director-prompt-release-1.0.0.json"
-    )
+    manifest = {
+        RELEASE: "director-prompt-release.json",
+        PREVIOUS_RELEASE: "director-prompt-release-1.1.0.json",
+        LEGACY_RELEASE: "director-prompt-release-1.0.0.json",
+    }[prompt_release]
     release = json.loads((SPEC / "contracts" / manifest).read_text(encoding="utf-8"))
     if release["prompt_release"] != prompt_release:
         raise DirectorInputError("Unexpected director prompt release")
@@ -95,10 +113,13 @@ def assemble(role: str, task: dict) -> AssembledDirector:
     call = task["CALL"]
     prompt_release = call.get("prompt_release")
     verify_release(prompt_release)
+    frame_turn = role == 'image_director' and call.get('frame_turn_contract') == 'morpheus.frame_director_turn/v1'
+    if prompt_release == FRAME_TURN_RELEASE and not frame_turn:
+        raise DirectorInputError('Frame Director turn release requires its Morpheus runtime contract')
     if (
         call.get("agent_role") != role
         or role == "image_director"
-        and prompt_release not in {RELEASE, LEGACY_RELEASE, SEMANTICS_RELEASE}
+        and prompt_release not in {RELEASE, LEGACY_RELEASE, SEMANTICS_RELEASE, FRAME_TURN_RELEASE}
     ):
         raise DirectorInputError("CALL release/role mismatch")
     if call.get("execution_mode") not in ("production", "evaluation"):
@@ -154,6 +175,12 @@ def assemble(role: str, task: dict) -> AssembledDirector:
             SEMANTICS_SPEC / ('frame.md' if role == 'image_director' else 'video.md'),
             SEMANTICS_SPEC / 'emit.md',
         ]
+    elif frame_turn:
+        if prompt_release != FRAME_TURN_RELEASE or task[target].get('contract') != 'morpheus.frame_director_turn/v1':
+            raise DirectorInputError('Frame Director turn contract and prompt release differ')
+        if not isinstance(task['EXECUTION'].get('director_response_schema'), dict):
+            raise DirectorInputError('Frame Director turn requires its exact response schema')
+        paths = [ROOT / 'agent_prompts/releases/ms.frame-director-turn-1.0.0/frame.md']
         if not isinstance(task['EXECUTION'].get('director_response_schema'), dict):
             raise DirectorInputError('New Director prompt requires its exact versioned response schema')
     instruction = "\n\n".join(path.read_text(encoding="utf-8") for path in paths)

@@ -49,6 +49,43 @@ class PaidMediaExecution:
         self.limits = limits or VideoEvidenceLimits(DirectorMediaLimits(14, 20_000_000, 100_000_000, 40_000_000))
         self.limits.validate()
 
+    async def _append_progressive_settlement_event(self, *, run_id: str, attempt: dict,
+                                                    actual_micro_usd: int, cost_basis: str,
+                                                    settled_credits: int | None) -> None:
+        """Project an already-settled production media charge for live UI cost."""
+        usage_job_id = str(attempt.get('usage_job_id') or '').strip()
+        attempt_id = str(attempt.get('id') or '').strip()
+        if not usage_job_id or not attempt_id:
+            return
+        try:
+            UUID(str(run_id))
+            UUID(usage_job_id)
+            UUID(attempt_id)
+        except (TypeError, ValueError):
+            # Non-production callers do not have the production run contract;
+            # preserve their existing RPC sequence and recovery behavior.
+            return
+        await self.client.rpc('morpheuswire_append_progressive_run_event', {
+            'p_run_id': str(run_id),
+            'p_event_id': 'media_settled:' + attempt_id,
+            'p_kind': 'director_cost_settled',
+            'p_operation_id': attempt_id,
+            'p_usage_job_id': usage_job_id,
+            'p_metadata': {
+                'format': 'ms.media_cost_settled/v1',
+                'settlement': {
+                    'usageJobId': usage_job_id, 'attemptId': attempt_id, 'operationId': attempt_id,
+                    'creditFee': int(settled_credits or 0),
+                    'providerActualCostUsd': int(actual_micro_usd) / 1_000_000,
+                    'costRoutes': [{'component': 'media', 'basis': cost_basis}],
+                    'components': [{'component': 'media', 'mediaAttemptId': attempt_id,
+                                    'creditFee': int(settled_credits or 0),
+                                    'providerActualCostUsd': int(actual_micro_usd) / 1_000_000,
+                                    'alreadySettled': True}],
+                },
+            },
+        })
+
     def validate_request(self, value: dict, *, for_submission=False) -> dict:
         if self.category == 'image':
             from pipeline.directing.image_compile import validate_compiled_image_request
@@ -524,6 +561,7 @@ class PaidMediaExecution:
                 response_reference=raw_response.reference(), job_id=job_id, fence_token=fence_token, fence_version=fence_version)
             # Wallet settlement is idempotent. If this budget RPC fails, recovery
             # sees the same settled wallet and cannot debit it a second time.
+            production_usage_job_id = attempt.get('usage_job_id')
             attempt = await self.client.rpc('morpheuswire_settle_media_request', {
                 **ProductionBudget._ids(run_id, user_id, attempt_id), 'p_actual_micro_usd': cost,
                 'p_actual_generated_ms': observed['generated_ms'], 'p_artifact_id': artifact.artifact_id,
@@ -531,6 +569,10 @@ class PaidMediaExecution:
                     'response_digest': raw_response.sha256, 'actual_micro_usd': cost,
                     'actual_generated_ms': observed['generated_ms']}, 'p_cost_basis': cost_basis,
                 'p_provider_cost_ticks': (response.get('usage') or {}).get('cost_in_usd_ticks') if cost_basis == 'provider_invoice' else None})
+            await self._append_progressive_settlement_event(run_id=run_id,
+                attempt={**attempt, 'usage_job_id': attempt.get('usage_job_id') or production_usage_job_id},
+                actual_micro_usd=cost, cost_basis=cost_basis,
+                settled_credits=(wallet_result or {}).get('settled_credits'))
         except SupabaseRequestError as exc:
             if exc.database_code not in {'55P03', '40001'}:
                 raise

@@ -59,7 +59,7 @@ OPERATION_CONTRACTS: dict[str, OperationContract] = {
     ),
     # Morpheus owns media planning from this boundary. Its coverage owner may
     # mint FrameIntent records from Story Atom story facts, then the Frame
-    # Director authors each renderer decision sequentially from accepted media.
+    # Director authors each renderer decision sequentially from durable generated media.
     "frame_generation": OperationContract(
         operation="frame_generation",
         target_phase=5,

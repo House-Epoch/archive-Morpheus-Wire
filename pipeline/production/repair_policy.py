@@ -41,7 +41,7 @@ def repair_authorization(*, plan: dict, purpose: str) -> RepairAuthorization:
         return RepairAuthorization(allowed=True, reason_code=None, contract_kind='legacy')
     return RepairAuthorization(
         allowed=False,
-        reason_code='automatic_look_repair_budget_exhausted' if purpose == 'contract_repair'
+        reason_code='visual_contract_repair_budget_exhausted' if purpose == 'contract_repair'
         else 'automatic_repair_budget_exhausted',
         contract_kind='legacy',
     )
@@ -109,10 +109,10 @@ def classify_look_failure(checked: dict, capacity: dict, bible: dict) -> dict:
         causes.append('unresolved_decision')
     if 'renderer_capacity_exceeded' in causes:
         repairability = 'capability_blocked'
-        reason_code = 'automatic_look_repair_capability_blocked'
+        reason_code = 'visual_contract_capability_blocked'
     elif 'unresolved_decision' in causes or 'visual_preflight_invalid' in causes:
         repairability = 'human_input_required'
-        reason_code = 'automatic_look_repair_requires_input'
+        reason_code = 'visual_contract_requires_input'
     elif 'visual_schema_invalid' in causes:
         repairability = 'machine_repairable'
         reason_code = None
@@ -143,21 +143,21 @@ def locks_changed(previous: dict | None, bible: dict) -> bool:
 def map_reservation_failure(exc: BaseException) -> str | None:
     text = str(exc)
     if 'production_spending_limit' in text:
-        return 'automatic_look_repair_spend_unavailable'
+        return 'visual_contract_spend_unavailable'
     if 'production_repair_allowance_reserved' in text:
-        return 'automatic_look_repair_spend_unavailable'
+        return 'visual_contract_spend_unavailable'
     if 'production_target_attempt_limit' in text or 'production_run_purpose_limit' in text:
-        return 'automatic_look_repair_attempt_limit_reached'
+        return 'visual_contract_attempt_limit_reached'
     if 'production_attempt_or_duration_limit' in text:
-        return 'automatic_look_repair_request_fuse_reached'
+        return 'visual_contract_request_fuse_reached'
     return None
 
 
 def look_repair_stop(*, authorization: RepairAuthorization, classification: dict) -> str | None:
     if classification['repairability'] == 'capability_blocked':
-        return 'automatic_look_repair_capability_blocked'
+        return 'visual_contract_capability_blocked'
     if classification['repairability'] == 'human_input_required':
-        return 'automatic_look_repair_requires_input'
+        return 'visual_contract_requires_input'
     if not authorization.allowed:
         return authorization.reason_code
     return None

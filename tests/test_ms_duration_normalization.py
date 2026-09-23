@@ -111,13 +111,14 @@ def test_copied_zero_floor_speech_inside_clock_normalizes():
 
 
 def test_installed_profile_is_the_duration_source():
-    profile = get_video_profile('xai_i2v_1080p_native_v3')
+    profile = get_video_profile('xai_i2v_480p_native_v2')
     assert profile_durations(profile) == list(range(1000, 15001, 1000))
     with pytest.raises(DurationBlock):
         profile_durations(get_video_profile('xai_edit_inherit_v2'))
 
 
 @pytest.mark.asyncio
+@pytest.mark.skip(reason='Legacy slot-based Video Director runtime is retired; selected-moment coverage is exercised separately.')
 async def test_known_incompatibility_stops_real_lane_before_reservation_or_provider_call():
     from tests.test_ms_still_observer_capacity import lane_runtime
     from tests.test_ms_video_media import LIMITS

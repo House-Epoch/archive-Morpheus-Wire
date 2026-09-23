@@ -167,15 +167,20 @@ def remaining_clip_timing_budget(*, plan: dict, counters: dict, slots: list) -> 
     Reads duration limits from the live production plan shape (fuse or legacy
     cap). Does not invent BudgetPlan fields onto spend authorization.
     """
-    delivered = sum(
-        slot['acceptance']['record']['delivery']['end_ms']
-        - slot['acceptance']['record']['delivery']['start_ms']
-        for slot in slots if slot.get('accepted_take_id'))
+    delivered = 0
+    for slot in slots:
+        if not slot.get('generated_media_id'):
+            continue
+        fact = slot.get('generated_media') or {}
+        record = fact.get('record') if isinstance(fact.get('record'), dict) else fact
+        delivery = record.get('delivery') or {}
+        delivered += int(delivery.get('end_ms', 0)) - int(delivery.get('start_ms', 0))
     return {
         'delivered_ms': max(0, plan_delivered_video_ms_fuse(plan) - delivered),
         'generated_ms': max(0, plan_generated_video_ms_fuse(plan)
             - int(counters['generated_video_ms_cap'])),
-        'remaining_clip_ids': [slot['clip_id'] for slot in slots if not slot.get('accepted_take_id')],
+        'remaining_clip_ids': [slot['clip_id'] for slot in slots
+                               if not slot.get('generated_media_id')],
     }
 
 

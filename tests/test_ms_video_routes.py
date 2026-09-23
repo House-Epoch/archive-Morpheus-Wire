@@ -34,8 +34,8 @@ def compiled(**overrides):
 
 def test_catalog_records_entire_suite_but_cannot_claim_access_or_quality():
     options = video_operation_options()
-    assert len(options) == 12
-    assert len({o['route_id'] for o in options}) == 12
+    assert len(options) == 10
+    assert len({o['route_id'] for o in options}) == 10
     assert {o['capability']['model_id'] for o in options if 'seedance' in o['route_id']} == {'bytedance/seedance-2.5'}
     assert all(not o['enabled'] and o['exclusion_reasons'] for o in options)
     assert all(o['evidence']['transport_canary'] == 'unverified' for o in options)
@@ -71,29 +71,23 @@ def test_default_selection_prefers_480p_for_xai_and_seedance():
     assert 'seedance_i2v_adaptive_480p_v3' in enabled
     assert 'seedance_anchors_v2' in enabled
     assert 'seedance_references_v2' in enabled
-    assert 'xai_i2v_1080p_native_v3' not in enabled
-    assert 'xai_r2v_720p_native_v3' not in enabled
     preferred = default_production_eligible_profiles(options)
     assert preferred == enabled
     assert all(o['output_contract']['resolution'] == '480p'
                 for o in options if o['request_profile_id'] in preferred)
     assert all(o['preference']['preferred_resolution'] == '480p' for o in options)
-    quality = next(o for o in options if o['request_profile_id'] == 'xai_i2v_1080p_native_v3')
-    assert quality['eligibility'] == 'ineligible'
-    assert 'higher_resolution_requires_explicit_authorization' in quality['exclusion_reasons']
+    assert not {'xai_i2v_1080p_native_v3', 'xai_r2v_720p_native_v3'} & set(enabled)
 
 
-def test_explicit_resolution_authorization_reopens_quality_profiles():
+def test_explicit_resolution_evidence_cannot_register_an_uninstalled_profile():
     evidence = {o['request_profile_id']: {'account_access': True, 'budget_authorized': True,
         'transport_canary_passed': True, 'tariff_revision': 't1', 'capability_revision': 'c1'}
         for o in video_operation_options()}
-    evidence['xai_i2v_1080p_native_v3']['explicit_resolution_authorized'] = True
-    evidence['xai_r2v_720p_native_v3']['explicit_resolution_authorized'] = True
+    evidence['xai_i2v_1080p_native_v3'] = {'explicit_resolution_authorized': True}
+    evidence['xai_r2v_720p_native_v3'] = {'explicit_resolution_authorized': True}
     options = video_operation_options(evidence=evidence)
     assert [o['request_profile_id'] for o in options if o['enabled']] == [
-        'xai_i2v_480p_native_v2', 'xai_r2v_480p_native_v2',
-        'xai_i2v_1080p_native_v3', 'xai_r2v_720p_native_v3']
-    # Default production helper still returns only 480p.
+        'xai_i2v_480p_native_v2', 'xai_r2v_480p_native_v2']
     assert default_production_eligible_profiles(options) == [
         'xai_i2v_480p_native_v2', 'xai_r2v_480p_native_v2']
 

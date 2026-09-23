@@ -212,3 +212,133 @@ def test_worker_status_flip_is_a_checkpoint_change() -> None:
     assert project_ws._ProjectFeed._checkpoint_signature(
         early
     ) == project_ws._ProjectFeed._checkpoint_signature(later)
+
+
+def test_progressive_events_are_replayed_per_authenticated_owner(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A shared project feed must never share owner-scoped durable events."""
+    from web.sidecar_identity_context import _request_user_var, current_request_user
+
+    monkeypatch.setattr(project_ws, "_SNAPSHOT_POLL_INTERVAL", 3600.0)
+    monkeypatch.setattr(project_ws, "_ACTIVE_SNAPSHOT_POLL_INTERVAL", 3600.0)
+    monkeypatch.setattr(project_ws, "_WORKER_POLL_INTERVAL", 3600.0)
+    monkeypatch.setattr(project_ws, "_PROGRESSIVE_POLL_SECONDS", 0.01)
+    owner_events = {
+        "owner-a": {"project": [
+            {"sequence": 1, "event_id": "a-story", "kind": "story_atom"},
+        ], "run": [
+            {"sequence": 1, "event_id": "a-frame", "kind": "frame"},
+        ]},
+        "owner-b": {"project": [
+            {"sequence": 1, "event_id": "b-story", "kind": "story_atom"},
+        ], "run": [
+            {"sequence": 1, "event_id": "b-reference", "kind": "reference_asset"},
+        ]},
+    }
+    reads: list[tuple[str, int, int, str]] = []
+    owner_a_reads = 0
+
+    async def replay(
+        project_id: str, owner_id: str, after_project_sequence: int,
+        after_run_sequence: int, cursor_run_id: str
+    ) -> dict[str, Any]:
+        nonlocal owner_a_reads
+        reads.append((owner_id, after_project_sequence, after_run_sequence, cursor_run_id))
+        if owner_id == "owner-a":
+            owner_a_reads += 1
+            if owner_a_reads > 1:
+                # Simulate a new current run: its sequence starts independently
+                # at one, and the old cursor must not skip its first event.
+                return {
+                    "runId": "run-owner-a-next",
+                    "projectEvents": [],
+                    "runEvents": [{"sequence": 1, "event_id": "a-next-run", "kind": "frame"}],
+                }
+        if cursor_run_id != f"run-{owner_id}":
+            after_run_sequence = 0
+        return {
+            "runId": f"run-{owner_id}",
+            "projectEvents": [event for event in owner_events[owner_id]["project"]
+                              if event["sequence"] > after_project_sequence],
+            "runEvents": [event for event in owner_events[owner_id]["run"]
+                          if event["sequence"] > after_run_sequence],
+        }
+
+    async def snapshot(project_id: str) -> dict[str, Any]:
+        return {"project": {"id": project_id}, "workers": [], "frames": []}
+
+    app = FastAPI()
+    app.include_router(create_project_ws_router(ProjectWebSocketDependencies(
+        ensure_project_dir=lambda project_id: _resolved(tmp_path / project_id),
+        set_project_context=lambda _dir: object(),
+        reset_project_context=lambda _token: None,
+        log=lambda *_args, **_kwargs: None,
+        workspace_snapshot=snapshot,
+        project_workers_payload=lambda _project_id: _empty_list(),
+        get_project_asset_revision=lambda: 1,
+        get_project_asset_event=lambda: None,
+        bind_user_context=lambda socket: _request_user_var.set(current_request_user(socket)),
+        reset_user_context=_request_user_var.reset,
+        progressive_run_events=replay,
+    )))
+
+    with TestClient(app) as client:
+        with client.websocket_connect(
+            "/ws/projects/shared-project?after_run_id=run-owner-a&after_project_sequence=0&after_run_sequence=0",
+            headers={"x-morpheuswire-user-id": "owner-a"},
+        ) as first:
+            assert first.receive_json()["type"] == "connected"
+            for _ in range(3):
+                first.receive_json()
+            first_project_event = first.receive_json()
+            first_run_event = first.receive_json()
+            assert first_project_event["type"] == "progressive_run_event"
+            assert first_project_event["scope"] == "project"
+            assert first_project_event["runId"] is None
+            assert first_project_event["data"]["event_id"] == "a-story"
+            assert first_run_event["type"] == "progressive_run_event"
+            assert first_run_event["scope"] == "run"
+            assert first_run_event["runId"] == "run-owner-a"
+            assert first_run_event["data"]["event_id"] == "a-frame"
+            next_run_event = first.receive_json()
+            assert next_run_event["type"] == "progressive_run_event"
+            assert next_run_event["scope"] == "run"
+            assert next_run_event["runId"] == "run-owner-a-next"
+            assert next_run_event["seq"] == 1
+            assert next_run_event["data"]["event_id"] == "a-next-run"
+
+        with client.websocket_connect(
+            "/ws/projects/shared-project",
+            headers={"x-morpheuswire-user-id": "owner-b"},
+        ) as second:
+            assert second.receive_json()["type"] == "connected"
+            for _ in range(3):
+                second.receive_json()
+            second_project_event = second.receive_json()
+            second_run_event = second.receive_json()
+            assert second_project_event["type"] == "progressive_run_event"
+            assert second_project_event["scope"] == "project"
+            assert second_project_event["data"]["event_id"] == "b-story"
+            assert second_run_event["type"] == "progressive_run_event"
+            assert second_run_event["scope"] == "run"
+            assert second_run_event["runId"] == "run-owner-b"
+            assert second_run_event["data"]["event_id"] == "b-reference"
+
+    assert all(owner_id in {"owner-a", "owner-b"} for owner_id, *_ in reads)
+    assert ("owner-a", 0, 0, "run-owner-a") in reads
+    assert ("owner-b", 0, 0, "") in reads
+    assert all(
+        event["event_id"].startswith("b-")
+        for scope_events in owner_events["owner-b"].values()
+        for event in scope_events
+    )
+
+
+async def _resolved(value: Path) -> Path:
+    return value
+
+
+async def _empty_list() -> list[dict[str, Any]]:
+    return []

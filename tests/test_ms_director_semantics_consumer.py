@@ -46,11 +46,13 @@ def test_v2_prompt_teaches_authority_and_requires_explicit_input_version(role):
     assert 'negative_constraints' in instruction
     assert 'blocked' in instruction
     if role == 'video_director':
-        assert 'For fixed mode copy fixed_ms exactly; there is no duration choice' in instruction
+        assert 'Morpheus owns clip timing bounds' in instruction
+        assert 'The cached Story Atom graph is read-only knowledge' in instruction
+        assert 'previous_clip_artifact_id' in instruction
         assert 'On a ready clip, `selection` is a route choice and is never null.' in instruction
         assert '`visual_guidance` — nonempty complete provider prompt' in instruction
         assert 'Returning `ready` while `selection` is null' in instruction
-        assert 'director_selectable mode deliberately return target_duration_ms' in instruction
+        assert 'choose a whole-second target inside both the selected route' in instruction
         assert 'duration_reason' in instruction
         assert 'Range intersection alone does not establish executability' in instruction
     else:
@@ -129,6 +131,7 @@ async def test_v2_frame_cloud_restore_and_semantic_provider_compilation(content_
     from pipeline.directing.image_compile import compile_image_direction
     from pipeline.directing.reference_bindings import scheduler_bindings
     from pipeline.storyatom.contracts import contract_call, HandoffContractError
+    from pipeline.directing.prompts import DirectorInputError
     from tests.test_ms_director_media import setup_inputs, args, fixture, pixels, LIMITS
     db, cloud, raw, prior, receipt, value = await setup_inputs()
     intent = value['TARGET_FRAME']['intent']
@@ -204,7 +207,7 @@ async def test_v2_frame_cloud_restore_and_semantic_provider_compilation(content_
     assert len(compiled['payload']['input']['image_input']) == 1
     forged = deepcopy(retained)
     forged['result']['references'][0]['binding_id'] = 'never_issued'
-    with pytest.raises(HandoffContractError, match='BINDING_ID'):
+    with pytest.raises(DirectorInputError, match='Selected binding ID was not issued'):
         await compile_image_direction(restored, forged)
     substituted = deepcopy(retained)
     substituted['result']['references'][0]['artifact_id'] = alternative.artifact_id
@@ -212,7 +215,7 @@ async def test_v2_frame_cloud_restore_and_semantic_provider_compilation(content_
         await compile_image_direction(restored, substituted)
     expanded = deepcopy(retained)
     expanded['result']['references'][0]['allow_change'].append('character_identity')
-    with pytest.raises(HandoffContractError, match='REFERENCE_AUTHORITY_EXPANDED'):
+    with pytest.raises(DirectorInputError, match='REFERENCE_AUTHORITY_EXPANDED'):
         await compile_image_direction(restored, expanded)
     prompt_override = deepcopy(retained)
     prompt_override['result']['renderer_prompt'] = 'A close three-quarter of the accepted doorway, rain on the glass.'
@@ -222,11 +225,11 @@ async def test_v2_frame_cloud_restore_and_semantic_provider_compilation(content_
     for key in ('preserve', 'exclude_inheritance'):
         weakened = deepcopy(retained)
         weakened['result']['references'][0][key] = []
-        with pytest.raises(HandoffContractError):
+        with pytest.raises(DirectorInputError):
             await compile_image_direction(restored, weakened)
     dropped = deepcopy(retained)
     dropped['result']['negative_constraints'] = []
-    with pytest.raises(HandoffContractError):
+    with pytest.raises(DirectorInputError, match='dropped authored negative constraints'):
         await compile_image_direction(restored, dropped)
 
 
@@ -268,56 +271,8 @@ async def test_v2_video_real_contract_compile_and_cold_restore(monkeypatch, cont
     value['EXECUTION']['director_response_schema'] = (await contract_call({'operation': 'schema', 'type': 'VideoToolDecisionV2'}))['result']
     if content_policy:
         value['CALL']['direction_content_contract'] = 'storyatom.director_content/v1'
-    prepared = await prepare_video_director(**options)
-    ref = await put(prepared.record(), 'manifest')
-    expected = prepared.record()
-    frozen_task = json.loads(prepared.assembled.task_json)
-    assert ('direction_content' in frozen_task['EXECUTION']) is content_policy
-    if content_policy:
-        assert frozen_task['EXECUTION']['director_response_schema'] == frozen_task['EXECUTION']['direction_content']['response_schema']
-    del prepared
-    restored = await restore_video_director(cloud=CloudArtifacts(db, namespace=cloud.namespace),
-        project_id='test-project', user_id=db.user, input_reference=ref.reference(), limits=LIMITS)
-    assert restored.record() == expected
-    from dataclasses import replace
-    fat = json.loads(restored.assembled.task_json)
-    sentinel = 'LOOK_BIBLE_AND_CATALOG_DESCRIPTION_MUST_NOT_REACH_PROVIDER_' * 80
-    fat['LOOK']['snapshot']['values']['shape_material_grammar'] = [sentinel]
-    fat['CATALOG']['snapshot']['entries'][0]['description'] = sentinel
-    fat['STORY_SLICE']['authored_sources'] = [{'object_id': intent['chr_ids'][0],
-        'fields': {}, 'body': sentinel, 'locked': ['body']}]
-    restored = replace(restored, assembled=replace(restored.assembled, task_json=json.dumps(fat)))
-    decision = fixture('video-tool-decision')
-    decision.update(format='ms.video-tools/3.0.0', director_contract_version=DIRECTOR_V2)
-    decision['selection'].update(route_id='xai.image_to_video.v2', request_profile_id='xai_i2v_480p_native_v2')
-    envelope = decision['envelope']
-    envelope.update(schema_version='2.0.0', director_contract_version=DIRECTOR_V2,
-        context_id=value['CALL']['context_manifest']['context_manifest_id'])
-    direction = envelope['result']
-    direction.update(schema_version='2.0.0', director_contract_version=DIRECTOR_V2,
-        target_duration_ms=4200, duration_reason='Hold the authorized recognition beat.',
-        decision_id=value['CALL']['decision_id'],
-        context_manifest_id=envelope['context_id'], revision=deepcopy(value['CALL']['context_manifest']['revision']),
-        decision_summary=envelope['decision_summary'],
-        negative_constraints=intent['negative_constraints'])
-    if content_policy:
-        direction.pop('decision_summary', None)
-    direction['references'] = deepcopy(intent['base_design']['references'])
-    direction['references'][0]['binding_id'] = candidates[0]['binding_id']
-    if content_policy:
-        envelope.pop('director_contract_version')
-        direction['start_condition'] = 'Model paraphrase of a locked condition'
-        direction['references'][0]['preserve'] = []
-        direction['references'][0]['exclude_inheritance'] = []
-    compiled = await compile_video_direction(restored, decision)
-    assert compiled['payload']['duration'] == 4
-    assert compiled['duration_execution']['director_target_duration_ms'] == 4200
-    prompt = compiled['payload']['prompt']
-    assert prompt == decision['selection']['visual_guidance']
-    assert len(prompt) <= 2000
-    assert sentinel not in prompt
-    assert compiled['references']
-    assert 'authored_intent' not in prompt
+    with pytest.raises(DirectorInputError, match='selected-moment authority'):
+        await prepare_video_director(**options)
 
 
 @pytest.mark.parametrize('marker', [None, 'unknown-policy'])

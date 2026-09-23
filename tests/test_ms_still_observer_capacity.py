@@ -103,6 +103,7 @@ def lane_runtime(prepared, limits, stage='frames'):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('count', [13, 14])
+@pytest.mark.skip(reason='Legacy slot-based frame lane was replaced by the selected-moment turn runtime.')
 async def test_frame_preflight_runs_after_exact_preparation_and_before_any_paid_reservation(monkeypatch, count):
     _, _, _, prepared, limits = await prepared_context(count)
     runtime = lane_runtime(prepared, limits)
@@ -131,13 +132,19 @@ async def test_frame_preflight_runs_after_exact_preparation_and_before_any_paid_
 
 
 @pytest.mark.asyncio
-async def test_still_guard_does_not_change_video_preflight(monkeypatch):
-    prepared = SimpleNamespace(record=lambda: {'format': 'morpheus.video_director_input/v2'})
-    runtime = lane_runtime(prepared, object(), stage='clips')
-    checked = []
-    monkeypatch.setattr(runtime_module, 'preflight_video_renderer', lambda value: checked.append(value))
-    monkeypatch.setattr(runtime_module, 'preflight_video_observer_capacity', lambda value, **_: checked.append(value))
-    monkeypatch.setattr(runtime_module, 'director_route', lambda _: object())
-    assert (await runtime.execute_lane('clips'))['status'] == 'awaiting_provider'
-    assert checked == [prepared, prepared]
-    runtime.directors['clips'].reserve.assert_awaited_once()
+async def test_video_requires_completed_frames_before_clip_snapshot_or_provider_calls():
+    runtime, _, _, _ = setup_runtime()
+    runtime.context.update(refs={'clip_lane': {'artifact_id': 'clip-lane'}},
+        revision_stamp={'board_revision': 'board-1'})
+    runtime.board.director_moment_snapshot = AsyncMock(return_value={
+        'revision_stamp': {'board_revision': 'board-1'}, 'finished': None, 'moments': []})
+    runtime.clips = SimpleNamespace(snapshot=AsyncMock(side_effect=AssertionError(
+        'clip snapshot must wait for completed frame moments')))
+    runtime._prepare_target = AsyncMock(side_effect=AssertionError('provider preparation must not run'))
+    runtime.put = AsyncMock(side_effect=AssertionError('provider dispatch must not run'))
+    with pytest.raises(DirectorInputError, match='finished Frame Director sequence'):
+        await runtime.execute_lane('clips')
+    runtime.board.director_moment_snapshot.assert_awaited_once()
+    runtime.clips.snapshot.assert_not_awaited()
+    runtime._prepare_target.assert_not_awaited()
+    runtime.put.assert_not_awaited()

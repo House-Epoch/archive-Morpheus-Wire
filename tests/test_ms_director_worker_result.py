@@ -68,12 +68,22 @@ async def test_unverified_recovery_failure_is_fenced_and_durable_before_verifier
 async def test_recovered_usage_reconciles_original_ids_and_defers_live_provider_attribution(monkeypatch):
     db = SimpleNamespace(select_rows=AsyncMock(return_value=[{'usage_job_id': 'original'}, {'usage_job_id': 'original'}]),
         rpc=AsyncMock(return_value={'closed': True}))
-    settle = AsyncMock(return_value={'charged': True})
+    settle = AsyncMock(return_value={'charged': True, 'actual_credits': 7,
+        'actual_base_cost_usd': 0.42, 'cost_route': {'basis': 'provider_reported'}})
     monkeypatch.setattr('core.economy_settlement.settle_postpaid_usage_job', settle)
     binding={'run_id': 'run'}
+    summary = {}
     ids=await result.reconcile_director_usage(db, binding=binding, user_id='user', project_id='project',
-        job_key='video_generation', current_usage_id='current')
+        job_key='video_generation', current_usage_id='current', settlement_summary=summary)
     assert ids == {'original', 'current'} and settle.await_count == 2
+    event_calls = [call.args[1] for call in db.rpc.await_args_list
+        if call.args[0] == 'morpheuswire_append_progressive_run_event']
+    assert {row['p_event_id'] for row in event_calls} == {
+        'director_cost_reconciled:original', 'director_cost_reconciled:current'}
+    assert all(row['p_kind'] == 'director_cost_settled' for row in event_calls)
+    assert sum(row['p_metadata']['settlement']['creditFee'] for row in event_calls) == 14
+    assert summary['credit_fee'] == 14 and summary['provider_actual_cost_usd'] == pytest.approx(0.84)
+    assert {row['usage_job_id'] for row in summary['settlements']} == {'original', 'current'}
     job={'id': 'job', 'project_fence_token': 'token', 'project_fence_version': 7}
     await result.finish_director_usage(db, binding=binding, user_id='user', job=job, usage_ids=ids,
         status='succeeded', keep_usage_id='current')
@@ -90,9 +100,34 @@ def terminal(**values):
         'status': 'complete', 'completed': 1, 'total': 1, **values}
 
 
-@pytest.mark.parametrize('value,code', [(terminal(), 0), (terminal(status='pending_review'), 75)])
-def test_only_exact_typed_terminal_result_matches_claim(value, code):
+def test_only_exact_typed_terminal_result_matches_claim():
+    value, code = terminal(), 0
     assert result.parse_director_result([json.dumps(value)], run_id='run-1', operation='frames', exit_code=code) == value
+    with pytest.raises(ValueError, match='Unknown director terminal state'):
+        result.parse_director_result([json.dumps(terminal(status='unknown_state'))],
+            run_id='run-1', operation='frames', exit_code=75)
+
+
+def test_generated_is_nonterminal_progress_and_requires_retry_exit_code():
+    value = terminal(status='generated', completed=1, total=4)
+    assert result.parse_director_result([json.dumps(value)], run_id='run-1',
+        operation='frames', exit_code=75) == value
+    with pytest.raises(ValueError, match='exit status contradicts'):
+        result.parse_director_result([json.dumps(value)], run_id='run-1',
+            operation='frames', exit_code=0)
+
+
+@pytest.mark.asyncio
+async def test_generated_is_verified_against_partial_durable_progress_without_assembly(monkeypatch):
+    service = SimpleNamespace(get=AsyncMock(return_value={'context': {'prerequisites': []}}),
+        budget=SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}})))
+    monkeypatch.setattr(result, 'ProductionRuns', lambda _: service)
+    monkeypatch.setattr(result, 'durable_progress', AsyncMock(return_value={
+        'done': 2, 'expected': 5, 'finished': False}))
+    value = terminal(status='generated', completed=2, total=5)
+    counts = await result.verify_director_result(None, project_id='project', user_id='user',
+        binding={'run_id': 'run-1', 'operation': 'frames'}, value=value)
+    assert counts['done'] == 2 and counts['expected'] == 5
 
 
 @pytest.mark.parametrize('lines,code', [([], 0), ([json.dumps(terminal()), json.dumps(terminal())], 0),
@@ -103,25 +138,25 @@ def test_legacy_success_and_ambiguous_or_mismatched_results_do_not_authorize_com
 
 
 @pytest.mark.asyncio
-async def test_complete_requires_every_durable_authored_slot_accepted(monkeypatch):
+async def test_complete_requires_durable_selected_moment_media_and_finished_decision(monkeypatch):
     service = SimpleNamespace(get=AsyncMock(return_value={'context': {'prerequisites': []}}),
         budget=SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {'board_revision': 'v1'}})))
     monkeypatch.setattr(result, 'ProductionRuns', lambda _: service)
-    monkeypatch.setattr(result, 'durable_progress', AsyncMock(return_value={'done': 1, 'expected': 2}))
-    with pytest.raises(ValueError, match='every required'):
+    monkeypatch.setattr(result, 'durable_progress', AsyncMock(return_value={
+        'done': 1, 'expected': 2, 'finished': False}))
+    with pytest.raises(ValueError, match='finished decision'):
         await result.verify_director_result(None, project_id='project', user_id='user',
             binding={'run_id': 'run-1', 'operation': 'frames'}, value=terminal())
 
 
 @pytest.mark.asyncio
-async def test_review_wait_requires_real_pending_current_revision(monkeypatch):
+async def test_input_wait_requires_durable_prerequisite_or_diagnostic(monkeypatch):
     service = SimpleNamespace(get=AsyncMock(return_value={'context': {'prerequisites': []}}),
         budget=SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {'board_revision': 'v1'}})),
-        reviews=AsyncMock(return_value=[{'id': 'review-1', 'target_id': 'frame-1', 'decision': 'pending',
-                                      'revision_stamp': {'board_revision': 'old'}}]))
+        )
     monkeypatch.setattr(result, 'ProductionRuns', lambda _: service)
     monkeypatch.setattr(result, 'durable_progress', AsyncMock(return_value={'done': 0, 'expected': 2}))
-    with pytest.raises(ValueError, match='pending owner review'):
+    with pytest.raises(ValueError, match='durable missing prerequisites or a diagnostic'):
         await result.verify_director_result(None, project_id='project', user_id='user',
             binding={'run_id': 'run-1', 'operation': 'frames'},
-            value=terminal(status='pending_review', review_id='review-1', target_id='frame-1', completed=0, total=2))
+            value=terminal(status='needs_input', completed=0, total=2))

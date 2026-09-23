@@ -1,5 +1,11 @@
 # MS Frame Acceptance
 
+> [!warning] Historical contract
+> This note documents the retired slot-based acceptance runtime and historical
+> evidence. Current frame decisions and generated outputs use durable Morpheus
+> selected moments; see [[MS Frame Director Runtime]]. Do not use the old slot
+> APIs as the current frame execution contract.
+
 Every logical frame requires direction, durable output, observation and a
 durable slot commit. Generate, edit and reuse all occupy an authored slot. A
 dependent frame cannot become accepted before the preceding slot; its director

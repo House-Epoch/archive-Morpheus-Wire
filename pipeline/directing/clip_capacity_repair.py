@@ -104,7 +104,7 @@ async def repair_capacity(runtime, prepared, error):
     # The SQL transaction repeats this guard under the budget lock. Do not buy
     # a replan when any clip already has paid direction, media or acceptance.
     slots = (await runtime.clips.snapshot(**runtime.identity))['slots']
-    if any(row.get('accepted_take_id') for row in slots):
+    if any(row.get('generated_media_id') for row in slots):
         raise error
     attempts = await runtime.client.select_rows('morpheuswire_production_attempts',
         filters={'run_id': 'eq.' + runtime.identity['run_id']}, columns='target_id')

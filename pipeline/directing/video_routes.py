@@ -16,12 +16,9 @@ from dataclasses import asdict, dataclass
 from typing import Any
 from urllib.parse import urlparse
 
-_QUALITY_PROFILES = {'xai_i2v_1080p_native_v3', 'xai_r2v_720p_native_v3'}
-# Product lock 2026-09-14: default / automatic_clear clip generation is 480p
-# for every live provider. Higher tiers stay catalogued for explicit auth only.
+# Product lock: every director-selectable final video is 480p or lower.
 DEFAULT_PRODUCTION_RESOLUTION = '480p'
-HIGHER_RESOLUTION_PROFILES = frozenset(_QUALITY_PROFILES)
-_HIGHER_RESOLUTION_REASON = 'higher_resolution_requires_explicit_authorization'
+HIGHER_RESOLUTION_PROFILES = frozenset()
 SEEDANCE_ADAPTIVE_PROFILE = 'seedance_i2v_adaptive_480p_v3'
 _RETIRED_PROFILES = {'seedance_i2v_v2': 'opening_frame_requires_adaptive_aspect_ratio'}
 
@@ -29,7 +26,7 @@ _RETIRED_PROFILES = {'seedance_i2v_v2': 'opening_frame_requires_adaptive_aspect_
 #: Recoverable director-emit classes. A tagged condition is something the
 #: authoring agent can fix by re-deciding against the selected profile's
 #: declared contract; everything else stays a terminal park. The tag exists so
-#: the automatic_clear repair walk never has to match on message prose.
+#: the Director repair walk never has to match on message prose.
 RENDERER_PROMPT_OVERFLOW = 'renderer_prompt_overflow'
 REFERENCE_SLOT_CONTRACT = 'reference_slot_contract'
 DURATION_PROFILE_CONTRACT = 'duration_profile_contract'
@@ -85,22 +82,14 @@ _PROFILES = (
         'grok-imagine-video-1.5', 'reference_to_video', '/videos/generations', 'reference_images',
         _REF_ROLES, 7, 1000, 15000, '480p', '16:9', 'native', 4096,
         ('reference_set', 'storyboard'), _XAI_DOCS + 'reference-to-video'),
-    VideoRouteProfile('xai.image_to_video.1080p.v3', 'xai_i2v_1080p_native_v3', 'xai',
-        'grok-imagine-video-1.5', 'image_to_video', '/videos/generations', 'image',
-        ('opening_anchor',), 1, 1000, 15000, '1080p', 'inherit', 'native', 4096,
-        ('single_frame',), _XAI_DOCS + 'image-to-video'),
-    VideoRouteProfile('xai.reference_to_video.720p.v3', 'xai_r2v_720p_native_v3', 'xai',
-        'grok-imagine-video-1.5', 'reference_to_video', '/videos/generations', 'reference_images',
-        _REF_ROLES, 7, 1000, 15000, '720p', '16:9', 'native', 4096,
-        ('reference_set', 'storyboard'), _XAI_DOCS + 'reference-to-video'),
     VideoRouteProfile('xai.edit_video.v2', 'xai_edit_inherit_v2', 'xai',
         'grok-imagine-video', 'edit_video', '/videos/edits', 'video', ('previous_clip',),
-        1, 1, 8700, 'inherit_capped_720p', 'inherit', 'route_specific', 4096,
+        1, 1, 8700, 'inherit_capped_480p', 'inherit', 'route_specific', 4096,
         ('video_source',), _XAI_DOCS + 'editing',
         ('exact_source_audio_and_finishing_contract_unverified',)),
     VideoRouteProfile('xai.extend.v2', 'xai_extend_inherit_v2', 'xai',
         'grok-imagine-video', 'extend', '/videos/extensions', 'video', ('previous_clip',),
-        1, 4000, 25000, 'inherit_capped_720p', 'inherit', 'route_specific', 4096,
+        1, 4000, 25000, 'inherit_capped_480p', 'inherit', 'route_specific', 4096,
         ('video_source',), _XAI_DOCS + 'extension',
         ('source_limits_and_legacy_dialogue_timeline_mapping_unverified',
          'exact_source_audio_and_finishing_contract_unverified')),
@@ -170,9 +159,8 @@ def video_operation_options(*, evidence: Mapping[str, Mapping[str, Any]] | None 
         reasons = list(profile.exclusion_reasons)
         if profile.request_profile_id in _RETIRED_PROFILES:
             reasons.append(_RETIRED_PROFILES[profile.request_profile_id])
-        if (profile.request_profile_id in HIGHER_RESOLUTION_PROFILES
-                and fact.get('explicit_resolution_authorized') is not True):
-            reasons.append(_HIGHER_RESOLUTION_REASON)
+        if profile.resolution not in {'480p', 'unknown', 'inherit_capped_480p'}:
+            reasons.append('director_output_resolution_above_480p_disabled')
         for name in ('account_access', 'budget_authorized', 'transport_canary_passed'):
             if fact.get(name) is not True:
                 reasons.append(f'{name}_unverified')
@@ -214,7 +202,7 @@ def video_operation_options(*, evidence: Mapping[str, Mapping[str, Any]] | None 
                 'max_bytes': None, 'max_duration_ms': 8700 if profile.operation == 'edit_video' else None,
                 'allowed_combinations': [profile.api_field]}]),
             'output_contract': {'resolution': profile.resolution, 'aspect_ratio': profile.aspect_ratio,
-                'fps': '24/1' if profile.request_profile_id in _QUALITY_PROFILES | {SEEDANCE_ADAPTIVE_PROFILE} else None,
+                'fps': '24/1' if profile.request_profile_id == SEEDANCE_ADAPTIVE_PROFILE else None,
                 'returned_timeline': 'source_plus_extension' if profile.operation == 'extend' else 'new_clip'},
             'timing_profile': {'id': profile.request_profile_id + '.timing',
                 'duration_unit': 'milliseconds', 'requires_explicit_delivery_range': profile.operation == 'extend'},
@@ -231,11 +219,8 @@ def video_operation_options(*, evidence: Mapping[str, Mapping[str, Any]] | None 
                     if profile.provider == 'replicate' else {})},
             'preference': {
                 'preferred_resolution': DEFAULT_PRODUCTION_RESOLUTION,
-                'preferred_for': (
-                    'default automatic_clear production (480p cost lock)'
+                'preferred_for': ('default 480p production'
                     if profile.resolution == DEFAULT_PRODUCTION_RESOLUTION
-                    else 'explicit higher-resolution authorization only'
-                    if profile.request_profile_id in HIGHER_RESOLUTION_PROFILES
                     else 'eligible original animation or people-free shots'
                     if profile.provider == 'replicate' else ''),
                 'overrides_eligibility': False},
@@ -247,7 +232,7 @@ def video_operation_options(*, evidence: Mapping[str, Mapping[str, Any]] | None 
 def default_production_eligible_profiles(
         options: Sequence[Mapping[str, Any]] | None = None,
         *, evidence: Mapping[str, Mapping[str, Any]] | None = None) -> list[str]:
-    """Eligible request profiles for default 480p automatic_clear selection."""
+    """Eligible request profiles for the default 480p Director selection."""
     rows = list(options) if options is not None else video_operation_options(evidence=evidence)
     return [row['request_profile_id'] for row in rows
             if row.get('enabled') and row.get('eligibility') == 'eligible'
@@ -383,7 +368,7 @@ def compile_video_request(
         request['renderer_projection'] = renderer_projection
         if renderer_projection.get('format') == 'ms.director_renderer_bindings/v1':
             request['format'] = 'ms.compiled-video/4.0.0'
-    quality_profile = profile.request_profile_id in _QUALITY_PROFILES
+    quality_profile = False
     adaptive_profile = profile.request_profile_id == SEEDANCE_ADAPTIVE_PROFILE
     if adaptive_profile:
         if not include_output_timing_policy or not include_output_geometry_policy:
@@ -456,8 +441,8 @@ def validate_compiled_video_request(request: Mapping[str, Any], *, for_submissio
         raise VideoProfileError('Compiled renderer request or digest was modified')
     if for_submission and request['request_profile_id'] in _RETIRED_PROFILES:
         raise VideoProfileError('Retired renderer profile is recovery-only: ' + _RETIRED_PROFILES[request['request_profile_id']])
-    if for_submission and request['request_profile_id'] in _QUALITY_PROFILES and 'output_geometry_policy' not in request:
-        raise VideoProfileError('Quality submissions require the source-bound geometry and full-decode contract; old requests are recovery-only')
+    if request['profile']['resolution'] not in {'480p', 'unknown', 'inherit_capped_480p'}:
+        raise VideoProfileError('Director-selectable video output is capped at 480p')
     return compiled
 
 
@@ -483,8 +468,8 @@ def _seedance_geometry(refs: list[dict]) -> dict:
 
 def _output_geometry(profile: VideoRouteProfile, refs: list[dict]) -> dict:
     if profile.operation == 'reference_to_video':
-        return {'policy_id': 'xai_fixed_720p_16x9_v1', 'expected_width': 1280,
-            'expected_height': 720, 'max_axis_error_pixels': 0, 'alignment_pixels': 1,
+        return {'policy_id': 'xai_fixed_480p_16x9_v1', 'expected_width': 854,
+            'expected_height': 480, 'max_axis_error_pixels': 2, 'alignment_pixels': 2,
             'full_stream_decode_required': True}
     from pipeline.directing.media import _dimensions
 
@@ -494,13 +479,13 @@ def _output_geometry(profile: VideoRouteProfile, refs: list[dict]) -> dict:
     width, height = _dimensions(base64.b64decode(ref['uri'].split(',', 1)[1], validate=True), ref['media_type'], 40_000_000)
     # An explicit local acceptance bound, not a provider-wide rounding promise.
     # The real 1376x768 source returned 1920x1088 (ideal 1935x1080).
-    return {'policy_id': 'xai_inherited_1080p_operator_bound_v1',
+    return {'policy_id': 'xai_inherited_480p_operator_bound_v1',
         'source_artifact_id': ref['artifact_id'], 'source_sha256': ref['sha256'],
         'source_width': width, 'source_height': height,
-        'expected_width': round(width * 1080 / min(width, height)),
-        'expected_height': round(height * 1080 / min(width, height)),
+        'expected_width': round(width * 480 / min(width, height)),
+        'expected_height': round(height * 480 / min(width, height)),
         'max_axis_error_pixels': 16, 'alignment_pixels': 16,
-        'allowed_unaligned_axis_pixels': [1080],
+        'allowed_unaligned_axis_pixels': [480],
         'basis': 'operator_acceptance_bound_20260905_not_provider_guarantee',
         'full_stream_decode_required': True}
 

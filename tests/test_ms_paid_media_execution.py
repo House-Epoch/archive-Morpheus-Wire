@@ -4,19 +4,46 @@ import hashlib
 from copy import deepcopy
 from io import BytesIO
 from uuid import uuid4
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from PIL import Image
 
 from pipeline.directing.image_compile import MODEL, compile_image_request
 from pipeline.directing.paid import PaidDirectorError
-from pipeline.directing.video_routes import compile_video_request
+from pipeline.directing.video_routes import VideoProfileError, compile_video_request, get_video_profile
 from pipeline.media.billing import MediaItemLease
 from pipeline.production.board import canonical
 from pipeline.production.media_execution import PaidMediaExecution
 from pipeline.production.tariffs import Meter, TariffSnapshot
 from tests.test_ms_cloud_artifacts import StorageDouble
 from tests.test_ms_director_media import fixture, pixels
+
+
+@pytest.mark.asyncio
+async def test_production_media_settlement_projects_one_idempotent_progressive_event():
+    service = PaidMediaExecution.__new__(PaidMediaExecution)
+    service.client = SimpleNamespace(rpc=AsyncMock(return_value={}))
+    run_id, attempt_id, usage_job_id = (str(uuid4()) for _ in range(3))
+    await service._append_progressive_settlement_event(
+        run_id=run_id, attempt={'id': attempt_id, 'usage_job_id': usage_job_id},
+        actual_micro_usd=250000, cost_basis='provider_invoice', settled_credits=11)
+    name, payload = service.client.rpc.await_args.args
+    assert name == 'morpheuswire_append_progressive_run_event'
+    assert payload['p_event_id'] == 'media_settled:' + attempt_id
+    assert payload['p_metadata']['settlement']['creditFee'] == 11
+    assert payload['p_metadata']['settlement']['providerActualCostUsd'] == pytest.approx(.25)
+
+
+@pytest.mark.asyncio
+async def test_non_production_media_context_does_not_emit_progressive_event():
+    service = PaidMediaExecution.__new__(PaidMediaExecution)
+    service.client = SimpleNamespace(rpc=AsyncMock(return_value={}))
+    await service._append_progressive_settlement_event(
+        run_id='local-run', attempt={'id': 'local-attempt', 'usage_job_id': 'local-usage'},
+        actual_micro_usd=250000, cost_basis='tariff_observed', settled_credits=11)
+    service.client.rpc.assert_not_awaited()
 
 
 async def setup(monkeypatch, tmp_path, category='image', provider='xai', profile_id=None):
@@ -94,6 +121,15 @@ async def setup(monkeypatch, tmp_path, category='image', provider='xai', profile
         return await original_select(table, filters=filters, columns=columns)
     db.select_rows = select_rows
     async def rpc(name, value):
+        if name == 'morpheuswire_append_progressive_run_event':
+            rows = getattr(db, 'progressive_run_events', [])
+            existing = next((row for row in rows if row['event_id'] == value['p_event_id']), None)
+            if existing:
+                if existing != value:
+                    raise AssertionError('progressive event replay changed its identity')
+                return {'event_id': value['p_event_id'], 'replayed': True}
+            db.progressive_run_events = [*rows, deepcopy(value)]
+            return {'event_id': value['p_event_id'], 'replayed': False}
         if name == 'morpheuswire_record_media_contract':
             assert value['p_request_digest'] == db.attempt['request_digest']
             assert value['p_diagnostic_reference'] in db.attempt['diagnostic_manifests']
@@ -325,17 +361,13 @@ async def test_unknown_fee_allowance_never_becomes_actual_charge(monkeypatch, tm
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(('changed','warning'),[({},None),({'height':720},'provider_output_resolution_below_profile'),
-    ({'frame_rate':'30/1'},'provider_output_frame_rate_outside_profile'),({'has_audio_stream':False},'provider_output_audio_stream_missing'),
-    ({'width':3840,'height':2160},'provider_output_geometry_outside_profile'),
-    ({'full_stream_decode_passed':False},'provider_output_full_stream_decode_failed')])
-async def test_quality_output_guard_settles_exact_invoice_and_preserves_diagnostic_on_replay(monkeypatch,tmp_path,changed,warning):
-    db,service,options,transport,request,_=await setup(monkeypatch,tmp_path,'video',profile_id='xai_i2v_1080p_native_v3')
+async def test_480p_output_settles_exact_invoice_and_preserves_diagnostic_on_replay(monkeypatch,tmp_path):
+    db,service,options,transport,request,_=await setup(monkeypatch,tmp_path,'video',profile_id='xai_i2v_480p_native_v2')
     assert service.request_facts(request)['generated_ms']==4042
-    measured={'duration_ms':4042,'width':1920,'height':1088,'frame_rate':'24/1','has_audio_stream':True,'full_stream_decode_passed':True,**changed}
     async def inspect(raw,*,include_frame_rate=False):
-        assert include_frame_rate is True
-        return {'media_type':'video/mp4','role':'clip','generated_ms':4042,'measured_media':measured}
+        return {'media_type':'video/mp4','role':'clip','generated_ms':4042,
+            'measured_media':{'duration_ms':4042,'width':854,'height':480,
+                'frame_rate':'24/1','has_audio_stream':True,'full_stream_decode_passed':True}}
     service.inspect_output=inspect
     original=transport.recover
     async def recover(identity):
@@ -345,8 +377,12 @@ async def test_quality_output_guard_settles_exact_invoice_and_preserves_diagnost
     result=await service.execute(**options)
     assert result['attempt']['actual_generated_ms']==4042 and result['attempt']['actual_micro_usd']==3000
     assert db.settlements[0]['actual_cost_usd']==0.003  # invoice, not bound or guessed zero
-    assert result['status']==('delivered_with_warnings' if warning else 'delivered')
-    assert (warning in [row['code'] for row in result['contract_warnings']]) if warning else not result['contract_warnings']
+    assert result['status']=='delivered' and not result['contract_warnings']
     replay=await service.execute(**options)
     assert replay['status']==result['status'] and replay['contract_warnings']==result['contract_warnings']
     assert db.events.count('POST')==1 and len(db.settlements)==1
+
+
+def test_removed_higher_resolution_profile_is_not_selectable():
+    with pytest.raises(VideoProfileError, match='Unknown renderer request profile'):
+        get_video_profile('xai_i2v_1080p_native_v3')

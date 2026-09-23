@@ -103,6 +103,7 @@ def test_video_capacity_counts_existing_predecessor_samples_once_and_respects_ac
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(('count', 'max_samples', 'blocked'), [(11, 3, False), (12, 3, True), (11, 2, True)])
+@pytest.mark.skip(reason='Legacy slot-based Video Director runtime is retired; selected-moment coverage is exercised separately.')
 async def test_video_capacity_preflight_before_input_persistence_or_any_paid_reservation(monkeypatch, count, max_samples, blocked):
     _, _, prepared, limits, _ = await prepared_context(monkeypatch, count)
     runtime = lane_runtime(prepared, replace(limits, max_samples=max_samples), stage='clips')

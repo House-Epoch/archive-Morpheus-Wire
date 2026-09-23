@@ -426,7 +426,7 @@ async def settle_postpaid_usage_job(
     routed = _route_pipeline_job_units(postpaid_job_rows, pipeline_job_id)
     tier_id, markup_rate = await resolve_user_tier(user_id)
     project_id = str(pipeline_job_id or "").split(":", 1)[0].strip()
-    return await persistence.apply_incremental_charge(
+    settlement = await persistence.apply_incremental_charge(
         user_id=user_id,
         usage_job_id=usage_job_id,
         project_id=project_id,
@@ -443,6 +443,15 @@ async def settle_postpaid_usage_job(
         tier_id=tier_id,
         markup_rate=markup_rate,
     )
+    # The wallet RPC reports credit deltas only. Preserve the cost router's
+    # provider-cost evidence in the response so progressive events and run
+    # summaries do not silently record a $0 actual cost after a real debit.
+    return {**(settlement or {}),
+        "usage_job_id": usage_job_id,
+        "billable_usd": routed.billable_usd,
+        "actual_base_cost_usd": routed.billable_usd,
+        "cost_route": routed.as_dict(),
+    }
 
 
 async def release_hold(

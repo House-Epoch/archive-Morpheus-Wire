@@ -1996,7 +1996,6 @@ export interface ProductionRun {
   context: {
     format: 'ms.director_runtime/v1'; mode: 'ms.director'; project_id: string;
     authoring_revision: string; revision_stamp: Record<string, string>;
-    review_policy: 'automatic_clear';
     refs: Record<string, unknown>; prerequisites: string[];
   };
 }
@@ -2009,32 +2008,6 @@ export interface ProductionVideoDecision {
   envelope: { schema_version: string; agent_role: 'video_director'; context_id: string; status: 'ready';
     result: Record<string, unknown> & { clip_id: string; decision_summary: string };
     missing_ids: string[]; errors: unknown[]; decision_summary: string };
-}
-
-export interface ProductionReview {
-  machine_managed?: boolean;
-  machine_decision?: 'accept' | 'repair' | 'blocked';
-  current?: boolean;
-  id: string; run_id: string; stage: 'frames' | 'clips' | 'look'; target_id: string;
-  revision_stamp: Record<string, string>; candidate_reference: Record<string, string>;
-  decision: 'pending' | 'approved' | 'rejected'; reviewer_user_id: string | null;
-  reason: string | null;
-  preview_url?: string;
-  video_direction?: ProductionVideoDecision;
-  renderer?: { provider: string; model: string; request_profile_id: string; route_id: string; operation: string };
-  observation?: { summary: string; facts: string[]; differences: unknown[]; uncertainties: unknown[]; recommendation: string };
-  look_preflight?: { valid: boolean; bible_sha256: string;
-    issues: { code: string; pointer: string; message: string }[] };
-  renderer_capacity?: { applicable: boolean; available: boolean | null; blocked: boolean;
-    bible_sha256: string; complete_prompt_check_required: boolean;
-    issues: { code: string; pointer: string; message: string }[] };
-  visual_bible?: { bible_id: string; values: Record<string, unknown>; overrides: unknown[]; locks: unknown[];
-    unresolved_decisions: string[]; reference_artifact_ids: string[]; source_ids: string[] };
-  reference_previews?: { artifact_id: string; url: string }[];
-  component_names?: Record<string, string>;
-  catalog?: { entries: { entity_id: string; kind: string; display_name: string; description: string;
-    variants: { variant_id: string; component_ids: string[]; identity_locks: string[]; availability: string;
-      assets: { artifact: { artifact_id: string }; role: string; approval: string }[] }[] }[] } | null;
 }
 
 export interface ProductionBootstrap {
@@ -2065,7 +2038,7 @@ export interface ProductionDiagnostic {
 export interface ProductionExecution {
   automatic: boolean;
   stage: 'prepare' | 'frames' | 'clips';
-  status: 'preparing' | 'queued' | 'generating' | 'examining' | 'repairing' | 'recovering' | 'directing' | 'assembling' | 'continuing' | 'completed' | 'stopped' | 'blocked' | 'pending_review';
+  status: 'preparing' | 'queued' | 'generating' | 'examining' | 'repairing' | 'recovering' | 'directing' | 'assembling' | 'continuing' | 'completed' | 'stopped' | 'blocked';
   message: string;
   requires_user_action: boolean;
   lanes: Record<'frames' | 'clips', { accepted: number; total: number; next_target: string | null }>;
@@ -2080,17 +2053,20 @@ export const ProductionRunsAPI = {
     fetchApi(`/api/projects/${projectId}/production-runs/current`),
   create: (projectId: string, value: {
     mode: 'ms.director'; director_contract_version?: 'storyatom.director_semantics/v2'; run_id: string; authoring_revision: string;
-    review_policy: 'automatic_clear'; refs?: Record<string, unknown>;
+    refs?: Record<string, unknown>;
     authorize_clip_timing?: boolean; scope: string;
   }): Promise<ProductionRun> => fetchApi(`/api/projects/${projectId}/production-runs`, {
     method: 'POST', body: JSON.stringify(value),
   }),
   get: (projectId: string, runId: string, summaryOnly = false): Promise<{
-    run: ProductionRun; budget: Record<string, unknown>; reviews: ProductionReview[]; diagnostic?: ProductionDiagnostic | null;
+    run: ProductionRun; budget: Record<string, unknown>; diagnostic?: ProductionDiagnostic | null;
     latest_job?: { id: string; job_key: string; status: string; run_id: string } | null;
-    next_stage?: 'frames' | 'clips' | null;
+    next_stage?: 'frames' | null;
+    video_pending?: boolean;
     execution?: ProductionExecution;
   }> => fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}${summaryOnly ? "?summary_only=true" : ""}`),
+  generatedMediaPreview: (projectId: string, runId: string, generatedMediaId: string): Promise<{ preview_url: string }> =>
+    fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}/generated-media/${encodeURIComponent(generatedMediaId)}/preview`),
   attach: (projectId: string, runId: string, expectedVersion: number, refs: Record<string, unknown>): Promise<ProductionRun> =>
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}/artifacts`, {
       method: 'POST', body: JSON.stringify({ expected_version: expectedVersion, refs }),
@@ -2104,20 +2080,11 @@ export const ProductionRunsAPI = {
       method: 'POST', body: JSON.stringify({ stage, authorize: true,
         expected_version: run.version, authoring_revision: run.context.authoring_revision }),
     }),
-  continueAutomatically: (projectId: string, run: ProductionRun, amendmentId: string, reason: string): Promise<Record<string, unknown>> =>
-    fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/automatic-policy`, {
-      method: 'POST', body: JSON.stringify({ expected_version: run.version, amendment_id: amendmentId,
-        review_policy: 'automatic_clear', reason }),
-    }),
   authorizeReplacement: (projectId: string, run: ProductionRun, attemptId: string, reason: string,
     failureKind?: 'provider_storage_limit' | 'provider_response_unavailable'): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/replacements`, {
       method: 'POST', body: JSON.stringify({ expected_version: run.version, attempt_id: attemptId,
         reason, acknowledge_uncertain_charge: true, ...(failureKind ? { failure_kind: failureKind } : {}) }),
-    }),
-  review: (projectId: string, review: ProductionReview, decision: 'approved' | 'rejected', reason: string): Promise<ProductionReview> =>
-    fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(review.run_id)}/reviews/${encodeURIComponent(review.id)}`, {
-      method: 'POST', body: JSON.stringify({ revision_stamp: review.revision_stamp, decision, reason }),
     }),
   /**
    * Start or continue sequential Director production from canonical project
@@ -2152,7 +2119,7 @@ export const ProductionRunsAPI = {
     if (!scope) throw new Error('Authored scenes are required before sequential production');
     return ProductionRunsAPI.create(projectId, {
       mode: 'ms.director', director_contract_version: 'storyatom.director_semantics/v2', run_id: crypto.randomUUID(),
-      authoring_revision: bootstrap.authoring_revision, review_policy: 'automatic_clear', scope,
+      authoring_revision: bootstrap.authoring_revision, scope,
     });
   },
 };
@@ -2975,12 +2942,13 @@ export type WebSocketMessage =
   | { type: 'worker_snapshot'; data: WorkerStatus[] }
   | { type: 'worker_update'; data: WorkerStatus }
   | { type: 'worker_complete'; data: { workerId: string; result: unknown } }
-  | { type: 'frame_generated'; data: { frameId: string; imageUrl: string } }
-  | { type: 'entity_image_generated'; data: { entityId: string; imageUrl: string } }
+  | { type: 'frame_generated'; data: { frameId: string; imageUrl: string; eventId?: string; durableRevision?: number } }
+  | { type: 'entity_image_generated'; data: { entityId: string; imageUrl: string; eventId?: string; durableRevision?: number } }
   | { type: 'video_progress'; data: { jobId: string; progress: number } }
   | { type: 'video_complete'; data: { jobId: string; url: string } }
   | { type: 'agent_typing'; data: { isTyping: boolean } }
   | { type: 'agent_message'; data: AgentMessage }
+  | { type: 'progressive_run_event'; scope: 'project' | 'run'; runId: string | null; seq: number; data: Record<string, unknown> }
   | { type: 'project_update'; data: Partial<Project> };
 
 export class WebSocketService {
@@ -3006,14 +2974,25 @@ export class WebSocketService {
   private connectionGeneration = 0;
   private lastWorkspaceSeq = 0;
   private fallbackWorkspaceSeq = 0;
+  private seenAssetEvents = new Set<string>();
+  private progressiveProjectSequence = 0;
+  private progressiveRunSequence = 0;
+  private progressiveRunId: string | null = null;
 
   connect(projectId: string): void {
+    const projectChanged = this.projectId !== projectId;
     this.clearReconnectTimer();
     this.intentionallyClosed = false;
     this.projectId = projectId;
     this.reconnectAttempts = 0;
     this.lastWorkspaceSeq = 0;
     this.fallbackWorkspaceSeq = 0;
+    this.seenAssetEvents.clear();
+    if (projectChanged) {
+      this.progressiveProjectSequence = 0;
+      this.progressiveRunSequence = 0;
+      this.progressiveRunId = null;
+    }
     this.connectionGeneration++;
     void this.doConnect(this.connectionGeneration);
   }
@@ -3070,6 +3049,9 @@ export class WebSocketService {
     if (apiShareToken) {
       wsUrl.searchParams.set('share_token', apiShareToken);
     }
+    wsUrl.searchParams.set('after_project_sequence', String(this.progressiveProjectSequence));
+    wsUrl.searchParams.set('after_run_sequence', String(this.progressiveRunSequence));
+    if (this.progressiveRunId) wsUrl.searchParams.set('after_run_id', this.progressiveRunId);
     // Browser WebSockets cannot set an Authorization header. Carry bearer
     // auth in an offered subprotocol instead of the URL so a failed socket
     // cannot print the signed credential in console/network error text. The
@@ -3110,7 +3092,26 @@ export class WebSocketService {
             }
             return;
           }
+          if (message.type === 'progressive_run_event') {
+            const envelope = message;
+            const sequence = Number(envelope.seq || 0);
+            if (envelope.scope === 'project') {
+              this.progressiveProjectSequence = Math.max(this.progressiveProjectSequence, sequence);
+            } else if (envelope.scope === 'run') {
+              if (envelope.runId && envelope.runId !== this.progressiveRunId) {
+                this.progressiveRunId = envelope.runId;
+                this.progressiveRunSequence = 0;
+              }
+              this.progressiveRunSequence = Math.max(this.progressiveRunSequence, sequence);
+            }
+            this.emit(message.type, message);
+            return;
+          }
           if (message.type === 'frame_generated' || message.type === 'entity_image_generated') {
+            const identity = message.data.eventId
+              || `${message.type}:${'frameId' in message.data ? message.data.frameId : message.data.entityId}:${message.data.imageUrl}`;
+            if (this.seenAssetEvents.has(identity)) return;
+            this.seenAssetEvents.add(identity);
             const resolved = {
               ...message.data,
               imageUrl: await resolveProjectMediaUrl(message.data.imageUrl),

@@ -476,7 +476,7 @@ for(const status of ['running','queued','cancel_requested','paused']) test('amen
   await assert.rejects(amend(f),/automatic_amendment_active_work/);
 });
 test('hosted default ALL grants cannot mutate audit facts or invoke private cores',async()=>{
-  for(const table of ['production_policy_amendments','machine_take_verdicts','machine_look_verdicts','automatic_continuations','automatic_dispatches']) {
+  for(const table of ['production_policy_amendments','machine_take_verdicts','automatic_continuations','automatic_dispatches']) {
     for(const privilege of ['INSERT','UPDATE','DELETE','TRUNCATE']) {
       assert.equal((await db.query('select has_table_privilege($1,$2,$3) allowed',['service_role','morpheuswire_'+table,privilege])).rows[0].allowed,false);
     }
@@ -486,131 +486,6 @@ test('hosted default ALL grants cannot mutate audit facts or invoke private core
   assert.equal((await db.query(`select has_function_privilege('service_role',
     'morpheuswire_create_production_run_automatic_core(uuid,text,uuid,jsonb,jsonb,jsonb)','EXECUTE') allowed`)).rows[0].allowed,false);
 });
-
-async function machineLook({blocking=false}={}) {
-  const f=await fixture({automatic:true}),attemptId=randomUUID(),requestId='owner-'+randomUUID();
-  const plate=await asset(f.project,'supplied original plate','identity','image/jpeg');
-  const catalog={project_id:f.project,catalog_revision:'catalog',story_revision:'story',look_revision:'look',entries:[{entity_id:'cast-one',variants:[
-    {variant_id:'state-one',availability:'reference_pending',assets:[{artifact:plate,approval:'pending',role:'identity',width:1024,height:1024}]},
-    {variant_id:'missing-variant',availability:'reference_pending',assets:[]}]}]};
-  const catalogRef=await asset(f.project,catalog,'catalog'),sourcesRef=await asset(f.project,{sources:'original'});
-  f.context.refs={catalog_draft:catalogRef,catalog_sources:sourcesRef};f.ref=await asset(f.project,f.context);
-  await create(f);const claim=await running(f);
-  const bible={bible_id:'bible-one',look_revision:'look',approval:'draft',unresolved_decisions:[],reference_artifact_ids:[plate.artifact_id],
-    values:{lighting_grammar:['supplied look']},locks:[],overrides:[{scope_id:'scene-1',pointer:'/values/lighting_grammar',operation:'append',value:['blue hour']}]};
-  const raw=encoded({request_id:requestId,status:'ready',result:bible});
-  const response={id:'saved-owner-provider',status:'completed',model:'grok-4.6',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:raw}]}]};
-  const receipt={format:'storyatom.visual_authoring_receipt/v1',request_id:requestId,raw_response:raw,raw_response_sha256:sha(raw),
-    status:blocking?'rejected':'accepted',response:JSON.parse(raw),result:blocking?null:bible,...(blocking?{draft_result:bible}:{})};
-  const receiptRef=await asset(f.project,receipt,'observation'),responseRef=await asset(f.project,response,'observation');
-  const envelopeRef=await asset(f.project,JSON.parse(raw),'observation');
-  const input={format:'morpheus.owner_input/v1',task_json:encoded({OWNER_REQUEST:{phase:'visuals',request_id:requestId,
-    task:{runtime_context:{project_id:f.project,bible_id:bible.bible_id,revision_stamp:stamp,catalog_draft_reference:catalogRef,
-      catalog_draft:catalog,reference_artifact_ids:[plate.artifact_id]}}}})};
-  const inputRef=await asset(f.project,input);
-  const request={format:'morpheus.paid_story_owner/v1',input_reference:inputRef,request_digest:'e'.repeat(64),target_id:requestId+':owner',revision_stamp:stamp};
-  const requestRef=await asset(f.project,request);
-  await db.query(`insert into morpheuswire_production_attempts(id,run_id,target_id,category,repair,request_digest,tariff_snapshot,
-    revision_stamp,maximum_micro_usd,generated_ms,status,outcome,actual_micro_usd,artifact_id,usage_job_id,input_manifest,response_manifest,terminal_receipt,provider_request_id)
-    values($1,$2,$3,'agent',false,$4,$5,$6,1,0,'complete','delivered',1,$7,$8,$9,$10,$11,'saved-owner-provider')`,
-    [attemptId,f.run,request.target_id,request.request_digest,{model:'grok-4.6'},stamp,envelopeRef.artifact_id,claim.usage,requestRef,responseRef,{response_digest:responseRef.sha256}]);
-  await db.query(`insert into morpheuswire_token_usage(id,usage_job_id,project_id,user_id,metadata) values($1,$2,$3,$4,$5)`,
-    [attemptId,claim.usage,f.project,owner,{production_attempt_id:attemptId}]);
-  const bibleRef=await asset(f.project,bible,'look');
-  const candidate={format:'ms.director_review/v1',stage:'look',target_id:bible.bible_id,revision_stamp:stamp,owner_attempt_id:attemptId,
-    visual_bible_reference:bibleRef,receipt_reference:receiptRef,catalog_reference:catalogRef,catalog_sources_reference:sourcesRef};
-  const candidateRef=await asset(f.project,candidate),reviewId=randomUUID();
-  await rpc('publish_production_review',[f.run,owner,reviewId,'look',bible.bible_id,stamp,candidateRef,claim.job,claim.fence,1]);
-  const approved={...bible,approval:'approved'},approvedCatalog=structuredClone(catalog);
-  approvedCatalog.entries[0].variants[0].assets[0].approval='approved';approvedCatalog.entries[0].variants[0].availability='ready';
-  const look={schema_version:'1.0.0',snapshot_id:'look-one',scene_id:'scene-1',source_bible_id:bible.bible_id,look_revision:'look',
-    values:{lighting_grammar:['supplied look','blue hour']},field_origins:[{pointer:'/values/lighting_grammar',source_id:'scene-1',source_revision:'look',operation:'append',locked:false}]};
-  const promoted=blocking?{}:{visual_bible:await asset(f.project,approved,'look'),catalog:await asset(f.project,approvedCatalog,'catalog'),
-    looks:{'scene-1':await asset(f.project,look,'look')}};
-  const promotedText=blocking?{}:{visual_bible:encoded(approved),catalog:encoded(approvedCatalog),looks:{'scene-1':encoded(look)}};
-  const verdict={format:'ms.machine_look_verdict/v1',verdict_id:randomUUID(),run_id:f.run,owner_user_id:owner,project_id:f.project,
-    stage:'look',target_id:bible.bible_id,revision_stamp:stamp,candidate_reference:candidateRef,receipt_reference:receiptRef,
-    owner_attempt_id:attemptId,policy:'automatic_clear',decision:blocking?'repair':'accept',actor:'machine',reviewer_user_id:null,
-    reason:blocking?'Repair the recorded semantic, renderer-capacity or unresolved visual constraints within the approved limits; preserve the complete creative brief and locks.':
-      'The exact paid visual draft preserves its supplied references and passes semantic and renderer checks.',
-    look_preflight:{valid:!blocking,bible_sha256:bibleRef.sha256,issues:blocking?[{code:'conflicting-look'}]:[]},renderer_capacity:{blocked:false},unresolved_decisions:[],promoted_refs:promoted};
-  const verdictRef=await asset(f.project,verdict,'observation');
-  const args=[f.run,owner,verdict.verdict_id,candidateRef,encoded(candidate),receiptRef,encoded(receipt),encoded(response),
-    encoded(request),encoded(input),encoded(bible),promotedText,attemptId,verdictRef,encoded(verdict),claim.job,claim.fence,1];
-  return {...f,...claim,args,candidate,receipt,response,input,request,bible,verdict,promotedText,attemptId,reviewId};
-}
-async function promoteLook(f) {
-  const context={...f.context,refs:{...f.context.refs,...f.verdict.promoted_refs}};
-  return rpc('attach_production_context',[f.run,owner,1,context,await asset(f.project,context),f.job,f.fence,1]);
-}
-test('automatic look journals exact paid bytes and promotes without fabricating a human decision',async()=>{
-  const f=await machineLook(),before=await business(f),first=await rpc('record_machine_look_verdict',f.args);
-  assert.deepEqual(await rpc('record_machine_look_verdict',f.args),first);
-  await promoteLook(f);assert.deepEqual(await business(f),before);
-  const review=(await db.query('select * from morpheuswire_production_reviews where id=$1',[f.reviewId])).rows[0];
-  assert.equal(review.decision,'pending');assert.equal(review.reviewer_user_id,null);assert.equal(first.verdict.actor,'machine');
-  await db.query(`update morpheuswire_pipeline_jobs set status='complete' where id=$1`,[f.job]);
-  assert.deepEqual(await rpc('record_machine_look_verdict',f.args),first);
-});
-test('repair look preserves its draft and cannot attach unjournaled approved references',async()=>{
-  const f=await machineLook({blocking:true}),before=await business(f);
-  assert.equal((await rpc('record_machine_look_verdict',f.args)).verdict.decision,'repair');
-  assert.deepEqual(await business(f),before);
-  const clean=await machineLook();await assert.rejects(promoteLook(clean),/machine_look_accept_verdict_required/);
-});
-for(const blocking of [false,true])test('paid raw result cannot be replaced inside a '+(blocking?'rejected':'accepted')+' SDK receipt',async()=>{
-  const f=await machineLook({blocking}),args=[...f.args],bible={...f.bible,values:{lighting_grammar:['different paid result']}};
-  const receipt={...f.receipt,[blocking?'draft_result':'result']:bible};
-  const receiptRef=await asset(f.project,receipt,'observation'),bibleRef=await asset(f.project,bible,'look');
-  const candidate={...f.candidate,receipt_reference:receiptRef,visual_bible_reference:bibleRef},candidateRef=await asset(f.project,candidate);
-  const verdict={...f.verdict,candidate_reference:candidateRef,receipt_reference:receiptRef,
-    look_preflight:{...f.verdict.look_preflight,bible_sha256:bibleRef.sha256}};
-  args[3]=candidateRef;args[4]=encoded(candidate);args[5]=receiptRef;args[6]=encoded(receipt);args[10]=encoded(bible);
-  args[13]=await asset(f.project,verdict,'observation');args[14]=encoded(verdict);
-  await assert.rejects(rpc('record_machine_look_verdict',args),/machine_look_draft_mismatch/);
-});
-test('same-bible direct catalog or looks updates cannot bypass the journal',async()=>{
-  const f=await machineLook();await rpc('record_machine_look_verdict',f.args);await promoteLook(f);
-  for(const field of ['catalog','looks','visual_bible']) {
-    await assert.rejects(db.query(`update morpheuswire_production_runs set context=jsonb_set(context,$2,$3) where run_id=$1`,
-      [f.run,['refs',field],{}]),/machine_look_accept_verdict_required/);
-  }
-});
-for(const field of ['owner','fence','attempt','input','response','receipt','draft','reviewer','decision','budget','catalog','scene','approval']) {
-  test('machine look refuses '+field+' substitution before promotion',async()=>{
-    const f=await machineLook(),args=[...f.args],before=await business(f);
-    if(field==='owner')args[1]=other;
-    if(field==='fence')args[16]=randomUUID();
-    if(field==='attempt')args[12]=randomUUID();
-    if(field==='input')args[9]=encoded({...f.input,task_json:'{}'});
-    if(field==='response')args[7]=encoded({...f.response,id:'other-provider'});
-    if(field==='receipt')args[6]=encoded({...f.receipt,raw_response:'another-paid-output'});
-    if(field==='draft')args[10]=encoded({...f.bible,values:{lighting:'changed'}});
-    if(field==='budget') {
-      const v={...f.verdict,revision_stamp:{...stamp,budget_revision:'other'}};
-      args[13]=await asset(f.project,v,'observation');args[14]=encoded(v);
-    }
-    if(['reviewer','decision'].includes(field)) {
-      const v={...f.verdict,[field==='reviewer'?'reviewer_user_id':'decision']:field==='reviewer'?owner:'repair'};
-      args[13]=await asset(f.project,v,'observation');args[14]=encoded(v);
-    }
-    if(['catalog','scene','approval'].includes(field)) {
-      const v=structuredClone(f.verdict),texts=structuredClone(f.promotedText);
-      if(field==='catalog') {
-        const value=JSON.parse(texts.catalog);value.entries[0].variants[1].availability='ready';
-        texts.catalog=encoded(value);v.promoted_refs.catalog=await asset(f.project,value,'catalog');
-      }
-      if(field==='approval') {
-        const value=JSON.parse(texts.visual_bible);value.values.lighting='different creative policy';
-        texts.visual_bible=encoded(value);v.promoted_refs.visual_bible=await asset(f.project,value,'look');
-      }
-      if(field==='scene') {texts.looks={};v.promoted_refs.looks={};}
-      args[11]=texts;args[13]=await asset(f.project,v,'observation');args[14]=encoded(v);
-    }
-    await assert.rejects(rpc('record_machine_look_verdict',args));assert.deepEqual(await business(f),before);
-    assert.equal((await db.query('select * from morpheuswire_machine_look_verdicts where run_id=$1',[f.run])).rows.length,0);
-  });
-}
 
 async function running(f,key='production_prepare') {
   const job=(await db.query('select * from morpheuswire_pipeline_jobs where project_id=$1 and job_key=$2',[f.project,key])).rows[0];
