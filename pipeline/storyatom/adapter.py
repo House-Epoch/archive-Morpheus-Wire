@@ -461,6 +461,24 @@ def _stage3_package_complete(sandbox_dir: Path | str, scope: str) -> bool:
     return inspect_sandbox(sandbox_dir, scope).script.complete
 
 
+def _require_stage3_comic_package(sandbox_dir: Path | str) -> None:
+    """Stop at script authoring if its page contract cannot fund production."""
+    from pipeline.storyatom.packages.reader import discover_handoff_paths, load_manifest
+
+    paths = discover_handoff_paths(sandbox_dir, scope="comic", include_cast_checkpoint=False)
+    if not paths:
+        raise StoryAtomStageError("storyatom_package_incomplete: comic script has no generation-package handoff")
+    manifest = load_manifest(paths[0])
+    gaps = [gap for gap in manifest.gaps if str(gap.get("kind") or "").startswith("page_")]
+    if gaps:
+        first = gaps[0]
+        raise StoryAtomStageError(
+            "storyatom_package_incomplete: comic script has "
+            f"{len(gaps)} page handoff gap(s); first "
+            f"{first.get('kind') or 'unknown'}@{first.get('where') or '?'}"
+        )
+
+
 def stage3_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
     from pipeline.storyatom.readiness import inspect_sandbox
 
@@ -1599,6 +1617,8 @@ def run_stage3(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             logger.warning("stage3_store_projection_refresh_failed sandbox=%s", sandbox_dir, exc_info=True)
     if result.ok and not _stage3_package_complete(sandbox_dir, scope):
         raise StoryAtomStageError(f"story-atom stage 3 returned success without scope {scope!r} output in the authored package at {sandbox_dir} (film: beats; comic: pages and panels; trailer: cuts)")
+    if result.ok and scope == "comic":
+        _require_stage3_comic_package(sandbox_dir)
     return result
 
 
