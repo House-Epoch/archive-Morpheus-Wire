@@ -10,7 +10,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["cid", "number", "tiling", "panel_budget"],
+        "required": ["cid", "number", "recto_verso", "tiling", "panel_budget", "spread"],
         "properties": {
           "cid": {"type": "string", "pattern": "^page_"},
           "number": {"type": "integer", "minimum": 1},
