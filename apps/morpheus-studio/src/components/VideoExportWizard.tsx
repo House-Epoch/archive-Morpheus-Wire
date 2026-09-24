@@ -42,12 +42,12 @@ export function VideoExportWizard() {
   const exportSources = useMemo<ExportSourceOption[]>(() => {
     const sources: ExportSourceOption[] = [];
     const clipCount = timelineFrames.filter((frame) => Boolean(frame.videoUrl)).length;
-    if (currentProject && clipCount > 0) {
+    if (currentProject && clipCount > 0 && reports.finalExport) {
       sources.push({
         id: 'final-export',
         label: 'Final video',
         title: currentProject.name || 'Final video',
-        description: 'Your whole film, every rendered clip joined in order. Downloads to this computer — nothing is stored on the project.',
+        description: 'Your whole film, every rendered clip joined in order. Download a copy to your computer.',
         extension: 'mp4',
         url: API.video.downloadExportUrl(currentProject.id),
         defaultFilename: `${sanitizeFilename(currentProject.name || 'morpheus')}-final-export.mp4`,
@@ -114,7 +114,7 @@ export function VideoExportWizard() {
       }
     }
     return sources;
-  }, [currentProject, reports.comicPagesZip, reports.comicPdf, storyboardFrames, timelineFrames]);
+  }, [currentProject, reports.finalExport, reports.comicPagesZip, reports.comicPdf, storyboardFrames, timelineFrames]);
 
   const selectedSource =
     exportSources.find((source) => source.id === selectedSourceId) ??

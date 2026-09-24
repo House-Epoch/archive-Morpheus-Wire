@@ -14,7 +14,7 @@ it('downloads the final film with the signed-in bearer from the actual wizard', 
   setApiAccessToken('fixture-owner-token');
   useMorpheusStore.setState({ currentProject: { id: 'fixture-film', name: 'Test Film', status: 'complete' } as Project,
     timelineFrames: [{ id: 'frame_1', videoUrl: 'https://storage.test/clip.mp4' } as TimelineFrame],
-    storyboardFrames: [], reports: {}, isExportWizardOpen: true });
+    storyboardFrames: [], reports: { finalExport: '/api/projects/fixture-film/video/export.mp4' }, isExportWizardOpen: true });
   const requests: RequestInit[] = [];
   vi.stubGlobal('fetch', vi.fn(async (_url, init: RequestInit = {}) => {
     requests.push(init);
@@ -30,4 +30,15 @@ it('downloads the final film with the signed-in bearer from the actual wizard', 
   await waitFor(() => expect(requests).toHaveLength(1));
   expect(new Headers(requests[0].headers).get('Authorization')).toBe('Bearer fixture-owner-token');
   await waitFor(() => expect(useMorpheusStore.getState().isExportWizardOpen).toBe(false));
+});
+
+it('offers individual clips without claiming an incomplete film is ready', () => {
+  useMorpheusStore.setState({ currentProject: { id: 'fixture-film', name: 'Test Film', status: 'video_generation' } as Project,
+    timelineFrames: [{ id: 'frame_1', videoUrl: 'https://storage.test/clip.mp4' } as TimelineFrame],
+    storyboardFrames: [], reports: {}, isExportWizardOpen: true });
+
+  render(<VideoExportWizard />);
+
+  expect(screen.getByText('Clips (ZIP)')).toBeTruthy();
+  expect(screen.queryByText('Final video')).toBeNull();
 });
