@@ -31,3 +31,16 @@ it('resumes the exact stage after durable replacement authorization', async () =
   await API.productionRuns.startFromProject('project-1', 'frames');
   expect(approve).toHaveBeenCalledExactlyOnceWith('project-1', run, 'clips');
 });
+
+it('starts preparation from the newly durable run on the same owner click', async () => {
+  vi.spyOn(API.productionRuns, 'current').mockResolvedValue({ enabled: true, run: null });
+  vi.spyOn(API.productionRuns, 'bootstrap').mockResolvedValue({
+    available: true, prerequisites: [], scopes: ['feature-length'], scenes: [],
+    authoring_revision: 'story-1', capability_revision: 'cap-1', tariff_revision: 'tariff-1',
+  } as Awaited<ReturnType<typeof API.productionRuns.bootstrap>>);
+  const created: ProductionRun = { ...run, version: 1, status: 'pending_preparation' };
+  vi.spyOn(API.productionRuns, 'create').mockResolvedValue(created);
+  const approve = vi.spyOn(API.productionRuns, 'approveStage').mockResolvedValue({});
+  await API.productionRuns.startFromProject('project-1');
+  expect(approve).toHaveBeenCalledExactlyOnceWith('project-1', created, 'prepare');
+});

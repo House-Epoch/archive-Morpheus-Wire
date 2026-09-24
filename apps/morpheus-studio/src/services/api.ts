@@ -2117,10 +2117,13 @@ export const ProductionRunsAPI = {
     }
     const scope = bootstrap.scopes[0];
     if (!scope) throw new Error('Authored scenes are required before sequential production');
-    return ProductionRunsAPI.create(projectId, {
+    const run = await ProductionRunsAPI.create(projectId, {
       mode: 'ms.director', director_contract_version: 'storyatom.director_semantics/v2', run_id: crypto.randomUUID(),
       authoring_revision: bootstrap.authoring_revision, scope,
     });
+    // The same owner click authorizes the first durable stage. If dispatch
+    // fails, the saved run remains the retry target on the next click.
+    return ProductionRunsAPI.approveStage(projectId, run, run.status === 'pending_preparation' ? 'prepare' : preferred);
   },
 };
 
