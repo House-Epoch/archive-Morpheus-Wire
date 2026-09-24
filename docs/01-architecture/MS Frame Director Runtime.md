@@ -4,9 +4,10 @@
 
 Story Atom remains the only story model. The worker reads chronology from the
 immutable Story Atom graph and gives the Frame Director one exact chronology
-context per turn. The Director returns either `render_frame` with a selected
+context per turn. Version 2 returns either `render_frame` with a selected
 chronology context, prompt, permitted reference IDs and configured image model,
-or `finished`. It cannot author chronology, invent references or select an
+or `sequence_complete`. Saved version 1 turns retain their frozen `finished`
+branch. It cannot author chronology, invent references or select an
 unconfigured model. Selection order follows chronology order; skipped context
 does not create a synthetic omission record.
 
@@ -16,8 +17,10 @@ generated-media target. A render is committed against that durable selected
 moment, with the exact paid renderer input and settled attempt receipts checked
 by the database transaction. Repeated turns resume from the durable snapshot;
 they do not infer progress from worker files. The next turn receives prior
-generated images as visual context. A stored `finished` decision or exhausted
-frame budget closes the frame lane.
+generated images as visual context. A stored completion decision or exhausted
+frame budget closes the frame lane. Each paid input binds its prompt release,
+response schema and contract version so recovery cannot reinterpret an earlier
+response.
 
 The forward schema/RPC contract is in
 `20260922190000_ms_frame_director_turn_state.sql`, after the selected-moment

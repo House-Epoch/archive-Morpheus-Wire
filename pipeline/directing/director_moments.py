@@ -10,15 +10,17 @@ from dataclasses import dataclass
 from typing import Any, Sequence
 
 
-FRAME_TURN_CONTRACT = 'morpheus.frame_director_turn/v1'
-FRAME_TURN_SCHEMA = {
+FRAME_TURN_CONTRACT = 'morpheus.frame_director_turn/v2'
+LEGACY_FRAME_TURN_CONTRACT = 'morpheus.frame_director_turn/v1'
+def _frame_turn_schema(complete_status: str) -> dict[str, Any]:
+    return {
     'type': 'object', 'additionalProperties': False,
     'properties': {
         'agent_role': {'type': 'string', 'enum': ['image_director']},
         'status': {'type': 'string', 'enum': ['ready']},
         'result': {'anyOf': [
             {'type': 'object', 'additionalProperties': False,
-             'properties': {'status': {'type': 'string', 'enum': ['finished']}},
+             'properties': {'status': {'type': 'string', 'enum': [complete_status]}},
              'required': ['status']},
             {'type': 'object', 'additionalProperties': False, 'properties': {
                 'status': {'type': 'string', 'enum': ['render_frame']},
@@ -30,7 +32,11 @@ FRAME_TURN_SCHEMA = {
             }, 'required': ['status', 'chronology_context', 'prompt', 'reference_ids', 'model']},
         ]},
     }, 'required': ['agent_role', 'status', 'result'],
-}
+    }
+
+
+FRAME_TURN_SCHEMA = _frame_turn_schema('sequence_complete')
+LEGACY_FRAME_TURN_SCHEMA = _frame_turn_schema('finished')
 
 
 @dataclass(frozen=True)
@@ -44,14 +50,18 @@ def validate_director_frame_result(value: dict[str, Any], *, frame_budget: int,
                                    selected_count: int,
                                    chronology: Sequence[dict[str, Any]] | None = None,
                                    available_reference_ids: set[str] | None = None,
-                                   allowed_models: set[str] | None = None) -> dict[str, Any]:
+                                   allowed_models: set[str] | None = None,
+                                   contract: str = FRAME_TURN_CONTRACT) -> dict[str, Any]:
     """Validate the explicit Director choice boundary before paid rendering."""
-    if not isinstance(value, dict) or value.get('status') not in {'render_frame', 'finished'}:
-        raise ValueError('Director must return render_frame or finished')
-    if value['status'] == 'finished':
+    if contract not in {FRAME_TURN_CONTRACT, LEGACY_FRAME_TURN_CONTRACT}:
+        raise ValueError('Unknown Frame Director turn contract')
+    complete_status = ('sequence_complete' if contract == FRAME_TURN_CONTRACT else 'finished')
+    if not isinstance(value, dict) or value.get('status') not in {'render_frame', complete_status}:
+        raise ValueError(f'Director must return render_frame or {complete_status}')
+    if value['status'] == complete_status:
         if set(value) != {'status'}:
-            raise ValueError('finished result may contain only status')
-        return {'status': 'finished'}
+            raise ValueError(f'{complete_status} result may contain only status')
+        return {'status': complete_status}
     if set(value) != {'status', 'chronology_context', 'prompt', 'reference_ids', 'model'}:
         raise ValueError('render_frame result must contain exactly its declared fields')
     if selected_count >= frame_budget:

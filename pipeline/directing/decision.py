@@ -28,8 +28,10 @@ def _validate_renderer_prompt(result: dict) -> None:
 
 async def validate_image_direction(prepared: PreparedImageDirector, envelope: dict) -> dict:
     task = json.loads(prepared.assembled.task_json)
-    if task['CALL'].get('frame_turn_contract') == 'morpheus.frame_director_turn/v1':
-        from pipeline.directing.director_moments import validate_director_frame_result
+    from pipeline.directing.director_moments import (
+        FRAME_TURN_CONTRACT, LEGACY_FRAME_TURN_CONTRACT, validate_director_frame_result)
+    frame_turn_contract = task['CALL'].get('frame_turn_contract')
+    if frame_turn_contract in {FRAME_TURN_CONTRACT, LEGACY_FRAME_TURN_CONTRACT}:
         if (not isinstance(envelope, dict) or set(envelope) != {'agent_role', 'status', 'result'}
                 or envelope.get('agent_role') != 'image_director' or envelope.get('status') != 'ready'):
             raise DirectorInputError('Frame Director turn must return one ready structured result')
@@ -46,7 +48,7 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
             selected = validate_director_frame_result(result,
                 frame_budget=story_slice['frame_budget'], selected_count=story_slice['selected_count'],
                 chronology=story_slice['chronology_context'], available_reference_ids=attached,
-                allowed_models=allowed_models)
+                allowed_models=allowed_models, contract=frame_turn_contract)
         except (KeyError, ValueError, TypeError) as exc:
             raise DirectorInputError(str(exc)) from None
         if selected['status'] == 'render_frame':

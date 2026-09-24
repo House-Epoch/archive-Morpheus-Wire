@@ -142,10 +142,10 @@ def test_remaining_clip_timing_budget_uses_spend_authorization_fuses():
         generated_video_ms_fuse=30_000, delivered_video_ms_fuse=25_000,
     )
     slots = [
-        {'clip_id': 'clip-1', 'accepted_take_id': 'take-1',
-         'acceptance': {'record': {'delivery': {'start_ms': 0, 'end_ms': 4000}}}},
-        {'clip_id': 'clip-2', 'accepted_take_id': None},
-        {'clip_id': 'clip-3', 'accepted_take_id': None},
+        {'clip_id': 'clip-1', 'generated_media_id': 'take-1',
+         'generated_media': {'record': {'delivery': {'start_ms': 0, 'end_ms': 4000}}}},
+        {'clip_id': 'clip-2', 'generated_media_id': None},
+        {'clip_id': 'clip-3', 'generated_media_id': None},
     ]
     # Counters keep the legacy key name even under current spend authorization.
     remaining = remaining_clip_timing_budget(
@@ -165,7 +165,7 @@ def test_remaining_clip_timing_budget_does_not_keyerror_on_current_plan():
     )
     remaining = remaining_clip_timing_budget(
         plan=plan, counters={'generated_video_ms_cap': 0},
-        slots=[{'clip_id': f'clip-{i}', 'accepted_take_id': None} for i in range(1, 24)])
+        slots=[{'clip_id': f'clip-{i}', 'generated_media_id': None} for i in range(1, 24)])
     assert remaining['delivered_ms'] == plan['delivered_video_ms_fuse']
     assert remaining['generated_ms'] == plan['generated_video_ms_fuse']
     assert len(remaining['remaining_clip_ids']) == 23

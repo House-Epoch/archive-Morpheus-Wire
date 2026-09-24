@@ -8,7 +8,7 @@ from pipeline.directing.prompts import LEGACY_RELEASE, RELEASE, verify_release
 
 
 def test_director_prompt_release_is_versioned_and_legacy_is_restorable() -> None:
-    assert RELEASE == "ms.directors/1.1.0"
+    assert RELEASE == "ms.directors/1.2.0"
     assert LEGACY_RELEASE == "ms.directors/1.0.0"
     current = verify_release(RELEASE)
     legacy = verify_release(LEGACY_RELEASE)

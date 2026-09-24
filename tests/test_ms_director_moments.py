@@ -1,6 +1,8 @@
 import pytest
 from jsonschema import Draft202012Validator
-from pipeline.directing.director_moments import FRAME_TURN_SCHEMA, chronology_context_from_story, next_chronology_context, validate_director_frame_result
+from pipeline.directing.director_moments import (
+    FRAME_TURN_SCHEMA, LEGACY_FRAME_TURN_SCHEMA, LEGACY_FRAME_TURN_CONTRACT,
+    chronology_context_from_story, next_chronology_context, validate_director_frame_result)
 
 
 def test_story_graph_projection_is_context_only() -> None:
@@ -46,8 +48,8 @@ def test_selection_finishes_when_budget_or_context_is_exhausted() -> None:
                                    frame_budget=3, selected_count=1).status == 'finished'
 
 
-def test_explicit_director_result_supports_finished_or_render_frame() -> None:
-    assert validate_director_frame_result({'status': 'finished'}, frame_budget=3, selected_count=1) == {'status': 'finished'}
+def test_explicit_director_result_supports_sequence_complete_or_render_frame() -> None:
+    assert validate_director_frame_result({'status': 'sequence_complete'}, frame_budget=3, selected_count=1) == {'status': 'sequence_complete'}
     result = validate_director_frame_result({'status': 'render_frame', 'chronology_context': {'chr_id': 'chr_2'},
         'prompt': 'A wide establishing image', 'reference_ids': ['ref_1'], 'model': 'image-model'},
         frame_budget=3, selected_count=1)
@@ -55,7 +57,7 @@ def test_explicit_director_result_supports_finished_or_render_frame() -> None:
 
 
 @pytest.mark.parametrize('result', [
-    {'status': 'finished'},
+    {'status': 'sequence_complete'},
     {'status': 'render_frame', 'chronology_context': {'chr_id': 'chr_1'},
      'prompt': 'A wide shot', 'reference_ids': [], 'model': 'image-model'},
 ])
@@ -69,6 +71,17 @@ def test_frame_turn_schema_rejects_incomplete_render_branch():
     envelope = {'agent_role': 'image_director', 'status': 'ready',
                 'result': {'status': 'render_frame'}}
     assert not Draft202012Validator(FRAME_TURN_SCHEMA).is_valid(envelope)
+
+
+def test_legacy_paid_turn_keeps_its_frozen_finished_branch():
+    result = {'status': 'finished'}
+    envelope = {'agent_role': 'image_director', 'status': 'ready', 'result': result}
+    Draft202012Validator(LEGACY_FRAME_TURN_SCHEMA).validate(envelope)
+    assert not Draft202012Validator(FRAME_TURN_SCHEMA).is_valid(envelope)
+    assert validate_director_frame_result(result, frame_budget=3, selected_count=1,
+        contract=LEGACY_FRAME_TURN_CONTRACT) == result
+    with pytest.raises(ValueError, match='sequence_complete'):
+        validate_director_frame_result(result, frame_budget=3, selected_count=1)
 
 
 def test_director_can_select_later_exact_chronology_context_and_configured_model() -> None:
@@ -99,5 +112,5 @@ def test_director_cannot_invent_chronology_references_or_models(value, message):
 
 
 def test_explicit_director_result_rejects_implicit_slot_shape() -> None:
-    with pytest.raises(ValueError, match='render_frame or finished'):
+    with pytest.raises(ValueError, match='render_frame or sequence_complete'):
         validate_director_frame_result({'frame_id': 'frame_1'}, frame_budget=3, selected_count=0)

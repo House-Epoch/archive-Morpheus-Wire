@@ -16,4 +16,6 @@ drop function if exists public.morpheuswire_commit_frame_acceptance(uuid,uuid,uu
 drop function if exists public.morpheuswire_commit_clip_acceptance(uuid,uuid,uuid,text,jsonb,text,uuid,jsonb,uuid,uuid,bigint);
 drop function if exists public.morpheuswire_record_machine_take_verdict(uuid,uuid,uuid,text,text,jsonb,jsonb,text,text,text,text,jsonb,text,uuid,uuid,bigint);
 
-drop table if exists public.morpheuswire_production_reviews;
+-- Preserve historical creative reviews for owned audit reads.
+revoke insert, update, delete on public.morpheuswire_production_reviews from service_role;
+grant select on public.morpheuswire_production_reviews to service_role;

@@ -142,8 +142,10 @@ def cached_scene_body(task: dict) -> dict:
 
 def target_slice_body(task: dict) -> dict:
     slice_ = task.get("STORY_SLICE") if isinstance(task.get("STORY_SLICE"), dict) else {}
-    if (task.get('CALL') or {}).get('frame_turn_contract') == 'morpheus.frame_director_turn/v1':
-        return {'contract': 'morpheus.frame_director_turn/v1',
+    from pipeline.directing.director_moments import FRAME_TURN_CONTRACT, LEGACY_FRAME_TURN_CONTRACT
+    frame_turn_contract = (task.get('CALL') or {}).get('frame_turn_contract')
+    if frame_turn_contract in {FRAME_TURN_CONTRACT, LEGACY_FRAME_TURN_CONTRACT}:
+        return {'contract': frame_turn_contract,
             'chronology_context': slice_.get('chronology_context', []),
             'selected_count': slice_.get('selected_count', 0),
             'frame_budget': slice_.get('frame_budget', 0),

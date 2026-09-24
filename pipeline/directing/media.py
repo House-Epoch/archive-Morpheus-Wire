@@ -302,11 +302,16 @@ async def prepare_image_director(*, cloud: CloudArtifacts, project_id: str, user
     manifest = value['CALL']['context_manifest']
     if not manifest['complete'] or manifest['unresolved_required_ids']:
         raise DirectorInputError('Required director context is incomplete')
-    frame_turn = value['CALL'].get('frame_turn_contract') == 'morpheus.frame_director_turn/v1'
+    from pipeline.directing.director_moments import FRAME_TURN_CONTRACT, LEGACY_FRAME_TURN_CONTRACT
+    from pipeline.directing.prompts import FRAME_TURN_RELEASE, LEGACY_FRAME_TURN_RELEASE
+    frame_turn_contract = value['CALL'].get('frame_turn_contract')
+    frame_turn = frame_turn_contract in {FRAME_TURN_CONTRACT, LEGACY_FRAME_TURN_CONTRACT}
     if frame_turn:
-        if (value['TARGET_FRAME'].get('contract') != 'morpheus.frame_director_turn/v1'
+        expected_release = (FRAME_TURN_RELEASE if frame_turn_contract == FRAME_TURN_CONTRACT
+                            else LEGACY_FRAME_TURN_RELEASE)
+        if (value['TARGET_FRAME'].get('contract') != frame_turn_contract
                 or manifest.get('target_id') != value['TARGET_FRAME'].get('turn_id')
-                or value['CALL'].get('prompt_release') != 'morpheus.frame-director-turn/1'):
+                or value['CALL'].get('prompt_release') != expected_release):
             raise DirectorInputError('Frame Director turn identity differs from its pinned context')
     else:
         intent = value['TARGET_FRAME'].get('intent')

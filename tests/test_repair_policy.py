@@ -21,7 +21,7 @@ def test_legacy_repair_hold_is_compatibility_only():
     blocked = repair_authorization(plan={'repair_hold_micro_usd': 0}, purpose='contract_repair')
     missing = repair_authorization(plan={}, purpose='contract_repair')
     assert allowed.allowed and allowed.contract_kind == 'legacy'
-    assert not blocked.allowed and blocked.reason_code == 'automatic_look_repair_budget_exhausted'
+    assert not blocked.allowed and blocked.reason_code == 'visual_contract_repair_budget_exhausted'
     assert not missing.allowed
 
 
@@ -56,9 +56,9 @@ def test_schema_only_failure_is_machine_repairable():
 
 
 def test_reservation_failures_map_to_distinct_reasons():
-    assert map_reservation_failure(RuntimeError('production_spending_limit')) == 'automatic_look_repair_spend_unavailable'
-    assert map_reservation_failure(RuntimeError('production_target_attempt_limit')) == 'automatic_look_repair_attempt_limit_reached'
-    assert map_reservation_failure(RuntimeError('production_attempt_or_duration_limit')) == 'automatic_look_repair_request_fuse_reached'
+    assert map_reservation_failure(RuntimeError('production_spending_limit')) == 'visual_contract_spend_unavailable'
+    assert map_reservation_failure(RuntimeError('production_target_attempt_limit')) == 'visual_contract_attempt_limit_reached'
+    assert map_reservation_failure(RuntimeError('production_attempt_or_duration_limit')) == 'visual_contract_request_fuse_reached'
 
 
 def test_hybrid_current_plan_with_repair_hold_is_invalid():
