@@ -57,10 +57,11 @@ async def test_unpaid_catalog_mapping_failure_can_resume_only_from_exact_saved_s
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('stage', ['frames', 'clips'])
-@pytest.mark.parametrize('change', [None, 'stack', 'paid', 'pending', 'revision', 'job'])
+@pytest.mark.parametrize('change', [None, 'board', 'story', 'stack', 'paid', 'pending', 'revision', 'job'])
 async def test_unpaid_cloud_reservation_fault_resumes_only_from_exact_saved_state(stage, change):
     run_id = str(uuid4())
-    revision = {'board_revision': 'board-1'}
+    revision = {'board_revision': 'board-1', 'story_revision': 'story-1'}
+    run_revision = dict(revision)
     detail = {
         'format': 'ms.director_runtime_diagnostic/v1', 'run_id': run_id,
         'stage': stage, 'error_type': 'SupabaseRequestError',
@@ -73,7 +74,11 @@ async def test_unpaid_cloud_reservation_fault_resumes_only_from_exact_saved_stat
     }
     job = {'job_key': {'frames': 'frame_generation', 'clips': 'video_generation'}[stage], 'status': 'error'}
     pending = []
-    if change == 'stack':
+    if change == 'board':
+        run_revision['board_revision'] = 'board-before-frames'
+    elif change == 'story':
+        run_revision['story_revision'] = 'other-story'
+    elif change == 'stack':
         detail['failure_details']['call_sites'] = []
     elif change == 'paid':
         detail['paid_recovery']['results'] = [{'attempt_id': str(uuid4())}]
@@ -89,10 +94,10 @@ async def test_unpaid_cloud_reservation_fault_resumes_only_from_exact_saved_stat
             'state': 'authorized', 'revision_stamp': revision})),
     )
     outcome = await saved_media_recovery(runs, project_id='test-project', user_id='owner',
-        run={'run_id': run_id, 'status': 'ready', 'context': {'revision_stamp': revision}},
+        run={'run_id': run_id, 'status': 'ready', 'context': {'revision_stamp': run_revision}},
         job=job, result={'run_id': run_id, 'stage': stage}, detail=detail)
     assert outcome['resolution'] == ({'action': 'resume_saved_work', 'stage': stage,
-        'attempt_ids': []} if change is None else {'action': 'operator_attention'})
+        'attempt_ids': []} if change in {None, 'board'} else {'action': 'operator_attention'})
 
 
 async def fixture(category="image"):

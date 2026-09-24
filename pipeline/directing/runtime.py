@@ -1304,6 +1304,9 @@ def _cloud_failure_message(exc: Exception) -> str:
     """Expose only an exact known SQL condition, never the HTTP response body."""
     import httpx
 
+    if isinstance(exc, SupabaseRequestError) and exc.database_code in {'42703', '42883', '42P01'}:
+        return ('The cloud database schema rejected a production operation. '
+            'A Morpheus operator must align the deployed migration before this plan resumes.')
     cause = exc.__cause__
     if isinstance(cause, httpx.HTTPStatusError) and cause.response.status_code == 400:
         try:

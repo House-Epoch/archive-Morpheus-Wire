@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from uuid import UUID
 
-SQL_STATES = frozenset({"P0001", "55P03", "40001", "42501", "23503", "23505", "23514"})
+SQL_STATES = frozenset({"P0001", "55P03", "40001", "42501", "23503", "23505", "23514",
+                        "42703", "42883", "42P01"})
 OBSERVER_CAPACITY_CODES = frozenset(
     {
         "production_observer_funding_required",

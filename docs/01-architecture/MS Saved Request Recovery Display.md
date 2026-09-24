@@ -1,6 +1,6 @@
 ---
 tags: [type/report, project/morpheus-wire, area/production]
-updated: 2026-09-06
+updated: 2026-09-24
 ---
 # MS Saved Request Recovery Display
 
@@ -29,8 +29,8 @@ paid identity and the live claim during recovery.
 
 The explicit resume uses the existing authorized stage. It retrieves the same
 saved request without buying a replacement for that request. Subsequent work
-still follows the owner's existing approval, review policy and numerical
-budget. This is not a promise that an automatically continuing lane can never
+still follows the owner's current stage authorization and numerical budget.
+This is not a promise that an automatically continuing lane can never
 perform later authorized work.
 
 A completed observer whose exact archived output stopped at validation can
@@ -52,6 +52,18 @@ database messages are restricted to the runtime's two exact public messages.
 Raw database/provider bodies are not exposed. Active Pause/Stop, pending take
 reviews, explicit paused transport and separately authorized replacements keep
 their existing behavior.
+
+Current generated-media frame and clip jobs also resume after a cloud failure
+at the paid reservation boundary, before a new provider submission. The run
+GET requires the original owned diagnostic to identify the Director reserve
+call and an empty paid-recovery page, no unresolved attempt in Supabase, an
+authorized budget, and a diagnostic revision equal to that budget. It compares
+the original run's frozen revision fields while allowing the board revision to
+advance when earlier generated frames have committed. The owner retry starts
+the same durable stage; the worker rehydrates cloud facts and rechecks its
+fence. An unknown or uncertain paid attempt remains blocked. SQLSTATEs for
+missing columns, tables, and functions are exposed only as safe codes and a
+schema-alignment message, without the raw database response.
 
 Validation uses cloud-index doubles, authenticated API doubles, modal/header
 behavior tests and the Studio TypeScript/Vite build: 94 Python/API/lifecycle

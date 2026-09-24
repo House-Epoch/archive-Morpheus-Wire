@@ -81,16 +81,24 @@ def test_sql_application_codes_are_exact_allowlist_not_identifier_or_prefix_matc
     assert SECRET not in json.dumps(fields)
 
 
-@pytest.mark.parametrize("state", ["55P03", "40001", "ABCDE", SECRET, ["P0001"]])
+@pytest.mark.parametrize("state", ["55P03", "40001", "42703", "42883", "42P01", "ABCDE", SECRET, ["P0001"]])
 def test_only_known_sqlstate_reaches_the_diagnostic(state):
     fields = exception_fields(sql_error(SECRET, state))
-    assert fields["database_code"] == (state if state in ["55P03", "40001"] else None)
+    assert fields["database_code"] == (state if state in ["55P03", "40001", "42703", "42883", "42P01"] else None)
     assert fields["error_code"] == (
         "cloud_transaction_retry"
         if state in ["55P03", "40001"]
         else "cloud_state_operation_failed"
     )
     assert SECRET not in json.dumps(fields)
+
+
+@pytest.mark.parametrize('state', ['42703', '42883', '42P01'])
+def test_schema_contract_failure_message_is_actionable_without_private_sql(state):
+    from pipeline.directing.runtime import _cloud_failure_message
+    message = _cloud_failure_message(sql_error(SECRET, state))
+    assert 'align the deployed migration' in message
+    assert SECRET not in message
 
 
 @pytest.mark.parametrize("state", ["23505", SECRET])

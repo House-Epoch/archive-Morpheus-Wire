@@ -15,7 +15,7 @@ OPERATOR_MESSAGE = "Morpheus needs to resolve this production issue before work 
 SAVED_MESSAGE = (
     "Morpheus saved this request. Resume retrieves and records the same result before continuing; "
     "it does not request a replacement render for this saved request. "
-    "Later work still follows your existing approvals, review policy and budget."
+    "Later work still follows your current stage authorization and budget."
 )
 SAVED_OBSERVATION_MESSAGE = (
     "Morpheus saved this observation and its original response. Resume revalidates that same response "
@@ -25,12 +25,21 @@ SAVED_OBSERVATION_MESSAGE = (
 _PENDING = {"submitting", "submitted", "reconcile_required"}
 
 
+def _same_frozen_revision(original: object, current: object) -> bool:
+    """Board revisions advance with generated frames; other run facts do not."""
+    return (isinstance(original, dict) and isinstance(current, dict)
+        and {key: value for key, value in original.items() if key != 'board_revision'}
+            == {key: value for key, value in current.items() if key != 'board_revision'})
+
+
 _REASONS = {
     ("awaiting_reconciliation", "SupabaseRequestError"),
     ("awaiting_wallet_settlement", "SupabaseRequestError"),
     ("awaiting_wallet_settlement", "database_transaction_retry"),
 }
 _SAFE_CLOUD_MESSAGES = {
+    ('The cloud database schema rejected a production operation. '
+     'A Morpheus operator must align the deployed migration before this plan resumes.'),
     'The remaining authorized budget or observation call allowance cannot cover full video/audio evaluation. No new clip was submitted.',
     (
         "This production plan has used its approved response-repair or creative-replan call allowance. "
@@ -223,7 +232,7 @@ async def saved_media_recovery(
                 'status': 'in.(reserved,submitting,submitted,reconcile_required)', 'limit': '101'})
             budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run['run_id'])
             if (not pending and budget['state'] == 'authorized'
-                    and budget['revision_stamp'] == run['context']['revision_stamp']
+                    and _same_frozen_revision(run['context']['revision_stamp'], budget['revision_stamp'])
                     and detail['revision_stamp'] == budget['revision_stamp']):
                 return {'message': 'The cloud reservation stopped before a new paid request. Resume checks the saved production lane under the same authorization.',
                     'resolution': {'action': 'resume_saved_work', 'stage': stage, 'attempt_ids': []}}
