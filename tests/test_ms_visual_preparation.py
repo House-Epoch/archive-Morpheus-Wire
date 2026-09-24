@@ -89,6 +89,51 @@ async def test_approved_bible_promotes_exact_catalog_and_finishes_without_reopen
 
 
 @pytest.mark.asyncio
+async def test_run_validates_promoted_catalog_and_each_resolved_scene_look(monkeypatch):
+    from pipeline.directing.visual_preflight import preflight_visual_bible
+    from pipeline.production.runs import ProductionRunError, ProductionRuns
+    from pipeline.directing import authoring_authorization
+
+    runtime, plate, catalog = await setup(monkeypatch)
+    runtime.context['revision_stamp']['branch_id'] = 'production-' + runtime.context['run_id']
+    draft = fixture('visual-bible')
+    draft.update(approval='draft', unresolved_decisions=[],
+        look_revision=catalog['look_revision'], reference_artifact_ids=[plate.artifact_id])
+    approved = {**draft, 'approval': 'approved'}
+    draft_ref = await runtime.put(draft, 'look')
+    approved_ref = await runtime.put(approved, 'look')
+    receipt_ref = await runtime.put({'status': 'accepted', 'result': draft}, 'observation')
+    checked = await preflight_visual_bible(draft)
+    refs = runtime.context['refs']
+    refs.update(source=await runtime.put({'text': 'source'}, 'source'),
+        graph=await runtime.put({'nodes': []}, 'graph'),
+        catalog_sources=await runtime.put({'format': 'storyatom.catalog_sources/v1',
+            'revision_stamp': runtime.context['revision_stamp']}),
+        executor_config=await runtime.put({'format': 'ms.executor_config/v1'}),
+        authoring_authorization=await runtime.put({'format': 'test-consent'}),
+        visual_bible=approved_ref,
+        visual_decision=await runtime.put({'format': 'ms.visual_decision/v1',
+            'authority': 'morpheus.production.visual/v1', 'decision': 'approved',
+            'run_id': runtime.context['run_id'], 'draft_reference': draft_ref,
+            'approved_reference': approved_ref, 'receipt_reference': receipt_ref,
+            'look_preflight': checked}))
+    monkeypatch.setattr(authoring_authorization, 'validate_authoring_authorization', AsyncMock())
+    await module.promote_approved_visual_catalog(runtime)
+    runs = ProductionRuns(runtime.client)
+    runs.cloud = runtime.cloud
+    assert await runs.validate_refs(project_id='test-project', user_id=runtime.identity['user_id'],
+        revision_stamp=runtime.context['revision_stamp'], refs=refs,
+        budget_plan=runtime.context['plan']) == []
+
+    look = await runtime.read(refs['looks']['scene_01'], 'look')
+    refs['looks']['scene_01'] = await runtime.put({**look, 'source_bible_id': 'different'}, 'look')
+    with pytest.raises(ProductionRunError, match='Scene look differs'):
+        await runs.validate_refs(project_id='test-project', user_id=runtime.identity['user_id'],
+            revision_stamp=runtime.context['revision_stamp'], refs=refs,
+            budget_plan=runtime.context['plan'])
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('ledger_row,expected_imports', [({}, 1), ({'image_artifact_id': ''}, 0),
                                                        ({'image_artifact_id': None}, 0)])
 async def test_cloud_catalog_import_respects_explicit_reference_clear(monkeypatch, ledger_row, expected_imports):
