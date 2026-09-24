@@ -35,6 +35,7 @@ Agent: `panel_agent`.
 | `edges[]` | yes | `belongs_to` page; `delivers` each `dialogue[].id`; `cites` each `source_events[]` `chr_` and the `mov_` in `motion_phase` |
 
 `dialogue[].lettering`: `balloon` / `whisper` / `shout` / `caption` / `thought` (etc). Key is `id`, never `cid`. When a claimed `dlgx_` replaces a source through `rewords`, place only the `dlgx_`.
+Never place both forms on one panel; the source is provenance, not a second lettering slot.
 
 ### Required edges (each `panel_`)
 

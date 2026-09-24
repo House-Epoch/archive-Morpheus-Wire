@@ -1047,6 +1047,32 @@ def _write_nodes(
                 for problem in identity_problems
             )
             continue
+        if spec.name == "page_agent":
+            from storyatom.package.contracts import TILINGS
+
+            tiling = item.get("tiling")
+            if not isinstance(tiling, str) or tiling not in TILINGS:
+                problems.append(
+                    f"page_agent: {cid} — PAGE_TILING_UNKNOWN: tiling must be one of "
+                    f"{', '.join(TILINGS)}; node refused"
+                )
+                continue
+            budget = item.get("panel_budget")
+            if type(budget) is not int or budget != TILINGS[tiling]:
+                problems.append(
+                    f"page_agent: {cid} — PAGE_BUDGET_INVALID: {tiling} requires "
+                    f"panel_budget={TILINGS[tiling]}; node refused"
+                )
+                continue
+            number = item.get("number")
+            side = item.get("recto_verso")
+            spread = item.get("spread")
+            if type(number) is not int or number <= 0 or side not in {"recto", "verso"} or type(spread) is not bool:
+                problems.append(
+                    f"page_agent: {cid} — PAGE_LAYOUT_INVALID: number, recto_verso, "
+                    "and spread must match the page output contract; node refused"
+                )
+                continue
         edge_problem = _required_node_edge_problem(spec, item)
         if edge_problem:
             problems.append(f"{spec.name}: {cid} — {edge_problem}; node refused")
