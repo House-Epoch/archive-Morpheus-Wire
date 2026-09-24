@@ -64,6 +64,28 @@ async def setup(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_approved_bible_promotes_exact_catalog_and_finishes_without_reopening_paid_owner(monkeypatch):
+    from pipeline.directing import intent_authoring
+
+    runtime, plate, catalog = await setup(monkeypatch)
+    bible = fixture('visual-bible')
+    bible.update(approval='approved', unresolved_decisions=[],
+        look_revision=catalog['look_revision'], reference_artifact_ids=[plate.artifact_id])
+    runtime.context['refs']['visual_bible'] = await runtime.put(bible, 'look')
+    runtime.context['refs']['visual_decision'] = await runtime.put({'format': 'ms.visual_decision/v1'})
+    runtime.result = lambda status, **detail: {'status': status, **detail}
+    monkeypatch.setattr(intent_authoring, '_bootstrap_source', AsyncMock())
+    monkeypatch.setattr(intent_authoring, 'PaidStoryOwner', lambda *args, **kwargs: pytest.fail('paid owner reopened'))
+
+    result = await intent_authoring.prepare_claimed_production(runtime)
+    assert result['status'] == 'complete'
+    approved = await runtime.read(runtime.context['refs']['catalog'], 'catalog')
+    assert approved == module.approved_catalog_from_bible(catalog, bible)
+    assets = [asset for entry in approved['entries'] for variant in entry['variants'] for asset in variant['assets']]
+    assert all(asset['approval'] == 'approved' for asset in assets)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('ledger_row,expected_imports', [({}, 1), ({'image_artifact_id': ''}, 0),
                                                        ({'image_artifact_id': None}, 0)])
 async def test_cloud_catalog_import_respects_explicit_reference_clear(monkeypatch, ledger_row, expected_imports):

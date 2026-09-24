@@ -150,6 +150,46 @@ async def prepare_visual_catalog(runtime):
     await _attach(runtime, {'catalog_sources': source_reference, 'catalog_draft': draft_reference})
 
 
+def approved_catalog_from_bible(draft: dict, bible: dict) -> dict:
+    """Promote only exact source plates named by the resolved visual Bible."""
+    if (bible.get('approval') != 'approved' or bible.get('unresolved_decisions')
+            or bible.get('look_revision') != draft.get('look_revision')):
+        raise DirectorInputError('Approved catalog requires a resolved Bible at the same look revision')
+    selected = bible.get('reference_artifact_ids')
+    if (not isinstance(selected, list) or any(not isinstance(item, str) for item in selected)
+            or len(selected) != len(set(selected))):
+        raise DirectorInputError('Visual Bible must name unique exact reference plates')
+    selected_ids = set(selected)
+    promoted = deepcopy(draft)
+    found = set()
+    for entry in promoted['entries']:
+        for variant in entry['variants']:
+            for asset in variant['assets']:
+                artifact_id = asset['artifact']['artifact_id']
+                if artifact_id in selected_ids:
+                    if asset['look_revision'] != draft['look_revision'] or asset['approval'] != 'pending':
+                        raise DirectorInputError('Visual plate differs from the source catalog draft')
+                    asset['approval'] = 'approved'
+                    found.add(artifact_id)
+            if variant['assets'] and all(asset['approval'] == 'approved' for asset in variant['assets']):
+                variant['availability'] = 'ready'
+    if found != selected_ids:
+        raise DirectorInputError('Visual Bible references plates absent from the source catalog draft')
+    return promoted
+
+
+async def promote_approved_visual_catalog(runtime):
+    refs = runtime.context['refs']
+    if not refs.get('visual_decision'):
+        raise DirectorInputError('Approved visual catalog requires a durable Morpheus decision')
+    draft = await runtime.read(refs['catalog_draft'], 'catalog')
+    bible = await runtime.read(refs['visual_bible'], 'look')
+    promoted = approved_catalog_from_bible(draft, bible)
+    await contract_call({'operation': 'validate', 'type': 'EntityCatalog', 'value': promoted})
+    reference = await runtime.put(promoted, 'catalog')
+    await _attach(runtime, {'catalog': reference})
+
+
 async def visual_owner_references(runtime):
     catalog = await runtime.read(runtime.context['refs']['catalog_draft'], 'catalog')
     return _catalog_plate_references(catalog)

@@ -646,6 +646,11 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
         )
         await prepare_visual_catalog(runtime)
         refs, revision = runtime.context['refs'], runtime.context['revision_stamp']
+    elif not refs.get('catalog'):
+        from pipeline.directing.visual_preparation import promote_approved_visual_catalog
+        await promote_approved_visual_catalog(runtime)
+        refs, revision = runtime.context['refs'], runtime.context['revision_stamp']
+        visuals_ready = bool(refs.get('catalog') and not clip_capacity_repair)
     # Preparation establishes visual references only. Story Atom chronology
     # remains read-only, and the Morpheus Frame Director chooses each frame at
     # execution time without a coverage/clip lane authored in advance.
@@ -685,6 +690,8 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
         if phase != 'visuals' or visual_catalog_pages_remint or not visual_resolution_repair.get('draft_reference'):
             raise DirectorInputError('Visual decision repair requires one saved draft and a distinct attempt')
         target += '_resolution_v1_' + visual_resolution_repair['draft_reference']['artifact_id']
+    if visuals_ready:
+        return runtime.result('complete', stage='prepare', completed=1, total=1)
     owner = PaidStoryOwner(runtime.client, transport=runtime.directors['frames'].transport, limits=runtime.limits.images)
     attempt_id = await runtime.attempt_id(target, 'owner', revision)
     if await runtime._attempt_exists(attempt_id):
@@ -699,8 +706,6 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
         # state or requiring any source/visual artifact to remain available.
         paid = await owner.execute(**runtime.identity, **runtime.fence, attempt_id=attempt_id)
         return await _finish_owner(runtime, owner, paid, phase, target)
-    if visuals_ready:
-        return runtime.result('complete', stage='prepare', completed=1, total=1)
     missing = [key for key in ('catalog', 'looks') if not refs.get(key)]
     if missing and phase != 'visuals':
         return runtime.result('needs_input', stage='prepare', prerequisites=missing)

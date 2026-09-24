@@ -26,6 +26,14 @@ worker fence before attaching context. The older `ms.machine_look_verdict/v1`
 journal belongs to historical review-policy runs and is not the current
 `ms.director` authority.
 
+The next preparation step promotes the exact source catalog draft into an
+approved catalog. Only plates named by the approved Bible gain approved
+asset status, and a variant becomes ready only when all its plates are
+approved. The run validates the promoted catalog against the saved source
+draft and Bible before attachment. If a worker stops after Bible attachment,
+the replacement finishes this deterministic catalog step from Storage without
+reopening the paid visual owner attempt.
+
 A draft with unresolved decisions or failed preflight gets one distinct,
 bounded paid resolution attempt under the existing wallet envelope. The old
 paid result stays immutable. The repair prompt receives that exact draft and

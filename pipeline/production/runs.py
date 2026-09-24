@@ -192,6 +192,13 @@ class ProductionRuns:
                     or checked.get('bible_sha256') != decision['draft_reference']['sha256']
                     or approved.get('look_revision') != revision_stamp['look_revision']):
                 raise ProductionRunError('Visual decision proof differs from its saved accepted source draft')
+            if catalog is not None:
+                if refs.get('catalog_draft') is None:
+                    raise ProductionRunError('Approved visual catalog requires its exact source draft')
+                from pipeline.directing.visual_preparation import approved_catalog_from_bible
+                source_catalog = await self._json(project_id, user_id, refs['catalog_draft'], 'catalog', 'EntityCatalog')
+                if catalog != approved_catalog_from_bible(source_catalog, approved):
+                    raise ProductionRunError('Approved catalog differs from the visual decision and source plates')
         if refs.get('executor_config') is None:
             missing.append('executor_config')
         else:
