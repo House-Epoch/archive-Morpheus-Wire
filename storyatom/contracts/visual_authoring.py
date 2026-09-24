@@ -120,8 +120,10 @@ def prepare_visual_development(*, projected_graph, source_text, source_grid, run
         'authored_sources': [_source(node) for node in nodes], 'context_manifest': context,
         'authored_edges': [edge for edge in projected_graph.get('edges', []) if edge.get('from_cid') in required],
         'catalog_source_ids': [node.cid for node in nodes if node.cid.startswith(PREFIXES)]}
-    prompt = (PROMPT.with_name('ms_visual_authoring_automatic.md')
-              if runtime.get('review_policy') == 'automatic_clear' else PROMPT)
+    # Morpheus production no longer has a review_policy selector. Every
+    # visual owner call in this path uses the automatic production contract;
+    # the caller decides whether a returned draft is safe to promote.
+    prompt = PROMPT.with_name('ms_visual_authoring_automatic.md')
     prepared = {'format': FORMAT, 'request_id': runtime['request_id'], 'owner': 'visual_development',
         'phase': 'visuals', 'instruction': prompt.read_text(encoding='utf-8'),
         'response_schema': _output_schema(), 'task': task}

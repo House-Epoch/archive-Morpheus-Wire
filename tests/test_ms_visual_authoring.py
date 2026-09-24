@@ -50,14 +50,13 @@ class VisualAuthoringTests(unittest.TestCase):
             resolve_look(self.response()['result'], scene_id='scene_01', snapshot_id='look_approved_1')
 
     def test_automatic_visual_owner_resolves_authorized_choices_but_cannot_self_approve(self):
-        historical = self.prepared()
-        self.assertIn('explicit human review', historical['instruction'])
+        current = self.prepared()
+        self.assertIn('Morpheus validates and records any acceptance', current['instruction'])
+        self.assertIn('Canonical story facts govern', current['instruction'])
         self.args['runtime_context']['review_policy'] = 'automatic_clear'
-        automatic = self.prepared()
-        self.assertIn('separate backend machine reviewer', automatic['instruction'])
-        self.assertIn('nonblocking uncertainty in decision_summary', automatic['instruction'])
-        self.assertNotIn('Only the authenticated human owner can approve', automatic['instruction'])
-        self.assertNotEqual(automatic['request_sha256'], historical['request_sha256'])
+        redundant_selector = self.prepared()
+        self.assertEqual(redundant_selector['instruction'], current['instruction'])
+        self.assertNotIn('Only the authenticated human owner can approve', current['instruction'])
         value = self.response()
         self.assertEqual(self.accept(value)['status'], 'accepted')
         value['result']['approval'] = 'approved'
