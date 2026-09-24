@@ -383,7 +383,7 @@ translates it into a second model. [[Deletion Ledger]] lists every file.
 Related: [[Worker and Job Lifecycle]] · [[Media Layer]] · [[Vendor Pin Bump]]
 
 
-Automatic visual development uses a separate prompt when the trusted runtime supplies automatic_clear. Compatible choices are resolved within the current owner instruction; remaining nonblocking uncertainty is retained in the decision summary. The model still emits a draft, and backend validation and machine evidence own promotion. Historical owner instructions remain byte-compatible for saved request recovery.
+Current Morpheus production always uses the automatic visual-development prompt. Compatible choices are resolved within the current owner instruction; remaining nonblocking uncertainty is retained in the decision summary. The model still emits a draft, and Morpheus records a checked decision before promotion. Historical owner instructions remain in immutable paid request artifacts for saved-response recovery.
 
 ### Complete director-authored video prompt
 

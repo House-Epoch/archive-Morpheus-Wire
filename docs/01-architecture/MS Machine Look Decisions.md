@@ -1,46 +1,45 @@
 ---
 tags: [type/architecture, project/morpheus-wire]
-updated: 2026-09-11
+updated: 2026-09-24
 ---
 # MS Machine Look Decisions
 
-An `automatic_clear` production run advances valid visual preparation without a
-human approval checkpoint. Its current context policy controls the decision;
-the original BudgetPlan and paid owner input remain unchanged after an authorized
-policy amendment. Human reviews remain separate historical facts.
+Current `ms.director` runs advance valid visual preparation without a human
+approval checkpoint. The run's authenticated spend authorization and worker
+fence control the decision. The old `automatic_clear` policy field was removed
+from current run contexts; historical policy rows remain readable.
 
-The worker rehydrates the exact paid owner request and original provider response
-from Storage, requires the settled attempt in this run, and runs Story Atom
-acceptance again using the original assistant text. It checks the resulting SDK
-receipt and draft against their immutable references. Semantic preflight,
-renderer capacity, unresolved decisions, complete reference plates, dimensions,
-roles and revisions are checked before promotion. A model still returns a draft;
-the checked machine policy supplies acceptance authority.
+The worker rehydrates the exact paid owner request and provider response from
+Storage, runs Story Atom acceptance on the original assistant text, and saves
+the draft and receipt. The automatic visual prompt is the only prompt for new
+Morpheus production; an obsolete review-policy selector cannot activate the
+human-review prompt. Story Atom validates source shape and semantics. The model
+still returns `approval: draft`. Morpheus promotes a preflight-valid draft with
+no unresolved decisions to `approval: approved` and records both immutable
+versions plus the receipt in a `ms.visual_decision/v1` manifest. The run attaches
+the approved Bible and decision reference in one fenced context transition.
 
-The append-only `ms.machine_look_verdict/v1` records the candidate, paid owner,
-receipt, decision, diagnostics and exact promoted bible/catalog/scene snapshots.
-The database checks private artifact hashes, original response/request/input
-bindings, current run policy, and the prepare worker's fence before recording it.
-Automatic context attachment requires that accepted journal entry. It never
-fabricates a human reviewer or overwrites the original draft or review.
+Run reference validation rereads the draft, receipt, decision and approved
+Bible from Storage, verifies their exact content hashes and requires that the
+approved Bible differs only by its approval field. SQL validates the prepare
+worker fence before attaching context. The older `ms.machine_look_verdict/v1`
+journal belongs to historical review-policy runs and is not the current
+`ms.director` authority.
 
-A conflicting or unrenderable draft is classified (`visual_schema_invalid`,
-`visual_preflight_invalid`, `renderer_capacity_exceeded`, `unresolved_decision`)
-and either repaired automatically, returned as `needs_input`, or blocked as
-a capability/spend/retry stop. Current `ms.spend_authorization/v1` has no
-repair reserve: schema-invalid but machine-repairable drafts may use the
-authorized wallet envelope, bounded by `max_attempts` and the runaway fuse.
-SQL reservation is authoritative for remaining spend. Legacy BudgetPlan rows
-still require a positive `repair_hold_micro_usd`. Locked facts and unresolved
-decisions without owner authority remain human-required; a repaired draft
-must pass the full Machine Look sequence before promotion.
+A draft with unresolved decisions or failed preflight gets one distinct,
+bounded paid resolution attempt under the existing wallet envelope. The old
+paid result stays immutable. The repair prompt receives that exact draft and
+canonical source, and it must resolve compatible choices without inventing
+human authority. A second unresolved result returns `needs_input` with saved
+evidence. SQL reservation remains authoritative for remaining spend and retry
+limits. A historical failed attach may resume only when the saved owner
+attempt and its input manifest prove the same visual phase; no paid request is
+silently replaced.
 
-Scene snapshot IDs derive from the immutable candidate and scene rather than
-transient repair state. If a worker disappears after journaling but before context
-attachment, a replacement worker restores the same promoted bytes and verdict.
-After acceptance, coverage preparation continues automatically. Missing immutable
-owner identity in a historical pending draft fails with a diagnostic; it cannot
-be guessed from a reused job's current usage.
+If a worker disappears between Storage publication and context attachment, a
+replacement restores the same paid response and content-addressed artifacts.
+After attachment, frame preparation continues from the durable run. Missing
+immutable owner identity remains a diagnostic, never a guessed approval.
 
 Tests use cloud and paid-response doubles for interruption/identity boundaries;
 they do not certify live generated quality. See [[MS Machine Frame Decisions]],

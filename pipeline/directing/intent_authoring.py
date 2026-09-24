@@ -175,6 +175,15 @@ async def prepare_story_owner(*, cloud, project_id: str, user_id: str,
                         'Preserve canonical story facts and locked visual constraints; do not clear locks or approve the draft. '
                         'Remove conflicting overrides or author compatible base values before locking them. '
                         'Return a complete replacement draft and report unresolved owner choices explicitly.')
+    if 'visual_decision_resolution' in runtime:
+        if not visual or not isinstance(runtime.get('rejected_visual_draft'), dict):
+            raise DirectorInputError('Visual decision repair requires the saved draft')
+        instruction += ('\n\nReconsider rejected_visual_draft against the canonical source and attached visual roles. '
+                        'Resolve its listed visual_decision_resolution choices inside the supplied authority. '
+                        'Generated plates are advisory where their incidental details contradict canonical story facts. '
+                        'Return a complete new draft with the newly assigned bible_id and look_revision. '
+                        'Explain each resolved choice in decision_summary; retain unresolved_decisions only for actual '
+                        'source conflicts that cannot be decided within this authorization.')
     if 'renderer_prompt_constraints' in runtime:
         if not visual:
             raise DirectorInputError('Visual renderer constraints belong only to visual preparation')
@@ -625,7 +634,7 @@ async def _recorded_visuals_catalog_satisfies_page_images(runtime, attempt_id: s
     return _visual_catalog_satisfies_page_image_transport(catalog)
 
 
-async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, coverage_compatibility_repair=None, coverage_output_repair=None, owner_prompt_remint=None, visual_catalog_pages_remint=None):
+async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, coverage_compatibility_repair=None, coverage_output_repair=None, owner_prompt_remint=None, visual_catalog_pages_remint=None, visual_resolution_repair=None):
     """Actual claimed worker preparation entry, called by directing.runtime."""
     from pipeline.directing.executor_config import agent_route
     await _bootstrap_source(runtime)
@@ -672,6 +681,10 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
             raise DirectorInputError('Visual catalog page remint requires its own visuals preparation')
         # Stable transport-contract remint; keep-recorded must not reopen pre-#845 input.
         target += '_catalog_pages_v1'
+    if visual_resolution_repair:
+        if phase != 'visuals' or visual_catalog_pages_remint or not visual_resolution_repair.get('draft_reference'):
+            raise DirectorInputError('Visual decision repair requires one saved draft and a distinct attempt')
+        target += '_resolution_v1_' + visual_resolution_repair['draft_reference']['artifact_id']
     owner = PaidStoryOwner(runtime.client, transport=runtime.directors['frames'].transport, limits=runtime.limits.images)
     attempt_id = await runtime.attempt_id(target, 'owner', revision)
     if await runtime._attempt_exists(attempt_id):
@@ -770,6 +783,13 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
             owner_runtime['visual_catalog'] = visual_catalog
             owner_runtime['reference_artifact_ids'] = [row['artifact_id'] for row in visual_catalog['panels']]
         owner_runtime['renderer_prompt_constraints'] = await frozen_renderer_constraints(runtime.read, runtime.context)
+        if visual_resolution_repair:
+            owner_runtime['rejected_visual_draft'] = await runtime.read(visual_resolution_repair['draft_reference'], 'look')
+            owner_runtime['visual_decision_resolution'] = visual_resolution_repair['unresolved_decisions']
+            checked = await preflight_visual_bible(owner_runtime['rejected_visual_draft'])
+            if not checked['valid']:
+                owner_runtime['visual_repair_diagnostics'] = checked
+                owner_runtime['owner_review_reason'] = 'Repair the saved visual draft against the canonical source.'
         if getattr(runtime, 'repair', None):
             owner_runtime['rejected_visual_draft'] = await runtime.read(runtime.repair['candidate']['visual_bible_reference'], 'look')
             owner_runtime['owner_review_reason'] = runtime.repair['reason']
@@ -807,7 +827,7 @@ async def prepare_claimed_production(runtime, *, clip_capacity_repair=None, cove
         await owner.reserve(**runtime.identity, attempt_id=attempt_id, input_reference=input_ref,
             route=route, usage_job_id=runtime.context['usage_job_id'],
             **({'repair': True, 'purpose': 'contract_repair'} if coverage_output_repair or owner_prompt_remint or visual_catalog_pages_remint else
-                {'repair': True, 'purpose': 'semantic_replan'} if clip_capacity_repair or coverage_compatibility_repair else
+                {'repair': True, 'purpose': 'semantic_replan'} if clip_capacity_repair or coverage_compatibility_repair or visual_resolution_repair else
                 runtime.reasoning_reservation_options(attempt_id,
                     purpose=(runtime.repair.get('purpose', 'semantic_replan') if getattr(runtime, 'repair', None) else 'normal'))))
     except Exception as exc:
@@ -888,13 +908,33 @@ async def _finish_owner(runtime, owner, paid, phase, target):
         from pipeline.directing.clip_capacity_repair import commit_repair
         return await commit_repair(runtime, prepared, attempt, receipt)
     if phase == 'visuals':
-        task = json.loads(prepared.assembled.task_json)['OWNER_REQUEST']['task']
-        bible_id = task['runtime_context']['bible_id']
-        revision = task['runtime_context']['revision_stamp']
         draft_reference = receipt['draft_reference'] if repair_only else receipt['result_reference']
-        # A paid Story Atom authoring result is the durable visual fact. It is
-        # not a review candidate and does not enter an acceptance queue.
-        await _attach(runtime, {'visual_bible': draft_reference})
+        draft = await runtime.read(draft_reference, 'look')
+        checked = await preflight_visual_bible(draft)
+        unresolved = draft.get('unresolved_decisions') or []
+        if receipt['status'] != 'accepted' or not checked['valid'] or unresolved:
+            if '_resolution_v1_' not in target:
+                return await prepare_claimed_production(runtime, visual_resolution_repair={
+                    'draft_reference': draft_reference, 'unresolved_decisions': unresolved})
+            diagnostic = await runtime.put({'format': 'ms.visual_decision_block/v1',
+                'draft_reference': draft_reference, 'receipt_reference': receipt['receipt_reference'],
+                'unresolved_decisions': unresolved, 'look_preflight': checked,
+                'reason': 'Visual source conflicts remain after the bounded Morpheus repair.'})
+            return runtime.result('needs_input', stage='prepare', diagnostic_reference=diagnostic,
+                reason='visual_contract_requires_input', repairability='human_input_required')
+        # Story Atom validates the source-shaped draft; Morpheus owns the
+        # automatic production decision. Persist both immutable versions and
+        # an audit reference before attaching the approved one to the run.
+        approved = {**draft, 'approval': 'approved'}
+        approval = await runtime.cloud.put(project_id=runtime.identity['project_id'],
+            user_id=runtime.identity['user_id'], content=canonical(approved),
+            media_type='application/json', role='look')
+        decision_reference = await runtime.put({'format': 'ms.visual_decision/v1',
+            'run_id': runtime.context['run_id'], 'decision': 'approved',
+            'draft_reference': draft_reference, 'approved_reference': approval.reference(),
+            'receipt_reference': receipt['receipt_reference'], 'look_preflight': checked,
+            'authority': 'morpheus.production.visual/v1'})
+        await _attach(runtime, {'visual_bible': approval.reference(), 'visual_decision': decision_reference})
         return await prepare_claimed_production(runtime)
     output_key = 'coverage' if phase == 'coverage' else 'clip_plan' if phase == 'clip_planning' else 'clip_lane'
     await _attach(runtime, {output_key: receipt['result_reference']})

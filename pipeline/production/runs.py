@@ -128,7 +128,7 @@ class ProductionRuns:
     async def validate_refs(self, *, project_id: str, user_id: str, revision_stamp: dict, refs: dict,
                             current_revision_stamp: dict | None = None, budget_plan: dict | None = None,
                             director_contract_version: str | None = None) -> list[str]:
-        if set(refs) - {'coverage', 'catalog', 'catalog_draft', 'catalog_sources', 'looks', 'source', 'graph', 'visual_bible', 'clip_plan', 'clip_lane', 'executor_config', 'authoring_authorization'}:
+        if set(refs) - {'coverage', 'catalog', 'catalog_draft', 'catalog_sources', 'looks', 'source', 'graph', 'visual_bible', 'visual_decision', 'clip_plan', 'clip_lane', 'executor_config', 'authoring_authorization'}:
             raise ProductionRunError('Unknown runtime artifact role')
         authority = {'director_contract_version': director_contract_version} if director_contract_version else {}
         version(authority)
@@ -171,6 +171,27 @@ class ProductionRuns:
         for key in ('source', 'graph'):
             if refs.get(key) is None:
                 missing.append(key)
+        if refs.get('visual_decision') is not None:
+            decision = await self._json(project_id, user_id, refs['visual_decision'], 'manifest')
+            if (decision.get('format') != 'ms.visual_decision/v1'
+                    or decision.get('authority') != 'morpheus.production.visual/v1'
+                    or decision.get('decision') != 'approved'
+                    or decision.get('run_id') != str(revision_stamp.get('branch_id', '')).removeprefix('production-')
+                    or not all(isinstance(decision.get(key), dict) for key in
+                               ('draft_reference', 'approved_reference', 'receipt_reference'))
+                    or decision.get('approved_reference') != refs.get('visual_bible')):
+                raise ProductionRunError('Visual decision differs from the approved Bible reference')
+            draft = await self._json(project_id, user_id, decision['draft_reference'], 'look', 'VisualBible')
+            approved = await self._json(project_id, user_id, refs['visual_bible'], 'look', 'VisualBible')
+            receipt = await self._json(project_id, user_id, decision['receipt_reference'], 'observation')
+            checked = decision.get('look_preflight') or {}
+            if (draft.get('approval') != 'draft' or draft.get('unresolved_decisions')
+                    or approved != {**draft, 'approval': 'approved'}
+                    or receipt.get('status') != 'accepted' or receipt.get('result') != draft
+                    or checked.get('valid') is not True or checked.get('issues') != []
+                    or checked.get('bible_sha256') != decision['draft_reference']['sha256']
+                    or approved.get('look_revision') != revision_stamp['look_revision']):
+                raise ProductionRunError('Visual decision proof differs from its saved accepted source draft')
         if refs.get('executor_config') is None:
             missing.append('executor_config')
         else:

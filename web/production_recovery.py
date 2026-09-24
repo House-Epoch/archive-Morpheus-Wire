@@ -62,6 +62,7 @@ def _operator_message(detail: dict, *, run_id: str, stage: str) -> str:
         "AVAuditError",
         "GeneratedMediaClipError",
         "ProductionOutputError",
+        "ProductionRunError",
     }:
         # run_claimed explicitly keeps these source/contract/capacity messages;
         # transport and database exceptions cannot enter this category.
@@ -159,6 +160,39 @@ async def saved_media_recovery(
         run=run, job=job, result=result, detail=detail)
     if frame_context:
         return frame_context
+    # Old visual owner runs could purchase and save a draft, then fail while
+    # attaching it because the run requires an approved Bible. Re-enter only
+    # from the same durable delivered owner attempt; the updated worker will
+    # make a bounded Morpheus resolution attempt before any approval.
+    sites = (detail.get('failure_details') or {}).get('call_sites') or []
+    visual_attach_failure = (
+        run.get('status') == 'pending_preparation' and stage == 'prepare'
+        and job.get('job_key') == 'production_prepare' and job.get('status') == 'error'
+        and detail.get('format') == 'ms.director_runtime_diagnostic/v1'
+        and detail.get('run_id') == run['run_id'] and detail.get('error_type') == 'ProductionRunError'
+        and any(site.get('path') == 'pipeline/directing/intent_authoring.py'
+                and site.get('function') == '_finish_owner' for site in sites)
+        and any(site.get('path') == 'pipeline/production/runs.py'
+                and site.get('function') == 'validate_refs' for site in sites)
+    )
+    if visual_attach_failure:
+        try:
+            attempts = await runs.client.select_rows('morpheuswire_production_attempts', filters={
+                'run_id': 'eq.' + run['run_id'], 'limit': '101'})
+            pending = [item for item in attempts if item['status'] in _PENDING or item['status'] == 'reserved']
+            delivered = [item for item in attempts if item['category'] == 'agent'
+                         and item['status'] == 'complete' and item['outcome'] == 'delivered']
+            if len(attempts) <= 100 and not pending and len(delivered) == 1:
+                record = await runs._json(project_id, user_id, delivered[0]['input_manifest'], 'manifest')
+                prepared = await runs._json(project_id, user_id, record['input_reference'], 'manifest')
+                import json
+                owner = json.loads(prepared['task_json'])['OWNER_REQUEST']
+                if owner.get('phase') == 'visuals':
+                    return {'message': 'The saved visual draft can be reconsidered against the canonical story. Resume reuses the paid response and records a bounded Morpheus decision.',
+                        'resolution': {'action': 'resume_saved_work', 'stage': 'prepare',
+                                       'attempt_ids': [delivered[0]['id']]}}
+        except (KeyError, TypeError, ValueError, ArtifactError, PermissionError, FileNotFoundError):
+            pass
     from web.coverage_output_recovery import saved_coverage_output
     coverage_output = await saved_coverage_output(runs, project_id=project_id, user_id=user_id,
         run=run, job=job, result=result, detail=detail)

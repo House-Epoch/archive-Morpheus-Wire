@@ -1346,11 +1346,12 @@ async def run_claimed(persistence, *, project_dir: Path) -> dict:
         from pipeline.directing.av_profiles import AVAuditError
         from pipeline.production.clips import GeneratedMediaClipError
         from pipeline.production.output import ProductionOutputError
+        from pipeline.production.runs import ProductionRunError
         if isinstance(exc, SupabaseRequestError):
             message = _cloud_failure_message(exc)
         else:
             message = str(exc)[:8000] if isinstance(exc, (DirectorInputError, HandoffContractError, VideoProfileError,
-                AVAuditError, GeneratedMediaClipError, ProductionOutputError)) else type(exc).__name__
+                AVAuditError, GeneratedMediaClipError, ProductionOutputError, ProductionRunError)) else type(exc).__name__
         cause = {}
         from pipeline.directing.duration import DurationBlock
         from pipeline.production.autonomous_output import AssemblyIncomplete
