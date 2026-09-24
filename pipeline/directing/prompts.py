@@ -14,6 +14,7 @@ LEGACY_RELEASE = "ms.directors/1.0.0"
 VIDEO_RELEASE = "ms.video-tools/2.0.0"
 SEMANTICS_RELEASE = "ms.director-semantics/2.0.3"
 PREVIOUS_SEMANTICS_RELEASE = "ms.director-semantics/2.0.2"
+SEMANTICS_RELEASES = frozenset({SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE})
 FRAME_TURN_RELEASE = 'morpheus.frame-director-turn/2'
 LEGACY_FRAME_TURN_RELEASE = 'morpheus.frame-director-turn/1'
 SEMANTICS_SPEC = ROOT / "agent_prompts/releases/ms.director-semantics-2.0.3"

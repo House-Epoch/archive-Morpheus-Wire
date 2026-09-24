@@ -13,7 +13,7 @@ import base64
 import json
 
 from pipeline.directing.decision import validate_video_direction
-from pipeline.directing.prompts import DirectorInputError, SEMANTICS_RELEASE
+from pipeline.directing.prompts import DirectorInputError, SEMANTICS_RELEASES
 from pipeline.directing.contract_version import version
 from pipeline.directing.video_media import PreparedVideoDirector
 from pipeline.directing.video_routes import (
@@ -212,7 +212,7 @@ def video_renderer_capacity(task: dict) -> dict:
     design = {**intent['base_design'], 'look_snapshot_id': intent['look_snapshot_id']}
     creative = {key: value for key, value in design.items() if key in
         ('start_condition', 'end_condition', 'camera_motion', 'performance', 'transition') and key not in intent['allowed_changes']}
-    thin = task['CALL'].get('prompt_release') == SEMANTICS_RELEASE
+    thin = task['CALL'].get('prompt_release') in SEMANTICS_RELEASES
     count = len(_json({**_fixed(task, design, [], thin=thin), 'creative_direction': creative}))
     options = []
     for option in task['EXECUTION']['operation_options']:
@@ -248,7 +248,7 @@ def preflight_video_renderer(prepared: PreparedVideoDirector) -> dict:
 async def compile_video_direction(prepared: PreparedVideoDirector, decision: dict) -> dict:
     decision = await validate_video_direction(prepared, decision)
     task = json.loads(prepared.assembled.task_json)
-    semantics = prepared.assembled.prompt_release == SEMANTICS_RELEASE
+    semantics = prepared.assembled.prompt_release in SEMANTICS_RELEASES
     selection, direction = decision['selection'], decision['envelope']['result']
     actual = {image.artifact.artifact_id: image for image in prepared.attachments}
     media = {row['artifact_id']: row for row in task['MEDIA']['artifacts']}

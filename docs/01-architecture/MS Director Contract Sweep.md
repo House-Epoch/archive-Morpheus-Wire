@@ -60,6 +60,11 @@ fence, and attempt-identity checks remain on the normal reservation path.
   remain archived byte-for-byte for paid request restoration. A settled
   malformed 2.0.2 reply retains its paid evidence; Story Atom reports the
   exact shape pointer and a bounded contract-repair successor uses 2.0.3.
+  Both semantic prompt releases use the same thin image/video renderer
+  projection; pinning 2.0.2 never switches back to legacy authored-intent
+  fields. An exact preflight failure from that older switch can resume only
+  with its settled Director attempt, unchanged authorization and no pending
+  or video purchase.
   Generated-media clip rewrites are bound under the current budget and worker
   fence to one settled predecessor and an ungenerated clip slot; they do not
   require an obsolete observer commitment. Reviewed legacy runs still use the

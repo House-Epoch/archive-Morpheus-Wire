@@ -8,7 +8,7 @@ from copy import deepcopy
 
 from pipeline.directing.decision import validate_image_direction
 from pipeline.directing.media import PreparedImageDirector
-from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE, SEMANTICS_RELEASE
+from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE, SEMANTICS_RELEASES
 from pipeline.production.board import canonical, digest
 
 PROFILE_ID = 'replicate_nano_banana_2_lite_16x9_jpeg_v3'
@@ -142,7 +142,7 @@ async def compile_image_direction(prepared: PreparedImageDirector, envelope: dic
         references.append({**image.artifact.reference(), 'role': binding['role'],
             'uri': 'data:' + image.artifact.media_type + ';base64,' + base64.b64encode(image.content).decode()})
         # Keep transfer boundaries; drop free-text reason from the painter prompt.
-        if prepared.assembled.prompt_release == SEMANTICS_RELEASE:
+        if prepared.assembled.prompt_release in SEMANTICS_RELEASES:
             thin_binding = {key: binding[key] for key in (
                 'artifact_id', 'binding_id', 'role', 'variant_id', 'schema_version',
                 'reason', 'preserve', 'allow_change', 'exclude_inheritance')
@@ -151,14 +151,14 @@ async def compile_image_direction(prepared: PreparedImageDirector, envelope: dic
             thin_binding = dict(binding)
         visual_map.append({'input_index': index, **thin_binding, 'source_ids': list(image.source_ids)})
     authored_prompt = direction.get('renderer_prompt')
-    if prepared.assembled.prompt_release == SEMANTICS_RELEASE and isinstance(authored_prompt, str) and authored_prompt.strip():
+    if prepared.assembled.prompt_release in SEMANTICS_RELEASES and isinstance(authored_prompt, str) and authored_prompt.strip():
         # The frame director writes the painter prompt. Reference images were
         # assembled above from the selected bindings, in that order.
         prompt = authored_prompt.strip()
-    elif prepared.assembled.prompt_release in {LEGACY_RELEASE, SEMANTICS_RELEASE}:
+    elif prepared.assembled.prompt_release in {LEGACY_RELEASE, *SEMANTICS_RELEASES}:
         intent = task['TARGET_FRAME']['intent']
         look_values = look['values']
-        if prepared.assembled.prompt_release == SEMANTICS_RELEASE:
+        if prepared.assembled.prompt_release in SEMANTICS_RELEASES:
             # Painter needs medium + grammar, not the full LookSnapshot bible dump.
             look_values = {key: look_values[key] for key in (
                 'medium', 'output_color_space', 'grade_intent', 'lighting_grammar',
@@ -170,7 +170,7 @@ async def compile_image_direction(prepared: PreparedImageDirector, envelope: dic
                 'offscreen_entity_ids', 'story_time', 'dialogue_ids')},
             **({'director_contract_version': direction['director_contract_version'],
                 'strategy': direction['strategy'], 'negative_constraints': direction['negative_constraints']}
-               if prepared.assembled.prompt_release == SEMANTICS_RELEASE else {})},
+               if prepared.assembled.prompt_release in SEMANTICS_RELEASES else {})},
             ensure_ascii=False, separators=(',', ':'), allow_nan=False)
     else:
         prompt = direction['renderer_prompt']

@@ -15,7 +15,7 @@ import pytest
 from pipeline.directing import video_compile as module
 from pipeline.directing.media import ImageSelection
 from pipeline.directing.prompts import VIDEO_SPEC
-from pipeline.directing.prompts import SEMANTICS_RELEASE
+from pipeline.directing.prompts import SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE
 from pipeline.directing.video_media import prepare_video_director
 from pipeline.directing.video_routes import (
     VideoProfileError,
@@ -80,22 +80,24 @@ async def test_real_six_subject_catalog_fits_without_losing_facts_look_or_state_
 
 
 @pytest.mark.asyncio
-async def test_semantics_six_subject_fat_catalog_stays_within_seedance_ceiling(monkeypatch):
+@pytest.mark.parametrize('release', [PREVIOUS_SEMANTICS_RELEASE, SEMANTICS_RELEASE])
+async def test_semantics_six_subject_fat_catalog_stays_within_seedance_ceiling(monkeypatch, release):
     prepared, decision, task = await real_catalog_input(monkeypatch)
     sentinel = 'CANONICAL_DESCRIPTION_NOT_FOR_PROVIDER_' * 200
     for entry in task['CATALOG']['snapshot']['entries']:
         entry['description'] = sentinel
     task['LOOK']['snapshot']['values']['shape_material_grammar'] = [sentinel]
     task['LOOK']['snapshot']['values']['lighting_grammar'] = [sentinel]
-    task['CALL']['prompt_release'] = SEMANTICS_RELEASE
+    task['CALL']['prompt_release'] = release
     task['EXECUTION'].pop('renderer_projection', None)
     task['EXECUTION'].pop('director_renderer_prompt', None)
     prepared = replace(prepared, assembled=replace(prepared.assembled,
-        prompt_release=SEMANTICS_RELEASE, task_json=json.dumps(task)))
+        prompt_release=release, task_json=json.dumps(task)))
     decision['selection'].update(route_id='seedance.reference_to_video.v2',
         request_profile_id='seedance_references_v2', visual_input_mode='reference_set')
     decision['envelope']['result']['operation'] = 'reference_to_video'
     decision['envelope']['result']['references'][0]['role'] = 'action_beat'
+    assert module.preflight_video_renderer(prepared)['profiles']
     result = await module.compile_video_direction(prepared, decision)
     prompt = video_payload_input(result)['prompt']
     assert prompt == decision['selection']['visual_guidance']

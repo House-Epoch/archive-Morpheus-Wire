@@ -150,6 +150,51 @@ async def test_unpaid_cloud_reservation_fault_resumes_only_from_exact_saved_stat
         'attempt_ids': []} if change in {None, 'board'} else {'action': 'operator_attention'})
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', [None, 'stack', 'pending', 'video', 'release', 'revision'])
+async def test_old_semantics_video_preflight_recovers_only_exact_settled_lane(change):
+    run_id = str(uuid4())
+    revision = {'board_revision': 'board-2', 'story_revision': 'story-1'}
+    attempt = {'id': str(uuid4()), 'run_id': run_id, 'category': 'agent',
+        'target_id': 'clip_one:director', 'status': 'complete', 'outcome': 'delivered',
+        'revision_stamp': revision, 'input_manifest': {'artifact_id': 'request-1'}}
+    attempts = [attempt]
+    supplied = {'format': 'morpheus.video_director_input/v2',
+        'prompt_release': 'ms.director-semantics/2.0.2',
+        'task_json': __import__('json').dumps({'CALL': {'prompt_release':
+            'ms.director-semantics/2.0.2'}, 'TARGET_CLIP': {'intent': {'clip_id': 'clip_one'}}})}
+    detail = {'format': 'ms.director_runtime_diagnostic/v1', 'run_id': run_id,
+        'stage': 'clips', 'error_type': 'KeyError', 'error_code': 'runtime_failed',
+        'revision_stamp': revision,
+        'paid_recovery': {'format': 'ms.paid_recovery/v1', 'run_id': run_id,
+            'results': [], 'next_cursor': None},
+        'failure_details': {'call_sites': [
+            {'path': 'pipeline/directing/video_compile.py', 'function': 'video_renderer_capacity'},
+            {'path': 'pipeline/directing/video_compile.py', 'function': '_fixed'}]}}
+    if change == 'stack':
+        detail['failure_details']['call_sites'] = []
+    elif change == 'pending':
+        attempts.append({**attempt, 'id': str(uuid4()), 'status': 'submitted'})
+    elif change == 'video':
+        attempts.append({**attempt, 'id': str(uuid4()), 'category': 'video'})
+    elif change == 'release':
+        supplied['prompt_release'] = 'ms.director-semantics/2.0.3'
+    elif change == 'revision':
+        detail['revision_stamp'] = {'board_revision': 'other'}
+    runs = SimpleNamespace(client=SimpleNamespace(select_rows=AsyncMock(return_value=attempts)),
+        budget=SimpleNamespace(snapshot=AsyncMock(return_value={
+            'state': 'authorized', 'revision_stamp': revision})),
+        _json=AsyncMock(side_effect=[{'format': 'morpheus.paid_video_director/v2',
+            'input_reference': {'artifact_id': 'input-1'}}, supplied]))
+    outcome = await saved_media_recovery(runs, project_id='project', user_id='owner',
+        run={'run_id': run_id, 'status': 'ready', 'context': {'revision_stamp':
+            {'board_revision': 'board-1', 'story_revision': 'story-1'}}},
+        job={'job_key': 'video_generation', 'status': 'error'},
+        result={'run_id': run_id, 'stage': 'clips'}, detail=detail)
+    assert outcome['resolution'] == ({'action': 'resume_saved_work', 'stage': 'clips',
+        'attempt_ids': []} if change is None else {'action': 'operator_attention'})
+
+
 async def fixture(category="image"):
     db = StorageDouble()
     cloud = CloudArtifacts(db, namespace="production")

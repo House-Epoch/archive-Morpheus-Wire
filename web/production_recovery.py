@@ -297,6 +297,56 @@ async def saved_media_recovery(
                     'resolution': {'action': 'resume_saved_work', 'stage': stage, 'attempt_ids': []}}
         except (KeyError, TypeError, ValueError, ArtifactError, PermissionError, FileNotFoundError):
             pass
+    # The 2.0.2 semantic video input lacks legacy authored-intent fields. An
+    # older preflight classified it as a generic KeyError before any new call.
+    # Resume only the exact pinned input and settled Director attempt after the
+    # renderer has been updated to treat both semantic releases alike.
+    old_semantics_preflight = (
+        run.get('status') == 'ready' and stage == 'clips'
+        and result.get('run_id') == run['run_id']
+        and job.get('job_key') == 'video_generation' and job.get('status') == 'error'
+        and detail.get('format') == 'ms.director_runtime_diagnostic/v1'
+        and detail.get('run_id') == run['run_id'] and detail.get('stage') == 'clips'
+        and detail.get('error_type') == 'KeyError' and detail.get('error_code') == 'runtime_failed'
+        and detail.get('paid_recovery') == {'format': 'ms.paid_recovery/v1',
+            'run_id': run['run_id'], 'results': [], 'next_cursor': None}
+        and any(site.get('path') == 'pipeline/directing/video_compile.py'
+                and site.get('function') == 'video_renderer_capacity' for site in sites)
+        and any(site.get('path') == 'pipeline/directing/video_compile.py'
+                and site.get('function') == '_fixed' for site in sites)
+    )
+    if old_semantics_preflight:
+        try:
+            from pipeline.directing.prompts import PREVIOUS_SEMANTICS_RELEASE
+            import json
+            attempts = await runs.client.select_rows('morpheuswire_production_attempts', filters={
+                'run_id': 'eq.' + run['run_id'], 'limit': '101'})
+            budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id,
+                run_id=run['run_id'])
+            settled = [row for row in attempts if row.get('category') == 'agent'
+                and str(row.get('target_id', '')).endswith(':director')
+                and str(row.get('target_id', '')).startswith('clip_')]
+            if (len(attempts) <= 100 and len(settled) == 1
+                    and not any(row.get('status') in _PENDING | {'reserved'} for row in attempts)
+                    and not any(row.get('category') == 'video' for row in attempts)
+                    and budget['state'] == 'authorized'
+                    and _same_frozen_revision(run['context']['revision_stamp'], budget['revision_stamp'])
+                    and detail['revision_stamp'] == budget['revision_stamp']
+                    and settled[0]['run_id'] == run['run_id']
+                    and settled[0]['status'] == 'complete' and settled[0]['outcome'] == 'delivered'
+                    and settled[0]['revision_stamp'] == budget['revision_stamp']):
+                paid = await runs._json(project_id, user_id, settled[0]['input_manifest'], 'manifest')
+                supplied = await runs._json(project_id, user_id, paid['input_reference'], 'manifest')
+                task = json.loads(supplied['task_json'])
+                if (paid.get('format') == 'morpheus.paid_video_director/v2'
+                        and supplied.get('format') == 'morpheus.video_director_input/v2'
+                        and supplied.get('prompt_release') == PREVIOUS_SEMANTICS_RELEASE
+                        and task['CALL'].get('prompt_release') == PREVIOUS_SEMANTICS_RELEASE
+                        and task['TARGET_CLIP']['intent']['clip_id'] + ':director' == settled[0]['target_id']):
+                    return {'message': 'Video preparation stopped on an older pinned contract before a new request. Resume uses the saved lane and existing authorization.',
+                        'resolution': {'action': 'resume_saved_work', 'stage': 'clips', 'attempt_ids': []}}
+        except (KeyError, TypeError, ValueError, ArtifactError, PermissionError, FileNotFoundError):
+            pass
     # Old visual owner runs could purchase and save a draft, then fail while
     # attaching it because the run requires an approved Bible. Re-enter only
     # from the same durable delivered owner attempt; the updated worker will
