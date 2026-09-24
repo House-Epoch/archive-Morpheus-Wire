@@ -2379,6 +2379,25 @@ def test_classify_authoring_incomplete_viewer_as_first_class_cause() -> None:
     assert worker._classify_failure_cause(stderr, 1, []) == "unknown"
 
 
+def test_preserved_source_extent_refusal_keeps_its_first_boundary(tmp_path, monkeypatch) -> None:
+    from pipeline.storyatom import v15_graph
+
+    monkeypatch.setattr(v15_graph, "find_sandbox_dir", lambda _project: tmp_path)
+    (tmp_path / "run_report.json").write_text(json.dumps({"waves": [{
+        "wave": "2.7", "agents": [{"agent": "choreography_agent", "by_call": [{
+            "target": None, "blocking_problems": [
+                "choreography_agent: cho_0001 — SOURCE_EXTENT_BOUNDS at /nodes/cho_0001/extent: out of range"
+            ]
+        }]}]
+    }]}), encoding="utf-8")
+    finding = worker._story_atom_source_extent_failure(tmp_path)
+    assert finding == {"wave": "2.7", "agent": "choreography_agent", "subject": "main",
+                       "code": "SOURCE_EXTENT_BOUNDS", "path": "/nodes/cho_0001/extent"}
+    stderr = ["AuthoringWaveFailed: authoring_incomplete: wave 2.7: choreography_agent:main"]
+    assert worker._classify_failure_cause(stderr, 2, [finding["code"]]) == "storyatom_source_extent_invalid"
+    assert worker._classify_failure_cause(stderr, 1, [finding["code"]]) == "unknown"
+
+
 def test_parse_marker_reads_clip_render_activity_counter() -> None:
     parsed = worker._parse_marker(
         "[ACTIVITY] kind=clip id=clip_scene_0003 action=render done=2 total=7"

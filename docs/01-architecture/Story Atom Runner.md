@@ -1,4 +1,16 @@
 
+## Pin 1b006f5 (2026-09-24)
+
+Story Atom #147 binds source extent owners to the current normalized grid row
+count in the final ask. Choreography's Emit contract distinguishes exact
+source citations from constructed journeys and removes runtime-owned `tags`
+from its worked output. The strict source validator and single-call policy
+remain. The production Orchids Outline had a 1,382-row source and nine
+choreography extents above that bound; the worker now classifies this exact
+refusal from the preserved run report with wave, agent and node path. This pin
+prevents the prompt from treating worked example coordinates as source facts;
+only a fresh live run can establish whether the provider obeys it.
+
 ## Pin 98ac152 (2026-09-24)
 
 Story Atom #146 repairs the featured-cast wardrobe handoff. States Agent's
@@ -44,8 +56,8 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 # Story Atom Runner
 
 The current integration pins merged Story Atom main
-`98ac152bc6e035a5428d2877b4260b7be53676dd` (source-safe wardrobe
-handoff; model-facing `has_more` and thematic `extent` remain removed;
+`1b006f502ee5b7dcea514a71fcf7dce26d845423` (source grid bounds in
+source-owner asks and source-safe wardrobe handoff; model-facing `has_more` and thematic `extent` remain removed;
 assignment-owned Director content v2 from `0fceb83` remains).
 Morpheus runs its ordinary CLI
 through the cloud submission journal: exact request/checkpoint persistence before
