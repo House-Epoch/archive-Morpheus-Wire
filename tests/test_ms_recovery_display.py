@@ -151,6 +151,50 @@ async def test_unpaid_cloud_reservation_fault_resumes_only_from_exact_saved_stat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('change', [None, 'stack', 'pending', 'video', 'decision', 'revision', 'job'])
+async def test_clip_intent_binding_fault_resumes_only_before_video_purchase(change):
+    run_id = str(uuid4())
+    revision = {'board_revision': 'board-2', 'story_revision': 'story-1'}
+    attempt = {'id': str(uuid4()), 'run_id': run_id, 'category': 'agent',
+        'target_id': 'clip_one:director', 'status': 'complete', 'outcome': 'delivered',
+        'revision_stamp': revision}
+    attempts = [attempt]
+    decisions = []
+    detail = {'format': 'ms.director_runtime_diagnostic/v1', 'run_id': run_id,
+        'stage': 'clips', 'error_type': 'NameError', 'error_code': 'runtime_failed',
+        'revision_stamp': revision,
+        'paid_recovery': {'format': 'ms.paid_recovery/v1', 'run_id': run_id,
+            'results': [], 'next_cursor': None},
+        'failure_details': {'call_sites': [{'path': 'pipeline/directing/runtime.py',
+            'function': 'execute_lane', 'line': 1107}]}}
+    job = {'job_key': 'video_generation', 'status': 'error'}
+    if change == 'stack':
+        detail['failure_details']['call_sites'] = []
+    elif change == 'pending':
+        attempts.append({**attempt, 'id': str(uuid4()), 'status': 'submitted'})
+    elif change == 'video':
+        attempts.append({**attempt, 'id': str(uuid4()), 'category': 'video'})
+    elif change == 'decision':
+        decisions.append({'decision_id': str(uuid4())})
+    elif change == 'revision':
+        detail['revision_stamp'] = {'board_revision': 'older'}
+    elif change == 'job':
+        job['status'] = 'running'
+
+    async def select_rows(table, **_kwargs):
+        return decisions if table == 'morpheuswire_production_video_decisions' else attempts
+
+    runs = SimpleNamespace(client=SimpleNamespace(select_rows=AsyncMock(side_effect=select_rows)),
+        budget=SimpleNamespace(snapshot=AsyncMock(return_value={
+            'state': 'authorized', 'revision_stamp': revision})))
+    outcome = await saved_media_recovery(runs, project_id='project', user_id='owner',
+        run={'run_id': run_id, 'status': 'ready', 'context': {'revision_stamp': revision}},
+        job=job, result={'run_id': run_id, 'stage': 'clips'}, detail=detail)
+    assert outcome['resolution'] == ({'action': 'resume_saved_work', 'stage': 'clips',
+        'attempt_ids': []} if change is None else {'action': 'operator_attention'})
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('change', [None, 'stack', 'pending', 'video', 'release', 'revision'])
 async def test_old_semantics_video_preflight_recovers_only_exact_settled_lane(change):
     run_id = str(uuid4())

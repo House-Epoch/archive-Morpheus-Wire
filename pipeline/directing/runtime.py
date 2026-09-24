@@ -1005,6 +1005,7 @@ class DirectorRuntime:
             if slot.get('generated_media_id'):
                 continue
             target = slot['frame_id' if stage == 'frames' else 'clip_id']
+            intent = intents[target]
             if selected_ids is not None and target not in selected_ids:
                 raise DirectorInputError('The next required authored target is outside this authorized retry scope: ' + target)
             revision = state['revision_stamp']
@@ -1021,7 +1022,7 @@ class DirectorRuntime:
                 if stage == 'clips' and director_exists
                 else await self._restore_frame_director_input(director_id, target)
                 if stage == 'frames' and director_exists
-                else await self._prepare_target(stage, intents[target], state, index))
+                else await self._prepare_target(stage, intent, state, index))
             if stage == 'clips':
                 if director_needs_capacity and self.context.get('director_contract_version') == 'storyatom.director_semantics/v2':
                     from pipeline.directing.duration import preflight_duration_capacity
@@ -1048,7 +1049,7 @@ class DirectorRuntime:
                 # a new prompt may be issued before any render of this target.
                 adopted = await self._frame_prompt_remint(
                     directed, restored=prepared, target=target, revision=revision,
-                    intent=intents[target], state=state, index=index, stage=stage)
+                    intent=intent, state=state, index=index, stage=stage)
                 if adopted is not None:
                     directed = adopted['directed']
                     prepared = adopted['prepared']

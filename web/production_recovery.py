@@ -333,6 +333,48 @@ async def saved_media_recovery(
                     'resolution': {'action': 'resume_saved_work', 'stage': 'frames', 'attempt_ids': []}}
         except (KeyError, TypeError, ValueError, ArtifactError, PermissionError, FileNotFoundError):
             pass
+    # An older clip loop referenced its per-slot intent without binding it.
+    # The saved stack is after paid Director validation and before the video
+    # decision append or any renderer reservation. Re-enter only that exact
+    # cloud lane when no uncertain or purchased media can be duplicated.
+    clip_intent_binding_fault = (
+        run.get('status') == 'ready' and stage == 'clips'
+        and result.get('run_id') == run['run_id']
+        and job.get('job_key') == 'video_generation' and job.get('status') == 'error'
+        and detail.get('format') == 'ms.director_runtime_diagnostic/v1'
+        and detail.get('run_id') == run['run_id'] and detail.get('stage') == 'clips'
+        and detail.get('error_type') == 'NameError' and detail.get('error_code') == 'runtime_failed'
+        and detail.get('paid_recovery') == {'format': 'ms.paid_recovery/v1',
+            'run_id': run['run_id'], 'results': [], 'next_cursor': None}
+        and any(site.get('path') == 'pipeline/directing/runtime.py'
+                and site.get('function') == 'execute_lane' and site.get('line') == 1107
+                for site in sites)
+    )
+    if clip_intent_binding_fault:
+        try:
+            attempts = await runs.client.select_rows('morpheuswire_production_attempts', filters={
+                'run_id': 'eq.' + run['run_id'], 'limit': '101'})
+            decisions = await runs.client.select_rows('morpheuswire_production_video_decisions', filters={
+                'run_id': 'eq.' + run['run_id'], 'limit': '1'})
+            budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id,
+                run_id=run['run_id'])
+            directors = [row for row in attempts if row.get('category') == 'agent'
+                and str(row.get('target_id', '')).startswith('clip_')
+                and str(row.get('target_id', '')).endswith(':director')]
+            if (len(attempts) <= 100 and not decisions and 1 <= len(directors) <= 2
+                    and all(row.get('run_id') == run['run_id'] and row.get('status') == 'complete'
+                            and row.get('outcome') == 'delivered'
+                            and row.get('revision_stamp') == budget['revision_stamp'] for row in directors)
+                    and not any(row.get('status') in _PENDING | {'reserved'} for row in attempts)
+                    and not any(row.get('category') == 'video' and row.get('status') != 'canceled'
+                                for row in attempts)
+                    and budget['state'] == 'authorized'
+                    and _same_frozen_revision(run['context']['revision_stamp'], budget['revision_stamp'])
+                    and detail['revision_stamp'] == budget['revision_stamp']):
+                return {'message': 'The saved clip stopped after Director validation and before a video request. Resume reuses its paid decision and existing authorization.',
+                    'resolution': {'action': 'resume_saved_work', 'stage': 'clips', 'attempt_ids': []}}
+        except (KeyError, TypeError, ValueError, ArtifactError, PermissionError, FileNotFoundError):
+            pass
     # A cloud failure at the reservation RPC occurs before that attempt can
     # submit to a provider. Once the cloud contract or dependency is repaired,
     # a stopped worker must be able to resume its exact durable lane. Require
