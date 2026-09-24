@@ -332,6 +332,12 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             from pipeline.production.execution_state import execution_state
             execution = await execution_state(runs.client, run=row, budget=budget, jobs=jobs,
                 diagnostic=diagnostic)
+            if video_pending and row['context']['refs'].get('clip_lane'):
+                clips = execution['lanes']['clips']
+                if clips['total'] == 0 or clips['generated'] < clips['total']:
+                    next_stage = 'clips'
+                else:
+                    video_pending = False
             return {'run': row, 'budget': budget, 'diagnostic': diagnostic,
                     'latest_job': latest_job, 'next_stage': next_stage, 'video_pending': video_pending,
                     'coverage_capacity': capacity, 'execution': execution}

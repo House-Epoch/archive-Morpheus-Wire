@@ -192,13 +192,14 @@ def test_get_reports_latest_owned_run_job_without_granting_work(harness, status)
 @pytest.mark.parametrize('frames,finished,clips,expected_next,expected_video_pending', [
     ([], False, [], 'frames', False),
     ([None, 'media-frame-2'], False, ['media-clip-1'], 'frames', False),
-    (['media-frame-1'], True, [], None, True),
-    (['media-frame-1'], True, ['media-clip-1', None], None, True),
-    (['media-frame-1'], True, ['media-clip-1'], None, True),
+    (['media-frame-1'], True, [], 'clips', True),
+    (['media-frame-1'], True, ['media-clip-1', None], 'clips', True),
+    (['media-frame-1'], True, ['media-clip-1'], None, False),
 ])
 def test_next_stage_follows_durable_selected_moments_and_video_plan(harness, frames, finished, clips,
         expected_next, expected_video_pending):
     client, service, spawn, run_id, _ = harness
+    service.get.return_value['context']['refs']['clip_lane'] = {'artifact_id': 'pinned-video-lane'}
     service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}, 'plan': {'video_enabled': True}}))
     rows = {'morpheuswire_pipeline_jobs': [{'id': str(uuid4()), 'job_key': 'production_prepare',
             'status': 'complete', 'payload': {}}],
@@ -218,6 +219,22 @@ def test_next_stage_follows_durable_selected_moments_and_video_plan(harness, fra
     spawn.assert_not_awaited()
     service.dispatch.assert_not_awaited()
     service.client.create_media_execution_authorization.assert_not_awaited()
+
+
+def test_finished_frames_do_not_offer_video_without_pinned_clip_lane(harness):
+    client, service, _, run_id, _ = harness
+    service.budget = SimpleNamespace(snapshot=AsyncMock(return_value={
+        'revision_stamp': {}, 'plan': {'video_enabled': True}}))
+    service.client.select_rows = AsyncMock(side_effect=lambda table, **kwargs: [
+        {'id': str(uuid4()), 'job_key': 'frame_generation', 'status': 'complete', 'payload': {}}
+    ] if table == 'morpheuswire_pipeline_jobs' else [])
+    service.client.rpc = AsyncMock(return_value={'moments': [{
+        'generated_media_id': 'frame-1', 'generated_media': {'id': 'frame-1'}}],
+        'finished': {'frame_budget': 1}})
+    result = client.get(f'/api/projects/test-project/production-runs/{run_id}')
+    assert result.status_code == 200
+    assert result.json()['next_stage'] is None
+    assert result.json()['video_pending'] is True
 
 
 def test_browser_cannot_mint_executor_evidence_or_supply_worker_fence(harness):

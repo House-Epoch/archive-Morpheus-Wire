@@ -54,7 +54,7 @@ function readyDirectorPlan(projectId: string, runId: string,
   if (full.run.run_id !== runId || full.run.status !== 'ready'
     || full.run.context.mode !== 'ms.director' || full.run.context.project_id !== projectId
     || full.diagnostic || job === undefined
-    || (full.next_stage !== 'frames' && full.next_stage !== null)) return null;
+    || (full.next_stage !== 'frames' && full.next_stage !== 'clips' && full.next_stage !== null)) return null;
   if (job !== null && (job.run_id !== runId || !job.id || job.status !== 'complete'
     || !['production_prepare', 'frame_generation', 'video_generation'].includes(job.job_key))) return null;
   return { projectId, jobKey: job?.job_key ?? null, stage: full.next_stage,
@@ -165,7 +165,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const [replacementDialog, setReplacementDialog] = useState<{ projectId: string; stage: 'frames' | 'clips' } | null>(null);
   const [directorRefresh, setDirectorRefresh] = useState(0);
   const [directorReadyPlan, setDirectorReadyPlan] = useState<{
-    projectId: string; jobKey: string | null; stage: 'frames' | null; videoPending: boolean;
+    projectId: string; jobKey: string | null; stage: 'frames' | 'clips' | null; videoPending: boolean;
   } | null>(null);
   const {
     currentView,

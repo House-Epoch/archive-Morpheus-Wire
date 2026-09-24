@@ -232,7 +232,15 @@ describe('Navigation production recovery', () => {
     expect(screen.queryByRole('button', { name: 'Continue production' })).toBeNull();
   });
 
-  it('explains that video is pending without starting the retired clip lane', async () => {
+  it('continues the pinned video lane after completed frames', async () => {
+    enableReadyPlan({ run: readyRun, budget: {}, latest_job: completedJob, next_stage: 'clips', video_pending: true });
+    render(<Navigation />);
+    fireEvent.click(await screen.findByTestId('workflow-continue-button'));
+    await waitFor(() => expect(API.productionRuns.startFromProject).toHaveBeenCalledWith('project_1', 'clips'));
+    expect(API.workers.retry).not.toHaveBeenCalled();
+  });
+
+  it('explains that video is pending when no pinned clip lane is ready', async () => {
     enableReadyPlan({ run: readyRun, budget: {}, latest_job: completedJob, next_stage: null, video_pending: true });
     render(<Navigation />);
     expect((await screen.findByRole('status')).textContent)

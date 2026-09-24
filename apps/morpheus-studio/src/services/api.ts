@@ -2061,7 +2061,7 @@ export const ProductionRunsAPI = {
   get: (projectId: string, runId: string, summaryOnly = false): Promise<{
     run: ProductionRun; budget: Record<string, unknown>; diagnostic?: ProductionDiagnostic | null;
     latest_job?: { id: string; job_key: string; status: string; run_id: string } | null;
-    next_stage?: 'frames' | null;
+    next_stage?: 'frames' | 'clips' | null;
     video_pending?: boolean;
     execution?: ProductionExecution;
   }> => fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(runId)}${summaryOnly ? "?summary_only=true" : ""}`),
