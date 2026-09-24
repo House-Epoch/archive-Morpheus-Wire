@@ -231,20 +231,25 @@ test('generated-media frame and clip reservations survive the retired review col
   // policy, while the physical lane columns have been removed.
   const frame=await fresh({policy:'automatic_clear'});
   const clip=await fresh({category:'video',policy:'automatic_clear'});
+  const repairClip=await fresh({category:'video',policy:'automatic_clear'});
   const reviewed=await fresh({category:'video',policy:'human_every_clip'});
   const oldAutomatic=await fresh({policy:'automatic_clear'});
-  for(const f of [frame,clip]) await db.query(`insert into morpheuswire_production_runs
+  for(const f of [frame,clip,repairClip]) await db.query(`insert into morpheuswire_production_runs
     (run_id,project_id,owner_user_id,context,context_reference,status)
     values($1,$2,$3,$4,$5,'ready')`,[f.run,f.project,owner,
-      {format:'ms.director_runtime/v1',mode:'ms.director',run_id:f.run,project_id:f.project},f.input]);
+      {format:'ms.director_runtime/v1',mode:'ms.director',authoring_revision:'story-v1',
+        run_id:f.run,project_id:f.project},f.input]);
   for(const [f,policy] of [[reviewed,'human_every_clip'],[oldAutomatic,'automatic_clear']])
     await db.query(`insert into morpheuswire_production_runs
       (run_id,project_id,owner_user_id,context,context_reference,status)
       values($1,$2,$3,$4,$5,'ready')`,[f.run,f.project,owner,{review_policy:policy},f.input]);
   await db.exec('reset role');
   await db.exec(`alter table morpheuswire_production_frame_lanes drop column review_policy;
-    alter table morpheuswire_production_clip_lanes drop column review_policy;`);
+    alter table morpheuswire_production_clip_lanes drop column review_policy;
+    alter table morpheuswire_production_clip_slots add column generated_media_id uuid;
+    create table morpheuswire_production_video_decisions(run_id uuid,clip_id text);`);
   await migration('20260924180000_ms_generated_media_observer_guard.sql');
+  await migration('20260924184500_ms_generated_clip_director_rewrite.sql');
   await db.exec('set role service_role');
   for(const f of [frame,clip]) {
     await rpc('reserve_director_request',reasoning(f));
@@ -254,4 +259,43 @@ test('generated-media frame and clip reservations survive the retired review col
   await assert.rejects(rpc('reserve_director_request',reasoning(reviewed)),
     /production_observer_commitment_required/);
   await rpc('reserve_director_request',reasoning(oldAutomatic));
+
+  // A generated-media run has no observer commitment. The actual rewrite RPC
+  // must bind one settled malformed response to a single machine successor.
+  await rpc('reserve_director_request',reasoning(repairClip));
+  await db.exec('reset role');
+  const output=await asset(repairClip.project);
+  await db.query(`update morpheuswire_project_assets
+    set metadata=jsonb_set(metadata,'{role}','"observation"') where id=$1`,[output.artifact_id]);
+  await db.query(`update morpheuswire_production_attempts set status='complete',outcome='delivered',
+    actual_micro_usd=1000,provider_request_id='provider-1',artifact_id=$2,
+    terminal_receipt='{"request_id":"provider-1","status":"succeeded"}'::jsonb
+    where id=$1`,[repairClip.director,output.artifact_id]);
+  await db.query(`insert into morpheuswire_token_usage(id,usage_job_id,project_id,user_id)
+    values($1,$2,$3,$4)`,[repairClip.director,repairClip.usage,repairClip.project,owner]);
+  const instructionSha='b'.repeat(64);
+  const successor=(await db.query(`select extensions.uuid_generate_v5($1,$2) as id`,
+    [repairClip.director,'live-emit-repair/v1:'+instructionSha])).rows[0].id;
+  const input={format:'morpheus.video_director_input/v2',instruction_sha256:instructionSha,
+    task_json:JSON.stringify({CALL:{decision_id:'direction_'+successor},EXECUTION:{
+      compiler_feedback:{format:'ms.director_contract_repair/v1',actor:'machine',
+        previous_attempt_id:repairClip.director,previous_decision_reference:output,
+        instruction_sha256:instructionSha,upstream_code:'INVALID_SHAPE',field_path:'/'}}})};
+  const canonical=JSON.stringify(input), inputSha=createHash('sha256').update(canonical).digest('hex');
+  const inputId=randomUUID(),inputKey=repairClip.project+'/ms/production/manifest/'+inputId+'/'+inputSha;
+  await db.query(`insert into morpheuswire_project_assets(id,project_id,asset_kind,checksum_sha256,
+    byte_size,storage_bucket,storage_object_path,content_type,metadata)
+    values($1,$2,'ms_artifact',$3,$4,'assets',$5,'application/json',$6)`,
+    [inputId,repairClip.project,inputSha,Buffer.byteLength(canonical),inputKey,
+      {role:'manifest',namespace:'production'}]);
+  const inputRef={artifact_id:inputId,sha256:inputSha,media_type:'application/json',
+    durable_uri:'supabase://assets/'+inputKey};
+  await db.exec('set role service_role');
+  const args=[repairClip.run,owner,repairClip.director,successor,inputRef,canonical,
+    repairClip.job,repairClip.fence,1];
+  const bound=await rpc('bind_clip_director_rewrite',args);
+  assert.equal(bound.commitment_id,null);
+  assert.deepEqual(await rpc('bind_clip_director_rewrite',args),bound);
+  assert.equal((await db.query(`select count(*)::int as n from morpheuswire_clip_director_rewrites
+    where predecessor_id=$1`,[repairClip.director])).rows[0].n,1);
 });

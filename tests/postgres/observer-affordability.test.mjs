@@ -65,6 +65,10 @@ before(async()=>{
   await migration('20260907060000_ms_av_input_failure_recovery.sql');
   await migration('20260907063000_ms_full_av_commitment.sql');
   await migration('20260907064000_ms_reserved_av_capacity.sql');
+  await db.exec(`alter table morpheuswire_production_clip_slots
+    add column if not exists generated_media_id uuid;
+    create table if not exists morpheuswire_production_video_decisions(run_id uuid,clip_id text);`);
+  await migration('20260924184500_ms_generated_clip_director_rewrite.sql');
   await db.exec('set role service_role');
 });
 after(async()=>{await db.close();});

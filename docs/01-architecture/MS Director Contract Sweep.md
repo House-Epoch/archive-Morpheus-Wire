@@ -60,6 +60,11 @@ fence, and attempt-identity checks remain on the normal reservation path.
   remain archived byte-for-byte for paid request restoration. A settled
   malformed 2.0.2 reply retains its paid evidence; Story Atom reports the
   exact shape pointer and a bounded contract-repair successor uses 2.0.3.
+  Generated-media clip rewrites are bound under the current budget and worker
+  fence to one settled predecessor and an ungenerated clip slot; they do not
+  require an obsolete observer commitment. Reviewed legacy runs still use the
+  held commitment path. The rewrite row's unique predecessor identity and
+  deterministic successor ID make repeated claims idempotent.
 - Image prompt prefix is a legacy renderer convention. A previous-frame edit
   under an absent/legacy Story Atom contract must use the exact prefix. V2
   compiles structured direction and the Director-authored renderer prompt
