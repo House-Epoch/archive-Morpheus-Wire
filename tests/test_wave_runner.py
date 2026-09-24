@@ -630,6 +630,15 @@ class TestOneCallPerTarget(RunnerTestCase):
         self.assertNotIn("Continue where you stopped", ask)
         self.assertNotIn("asked again", ask)
 
+    def test_source_extent_owners_receive_the_current_grid_bounds(self) -> None:
+        runner = self.runner(lambda n, user: answer([]))
+        bounds = f"1 through {len(self.grid.rows)}"
+        for agent in ("dialogue_agent", "choreography_agent", "chrono_agent"):
+            ask = runner._ask(AGENTS[agent], None)
+            self.assertIn(bounds, ask, agent)
+            self.assertTrue("illustrative" in ask or "shape example" in ask, agent)
+        self.assertNotIn(bounds, runner._ask(AGENTS["lore_agent"], None))
+
     def test_creative_chrono_final_ask_makes_story_authorship_primary(self) -> None:
         creative = resolve_policy(
             "creative", "feature-length", project="harbour", run="run1"
