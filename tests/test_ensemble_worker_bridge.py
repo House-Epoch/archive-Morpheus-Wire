@@ -133,6 +133,26 @@ def test_unbound_director_jobs_cannot_bypass_binding(operation, options, monkeyp
         build_command_plan(_args(operation, target_phase=6, **options))
 
 
+def test_comic_page_job_uses_native_renderer_only_for_persisted_comic_scope(tmp_path):
+    source = tmp_path / "source_files"
+    source.mkdir()
+    (source / "onboarding_config.json").write_text(
+        '{"projectScope":"comic","projectScopes":["comic"]}', encoding="utf-8"
+    )
+    plan = build_command_plan(_args("video_generation", target_phase=6, project_dir=tmp_path))
+    assert [label for label, _ in plan] == ["Native_media_render_pages"]
+    assert _flag_value(plan[0][1], "--render") == "pages"
+    with pytest.raises(ValueError, match="director_binding_required"):
+        build_command_plan(_args("frame_generation", target_phase=5, project_dir=tmp_path))
+
+    (source / "onboarding_config.json").write_text(
+        '{"projectScope":"comic","projectScopes":["comic","trailer"]}', encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="director_binding_required"):
+        build_command_plan(_args("video_generation", target_phase=6, project_dir=tmp_path,
+                                 comic_pages=True))
+
+
 @pytest.mark.parametrize("render", ["frames", "clips"])
 def test_native_media_child_cannot_be_constructed_for_director_lane(render):
     with pytest.raises(ValueError, match="not an active frame/video production lane"):

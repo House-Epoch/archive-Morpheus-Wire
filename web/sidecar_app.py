@@ -3900,8 +3900,8 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                     preserve_approval=True,
                 )
                 return await _workspace_snapshot_async(project_id)
-        # Comic-active mixes run the phase-5 authoring pass, then the pages
-        # render and comic export (worker_bridge --comic-pages children).
+        # Comic-only projects render their authored page packages here. Film
+        # scopes use the bound Director clip lane instead.
         await _spawn_pipeline_phase_job(
             "video_generation",
             6,
@@ -3947,16 +3947,18 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # Studio calls best-effort inside a try/catch -- it never unblocked the
         # approve that actually refuses. An ACTIVE frame-rendering scope with
         # nothing to price still 409s below.
-        if _frame_render_scope_active():
+        renders_frames = _frame_render_scope_active()
+        if renders_frames:
             await require_media_spend("frames", defer_authoring_binding=True)
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
-        await _spawn_pipeline_phase_job(
-            "frame_generation",
-            5,
-            display_name="Story Atom Frame Images",
-            **_pipeline_spawn_kwargs("frame_generation", 5),
-        )
+        if renders_frames:
+            await _spawn_pipeline_phase_job(
+                "frame_generation",
+                5,
+                display_name="Story Atom Frame Images",
+                **_pipeline_spawn_kwargs("frame_generation", 5),
+            )
     elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
         # Gate approvals are user-driven and should make routing decisions
         # from the freshest worker output available. Force a scaffold refresh
@@ -4399,9 +4401,15 @@ async def _spawn_pipeline_phase_job(
         "ms_director_usage_job_id": None,
     }
     from pipeline.production.runs import ProductionRuns, ProductionRunError, production_director_enabled, stage_grant_matches
-    if production_director_enabled() or production_run_id is not None or job_name in {
-        "production_prepare", "frame_generation", "video_generation"
-    }:
+    from pipeline.project_runtime_config import read_project_scopes
+    comic_page_job = (
+        job_name == "video_generation"
+        and read_project_scopes(project_dir) == ["comic"]
+    )
+    if (production_director_enabled() and not comic_page_job) or production_run_id is not None or (
+        job_name in {"production_prepare", "frame_generation", "video_generation"}
+        and not comic_page_job
+    ):
         if not production_director_enabled():
             raise HTTPException(409, "Director runtime is not enabled for this deployment")
         bundle = get_persistence_bundle(http_client)

@@ -170,7 +170,7 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
         # use the page-package renderer and must retain that production route.
         import asyncio
         scopes = await asyncio.to_thread(read_project_scopes, project_dir)
-        return {'enabled': production_director_enabled() and scopes[0] != 'comic'}
+        return {'enabled': production_director_enabled() and scopes != ['comic']}
 
     @router.get('/api/projects/{project_id}/production-runs/current')
     async def current(project_id: str) -> dict:

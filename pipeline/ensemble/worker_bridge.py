@@ -1,14 +1,15 @@
 """Studio/worker bridge for the Story Atom-native Morpheus pipeline.
 
 Story Atom authoring stops after the story plan: outline/foundation first, then
-scope containers plus beats/events. Frame and video production are Morpheus
+scope containers plus beats/events. Film frame and clip production are Morpheus
 Director operations and MUST arrive at the worker with a validated
 ``ms.director`` production-run binding. The worker routes those jobs directly
-to ``pipeline.directing.runtime`` before this bridge is invoked.
+to ``pipeline.directing.runtime`` before this bridge is invoked. A comic-only
+page job consumes the authored page packages through the native page renderer.
 
-This module therefore exists for Story Atom story authoring and legacy/native
-maintenance renders only. It deliberately refuses an unbound frame/video job
-instead of falling back to Story Atom waves 6-11 or packaged image/video leaves.
+This module therefore exists for Story Atom story authoring, comic page renders,
+and native maintenance. It refuses an unbound frame or clip job instead of
+falling back to Story Atom waves 6-11 or packaged image/video leaves.
 """
 
 from __future__ import annotations
@@ -42,9 +43,8 @@ DIRECT_PHASE_BY_OPERATION = {
     "video_generation": None,
 }
 
-# Native renderer paths retained for reference/export/maintenance only.
-# frame_generation/video_generation are intentionally absent: those are paid
-# sequential director lanes and may not consume legacy Story Atom media leaves.
+# Native renderer paths retained for references, comic pages, export and
+# maintenance. Film frame/clip generation remains in paid Director lanes.
 RENDER_BY_OPERATION = {
     "atom_outline": None,
     "skeleton_generation": None,
@@ -208,14 +208,20 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     operation = _operation(args)
     if operation is None:
         return []
-    if operation in DIRECTOR_ONLY_OPERATIONS:
+    from pipeline.project_runtime_config import read_project_scopes
+
+    comic_page_job = (
+        operation == "video_generation"
+        and read_project_scopes(args.project_dir) == ["comic"]
+    )
+    if operation in DIRECTOR_ONLY_OPERATIONS and not comic_page_job:
         raise ValueError(
             "director_binding_required: frame/video production must execute through "
             "a validated ms.director production run"
         )
 
     plan: list[tuple[str, list[str]]] = []
-    render = RENDER_BY_OPERATION[operation]
+    render = "pages" if comic_page_job else RENDER_BY_OPERATION[operation]
     phase = DIRECT_PHASE_BY_OPERATION[operation]
     requested_only = tuple(getattr(args, "only", ()) or ())
     targeted_media_retry = bool(
