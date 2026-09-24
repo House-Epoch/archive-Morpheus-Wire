@@ -192,7 +192,9 @@ def _keep_reservation_on_failure(exc: BaseException) -> bool:
     attempt. The worker settles or releases the reservation from the
     durable state; the executor only records that it stepped aside.
     """
-    return isinstance(exc, asyncio.CancelledError)
+    from pipeline.handlers.replicate_recovery import ProviderOutcomeUncertain
+
+    return isinstance(exc, (asyncio.CancelledError, ProviderOutcomeUncertain))
 
 
 def _provider_failure_cause(value: Any) -> str:

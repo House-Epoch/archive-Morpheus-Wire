@@ -59,6 +59,7 @@ from pipeline.spatial.location_contract import (
 )
 
 from .base import BaseHandler, classify_replicate_error
+from .replicate_recovery import ProviderOutcomeUncertain
 from .models import (
     MODEL_ROUTES,
     RESOLUTION_SPECS,
@@ -2434,6 +2435,8 @@ class LocationGridHandler(BaseHandler):
                     extra_headers=request_headers,
                     generation_metadata=generation_metadata,
                 )
+        except ProviderOutcomeUncertain:
+            raise
         except Exception as exc:
             return LocationGridOutput(
                 success=False,

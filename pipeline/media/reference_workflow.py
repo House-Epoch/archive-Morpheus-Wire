@@ -38,6 +38,7 @@ from pipeline.handlers.models import (
     LocationGridInput,
     PROP_REFERENCE_ASPECT_RATIO,
 )
+from pipeline.handlers.replicate_recovery import ProviderOutcomeUncertain
 from pipeline.media.workflow import (
     AuthoringRevisionMismatchError,
     MediaWorkflowError,
@@ -1930,6 +1931,10 @@ async def run_reference_generation(
             except AuthoringRevisionMismatchError:
                 if lease.enabled and not provider_completed:
                     await lease.release("authoring_revision_mismatch")
+                raise
+            except ProviderOutcomeUncertain:
+                # The provider may have accepted and billed the POST. Keep the
+                # lease until a fresh worker can reconcile that exact attempt.
                 raise
             except Exception as exc:  # noqa: BLE001 - report each payable unit
                 if lease.enabled and not provider_completed:

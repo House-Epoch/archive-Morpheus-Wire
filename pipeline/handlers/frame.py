@@ -32,6 +32,7 @@ from ._placeholders import (
     log_missing_reference,
 )
 from .base import BaseHandler, classify_replicate_error
+from .replicate_recovery import ProviderOutcomeUncertain
 from .models import (
     COMIC_PAGE_MODEL,
     COMIC_PAGE_REFERENCE_MODE,
@@ -416,6 +417,8 @@ class FrameHandler(BaseHandler):
                         "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
                     },
                 )
+        except ProviderOutcomeUncertain:
+            raise
         except Exception as exc:
             return FrameOutput(
                 success=False,

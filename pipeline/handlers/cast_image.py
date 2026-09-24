@@ -40,6 +40,7 @@ from pipeline.media.operator_lock import refuse_overwrite
 from pipeline.media_style import lead_with_media_style_prefix, resolve_media_style_prefix
 
 from .base import BaseHandler, _replicate_cost_shape, classify_replicate_error
+from .replicate_recovery import ProviderOutcomeUncertain
 from .models import (
     MODEL_ROUTES,
     RESOLUTION_SPECS,
@@ -250,6 +251,8 @@ class CastImageHandler(BaseHandler):
                         "media_style": inp.media_style,
                     },
                 )
+        except ProviderOutcomeUncertain:
+            raise
         except Exception as exc:
             return CastImageOutput(
                 success=False,

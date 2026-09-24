@@ -178,6 +178,24 @@ again when included in a combined progressive cost summary.
    The output carries `provider_url` and `prediction_id` so a download is
    retried, never the render.
 
+### Replicate create outcomes
+
+A failed prediction-create HTTP response is not proof that Replicate rejected
+the request. On 2026-09-24, a 502 for a film reference hid a prediction that
+later succeeded; the former automatic POST retry created a second prediction
+for the same input. The common handler now reconciles the exact model and
+canonical input against the provider's prediction list from the durable
+media-item reservation window, then refreshes each candidate by ID because
+the list can lag terminal status. A unique delivered answer or live attempt is
+reused. Multiple paid answers, an unreadable provider history, or an earlier
+create without a known outcome fails closed and retains the item lease. A
+content-free create intent is persisted before each paid POST. Create audit
+rows record the input digest, media item ID and accepted provider ID. If an
+intent exists and the provider history cannot prove a terminal outcome,
+recovery waits rather than submitting another paid request.
+Recovery must finish from that accepted prediction; it must not POST a fresh
+prediction merely because the original worker or HTTP connection disappeared.
+
 > [!warning] Historical legacy findings ([[2026-09-04 Production Audit]] D-16 … D-20, D-23; fix: [[WP-12 Production Readiness]] Part H)
 > The following locations describe that audited revision. The current MS paid
 > lifecycle persists provider identity, response, artifact and cost evidence

@@ -13,9 +13,8 @@ and fallback-chain execution so individual handlers stay lean.
     _make_error_output() is the fallback — overridden by each handler for
     typed error outputs with preserved IDs.
 @AI_DEPENDS: handlers/models.py:MODEL_ROUTES,RESOLUTION_SPECS
-@AI_WARN: _gateway_retry wraps individual predict calls (3 attempts).
-    The fallback chain in _run_model_chain is a SEPARATE layer on top.
-    Don't confuse the two retry scopes.
+@AI_WARN: A failed prediction create is an ambiguous paid outcome. Do not
+    retry its POST or fall back until the provider attempt is reconciled.
 """
 
 from __future__ import annotations
@@ -32,13 +31,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from tenacity import (
-    RetryError,
-    retry,
-    retry_if_exception,
-    stop_after_attempt,
-    wait_exponential,
-)
+from tenacity import RetryError
 
 from core.logging import log_event, log_exception
 from core.media_safety import prediction_has_safety_flag, safety_flag_error
@@ -46,6 +39,15 @@ from core.telemetry import build_request_headers
 from core.windows_path import path_write_bytes_atomic
 
 from .models import MODEL_ROUTES, ModelRoute
+from .replicate_recovery import (
+    ProviderOutcomeUncertain,
+    choose_existing,
+    input_digest,
+    matching_predictions,
+    prior_create_receipts,
+    record_create_intent,
+    reservation_window,
+)
 
 # CONCURRENCY_ROADMAP D3 — circuit breaker around Replicate.
 # When Replicate is having a sustained bad day, tenacity's retry path
@@ -440,26 +442,6 @@ def _trace_fields(extra_headers: dict[str, str] | None = None, **fields: Any) ->
     if asset_id:
         payload["asset_id"] = asset_id
     return payload
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Retry predicate (matches server.py's _gateway_retry)
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-
-def _is_retryable_http_error(exc: BaseException) -> bool:
-    """Retry on 429/500/502/503 upstream HTTP failures."""
-    if isinstance(exc, httpx.HTTPStatusError):
-        return exc.response.status_code in (429, 500, 502, 503)
-    return False
-
-
-_gateway_retry = retry(
-    retry=retry_if_exception(_is_retryable_http_error),
-    wait=wait_exponential(min=2, max=30),
-    stop=stop_after_attempt(3),
-    reraise=True,
-)
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -876,7 +858,6 @@ class BaseHandler(ABC):
             asset_id=asset_id,
         )
 
-    @_gateway_retry
     async def _replicate_predict(
         self,
         model: str,
@@ -887,8 +868,9 @@ class BaseHandler(ABC):
         """
         Create a Replicate prediction.
 
-        Uses ``Prefer: wait`` for synchronous responses. Retries on
-        429 / 500 / 503 up to 3 times with exponential back-off.
+        Uses ``Prefer: wait`` for synchronous responses. A failed create is
+        ambiguous: reconcile the exact provider input before any replacement
+        POST, including after a worker restart and a new media item lease.
 
         Wrapped in the `replicate.predictions` circuit breaker
         (CONCURRENCY_ROADMAP D3): 10 failures in 60s opens the circuit
@@ -898,6 +880,72 @@ class BaseHandler(ABC):
         amplifying the outage.
         """
         headers = self._replicate_headers(extra_headers)
+        context = get_current_context() if get_current_context is not None else None
+        billing_item_id = str(getattr(context, "billing_item_id", "") or "").strip()
+        since = None
+        project_id = ""
+        persistence = None
+        if billing_item_id:
+            if get_persistence_client is None or not self.replicate_token:
+                raise ProviderOutcomeUncertain("Provider recovery dependencies are unavailable")
+            persistence = get_persistence_client()
+            if persistence is None:
+                raise ProviderOutcomeUncertain("Media reservation persistence is unavailable")
+            since, project_id = await reservation_window(persistence, billing_item_id)
+
+        async def _reconcile(*, hold_if_prior: bool = True) -> dict | None:
+            if since is None:
+                return None
+            try:
+                prior = await prior_create_receipts(
+                    persistence, project_id=project_id, model=model,
+                    pred_input=pred_input, since=since,
+                    legacy_asset_id=str((extra_headers or {}).get("X-MorpheusWire-Asset-Id") or ""),
+                )
+                if not prior:
+                    return None
+                rows = await matching_predictions(
+                    self.client, token=self.replicate_token, model=model,
+                    pred_input=pred_input, since=since,
+                )
+                seen = {str(row.get("id") or "") for row in rows}
+                for receipt in prior:
+                    prediction_id = str(receipt.get("request_id") or "")
+                    if not prediction_id or prediction_id in seen:
+                        continue
+                    if not prediction_id.isalnum() or len(prediction_id) > 64:
+                        raise ProviderOutcomeUncertain("Saved provider identity is invalid")
+                    response = await self.client.get(
+                        f"{REPLICATE_API_BASE}/predictions/{prediction_id}",
+                        headers={"Authorization": "Bearer " + self.replicate_token},
+                    )
+                    response.raise_for_status()
+                    candidate = response.json()
+                    if (not isinstance(candidate, dict) or candidate.get("id") != prediction_id
+                            or candidate.get("model") != model
+                            or input_digest(candidate.get("input")) != input_digest(pred_input)):
+                        raise ProviderOutcomeUncertain("Saved provider identity differs from exact input")
+                    rows.append(candidate)
+                    seen.add(prediction_id)
+                recovered = choose_existing(rows)
+                if recovered is None and prior and hold_if_prior:
+                    raise ProviderOutcomeUncertain(
+                        "Earlier provider create has no established terminal outcome"
+                    )
+                return recovered
+            except ProviderOutcomeUncertain:
+                raise
+            except Exception as exc:
+                raise ProviderOutcomeUncertain(
+                    "Provider prediction outcome cannot be read"
+                ) from exc
+
+        recovered = await _reconcile()
+        if recovered is not None:
+            log_event(logger, logging.INFO, "handler_replicate_prediction_reused",
+                      model=model, prediction_id=str(recovered.get("id") or ""),
+                      input_sha256=input_digest(pred_input), **_trace_fields(extra_headers))
+            return recovered
         log_event(
             logger,
             logging.DEBUG,
@@ -906,6 +954,16 @@ class BaseHandler(ABC):
             input_keys=sorted(str(key) for key in pred_input.keys()),
             **_trace_fields(extra_headers),
         )
+
+        if billing_item_id:
+            try:
+                await record_create_intent(
+                    persistence, project_id=project_id, billing_item_id=billing_item_id,
+                    model=model, pred_input=pred_input,
+                    asset_id=str((extra_headers or {}).get("X-MorpheusWire-Asset-Id") or ""),
+                )
+            except Exception as exc:
+                raise ProviderOutcomeUncertain("Provider create intent could not be persisted") from exc
 
         async def _do_call() -> dict:
             try:
@@ -927,6 +985,8 @@ class BaseHandler(ABC):
                 metadata={
                     "model": model,
                     "handler": self.handler_name,
+                    "billing_item_id": billing_item_id or None,
+                    "input_sha256": input_digest(pred_input),
                     "input_keys": sorted(str(key) for key in pred_input.keys()),
                     **_trace_fields(extra_headers),
                 },
@@ -936,9 +996,12 @@ class BaseHandler(ABC):
                     json={"input": pred_input},
                     headers=headers,
                 )
+                response_payload = _safe_response_json(resp)
                 api_call.set_response(
-                    _safe_response_json(resp),
+                    response_payload,
                     status_code=resp.status_code,
+                    request_id=str(response_payload.get("id") or "")
+                    if isinstance(response_payload, dict) else None,
                 )
                 resp.raise_for_status()
                 return resp.json()
@@ -991,6 +1054,25 @@ class BaseHandler(ABC):
                 extra_headers=extra_headers,
                 error=f"{type(exc).__name__}: {exc}",
             )
+            ambiguous_http = (
+                isinstance(exc, httpx.HTTPStatusError)
+                and (exc.response.status_code >= 500
+                     or exc.response.status_code in {408, 425, 429})
+            )
+            if ambiguous_http or isinstance(exc, httpx.TransportError):
+                # A gateway error or broken connection can arrive after the
+                # provider accepted and billed the prediction. Its list API
+                # is a positive recovery proof; absence is not proof of no
+                # submission. Never let tenacity or the model chain re-POST.
+                for delay in (0, 2, 4):
+                    if delay:
+                        await asyncio.sleep(delay)
+                    recovered = await _reconcile(hold_if_prior=False)
+                    if recovered is not None:
+                        return recovered
+                raise ProviderOutcomeUncertain(
+                    "Provider create outcome is unknown; replacement refused"
+                ) from exc
             raise
 
     async def _cancel_prediction(
@@ -1312,10 +1394,9 @@ class BaseHandler(ABC):
 
         Returns ``(prediction_data, model_used)``.
 
-        The tenacity retry on ``_replicate_predict`` handles transient HTTP
-        errors (429/500/503) at the individual-call level. This method adds
-        a higher-level fallback across *different models* when a model is
-        persistently unavailable or returns a failed prediction.
+        Only a terminal prediction can advance to another model. A failed
+        create is reconciled by ``_replicate_predict`` and never falls through
+        to another billable POST while its outcome is unknown.
         """
         route: ModelRoute = MODEL_ROUTES[handler_name]
         chain = [route.primary] + route.fallback
