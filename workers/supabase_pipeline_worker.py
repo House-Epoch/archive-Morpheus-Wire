@@ -6657,6 +6657,8 @@ def _classify_failure_cause(
         return "storyatom_repair_limit"
     if return_code == 2 and "semantic_outcome_unknown" in joined_all:
         return "storyatom_outcome_unknown"
+    if return_code == 2 and "source_extent_bounds" in joined_all:
+        return "storyatom_source_extent_invalid"
     if return_code == 2 and "authoring_incomplete:" in joined_all:
         return "storyatom_authoring_incomplete"
     # Story Atom exits 2 when an authoring wave found a problem it refuses to
@@ -6743,6 +6745,38 @@ def _story_atom_status_failure_line(project_dir: Path) -> str:
         return f"storyatom_status_error: {error}" if error else ""
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return ""
+
+
+def _story_atom_source_extent_failure(project_dir: Path) -> dict[str, str] | None:
+    """Read the first refused source extent from the preserved vendor report.
+
+    The final CLI sentence names only the failed call. The report retains the
+    actual contract code and node path. Return identifiers only, never source
+    text or a proposed coordinate correction.
+    """
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        sandbox = find_sandbox_dir(project_dir)
+        if sandbox is None:
+            return None
+        report = json.loads((sandbox / "run_report.json").read_text(encoding="utf-8"))
+        for wave in report.get("waves", []):
+            for agent in wave.get("agents", []):
+                for call in agent.get("by_call", []):
+                    for problem in call.get("blocking_problems", []):
+                        match = re.search(r"SOURCE_EXTENT_BOUNDS at (/nodes/[A-Za-z0-9_]+/extent)", str(problem))
+                        if match:
+                            return {
+                                "wave": str(wave.get("wave") or ""),
+                                "agent": str(agent.get("agent") or ""),
+                                "subject": str(call.get("target") or "main"),
+                                "code": "SOURCE_EXTENT_BOUNDS",
+                                "path": match.group(1),
+                            }
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return None
+    return None
 
 
 # Transient subprocess exits that are safe to resume from the durable project
@@ -11536,9 +11570,12 @@ async def _run_claimed_job_body(
             # is populated only for pydantic_validation and may be None when
             # the stderr format doesn't match the v2 header regex.
             status_failure_line = _story_atom_status_failure_line(project_dir)
+            source_extent_failure = _story_atom_source_extent_failure(project_dir)
             classification_stdout = list(stdout_tail)
             if status_failure_line:
                 classification_stdout.append(status_failure_line)
+            if source_extent_failure:
+                classification_stdout.append(source_extent_failure["code"])
             report_failure_cause = (
                 str(media_cli_report.get("failure_cause") or "").strip()
                 if isinstance(media_cli_report, dict)
@@ -11560,6 +11597,8 @@ async def _run_claimed_job_body(
             if failure_cause == "pydantic_validation":
                 failure_detail = _extract_pydantic_failure_detail(stderr_tail)
             failure_payload["failure_cause"] = failure_cause
+            if failure_cause == "storyatom_source_extent_invalid" and source_extent_failure:
+                failure_payload["storyAtomSourceExtentFailure"] = source_extent_failure
             checkpoint_retry_limit = _AUTOMATIC_CHECKPOINT_RETRY_LIMITS.get(
                 failure_cause
             )
@@ -11870,6 +11909,16 @@ async def _run_claimed_job_body(
                         "Story analysis is incomplete. "
                         + (f"{where} did not finish assigned authoring. " if where else "")
                         + "Existing authored work has been preserved."
+                    )
+                elif failure_cause == "storyatom_source_extent_invalid":
+                    finding = source_extent_failure or {}
+                    where = " ".join(str(finding.get(key) or "") for key in ("wave", "agent", "subject")).strip()
+                    failure_payload.update({"requires_user_input": False, "recovery_mode": "system",
+                        "retryable": False, "repair_classification": "source_extent_contract"})
+                    failure_message = (
+                        "Story authoring cited source rows outside the original document"
+                        + (f" at {where}" if where else "")
+                        + ". The authored output is preserved for source-level repair."
                     )
                 elif failure_cause == "storyatom_authoring_problem":
                     problems = _story_atom_problem_lines(stderr_tail, stdout_tail)
