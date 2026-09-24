@@ -1,6 +1,6 @@
 ---
 tags: [type/architecture, area/production]
-updated: 2026-09-22
+updated: 2026-09-24
 ---
 # MS Director Contract Sweep
 
@@ -9,6 +9,15 @@ production. It supersedes accepted-frame/observer/review authority described in
 older notes where those conflict with the selected-moment and generated-media
 workflow. Human review may guide a user's next authoring action; it is not a
 mechanical prerequisite for using a generated frame as visual context.
+
+The generated-media run context (`ms.director_runtime/v1`, `ms.director`, no
+`review_policy`) also controls the installed paid-attempt trigger. Frame and
+clip reservations on that contract do not require an obsolete observer
+commitment. Historical reviewed runs retain their commitment check, reading
+any historical automatic-clear policy from the run context. Migration
+`20260924180000_ms_generated_media_observer_guard.sql` removes the remaining
+trigger reference to the dropped lane policy column. The budget, usage, job,
+fence, and attempt-identity checks remain on the normal reservation path.
 
 ## Ordered boundary matrix
 

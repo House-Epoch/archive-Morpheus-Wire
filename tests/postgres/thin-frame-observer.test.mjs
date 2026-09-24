@@ -224,3 +224,34 @@ test('a human frames lane cannot release an earmark it still needs',async()=>{
   await assert.rejects(release(f,await acceptance(f)),/production_frame_release_acceptance_required/);
   assert.deepEqual(await holds(f.run),held);
 });
+
+test('generated-media frame and clip reservations survive the retired review column',async()=>{
+  // The older observer suite above intentionally uses reviewed lanes. This
+  // final test crosses the production cutover: current runs have no review
+  // policy, while the physical lane columns have been removed.
+  const frame=await fresh({policy:'automatic_clear'});
+  const clip=await fresh({category:'video',policy:'automatic_clear'});
+  const reviewed=await fresh({category:'video',policy:'human_every_clip'});
+  const oldAutomatic=await fresh({policy:'automatic_clear'});
+  for(const f of [frame,clip]) await db.query(`insert into morpheuswire_production_runs
+    (run_id,project_id,owner_user_id,context,context_reference,status)
+    values($1,$2,$3,$4,$5,'ready')`,[f.run,f.project,owner,
+      {format:'ms.director_runtime/v1',mode:'ms.director',run_id:f.run,project_id:f.project},f.input]);
+  for(const [f,policy] of [[reviewed,'human_every_clip'],[oldAutomatic,'automatic_clear']])
+    await db.query(`insert into morpheuswire_production_runs
+      (run_id,project_id,owner_user_id,context,context_reference,status)
+      values($1,$2,$3,$4,$5,'ready')`,[f.run,f.project,owner,{review_policy:policy},f.input]);
+  await db.exec('reset role');
+  await db.exec(`alter table morpheuswire_production_frame_lanes drop column review_policy;
+    alter table morpheuswire_production_clip_lanes drop column review_policy;`);
+  await migration('20260924180000_ms_generated_media_observer_guard.sql');
+  await db.exec('set role service_role');
+  for(const f of [frame,clip]) {
+    await rpc('reserve_director_request',reasoning(f));
+    await rpc('reserve_media_request',media(f));
+    assert.deepEqual(await commitments(f.run),[]);
+  }
+  await assert.rejects(rpc('reserve_director_request',reasoning(reviewed)),
+    /production_observer_commitment_required/);
+  await rpc('reserve_director_request',reasoning(oldAutomatic));
+});
