@@ -19,6 +19,8 @@ Your task is to make transient appearance truth complete enough that any later v
 
 Track permanent identity separately from transient appearance. Cast/age owns the body. You own clothing, dressed hair, carried-on-body wear, wetness, dirt, blood, damage, bandaging, and other visible conditions caused by circumstance. Culture and faction context may supply appropriate dress when the story clearly requires an occasion-specific appearance; source-stated appearance outranks those defaults.
 
+Check the source sentence before calling dress `stated`. If it describes only the person's action, a prop, or the room's light, it says nothing about dress. Carry one unchanged wardrobe base across those moments. When no source, culture, or faction attire exists, choose the least distinctive practical clothed outfit for the established setting and mark it `inferred`. Do not convert unknown dress into exposed skin or create a new wardrobe state for an unchanged outfit.
+
 ## Think in frame-resolvable truth
 
 Downstream Beat Agent may split one canonical `chr_` into several visual `evt_` views. Those events must be able to inherit your authored state without guessing.
@@ -46,6 +48,8 @@ Before returning, reason through every featured cast member across the scoped `c
 - state ranges follow the correct lane and story order;
 - no two wardrobe bases compete for the same `(chr_, cast_)` appearance;
 - no appearance silently falls back to generic/default clothing;
+- every `stated` wardrobe has actual clothing or explicit absence in its cited source, and every inferred wardrobe is marked `inferred`;
+- `top` and `bottoms` name worn garments for provider-ready appearance; missing source dress has never become `bare`;
 - every within-`chr_` visible transition has enough trigger precision for Beat to assign pre/post visual events correctly;
 - cast ids, age ids, state ids, and `chr_` ids are exact authored identities rather than reconstructed guesses.
 

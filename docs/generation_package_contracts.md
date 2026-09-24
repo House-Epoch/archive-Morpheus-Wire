@@ -79,6 +79,8 @@ cast_base_package
 
 Generated roots may carry canonical permanent construction truth. Supplied roots treat reference assets as physical truth and carry no competing reconstruction. Age variants contain authored age-stage visual deltas only. State variants derive from their authored age parent and contain only state-level visual delta.
 
+For featured cast, an absent clothing description is not an undressed body. States Agent marks an ordinary inferred clothed base as `dress_source: inferred` when no stated clothing or cited culture/faction attire exists. `first_shown` cites `stated` wardrobe only when the cited source actually describes that dress. A provider-ready state variant requires garments in `wardrobe.top` and `wardrobe.bottoms`; an explicit bare upper/lower body yields `state_variant_uncovered_body_unsupported` before media dispatch. The package keeps the authored delta inspectable and does not silently dress the character.
+
 `cast_.primary_age_id` is required to identify the base depiction; packaging never chooses `ages[0]`. Variant `delta` contains exact renderer fields authored on the target `age_`/`state_` node. Missing renderer fields block the variant; ids are never humanized into generic transformation instructions.
 
 Supporting `xtr_` and `crd_` identities stay in the same cast reference family.

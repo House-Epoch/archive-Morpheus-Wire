@@ -335,6 +335,34 @@ class PrimitiveTests(unittest.TestCase):
         self.assertFalse(found.packages[0]["provider_ready"])
         self.assertIn("variant_without_renderer_fields", {gap.kind for gap in found.gaps})
 
+    def test_unspecified_dress_cannot_become_provider_ready_bare_body(self) -> None:
+        found = cast_variant_package(
+            "cast_mara", variant_kind="state",
+            parent_package_id="pkg_cast_mara_age_mara_adult",
+            target_age_id="age_mara_adult",
+            target_state_id="state_mara_dawn_lantern_practice",
+            delta={"wardrobe": {
+                "headware": "bare head", "top": "bare", "bottoms": "bare",
+                "footware": "bare", "register": "everyday",
+            }},
+        )
+        self.assertFalse(found.packages[0]["provider_ready"])
+        self.assertEqual(found.packages[0]["delta"]["wardrobe"]["top"], "bare")
+        self.assertIn("state_variant_uncovered_body_unsupported", {gap.kind for gap in found.gaps})
+
+    def test_inferred_clothed_wardrobe_is_provider_ready(self) -> None:
+        found = cast_variant_package(
+            "cast_mara", variant_kind="state",
+            parent_package_id="pkg_cast_mara_age_mara_adult",
+            target_age_id="age_mara_adult", target_state_id="state_mara_worktable",
+            delta={"wardrobe": {
+                "headware": "bare head", "top": "plain linen work shirt",
+                "bottoms": "loose cotton work trousers", "footware": "flat leather shoes",
+                "register": "everyday",
+            }},
+        )
+        self.assertTrue(found.packages[0]["provider_ready"])
+
     def test_cast_base_exposes_both_reference_branches_with_exact_description(self) -> None:
         description = "White left eye; dark green right eye; three diagonal scars; silver waist-length braid; prosthetic right forearm; unusually tall narrow build."
         found = cast_base_package({

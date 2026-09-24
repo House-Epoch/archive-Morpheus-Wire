@@ -795,7 +795,7 @@ class TagVocabularyTests(unittest.TestCase):
             "kind": ("declare", "extract", "index", "interpret", "compose", "judge", "render", "edit"),
             "scope": ("full-feature", "feature-length", "short-film", "comic", "trailer"),
             "attested": ("stated", "implied", "required", "authored"),
-            "dress_source": ("stated", "cultural", "factional"),
+            "dress_source": ("stated", "cultural", "factional", "inferred"),
             "tier": ("cast", "extra", "crowd"),
             "freedom": ("balanced", "creative"),
         })

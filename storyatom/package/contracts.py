@@ -678,6 +678,17 @@ def cast_variant_package(
     if variant_kind == "state" and not target_state_id:
         ready = False; out.gaps.append(Gap("state_variant_without_state", cast_id, "state variant has no target state"))
     authored_delta = dict(delta or {})
+    if variant_kind == "state":
+        from storyatom.wardrobe_contract import uncovered_body_slots
+
+        uncovered = uncovered_body_slots(authored_delta.get("wardrobe"))
+        if uncovered:
+            ready = False
+            out.gaps.append(Gap(
+                "state_variant_uncovered_body_unsupported", target_state_id or cast_id,
+                "wardrobe leaves upper/lower body uncovered in " + ", ".join(uncovered)
+                + "; this state cannot be sent to a media provider",
+            ))
     if not authored_delta:
         ready = False
         out.gaps.append(Gap(
