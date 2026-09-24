@@ -58,7 +58,7 @@ def choose_existing(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
     return None
 
 
-async def reservation_window(persistence: Any, billing_item_id: str) -> tuple[datetime, str]:
+async def reservation_window(persistence: Any, billing_item_id: str) -> tuple[datetime, str, set[str]]:
     """Earliest matching charge in the current hour, including a prior lease.
 
     A worker restart can replace the reservation row. The project, stage,
@@ -66,7 +66,7 @@ async def reservation_window(persistence: Any, billing_item_id: str) -> tuple[da
     """
     rows = await persistence.select_rows("morpheuswire_media_item_charges", filters={
         "id": "eq." + billing_item_id, "limit": "1",
-    }, columns="project_id,stage,item_id,input_hash,reserved_at")
+    }, columns="project_id,stage,item_id,input_hash,reserved_at,created_at")
     if len(rows) != 1:
         raise ProviderOutcomeUncertain("Current media reservation is unavailable")
     charge = rows[0]
@@ -76,20 +76,26 @@ async def reservation_window(persistence: Any, billing_item_id: str) -> tuple[da
         "item_id": "eq." + str(charge["item_id"]),
         "input_hash": "eq." + str(charge["input_hash"]),
         "order": "reserved_at.asc", "limit": "50",
-    }, columns="reserved_at")
+    }, columns="id,reserved_at,created_at")
     if not predecessors:
         raise ProviderOutcomeUncertain("Media reservation history is unavailable")
-    earliest = min(_time(row["reserved_at"]) for row in predecessors)
+    # Releasing an item resets reserved_at to NULL, but its original create
+    # time remains durable. Include that earlier frontier so a replacement
+    # lease cannot hide an ambiguous paid POST from provider reconciliation.
+    earliest = min(_time(value) for row in predecessors
+                   for value in (row.get("created_at"), row.get("reserved_at")) if value)
+    charge_ids = {str(row["id"]) for row in predecessors}
     # Replicate API output is retained for one hour; an older unknown response
     # cannot safely be regenerated just because the listing no longer shows it.
     if earliest < datetime.now(timezone.utc) - timedelta(minutes=58):
         raise ProviderOutcomeUncertain("Earlier provider outcome exceeds recovery retention")
-    return earliest - timedelta(seconds=3), str(charge["project_id"])
+    return earliest - timedelta(seconds=3), str(charge["project_id"]), charge_ids
 
 
 async def prior_create_receipts(
     persistence: Any, *, project_id: str, model: str,
     pred_input: dict[str, Any], since: datetime, legacy_asset_id: str = "",
+    charge_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Find durable accepted/uncertain POSTs for this exact provider input."""
     rows: list[dict[str, Any]] = []
@@ -105,11 +111,16 @@ async def prior_create_receipts(
             raise ProviderOutcomeUncertain("Provider create audit exceeds bounded read")
         rows.extend(found)
     target = input_digest(pred_input)
-    return [row for row in rows if isinstance(row.get("metadata"), dict)
-            and row["metadata"].get("model") == model
-            and (row["metadata"].get("input_sha256") == target
-                 or (legacy_asset_id and not row["metadata"].get("input_sha256")
-                     and row["metadata"].get("asset_id") == legacy_asset_id))]
+    related = [row for row in rows if isinstance(row.get("metadata"), dict)
+               and row["metadata"].get("model") == model
+               and (row["metadata"].get("billing_item_id") in (charge_ids or set())
+                    or (legacy_asset_id and row["metadata"].get("asset_id") == legacy_asset_id))]
+    for row in related:
+        recorded = row["metadata"].get("input_sha256")
+        if recorded and recorded != target:
+            raise ProviderOutcomeUncertain("Earlier provider create has changed exact input")
+    return [row for row in related if row["metadata"].get("input_sha256") == target
+            or not row["metadata"].get("input_sha256")]
 
 
 async def record_create_intent(

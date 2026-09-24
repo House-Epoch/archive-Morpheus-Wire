@@ -28,8 +28,9 @@ class _Persistence:
 
     async def select_rows(self, table, *, filters, columns="*"):
         if table == "morpheuswire_media_item_charges":
-            return [{"project_id": "p", "stage": "references", "item_id": "prop_base:p",
-                     "input_hash": "sha256:package", "reserved_at": self.stamp}]
+            return [{"id": "charge", "project_id": "p", "stage": "references", "item_id": "prop_base:p",
+                     "input_hash": "sha256:package", "reserved_at": self.stamp,
+                     "created_at": self.stamp}]
         if table == "morpheuswire_api_call_logs":
             return [{"request_id": None, "status_code": None,
                      "metadata": row["metadata"]} for row in self.intents
@@ -124,6 +125,7 @@ async def test_replacement_worker_reuses_paid_response_before_post(setup, monkey
     persistence = _Persistence(setup)
     persistence.intents.append({"api_name": "predictions.intent", "metadata": {
         "model": "google/nano-banana-2-lite",
+        "billing_item_id": "charge",
         "input_sha256": input_digest(_prediction(setup)["input"]),
     }})
     monkeypatch.setattr(base, "get_persistence_client", lambda: persistence)
@@ -133,6 +135,39 @@ async def test_replacement_worker_reuses_paid_response_before_post(setup, monkey
         "google/nano-banana-2-lite", _prediction(setup)["input"])
     assert result["status"] == "succeeded"
     assert http.posts == 0
+
+
+@pytest.mark.asyncio
+async def test_changed_signed_input_cannot_evade_prior_create(setup, monkeypatch):
+    persistence = _Persistence(setup)
+    persistence.intents.append({"api_name": "predictions.intent", "metadata": {
+        "model": "google/nano-banana-2-lite", "billing_item_id": "charge",
+        "input_sha256": input_digest({"prompt": "a bicycle", "image": "signed-url-old"}),
+    }})
+    monkeypatch.setattr(base, "get_persistence_client", lambda: persistence)
+    http = _HTTP(None)
+    handler = CastImageHandler("token", http_client=http)
+    with pytest.raises(ProviderOutcomeUncertain, match="changed exact input"):
+        await handler._replicate_predict("google/nano-banana-2-lite", {
+            "prompt": "a bicycle", "image": "signed-url-new"})
+    assert http.posts == 0
+
+
+@pytest.mark.asyncio
+async def test_released_charge_retains_original_recovery_frontier(setup, monkeypatch):
+    class Released(_Persistence):
+        async def select_rows(self, table, *, filters, columns="*"):
+            if table == "morpheuswire_media_item_charges":
+                return [{"id": "charge", "project_id": "p", "stage": "references",
+                         "item_id": "prop_base:p", "input_hash": "sha256:package",
+                         "reserved_at": None, "created_at": self.stamp}]
+            return await super().select_rows(table, filters=filters, columns=columns)
+
+    monkeypatch.setattr(base, "get_persistence_client", lambda: Released(setup))
+    http = _HTTP(_prediction(setup), hidden_until_post=True)
+    handler = CastImageHandler("token", http_client=http)
+    await handler._replicate_predict("google/nano-banana-2-lite", {"prompt": "new"})
+    assert http.posts == 1
 
 
 @pytest.mark.asyncio
@@ -170,6 +205,7 @@ async def test_prior_ambiguous_create_blocks_new_post_when_listing_is_empty(setu
             if table == "morpheuswire_api_call_logs" and filters["api_name"] == "eq.predictions.create":
                 return [{"status_code": 502, "request_id": None,
                          "metadata": {"model": "google/nano-banana-2-lite",
+                                      "billing_item_id": "charge",
                                       "input_sha256": input_digest({"prompt": "a bicycle"})}}]
             return await super().select_rows(table, filters=filters, columns=columns)
 

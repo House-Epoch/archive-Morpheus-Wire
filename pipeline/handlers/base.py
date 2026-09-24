@@ -884,6 +884,7 @@ class BaseHandler(ABC):
         billing_item_id = str(getattr(context, "billing_item_id", "") or "").strip()
         since = None
         project_id = ""
+        charge_ids: set[str] = set()
         persistence = None
         if billing_item_id:
             if get_persistence_client is None or not self.replicate_token:
@@ -891,7 +892,7 @@ class BaseHandler(ABC):
             persistence = get_persistence_client()
             if persistence is None:
                 raise ProviderOutcomeUncertain("Media reservation persistence is unavailable")
-            since, project_id = await reservation_window(persistence, billing_item_id)
+            since, project_id, charge_ids = await reservation_window(persistence, billing_item_id)
 
         async def _reconcile(*, hold_if_prior: bool = True) -> dict | None:
             if since is None:
@@ -901,6 +902,7 @@ class BaseHandler(ABC):
                     persistence, project_id=project_id, model=model,
                     pred_input=pred_input, since=since,
                     legacy_asset_id=str((extra_headers or {}).get("X-MorpheusWire-Asset-Id") or ""),
+                    charge_ids=charge_ids,
                 )
                 if not prior:
                     return None

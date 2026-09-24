@@ -193,6 +193,10 @@ content-free create intent is persisted before each paid POST. Create audit
 rows record the input digest, media item ID and accepted provider ID. If an
 intent exists and the provider history cannot prove a terminal outcome,
 recovery waits rather than submitting another paid request.
+The reservation frontier includes a released charge's original creation time
+because release clears `reserved_at`. A later signed URL or other input drift
+for the same media item must fail closed against its earlier create intent;
+it cannot turn the item into a fresh purchase.
 Recovery must finish from that accepted prediction; it must not POST a fresh
 prediction merely because the original worker or HTTP connection disappeared.
 
