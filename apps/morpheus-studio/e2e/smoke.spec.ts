@@ -11,6 +11,7 @@ import { test, expect, Page } from '@playwright/test';
 const TEST_EMAIL = process.env.TEST_ACCOUNT_USER || process.env.MORPHEUS_TEST_EMAIL || '';
 const TEST_PASSWORD = process.env.TEST_USER_PASSWORD || process.env.MORPHEUS_TEST_PASSWORD || '';
 const TEST_WORKSPACE_PROJECT_ID = process.env.TEST_WORKSPACE_PROJECT_ID || '';
+const TEST_EXECUTOR_PROJECT_ID = process.env.TEST_EXECUTOR_PROJECT_ID || TEST_WORKSPACE_PROJECT_ID;
 const LIVE_STACK_CONFIGURED = Boolean(
   process.env.PLAYWRIGHT_BASE_URL && TEST_EMAIL && TEST_PASSWORD,
 );
@@ -138,6 +139,20 @@ test.describe('@smoke Project Lifecycle', () => {
   test('select existing project and open workspace', async ({ page }) => {
     await selectExistingWorkspace(page);
     await openedWorkspace(page);
+  });
+
+  test('film executor is available for a signed-in test project', async ({ page }) => {
+    test.skip(!TEST_EXECUTOR_PROJECT_ID, 'Set TEST_EXECUTOR_PROJECT_ID to an owned film test project');
+    const result = await page.evaluate(async (projectId) => {
+      const sessionKey = Object.keys(localStorage).find((key) => /^sb-.*-auth-token$/.test(key));
+      const session = sessionKey ? JSON.parse(localStorage.getItem(sessionKey) || '{}') : {};
+      const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/production-runs/bootstrap`, {
+        headers: { authorization: `Bearer ${session.access_token || ''}` },
+      });
+      return { status: response.status, body: await response.json() };
+    }, TEST_EXECUTOR_PROJECT_ID);
+    expect(result.status).toBe(200);
+    expect(result.body.available, JSON.stringify(result.body.prerequisites)).toBe(true);
   });
 });
 

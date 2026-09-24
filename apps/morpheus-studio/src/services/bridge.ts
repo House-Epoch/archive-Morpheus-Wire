@@ -64,6 +64,31 @@ function shouldAttachBridgeAccessToken(pathname: string): boolean {
   );
 }
 
+function bridgeFailureMessage(payload: unknown, status: number): string {
+  if (!payload || typeof payload !== 'object') return `HTTP ${status}`;
+  const body = payload as Record<string, unknown>;
+  const detail = body.detail;
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (detail && typeof detail === 'object') {
+    const problem = detail as Record<string, unknown>;
+    const economy = problem.economy;
+    if (problem.error === 'insufficient_credits' && economy && typeof economy === 'object') {
+      const balance = (economy as Record<string, unknown>).balance_credits;
+      const required = (economy as Record<string, unknown>).required_credits;
+      if (typeof balance === 'number' && typeof required === 'number') {
+        return `This action needs ${required} credits; your balance is ${balance}. Add credits to continue.`;
+      }
+    }
+    for (const value of [problem.message, problem.reason, problem.error]) {
+      if (typeof value === 'string' && value.trim()) return value;
+    }
+  }
+  for (const value of [body.message, body.error]) {
+    if (typeof value === 'string' && value.trim()) return value;
+  }
+  return `HTTP ${status}`;
+}
+
 export function withBridgeAccessToken(url: string | null | undefined): string | null {
   if (!url) {
     return null;
@@ -150,7 +175,7 @@ export async function bridgeFetch<T>(path: string, options: RequestInit = {}, al
     let detail = `HTTP ${response.status}`;
     try {
       const payload = await response.json();
-      detail = payload?.detail || payload?.message || detail;
+      detail = bridgeFailureMessage(payload, response.status);
     } catch {
       try {
         detail = (await response.text()) || detail;

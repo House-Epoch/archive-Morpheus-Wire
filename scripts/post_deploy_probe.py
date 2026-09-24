@@ -13,13 +13,14 @@ Three checks, each mechanical, each with a stated budget, one exit code:
    counted by ``event_loop_stall`` and grouped by service and diagnosis; the
    ``web-gateway`` count must be zero and the top blocking frames are printed
    so the offender is named, not guessed.
-3. **Live sign-in and workspace open.** The repo's own Playwright smoke
+3. **Live sign-in, workspace open and film executor.** The repo's own Playwright smoke
    (``apps/morpheus-studio/e2e/smoke.spec.ts``) run against the deployed URL
    with the test account from the environment (``TEST_ACCOUNT_USER`` and
    ``TEST_USER_PASSWORD`` or ``TEST_ACCOUNT_PASSWORD``, read from ``.env.local``
    when present). Credentials are handed to the Playwright process through its
    environment and never printed. This proves Supabase auth, the projects
-   directory and one workspace open inside the Studio's own 75 s budget.
+   directory, one workspace open inside the Studio's own 75 s budget, and an
+   authenticated film executor bootstrap using the operator test project.
 
 Usage::
 
@@ -142,12 +143,15 @@ def check_smoke(base: str) -> dict:
         values.get("TEST_USER_PASSWORD") or values.get("TEST_ACCOUNT_PASSWORD") or "",
     )
     env["PLAYWRIGHT_BASE_URL"] = base
+    env.setdefault("TEST_EXECUTOR_PROJECT_ID", values.get("TEST_EXECUTOR_PROJECT_ID") or env.get("TEST_WORKSPACE_PROJECT_ID") or values.get("TEST_WORKSPACE_PROJECT_ID") or "")
     env.pop("CI", None)
     if not env["TEST_ACCOUNT_USER"] or not env["TEST_USER_PASSWORD"]:
         return {"ok": False, "error": "no test account in the environment (TEST_ACCOUNT_USER / TEST_ACCOUNT_PASSWORD)"}
+    if not env["TEST_EXECUTOR_PROJECT_ID"]:
+        return {"ok": False, "error": "no owned film test project in the environment (TEST_EXECUTOR_PROJECT_ID)"}
     cmd = [
         "npx", "playwright", "test", "e2e/smoke.spec.ts",
-        "--grep", "successful login|select existing project|agent chat panel",
+        "--grep", "successful login|select existing project|agent chat panel|film executor is available",
         "--reporter=list", "--timeout", "120000",
     ]
     start = time.perf_counter()
@@ -158,7 +162,7 @@ def check_smoke(base: str) -> dict:
     passed = re.search(r"(\d+) passed", output)
     failed = re.search(r"(\d+) failed", output)
     return {
-        "ok": result.returncode == 0 and passed is not None and int(passed.group(1)) == 3 and failed is None,
+        "ok": result.returncode == 0 and passed is not None and int(passed.group(1)) == 4 and failed is None,
         "seconds": round(time.perf_counter() - start, 1),
         "passed": int(passed.group(1)) if passed else 0,
         "failed": int(failed.group(1)) if failed else 0,

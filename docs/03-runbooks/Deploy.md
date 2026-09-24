@@ -174,19 +174,27 @@ It fails closed on any of three facts, and writes `output/post_deploy_probe.json
    `event_loop_stall`, grouped by service and diagnosis, top blocking frames
    printed. Zero `web-gateway` stalls allowed; `runtime` (sidecar) stalls are
    reported and must be explained in the deploy note.
-3. **Live sign-in and workspace open** — the repo's Playwright smoke
+3. **Live sign-in, workspace open and film executor** — the repo's Playwright smoke
    (`apps/morpheus-studio/e2e/smoke.spec.ts`, live-stack tests) against the
    deployed URL with the test account from `.env.local`
    (`TEST_ACCOUNT_USER` / `TEST_ACCOUNT_PASSWORD`, passed to the browser
    process through its environment, never printed). Signs in, lists projects,
    opens the first workspace inside the Studio's own 75 s budget, finds the
-   agent panel, signs out.
+   agent panel, signs out. It also requests the film production bootstrap for
+   an owned operator test project and requires `available=true`. A registry
+   release containing video profiles excluded by the installed adapter or the
+   480p product limit now fails the deployment gate before a user reaches
+   script review.
 
    Set `TEST_WORKSPACE_PROJECT_ID` to a known existing workspace when the test
    account also owns incomplete onboarding projects. The smoke selects that
    project from the real directory and fails if it is unavailable. A skipped
    workspace check does not count as a passing deployment probe; all three
    required live checks must execute and pass.
+
+   Set `TEST_EXECUTOR_PROJECT_ID` to a durable, owned film test project whose
+   Studio workspace opens. `TEST_WORKSPACE_PROJECT_ID` is used if the executor
+   ID is omitted. The probe fails when neither is configured.
 
 > [!danger] The test account must not be the owner account
 > The Studio's Sign out calls `supabaseClient.auth.signOut()` with the

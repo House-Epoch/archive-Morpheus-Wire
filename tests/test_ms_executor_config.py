@@ -59,7 +59,7 @@ def test_executor_rejects_missing_proof_expired_evidence_and_unimplemented_profi
         validate_config(changed)
     changed = deepcopy(value)
     changed['videos'][0]['request_profile_id'] = 'uninstalled-provider'
-    with pytest.raises(DirectorInputError, match='unimplemented video adapter'):
+    with pytest.raises(DirectorInputError, match='uninstalled-provider.*profile_not_installed'):
         validate_config(changed)
 
 
@@ -68,13 +68,13 @@ def test_seedance_executor_expires_when_installed_schema_hash_changes():
     row = value['videos'][0]
     row['request_profile_id'] = 'seedance_i2v_adaptive_480p_v3'
     row['tariff'].update(provider='replicate', model='bytedance/seedance-2.5')
-    with pytest.raises(DirectorInputError, match='unimplemented video adapter'):
+    with pytest.raises(DirectorInputError, match='seedance_i2v_adaptive_480p_v3.*provider_schema_revision_unverified'):
         validate_config(value)
     option = next(item for item in video_operation_options() if item['request_profile_id'] == row['request_profile_id'])
     row['schema_sha256'] = option['evidence']['official_schema_sha256']
     assert validate_config(value) == value
     row['schema_sha256'] = '0' * 64
-    with pytest.raises(DirectorInputError, match='unimplemented video adapter'):
+    with pytest.raises(DirectorInputError, match='seedance_i2v_adaptive_480p_v3.*provider_schema_revision_unverified'):
         validate_config(value)
 
 
@@ -116,7 +116,7 @@ def test_executor_rejects_uninstalled_higher_resolution_adapters():
         {**proof, 'request_profile_id': 'xai_r2v_720p_native_v3',
          'tariff': {**proof['tariff'], 'operation': 'reference_to_video'}},
     ]
-    with pytest.raises(DirectorInputError, match='unimplemented video adapter'):
+    with pytest.raises(DirectorInputError, match='xai_i2v_1080p_native_v3.*profile_not_installed'):
         validate_config(value)
     value['videos'] = [row for row in value['videos']
         if row['request_profile_id'] in {'xai_i2v_480p_native_v2', 'xai_r2v_480p_native_v2'}]

@@ -116,8 +116,13 @@ def validate_config(config: dict) -> dict:
         evidence[identity] = fact
     options = video_operation_options(evidence=evidence)
     eligible = {item['request_profile_id'] for item in options if item['eligibility'] == 'eligible'}
-    if set(evidence) - eligible:
-        raise DirectorInputError('Executor attempted to enable an unimplemented video adapter')
+    incompatible = sorted(set(evidence) - eligible)
+    if incompatible:
+        by_option = {item['request_profile_id']: item for item in options}
+        reasons = ', '.join(f"{identity} ({','.join(by_option[identity]['exclusion_reasons'])})"
+                            if identity in by_option else f'{identity} (profile_not_installed)'
+                            for identity in incompatible)
+        raise DirectorInputError(f'Executor video profiles are unavailable: {reasons}')
     by_id = {option['request_profile_id']: option for option in options}
     for entry in config['videos']:
         capability = by_id[entry['request_profile_id']]['capability']
