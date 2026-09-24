@@ -224,6 +224,8 @@ def test_browser_cannot_mint_executor_evidence_or_supply_worker_fence(harness):
     client, service, _, run_id, _ = harness
     path = f'/api/projects/test-project/production-runs/{run_id}/artifacts'
     assert client.post(path, json={'expected_version': 2, 'refs': {'executor_config': {'artifact_id': str(uuid4())}}}).status_code == 409
+    assert client.post(path, json={'expected_version': 2, 'refs': {'visual_bible': {'artifact_id': str(uuid4())}}}).status_code == 409
+    assert client.post(path, json={'expected_version': 2, 'refs': {'visual_decision': {'artifact_id': str(uuid4())}}}).status_code == 409
     assert client.post(path, json={'expected_version': 2, 'refs': {}, 'fence_token': str(uuid4())}).status_code == 422
     service.attach.assert_not_awaited()
 

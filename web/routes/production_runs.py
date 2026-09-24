@@ -346,9 +346,10 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             runs, actor = service(project_id)
             row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
             await current_revision(project_id, row['context']['authoring_revision'])
-            # Server registry evidence must be published by the trusted worker.
-            if set(req.refs) & {'executor_config', 'authoring_authorization'}:
-                raise ProductionRunError('Executor configuration and owner consent require their original authenticated approval')
+            # These authority records are published by the trusted worker or
+            # the authenticated approval flow, never attached by a browser.
+            if set(req.refs) & {'executor_config', 'authoring_authorization', 'visual_bible', 'visual_decision'}:
+                raise ProductionRunError('Executor, owner consent, and visual decisions require their authenticated production flow')
             return await runs.attach(project_id=project_id, user_id=actor, run_id=str(run_id),
                 expected_version=req.expected_version, refs=req.refs)
         except HTTPException:
