@@ -85,10 +85,9 @@ async def reservation_window(persistence: Any, billing_item_id: str) -> tuple[da
     earliest = min(_time(value) for row in predecessors
                    for value in (row.get("created_at"), row.get("reserved_at")) if value)
     charge_ids = {str(row["id"]) for row in predecessors}
-    # Replicate API output is retained for one hour; an older unknown response
-    # cannot safely be regenerated just because the listing no longer shows it.
-    if earliest < datetime.now(timezone.utc) - timedelta(minutes=58):
-        raise ProviderOutcomeUncertain("Earlier provider outcome exceeds recovery retention")
+    # The provider removes output about one hour after completion, not one
+    # hour after the reservation. Read its actual terminal record and
+    # data_removed flag before declaring the output unrecoverable.
     return earliest - timedelta(seconds=3), str(charge["project_id"]), charge_ids
 
 
@@ -106,7 +105,7 @@ async def prior_create_receipts(
             "api_name": "eq." + api_name,
             "created_at": "gte." + since.isoformat(),
             "order": "created_at.asc", "limit": "1000",
-        }, columns="request_id,status_code,metadata")
+        }, columns="api_name,request_id,status_code,metadata")
         if len(found) >= 1000:
             raise ProviderOutcomeUncertain("Provider create audit exceeds bounded read")
         rows.extend(found)

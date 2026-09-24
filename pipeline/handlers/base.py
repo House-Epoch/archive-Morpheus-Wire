@@ -906,6 +906,26 @@ class BaseHandler(ABC):
                 )
                 if not prior:
                     return None
+                accepted = [row for row in prior if row.get("api_name") == "predictions.create"]
+                if len(accepted) == 1 and accepted[0].get("request_id"):
+                    # A single recorded accepted POST has a durable provider
+                    # identity. Read it directly even if the provider's list
+                    # is stale or down. Legacy 502s or multiple create rows
+                    # still require the full history scan below.
+                    prediction_id = str(accepted[0]["request_id"])
+                    if not prediction_id.isalnum() or len(prediction_id) > 64:
+                        raise ProviderOutcomeUncertain("Saved provider identity is invalid")
+                    response = await self.client.get(
+                        f"{REPLICATE_API_BASE}/predictions/{prediction_id}",
+                        headers={"Authorization": "Bearer " + self.replicate_token},
+                    )
+                    response.raise_for_status()
+                    candidate = response.json()
+                    if (not isinstance(candidate, dict) or candidate.get("id") != prediction_id
+                            or candidate.get("model") != model
+                            or input_digest(candidate.get("input")) != input_digest(pred_input)):
+                        raise ProviderOutcomeUncertain("Saved provider identity differs from exact input")
+                    return choose_existing([candidate])
                 rows = await matching_predictions(
                     self.client, token=self.replicate_token, model=model,
                     pred_input=pred_input, since=since,
@@ -1136,6 +1156,31 @@ class BaseHandler(ABC):
             if self.poll_max_wall_s is not None
             else None
         )
+
+        async def _confirm_abandonment(reason: str) -> dict:
+            await self._cancel_prediction(
+                prediction_id, extra_headers=extra_headers, reason=reason,
+            )
+            try:
+                response = await self.client.get(url, headers=headers)
+                response.raise_for_status()
+                current = response.json()
+                if not isinstance(current, dict) or current.get("id") != prediction_id:
+                    raise ProviderOutcomeUncertain("Timed-out provider identity cannot be confirmed")
+                status = current.get("status")
+                log_event(logger, logging.INFO, "handler_replicate_prediction_cancel_confirmed",
+                          prediction_id=prediction_id, status=str(status or ""),
+                          reason=reason, **_trace_fields(extra_headers))
+                if status in {"succeeded", "failed", "canceled"}:
+                    return current
+            except ProviderOutcomeUncertain:
+                raise
+            except Exception as exc:
+                raise ProviderOutcomeUncertain(
+                    "Timed-out provider outcome cannot be confirmed"
+                ) from exc
+            raise ProviderOutcomeUncertain("Timed-out provider prediction is still active")
+
         for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
             if deadline is not None:
                 # Sleep only up to the remaining budget so the deadline can't
@@ -1152,18 +1197,7 @@ class BaseHandler(ABC):
                         wall_seconds=self.poll_max_wall_s,
                         **_trace_fields(extra_headers),
                     )
-                    await self._cancel_prediction(
-                        prediction_id,
-                        extra_headers=extra_headers,
-                        reason="poll_wall_timeout",
-                    )
-                    return {
-                        "status": "timeout",
-                        "error": (
-                            f"Polling exceeded {self.poll_max_wall_s}s "
-                            "wall-clock deadline"
-                        ),
-                    }
+                    return await _confirm_abandonment("poll_wall_timeout")
                 await asyncio.sleep(min(interval, remaining))
             else:
                 await asyncio.sleep(interval)
@@ -1221,12 +1255,7 @@ class BaseHandler(ABC):
                     continue
                 # Persistent poll failure: abandon, but cancel the in-flight
                 # prediction first so an upstream retry doesn't double-bill.
-                await self._cancel_prediction(
-                    prediction_id,
-                    extra_headers=extra_headers,
-                    reason="poll_error",
-                )
-                raise
+                return await _confirm_abandonment("poll_error")
             consecutive_failures = 0
             log_event(
                 logger,
@@ -1242,15 +1271,7 @@ class BaseHandler(ABC):
         # Timed out — cancel the still-running prediction (best-effort) so
         # the retry path doesn't stack a duplicate billable prediction on
         # top of this one.
-        await self._cancel_prediction(
-            prediction_id,
-            extra_headers=extra_headers,
-            reason="poll_timeout",
-        )
-        return {
-            "status": "timeout",
-            "error": f"Polling exhausted {POLL_MAX_ATTEMPTS} attempts",
-        }
+        return await _confirm_abandonment("poll_timeout")
 
     async def _resolve_prediction(
         self,

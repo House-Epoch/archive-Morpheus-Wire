@@ -197,6 +197,14 @@ The reservation frontier includes a released charge's original creation time
 because release clears `reserved_at`. A later signed URL or other input drift
 for the same media item must fail closed against its earlier create intent;
 it cannot turn the item into a fresh purchase.
+Poll timeout and poll-read failures confirm the original prediction by ID
+after cancellation before a fallback model can run. A succeeded prediction
+that races with cancellation is reused. A still-active or unreadable one
+keeps the reservation for reconciliation. A single accepted POST with a
+durably saved prediction ID can be recovered by direct GET even if the list
+endpoint is unavailable; ambiguous legacy creates still require the full
+history scan. Provider output retention is assessed from the prediction's
+terminal record rather than the age of the media reservation.
 Recovery must finish from that accepted prediction; it must not POST a fresh
 prediction merely because the original worker or HTTP connection disappeared.
 

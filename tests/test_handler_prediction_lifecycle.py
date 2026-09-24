@@ -19,6 +19,7 @@ import pytest
 
 import pipeline.handlers.base as handler_base
 from pipeline.handlers.frame import FrameHandler, _local_frame_mode
+from pipeline.handlers.replicate_recovery import ProviderOutcomeUncertain
 
 
 class _FakeResponse:
@@ -96,11 +97,11 @@ def test_poll_prediction_cancels_after_persistent_poll_errors(monkeypatch):
     fake = _FakeClient([RuntimeError("poll dead")])
     handler = _handler_with_client(fake)
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ProviderOutcomeUncertain, match="cannot be confirmed"):
         asyncio.run(handler._poll_prediction("pred_1"))
 
-    # POLL_TRANSIENT_ERROR_RETRIES tolerated failures + the final one.
-    assert len(fake.get_calls) == handler_base.POLL_TRANSIENT_ERROR_RETRIES + 1
+    # An extra GET after cancel is needed before another paid model can run.
+    assert len(fake.get_calls) == handler_base.POLL_TRANSIENT_ERROR_RETRIES + 2
     assert fake.post_calls == [
         f"{handler_base.REPLICATE_API_BASE}/predictions/pred_1/cancel"
     ]
@@ -111,12 +112,25 @@ def test_poll_prediction_cancels_on_timeout(monkeypatch):
     fake = _FakeClient([{"id": "pred_1", "status": "processing"}])
     handler = _handler_with_client(fake)
 
-    data = asyncio.run(handler._poll_prediction("pred_1"))
-
-    assert data["status"] == "timeout"
+    with pytest.raises(ProviderOutcomeUncertain, match="still active"):
+        asyncio.run(handler._poll_prediction("pred_1"))
     assert fake.post_calls == [
         f"{handler_base.REPLICATE_API_BASE}/predictions/pred_1/cancel"
     ]
+
+
+def test_poll_timeout_recovers_success_racing_with_cancel(monkeypatch):
+    monkeypatch.setattr(handler_base, "POLL_MAX_ATTEMPTS", 2)
+    fake = _FakeClient([
+        {"id": "pred_1", "status": "processing"},
+        {"id": "pred_1", "status": "processing"},
+        {"id": "pred_1", "status": "succeeded", "output": "https://x/y.png"},
+    ])
+    handler = _handler_with_client(fake)
+    result = asyncio.run(handler._poll_prediction("pred_1"))
+    assert result["status"] == "succeeded"
+    assert result["output"] == "https://x/y.png"
+    assert len(fake.post_calls) == 1
 
 
 # ── W8 ──────────────────────────────────────────────────────────────

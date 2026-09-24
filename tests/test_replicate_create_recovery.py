@@ -138,6 +138,33 @@ async def test_replacement_worker_reuses_paid_response_before_post(setup, monkey
 
 
 @pytest.mark.asyncio
+async def test_saved_single_prediction_recovers_when_list_is_unavailable(setup, monkeypatch):
+    class Accepted(_Persistence):
+        async def select_rows(self, table, *, filters, columns="*"):
+            if table == "morpheuswire_api_call_logs" and filters["api_name"] == "eq.predictions.create":
+                return [{"api_name": "predictions.create", "request_id": "abcd1234",
+                         "status_code": 202, "metadata": {
+                             "model": "google/nano-banana-2-lite", "billing_item_id": "charge",
+                             "input_sha256": input_digest(_prediction(setup)["input"]),
+                         }}]
+            return await super().select_rows(table, filters=filters, columns=columns)
+
+    class DetailOnly(_HTTP):
+        async def get(self, url, *, headers):
+            if url.endswith("/predictions"):
+                raise AssertionError("list must not be needed for one durable ID")
+            return await super().get(url, headers=headers)
+
+    monkeypatch.setattr(base, "get_persistence_client", lambda: Accepted(setup))
+    http = DetailOnly(_prediction(setup))
+    handler = CastImageHandler("token", http_client=http)
+    result = await handler._replicate_predict(
+        "google/nano-banana-2-lite", _prediction(setup)["input"])
+    assert result["id"] == "abcd1234"
+    assert http.posts == 0
+
+
+@pytest.mark.asyncio
 async def test_changed_signed_input_cannot_evade_prior_create(setup, monkeypatch):
     persistence = _Persistence(setup)
     persistence.intents.append({"api_name": "predictions.intent", "metadata": {
