@@ -27,12 +27,19 @@ Agent: `choreography_agent`.
 | `activity` | no | posture/basic activity when it establishes the next physical state |
 | `in_motion` | yes | true when speech continues while people move |
 | `attested` | yes | `stated` · `implied` · `required` · `authored` |
-| `extent` | cond | row pair when `attested` is `stated` or `implied` |
+| `extent` | cond | exact original-source row pair when `attested` is `stated` or `implied`; both rows must be within the supplied grid's 1..N bounds |
 | `warrant` | cond | why this journey is the faithful realization; **required** on `authored` |
 | `authored_from[]` | cond | existing `cho_` / `loc_` / `subloc_` / identity ids this journey is built from; **required** on `authored` |
 | `evidence[]` | yes | `spk_` ids and/or row coords (flanking `cho_` for required; `authored_from` ids may repeat here) |
 
 Order nodes as the story-space journey, not as a mere source-row extract.
+
+The source grid in this call declares its exact row count. An extent must name
+rows in that grid, never a position in this prompt, a different document, or
+an imagined continuation. If a journey is constructed between attested
+positions, use `required` or `authored` with the required provenance fields;
+do not give that construction a made-up source extent. The coordinates in the
+worked answer below illustrate JSON shape only.
 
 - `stated` = directly established
 - `implied` = strongly inferable
@@ -46,7 +53,6 @@ Order nodes as the story-space journey, not as a mere source-row extract.
   "nodes": [
     {
       "cid": "cho_0041",
-      "tags": {"attested": "stated"},
       "actors": ["cast_lyra", "cast_sett"],
       "place": "subloc_kitchen",
       "relation": "Lyra at the far side of the table, Sett between her and the hall door.",
@@ -59,7 +65,6 @@ Order nodes as the story-space journey, not as a mere source-row extract.
     },
     {
       "cid": "cho_0042",
-      "tags": {"attested": "implied"},
       "actors": ["cast_lyra", "cast_sett"],
       "from": "subloc_kitchen",
       "to": "subloc_hall",
@@ -73,7 +78,6 @@ Order nodes as the story-space journey, not as a mere source-row extract.
     },
     {
       "cid": "cho_0043",
-      "tags": {"attested": "required"},
       "actors": ["cast_lyra"],
       "from": "subloc_hall",
       "to": "subloc_bathroom",
@@ -85,7 +89,6 @@ Order nodes as the story-space journey, not as a mere source-row extract.
     },
     {
       "cid": "cho_0044",
-      "tags": {"attested": "stated"},
       "actors": ["cast_lyra"],
       "place": "subloc_bathroom",
       "relation": "At the sink, facing it.",
@@ -98,7 +101,6 @@ Order nodes as the story-space journey, not as a mere source-row extract.
     },
     {
       "cid": "cho_0045",
-      "tags": {"attested": "authored", "freedom": "creative"},
       "actors": ["cast_bowen"],
       "from": "loc_martonis",
       "to": "loc_united_western",

@@ -2194,13 +2194,16 @@ class WaveRunner:
                 "nodes and edges. Partial coverage fails."
             )
         if spec.name == "dialogue_agent":
+            source_rows = len(self.grid.rows)
             return (
                 "Extract all source-reported speech from the whole coordinate-normalized "
                 "source in this single call. Emit dlg_ records in source order with exact "
                 "source coordinates and canonical speaker identities, or explicitly "
                 "unresolved speakers. Do not invent or rewrite dialogue, decide chronology, "
                 "or author performance. Do not split lines for timing: mechanical spk_ "
-                "segmentation follows extraction."
+                "segmentation follows extraction. "
+                f"The source grid has exactly {source_rows} rows; cite only original rows "
+                f"from 1 through {source_rows}. Worked example coordinates are illustrative."
             )
         ask_prefix = ""
         freedom_tier = getattr(getattr(self.policy, "freedom", None), "tier", "")
@@ -2290,6 +2293,7 @@ class WaveRunner:
             )
         if spec.name == "chrono_agent" and target is None:
             speech_count = len(registry(self.store, "spk_", scope=self.policy.scope.name))
+            source_rows = len(self.grid.rows)
             return ask_prefix + (
                 "Author the complete chronological event index and then reconcile it "
                 "against the Required speech-tag claim checklist beside this ask. Every "
@@ -2301,7 +2305,10 @@ class WaveRunner:
                 "not merge records: preserve every distinct spk_ id and give each its own "
                 "dedicated chr_ with a parallel-happening line. Use every entity id with its exact "
                 "declared prefix and spelling. This is your only call; there is no "
-                "second one, and no code repairs the answer."
+                "second one, and no code repairs the answer. "
+                f"The source grid has exactly {source_rows} rows; source-backed extents "
+                f"must cite original rows from 1 through {source_rows}. Worked example "
+                "coordinates are illustrative; do not invent, shift, or clamp a range."
             )
         if spec.name == "scene_agent" and target is None:
             if self.policy.frame_budget > 0:
@@ -2440,12 +2447,21 @@ class WaveRunner:
                 f"one you declare will be asked for on its own call after this; each "
                 f"one you leave out will not."
             )
+        source_bounds = ""
+        if spec.name == "choreography_agent":
+            source_rows = len(self.grid.rows)
+            source_bounds = (
+                f" The supplied source grid has exactly {source_rows} rows. "
+                f"Every source extent you emit must cite original rows from 1 through {source_rows}; "
+                "the worked JSON in emit.md is only a shape example and its row numbers "
+                "are not coordinates for this source. Do not invent, shift, or clamp a range."
+            )
         return (
             "This is your only call and there is no second one. Read the whole source "
             "and answer for all of it — nothing continues you, nothing asks you again, "
             "and no later call goes back for what you leave out. Do not budget the "
             "answer and do not stop early meaning to carry on. Return the complete "
-            "answer; partial coverage is rejected."
+            "answer; partial coverage is rejected." + source_bounds
         )
 
     def _image_parts(self) -> list[tuple[Path, str]]:
