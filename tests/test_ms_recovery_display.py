@@ -195,6 +195,48 @@ async def test_clip_intent_binding_fault_resumes_only_before_video_purchase(chan
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('change', [None, 'stack', 'pending', 'purchase', 'stale', 'incomplete'])
+async def test_finished_cloud_clip_resumes_only_assembly_without_media_replay(monkeypatch, change):
+    from pipeline.production.output import ProductionOutput
+
+    run_id = str(uuid4())
+    revision = {'board_revision': 'board-generated', 'story_revision': 'story-1'}
+    attempt = {'id': str(uuid4()), 'run_id': run_id, 'category': 'video',
+        'status': 'complete', 'outcome': 'delivered'}
+    attempts = [attempt]
+    detail = {'format': 'ms.director_runtime_diagnostic/v1', 'run_id': run_id,
+        'stage': 'clips', 'error_type': 'KeyError', 'error_code': 'runtime_failed',
+        'revision_stamp': revision,
+        'failure_details': {'call_sites': [
+            {'path': 'pipeline/production/autonomous_output.py', 'function': 'assemble'},
+            {'path': 'pipeline/production/output.py', 'function': 'current'}]}}
+    projection = {'run_id': run_id, 'stale': False, 'frames_complete': True,
+        'clips_complete': True, 'clips': [{'id': 'clip-one', 'generated': True}]}
+    if change == 'stack':
+        detail['failure_details']['call_sites'] = []
+    elif change == 'pending':
+        attempts.append({**attempt, 'id': str(uuid4()), 'status': 'submitted'})
+    elif change == 'purchase':
+        attempts[0]['outcome'] = 'provider_failed'
+    elif change == 'stale':
+        projection['stale'] = True
+    elif change == 'incomplete':
+        projection['clips_complete'] = False
+    monkeypatch.setattr(ProductionOutput, 'current', AsyncMock(return_value=projection))
+    runs = SimpleNamespace(client=SimpleNamespace(enabled=True,
+        select_rows=AsyncMock(return_value=attempts)),
+        budget=SimpleNamespace(snapshot=AsyncMock(return_value={
+            'state': 'authorized', 'revision_stamp': revision})))
+    outcome = await saved_media_recovery(runs, project_id='project', user_id='owner',
+        run={'run_id': run_id, 'status': 'ready', 'context': {'revision_stamp': revision,
+            'authoring_revision': 'story-1'}},
+        job={'job_key': 'video_generation', 'status': 'error'},
+        result={'run_id': run_id, 'stage': 'clips'}, detail=detail)
+    assert outcome['resolution'] == ({'action': 'resume_saved_work', 'stage': 'clips',
+        'attempt_ids': []} if change is None else {'action': 'operator_attention'})
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('change', [None, 'stack', 'pending', 'video', 'release', 'revision'])
 async def test_old_semantics_video_preflight_recovers_only_exact_settled_lane(change):
     run_id = str(uuid4())

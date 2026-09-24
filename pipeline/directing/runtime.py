@@ -1228,7 +1228,11 @@ class DirectorRuntime:
                 **({'request_reference': request_ref} if request_ref else {}),
                 **({'video_decision_id': video_decision_id,
                     'selected_moments': selected_video_moments} if stage == 'clips' else {}),
-                **({'timing': delivery_timing, 'video_samples_reference': evidence_ref} if stage == 'clips' else {})}
+                **({'timing': delivery_timing,
+                    'delivery': {'start_ms': delivery_timing['delivered_start_ms'],
+                                 'end_ms': delivery_timing['delivered_end_ms']},
+                    'measured_media': sampled['evidence']['measured_media'],
+                    'video_samples_reference': evidence_ref} if stage == 'clips' else {})}
             mechanical = _mechanical_generated_record(
                 generated, target_id=target, intent_sha256=digest(intent),
                 provider_receipt={'director_attempt_id': directed['attempt']['id'] if stage == 'clips' else director_id,

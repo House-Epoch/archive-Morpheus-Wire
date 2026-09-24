@@ -164,3 +164,27 @@ def test_partial_assembly_preserves_progress_and_remaining_work():
         'failing_kind': 'clips', 'completed_kinds': ['images', 'storyboard'],
         'remaining_kinds': ['clips', 'film'], 'resumable': True,
     }
+
+
+@pytest.mark.asyncio
+async def test_generated_clip_accounting_rehydrates_exact_cloud_measurement():
+    cloud = Cloud(b'')
+    service = _service(SimpleNamespace(), cloud)
+    source = {'artifact_id': 'clip-source', 'sha256': 'b' * 64,
+        'media_type': 'video/mp4', 'durable_uri': 'supabase://clip-source'}
+    sample = {'format': 'morpheus.video_samples/v1', 'source': source,
+        'clip_id': 'clip-one', 'measured_media': {'duration_ms': 5042, 'width': 854}}
+    manifest = await cloud.put(content=json.dumps(sample).encode(),
+        media_type='application/json', role='manifest')
+    record = {'timing': {'delivered_start_ms': 0, 'delivered_end_ms': 5042,
+        'returned_duration_ms': 5042}, 'video_samples_reference': manifest.reference()}
+    assert await service._clip_accounting({'project_id': 'project', 'user_id': 'owner'},
+        record, source, 'clip-one') == (
+            {'start_ms': 0, 'end_ms': 5042}, sample['measured_media'])
+    with pytest.raises(ProductionOutputError, match='differs from its cloud fact'):
+        await service._clip_accounting({'project_id': 'project', 'user_id': 'owner'},
+            record, {**source, 'sha256': 'c' * 64}, 'clip-one')
+    with pytest.raises(ProductionOutputError, match='timing differs'):
+        await service._clip_accounting({'project_id': 'project', 'user_id': 'owner'},
+            {**record, 'timing': {**record['timing'], 'returned_duration_ms': 5000}},
+            source, 'clip-one')

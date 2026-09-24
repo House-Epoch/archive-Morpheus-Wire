@@ -48,6 +48,36 @@ class ProductionOutput:
         return await self.client.rpc('morpheuswire_production_output_snapshot', {
             'p_project_id': identity['project_id'], 'p_owner_user_id': str(UUID(identity['user_id']))})
 
+    async def _clip_accounting(self, identity, record, artifact_reference, clip_id):
+        """Read mechanical timing from the generated fact or its exact sample manifest.
+
+        Early generated-media clips recorded the measured timing and immutable
+        sample reference before the output projection gained delivery fields.
+        The cloud sample manifest is the source of their measured media; never
+        infer it from a requested duration or a local file.
+        """
+        delivery, measured = record.get('delivery'), record.get('measured_media')
+        if not isinstance(delivery, dict) or not isinstance(measured, dict):
+            timing, sample_reference = record.get('timing'), record.get('video_samples_reference')
+            if not isinstance(timing, dict) or not isinstance(sample_reference, dict):
+                raise ProductionOutputError('Generated clip has no durable delivery measurement')
+            sample = await self._json(identity, sample_reference, 'manifest')
+            if (sample.get('format') != 'morpheus.video_samples/v1'
+                    or sample.get('source') != artifact_reference
+                    or sample.get('clip_id') != clip_id
+                    or not isinstance(sample.get('measured_media'), dict)):
+                raise ProductionOutputError('Generated clip sample evidence differs from its cloud fact')
+            measured = sample['measured_media']
+            delivery = {'start_ms': timing.get('delivered_start_ms'),
+                'end_ms': timing.get('delivered_end_ms')}
+            if timing.get('returned_duration_ms') != measured.get('duration_ms'):
+                raise ProductionOutputError('Generated clip timing differs from measured cloud evidence')
+        start, end, duration = delivery.get('start_ms'), delivery.get('end_ms'), measured.get('duration_ms')
+        if (type(start) is not int or type(end) is not int or type(duration) is not int
+                or not 0 <= start < end <= duration):
+            raise ProductionOutputError('Generated delivered interval is invalid')
+        return delivery, measured
+
     async def current(self, *, project_id: str, user_id: str, authoring_revision: str | None = None,
                       previews: bool = True) -> dict | None:
         identity = {'project_id': project_id, 'user_id': user_id}
@@ -217,12 +247,11 @@ class ProductionOutput:
                     if previews:
                         row['preview_url'] = await self.client.create_signed_url(artifact.bucket, artifact.object_key, expires_in=300)
                     if stage == 'clips':
-                        row.update(delivery=record['delivery'], measured_media=record['measured_media'],
+                        delivery, measured = await self._clip_accounting(identity, record,
+                            artifact.reference(), target)
+                        row.update(delivery=delivery, measured_media=measured,
                             video_decision_id=record['video_decision_id'],
                             selected_moments=record['selected_moments'])
-                        start, end = row['delivery']['start_ms'], row['delivery']['end_ms']
-                        if type(start) is not int or type(end) is not int or not 0 <= start < end <= row['measured_media']['duration_ms']:
-                            raise ProductionOutputError('Generated delivered interval is invalid')
                     predecessor = media_id(slot)
                 else:
                     prefix_complete = False

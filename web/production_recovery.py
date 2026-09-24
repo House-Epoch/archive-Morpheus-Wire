@@ -375,6 +375,44 @@ async def saved_media_recovery(
                     'resolution': {'action': 'resume_saved_work', 'stage': 'clips', 'attempt_ids': []}}
         except (KeyError, TypeError, ValueError, ArtifactError, PermissionError, FileNotFoundError):
             pass
+    # A generated clip can commit before the final assembly pass. Resume from
+    # current cloud facts when every authored slot and purchase is already
+    # settled; the lane loop will skip generated slots and re-enter assembly.
+    clip_assembly_fault = (
+        run.get('status') == 'ready' and stage == 'clips'
+        and result.get('run_id') == run['run_id']
+        and job.get('job_key') == 'video_generation' and job.get('status') == 'error'
+        and detail.get('format') == 'ms.director_runtime_diagnostic/v1'
+        and detail.get('run_id') == run['run_id'] and detail.get('stage') == 'clips'
+        and detail.get('error_type') == 'KeyError' and detail.get('error_code') == 'runtime_failed'
+        and any(site.get('path') == 'pipeline/production/autonomous_output.py'
+                and site.get('function') == 'assemble' for site in sites)
+        and any(site.get('path') == 'pipeline/production/output.py'
+                and site.get('function') == 'current' for site in sites)
+    )
+    if clip_assembly_fault:
+        try:
+            from pipeline.production.output import ProductionOutput
+            budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id,
+                run_id=run['run_id'])
+            attempts = await runs.client.select_rows('morpheuswire_production_attempts', filters={
+                'run_id': 'eq.' + run['run_id'], 'limit': '101'})
+            if (len(attempts) <= 100 and budget['state'] == 'authorized'
+                    and _same_frozen_revision(run['context']['revision_stamp'], budget['revision_stamp'])
+                    and detail['revision_stamp'] == budget['revision_stamp']
+                    and not any(row.get('status') in _PENDING | {'reserved'} for row in attempts)
+                    and all(row.get('status') == 'complete' and row.get('outcome') == 'delivered'
+                            for row in attempts if row.get('category') == 'video')):
+                projection = await ProductionOutput(runs.client).current(project_id=project_id,
+                    user_id=user_id, authoring_revision=run['context']['authoring_revision'],
+                    previews=False)
+                if (projection and projection['run_id'] == run['run_id']
+                        and not projection['stale'] and projection['frames_complete']
+                        and projection['clips_complete'] and projection['clips']):
+                    return {'message': 'Every generated clip is durable. Resume final assembly from the current cloud output without another media request.',
+                        'resolution': {'action': 'resume_saved_work', 'stage': 'clips', 'attempt_ids': []}}
+        except (KeyError, TypeError, ValueError, ArtifactError, PermissionError, FileNotFoundError):
+            pass
     # A cloud failure at the reservation RPC occurs before that attempt can
     # submit to a provider. Once the cloud contract or dependency is repaired,
     # a stopped worker must be able to resume its exact durable lane. Require

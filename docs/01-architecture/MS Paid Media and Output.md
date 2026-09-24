@@ -112,6 +112,14 @@ ordered intents, predecessor lineage and still-current frame dependencies.
 Pending, rejected, superseded or stale outputs have no preview URL. Preview
 reads validate immutable artifact metadata without downloading every MP4 on
 each Studio poll. Exports read and hash-check the complete Storage bytes.
+Generated clips carry the measured media properties and complete delivery
+interval alongside the immutable video sample manifest. Earlier generated-media
+facts that stored only `timing` and `video_samples_reference` remain readable:
+the output projection recovers their measurement from that exact cloud manifest,
+checks its source clip identity and duration, and never substitutes the requested
+duration. Once every generated slot and provider attempt is durably complete, a
+failed assembly may resume from the same output projection without submitting
+another media request.
 
 Studio Frames, Timeline and Output use this projection after rollout is
 enabled. The image ZIP, storyboard PDF, clip ZIP and final film require every
