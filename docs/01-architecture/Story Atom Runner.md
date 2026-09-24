@@ -1,4 +1,15 @@
 
+## Pin eefaf48 (2026-09-24)
+
+Story Atom #148 repairs the next live canary boundary: wave 4 `page_agent`
+emitted exact grid row labels such as `r0001` in edge `span` endpoints, while
+the writer expected JSON integers. Page Emit now requires an integer row pair.
+The writer accepts existing exact fixed-width row labels as the same row
+numbers without shifting or inventing source evidence. Malformed and reversed
+spans still fail. Morpheus reads the preserved run report and classifies this
+failure separately from generic incomplete authorship, preserving the first
+wave, agent and edge path for system repair.
+
 ## Pin 1b006f5 (2026-09-24)
 
 Story Atom #147 binds source extent owners to the current normalized grid row
@@ -56,8 +67,9 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 # Story Atom Runner
 
 The current integration pins merged Story Atom main
-`1b006f502ee5b7dcea514a71fcf7dce26d845423` (source grid bounds in
-source-owner asks and source-safe wardrobe handoff; model-facing `has_more` and thematic `extent` remain removed;
+`eefaf482161ccfa5897626fecdd3a53a0b3fd510` (page edge span contract,
+source grid bounds in source-owner asks and source-safe wardrobe handoff;
+model-facing `has_more` and thematic `extent` remain removed;
 assignment-owned Director content v2 from `0fceb83` remains).
 Morpheus runs its ordinary CLI
 through the cloud submission journal: exact request/checkpoint persistence before

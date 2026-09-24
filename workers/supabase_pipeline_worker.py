@@ -6659,6 +6659,8 @@ def _classify_failure_cause(
         return "storyatom_outcome_unknown"
     if return_code == 2 and "source_extent_bounds" in joined_all:
         return "storyatom_source_extent_invalid"
+    if return_code == 2 and "source_edge_span_invalid" in joined_all:
+        return "storyatom_edge_span_invalid"
     if return_code == 2 and "authoring_incomplete:" in joined_all:
         return "storyatom_authoring_incomplete"
     # Story Atom exits 2 when an authoring wave found a problem it refuses to
@@ -6773,6 +6775,33 @@ def _story_atom_source_extent_failure(project_dir: Path) -> dict[str, str] | Non
                                 "subject": str(call.get("target") or "main"),
                                 "code": "SOURCE_EXTENT_BOUNDS",
                                 "path": match.group(1),
+                            }
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return None
+    return None
+
+
+def _story_atom_edge_span_failure(project_dir: Path) -> dict[str, str] | None:
+    """Locate a refused edge span in the vendor's preserved run report."""
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        sandbox = find_sandbox_dir(project_dir)
+        if sandbox is None:
+            return None
+        report = json.loads((sandbox / "run_report.json").read_text(encoding="utf-8"))
+        for wave in report.get("waves", []):
+            for agent in wave.get("agents", []):
+                for call in agent.get("by_call", []):
+                    for problem in call.get("blocking_problems", []):
+                        match = re.search(r"edges\[(\d+)\] carries invalid span", str(problem))
+                        if match:
+                            return {
+                                "wave": str(wave.get("wave") or ""),
+                                "agent": str(agent.get("agent") or ""),
+                                "subject": str(call.get("target") or "main"),
+                                "code": "SOURCE_EDGE_SPAN_INVALID",
+                                "path": f"edges[{match.group(1)}].span",
                             }
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
         return None
@@ -11571,11 +11600,14 @@ async def _run_claimed_job_body(
             # the stderr format doesn't match the v2 header regex.
             status_failure_line = _story_atom_status_failure_line(project_dir)
             source_extent_failure = _story_atom_source_extent_failure(project_dir)
+            edge_span_failure = _story_atom_edge_span_failure(project_dir)
             classification_stdout = list(stdout_tail)
             if status_failure_line:
                 classification_stdout.append(status_failure_line)
             if source_extent_failure:
                 classification_stdout.append(source_extent_failure["code"])
+            if edge_span_failure:
+                classification_stdout.append(edge_span_failure["code"])
             report_failure_cause = (
                 str(media_cli_report.get("failure_cause") or "").strip()
                 if isinstance(media_cli_report, dict)
@@ -11599,6 +11631,8 @@ async def _run_claimed_job_body(
             failure_payload["failure_cause"] = failure_cause
             if failure_cause == "storyatom_source_extent_invalid" and source_extent_failure:
                 failure_payload["storyAtomSourceExtentFailure"] = source_extent_failure
+            if failure_cause == "storyatom_edge_span_invalid" and edge_span_failure:
+                failure_payload["storyAtomEdgeSpanFailure"] = edge_span_failure
             checkpoint_retry_limit = _AUTOMATIC_CHECKPOINT_RETRY_LIMITS.get(
                 failure_cause
             )
@@ -11917,6 +11951,16 @@ async def _run_claimed_job_body(
                         "retryable": False, "repair_classification": "source_extent_contract"})
                     failure_message = (
                         "Story authoring cited source rows outside the original document"
+                        + (f" at {where}" if where else "")
+                        + ". The authored output is preserved for source-level repair."
+                    )
+                elif failure_cause == "storyatom_edge_span_invalid":
+                    finding = edge_span_failure or {}
+                    where = " ".join(str(finding.get(key) or "") for key in ("wave", "agent", "subject")).strip()
+                    failure_payload.update({"requires_user_input": False, "recovery_mode": "system",
+                        "retryable": False, "repair_classification": "edge_span_contract"})
+                    failure_message = (
+                        "Story authoring emitted an invalid source span on an edge"
                         + (f" at {where}" if where else "")
                         + ". The authored output is preserved for source-level repair."
                     )

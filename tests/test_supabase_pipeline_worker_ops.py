@@ -2398,6 +2398,24 @@ def test_preserved_source_extent_refusal_keeps_its_first_boundary(tmp_path, monk
     assert worker._classify_failure_cause(stderr, 1, [finding["code"]]) == "unknown"
 
 
+def test_preserved_page_edge_span_refusal_is_not_generic_authoring(tmp_path, monkeypatch) -> None:
+    from pipeline.storyatom import v15_graph
+
+    monkeypatch.setattr(v15_graph, "find_sandbox_dir", lambda _project: tmp_path)
+    (tmp_path / "run_report.json").write_text(json.dumps({"waves": [{
+        "wave": "4", "agents": [{"agent": "page_agent", "by_call": [{
+            "target": None, "blocking_problems": [
+                "page_agent: edges[0] carries invalid span ['r0001', 'r0001']; edge written without span"
+            ]
+        }]}]
+    }]}), encoding="utf-8")
+    finding = worker._story_atom_edge_span_failure(tmp_path)
+    assert finding == {"wave": "4", "agent": "page_agent", "subject": "main",
+                       "code": "SOURCE_EDGE_SPAN_INVALID", "path": "edges[0].span"}
+    stderr = ["AuthoringWaveFailed: authoring_incomplete: wave 4: page_agent:main"]
+    assert worker._classify_failure_cause(stderr, 2, [finding["code"]]) == "storyatom_edge_span_invalid"
+
+
 def test_parse_marker_reads_clip_render_activity_counter() -> None:
     parsed = worker._parse_marker(
         "[ACTIVITY] kind=clip id=clip_scene_0003 action=render done=2 total=7"
