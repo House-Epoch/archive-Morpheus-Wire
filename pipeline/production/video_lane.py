@@ -30,6 +30,9 @@ def validate_default_lane(lane: dict, *, revision_stamp: dict, director_contract
     if (not isinstance(item, dict) or item.get('format') != INTENT_MARKER
             or not required.issubset(item) or any(not isinstance(item.get(key), list)
                 for key in ('chr_ids', 'offscreen_entity_ids', 'required_variant_ids', 'locks', 'allowed_changes'))
+            or not item['chr_ids']
+            or any(not isinstance(identity, str) or not identity.strip() for identity in item['chr_ids'])
+            or len(item['chr_ids']) != len(set(item['chr_ids']))
             or not all(isinstance(item.get(key), str) and item[key].strip()
                 for key in ('clip_id', 'scene_id', 'look_snapshot_id'))
             or not isinstance(item.get('brief'), str) or not item['brief'].strip()):
@@ -60,6 +63,9 @@ def default_video_lane(*, run_id: str, revision_stamp: dict, scene_id: str,
             or type(preferred_duration_ms) is not int
             or not 1000 <= preferred_duration_ms <= maximum_duration_ms):
         raise VideoLaneError('Preferred video duration must fit the authorized run duration bound')
+    if not chronology_ids or any(not isinstance(identity, str) or not identity.strip()
+                                  for identity in chronology_ids):
+        raise VideoLaneError('Default video assignment requires exact accepted Story Atom chronology IDs')
     run_uuid = UUID(run_id)
     clip_id = 'clip_' + uuid5(run_uuid, 'morpheus.default_video_lane/v1').hex
     duration_authority = ({'mode': 'director_selectable', 'fixed_ms': None,

@@ -21,7 +21,8 @@ from pipeline.directing.media import (
     _dimensions,
     _json,
 )
-from pipeline.directing.prompts import AssembledDirector, DirectorInputError, assemble
+from pipeline.directing.prompts import (AssembledDirector, DirectorInputError,
+    SEMANTICS_RELEASES, VIDEO_RELEASE, assemble)
 from pipeline.directing.video_samples import VideoEvidenceLimits
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.directing.contract_version import type_for, require_same_version
@@ -81,7 +82,7 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
     if 'renderer_projection' in value['EXECUTION']:
         from pipeline.directing.renderer_projection import validate_policy
         validate_policy(value['EXECUTION']['renderer_projection'])
-    if value['CALL']['prompt_release'] not in {'ms.video-tools/2.0.0', 'ms.director-semantics/2.0.2', 'ms.director-semantics/2.0.3'} or value['PROJECT'].get('project_id') != project_id:
+    if value['CALL']['prompt_release'] not in {VIDEO_RELEASE, *SEMANTICS_RELEASES} or value['PROJECT'].get('project_id') != project_id:
         raise DirectorInputError('Video preparation requires v2 and the exact authorized project')
     context, intent = value['CALL']['context_manifest'], value['TARGET_CLIP'].get('intent')
     require_same_version(value['CALL'], intent)
@@ -101,7 +102,7 @@ async def prepare_video_director(*, cloud: CloudArtifacts, project_id: str, user
     selected = tuple(ImageSelection(dict(row.reference), tuple(row.source_ids), tuple(row.allowed_reference_roles))
                      for row in selections)
     moment_contract = value['CALL'].get('selected_moment_video_contract') == 'morpheus.selected_moment_video/v1'
-    if ((value['CALL'].get('prompt_release') in {'ms.director-semantics/2.0.2', 'ms.director-semantics/2.0.3'}
+    if ((value['CALL'].get('prompt_release') in SEMANTICS_RELEASES
             or value['CALL'].get('director_contract_version') == 'storyatom.director_semantics/v2')
             and not moment_contract):
         raise DirectorInputError('Current V2 video authority requires selected-moment authority')

@@ -29,11 +29,17 @@ def test_default_lane_is_run_bound_single_standalone_preferred_duration_assignme
     assert intent['brief'] == 'A quiet handoff.'
 
 
+def test_default_lane_rejects_missing_accepted_chronology_before_persisting():
+    with pytest.raises(ValueError, match='Story Atom chronology IDs'):
+        default_video_lane(run_id=str(uuid4()), revision_stamp={'story_revision': 'story-1'},
+            scene_id='scene-1', look={'snapshot_id': 'look-1'}, chronology_ids=[])
+
+
 @pytest.mark.parametrize('change', ['scene', 'duration', 'brief', 'revision', 'clip_count'])
 def test_default_lane_rejects_changed_assignment_or_revision(change):
     revision = {'story_revision': 'story-1', 'board_revision': 'board-2'}
     lane = default_video_lane(run_id=str(uuid4()), revision_stamp=revision, scene_id='scene-1',
-        look={'snapshot_id': 'look-1'}, chronology_ids=[])
+        look={'snapshot_id': 'look-1'}, chronology_ids=['chr-1'])
     broken = deepcopy(lane)
     if change == 'scene':
         broken['clip_intents'][0]['scene_id'] = ''
@@ -72,12 +78,13 @@ async def test_finished_frame_run_attaches_default_lane_once(monkeypatch):
     monkeypatch.setattr(runs_module, 'ProductionRuns', lambda _persistence: SimpleNamespace(attach=attached))
 
     await runtime._ensure_default_video_lane({'finished': {'frame_budget': 1}}, [
-        {'chronology_context': {'chronology_ids': ['chr-1']}}])
+        {'chronology_context': {'chr_id': 'chr-1'}}])
 
     lane = runtime.put.await_args.args[0]
     assert lane['planner'] == 'morpheus.default_video_lane/v1'
     assert lane['revision_stamp'] == runtime.context['authorized_revision_stamp']
     assert lane['clip_intents'][0]['brief'] == 'A short reveal.'
+    assert lane['clip_intents'][0]['chr_ids'] == ['chr-1']
     assert attached.await_args.kwargs['expected_version'] == 3
     assert attached.await_args.kwargs['refs'] == {'clip_lane': reference}
     assert runtime.context['refs']['clip_lane'] == reference

@@ -53,13 +53,15 @@ fence, and attempt-identity checks remain on the normal reservation path.
   schemas. Unknown versions or disagreement between run, intent, task and
   response fail validation.
 - Prompt release and director input contract version are separate facts. Prompt
-  release `ms.director-semantics/2.0.3` selects immutable Morpheus instruction
-  text with the complete VideoToolDecisionV2 Emit shape by hash; the frozen
+  release `ms.director-semantics/2.0.4` selects immutable Morpheus instruction
+  text with the complete VideoToolDecisionV2 Emit shape, nonempty chronology
+  IDs, and the exact `cut`/`dissolve`/`continue` transition enum by hash; the frozen
   director input version selects its structured decision contract. The
-  `ms.directors/1.1.0` video leaf and `ms.director-semantics/2.0.2` release
+  `ms.directors/1.1.0` video leaf and `ms.director-semantics/2.0.2` and
+  `2.0.3` releases
   remain archived byte-for-byte for paid request restoration. A settled
   malformed 2.0.2 reply retains its paid evidence; Story Atom reports the
-  exact shape pointer and a bounded contract-repair successor uses 2.0.3.
+  exact shape pointer and a bounded contract-repair successor uses the current release.
   Both semantic prompt releases use the same thin image/video renderer
   projection; pinning 2.0.2 never switches back to legacy authored-intent
   fields. An exact preflight failure from that older switch can resume only
@@ -70,6 +72,17 @@ fence, and attempt-identity checks remain on the normal reservation path.
   require an obsolete observer commitment. Reviewed legacy runs still use the
   held commitment path. The rewrite row's unique predecessor identity and
   deterministic successor ID make repeated claims idempotent.
+- Default clip assignments copy `chr_id` from accepted Frame Director moments,
+  and refuse an empty chronology before the lane is attached. Historical
+  generated-media replies with an empty default assignment may be projected
+  only from the exact selected committed moments. A first clip's explicit
+  no-incoming-transition response may be represented as `continue`. The raw
+  settled provider observation remains immutable; a separate content-addressed
+  decision and provenance manifest record the exact changed paths and source
+  reference. Existing rewrite successors are replayed before a changed prompt
+  can reserve another call, and the video decision records the paid successor
+  that supplied its direction. No creative field or provider selection is
+  supplied by this path.
 - Image prompt prefix is a legacy renderer convention. A previous-frame edit
   under an absent/legacy Story Atom contract must use the exact prefix. V2
   compiles structured direction and the Director-authored renderer prompt

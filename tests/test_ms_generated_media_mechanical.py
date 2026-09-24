@@ -77,6 +77,35 @@ async def test_contract_repair_remint_uses_one_deterministic_attempt(monkeypatch
     assert director.reserve.await_args.kwargs['purpose'] == 'contract_repair'
 
 
+@pytest.mark.asyncio
+async def test_clip_recovery_replays_bound_successor_before_any_new_remint():
+    runtime = DirectorRuntime.__new__(DirectorRuntime)
+    predecessor, successor = str(uuid4()), str(uuid4())
+    runtime.identity = {'project_id': 'project', 'user_id': str(uuid4()), 'run_id': str(uuid4())}
+    runtime.fence = {'job_id': str(uuid4()), 'fence_token': str(uuid4()), 'fence_version': 1}
+    runtime.client = SimpleNamespace(select_rows=AsyncMock(return_value=[{
+        'predecessor_id': predecessor, 'attempt_id': successor,
+        'input_reference': {'artifact_id': 'saved-input'}}]))
+    runtime._attempt_exists = AsyncMock(return_value=True)
+    runtime._stored_request = AsyncMock(return_value={'input_reference': {'artifact_id': 'saved-input'}})
+    runtime._prepare_target = AsyncMock(side_effect=AssertionError('new prompt cannot skip saved repair'))
+    prepared = _prepared_instruction('b' * 64)
+    director = SimpleNamespace(restore_input=AsyncMock(return_value=prepared),
+        execute=AsyncMock(return_value={'status': 'direction_ready', 'attempt': {'id': successor}}),
+        reserve=AsyncMock())
+    runtime.directors = {'clips': director}
+    paid = _delivered_contract_failure(attempt={'id': predecessor,
+        'status': 'complete', 'outcome': 'delivered'})
+    result = await runtime._frame_prompt_remint(paid, restored=_prepared_instruction('a' * 64),
+        target='clip_one', revision={'board_revision': 'board-1'}, intent={'clip_id': 'clip_one'},
+        state={'slots': []}, index=0, stage='clips')
+    assert result['attempt_id'] == successor
+    assert result['input_ref'] == {'artifact_id': 'saved-input'}
+    director.execute.assert_awaited_once_with(**runtime.identity, **runtime.fence,
+        attempt_id=successor)
+    director.reserve.assert_not_awaited()
+
+
 def test_partial_assembly_report_is_durable_and_resumable():
     failure = AssemblyIncomplete(
         'clip export failed', kind='clips', completed_kinds=['images', 'storyboard'],

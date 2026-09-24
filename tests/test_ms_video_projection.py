@@ -15,7 +15,7 @@ import pytest
 from pipeline.directing import video_compile as module
 from pipeline.directing.media import ImageSelection
 from pipeline.directing.prompts import VIDEO_SPEC
-from pipeline.directing.prompts import SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE
+from pipeline.directing.prompts import SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE, LEGACY_SEMANTICS_RELEASE
 from pipeline.directing.video_media import prepare_video_director
 from pipeline.directing.video_routes import (
     VideoProfileError,
@@ -80,7 +80,7 @@ async def test_real_six_subject_catalog_fits_without_losing_facts_look_or_state_
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('release', [PREVIOUS_SEMANTICS_RELEASE, SEMANTICS_RELEASE])
+@pytest.mark.parametrize('release', [LEGACY_SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE, SEMANTICS_RELEASE])
 async def test_semantics_six_subject_fat_catalog_stays_within_seedance_ceiling(monkeypatch, release):
     prepared, decision, task = await real_catalog_input(monkeypatch)
     sentinel = 'CANONICAL_DESCRIPTION_NOT_FOR_PROVIDER_' * 200

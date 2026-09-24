@@ -793,3 +793,44 @@ class PaidVideoDirector(PaidImageDirector):
     async def validate_output(self, prepared, envelope: dict) -> None:
         from pipeline.directing.decision import validate_video_direction
         await validate_video_direction(prepared, envelope)
+
+    async def execute(self, **kwargs) -> dict:
+        result = await super().execute(**kwargs)
+        source_error = result.get('source_error') or {}
+        if (result.get('status') != 'needs_input'
+                or result.get('reason') != 'storyatom_invalid_shape'
+                or source_error.get('pointer') not in {
+                    '/envelope/result/chr_ids', '/envelope/result/transition'}
+                or not isinstance(result.get('output_reference'), dict)):
+            return result
+        attempt = result['attempt']
+        if (attempt.get('status') != 'complete' or attempt.get('outcome') != 'delivered'
+                or attempt.get('artifact_id') != result['output_reference'].get('artifact_id')):
+            return result
+        project_id, user_id = kwargs['project_id'], kwargs['user_id']
+        prepared, _ = await self._restore(project_id, user_id, attempt)
+        original, raw = await self.cloud.read(project_id=project_id, user_id=user_id,
+            artifact_id=attempt['artifact_id'], maximum_bytes=self.limits.max_total_bytes)
+        if original.reference() != result['output_reference'] or original.role != 'observation':
+            return result
+        from pipeline.directing.video_decision_projection import FORMAT, project_paid_video_decision
+        projection = project_paid_video_decision(prepared, json.loads(raw))
+        if projection is None:
+            return result
+        decision, changes = projection
+        try:
+            await self.validate_output(prepared, decision)
+        except (HandoffContractError, DirectorInputError):
+            return result
+        projected = await self.cloud.put(project_id=project_id, user_id=user_id,
+            content=canonical(decision), media_type='application/json', role='observation')
+        evidence = {'format': FORMAT, 'run_id': attempt['run_id'],
+            'attempt_id': attempt['id'], 'input_reference': attempt['input_manifest'],
+            'source_reference': original.reference(), 'projected_reference': projected.reference(),
+            'changed_paths': changes}
+        provenance = await self.cloud.put(project_id=project_id, user_id=user_id,
+            content=canonical(evidence), media_type='application/json', role='manifest')
+        return {'status': self.ready_status, 'attempt': attempt,
+            'output_reference': projected.reference(),
+            'source_output_reference': original.reference(),
+            'projection_reference': provenance.reference()}

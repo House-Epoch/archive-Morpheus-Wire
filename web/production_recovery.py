@@ -145,7 +145,7 @@ async def _saved_observation(runs, *, project_id, user_id, run, result, detail):
 
 async def _saved_clip_emit_repair(runs, *, project_id, user_id, run, job, result, detail):
     """Offer one new prompt for an exact settled malformed clip decision."""
-    from pipeline.directing.prompts import SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE
+    from pipeline.directing.prompts import SEMANTICS_RELEASE, LEGACY_SEMANTICS_RELEASE
 
     if (run.get('status') != 'ready' or job.get('job_key') != 'video_generation'
             or job.get('status') != 'error' or result.get('run_id') != run['run_id']
@@ -184,17 +184,83 @@ async def _saved_clip_emit_repair(runs, *, project_id, user_id, run, job, result
         task = json.loads(supplied['task_json'])
         if (request.get('format') != 'morpheus.paid_video_director/v2'
                 or supplied.get('format') != 'morpheus.video_director_input/v2'
-                or supplied.get('prompt_release') != PREVIOUS_SEMANTICS_RELEASE
-                or task['CALL'].get('prompt_release') != PREVIOUS_SEMANTICS_RELEASE
+                or supplied.get('prompt_release') != LEGACY_SEMANTICS_RELEASE
+                or task['CALL'].get('prompt_release') != LEGACY_SEMANTICS_RELEASE
                 or task['CALL'].get('director_contract_version') != 'storyatom.director_semantics/v2'
                 or task['CALL'].get('selected_moment_video_contract') != 'morpheus.selected_moment_video/v1'
                 or task['TARGET_CLIP']['intent']['clip_id'] != detail['target_id']
-                or SEMANTICS_RELEASE == PREVIOUS_SEMANTICS_RELEASE):
+                or SEMANTICS_RELEASE == LEGACY_SEMANTICS_RELEASE):
             return None
     except (KeyError, TypeError, ValueError, ArtifactError, PermissionError, FileNotFoundError):
         return None
     return {'message': ('The saved Video Director reply omitted required contract fields. '
             'Resume keeps that paid reply and requests one bounded contract repair under the current agent instructions.'),
+        'resolution': {'action': 'resume_saved_work', 'stage': 'clips', 'attempt_ids': [identity]}}
+
+
+async def _saved_clip_projection(runs, *, project_id, user_id, run, job, result, detail):
+    """Preview a deterministic projection from settled bytes and frame facts."""
+    if (run.get('status') != 'ready' or job.get('job_key') != 'video_generation'
+            or job.get('status') != 'error' or result.get('run_id') != run['run_id']
+            or result.get('stage') != 'clips' or detail.get('format') != 'ms.director_pending/v1'
+            or detail.get('provider_reason') != 'storyatom_invalid_shape'
+            or (detail.get('source_error') or {}).get('code') != 'INVALID_SHAPE'
+            or (detail.get('source_error') or {}).get('pointer') not in {
+                '/envelope/result/chr_ids', '/envelope/result/transition'}
+            or detail.get('target_id') != result.get('target_id')):
+        return None
+    try:
+        import json
+        from types import SimpleNamespace
+        from pipeline.directing.video_decision_projection import project_paid_video_decision
+        from pipeline.storyatom.contracts import contract_call
+        identity = str(UUID(detail['attempt_id']))
+        attempts = await runs.client.select_rows('morpheuswire_production_attempts', filters={
+            'run_id': 'eq.' + run['run_id'], 'limit': '101'})
+        matching = [row for row in attempts if row['id'] == identity]
+        directors = [row for row in attempts if row.get('target_id') == detail['target_id'] + ':director']
+        if (len(attempts) > 100 or len(matching) != 1 or not 1 <= len(directors) <= 2
+                or any(row.get('status') in _PENDING | {'reserved'} for row in attempts)
+                or any(row.get('category') == 'video' and row.get('status') != 'canceled'
+                       for row in attempts)):
+            return None
+        if len(directors) == 2:
+            rewrites = await runs.client.select_rows('morpheuswire_clip_director_rewrites', filters={
+                'attempt_id': 'eq.' + identity, 'limit': '2'})
+            if (len(rewrites) != 1 or rewrites[0]['predecessor_id']
+                    != next((row['id'] for row in directors if row['id'] != identity), None)):
+                return None
+        attempt = matching[0]
+        budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id,
+            run_id=run['run_id'])
+        if (attempt['run_id'] != run['run_id'] or attempt['category'] != 'agent'
+                or attempt['target_id'] != detail['target_id'] + ':director'
+                or attempt['status'] != 'complete' or attempt['outcome'] != 'delivered'
+                or attempt['artifact_id'] != detail['output_reference']['artifact_id']
+                or budget['state'] != 'authorized'
+                or attempt['revision_stamp'] != budget['revision_stamp']
+                or not _same_frozen_revision(run['context']['revision_stamp'], budget['revision_stamp'])):
+            return None
+        request = await runs._json(project_id, user_id, attempt['input_manifest'], 'manifest')
+        supplied = await runs._json(project_id, user_id, request['input_reference'], 'manifest')
+        raw = await runs._json(project_id, user_id, detail['output_reference'], 'observation')
+        if (request.get('format') != 'morpheus.paid_video_director/v2'
+                or supplied.get('format') != 'morpheus.video_director_input/v2'):
+            return None
+        prepared = SimpleNamespace(assembled=SimpleNamespace(
+            prompt_release=supplied['prompt_release'], task_json=supplied['task_json']))
+        projection = project_paid_video_decision(prepared, raw)
+        if projection is None:
+            return None
+        await contract_call({'operation': 'validate', 'type': 'VideoToolDecisionV2',
+            'value': projection[0]})
+    except (KeyError, TypeError, ValueError, ArtifactError, PermissionError, FileNotFoundError):
+        return None
+    except Exception:
+        # A schema subprocess failure or any ambiguous cloud state offers no retry.
+        return None
+    return {'message': ('The saved Video Director reply can be projected from the accepted frame chronology '
+            'and the first-clip transition enum. Resume preserves its paid source and records both artifacts.'),
         'resolution': {'action': 'resume_saved_work', 'stage': 'clips', 'attempt_ids': [identity]}}
 
 
@@ -219,6 +285,10 @@ async def saved_media_recovery(
         "message": _operator_message(detail, run_id=run["run_id"], stage=stage),
         "resolution": {"action": "operator_attention"},
     }
+    clip_projection = await _saved_clip_projection(runs, project_id=project_id, user_id=user_id,
+        run=run, job=job, result=result, detail=detail)
+    if clip_projection:
+        return clip_projection
     clip_emit = await _saved_clip_emit_repair(runs, project_id=project_id, user_id=user_id,
         run=run, job=job, result=result, detail=detail)
     if clip_emit:
@@ -317,7 +387,7 @@ async def saved_media_recovery(
     )
     if old_semantics_preflight:
         try:
-            from pipeline.directing.prompts import PREVIOUS_SEMANTICS_RELEASE
+            from pipeline.directing.prompts import LEGACY_SEMANTICS_RELEASE
             import json
             attempts = await runs.client.select_rows('morpheuswire_production_attempts', filters={
                 'run_id': 'eq.' + run['run_id'], 'limit': '101'})
@@ -340,8 +410,8 @@ async def saved_media_recovery(
                 task = json.loads(supplied['task_json'])
                 if (paid.get('format') == 'morpheus.paid_video_director/v2'
                         and supplied.get('format') == 'morpheus.video_director_input/v2'
-                        and supplied.get('prompt_release') == PREVIOUS_SEMANTICS_RELEASE
-                        and task['CALL'].get('prompt_release') == PREVIOUS_SEMANTICS_RELEASE
+                        and supplied.get('prompt_release') == LEGACY_SEMANTICS_RELEASE
+                        and task['CALL'].get('prompt_release') == LEGACY_SEMANTICS_RELEASE
                         and task['TARGET_CLIP']['intent']['clip_id'] + ':director' == settled[0]['target_id']):
                     return {'message': 'Video preparation stopped on an older pinned contract before a new request. Resume uses the saved lane and existing authorization.',
                         'resolution': {'action': 'resume_saved_work', 'stage': 'clips', 'attempt_ids': []}}

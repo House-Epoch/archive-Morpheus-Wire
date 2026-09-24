@@ -772,8 +772,12 @@ class DirectorRuntime:
         from pipeline.production.spend_envelope import plan_generated_video_ms_fuse
         authorized_video_ms = plan_generated_video_ms_fuse(self.context['plan'])
         maximum_video_ms = min(8000, (authorized_video_ms // 1000) * 1000)
-        chronology_ids = [identity for row in moments
-            for identity in (row.get('chronology_context') or {}).get('chronology_ids', [])]
+        chronology_ids = []
+        for row in moments:
+            context = row.get('chronology_context') or {}
+            if context.get('chr_id'):
+                chronology_ids.append(context['chr_id'])
+            chronology_ids.extend(context.get('chronology_ids') or [])
         lane = default_video_lane(run_id=self.context['run_id'],
             revision_stamp=self.context.get('authorized_revision_stamp') or self.context['revision_stamp'],
             scene_id=scene_id, look=look, chronology_ids=chronology_ids,
@@ -837,6 +841,40 @@ class DirectorRuntime:
             return None
         if not settled_frame_director_contract_failure(directed):
             return None
+        predecessor = (directed.get('attempt') or {}).get('id')
+        director = self.directors[stage]
+        if stage == 'clips' and isinstance(predecessor, str):
+            # A changed release must first replay an already bound successor.
+            # Otherwise every deploy would skip paid, settled repair evidence
+            # and try to mint another request from the original predecessor.
+            rewrites = await self.client.select_rows('morpheuswire_clip_director_rewrites', filters={
+                'predecessor_id': 'eq.' + predecessor, 'limit': '2'})
+            if len(rewrites) > 1:
+                raise DirectorInputError('Clip Director rewrite predecessor is ambiguous')
+            if rewrites:
+                successor = rewrites[0]['attempt_id']
+                if await self._attempt_exists(successor):
+                    request = await self._stored_request(successor, category='agent',
+                        target_id=target + ':director')
+                    input_ref = request['input_reference']
+                else:
+                    # The rewrite claim and reservation are separate durable
+                    # steps. A worker can die between them; reuse its exact
+                    # cloud input and deterministic successor ID.
+                    input_ref = rewrites[0]['input_reference']
+                prepared = await director.restore_input(
+                    project_id=self.identity['project_id'], user_id=self.identity['user_id'],
+                    input_reference=input_ref)
+                if not await self._attempt_exists(successor):
+                    await self._ensure_postpaid_affordability()
+                    await director.reserve(**self.identity, attempt_id=successor,
+                        input_reference=input_ref, route=director_route(self.config),
+                        usage_job_id=self.context['usage_job_id'], repair=True,
+                        purpose='contract_repair')
+                fresh = await director.execute(**self.identity, **self.fence,
+                    attempt_id=successor)
+                return {'directed': fresh, 'prepared': prepared, 'input_ref': input_ref,
+                    'attempt_id': successor}
         live = await self._prepare_target(stage, intent, state, index)
         live_sha = getattr(getattr(live, 'assembled', None), 'instruction_sha256', None)
         recorded_sha = getattr(getattr(restored, 'assembled', None), 'instruction_sha256', None)
@@ -845,7 +883,6 @@ class DirectorRuntime:
         suffix = '_prompt_' + live_sha[:16]
         if target.endswith(suffix):
             return None
-        predecessor = (directed.get('attempt') or {}).get('id')
         if stage == 'clips':
             pointer = directed.get('field_path')
             code = directed.get('upstream_code')
@@ -859,7 +896,6 @@ class DirectorRuntime:
             remint_id = live_emit_clip_attempt_id(predecessor, live_sha)
         else:
             remint_id = await self.attempt_id(target + suffix, 'director', revision)
-        director = self.directors[stage]
         if await self._attempt_exists(remint_id):
             request = await self._stored_request(remint_id, category='agent', target_id=target + ':director')
             prepared = await director.restore_input(
@@ -1017,10 +1053,10 @@ class DirectorRuntime:
                     directed = adopted['directed']
                     prepared = adopted['prepared']
                     input_ref = adopted['input_ref']
-                    # Video reserve must name that director. The successor
-                    # preserves the settled direction attempt identity.
-                    if stage != 'clips':
-                        director_id = adopted['attempt_id']
+                    # Selected video decisions and generated-media receipts
+                    # must name the same paid attempt that supplied this
+                    # decision, including a restored contract-repair successor.
+                    director_id = adopted['attempt_id']
             if directed['status'] != 'direction_ready':
                 return await self._pending(directed, stage, target, completed, total)
             await self._settle_postpaid_operation(
@@ -1063,10 +1099,14 @@ class DirectorRuntime:
                     ], available)
                     video_decision_id = str(uuid5(UUID(self.context['run_id']),
                         'video-decision/v1:' + decision_ref['artifact_id']))
+                    decision_record = {'decision_id': video_decision_id, 'reference': decision_ref}
+                    if directed.get('projection_reference'):
+                        decision_record['source_output_reference'] = directed['source_output_reference']
+                        decision_record['projection_reference'] = directed['projection_reference']
                     await self.video_decisions.append(**self.identity, clip_id=target, position=index+1,
                         intent_sha256=digest(intent), decision_id=video_decision_id,
                         turn_attempt_id=director_id, input_reference=input_ref,
-                        decision_reference={'decision_id': video_decision_id, 'reference': decision_ref},
+                        decision_reference=decision_record,
                         selected_moments=selected_video_moments, revision_stamp=revision, **self.fence)
             prospective_media_id = (str(uuid5(UUID(video_decision_id), 'video-render/v1'))
                 if stage == 'clips' and video_decision_id else await self.attempt_id(target, 'render', revision))
