@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from types import SimpleNamespace
 
@@ -57,6 +58,13 @@ def test_package_retry_never_rebuys_completed_authorship(checkpoint,monkeypatch)
     packages = []
     def package(**kwargs):
         packages.append(kwargs)
+        graph = checkpoint/'graph'
+        graph.mkdir(exist_ok=True)
+        (graph/'generation_packages.comic.json').write_text(json.dumps({
+            'format': 'storyatom.generation_packages.v1',
+            'scope': 'comic', 'authoring_revision': 'sha256:complete',
+            'packages': [], 'gaps': [],
+        }), encoding='utf-8')
         return SimpleNamespace(ok=True)
     engine = SimpleNamespace(run_waves=lambda **kwargs: paid.append(kwargs),package=package)
     for _ in range(2):
