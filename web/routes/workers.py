@@ -346,6 +346,11 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         a retry with them must not reserve the already-complete remainder of the
         stage.
         """
+        # Director frames and clips resume from their durable board and exact
+        # paid-attempt ledger. Story Atom failed-item IDs are not Director
+        # decision IDs; passing them as `only` rejects pre-decision failures.
+        if _director_bound_job(row) and worker_id in {'frame_generation', 'video_generation'}:
+            return None
         payload = (
             row.get("payload")
             if isinstance(row, dict) and isinstance(row.get("payload"), dict)

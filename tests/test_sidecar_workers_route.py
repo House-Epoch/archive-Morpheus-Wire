@@ -1010,7 +1010,23 @@ def test_director_frame_retry_does_not_write_a_legacy_stage_grant(tmp_path: Path
 
     assert response.status_code == 200, response.text
     assert [name for name, _ in calls if name == "authorize_spend"] == []
-    assert any(name == "spawn" for name, _ in calls)
+    spawn = next(payload for name, payload in calls if name == 'spawn')
+    assert 'retry_targets' not in spawn[2]
+
+
+def test_director_video_retry_resumes_its_cloud_lane_without_storyatom_scope(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(tmp_path / 'project-a', failed_job={
+        'job_key': 'video_generation', 'target_phase': 6,
+        'payload': {'ms_director': {'mode': 'ms.director',
+            'run_id': '3e3a9396-590f-425e-9d83-2d23936376d2', 'operation': 'clips'},
+            'failedItems': [{'id': 'clip_scene_0001_0001'}]},
+    }, calls=calls)
+    response = client.post('/api/projects/project-a/workers/video_generation/retry')
+    assert response.status_code == 200, response.text
+    spawn = next(payload for name, payload in calls if name == 'spawn')
+    assert 'retry_targets' not in spawn[2]
+    assert [name for name, _ in calls if name == 'authorize_spend'] == []
 
 
 def test_legacy_media_retry_derives_exact_targets_from_durable_recovery(
