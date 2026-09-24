@@ -3,7 +3,11 @@ import json
 from pathlib import Path
 import pytest
 
-from pipeline.directing.prompts import AGENTS, COMMON_SECTIONS, DirectorInputError, PREVIOUS_RELEASE, RELEASE, ROOT, SPEC, assemble, release_path, verify_release
+from pipeline.directing.prompts import (AGENTS, COMMON_SECTIONS, DirectorInputError,
+    FRAME_TURN_RELEASE, LEGACY_FRAME_TURN_RELEASE, PREVIOUS_RELEASE, RELEASE,
+    ROOT, SPEC, assemble, release_path, verify_release)
+from pipeline.directing.director_moments import (FRAME_TURN_CONTRACT, FRAME_TURN_SCHEMA,
+    LEGACY_FRAME_TURN_CONTRACT, LEGACY_FRAME_TURN_SCHEMA)
 from pipeline.storyatom.contracts import HandoffContractError, contract_call
 
 
@@ -28,6 +32,30 @@ def test_exact_release_files_and_instruction_order():
             (ROOT / f"agent_prompts/agents/{agent}/{leaf}.md").read_text(encoding="utf-8") for leaf in leaves]])
         assert assembled.instruction == expected
         assert len(assembled.instruction) > 30_000
+
+
+@pytest.mark.parametrize(('release', 'contract', 'schema', 'leaves'), [
+    (FRAME_TURN_RELEASE, FRAME_TURN_CONTRACT, FRAME_TURN_SCHEMA,
+        ('1_role.md', '3_thinking.md', '2_emit.md')),
+    (LEGACY_FRAME_TURN_RELEASE, LEGACY_FRAME_TURN_CONTRACT, LEGACY_FRAME_TURN_SCHEMA,
+        ('frame.md',)),
+])
+def test_frame_turn_releases_bind_exact_prompt_and_response_contract(release, contract, schema, leaves):
+    value = task('image_director')
+    value['CALL'].update(prompt_release=release, frame_turn_contract=contract)
+    value['TARGET_FRAME'] = {'contract': contract}
+    value['EXECUTION']['director_response_schema'] = schema
+    result = assemble('image_director', value)
+    root = ROOT / 'agent_prompts/releases' / (
+        'ms.frame-director-turn-2.0.0' if release == FRAME_TURN_RELEASE
+        else 'ms.frame-director-turn-1.0.0')
+    assert result.instruction == '\n\n'.join(
+        (root / leaf).read_text(encoding='utf-8') for leaf in leaves)
+    assert verify_release(release)['release'] == release
+    value['EXECUTION']['director_response_schema'] = (
+        LEGACY_FRAME_TURN_SCHEMA if release == FRAME_TURN_RELEASE else FRAME_TURN_SCHEMA)
+    with pytest.raises(DirectorInputError, match='exact versioned response schema'):
+        assemble('image_director', value)
 
 
 def test_video_model_guidance_is_versioned_and_previous_release_replays_exactly():

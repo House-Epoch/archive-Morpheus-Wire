@@ -9,9 +9,9 @@ def release_path(path):
  if path=='contracts/handoff-v1.schema.json': return ROOT/'vendors/story_atom/storyatom/contracts/handoff-v1.schema.json'
  if path.startswith('agent_prompts/'): return ROOT/path
  return SPEC/path
-RELEASE='ms.directors/1.1.0'
-# The shared output schema/emit leaves remain frozen at 1.0.0. The 1.1.0
-# assembly adds the image director's authored renderer-prompt instructions.
+RELEASE='ms.directors/1.2.0'
+# The shared output schema/emit leaves remain frozen at 1.0.0. The 1.2.0
+# assembly retains the renderer-prompt leaf and current video routing guidance.
 EMIT_RELEASE='ms.directors/1.0.0'
 ROLES={
  'frame_director_agent':{'role':'image_director','result':'FrameDirection','example':'frame-ready.json','defs':['AgentEnvelope','FrameDirection','ShotDesign','RevisionStamp','ReferenceBinding','ContinuityInstruction','Issue']},

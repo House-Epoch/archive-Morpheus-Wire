@@ -27,8 +27,12 @@ drop trigger if exists mw_machine_frame_acceptance on public.morpheuswire_produc
 drop trigger if exists mw_machine_clip_acceptance on public.morpheuswire_production_clip_acceptances;
 drop function if exists public.morpheuswire_require_clean_media_acceptance();
 
-drop table if exists public.morpheuswire_production_frame_acceptances;
-drop table if exists public.morpheuswire_production_clip_acceptances;
+-- Preserve historical frame_acceptances for owned audit reads; no active writer uses them.
+revoke insert, update, delete on public.morpheuswire_production_frame_acceptances from service_role;
+grant select on public.morpheuswire_production_frame_acceptances to service_role;
+-- Preserve historical clip_acceptances for owned audit reads; no active writer uses them.
+revoke insert, update, delete on public.morpheuswire_production_clip_acceptances from service_role;
+grant select on public.morpheuswire_production_clip_acceptances to service_role;
 
 revoke all on function public.morpheuswire_production_output_snapshot(text,uuid) from public,anon,authenticated;
 grant execute on function public.morpheuswire_production_output_snapshot(text,uuid) to service_role;

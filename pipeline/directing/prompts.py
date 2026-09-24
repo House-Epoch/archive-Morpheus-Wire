@@ -13,7 +13,8 @@ PREVIOUS_RELEASE = "ms.directors/1.1.0"
 LEGACY_RELEASE = "ms.directors/1.0.0"
 VIDEO_RELEASE = "ms.video-tools/2.0.0"
 SEMANTICS_RELEASE = "ms.director-semantics/2.0.2"
-FRAME_TURN_RELEASE = 'morpheus.frame-director-turn/1'
+FRAME_TURN_RELEASE = 'morpheus.frame-director-turn/2'
+LEGACY_FRAME_TURN_RELEASE = 'morpheus.frame-director-turn/1'
 SEMANTICS_SPEC = ROOT / "agent_prompts/releases/ms.director-semantics-2.0.2"
 VIDEO_SPEC = SPEC / "amendments/video-tools-v2"
 LEGACY_FRAME_ROOT = ROOT / "agent_prompts/releases/ms.directors-1.0.0/frame_director_agent"
@@ -42,11 +43,17 @@ def release_path(relative: str, prompt_release: str = RELEASE) -> Path:
 
 
 def verify_release(prompt_release: str = RELEASE) -> dict:
-    if prompt_release == FRAME_TURN_RELEASE:
-        root = ROOT / 'agent_prompts/releases/ms.frame-director-turn-1.0.0'
+    if prompt_release in {FRAME_TURN_RELEASE, LEGACY_FRAME_TURN_RELEASE}:
+        root = ROOT / 'agent_prompts/releases' / (
+            'ms.frame-director-turn-2.0.0' if prompt_release == FRAME_TURN_RELEASE
+            else 'ms.frame-director-turn-1.0.0')
         release = json.loads((root / 'release.json').read_text(encoding='utf-8'))
-        if release.get('release') != FRAME_TURN_RELEASE:
+        if release.get('release') != prompt_release:
             raise DirectorInputError('Unexpected Morpheus Frame Director turn release')
+        expected_leaves = (['1_role.md', '3_thinking.md', '2_emit.md']
+                           if prompt_release == FRAME_TURN_RELEASE else ['frame.md'])
+        if [entry.get('path') for entry in release.get('files', [])] != expected_leaves:
+            raise DirectorInputError('Frame Director turn release leaves differ from assembly')
         for entry in release.get('files', []):
             path = (root / entry['path']).resolve()
             if not path.is_relative_to(root.resolve()):
@@ -113,13 +120,17 @@ def assemble(role: str, task: dict) -> AssembledDirector:
     call = task["CALL"]
     prompt_release = call.get("prompt_release")
     verify_release(prompt_release)
-    frame_turn = role == 'image_director' and call.get('frame_turn_contract') == 'morpheus.frame_director_turn/v1'
-    if prompt_release == FRAME_TURN_RELEASE and not frame_turn:
+    from pipeline.directing.director_moments import FRAME_TURN_CONTRACT, LEGACY_FRAME_TURN_CONTRACT
+    frame_turn_contract = call.get('frame_turn_contract')
+    frame_turn = role == 'image_director' and frame_turn_contract in {
+        FRAME_TURN_CONTRACT, LEGACY_FRAME_TURN_CONTRACT}
+    if prompt_release in {FRAME_TURN_RELEASE, LEGACY_FRAME_TURN_RELEASE} and not frame_turn:
         raise DirectorInputError('Frame Director turn release requires its Morpheus runtime contract')
     if (
         call.get("agent_role") != role
         or role == "image_director"
-        and prompt_release not in {RELEASE, LEGACY_RELEASE, SEMANTICS_RELEASE, FRAME_TURN_RELEASE}
+        and prompt_release not in {RELEASE, LEGACY_RELEASE, SEMANTICS_RELEASE,
+                                   FRAME_TURN_RELEASE, LEGACY_FRAME_TURN_RELEASE}
     ):
         raise DirectorInputError("CALL release/role mismatch")
     if call.get("execution_mode") not in ("production", "evaluation"):
@@ -176,13 +187,20 @@ def assemble(role: str, task: dict) -> AssembledDirector:
             SEMANTICS_SPEC / 'emit.md',
         ]
     elif frame_turn:
-        if prompt_release != FRAME_TURN_RELEASE or task[target].get('contract') != 'morpheus.frame_director_turn/v1':
+        expected_release = (FRAME_TURN_RELEASE if frame_turn_contract == FRAME_TURN_CONTRACT
+                            else LEGACY_FRAME_TURN_RELEASE)
+        if prompt_release != expected_release or task[target].get('contract') != frame_turn_contract:
             raise DirectorInputError('Frame Director turn contract and prompt release differ')
-        if not isinstance(task['EXECUTION'].get('director_response_schema'), dict):
-            raise DirectorInputError('Frame Director turn requires its exact response schema')
-        paths = [ROOT / 'agent_prompts/releases/ms.frame-director-turn-1.0.0/frame.md']
-        if not isinstance(task['EXECUTION'].get('director_response_schema'), dict):
-            raise DirectorInputError('New Director prompt requires its exact versioned response schema')
+        from pipeline.directing.director_moments import FRAME_TURN_SCHEMA, LEGACY_FRAME_TURN_SCHEMA
+        expected_schema = (FRAME_TURN_SCHEMA if frame_turn_contract == FRAME_TURN_CONTRACT
+                           else LEGACY_FRAME_TURN_SCHEMA)
+        if task['EXECUTION'].get('director_response_schema') != expected_schema:
+            raise DirectorInputError('Frame Director turn requires its exact versioned response schema')
+        root = ROOT / 'agent_prompts/releases' / (
+            'ms.frame-director-turn-2.0.0' if prompt_release == FRAME_TURN_RELEASE
+            else 'ms.frame-director-turn-1.0.0')
+        paths = ([root / leaf for leaf in ('1_role.md', '3_thinking.md', '2_emit.md')]
+                 if prompt_release == FRAME_TURN_RELEASE else [root / 'frame.md'])
     instruction = "\n\n".join(path.read_text(encoding="utf-8") for path in paths)
     from pipeline.directing.direction_content import content_policy
     if content_policy(task):

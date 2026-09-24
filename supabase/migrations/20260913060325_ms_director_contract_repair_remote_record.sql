@@ -1,0 +1,3 @@
+-- Historical production migration ledger alias. The schema change is kept in
+-- 20260913055133_ms_director_contract_repair.sql. This record preserves the version that was
+-- also entered in the hosted Supabase migration history; do not replay it.

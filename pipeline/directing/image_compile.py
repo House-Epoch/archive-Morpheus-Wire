@@ -94,7 +94,8 @@ def validate_compiled_image_request(value: dict, *, for_submission: bool = False
 async def compile_image_direction(prepared: PreparedImageDirector, envelope: dict) -> dict:
     direction = await validate_image_direction(prepared, envelope)
     task = json.loads(prepared.assembled.task_json)
-    if task['CALL'].get('frame_turn_contract') == 'morpheus.frame_director_turn/v1':
+    from pipeline.directing.director_moments import FRAME_TURN_CONTRACT, LEGACY_FRAME_TURN_CONTRACT
+    if task['CALL'].get('frame_turn_contract') in {FRAME_TURN_CONTRACT, LEGACY_FRAME_TURN_CONTRACT}:
         if direction['status'] != 'render_frame':
             raise DirectorInputError('A finished Director turn has no image request to compile')
         if direction['model'] != MODEL:

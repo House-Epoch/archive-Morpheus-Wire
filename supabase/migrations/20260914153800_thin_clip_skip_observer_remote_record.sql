@@ -1,0 +1,3 @@
+-- Historical production migration ledger alias. The schema change is kept in
+-- 20260914130000_thin_clip_automatic_clear_skip_observer.sql. This record preserves the version that was
+-- also entered in the hosted Supabase migration history; do not replay it.

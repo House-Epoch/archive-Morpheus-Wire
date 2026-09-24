@@ -694,13 +694,15 @@ class DirectorRuntime:
             decision_ref = directed['output_reference']
             decision = await self.read(decision_ref, 'observation')
             story_slice = json.loads(prepared.assembled.task_json)['STORY_SLICE']
+            frame_turn_contract = json.loads(prepared.assembled.task_json)['CALL']['frame_turn_contract']
             direction = validate_director_frame_result(decision['result'],
                 frame_budget=frame_budget, selected_count=len(moments),
                 chronology=story_slice['chronology_context'],
                 available_reference_ids={row.artifact.artifact_id for row in prepared.attachments
                     if row.artifact.role != 'pdf'},
-                allowed_models={self.config['image'].get('model_id', MODEL)})
-            if direction['status'] == 'finished':
+                allowed_models={self.config['image'].get('model_id', MODEL)},
+                contract=frame_turn_contract)
+            if direction['status'] in {'finished', 'sequence_complete'}:
                 await self.board.mark_director_finished(**self.identity,
                     revision_stamp=revision, frame_budget=frame_budget,
                     decision_reference={'decision_id': 'decision_' + director_id, 'reference': decision_ref}, **self.fence)
