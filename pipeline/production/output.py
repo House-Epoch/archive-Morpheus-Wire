@@ -435,7 +435,15 @@ def apply_production_projection(snapshot: dict, projection: dict | None) -> dict
     by_id = {row['id']: row for row in frames}
     clips = []
     for row in projection['clips']:
-        opening = row['intent'].get('opening_frame_id') or next(iter(row['intent']['required_frame_ids']), '')
+        # Current selected-moment intents have no required_frame_ids. The
+        # committed video decision records the exact generated opening anchor;
+        # use that durable binding for the workspace thumbnail and storyboard.
+        selected = row.get('selected_moments') or []
+        opening = (row['intent'].get('opening_frame_id')
+            or next((item['decision_id'] for item in selected
+                     if item.get('role') == 'opening_anchor'), None)
+            or next((item['decision_id'] for item in selected), None)
+            or next(iter(row['intent'].get('required_frame_ids') or []), ''))
         image = (by_id.get(opening) or {}).get('imageUrl')
         duration = ((row['delivery']['end_ms']-row['delivery']['start_ms']) if row['generated'] else
             row['intent'].get('base_design', {}).get('target_duration_ms', 0)) / 1000

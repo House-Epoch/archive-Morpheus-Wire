@@ -102,6 +102,29 @@ def test_frame_projection_and_storyboard_metadata_accept_selected_moment_context
     assert result['storyboardFrames'][0]['storyAtom'] == frame['chronology_context']
 
 
+def test_selected_moment_clip_projects_opening_anchor_without_legacy_frame_ids():
+    projection = _frame_projection(Cloud(_image_bytes()))
+    frame = projection['frames'][0]
+    frame['preview_url'] = 'https://signed/frame'
+    projection['clips'] = [{
+        'id': 'clip-1', 'scene_id': 'scene-1', 'sequence': 1,
+        'generated': True, 'media_status': 'generated',
+        'preview_url': 'https://signed/clip', 'prompt': 'Camera moves through the room',
+        'intent': {'base_design': {'target_duration_ms': 5000}},
+        'selected_moments': [{'decision_id': frame['id'], 'role': 'opening_anchor'}],
+        'delivery': {'start_ms': 0, 'end_ms': 5042},
+    }]
+    projection['clips_complete'] = True
+
+    result = apply_production_projection({}, projection)
+
+    assert result['timelineFrames'][0]['storyboardId'] == frame['id']
+    assert result['timelineFrames'][0]['imageUrl'] == frame['preview_url']
+    assert result['timelineFrames'][0]['videoUrl'] == 'https://signed/clip'
+    assert result['timelineFrames'][0]['duration'] == 5.042
+    assert result['reports']['finalExport'] == '/api/projects/project/video/export.mp4'
+
+
 @pytest.mark.asyncio
 async def test_export_persists_archive_and_rehydrates_after_scratch_discard(tmp_path):
     cloud = Cloud(_image_bytes())
