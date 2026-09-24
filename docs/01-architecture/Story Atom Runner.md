@@ -1,4 +1,18 @@
 
+## Pin 98ac152 (2026-09-24)
+
+Story Atom #146 repairs the featured-cast wardrobe handoff. States Agent's
+Role/Thinking/Emit contract now marks minimally inferred clothing as `inferred`
+when the source gives no dress, and requires `stated` dress to cite source words
+about dress rather than merely the character's appearance. A bare upper or lower
+body is refused by the agent write boundary and produces a typed, non-provider-ready
+package gap if present in an existing graph. No media provider call is made for
+that malformed state. This responds to the live Blue Lantern canary where a
+source about lighting a lantern produced `top: bare` and `bottoms: bare` and
+the cast-state image was safety-filtered. Waves, commands, and exit codes are
+unchanged. An already-authored graph retains its original state; fresh authoring
+uses the new contract.
+
 ## Pin d2ef296 (2026-09-21)
 
 Story Atom main deletes `has_more` and thematic `extent` from the instructions, schemas, and examples a model sees. A source coordinate range stays on dialogue, on a source-backed chrono happening, and on stated or implied choreography. Waves, subcommands, and exit codes are unchanged.
@@ -30,8 +44,9 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 # Story Atom Runner
 
 The current integration pins merged Story Atom main
-`d2ef2968652886f7a114a74e9aa0c6dd74f9c836` (model-facing `has_more` and thematic
-`extent` removed; assignment-owned Director content v2 from `0fceb83` remains).
+`98ac152bc6e035a5428d2877b4260b7be53676dd` (source-safe wardrobe
+handoff; model-facing `has_more` and thematic `extent` remain removed;
+assignment-owned Director content v2 from `0fceb83` remains).
 Morpheus runs its ordinary CLI
 through the cloud submission journal: exact request/checkpoint persistence before
 POST, acknowledgement before deferred retrieval, and raw response before semantic
