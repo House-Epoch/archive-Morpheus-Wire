@@ -195,6 +195,40 @@ async def saved_media_recovery(
                     'resolution': {'action': 'resume_saved_work', 'stage': 'frames', 'attempt_ids': []}}
         except (KeyError, TypeError, ValueError, ArtifactError, PermissionError, FileNotFoundError):
             pass
+    # A cloud failure at the reservation RPC occurs before that attempt can
+    # submit to a provider. Once the cloud contract or dependency is repaired,
+    # a stopped worker must be able to resume its exact durable lane. Require
+    # the original diagnostic stack, no unresolved paid attempts, and the
+    # unchanged authorized revision; never infer this from a generic 400.
+    reservation_fault = (
+        run.get('status') == 'ready' and stage in {'frames', 'clips'}
+        and result.get('run_id') == run['run_id']
+        and job.get('job_key') == {'frames': 'frame_generation', 'clips': 'video_generation'}.get(stage)
+        and job.get('status') == 'error'
+        and detail.get('format') == 'ms.director_runtime_diagnostic/v1'
+        and detail.get('run_id') == run['run_id'] and detail.get('stage') == stage
+        and detail.get('error_type') == 'SupabaseRequestError'
+        and detail.get('error_code') == 'cloud_state_operation_failed'
+        and detail.get('paid_recovery') == {'format': 'ms.paid_recovery/v1',
+            'run_id': run['run_id'], 'results': [], 'next_cursor': None}
+        and any(site.get('path') == 'pipeline/production/budget.py'
+                and site.get('function') == 'reserve_attempt' for site in sites)
+        and any(site.get('path') == 'pipeline/directing/paid.py'
+                and site.get('function') == 'reserve' for site in sites)
+    )
+    if reservation_fault:
+        try:
+            pending = await runs.client.select_rows('morpheuswire_production_attempts', filters={
+                'run_id': 'eq.' + run['run_id'],
+                'status': 'in.(reserved,submitting,submitted,reconcile_required)', 'limit': '101'})
+            budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run['run_id'])
+            if (not pending and budget['state'] == 'authorized'
+                    and budget['revision_stamp'] == run['context']['revision_stamp']
+                    and detail['revision_stamp'] == budget['revision_stamp']):
+                return {'message': 'The cloud reservation stopped before a new paid request. Resume checks the saved production lane under the same authorization.',
+                    'resolution': {'action': 'resume_saved_work', 'stage': stage, 'attempt_ids': []}}
+        except (KeyError, TypeError, ValueError, ArtifactError, PermissionError, FileNotFoundError):
+            pass
     # Old visual owner runs could purchase and save a draft, then fail while
     # attaching it because the run requires an approved Bible. Re-enter only
     # from the same durable delivered owner attempt; the updated worker will

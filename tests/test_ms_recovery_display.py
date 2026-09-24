@@ -55,6 +55,46 @@ async def test_unpaid_catalog_mapping_failure_can_resume_only_from_exact_saved_s
         'attempt_ids': []} if change is None else {'action': 'operator_attention'})
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('stage', ['frames', 'clips'])
+@pytest.mark.parametrize('change', [None, 'stack', 'paid', 'pending', 'revision', 'job'])
+async def test_unpaid_cloud_reservation_fault_resumes_only_from_exact_saved_state(stage, change):
+    run_id = str(uuid4())
+    revision = {'board_revision': 'board-1'}
+    detail = {
+        'format': 'ms.director_runtime_diagnostic/v1', 'run_id': run_id,
+        'stage': stage, 'error_type': 'SupabaseRequestError',
+        'error_code': 'cloud_state_operation_failed', 'revision_stamp': revision,
+        'paid_recovery': {'format': 'ms.paid_recovery/v1', 'run_id': run_id,
+            'results': [], 'next_cursor': None},
+        'failure_details': {'call_sites': [
+            {'path': 'pipeline/directing/paid.py', 'function': 'reserve'},
+            {'path': 'pipeline/production/budget.py', 'function': 'reserve_attempt'}]},
+    }
+    job = {'job_key': {'frames': 'frame_generation', 'clips': 'video_generation'}[stage], 'status': 'error'}
+    pending = []
+    if change == 'stack':
+        detail['failure_details']['call_sites'] = []
+    elif change == 'paid':
+        detail['paid_recovery']['results'] = [{'attempt_id': str(uuid4())}]
+    elif change == 'pending':
+        pending = [{'id': str(uuid4())}]
+    elif change == 'revision':
+        detail['revision_stamp'] = {'board_revision': 'old'}
+    elif change == 'job':
+        job['status'] = 'running'
+    runs = SimpleNamespace(
+        client=SimpleNamespace(select_rows=AsyncMock(return_value=pending)),
+        budget=SimpleNamespace(snapshot=AsyncMock(return_value={
+            'state': 'authorized', 'revision_stamp': revision})),
+    )
+    outcome = await saved_media_recovery(runs, project_id='test-project', user_id='owner',
+        run={'run_id': run_id, 'status': 'ready', 'context': {'revision_stamp': revision}},
+        job=job, result={'run_id': run_id, 'stage': stage}, detail=detail)
+    assert outcome['resolution'] == ({'action': 'resume_saved_work', 'stage': stage,
+        'attempt_ids': []} if change is None else {'action': 'operator_attention'})
+
+
 async def fixture(category="image"):
     db = StorageDouble()
     cloud = CloudArtifacts(db, namespace="production")
