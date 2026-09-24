@@ -1063,6 +1063,17 @@ def _write_nodes(
                 f"{spec.name}: {cid} already written by {holder}; refused rather than renamed or merged"
             )
             continue
+        if spec.name == "states_agent" and str(item.get("kind") or "").strip().lower() == "wardrobe":
+            from storyatom.wardrobe_contract import uncovered_body_slots
+
+            uncovered = uncovered_body_slots(item.get("wardrobe"))
+            if uncovered:
+                problems.append(
+                    f"states_agent: {cid} — wardrobe {', '.join(uncovered)} explicitly leaves the "
+                    "body uncovered; author source-supported clothing or mark the "
+                    "explicit exposure for a non-provider-ready handoff; node refused"
+                )
+                continue
         body = item.get(BODY_KEY)
         store.write_node(
             cid=cid,
@@ -1604,6 +1615,10 @@ def _wardrobe_state_problems(cid: str, item: dict[str, Any]) -> list[str]:
     if not isinstance(wardrobe, dict):
         return ["wardrobe must be an object with headware, top, bottoms and footware"]
     problems: list[str] = []
+    from storyatom.wardrobe_contract import uncovered_body_slots
+
+    for slot in uncovered_body_slots(wardrobe):
+        problems.append(f"wardrobe.{slot} leaves the body uncovered and is not provider-ready")
     for slot in _WARDROBE_SLOTS:
         value = str(wardrobe.get(slot) or "").strip()
         if value.lower() in _WARDROBE_EMPTY_WORDS:

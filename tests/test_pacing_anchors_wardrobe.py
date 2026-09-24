@@ -79,6 +79,15 @@ class WardrobeSlotTests(unittest.TestCase):
         self.assertEqual(_wardrobe_state_problems("state_x_wet", {"kind": "condition"}), [])
         self.assertEqual(_wardrobe_state_problems("state_trigger_x", {"kind": "wardrobe"}), [])
 
+    def test_bare_upper_and_lower_are_unusable_wardrobe_slots(self) -> None:
+        state = {"kind": "wardrobe", "wardrobe": {
+            "headware": "bare head", "top": "bare", "bottoms": "bare",
+            "footware": "bare feet",
+        }}
+        problems = _wardrobe_state_problems("state_mara_dawn", state)
+        self.assertTrue(any("wardrobe.top leaves the body uncovered" in p for p in problems))
+        self.assertTrue(any("wardrobe.bottoms leaves the body uncovered" in p for p in problems))
+
 
 if __name__ == "__main__":
     unittest.main()
