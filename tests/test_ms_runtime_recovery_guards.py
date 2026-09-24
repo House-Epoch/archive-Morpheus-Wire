@@ -63,6 +63,15 @@ def test_reused_pixels_preserve_every_source_id_and_role_in_one_attachment():
         _merge_image_selections([first,ImageSelection({**ref,'sha256':'c'*64},('frame-2',),())])
 
 
+def test_catalog_selection_normalizes_repeated_entity_variant_and_component_ids():
+    ref={'artifact_id':'catalog-plate','sha256':'a'*64}
+    result=_merge_image_selections([ImageSelection(ref,
+        ('prop_lantern','mode_lantern_lit','prop_lantern','mode_lantern_lit'),
+        ('identity','identity'))])
+    assert result[0].source_ids==('prop_lantern','mode_lantern_lit')
+    assert result[0].allowed_reference_roles==('identity',)
+
+
 def frame_turn_runtime(*, moments, finished=False, only=None):
     runtime = object.__new__(DirectorRuntime)
     stamp = {'board_revision': 'board-1'}

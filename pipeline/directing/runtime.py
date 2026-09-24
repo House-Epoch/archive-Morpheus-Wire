@@ -122,6 +122,9 @@ def _merge_image_selections(selections):
     """One byte-identical attachment can ground several generated frame slots."""
     merged = {}
     for selection in selections:
+        selection = ImageSelection(selection.reference,
+            tuple(dict.fromkeys(selection.source_ids)),
+            tuple(dict.fromkeys(selection.allowed_reference_roles)))
         key = selection.reference['artifact_id']
         existing = merged.get(key)
         if existing is None:
@@ -586,7 +589,8 @@ class DirectorRuntime:
                             or asset.get('role') not in {'identity', 'state', 'place', 'look'}):
                         continue
                     selected.append(ImageSelection(asset['artifact'],
-                        (entry['entity_id'], variant['variant_id'], *variant.get('component_ids', [])),
+                        tuple(dict.fromkeys((entry['entity_id'], variant['variant_id'],
+                            *variant.get('component_ids', [])))),
                         (asset['role'],)))
         prior_artifact_ids, prior_selections = [], []
         for moment in state.get('moments', []):

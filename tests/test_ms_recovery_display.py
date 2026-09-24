@@ -16,6 +16,45 @@ from web.production_recovery import (
 )
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', [None, 'message', 'paid', 'pending', 'revision'])
+async def test_unpaid_catalog_mapping_failure_can_resume_only_from_exact_saved_state(change):
+    run_id = str(uuid4())
+    revision = {'board_revision': 'board-1'}
+    detail = {
+        'format': 'ms.director_runtime_diagnostic/v1', 'run_id': run_id,
+        'stage': 'frames', 'error_type': 'DirectorInputError',
+        'error_code': 'authored_input_invalid',
+        'message': 'Director media requires exact unique source and role mappings',
+        'revision_stamp': revision,
+        'paid_recovery': {'format': 'ms.paid_recovery/v1', 'run_id': run_id,
+            'results': [], 'next_cursor': None},
+        'failure_details': {'call_sites': [
+            {'path': 'pipeline/directing/runtime.py', 'function': '_prepare_frame_turn'},
+            {'path': 'pipeline/directing/media.py', 'function': 'prepare_image_director'}]},
+    }
+    pending = []
+    if change == 'message':
+        detail['message'] = 'Other frame contract failure'
+    elif change == 'paid':
+        detail['paid_recovery']['results'] = [{'attempt_id': str(uuid4())}]
+    elif change == 'pending':
+        pending = [{'id': str(uuid4())}]
+    elif change == 'revision':
+        detail['revision_stamp'] = {'board_revision': 'older-board'}
+    runs = SimpleNamespace(
+        client=SimpleNamespace(select_rows=AsyncMock(return_value=pending)),
+        budget=SimpleNamespace(snapshot=AsyncMock(return_value={
+            'state': 'authorized', 'revision_stamp': revision})),
+    )
+    outcome = await saved_media_recovery(runs, project_id='test-project', user_id='owner',
+        run={'run_id': run_id, 'status': 'ready', 'context': {'revision_stamp': revision}},
+        job={'job_key': 'frame_generation', 'status': 'error'},
+        result={'run_id': run_id, 'stage': 'frames'}, detail=detail)
+    assert outcome['resolution'] == ({'action': 'resume_saved_work', 'stage': 'frames',
+        'attempt_ids': []} if change is None else {'action': 'operator_attention'})
+
+
 async def fixture(category="image"):
     db = StorageDouble()
     cloud = CloudArtifacts(db, namespace="production")

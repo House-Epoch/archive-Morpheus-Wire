@@ -160,11 +160,45 @@ async def saved_media_recovery(
         run=run, job=job, result=result, detail=detail)
     if frame_context:
         return frame_context
+    # Older frame workers copied a catalog entity, variant and its components
+    # into one attachment without removing repeated identities. This failed
+    # during input preparation, before any paid renderer request. The current
+    # worker canonicalizes those identities; resume only this exact saved
+    # failure with no uncertain purchases and the same authorized revision.
+    sites = (detail.get('failure_details') or {}).get('call_sites') or []
+    frame_mapping_failure = (
+        run.get('status') == 'ready' and stage == 'frames'
+        and result.get('run_id') == run['run_id']
+        and job.get('job_key') == 'frame_generation' and job.get('status') == 'error'
+        and detail.get('format') == 'ms.director_runtime_diagnostic/v1'
+        and detail.get('run_id') == run['run_id'] and detail.get('stage') == 'frames'
+        and detail.get('error_type') == 'DirectorInputError'
+        and detail.get('error_code') == 'authored_input_invalid'
+        and detail.get('message') == 'Director media requires exact unique source and role mappings'
+        and detail.get('paid_recovery') == {'format': 'ms.paid_recovery/v1',
+            'run_id': run['run_id'], 'results': [], 'next_cursor': None}
+        and any(site.get('path') == 'pipeline/directing/runtime.py'
+                and site.get('function') == '_prepare_frame_turn' for site in sites)
+        and any(site.get('path') == 'pipeline/directing/media.py'
+                and site.get('function') == 'prepare_image_director' for site in sites)
+    )
+    if frame_mapping_failure:
+        try:
+            pending = await runs.client.select_rows('morpheuswire_production_attempts', filters={
+                'run_id': 'eq.' + run['run_id'],
+                'status': 'in.(reserved,submitting,submitted,reconcile_required)', 'limit': '101'})
+            budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run['run_id'])
+            if (not pending and budget['state'] == 'authorized'
+                    and budget['revision_stamp'] == run['context']['revision_stamp']
+                    and detail['revision_stamp'] == budget['revision_stamp']):
+                return {'message': 'The frame reference mapping was rejected before rendering. Resume rebuilds it from the saved catalog under the existing authorization.',
+                    'resolution': {'action': 'resume_saved_work', 'stage': 'frames', 'attempt_ids': []}}
+        except (KeyError, TypeError, ValueError, ArtifactError, PermissionError, FileNotFoundError):
+            pass
     # Old visual owner runs could purchase and save a draft, then fail while
     # attaching it because the run requires an approved Bible. Re-enter only
     # from the same durable delivered owner attempt; the updated worker will
     # make a bounded Morpheus resolution attempt before any approval.
-    sites = (detail.get('failure_details') or {}).get('call_sites') or []
     visual_attach_failure = (
         run.get('status') == 'pending_preparation' and stage == 'prepare'
         and job.get('job_key') == 'production_prepare' and job.get('status') == 'error'
