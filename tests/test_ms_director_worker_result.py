@@ -130,6 +130,27 @@ async def test_generated_is_verified_against_partial_durable_progress_without_as
     assert counts['done'] == 2 and counts['expected'] == 5
 
 
+@pytest.mark.asyncio
+async def test_fresh_film_progress_uses_authorized_guidance_when_plan_ceiling_is_absent(monkeypatch):
+    """Live 1/2 frame must survive verification after its paid media commit."""
+    service = SimpleNamespace(get=AsyncMock(return_value={'context': {
+        'plan': {}, 'production_guidance': {'desired_frame_count': 2},
+    }}), budget=SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}})))
+    monkeypatch.setattr(result, 'ProductionRuns', lambda _: service)
+    db = SimpleNamespace(rpc=AsyncMock(return_value={'moments': [{
+        'generated_media_id': 'media-1', 'generated_media': {'id': 'media-1'},
+    }], 'finished': None}))
+    progress = await result.durable_progress(db, project_id='film', user_id='owner',
+        run_id='run', operation='frames')
+    assert progress == {'done': 1, 'expected': 2, 'finished': False,
+                        'frame_budget': None}
+    verified = await result.verify_director_result(db, project_id='film', user_id='owner',
+        binding={'run_id': 'run', 'operation': 'frames'},
+        value=terminal(status='generated', run_id='run', completed=1, total=2))
+    assert verified == progress
+    assert db.rpc.await_count == 2
+
+
 @pytest.mark.parametrize('lines,code', [([], 0), ([json.dumps(terminal()), json.dumps(terminal())], 0),
     ([json.dumps(terminal())], 75), ([json.dumps(terminal(run_id='other'))], 0)])
 def test_legacy_success_and_ambiguous_or_mismatched_results_do_not_authorize_completion(lines, code):

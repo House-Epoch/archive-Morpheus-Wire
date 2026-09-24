@@ -156,8 +156,14 @@ async def durable_progress(persistence, *, project_id: str, user_id: str, run_id
             cap = plan.get('runaway_request_fuse')
             cap = cap // 2 if type(cap) is int else plan.get('upper_frames') or plan.get('image_attempt_cap')
             guidance = context.get('production_guidance') or {}
-            if type(cap) is int and type(guidance.get('desired_frame_count')) is int:
-                cap = min(cap, guidance['desired_frame_count'])
+            desired = guidance.get('desired_frame_count')
+            # Fresh film runs carry the operator's frame count in production
+            # guidance even when the older plan ceiling fields are absent.
+            # Falling back to ``done`` here makes a valid first generated
+            # frame (1/2) look like a contract violation (1/1), after the
+            # paid artifact and moment were already committed to Supabase.
+            if type(desired) is int and desired >= 0:
+                cap = min(cap, desired) if type(cap) is int else desired
             expected = cap if type(cap) is int and cap >= 0 else done
         return {'done': done, 'expected': expected, 'finished': bool(finished),
             'frame_budget': (finished or {}).get('frame_budget')}

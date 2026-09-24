@@ -22,6 +22,15 @@ frame budget closes the frame lane. Each paid input binds its prompt release,
 response schema and contract version so recovery cannot reinterpret an earlier
 response.
 
+Worker progress verifies the number of generated media facts against the
+selected-moment snapshot. While the lane is open, its expected count is the
+authorized `production_guidance.desired_frame_count`, bounded by a legacy plan
+ceiling when one exists. A fresh film run may have no legacy plan ceiling; its
+first durable frame is therefore `1/2` when guidance requests two frames, not
+`1/1`. Once the Director stores `finished`, the snapshot's selected count is
+authoritative. A progress mismatch fails before the job reports completion,
+while the already purchased frame and its receipt remain durable for retry.
+
 The forward schema/RPC contract is in
 `20260922190000_ms_frame_director_turn_state.sql`, after the selected-moment
 and generated-media migrations. It adds the finish fact, an idempotent
