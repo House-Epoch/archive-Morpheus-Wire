@@ -81,6 +81,9 @@ async def test_approved_bible_promotes_exact_catalog_and_finishes_without_reopen
     assert result['status'] == 'complete'
     approved = await runtime.read(runtime.context['refs']['catalog'], 'catalog')
     assert approved == module.approved_catalog_from_bible(catalog, bible)
+    assert set(runtime.context['refs']['looks']) == {'scene_01'}
+    look = await runtime.read(runtime.context['refs']['looks']['scene_01'], 'look')
+    assert look['scene_id'] == 'scene_01' and look['source_bible_id'] == bible['bible_id']
     assets = [asset for entry in approved['entries'] for variant in entry['variants'] for asset in variant['assets']]
     assert all(asset['approval'] == 'approved' for asset in assets)
 

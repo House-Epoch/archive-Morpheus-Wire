@@ -149,12 +149,14 @@ class ProductionRuns:
             if key == 'catalog':
                 catalog = value
         looks = refs.get('looks') or {}
+        resolved_looks = {}
         if not isinstance(looks, dict):
             raise ProductionRunError('Look references must be indexed by exact scene ID')
         for scene_id, reference in looks.items():
             value = await self._json(project_id, user_id, reference, 'look', 'LookSnapshot')
             if value['scene_id'] != scene_id or value['look_revision'] != revision_stamp['look_revision']:
                 raise ProductionRunError('Look snapshot scene/revision differs from the authorized run')
+            resolved_looks[scene_id] = value
         # Existing coverage may inform downstream consumers, but it never
         # allocates Frame Director targets or creates required look/CHR slots.
         if refs.get('coverage') is not None:
@@ -199,6 +201,14 @@ class ProductionRuns:
                 source_catalog = await self._json(project_id, user_id, refs['catalog_draft'], 'catalog', 'EntityCatalog')
                 if catalog != approved_catalog_from_bible(source_catalog, approved):
                     raise ProductionRunError('Approved catalog differs from the visual decision and source plates')
+                from pipeline.production.spend_envelope import scene_ids_from_authorization
+                if budget_plan is not None and set(looks) != set(scene_ids_from_authorization(budget_plan)):
+                    raise ProductionRunError('Approved scene looks differ from the authorized scene set')
+                for scene_id, look in resolved_looks.items():
+                    expected = (await contract_call({'operation': 'resolve_look', 'context': {
+                        'bible': approved, 'scene_id': scene_id, 'snapshot_id': look['snapshot_id']}}))['result']
+                    if look != expected:
+                        raise ProductionRunError('Scene look differs from its approved visual Bible')
         if refs.get('executor_config') is None:
             missing.append('executor_config')
         else:

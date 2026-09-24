@@ -33,6 +33,10 @@ approved. The run validates the promoted catalog against the saved source
 draft and Bible before attachment. If a worker stops after Bible attachment,
 the replacement finishes this deterministic catalog step from Storage without
 reopening the paid visual owner attempt.
+For each scene in the authorized spend plan, Story Atom resolves an immutable
+`LookSnapshot` from the approved Bible. The worker attaches those snapshots
+with the catalog, and run validation rereads and resolves them again before
+accepting the context.
 
 A draft with unresolved decisions or failed preflight gets one distinct,
 bounded paid resolution attempt under the existing wallet envelope. The old

@@ -179,6 +179,8 @@ def approved_catalog_from_bible(draft: dict, bible: dict) -> dict:
 
 
 async def promote_approved_visual_catalog(runtime):
+    from pipeline.production.spend_envelope import scene_ids_from_authorization
+
     refs = runtime.context['refs']
     if not refs.get('visual_decision'):
         raise DirectorInputError('Approved visual catalog requires a durable Morpheus decision')
@@ -187,7 +189,16 @@ async def promote_approved_visual_catalog(runtime):
     promoted = approved_catalog_from_bible(draft, bible)
     await contract_call({'operation': 'validate', 'type': 'EntityCatalog', 'value': promoted})
     reference = await runtime.put(promoted, 'catalog')
-    await _attach(runtime, {'catalog': reference})
+    scene_ids = scene_ids_from_authorization(runtime.context['plan'])
+    if not scene_ids or len(scene_ids) != len(set(scene_ids)):
+        raise DirectorInputError('Approved visual catalog requires exact authorized scene IDs')
+    looks = {}
+    for scene_id in scene_ids:
+        snapshot_id = 'look_' + runtime.id(scene_id, 'snapshot', runtime.context['revision_stamp']).replace('-', '')
+        snapshot = (await contract_call({'operation': 'resolve_look', 'context': {
+            'bible': bible, 'scene_id': scene_id, 'snapshot_id': snapshot_id}}))['result']
+        looks[scene_id] = await runtime.put(snapshot, 'look')
+    await _attach(runtime, {'catalog': reference, 'looks': looks})
 
 
 async def visual_owner_references(runtime):
