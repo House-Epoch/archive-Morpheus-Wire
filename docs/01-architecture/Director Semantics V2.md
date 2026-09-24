@@ -44,8 +44,9 @@ recovery services retain all paid authorization and settlement authority.
 - `pipeline/directing/runtime.py`: sequential target preparation, accepted
   predecessor lookup, durable repair replay, capability checks before reserve.
 - `pipeline/directing/prompts.py`: frozen prompt release selection and exact
-  task/instruction hashes. New release `ms.director-semantics/2.0.2`; legacy
-  instruction leaves remain unchanged.
+  task/instruction hashes. Current release `ms.director-semantics/2.0.3`
+  states the complete VideoToolDecisionV2 Emit shape. Historical 2.0.2
+  instruction leaves remain unchanged for paid replay.
 - `media.py`, `video_media.py`, `decision.py`: exact Storage hydration, subprocess
   contract checks, image/sample transport and immutable input restoration.
 - `image_compile.py`, `video_compile.py`, `video_routes.py`: semantic prompt

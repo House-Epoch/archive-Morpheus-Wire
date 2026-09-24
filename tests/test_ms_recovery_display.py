@@ -17,6 +17,56 @@ from web.production_recovery import (
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('change', [None, 'pending', 'second_director', 'revision',
+    'output', 'release', 'job'])
+async def test_settled_old_clip_emit_can_resume_one_versioned_contract_repair(change):
+    run_id, attempt_id, clip_id = str(uuid4()), str(uuid4()), 'clip-1'
+    revision = {'board_revision': 'board-2', 'story_revision': 'story-1'}
+    attempt = {'id': attempt_id, 'run_id': run_id, 'category': 'agent',
+        'target_id': clip_id + ':director', 'status': 'complete', 'outcome': 'delivered',
+        'provider_request_id': 'paid-1', 'artifact_id': 'output-1',
+        'revision_stamp': revision, 'input_manifest': {'artifact_id': 'request-1'}}
+    rows = [attempt]
+    if change == 'pending':
+        rows.append({**attempt, 'id': str(uuid4()), 'target_id': 'other:director', 'status': 'submitted'})
+    if change == 'second_director':
+        rows.append({**attempt, 'id': str(uuid4())})
+    saved = {'format': 'morpheus.video_director_input/v2',
+        'prompt_release': 'ms.director-semantics/2.0.2',
+        'task_json': __import__('json').dumps({'CALL': {
+            'prompt_release': 'ms.director-semantics/2.0.2',
+            'director_contract_version': 'storyatom.director_semantics/v2',
+            'selected_moment_video_contract': 'morpheus.selected_moment_video/v1'},
+            'TARGET_CLIP': {'intent': {'clip_id': clip_id}}})}
+    if change == 'release':
+        saved['prompt_release'] = 'ms.director-semantics/2.0.3'
+    runs = SimpleNamespace(
+        client=SimpleNamespace(select_rows=AsyncMock(return_value=rows)),
+        budget=SimpleNamespace(snapshot=AsyncMock(return_value={
+            'state': 'authorized', 'revision_stamp': revision})),
+        _json=AsyncMock(side_effect=[{'format': 'morpheus.paid_video_director/v2',
+            'input_reference': {'artifact_id': 'input-1'}}, saved]),
+    )
+    detail = {'format': 'ms.director_pending/v1', 'reason': 'needs_input',
+        'provider_reason': 'paid_response_validation_failed', 'target_id': clip_id,
+        'attempt_id': attempt_id, 'output_reference': {'artifact_id': 'output-1'},
+        'revision_stamp': revision}
+    if change == 'output':
+        detail['output_reference']['artifact_id'] = 'other-output'
+    if change == 'revision':
+        attempt['revision_stamp'] = {'board_revision': 'old-board', 'story_revision': 'story-1'}
+    job = {'job_key': 'video_generation', 'status': 'error'}
+    if change == 'job':
+        job['status'] = 'running'
+    outcome = await saved_media_recovery(runs, project_id='project', user_id='owner',
+        run={'run_id': run_id, 'status': 'ready', 'context': {'revision_stamp': {
+            'board_revision': 'board-1', 'story_revision': 'story-1'}}},
+        job=job, result={'run_id': run_id, 'stage': 'clips', 'target_id': clip_id}, detail=detail)
+    assert outcome['resolution'] == ({'action': 'resume_saved_work', 'stage': 'clips',
+        'attempt_ids': [attempt_id]} if change is None else {'action': 'operator_attention'})
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('change', [None, 'message', 'paid', 'pending', 'revision'])
 async def test_unpaid_catalog_mapping_failure_can_resume_only_from_exact_saved_state(change):
     run_id = str(uuid4())

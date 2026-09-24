@@ -143,6 +143,61 @@ async def _saved_observation(runs, *, project_id, user_id, run, result, detail):
         'resolution': {'action': 'resume_saved_work', 'stage': result['stage'], 'attempt_ids': [identity]}}
 
 
+async def _saved_clip_emit_repair(runs, *, project_id, user_id, run, job, result, detail):
+    """Offer one new prompt for an exact settled malformed clip decision."""
+    from pipeline.directing.prompts import SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE
+
+    if (run.get('status') != 'ready' or job.get('job_key') != 'video_generation'
+            or job.get('status') != 'error' or result.get('run_id') != run['run_id']
+            or result.get('stage') != 'clips' or detail.get('format') != 'ms.director_pending/v1'
+            or detail.get('reason') != 'needs_input'
+            or detail.get('provider_reason') != 'paid_response_validation_failed'
+            or detail.get('target_id') != result.get('target_id')
+            or not isinstance(detail.get('output_reference'), dict)):
+        return None
+    try:
+        identity = str(UUID(detail['attempt_id']))
+        attempts = await runs.client.select_rows('morpheuswire_production_attempts', filters={
+            'run_id': 'eq.' + run['run_id'], 'limit': '101'})
+        if len(attempts) > 100:
+            return None
+        matching = [row for row in attempts if row['id'] == identity]
+        pending = [row for row in attempts if row['status'] in _PENDING or row['status'] == 'reserved']
+        successors = [row for row in attempts if row['target_id'] == detail['target_id'] + ':director']
+        if (len(matching) != 1 or len(successors) != 1 or pending):
+            return None
+        attempt = matching[0]
+        if (attempt['run_id'] != run['run_id'] or attempt['category'] != 'agent'
+                or attempt['target_id'] != detail['target_id'] + ':director'
+                or attempt['status'] != 'complete' or attempt['outcome'] != 'delivered'
+                or not attempt.get('provider_request_id')
+                or attempt['artifact_id'] != detail['output_reference']['artifact_id']):
+            return None
+        budget = await runs.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run['run_id'])
+        if (budget['state'] != 'authorized'
+                or not _same_frozen_revision(run['context']['revision_stamp'], budget['revision_stamp'])
+                or attempt['revision_stamp'] != budget['revision_stamp']):
+            return None
+        request = await runs._json(project_id, user_id, attempt['input_manifest'], 'manifest')
+        supplied = await runs._json(project_id, user_id, request['input_reference'], 'manifest')
+        import json
+        task = json.loads(supplied['task_json'])
+        if (request.get('format') != 'morpheus.paid_video_director/v2'
+                or supplied.get('format') != 'morpheus.video_director_input/v2'
+                or supplied.get('prompt_release') != PREVIOUS_SEMANTICS_RELEASE
+                or task['CALL'].get('prompt_release') != PREVIOUS_SEMANTICS_RELEASE
+                or task['CALL'].get('director_contract_version') != 'storyatom.director_semantics/v2'
+                or task['CALL'].get('selected_moment_video_contract') != 'morpheus.selected_moment_video/v1'
+                or task['TARGET_CLIP']['intent']['clip_id'] != detail['target_id']
+                or SEMANTICS_RELEASE == PREVIOUS_SEMANTICS_RELEASE):
+            return None
+    except (KeyError, TypeError, ValueError, ArtifactError, PermissionError, FileNotFoundError):
+        return None
+    return {'message': ('The saved Video Director reply omitted required contract fields. '
+            'Resume keeps that paid reply and requests one bounded contract repair under the current agent instructions.'),
+        'resolution': {'action': 'resume_saved_work', 'stage': 'clips', 'attempt_ids': [identity]}}
+
+
 async def saved_media_recovery(
     runs,
     *,
@@ -164,6 +219,10 @@ async def saved_media_recovery(
         "message": _operator_message(detail, run_id=run["run_id"], stage=stage),
         "resolution": {"action": "operator_attention"},
     }
+    clip_emit = await _saved_clip_emit_repair(runs, project_id=project_id, user_id=user_id,
+        run=run, job=job, result=result, detail=detail)
+    if clip_emit:
+        return clip_emit
     from web.frame_context_recovery import saved_frame_context
     frame_context = await saved_frame_context(runs, project_id=project_id, user_id=user_id,
         run=run, job=job, result=result, detail=detail)

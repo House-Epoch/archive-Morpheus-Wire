@@ -9,7 +9,9 @@ from uuid import uuid4
 import pytest
 
 from pipeline.directing.moment_video import CONTRACT, validate_decision
-from pipeline.directing.prompts import DirectorInputError
+from pipeline.directing.decision import validate_video_direction
+from pipeline.directing.prompts import DirectorInputError, SEMANTICS_RELEASE
+from pipeline.storyatom.contracts import HandoffContractError
 from pipeline.production.video_decisions import (
     ProductionVideoDecisions,
     VideoDecisionError,
@@ -101,7 +103,7 @@ def test_video_decision_accepts_only_exact_selected_artifacts_and_480p_routes():
         'target_duration_ms': 5000, 'duration_reason': 'The action fits the available five-second range.',
         'revision': {'branch_id': 'branch-1'},
         'start_condition': 'Start here.', 'end_condition': 'End here.', 'camera_motion': 'Static.',
-        'performance': 'Still.', 'transition': 'Cut.', 'preserve': [], 'change': [], 'authored_intent': {}}
+        'performance': 'Still.', 'transition': 'Cut.', 'preserve': [], 'change': []}
     prepared = SimpleNamespace(assembled=SimpleNamespace(task_json=json.dumps(task)), attachments=[])
     decision = {'selection': {'request_profile_id': 'xai_i2v_480p_native_v2', 'route_id': 'route-i2v',
             'visual_input_mode': 'single_frame', 'board_artifact_id': None},
@@ -115,6 +117,23 @@ def test_video_decision_accepts_only_exact_selected_artifacts_and_480p_routes():
     prepared.assembled = SimpleNamespace(task_json=json.dumps(task))
     with pytest.raises(DirectorInputError, match='480p'):
         validate_decision(prepared, decision)
+
+
+@pytest.mark.asyncio
+async def test_current_video_rejects_paid_envelope_without_tool_wrapper_with_exact_contract_pointer():
+    prepared = SimpleNamespace(assembled=SimpleNamespace(
+        prompt_release=SEMANTICS_RELEASE,
+        task_json=json.dumps({'CALL': {
+            'director_contract_version': 'storyatom.director_semantics/v2',
+            'selected_moment_video_contract': CONTRACT}})))
+    # This is the shape a live paid call produced: a plausible ready envelope
+    # without the required route selection and tool wrapper.
+    output = {'schema_version': '2.0.0', 'status': 'ready', 'result': {},
+              'context_id': 'context-1', 'errors': [], 'decision_summary': 'A clip.'}
+    with pytest.raises(HandoffContractError) as error:
+        await validate_video_direction(prepared, output)
+    assert error.value.code == 'INVALID_SHAPE'
+    assert error.value.pointer.startswith('/')
 
 
 @pytest.mark.asyncio

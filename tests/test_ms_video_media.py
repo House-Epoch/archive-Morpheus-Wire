@@ -201,16 +201,19 @@ async def test_selected_moment_video_prepare_validate_and_compile_rehydrates_exa
     result = {'schema_version': '2.0.0', 'director_contract_version': DIRECTOR_V2,
         'decision_id': call['decision_id'], 'context_manifest_id': call['context_manifest']['context_manifest_id'],
         'revision': deepcopy(call['context_manifest']['revision']), 'look_snapshot_id': intent['look_snapshot_id'],
-        'intent_sha256': digest(intent), 'operation': 'image_to_video',
+        'clip_id': intent['clip_id'], 'chr_ids': intent['chr_ids'],
+        'previous_clip_artifact_id': None, 'previous_observation_id': None,
+        'operation': 'image_to_video',
         'selected_frame_ids': [decision_id], 'references': [binding], 'target_duration_ms': 4000,
         'duration_reason': 'Hold the recognition beat.', 'start_condition': 'Begin on the exact selected moment.',
         'end_condition': 'Recognition settles.', 'camera_motion': 'A gentle approach.',
         'performance': 'Mara remains restrained.', 'transition': 'cut', 'preserve': [], 'change': [],
-        'authored_intent': {}, 'dialogue_timing': [], 'negative_constraints': ['no wardrobe drift'],
+        'dialogue_timing': [], 'negative_constraints': ['no wardrobe drift'],
         'decision_summary': 'A restrained hold on the exact generated moment.'}
     envelope = {'schema_version': '2.0.0', 'director_contract_version': DIRECTOR_V2,
         'context_id': call['context_manifest']['context_manifest_id'], 'agent_role': 'video_director',
-        'status': 'ready', 'result': result, 'decision_summary': 'Use the current generated moment.'}
+        'status': 'ready', 'result': result, 'missing_ids': [], 'errors': [],
+        'decision_summary': 'Use the current generated moment.'}
     decision = {'format': 'ms.video-tools/3.0.0', 'director_contract_version': DIRECTOR_V2,
         'selection': {'route_id': 'xai.image_to_video.v2', 'request_profile_id': 'xai_i2v_480p_native_v2',
             'visual_input_mode': 'single_frame', 'board_artifact_id': None,

@@ -20,6 +20,12 @@ it('keeps explicit disabled state for progress views', () => {
   expect((screen.getByRole('button', { name: 'View production' }) as HTMLButtonElement).disabled).toBe(true);
 });
 
+it('shows retry when saved production can resume', () => {
+  render(<ProgressButton status="script_review" canApprove reviewLabel="Retry production" />);
+  const button = screen.getByRole('button', { name: 'Retry production' });
+  expect(button.textContent).toContain('retry');
+});
+
 for (const recoveryMode of ['system', 'automatic'] as const) {
   it(`never offers a user retry while ${recoveryMode} repair owns the failure`, () => {
     const retry = vi.fn();

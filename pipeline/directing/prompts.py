@@ -12,10 +12,12 @@ RELEASE = "ms.directors/1.2.0"
 PREVIOUS_RELEASE = "ms.directors/1.1.0"
 LEGACY_RELEASE = "ms.directors/1.0.0"
 VIDEO_RELEASE = "ms.video-tools/2.0.0"
-SEMANTICS_RELEASE = "ms.director-semantics/2.0.2"
+SEMANTICS_RELEASE = "ms.director-semantics/2.0.3"
+PREVIOUS_SEMANTICS_RELEASE = "ms.director-semantics/2.0.2"
 FRAME_TURN_RELEASE = 'morpheus.frame-director-turn/2'
 LEGACY_FRAME_TURN_RELEASE = 'morpheus.frame-director-turn/1'
-SEMANTICS_SPEC = ROOT / "agent_prompts/releases/ms.director-semantics-2.0.2"
+SEMANTICS_SPEC = ROOT / "agent_prompts/releases/ms.director-semantics-2.0.3"
+PREVIOUS_SEMANTICS_SPEC = ROOT / "agent_prompts/releases/ms.director-semantics-2.0.2"
 VIDEO_SPEC = SPEC / "amendments/video-tools-v2"
 LEGACY_FRAME_ROOT = ROOT / "agent_prompts/releases/ms.directors-1.0.0/frame_director_agent"
 AGENTS = {"image_director": "frame_director_agent", "video_director": "video_director_agent"}
@@ -62,13 +64,14 @@ def verify_release(prompt_release: str = RELEASE) -> dict:
             if hashlib.sha256(content).hexdigest() != entry['sha256']:
                 raise DirectorInputError('Frame Director turn prompt release drift')
         return release
-    if prompt_release == SEMANTICS_RELEASE:
-        release = json.loads((SEMANTICS_SPEC / 'release.json').read_text(encoding='utf-8'))
+    if prompt_release in {SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE}:
+        root = SEMANTICS_SPEC if prompt_release == SEMANTICS_RELEASE else PREVIOUS_SEMANTICS_SPEC
+        release = json.loads((root / 'release.json').read_text(encoding='utf-8'))
         if release['release'] != prompt_release:
             raise DirectorInputError('Unexpected semantics prompt release')
         for entry in release['files']:
-            path = (SEMANTICS_SPEC / entry['path']).resolve()
-            if not path.is_relative_to(SEMANTICS_SPEC.resolve()):
+            path = (root / entry['path']).resolve()
+            if not path.is_relative_to(root.resolve()):
                 raise DirectorInputError('Invalid semantics release leaf')
             if hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest() != entry['sha256']:
                 raise DirectorInputError('Director semantics prompt release drift')
@@ -129,7 +132,7 @@ def assemble(role: str, task: dict) -> AssembledDirector:
     if (
         call.get("agent_role") != role
         or role == "image_director"
-        and prompt_release not in {RELEASE, LEGACY_RELEASE, SEMANTICS_RELEASE,
+        and prompt_release not in {RELEASE, LEGACY_RELEASE, SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE,
                                    FRAME_TURN_RELEASE, LEGACY_FRAME_TURN_RELEASE}
     ):
         raise DirectorInputError("CALL release/role mismatch")
@@ -143,7 +146,7 @@ def assemble(role: str, task: dict) -> AssembledDirector:
     if len(bindings) != len(set(bindings)):
         raise DirectorInputError("Duplicate scheduler binding IDs")
     options = task["EXECUTION"].get("operation_options", [])
-    if prompt_release == VIDEO_RELEASE or prompt_release == SEMANTICS_RELEASE and role == "video_director":
+    if prompt_release == VIDEO_RELEASE or prompt_release in {SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE} and role == "video_director":
         identities = [(option.get("route_id"), option.get("request_profile_id")) for option in options]
         if any(not all(isinstance(value, str) and value for value in identity) for identity in identities):
             raise DirectorInputError("Video route/profile identities required")
@@ -175,17 +178,15 @@ def assemble(role: str, task: dict) -> AssembledDirector:
                 for leaf in ("1_role", "3_thinking", "2_emit")
             ),
         ]
-    if prompt_release == SEMANTICS_RELEASE:
+    if prompt_release in {SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE}:
         from pipeline.directing.contract_version import DIRECTOR_V2, require_same_version
         if require_same_version(call, task[target]['intent']) != DIRECTOR_V2:
             raise DirectorInputError('New prompt requires explicit frozen v2 authority')
         from pipeline.directing.reference_bindings import validate_candidates
         validate_candidates(call)
-        paths = [
-            SEMANTICS_SPEC / 'shared.md',
-            SEMANTICS_SPEC / ('frame.md' if role == 'image_director' else 'video.md'),
-            SEMANTICS_SPEC / 'emit.md',
-        ]
+        root = SEMANTICS_SPEC if prompt_release == SEMANTICS_RELEASE else PREVIOUS_SEMANTICS_SPEC
+        paths = [root / 'shared.md', root / ('frame.md' if role == 'image_director' else 'video.md'),
+                 root / 'emit.md']
     elif frame_turn:
         expected_release = (FRAME_TURN_RELEASE if frame_turn_contract == FRAME_TURN_CONTRACT
                             else LEGACY_FRAME_TURN_RELEASE)
@@ -208,7 +209,7 @@ def assemble(role: str, task: dict) -> AssembledDirector:
         if not isinstance(content, dict) or not isinstance(content.get('instruction'), str):
             raise DirectorInputError('Director content policy requires its frozen prepared contract')
         instruction += "\n\n" + content['instruction']
-    if role == "video_director" and prompt_release != SEMANTICS_RELEASE:
+    if role == "video_director" and prompt_release not in {SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE}:
         from pipeline.directing.director_renderer_prompt import instruction_for
         instruction += instruction_for(task)
     task_json = json.dumps(task, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)

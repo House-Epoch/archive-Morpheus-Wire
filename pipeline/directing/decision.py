@@ -4,7 +4,8 @@ from __future__ import annotations
 import json
 
 from pipeline.directing.media import PreparedImageDirector
-from pipeline.directing.prompts import DirectorInputError, LEGACY_RELEASE, SEMANTICS_RELEASE
+from pipeline.directing.prompts import (DirectorInputError, LEGACY_RELEASE, SEMANTICS_RELEASE,
+    PREVIOUS_SEMANTICS_RELEASE)
 from pipeline.directing.contract_version import version, require_same_version
 
 
@@ -105,7 +106,8 @@ async def validate_image_direction(prepared: PreparedImageDirector, envelope: di
     # renderer_prompt is Morpheus-owned. Present on any release, it must be a
     # real painter prompt (or null for reuse). Historical semantics decisions
     # that never carried the field still compile from structured fields.
-    if "renderer_prompt" in result or prepared.assembled.prompt_release not in {LEGACY_RELEASE, SEMANTICS_RELEASE}:
+    if "renderer_prompt" in result or prepared.assembled.prompt_release not in {LEGACY_RELEASE, SEMANTICS_RELEASE,
+            PREVIOUS_SEMANTICS_RELEASE}:
         _validate_renderer_prompt(result)
 
     # Morpheus owns creative direction. Story Atom is intentionally absent from
@@ -188,17 +190,24 @@ async def validate_video_direction(prepared, decision: dict) -> dict:
     """Keep route selection and direction together through the shared boundary."""
     import json
     task = json.loads(prepared.assembled.task_json)
-    from pipeline.directing.prompts import SEMANTICS_RELEASE
+    from pipeline.directing.prompts import SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE
     from pipeline.directing.contract_version import DIRECTOR_V2
-    if ((prepared.assembled.prompt_release == SEMANTICS_RELEASE
+    if ((prepared.assembled.prompt_release in {SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE}
             or task['CALL'].get('director_contract_version') == DIRECTOR_V2)
             and task['CALL'].get('selected_moment_video_contract') != 'morpheus.selected_moment_video/v1'):
         raise DirectorInputError('Current semantics video release requires the selected-moment authority contract')
     if task['CALL'].get('selected_moment_video_contract') == 'morpheus.selected_moment_video/v1':
+        if task['CALL'].get('director_contract_version') == DIRECTOR_V2:
+            # Validate the paid bytes against the same Story Atom tool wrapper
+            # the prompt describes. Preserve its exact pointer for a bounded
+            # prompt repair; a generic Python shape error strands the attempt.
+            from pipeline.storyatom.contracts import contract_call
+            await contract_call({'operation': 'validate', 'type': 'VideoToolDecisionV2',
+                'value': decision})
         from pipeline.directing.moment_video import validate_decision
         return validate_decision(prepared, decision)
     from pipeline.directing.prompts import VIDEO_RELEASE
-    if prepared.assembled.prompt_release not in {VIDEO_RELEASE, SEMANTICS_RELEASE}:
+    if prepared.assembled.prompt_release not in {VIDEO_RELEASE, SEMANTICS_RELEASE, PREVIOUS_SEMANTICS_RELEASE}:
         raise DirectorInputError('Video tool decisions require their exact v2 prompt release')
     task = json.loads(prepared.assembled.task_json)
     envelope = decision.get('envelope') if isinstance(decision, dict) else None

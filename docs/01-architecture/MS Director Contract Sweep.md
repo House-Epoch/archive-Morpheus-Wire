@@ -53,13 +53,13 @@ fence, and attempt-identity checks remain on the normal reservation path.
   schemas. Unknown versions or disagreement between run, intent, task and
   response fail validation.
 - Prompt release and director input contract version are separate facts. Prompt
-  release `ms.director-semantics/2.0.2` selects immutable Morpheus instruction
-  text and updated Video Director Thinking guidance by hash; the frozen
+  release `ms.director-semantics/2.0.3` selects immutable Morpheus instruction
+  text with the complete VideoToolDecisionV2 Emit shape by hash; the frozen
   director input version selects its structured decision contract. The
-  `ms.directors/1.1.0` video leaf is archived
-  byte-for-byte. `ms.directors/1.2.0` and
-  `ms.director-semantics/2.0.2` carry the current Video Director model-routing
-  guidance.
+  `ms.directors/1.1.0` video leaf and `ms.director-semantics/2.0.2` release
+  remain archived byte-for-byte for paid request restoration. A settled
+  malformed 2.0.2 reply retains its paid evidence; Story Atom reports the
+  exact shape pointer and a bounded contract-repair successor uses 2.0.3.
 - Image prompt prefix is a legacy renderer convention. A previous-frame edit
   under an absent/legacy Story Atom contract must use the exact prefix. V2
   compiles structured direction and the Director-authored renderer prompt

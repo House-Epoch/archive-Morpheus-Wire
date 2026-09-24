@@ -270,7 +270,7 @@ export function ProgressButton({
         : progressView
           ? 'progress'
         : reviewLabel && state.mode === 'approve'
-          ? 'review'
+          ? reviewLabel === 'Retry production' ? 'retry' : 'review'
           : preparation && state.mode === 'progress' && state.transport !== 'paused'
             ? waveLabel
             : state.label;

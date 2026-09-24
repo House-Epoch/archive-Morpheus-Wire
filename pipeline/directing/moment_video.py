@@ -38,7 +38,7 @@ def validate_decision(prepared, decision: dict) -> dict:
         raise DirectorInputError('Video direction must bind at least one generated moment artifact')
     required_fields = {'operation', 'selected_frame_ids', 'references', 'target_duration_ms', 'duration_reason', 'revision',
         'start_condition', 'end_condition', 'camera_motion', 'performance', 'transition', 'preserve',
-        'change', 'authored_intent'}
+        'change'}
     if not required_fields.issubset(result):
         raise DirectorInputError('Video direction omitted required creative or provider-bound fields')
     selected_artifacts = {by_decision[value]['artifact_reference']['artifact_id'] for value in selected}
