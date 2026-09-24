@@ -21,6 +21,45 @@ from tests.test_ms_story_owner import LIMITS, inputs
 from tests.test_ms_visual_preparation import setup
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('unresolved', [False, True])
+async def test_saved_visual_owner_result_promotes_only_resolved_draft(monkeypatch, unresolved):
+    runtime, _, _ = await setup(monkeypatch)
+    runtime.context['run_id'] = runtime.identity['run_id']
+    draft = deepcopy(fixture('visual-bible'))
+    draft.update(approval='draft', unresolved_decisions=(['Unresolved source conflict'] if unresolved else []))
+    draft_ref = await runtime.put(draft, 'look')
+    receipt_ref = await runtime.put({'status': 'accepted', 'result': draft}, 'observation')
+    response_ref = await runtime.put({'status': 'completed', 'model': 'test-model', 'output': [
+        {'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': '{}'}]}]}, 'observation')
+    input_ref = await runtime.put({'input_reference': {'artifact_id': 'prepared'}}, 'manifest')
+    paid = {'status': 'authoring_ready', 'attempt': {'input_manifest': input_ref,
+        'response_manifest': response_ref, 'tariff_snapshot': {'model': 'test-model'}}}
+    prepared = SimpleNamespace(assembled=SimpleNamespace(task_json=json.dumps({'OWNER_REQUEST': {'phase': 'visuals'}})))
+    monkeypatch.setattr(owner, 'restore_story_owner', AsyncMock(return_value=prepared))
+    monkeypatch.setattr(owner, 'accept_story_owner', AsyncMock(return_value={
+        'status': 'accepted', 'result_reference': draft_ref, 'receipt_reference': receipt_ref}))
+    next_step = AsyncMock(return_value={'status': 'continued'})
+    attached = AsyncMock()
+    monkeypatch.setattr(owner, 'prepare_claimed_production', next_step)
+    monkeypatch.setattr(owner, '_attach', attached)
+    result = await owner._finish_owner(runtime, object(), paid, 'visuals', 'authoring_visuals')
+    assert result == {'status': 'continued'}
+    if unresolved:
+        attached.assert_not_awaited()
+        assert next_step.await_args.kwargs['visual_resolution_repair'] == {
+            'draft_reference': draft_ref, 'unresolved_decisions': draft['unresolved_decisions']}
+    else:
+        approved_ref = attached.await_args.args[1]['visual_bible']
+        decision_ref = attached.await_args.args[1]['visual_decision']
+        assert await runtime.read(approved_ref, 'look') == {**draft, 'approval': 'approved'}
+        decision = await runtime.read(decision_ref, 'manifest')
+        assert decision['draft_reference'] == draft_ref
+        assert decision['approved_reference'] == approved_ref
+        assert decision['receipt_reference'] == receipt_ref
+        assert decision['run_id'] == runtime.context['run_id']
+
+
 def invalid_bible(bible=None):
     bible = deepcopy(bible or fixture('visual-bible'))
     bible.update(approval='draft', unresolved_decisions=[])
