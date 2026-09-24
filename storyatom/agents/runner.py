@@ -1737,10 +1737,20 @@ def _span(value: Any) -> tuple[tuple[int, int] | None, str]:
     if value is None:
         return None, ""
     if isinstance(value, (list, tuple)) and len(value) == 2:
-        try:
-            return (int(value[0]), int(value[1])), ""
-        except (TypeError, ValueError):
-            pass
+        # A source grid displays row 1 as r0001. Older paid answers sometimes
+        # copied that exact label into an edge endpoint instead of the integer
+        # demanded by emit.md. Both spell the same row; parse this one bounded
+        # representation without guessing, shifting, or inventing a citation.
+        def row(endpoint: Any) -> int | None:
+            if type(endpoint) is int:
+                return endpoint
+            if isinstance(endpoint, str) and re.fullmatch(r"(?:r[0-9]{4,}|[0-9]+)", endpoint):
+                return int(endpoint.lstrip("r"))
+            return None
+
+        start, end = row(value[0]), row(value[1])
+        if start is not None and end is not None and 1 <= start <= end:
+            return (start, end), ""
     return None, f"carries invalid span {value!r}; edge written without span"
 
 

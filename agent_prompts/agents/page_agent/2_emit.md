@@ -31,9 +31,15 @@ Agent: `page_agent`.
 | `movements[]` | yes | `mov_` ids on this page |
 | `disclosure` | yes | `vw_` reference |
 | `spread` | yes | boolean -- half of a double-page spread |
-| `edges[]` | no | `cites` to bagged `chr_` with evidence/span |
+| `edges[]` | no | `cites` to bagged `chr_` with evidence and `span: [first_row, last_row]`; both span entries are JSON integers from the current source grid |
 
 `dialogue[]` is the effective lettering set. If `dlgx_.rewords` names a source `spk_`, include only the `dlgx_`.
+
+For a source-backed `cites` edge, copy the row numbers from the supplied grid
+as integers: `"span": [1, 2]`. The grid prints labels such as `r0001` so a
+reader can locate the words, but those labels are not the JSON type of either
+span entry. Do not put row-label strings in an array, cite rows outside the
+current grid, or add a span to a journey that has no source location.
 
 ## A worked answer — `page_agent`
 

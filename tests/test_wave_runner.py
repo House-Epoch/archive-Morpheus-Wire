@@ -838,6 +838,14 @@ class TestVerbatim(RunnerTestCase):
         self.assertEqual(edges[0].to_cid, "cast_nobody")
         self.assertEqual(edges[0].span, (1, 2))
 
+    def test_exact_grid_row_labels_are_read_as_edge_span_endpoints(self) -> None:
+        from storyatom.agents.runner import _span
+
+        self.assertEqual(_span(["r0001", "r0002"]), ((1, 2), ""))
+        self.assertEqual(_span(["r0001", "r0001"]), ((1, 1), ""))
+        self.assertIsNone(_span(["r0002c01", "r0003c01"])[0])
+        self.assertIsNone(_span(["r0003", "r0002"])[0])
+
     def test_a_wave_seven_lens_patches_only_its_own_field(self) -> None:
         self.store.write_node(
             cid="frame_0001", type="frame", wave="6", authored_by="frame_agent",
