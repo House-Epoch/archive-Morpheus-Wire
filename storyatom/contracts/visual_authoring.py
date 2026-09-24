@@ -15,7 +15,7 @@ from .production_authoring import _source_context
 FORMAT = 'storyatom.visual_authoring/v1'
 PREFIXES = ('cast_', 'age_', 'state_', 'xtr_', 'crd_', 'prop_', 'mode_', 'loc_', 'subloc_', 'spc_',
     'cul_', 'vis_', 'aes_', 'syn_', 'exp_', 'culture_', 'style_', 'context_')
-PROMPT = Path(__file__).resolve().parents[2] / 'agent_prompts/shared_context/ms_visual_authoring.md'
+PROMPT = Path(__file__).resolve().parents[2] / 'agent_prompts/shared_context/ms_visual_authoring_automatic.md'
 
 
 def production_catalog_sources(*, projected_graph, source_text, source_grid, runtime_context):
@@ -123,7 +123,7 @@ def prepare_visual_development(*, projected_graph, source_text, source_grid, run
     # Morpheus production no longer has a review_policy selector. Every
     # visual owner call in this path uses the automatic production contract;
     # the caller decides whether a returned draft is safe to promote.
-    prompt = PROMPT.with_name('ms_visual_authoring_automatic.md')
+    prompt = PROMPT
     prepared = {'format': FORMAT, 'request_id': runtime['request_id'], 'owner': 'visual_development',
         'phase': 'visuals', 'instruction': prompt.read_text(encoding='utf-8'),
         'response_schema': _output_schema(), 'task': task}
