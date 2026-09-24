@@ -67,8 +67,8 @@ source: pipeline/storyatom/adapter.py · pipeline/ensemble/worker_bridge.py · v
 # Story Atom Runner
 
 The current integration pins merged Story Atom main
-`eefaf482161ccfa5897626fecdd3a53a0b3fd510` (page edge span contract,
-source grid bounds in source-owner asks and source-safe wardrobe handoff;
+`787a53c7f3ef28c6f7ade028511525cacbe37fbe` (closed page tiling emit and writer contract,
+page edge span contract, source grid bounds in source-owner asks and source-safe wardrobe handoff;
 model-facing `has_more` and thematic `extent` remain removed;
 assignment-owned Director content v2 from `0fceb83` remains).
 Morpheus runs its ordinary CLI
