@@ -356,3 +356,45 @@ def test_backup_rejects_untracked_project_bytes_and_restore_rejects_identity_tra
     finally:
         second.kill()
         second.communicate(timeout=5)
+
+
+def test_story_atom_store_binding_survives_restart_and_missing_store_fails_closed(tmp_path):
+    parent = tmp_path / "stories"
+    parent.mkdir()
+    account = tmp_path / "account"
+    first = start(account)
+    try:
+        project = command(first, "create", name="Local Story", parent=str(parent))["result"]
+        project_id = project["id"]
+        assert command(first, "storyAtomStatus", projectId=project_id)["result"]["initialized"] is False
+        initialized = command(first, "initializeStoryAtom", projectId=project_id)
+        assert initialized["ok"] is True, initialized
+        sandbox_id = initialized["result"]["sandboxId"]
+        assert command(first, "initializeStoryAtom", projectId=project_id)["result"]["sandboxId"] == sandbox_id
+        assert command(first, "storyAtomStatus", projectId=project_id)["result"]["sandboxId"] == sandbox_id
+        archives = tmp_path / "archives"
+        archives.mkdir()
+        backup = command(first, "backup", projectId=project_id, parent=str(archives))
+        assert backup["ok"] is False
+        assert "Story Atom store backup is not implemented" in backup["error"]
+        with closing(sqlite3.connect(Path(project["path"]) / "project.sqlite")) as db:
+            assert db.execute("SELECT COUNT(*) FROM events WHERE kind='story_atom_initialized'").fetchone()[0] == 1
+    finally:
+        first.kill()
+        first.communicate(timeout=5)
+
+    store_path = Path(project["path"]) / "story_atom" / sandbox_id / "store.db"
+    assert store_path.is_file()
+    second = start(account)
+    try:
+        assert command(second, "storyAtomStatus", projectId=project_id)["result"]["initialized"] is True
+        store_path.unlink()
+        status = command(second, "storyAtomStatus", projectId=project_id)
+        assert status["ok"] is False
+        assert "store.db is missing" in status["error"]
+        initialize = command(second, "initializeStoryAtom", projectId=project_id)
+        assert initialize["ok"] is False
+        assert not store_path.exists()
+    finally:
+        second.kill()
+        second.communicate(timeout=5)

@@ -53,6 +53,16 @@ identity use, paid generation, Story Atom, the complete project workspace and
 the original Studio design across all pages remain release work. Those
 limitations must remain visible in verification and release reporting.
 
+The next internal service increment initializes an empty Story Atom `store.db`
+with the pinned vendor Store and publishes an exact sandbox binding. It first
+builds the store outside the project and atomically publishes the bound
+directory, so an interrupted initialization can be retried. Reopen requires
+the bound database to exist and pass integrity and identity checks; a missing
+store is never replaced. This prepares local graph authority but does not yet
+run authoring waves or expose a graph workflow in Studio. The current backup
+format refuses projects with a Story Atom store until a linked checkpoint and
+complete sandbox backup can restore both SQLite authorities.
+
 ## Consequences
 
 - Never write the same project fact to both local SQL and Supabase as peers.

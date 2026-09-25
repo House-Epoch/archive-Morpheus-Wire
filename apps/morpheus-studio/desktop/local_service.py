@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
+from story_atom_store import initialize_story_atom_store
+
 
 FORMAT = "morpheus.desktop-project/v1"
 SCHEMA_VERSION = 2
@@ -210,6 +212,31 @@ class LocalProjects:
                 "schemaVersion": schema, "recentEvents": events,
                 "manifestValid": True, "checkedObjectCount": len(objects),
                 "invalidObjects": invalid_objects}
+
+    def story_atom_status(self, project_id: str) -> dict:
+        project = self.open(project_id)
+        path = Path(project["path"])
+        if not (path / "story_atom").exists():
+            return {"projectId": project_id, "initialized": False}
+        # If the process died after atomic store publication but before the SQL
+        # event commit, this idempotently records the verified binding.
+        return self.initialize_story_atom(project_id)
+
+    def initialize_story_atom(self, project_id: str) -> dict:
+        project = self.open(project_id)
+        path = Path(project["path"])
+        binding = initialize_story_atom_store(path, project_id)
+        detail = {"sandboxId": binding.sandbox_id, "vendorRef": binding.vendor_ref}
+        with connect(path / "project.sqlite") as db:
+            prior = db.execute("""SELECT detail_json FROM events
+                WHERE kind='story_atom_initialized' AND correlation_id=? LIMIT 1""",
+                (project_id,)).fetchone()
+            if prior is not None and json.loads(prior["detail_json"]) != detail:
+                raise ValueError("Project SQL and Story Atom binding conflict")
+            if prior is None:
+                db.execute("INSERT INTO events (occurred_at, kind, correlation_id, detail_json) VALUES (?, ?, ?, ?)",
+                           (now(), "story_atom_initialized", project_id, json.dumps(detail)))
+        return {"projectId": project_id, "initialized": True, **detail}
 
     def import_asset(self, project_id: str, import_id: str, source: str) -> dict:
         """Copy user bytes into immutable local storage before committing its SQL receipt."""
@@ -526,6 +553,10 @@ def serve(data_dir: Path) -> None:
                 result = projects.diagnostics(request["projectId"])
             elif action == "importAsset":
                 result = projects.import_asset(request["projectId"], request["importId"], request["path"])
+            elif action == "storyAtomStatus":
+                result = projects.story_atom_status(request["projectId"])
+            elif action == "initializeStoryAtom":
+                result = projects.initialize_story_atom(request["projectId"])
             elif action == "backup":
                 result = projects.backup(request["projectId"], request["parent"])
             elif action == "restore":

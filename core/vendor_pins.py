@@ -2,11 +2,10 @@
 
 ``vendors/`` holds git submodules that track a dedicated ``morpheus`` branch
 on each upstream repository (see ``.gitmodules`` and ``docs/01-architecture/Story Atom Runner.md``).
-Runtime code never imports from ``vendors/``: story-atom supplies
-the directing shape encoded natively in ``pipeline/ensemble/spec.py``. The
-submodules exist so vendor code pins and updates independently in git, and so
-the terminal testbed can prove the runtime boundary matches the pinned vendor
-commit.
+The hosted Morpheus runtime keeps its directing shape encoded natively in
+``pipeline/ensemble/spec.py``. The desktop migration opens the pinned Story
+Atom SQLite Store from this vendor tree for local projects. The submodule pin
+and checks therefore govern both the testbed and that desktop runtime.
 
 Every probe here is a pure filesystem read — no git subprocess, no network —
 so the checks remain valid for offline unit tests that block all

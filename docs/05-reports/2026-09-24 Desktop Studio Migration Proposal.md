@@ -339,3 +339,22 @@ for this increment. It does not prove Story Atom authoring, frames, video,
 provider charging, export, or completion of a fresh product. The current
 archive explicitly refuses Story Atom projects until both local SQL authorities
 can be captured under one coherent backup contract.
+
+## Story Atom store foundation
+
+The internal local service can now initialize and inspect an empty graph store
+through the pinned Story Atom vendor, with a deterministic sandbox ID bound to
+the desktop project. Initialization builds the store in an unpublished sibling
+folder, validates it, then atomically publishes the bound directory. On
+restart, the service requires the exact existing `store.db`, verifies its
+integrity and project row identities, and never calls the vendor's
+create-on-open path if the file is gone. A committed project event records the
+binding; a retry can fill the event after a crash between publication and the
+SQL commit. The frozen Windows service bundles the vendor schema and pin, and
+its build checks the actual submodule commit against the pin before stamping.
+
+This is backend groundwork only. The renderer does not yet expose Story Atom
+authoring, and no authored graph or product output is created by initialization.
+The next increment must establish the linked graph publication checkpoint and
+include all required sandbox data in verified backup/restore before the first
+authoring wave becomes a user-facing operation.
