@@ -23,9 +23,12 @@ def command(process: subprocess.Popen, action: str, **fields):
     return response
 
 
-def start(root: Path) -> subprocess.Popen:
+def start(root: Path, default_project_root: Path | None = None) -> subprocess.Popen:
     executable = os.environ.get("MW_DESKTOP_SERVICE_EXE")
-    command_line = [executable, str(root)] if executable else [sys.executable, "-u", str(SERVICE), str(root)]
+    command_line = ([executable, str(root)] if executable else
+                    [sys.executable, "-u", str(SERVICE), str(root)])
+    if default_project_root is not None:
+        command_line.append(str(default_project_root))
     process = subprocess.Popen(command_line,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True)
@@ -395,6 +398,39 @@ def test_story_atom_store_binding_survives_restart_and_missing_store_fails_close
         initialize = command(second, "initializeStoryAtom", projectId=project_id)
         assert initialize["ok"] is False
         assert not store_path.exists()
+    finally:
+        second.kill()
+        second.communicate(timeout=5)
+
+
+def test_default_work_folder_is_scanned_after_catalog_loss(tmp_path):
+    # Keep the synthetic test root short enough for the real Windows MAX_PATH
+    # guard while still exercising a nested, account-scoped work folder.
+    work_root = tmp_path / "MW" / "Projects" / "account-scope"
+    work_root.mkdir(parents=True)
+    (work_root / "Notes").mkdir()
+    broken = work_root / "morpheus-broken"
+    broken.mkdir()
+    (broken / "project.json").write_text("not json", encoding="utf-8")
+    first = start(tmp_path / "account", work_root)
+    try:
+        project = command(first, "create", name="Folder Recovery", parent=str(work_root))["result"]
+    finally:
+        first.kill()
+        first.communicate(timeout=5)
+
+    # A clean account catalog rediscovers only valid project children from the
+    # configured project root; unrelated folders are left alone.
+    second = start(tmp_path / "new-catalog", work_root)
+    try:
+        listed = command(second, "list")
+        assert listed["ok"] is True
+        assert [(item["id"], item["path"]) for item in listed["result"] if not item.get("unavailable")] == [
+            (project["id"], project["path"])]
+        unavailable = next(item for item in listed["result"] if item.get("unavailable"))
+        assert unavailable["path"] == str(broken)
+        assert unavailable["error"]
+        assert command(second, "open", projectId=project["id"])["result"]["storage"] == "local-sqlite"
     finally:
         second.kill()
         second.communicate(timeout=5)

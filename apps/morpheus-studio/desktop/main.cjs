@@ -1,7 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell, session } = require('electron')
 const { spawn, spawnSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
-const { existsSync, statSync } = require('node:fs')
+const { existsSync, mkdirSync, statSync } = require('node:fs')
 const path = require('node:path')
 const readline = require('node:readline')
 const { pathToFileURL } = require('node:url')
@@ -18,6 +18,10 @@ if (dataRootOption) {
     throw new Error('The desktop data root must be an existing absolute folder')
   }
   app.setPath('userData', path.resolve(dataRoot))
+}
+const projectRootOption = process.argv.find(value => value.startsWith('--desktop-project-root='))
+if (projectRootOption && !path.isAbsolute(projectRootOption.slice('--desktop-project-root='.length))) {
+  throw new Error('The desktop project root must be an absolute folder')
 }
 const devUserData = process.env.MORPHEUS_DESKTOP_USER_DATA
 if (!app.isPackaged && devUserData) {
@@ -43,6 +47,22 @@ if (ownsInstance) {
 }
 let accountAuth
 let verifiedAccountId = null
+let verifiedWorkPaths = null
+
+function workPathsForAccount(accountId) {
+  const accountScope = createHash('sha256').update(accountId).digest('hex').slice(0, 24)
+  const configuredRoot = projectRootOption?.slice('--desktop-project-root='.length)
+  const projects = configuredRoot
+    ? path.resolve(configuredRoot)
+    : path.join(app.getPath('documents'), 'Media', 'Morpheus Wire', 'Projects', accountScope)
+  const root = configuredRoot ? path.dirname(projects) : path.join(app.getPath('documents'), 'Media', 'Morpheus Wire')
+  return {
+    root,
+    projects,
+    assets: path.join(root, 'Assets', accountScope),
+    backups: path.join(root, 'Backups', accountScope),
+  }
+}
 
 function stopService(reason) {
   ready = false
@@ -84,15 +104,17 @@ function serviceRequest(action, fields = {}, timeoutMs = SERVICE_TIMEOUT_MS) {
 function startService(accountId) {
   const accountFolder = createHash('sha256').update(accountId).digest('hex')
   const dataPath = path.join(app.getPath('userData'), 'projects', accountFolder)
+  verifiedWorkPaths = workPathsForAccount(accountId)
+  for (const folder of Object.values(verifiedWorkPaths)) mkdirSync(folder, { recursive: true })
   let executable
   let args
   if (app.isPackaged) {
     executable = path.join(process.resourcesPath, 'service', 'morpheus-local-service.exe')
-    args = [dataPath]
+    args = [dataPath, verifiedWorkPaths.projects]
   } else {
     const script = path.join(app.getAppPath(), 'desktop', 'local_service.py')
     executable = process.env.MORPHEUS_DESKTOP_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
-    args = [script, dataPath]
+    args = [script, dataPath, verifiedWorkPaths.projects]
     if (!existsSync(script)) throw new Error(`Local project service is missing: ${script}`)
     const version = spawnSync(executable, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 5_000 })
     const versionText = `${version.stdout || ''}${version.stderr || ''}`.trim()
@@ -159,6 +181,7 @@ function assertProjectCaller(event) {
 
 async function establishSession(operation) {
   verifiedAccountId = null
+  verifiedWorkPaths = null
   stopService('The desktop account is changing')
   chosenDirectories.clear()
   chosenFiles.clear()
@@ -182,6 +205,7 @@ function registerIpc() {
   ipcMain.handle('desktop:auth-sign-out', event => {
     assertRenderer(event)
     verifiedAccountId = null
+    verifiedWorkPaths = null
     stopService('The desktop account signed out')
     chosenDirectories.clear()
     chosenFiles.clear()
@@ -191,6 +215,7 @@ function registerIpc() {
     assertProjectCaller(event)
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Choose where to save the project',
+      defaultPath: verifiedWorkPaths.projects,
       properties: ['openDirectory', 'createDirectory'],
     })
     if (result.canceled) return null
@@ -202,6 +227,7 @@ function registerIpc() {
     assertProjectCaller(event)
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Choose a local project asset',
+      defaultPath: verifiedWorkPaths.assets,
       properties: ['openFile'],
     })
     if (result.canceled) return null
@@ -212,6 +238,10 @@ function registerIpc() {
   ipcMain.handle('desktop:list-projects', event => {
     assertProjectCaller(event)
     return serviceRequest('list')
+  })
+  ipcMain.handle('desktop:work-paths', event => {
+    assertProjectCaller(event)
+    return { ...verifiedWorkPaths }
   })
   ipcMain.handle('desktop:create-project', (event, input) => {
     assertProjectCaller(event)
@@ -251,6 +281,7 @@ function registerIpc() {
     if (typeof projectId !== 'string') throw new TypeError('A project ID is required')
     const choice = await dialog.showOpenDialog(mainWindow, {
       title: 'Choose a folder for the project backup',
+      defaultPath: verifiedWorkPaths.backups,
       properties: ['openDirectory', 'createDirectory'],
     })
     if (choice.canceled) return null
@@ -260,12 +291,14 @@ function registerIpc() {
     assertProjectCaller(event)
     const archiveChoice = await dialog.showOpenDialog(mainWindow, {
       title: 'Choose a Morpheus project backup',
+      defaultPath: verifiedWorkPaths.backups,
       filters: [{ name: 'Morpheus project backup', extensions: ['mwb'] }],
       properties: ['openFile'],
     })
     if (archiveChoice.canceled) return null
     const parentChoice = await dialog.showOpenDialog(mainWindow, {
       title: 'Choose a folder for the restored project',
+      defaultPath: verifiedWorkPaths.projects,
       properties: ['openDirectory', 'createDirectory'],
     })
     if (parentChoice.canceled) return null
@@ -282,6 +315,7 @@ function createWindow() {
     height: 900,
     minWidth: 900,
     minHeight: 650,
+    icon: path.join(app.getAppPath(), 'dist', 'favicon.ico'),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

@@ -82,6 +82,13 @@ project directory; the server remains authoritative for identity and money.
    must exercise a real running Electron app and its local service.
 6. The initial desktop project library and installer are a development slice,
    not proof that Story Atom, providers or the full media pipeline are available.
+7. On Windows, default work files live under the signed-in account's
+   `%USERPROFILE%\Documents\Media\Morpheus Wire` tree. Projects, assets and
+   backups use separate account-scoped folders derived from the verified
+   account ID; never put the raw ID in a filesystem path. Native pickers start
+   in those folders, the project library reindexes valid direct child project
+   folders, and malformed candidates remain visible with a diagnostic. Keep
+   the Morpheus Wire logo in both the Studio window and Windows installer.
 
 ## Legacy one runtime architecture (ADR-011)
 

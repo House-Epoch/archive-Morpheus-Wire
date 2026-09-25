@@ -29,13 +29,15 @@ if (!process.env.TEST_ACCOUNT_USER || !process.env.TEST_USER_PASSWORD) {
 }
 
 async function assertProjectAccessDenied(page) {
-  let denied = false
-  try { await page.evaluate(() => window.morpheusDesktop.listProjects()) }
-  catch { denied = true }
-  assert.equal(denied, true, 'Project IPC must be denied without a verified session')
+  for (const operation of ['listProjects', 'workPaths']) {
+    let denied = false
+    try { await page.evaluate(name => window.morpheusDesktop[name](), operation) }
+    catch { denied = true }
+    assert.equal(denied, true, `${operation} must be denied without a verified session`)
+  }
 }
 
-async function signIn(page) {
+async function signIn(page, expectedProjectRoot = parent) {
   await page.getByLabel('Email address').fill(process.env.TEST_ACCOUNT_USER)
   await page.getByLabel('Password').fill(process.env.TEST_USER_PASSWORD)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
@@ -45,14 +47,23 @@ async function signIn(page) {
   const identity = await online.textContent()
   assert.ok(identity?.toLowerCase().includes(process.env.TEST_ACCOUNT_USER.toLowerCase()), 'Verified account email must be visible')
   await page.evaluate(() => window.morpheusDesktop.listProjects())
+  const paths = await page.evaluate(() => window.morpheusDesktop.workPaths())
+  if (expectedProjectRoot) {
+    assert.equal(paths.projects, expectedProjectRoot, 'Desktop should use the configured deterministic project folder')
+    await page.getByTestId('desktop-project-root').getByText(expectedProjectRoot, { exact: true }).waitFor()
+  }
   return identity
 }
 
-async function launch(accountRoot = account) {
+async function launch(accountRoot = account, projectRoot = parent) {
   await mkdir(accountRoot, { recursive: true })
   const app = await _electron.launch({
     executablePath: packaged || electronPath,
-    args: packaged ? [`--desktop-data-root=${accountRoot}`] : ['.', `--desktop-data-root=${accountRoot}`],
+    args: [
+      ...(packaged ? [] : ['.']),
+      `--desktop-data-root=${accountRoot}`,
+      ...(projectRoot ? [`--desktop-project-root=${projectRoot}`] : []),
+    ],
     cwd: appDir,
     env: {
       ...process.env,
@@ -80,12 +91,17 @@ try {
   await first.page.screenshot({ path: path.join(root, 'desktop-sign-in.png'), fullPage: true })
   verifiedIdentity = await signIn(first.page)
   await first.app.evaluate(({ dialog }, selected) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] })
+    dialog.showOpenDialog = async (_window, options) => {
+      globalThis.__morpheusPickerDefault = options.defaultPath
+      return { canceled: false, filePaths: [selected] }
+    }
   }, parent)
   await first.page.getByTestId('home-start-creating').click()
   await first.page.getByLabel('Project name *').fill('Desktop Smoke Kite')
   await first.page.screenshot({ path: path.join(root, 'desktop-create-dialog.png'), fullPage: true })
   await first.page.getByRole('button', { name: 'Choose folder and create' }).click()
+  assert.equal(await first.app.evaluate(() => globalThis.__morpheusPickerDefault), parent,
+    'The native create picker should open in the configured Morpheus Wire project folder')
   await first.page.getByRole('heading', { name: 'Desktop Smoke Kite', level: 2 }).waitFor({ timeout: 30_000 })
   await first.page.screenshot({ path: path.join(root, 'desktop-directory.png'), fullPage: true })
   project = await first.page.evaluate(async () => (await window.morpheusDesktop.listProjects())[0])
@@ -93,11 +109,17 @@ try {
   const assetBytes = Buffer.from('desktop media persists through the local IPC boundary')
   await writeFile(assetPath, assetBytes)
   await first.app.evaluate(({ dialog }, selected) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] })
+    dialog.showOpenDialog = async (_window, options) => {
+      globalThis.__morpheusPickerDefault = options.defaultPath
+      return { canceled: false, filePaths: [selected] }
+    }
   }, assetPath)
   const importId = randomUUID()
   const chosenFile = await first.page.evaluate(() => window.morpheusDesktop.chooseFile())
   if (chosenFile !== assetPath) throw new Error('Native file selection did not reach the renderer')
+  const assetsRoot = await first.page.evaluate(async () => (await window.morpheusDesktop.workPaths()).assets)
+  assert.equal(await first.app.evaluate(() => globalThis.__morpheusPickerDefault), assetsRoot,
+    'The asset picker should open in the configured Morpheus Wire asset folder')
   const imported = await first.page.evaluate(input => window.morpheusDesktop.importAsset(input),
     { projectId: project.id, importId, path: chosenFile })
   const expectedHash = createHash('sha256').update(assetBytes).digest('hex')
@@ -109,11 +131,17 @@ try {
   await first.page.getByText('Local data checks passed').waitFor()
   await first.page.getByText('Media checked: 1', { exact: false }).waitFor()
   await first.app.evaluate(({ dialog }, selected) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] })
+    dialog.showOpenDialog = async (_window, options) => {
+      globalThis.__morpheusPickerDefault = options.defaultPath
+      return { canceled: false, filePaths: [selected] }
+    }
   }, archives)
+  const backupsRoot = await first.page.evaluate(async () => (await window.morpheusDesktop.workPaths()).backups)
   const unsupported = path.join(project.path, 'untracked.bin')
   await writeFile(unsupported, Buffer.from('backup must not silently omit this project file'))
   await first.page.getByRole('button', { name: 'Back up project' }).click()
+  assert.equal(await first.app.evaluate(() => globalThis.__morpheusPickerDefault), backupsRoot,
+    'The backup picker should open in the configured Morpheus Wire backup folder')
   await first.page.getByRole('alert').getByText(/Unsupported project content/).waitFor()
   assert.equal((await readdir(archives)).filter(name => name.endsWith('.mwb')).length, 0)
   await rm(unsupported)
@@ -147,14 +175,28 @@ try {
 }
 
 const projectFolder = path.join(parent, (await readdir(parent)).find(name => name.startsWith('morpheus-')))
+const brokenProject = path.join(parent, 'morpheus-broken')
+await mkdir(brokenProject)
+await writeFile(path.join(brokenProject, 'project.json'), 'not a project manifest')
 const third = await launch(path.join(root, 'new-account'))
 try {
   await assertProjectAccessDenied(third.page)
   assert.equal(await signIn(third.page), verifiedIdentity, 'New device account must verify the same test user')
+  await third.page.getByTestId('home-project-page-grid').getByText('morpheus-broken', { exact: true }).waitFor()
+  const discoveryErrors = await third.page.getByTestId('home-project-page-grid').getByTestId('project-discovery-error').allTextContents()
+  if (!discoveryErrors.length || !discoveryErrors[0]) {
+    throw new Error(`Project UI did not show its discovery diagnostic: ${JSON.stringify(
+      await third.page.evaluate(() => window.morpheusDesktop.listProjects()))}`)
+  }
   await third.app.evaluate(({ dialog }, selected) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] })
+    dialog.showOpenDialog = async (_window, options) => {
+      globalThis.__morpheusPickerDefault = options.defaultPath
+      return { canceled: false, filePaths: [selected] }
+    }
   }, projectFolder)
   await third.page.getByRole('button', { name: 'Open existing project folder' }).click()
+  assert.equal(await third.app.evaluate(() => globalThis.__morpheusPickerDefault), parent,
+    'The existing project picker should open in the configured project folder')
   await third.page.getByRole('heading', { name: 'Desktop Smoke Kite', level: 2 }).waitFor()
   await third.page.getByRole('button', { name: 'Sign out' }).click()
   await third.page.getByRole('heading', { name: 'Sign in to Studio' }).waitFor()
@@ -170,14 +212,22 @@ const otherScopes = await readdir(path.join(root, 'new-account', 'projects'))
 assert.deepEqual(otherScopes, scopes, 'The same verified account must select the same catalog scope')
 
 const archivePath = path.join(archives, (await readdir(archives)).find(name => name.endsWith('.mwb')))
-const fourth = await launch(path.join(root, 'restored-account'))
+const restoredLibrary = path.join(root, 'restored-library')
+const fourth = await launch(path.join(root, 'restored-account'), restoredLibrary)
 try {
   await assertProjectAccessDenied(fourth.page)
-  assert.equal(await signIn(fourth.page), verifiedIdentity)
+  assert.equal(await signIn(fourth.page, restoredLibrary), verifiedIdentity)
   await fourth.app.evaluate(({ dialog }, selections) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selections.shift()] })
+    globalThis.__morpheusPickerDefaults = []
+    dialog.showOpenDialog = async (_window, options) => {
+      globalThis.__morpheusPickerDefaults.push(options.defaultPath)
+      return { canceled: false, filePaths: [selections.shift()] }
+    }
   }, [archivePath, restoredParent])
   await fourth.page.getByRole('button', { name: 'Restore backup' }).click()
+  const fourthPaths = await fourth.page.evaluate(() => window.morpheusDesktop.workPaths())
+  assert.deepEqual(await fourth.app.evaluate(() => globalThis.__morpheusPickerDefaults),
+    [fourthPaths.backups, fourthPaths.projects], 'Restore pickers should use their matching deterministic folders')
   await fourth.page.getByText('Restored Desktop Smoke Kite to a local project folder.').waitFor({ timeout: 30_000 })
   const restored = await fourth.page.evaluate(async () => (await window.morpheusDesktop.listProjects())[0])
   assert.equal(restored.id, project.id)
@@ -190,4 +240,27 @@ try {
   await assertProjectAccessDenied(fourth.page)
 } finally {
   await fourth.app.close()
+}
+
+const fifth = await launch(path.join(root, 'default-path-account'), null)
+try {
+  await assertProjectAccessDenied(fifth.page)
+  await signIn(fifth.page, null)
+  const paths = await fifth.page.evaluate(() => window.morpheusDesktop.workPaths())
+  const documents = await fifth.app.evaluate(({ app }) => app.getPath('documents'))
+  const brandedRoot = path.join(documents, 'Media', 'Morpheus Wire')
+  assert.equal(paths.root, brandedRoot)
+  const scope = path.basename(paths.projects)
+  assert.match(scope, /^[0-9a-f]{24}$/)
+  assert.equal(paths.projects, path.join(brandedRoot, 'Projects', scope))
+  assert.equal(paths.assets, path.join(brandedRoot, 'Assets', scope))
+  assert.equal(paths.backups, path.join(brandedRoot, 'Backups', scope))
+  await fifth.page.getByTestId('desktop-project-root').getByText(paths.projects, { exact: true }).waitFor()
+  await fifth.page.screenshot({ path: path.join(root, 'desktop-default-path.png'), fullPage: true })
+  for (const directory of Object.values(paths).slice(1)) await access(directory)
+  await fifth.page.getByRole('button', { name: 'Sign out' }).click()
+  await fifth.page.getByRole('heading', { name: 'Sign in to Studio' }).waitFor()
+  await assertProjectAccessDenied(fifth.page)
+} finally {
+  await fifth.app.close()
 }

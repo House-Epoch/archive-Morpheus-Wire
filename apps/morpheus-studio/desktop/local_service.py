@@ -47,9 +47,11 @@ def connect(path: Path, *, create: bool = False) -> Iterator[sqlite3.Connection]
 
 
 class LocalProjects:
-    def __init__(self, data_dir: Path):
+    def __init__(self, data_dir: Path, default_project_root: Path | None = None):
         self.data_dir = data_dir.resolve()
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.default_project_root = (default_project_root or self.data_dir / "projects").resolve()
+        self.default_project_root.mkdir(parents=True, exist_ok=True)
         self.catalog = self.data_dir / "catalog.sqlite"
         with connect(self.catalog, create=True) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS projects (
@@ -153,17 +155,32 @@ class LocalProjects:
         return self._project(path)
 
     def list(self) -> list[dict]:
+        discovered_errors = []
+        for path in sorted(self.default_project_root.iterdir(), key=lambda item: item.name.casefold()):
+            if (not path.is_dir() or path.is_symlink() or not path.name.startswith("morpheus-") or
+                    not (path / "project.json").is_file()):
+                continue
+            try:
+                self.register(str(path))
+            except (OSError, ValueError, sqlite3.DatabaseError, json.JSONDecodeError) as error:
+                discovered_errors.append({
+                    "id": f"unavailable-{hashlib.sha256(str(path).encode('utf-8')).hexdigest()[:16]}",
+                    "name": path.name, "path": str(path), "unavailable": True,
+                    "error": str(error),
+                })
         with connect(self.catalog) as db:
             rows = db.execute("SELECT id, path FROM projects ORDER BY last_opened_at DESC").fetchall()
         projects = []
         for row in rows:
             try:
                 project = self._project(Path(row["path"]))
-            except (OSError, ValueError, sqlite3.DatabaseError, json.JSONDecodeError):
-                projects.append({"id": row["id"], "path": row["path"], "unavailable": True})
+            except (OSError, ValueError, sqlite3.DatabaseError, json.JSONDecodeError) as error:
+                projects.append({"id": row["id"], "path": row["path"],
+                                 "name": "Unavailable project", "unavailable": True,
+                                 "error": str(error)})
             else:
                 projects.append(project)
-        return projects
+        return projects + discovered_errors
 
     def register(self, folder: str) -> dict:
         path = Path(folder).resolve(strict=True)
@@ -533,8 +550,8 @@ class LocalProjects:
             return False
 
 
-def serve(data_dir: Path) -> None:
-    projects = LocalProjects(data_dir)
+def serve(data_dir: Path, default_project_root: Path | None = None) -> None:
+    projects = LocalProjects(data_dir, default_project_root)
     print(json.dumps({"kind": "ready", "version": 1}), flush=True)
     for line in sys.stdin:
         request = None
@@ -572,4 +589,4 @@ def serve(data_dir: Path) -> None:
 
 
 if __name__ == "__main__":
-    serve(Path(sys.argv[1]))
+    serve(Path(sys.argv[1]), Path(sys.argv[2]) if len(sys.argv) > 2 else None)

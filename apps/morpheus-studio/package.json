@@ -84,11 +84,17 @@
     "extraResources": [
       { "from": "desktop/bin/morpheus-local-service.exe", "to": "service/morpheus-local-service.exe" }
     ],
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
+    "win": {
+      "icon": "public/favicon.ico",
+      "target": [{ "target": "nsis", "arch": ["x64"] }]
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true
+      "createDesktopShortcut": true,
+      "installerIcon": "public/favicon.ico",
+      "uninstallerIcon": "public/favicon.ico",
+      "installerHeaderIcon": "public/favicon.ico"
     }
   }
 }

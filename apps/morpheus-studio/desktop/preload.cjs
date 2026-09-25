@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('morpheusDesktop', Object.freeze({
   signIn: input => ipcRenderer.invoke('desktop:auth-sign-in', input),
   restoreSession: () => ipcRenderer.invoke('desktop:auth-restore'),
   signOut: () => ipcRenderer.invoke('desktop:auth-sign-out'),
+  workPaths: () => ipcRenderer.invoke('desktop:work-paths'),
   chooseDirectory: () => ipcRenderer.invoke('desktop:choose-directory'),
   chooseFile: () => ipcRenderer.invoke('desktop:choose-file'),
   listProjects: () => ipcRenderer.invoke('desktop:list-projects'),

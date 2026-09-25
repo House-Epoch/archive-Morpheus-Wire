@@ -11,6 +11,9 @@
 .desktop-directory-actions, .desktop-project-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .desktop-project-tools .directory-feature-open-cta { padding: 9px 12px; font-size: 12px; }
 .desktop-operation-status { padding: 12px 16px; border: 1px solid var(--accent-border); border-radius: 12px; background: rgba(101, 211, 255, 0.08); color: var(--text-primary); font-size: 13px; overflow-wrap: anywhere; }
+.desktop-work-path { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 8px; row-gap: 3px; margin: 4px 0 14px; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.desktop-work-path code { color: var(--text-primary); font-family: inherit; overflow-wrap: anywhere; }
+.desktop-project-error { display: block; padding: 6px 10px; color: var(--danger, #ff8e8e); font-size: 11px; overflow-wrap: anywhere; }
 .desktop-local-dot { background: var(--accent-strong); box-shadow: 0 0 12px var(--accent-border); }
 .desktop-diagnostics { overflow: auto; max-height: 180px; border-top: 1px solid var(--border-subtle); padding-top: 12px; font-size: 12px; }
 .desktop-diagnostics p { margin: 5px 0; color: var(--text-secondary); }

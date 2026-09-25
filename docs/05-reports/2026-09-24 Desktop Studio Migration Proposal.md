@@ -358,3 +358,20 @@ authoring, and no authored graph or product output is created by initialization.
 The next increment must establish the linked graph publication checkpoint and
 include all required sandbox data in verified backup/restore before the first
 authoring wave becomes a user-facing operation.
+
+## Deterministic local work folders
+
+The Electron main process now selects `%USERPROFILE%\Documents\Media\Morpheus Wire`
+as the Windows work root and scopes its Projects, Assets and Backups subfolders
+to the verified account with a stable 24-hex digest. The account ID itself is
+not used as a path. Pickers open in the relevant folder; the project root is
+shown in Studio. The local catalog scans direct project children at startup,
+re-registers valid folders after catalog loss, and returns a visible
+unavailable entry with the error for a malformed project folder. Existing
+explicit location selection remains available.
+
+The animated Morpheus Wire logo remains in the Studio UI, and the existing
+multi-size brand `favicon.ico` now supplies the app window, installer and
+uninstaller icons. Verification must confirm the generated installer embeds
+the icon and that source and installed app flows use the same account-root
+contract.

@@ -23,6 +23,15 @@ authorization, account credentials/settings, subscription/pricing, wallet and
 transaction history. It does not create or execute new Studio projects after
 cutover.
 
+On Windows, the default work root is `%USERPROFILE%\Documents\Media\Morpheus Wire`.
+Projects, source assets and backups live in separate subfolders scoped by a
+stable hash of the verified account ID; project directories keep a stable
+UUID-derived name. Native pickers open at these roots. The local catalog scans
+the account's default Projects folder on startup so a lost catalog can be
+rebuilt from valid project folders, and surfaces invalid candidates with their
+diagnostic instead of silently omitting them. Explicit user-selected paths
+remain supported.
+
 Supabase Auth and the hosted financial ledger remain authoritative for identity,
 entitlements, managed-provider purchase intents, billing and refunds. The
 desktop must never hold a Supabase service-role credential or provider key.

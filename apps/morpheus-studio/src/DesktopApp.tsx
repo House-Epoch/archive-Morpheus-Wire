@@ -12,6 +12,7 @@ export interface DesktopProject {
   eventCount?: number;
   storage?: string;
   unavailable?: boolean;
+  error?: string;
 }
 export interface DesktopDiagnostics {
   projectId: string;
@@ -33,10 +34,17 @@ export interface DesktopBackupReceipt {
   objectCount: number;
   format: string;
 }
+export interface DesktopWorkPaths {
+  root: string;
+  projects: string;
+  assets: string;
+  backups: string;
+}
 export interface DesktopBridge {
   signIn(input: { email: string; password: string }): Promise<DesktopSession>;
   restoreSession(): Promise<DesktopSession | null>;
   signOut(): Promise<{ signedOut: true }>;
+  workPaths(): Promise<DesktopWorkPaths>;
   chooseDirectory(): Promise<string | null>;
   chooseFile(): Promise<string | null>;
   listProjects(): Promise<DesktopProject[]>;
@@ -161,6 +169,7 @@ function DesktopProjectDirectory({ session, onSignOut, authBusy }: {
   session: DesktopSession; onSignOut: () => void; authBusy: boolean;
 }) {
   const [projects, setProjects] = useState<DesktopProject[]>([]);
+  const [workPaths, setWorkPaths] = useState<DesktopWorkPaths | null>(null);
   const [selected, setSelected] = useState<DesktopProject | null>(null);
   const [name, setName] = useState('');
   const [showCreate, setShowCreate] = useState(false);
@@ -173,7 +182,11 @@ function DesktopProjectDirectory({ session, onSignOut, authBusy }: {
 
   useEffect(() => {
     let active = true;
-    desktop?.listProjects().then((items) => { if (active) setProjects(items); })
+    if (!desktop) { setLoading(false); setError('The local project service is unavailable.'); return; }
+    Promise.all([desktop.listProjects(), desktop.workPaths()])
+      .then(([items, paths]) => {
+        if (active) { setProjects(items); setWorkPaths(paths); }
+      })
       .catch((reason) => { if (active) setError(String(reason)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -280,6 +293,10 @@ function DesktopProjectDirectory({ session, onSignOut, authBusy }: {
       <section className="project-directory is-ready">
         {error && <div className="inline-alert" role="alert" data-testid="home-action-error">{error}</div>}
         {statusMessage && <div className="desktop-operation-status" role="status">{statusMessage}</div>}
+        {workPaths && <div className="desktop-work-path" data-testid="desktop-project-root">
+          <span>Default work folder</span><code>{workPaths.root}</code>
+          <span>Account projects</span><code>{workPaths.projects}</code>
+        </div>}
         {loading ? <div className="directory-empty-state glass-panel" role="status">Loading local projects…</div> : <>
           {featured ? <div className="project-directory-top three-col">
             <button type="button" className="directory-feature-card-portrait" disabled={busy || featured.unavailable}
@@ -352,7 +369,10 @@ function DesktopProjectDirectory({ session, onSignOut, authBusy }: {
                     <CoverPlaceholder name={project.name ?? 'Project'} />
                   </div>
                 </button>
-                <div className="directory-project-card-namebar"><span className="directory-project-card-title">{project.name ?? 'Unavailable project'}</span></div>
+                <div className="directory-project-card-namebar">
+                  <span className="directory-project-card-title">{project.name ?? 'Unavailable project'}</span>
+                  {project.error && <span className="desktop-project-error" data-testid="project-discovery-error" role="alert">{project.error}</span>}
+                </div>
               </div>)}
             </div> : <div className="directory-recent-empty"><p>No local projects on this device yet.</p></div>}
             <div className="directory-project-page-footer"><span className="directory-project-page-summary">{projects.length} projects on this device</span></div>
