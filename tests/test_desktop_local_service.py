@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import uuid
+import zipfile
 from contextlib import closing
 from pathlib import Path
 
@@ -185,3 +186,173 @@ def test_windows_rejects_project_location_before_asset_path_overflows(tmp_path):
     finally:
         process.kill()
         process.communicate(timeout=5)
+
+
+def test_backup_restore_snapshots_wal_and_objects(tmp_path):
+    parent = tmp_path / "stories"
+    parent.mkdir()
+    backup_parent = tmp_path / "archives"
+    backup_parent.mkdir()
+    restored_parent = tmp_path / "restored"
+    restored_parent.mkdir()
+    source = tmp_path / "source.bin"
+    payload = b"source media" * 100_000
+    source.write_bytes(payload)
+    first = start(tmp_path / "account")
+    try:
+        project = command(first, "create", name="My Film", parent=str(parent))["result"]
+        imported = command(first, "importAsset", projectId=project["id"],
+                           importId=str(uuid.uuid4()), path=str(source))["result"]
+        backup = command(first, "backup", projectId=project["id"], parent=str(backup_parent))
+        assert backup["ok"] is True, backup
+        assert backup["result"]["objectCount"] == 1
+        archive = Path(backup["result"]["path"])
+        assert archive.exists()
+        with zipfile.ZipFile(archive) as bundle:
+            manifest = json.loads(bundle.read("backup.json"))
+            assert manifest["projectId"] == project["id"]
+            assert {entry["path"] for entry in manifest["files"]} == {
+                "project.json", "project.sqlite",
+                f"objects/{imported['sha256'][:2]}/{imported['sha256']}"}
+            assert bundle.read(f"objects/{imported['sha256'][:2]}/{imported['sha256']}") == payload
+            with (tmp_path / "snapshot.sqlite").open("wb") as snapshot:
+                snapshot.write(bundle.read("project.sqlite"))
+        with closing(sqlite3.connect(tmp_path / "snapshot.sqlite")) as db:
+            assert db.execute("SELECT COUNT(*) FROM asset_imports").fetchone()[0] == 1
+    finally:
+        first.kill()
+        first.communicate(timeout=5)
+
+    second = start(tmp_path / "new-account")
+    try:
+        restored = command(second, "restore", archive=str(archive), parent=str(restored_parent))
+        assert restored["ok"] is True, restored
+        assert restored["result"]["id"] == project["id"]
+        restored_path = Path(restored["result"]["path"])
+        assert restored_path.parent == restored_parent
+        assert (restored_path / "objects" / imported["sha256"][:2] / imported["sha256"]).read_bytes() == payload
+        assert command(second, "diagnostics", projectId=project["id"])["result"]["invalidObjects"] == []
+        repeat = command(second, "restore", archive=str(archive), parent=str(restored_parent))
+        assert repeat["ok"] is False
+        assert "already registered" in repeat["error"]
+        assert len(command(second, "list")["result"]) == 1
+    finally:
+        second.kill()
+        second.communicate(timeout=5)
+
+
+def test_backup_refuses_story_atom_store_and_corrupt_objects(tmp_path):
+    parent = tmp_path / "stories"
+    parent.mkdir()
+    archive_parent = tmp_path / "archives"
+    archive_parent.mkdir()
+    service = start(tmp_path / "account")
+    try:
+        project = command(service, "create", name="Film", parent=str(parent))["result"]
+        project_path = Path(project["path"])
+        (project_path / "story_atom").mkdir()
+        unsupported = command(service, "backup", projectId=project["id"], parent=str(archive_parent))
+        assert unsupported["ok"] is False
+        assert "Story Atom" in unsupported["error"]
+        (project_path / "story_atom").rmdir()
+        source = tmp_path / "source.bin"
+        source.write_bytes(b"valid")
+        imported = command(service, "importAsset", projectId=project["id"],
+                           importId=str(uuid.uuid4()), path=str(source))["result"]
+        (project_path / "objects" / imported["sha256"][:2] / imported["sha256"]).write_bytes(b"bad")
+        corrupt = command(service, "backup", projectId=project["id"], parent=str(archive_parent))
+        assert corrupt["ok"] is False
+        assert "corrupt" in corrupt["error"]
+        assert not list(archive_parent.glob("*.mwb"))
+        assert list(archive_parent.glob(".morpheus-backup-*"))
+    finally:
+        service.kill()
+        service.communicate(timeout=5)
+
+
+def test_restore_rejects_traversal_and_hash_mismatch_without_registration(tmp_path):
+    parent = tmp_path / "stories"
+    parent.mkdir()
+    archives = tmp_path / "archives"
+    archives.mkdir()
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    first = start(tmp_path / "account")
+    try:
+        project = command(first, "create", name="Film", parent=str(parent))["result"]
+        original = Path(command(first, "backup", projectId=project["id"],
+                                parent=str(archives))["result"]["path"])
+    finally:
+        first.kill()
+        first.communicate(timeout=5)
+    with zipfile.ZipFile(original) as bundle:
+        entries = {name: bundle.read(name) for name in bundle.namelist()}
+    bad_hash = archives / "bad-hash.mwb"
+    entries["project.json"] = b"changed manifest bytes"
+    with zipfile.ZipFile(bad_hash, "w") as bundle:
+        for name, data in entries.items():
+            bundle.writestr(name, data)
+    bad_path = archives / "bad-path.mwb"
+    with zipfile.ZipFile(bad_path, "w") as bundle:
+        for name, data in entries.items():
+            bundle.writestr(name, data)
+        bundle.writestr("../escape", b"bad")
+    second = start(tmp_path / "new-account")
+    try:
+        for archive in (bad_hash, bad_path):
+            result = command(second, "restore", archive=str(archive), parent=str(destination))
+            assert result["ok"] is False
+        invalid_zip = archives / "invalid.mwb"
+        invalid_zip.write_bytes(b"not a ZIP archive")
+        assert command(second, "restore", archive=str(invalid_zip), parent=str(destination))["ok"] is False
+        assert command(second, "list")["ok"] is True
+        assert command(second, "list")["result"] == []
+        assert not (tmp_path / "escape").exists()
+        assert len(list(destination.glob(".morpheus-restore-*"))) == 3
+    finally:
+        second.kill()
+        second.communicate(timeout=5)
+
+
+def test_backup_rejects_untracked_project_bytes_and_restore_rejects_identity_traversal(tmp_path):
+    parent = tmp_path / "stories"
+    parent.mkdir()
+    archives = tmp_path / "archives"
+    archives.mkdir()
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    service = start(tmp_path / "account")
+    try:
+        project = command(service, "create", name="Film", parent=str(parent))["result"]
+        project_path = Path(project["path"])
+        extra = project_path / "untracked.bin"
+        extra.write_bytes(b"do not silently omit me")
+        denied = command(service, "backup", projectId=project["id"], parent=str(archives))
+        assert denied["ok"] is False
+        assert "Unsupported project content" in denied["error"]
+        extra.unlink()
+        original = Path(command(service, "backup", projectId=project["id"],
+                                parent=str(archives))["result"]["path"])
+    finally:
+        service.kill()
+        service.communicate(timeout=5)
+
+    with zipfile.ZipFile(original) as bundle:
+        entries = {name: bundle.read(name) for name in bundle.namelist()}
+    manifest = json.loads(entries["backup.json"])
+    manifest["projectId"] = "../../escape"
+    entries["backup.json"] = json.dumps(manifest).encode()
+    evil = archives / "bad-project-id.mwb"
+    with zipfile.ZipFile(evil, "w") as bundle:
+        for name, data in entries.items():
+            bundle.writestr(name, data)
+    second = start(tmp_path / "new-account")
+    try:
+        denied = command(second, "restore", archive=str(evil), parent=str(destination))
+        assert denied["ok"] is False
+        assert "project ID is invalid" in denied["error"]
+        assert command(second, "list")["result"] == []
+        assert not (tmp_path / "escape").exists()
+    finally:
+        second.kill()
+        second.communicate(timeout=5)

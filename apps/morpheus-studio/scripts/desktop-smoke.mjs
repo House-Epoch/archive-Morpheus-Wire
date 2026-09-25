@@ -14,9 +14,13 @@ const appDir = fileURLToPath(new URL('..', import.meta.url))
 const root = path.join(os.tmpdir(), `mw-desktop-smoke-${Date.now()}`)
 const account = path.join(root, 'account')
 const parent = path.join(root, 'projects')
+const archives = path.join(root, 'archives')
+const restoredParent = path.join(root, 'restored-projects')
 const packaged = process.env.MW_DESKTOP_EXE || null
 await mkdir(account, { recursive: true })
 await mkdir(parent, { recursive: true })
+await mkdir(archives, { recursive: true })
+await mkdir(restoredParent, { recursive: true })
 if (!packaged && !process.env.MORPHEUS_DESKTOP_PYTHON) {
   throw new Error('Set MORPHEUS_DESKTOP_PYTHON to a CPython 3.12 executable')
 }
@@ -104,6 +108,19 @@ try {
   await first.page.getByRole('button', { name: 'Run local diagnostics' }).click()
   await first.page.getByText('Local data checks passed').waitFor()
   await first.page.getByText('Media checked: 1', { exact: false }).waitFor()
+  await first.app.evaluate(({ dialog }, selected) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] })
+  }, archives)
+  const unsupported = path.join(project.path, 'untracked.bin')
+  await writeFile(unsupported, Buffer.from('backup must not silently omit this project file'))
+  await first.page.getByRole('button', { name: 'Back up project' }).click()
+  await first.page.getByRole('alert').getByText(/Unsupported project content/).waitFor()
+  assert.equal((await readdir(archives)).filter(name => name.endsWith('.mwb')).length, 0)
+  await rm(unsupported)
+  await first.page.getByRole('button', { name: 'Back up project' }).click()
+  await first.page.getByText(/Backup saved to .*1 media objects included/).waitFor({ timeout: 30_000 })
+  const savedArchives = (await readdir(archives)).filter(name => name.endsWith('.mwb'))
+  assert.equal(savedArchives.length, 1, 'Project backup should publish exactly one archive')
   await first.page.screenshot({ path: path.join(root, 'desktop.png'), fullPage: true })
   if (errors.length) throw new Error(`Renderer errors: ${errors.join('; ')}`)
 } finally {
@@ -121,6 +138,9 @@ try {
   await second.page.getByRole('button', { name: 'Run local diagnostics' }).click()
   await second.page.getByText('Local data checks passed').waitFor()
   await second.page.getByText('Media checked: 1', { exact: false }).waitFor()
+  await second.page.getByRole('button', { name: 'Sign out' }).click()
+  await second.page.getByRole('heading', { name: 'Sign in to Studio' }).waitFor()
+  await assertProjectAccessDenied(second.page)
   process.stdout.write(JSON.stringify({ ok: true, projectRoot: parent, accountRoot: account }) + '\n')
 } finally {
   await second.app.close()
@@ -148,3 +168,26 @@ assert.equal(scopes.length, 1, 'Project catalog must be scoped to one account ha
 await access(path.join(account, 'projects', scopes[0], 'catalog.sqlite'))
 const otherScopes = await readdir(path.join(root, 'new-account', 'projects'))
 assert.deepEqual(otherScopes, scopes, 'The same verified account must select the same catalog scope')
+
+const archivePath = path.join(archives, (await readdir(archives)).find(name => name.endsWith('.mwb')))
+const fourth = await launch(path.join(root, 'restored-account'))
+try {
+  await assertProjectAccessDenied(fourth.page)
+  assert.equal(await signIn(fourth.page), verifiedIdentity)
+  await fourth.app.evaluate(({ dialog }, selections) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selections.shift()] })
+  }, [archivePath, restoredParent])
+  await fourth.page.getByRole('button', { name: 'Restore backup' }).click()
+  await fourth.page.getByText('Restored Desktop Smoke Kite to a local project folder.').waitFor({ timeout: 30_000 })
+  const restored = await fourth.page.evaluate(async () => (await window.morpheusDesktop.listProjects())[0])
+  assert.equal(restored.id, project.id)
+  assert.equal(restored.path, path.join(restoredParent, `morpheus-${project.id}`))
+  await fourth.page.getByRole('button', { name: 'Run local diagnostics' }).click()
+  await fourth.page.getByText('Local data checks passed').waitFor()
+  await fourth.page.getByText('Media checked: 1', { exact: false }).waitFor()
+  await fourth.page.getByRole('button', { name: 'Sign out' }).click()
+  await fourth.page.getByRole('heading', { name: 'Sign in to Studio' }).waitFor()
+  await assertProjectAccessDenied(fourth.page)
+} finally {
+  await fourth.app.close()
+}

@@ -8,6 +8,7 @@ const { pathToFileURL } = require('node:url')
 const { createAccountAuth } = require('./account_auth.cjs')
 
 const SERVICE_TIMEOUT_MS = 30_000
+const ARCHIVE_TIMEOUT_MS = 15 * 60_000
 const MAX_PENDING = 32
 const DEV_URL = app.isPackaged ? undefined : process.env.MORPHEUS_DESKTOP_DEV_URL
 const dataRootOption = process.argv.find(value => value.startsWith('--desktop-data-root='))
@@ -55,7 +56,7 @@ function stopService(reason) {
   if (current && !current.killed) current.kill()
 }
 
-function serviceRequest(action, fields = {}) {
+function serviceRequest(action, fields = {}, timeoutMs = SERVICE_TIMEOUT_MS) {
   if (!ready || !service || !service.stdin.writable) {
     return Promise.reject(new Error('The local project service is unavailable'))
   }
@@ -67,7 +68,7 @@ function serviceRequest(action, fields = {}) {
     const timer = setTimeout(() => {
       pending.delete(id)
       reject(new Error(`Local project ${action} timed out`))
-    }, SERVICE_TIMEOUT_MS)
+    }, timeoutMs)
     pending.set(id, { resolve, reject, timer })
     service.stdin.write(JSON.stringify({ id, action, ...fields }) + '\n', error => {
       if (!error) return
@@ -244,6 +245,33 @@ function registerIpc() {
     }
     if (!chosenFiles.has(input.path)) throw new Error('Choose the asset in the desktop picker')
     return serviceRequest('importAsset', input)
+  })
+  ipcMain.handle('desktop:backup-project', async (event, projectId) => {
+    assertProjectCaller(event)
+    if (typeof projectId !== 'string') throw new TypeError('A project ID is required')
+    const choice = await dialog.showOpenDialog(mainWindow, {
+      title: 'Choose a folder for the project backup',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    if (choice.canceled) return null
+    return serviceRequest('backup', { projectId, parent: choice.filePaths[0] }, ARCHIVE_TIMEOUT_MS)
+  })
+  ipcMain.handle('desktop:restore-project', async event => {
+    assertProjectCaller(event)
+    const archiveChoice = await dialog.showOpenDialog(mainWindow, {
+      title: 'Choose a Morpheus project backup',
+      filters: [{ name: 'Morpheus project backup', extensions: ['mwb'] }],
+      properties: ['openFile'],
+    })
+    if (archiveChoice.canceled) return null
+    const parentChoice = await dialog.showOpenDialog(mainWindow, {
+      title: 'Choose a folder for the restored project',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    if (parentChoice.canceled) return null
+    return serviceRequest('restore', {
+      archive: archiveChoice.filePaths[0], parent: parentChoice.filePaths[0],
+    }, ARCHIVE_TIMEOUT_MS)
   })
 }
 

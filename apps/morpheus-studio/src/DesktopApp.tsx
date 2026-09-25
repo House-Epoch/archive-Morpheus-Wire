@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowRight, Clock3, FolderOpen, Loader2, Plus, ScanSearch } from 'lucide-react';
+import { Archive, ArrowRight, Clock3, FolderOpen, Loader2, Plus, RotateCcw, ScanSearch } from 'lucide-react';
 import { Wordmark } from './components/MorpheusLogo';
 import './App.css';
 import './DesktopApp.css';
@@ -27,6 +27,12 @@ export interface DesktopSession {
   verifiedAt: string;
   online: true;
 }
+export interface DesktopBackupReceipt {
+  projectId: string;
+  path: string;
+  objectCount: number;
+  format: string;
+}
 export interface DesktopBridge {
   signIn(input: { email: string; password: string }): Promise<DesktopSession>;
   restoreSession(): Promise<DesktopSession | null>;
@@ -38,6 +44,8 @@ export interface DesktopBridge {
   registerExisting(path: string): Promise<DesktopProject>;
   openProject(projectId: string): Promise<DesktopProject>;
   diagnostics(projectId: string): Promise<DesktopDiagnostics>;
+  backupProject(projectId: string): Promise<DesktopBackupReceipt | null>;
+  restoreProject(): Promise<DesktopProject | null>;
   importAsset(input: { projectId: string; importId: string; path: string }): Promise<{
     importId: string; sha256: string; byteCount: number; alreadyImported: boolean;
   }>;
@@ -159,6 +167,7 @@ function DesktopProjectDirectory({ session, onSignOut, authBusy }: {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<DesktopDiagnostics | null>(null);
   const featured = selected ?? projects.find((project) => !project.unavailable) ?? null;
 
@@ -181,7 +190,7 @@ function DesktopProjectDirectory({ session, onSignOut, authBusy }: {
 
   async function openProject(project: DesktopProject) {
     if (!desktop || busy || project.unavailable) return;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setStatusMessage(null);
     try {
       setSelected(await desktop.openProject(project.id));
       setDiagnostics(null);
@@ -193,7 +202,7 @@ function DesktopProjectDirectory({ session, onSignOut, authBusy }: {
   async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!desktop || busy || !name.trim()) return;
-    setError(null);
+    setError(null); setStatusMessage(null);
     setBusy(true);
     try {
       const parent = await desktop.chooseDirectory();
@@ -208,7 +217,7 @@ function DesktopProjectDirectory({ session, onSignOut, authBusy }: {
 
   async function addExisting() {
     if (!desktop || busy) return;
-    setError(null);
+    setError(null); setStatusMessage(null);
     setBusy(true);
     try {
       const folder = await desktop.chooseDirectory();
@@ -223,9 +232,33 @@ function DesktopProjectDirectory({ session, onSignOut, authBusy }: {
 
   async function runDiagnostics() {
     if (!desktop || !selected || busy) return;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setStatusMessage(null);
     try { setDiagnostics(await desktop.diagnostics(selected.id)); }
     catch (reason) { setError(String(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function backupProject() {
+    if (!desktop || !selected || busy) return;
+    setBusy(true); setError(null); setStatusMessage(null);
+    try {
+      const backup = await desktop.backupProject(selected.id);
+      if (backup) setStatusMessage(`Backup saved to ${backup.path} · ${backup.objectCount} media objects included.`);
+    } catch (reason) { setError(String(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function restoreProject() {
+    if (!desktop || busy) return;
+    setBusy(true); setError(null); setStatusMessage(null);
+    try {
+      const restored = await desktop.restoreProject();
+      if (!restored) return;
+      setSelected(await desktop.openProject(restored.id));
+      setProjects(await desktop.listProjects());
+      setDiagnostics(null);
+      setStatusMessage(`Restored ${restored.name} to a local project folder.`);
+    } catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
   }
 
@@ -246,6 +279,7 @@ function DesktopProjectDirectory({ session, onSignOut, authBusy }: {
     <main className="main-content desktop-main-content"><div className="home-screen home-directory-screen">
       <section className="project-directory is-ready">
         {error && <div className="inline-alert" role="alert" data-testid="home-action-error">{error}</div>}
+        {statusMessage && <div className="desktop-operation-status" role="status">{statusMessage}</div>}
         {loading ? <div className="directory-empty-state glass-panel" role="status">Loading local projects…</div> : <>
           {featured ? <div className="project-directory-top three-col">
             <button type="button" className="directory-feature-card-portrait" disabled={busy || featured.unavailable}
@@ -265,8 +299,12 @@ function DesktopProjectDirectory({ session, onSignOut, authBusy }: {
               </div>
               <button type="button" className="directory-feature-open-cta" disabled={busy || featured.unavailable}
                 onClick={() => void openProject(featured)}><ArrowRight size={14} /> Open project</button>
-              {selected?.id === featured.id && <button type="button" className="directory-feature-open-cta desktop-diagnostics-cta"
-                disabled={busy} onClick={() => void runDiagnostics()}><ScanSearch size={14} /> Run local diagnostics</button>}
+              {selected?.id === featured.id && <div className="desktop-project-tools">
+                <button type="button" className="directory-feature-open-cta" disabled={busy}
+                  onClick={() => void runDiagnostics()}><ScanSearch size={14} /> Run local diagnostics</button>
+                <button type="button" className="directory-feature-open-cta" disabled={busy}
+                  onClick={() => void backupProject()}><Archive size={14} /> Back up project</button>
+              </div>}
               {diagnostics && selected?.id === featured.id && <div className="desktop-diagnostics" aria-label="Local diagnostics">
                 <strong>{diagnostics.databaseIntegrity === 'ok' && diagnostics.manifestValid && diagnostics.invalidObjects.length === 0 ? 'Local data checks passed' : 'Local data needs attention'}</strong>
                 <p>SQLite integrity: {diagnostics.databaseIntegrity} · Schema: {diagnostics.schemaVersion} · Media checked: {diagnostics.checkedObjectCount}</p>
@@ -298,8 +336,12 @@ function DesktopProjectDirectory({ session, onSignOut, authBusy }: {
           <section className="directory-recent-section glass-panel">
             <div className="directory-section-header">
               <span className="section-kicker">All projects</span>
-              <button type="button" className="btn-secondary desktop-add-existing" disabled={busy}
-                onClick={() => void addExisting()}><FolderOpen size={15} /> Open existing project folder</button>
+              <div className="desktop-directory-actions">
+                <button type="button" className="btn-secondary desktop-add-existing" disabled={busy}
+                  onClick={() => void restoreProject()}><RotateCcw size={15} /> Restore backup</button>
+                <button type="button" className="btn-secondary desktop-add-existing" disabled={busy}
+                  onClick={() => void addExisting()}><FolderOpen size={15} /> Open existing project folder</button>
+              </div>
             </div>
             {projects.length ? <div className="directory-project-grid" data-testid="home-project-page-grid">
               {projects.map((project) => <div key={project.id} className="directory-project-card-wrap">

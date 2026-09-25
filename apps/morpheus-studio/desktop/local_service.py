@@ -8,6 +8,7 @@ import os
 import sqlite3
 import sys
 import uuid
+import zipfile
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,6 +17,8 @@ from typing import Iterator
 
 FORMAT = "morpheus.desktop-project/v1"
 SCHEMA_VERSION = 2
+BACKUP_FORMAT = "morpheus.desktop-backup/v1"
+MIGRATION_BACKUP = "backups/project-v1-before-migration.sqlite"
 
 
 def now() -> str:
@@ -269,6 +272,227 @@ class LocalProjects:
             staging.unlink(missing_ok=True)
 
     @staticmethod
+    def _file_receipt(path: Path) -> dict:
+        digest = hashlib.sha256()
+        size = 0
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+                size += len(chunk)
+        return {"sha256": digest.hexdigest(), "byteCount": size}
+
+    @staticmethod
+    def _backup_members(manifest: dict) -> dict[str, dict]:
+        if not isinstance(manifest, dict):
+            raise ValueError("Desktop backup manifest is invalid")
+        if manifest.get("format") != BACKUP_FORMAT or not isinstance(manifest.get("projectId"), str):
+            raise ValueError("Unsupported desktop backup format")
+        try:
+            project_id = uuid.UUID(manifest["projectId"])
+        except ValueError as error:
+            raise ValueError("Desktop backup project ID is invalid") from error
+        if str(project_id) != manifest["projectId"]:
+            raise ValueError("Desktop backup project ID is invalid")
+        files = manifest.get("files")
+        if not isinstance(files, list) or not 2 <= len(files) <= 100_000:
+            raise ValueError("Desktop backup file list is invalid")
+        members = {}
+        for entry in files:
+            if not isinstance(entry, dict):
+                raise ValueError("Desktop backup file receipt is invalid")
+            name = entry.get("path")
+            digest = entry.get("sha256")
+            size = entry.get("byteCount")
+            if (not isinstance(name, str) or name in members or
+                    name not in ("project.json", "project.sqlite", MIGRATION_BACKUP) and not (
+                        name.startswith("objects/") and len(name.split("/")) == 3 and
+                        len(name.split("/")[1]) == 2 and len(name.split("/")[2]) == 64 and
+                        name.split("/")[1] == name.split("/")[2][:2] and
+                        all(c in "0123456789abcdef" for c in name.split("/")[2])) or
+                    not isinstance(digest, str) or len(digest) != 64 or
+                    any(c not in "0123456789abcdef" for c in digest) or
+                    type(size) is not int or size < 0):
+                raise ValueError("Desktop backup file receipt is invalid")
+            members[name] = entry
+        if "project.json" not in members or "project.sqlite" not in members:
+            raise ValueError("Desktop backup is missing required project files")
+        return members
+
+    def backup(self, project_id: str, parent: str) -> dict:
+        root = Path(parent).resolve(strict=True)
+        if not root.is_dir():
+            raise ValueError("Choose a backup folder")
+        with connect(self.catalog) as db:
+            row = db.execute("SELECT path FROM projects WHERE id=?", (project_id,)).fetchone()
+        if row is None:
+            raise ValueError("Project is not registered on this device")
+        project_path = Path(row["path"])
+        project = self._project(project_path)
+        if project["id"] != project_id:
+            raise ValueError("Catalog and project identity differ")
+        # The Story Atom vendor store is another SQL authority. This archive cannot
+        # honestly claim to restore it until the store has its own snapshot contract.
+        if (project_path / "story_atom").exists():
+            raise ValueError("Unsupported project content: Story Atom store backup is not implemented")
+        for file in project_path.rglob("*"):
+            if not file.is_file() and not file.is_symlink():
+                continue
+            relative = file.relative_to(project_path).as_posix()
+            if relative in {"project.json", "project.sqlite", "project.sqlite-wal", "project.sqlite-shm", MIGRATION_BACKUP}:
+                continue
+            if relative.startswith("objects/"):
+                continue
+            raise ValueError(f"Unsupported project content cannot be backed up: {relative}")
+        staging = root / f".morpheus-backup-{uuid.uuid4()}"
+        staging.mkdir()
+        archive = staging / "project.mwb"
+        try:
+            snapshot = staging / "project.sqlite"
+            with connect(project_path / "project.sqlite") as source:
+                with closing(sqlite3.connect(snapshot)) as destination:
+                    source.backup(destination)
+            with closing(sqlite3.connect(snapshot)) as db:
+                db.row_factory = sqlite3.Row
+                if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise ValueError("Project SQL snapshot failed integrity check")
+                identity = db.execute("SELECT id FROM project LIMIT 1").fetchone()
+                if identity is None or identity[0] != project_id:
+                    raise ValueError("Project SQL snapshot identity differs")
+                objects = db.execute("SELECT sha256, byte_count FROM objects ORDER BY sha256").fetchall()
+            sources = {"project.json": project_path / "project.json", "project.sqlite": snapshot}
+            migration_backup = project_path / MIGRATION_BACKUP
+            if migration_backup.exists():
+                sources[MIGRATION_BACKUP] = migration_backup
+            expected_objects = {}
+            for obj in objects:
+                digest = obj["sha256"]
+                if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+                    raise ValueError("Project SQL contains an invalid object hash")
+                object_path = project_path / "objects" / digest[:2] / digest
+                if not self._matches_object(object_path, digest, obj["byte_count"]):
+                    raise ValueError(f"Project object is missing or corrupt: {digest}")
+                sources[f"objects/{digest[:2]}/{digest}"] = object_path
+                expected_objects[digest] = obj["byte_count"]
+            expected_object_paths = {name for name in sources if name.startswith("objects/")}
+            actual_object_paths = {
+                file.relative_to(project_path).as_posix()
+                for file in (project_path / "objects").rglob("*") if file.is_file() or file.is_symlink()
+            }
+            if actual_object_paths != expected_object_paths:
+                raise ValueError("Project object files do not match SQL receipts; backup stopped")
+            receipts = []
+            with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_STORED, allowZip64=True) as bundle:
+                for name, source in sources.items():
+                    before = self._file_receipt(source)
+                    bundle.write(source, name)
+                    after = self._file_receipt(source)
+                    if before != after or (name.startswith("objects/") and
+                                           (after["sha256"] != name.rsplit("/", 1)[1] or
+                                            after["byteCount"] != expected_objects[name.rsplit("/", 1)[1]])):
+                        raise ValueError(f"Project file changed during backup: {name}")
+                    receipts.append({"path": name, **after})
+                bundle.writestr("backup.json", json.dumps({"format": BACKUP_FORMAT,
+                    "projectId": project_id, "createdAt": now(), "files": receipts}, separators=(",", ":")))
+            with zipfile.ZipFile(archive) as bundle:
+                written = json.loads(bundle.read("backup.json"))
+                for name, receipt in self._backup_members(written).items():
+                    digest = hashlib.sha256()
+                    size = 0
+                    with bundle.open(name) as handle:
+                        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                            digest.update(chunk)
+                            size += len(chunk)
+                    if size != receipt["byteCount"] or digest.hexdigest() != receipt["sha256"]:
+                        raise ValueError(f"Project file changed while writing backup: {name}")
+                archived_project = json.loads(bundle.read("project.json"))
+                if archived_project.get("id") != project_id or archived_project.get("format") != FORMAT:
+                    raise ValueError("Project identity changed during backup")
+            target = root / f"morpheus-{project_id}-{uuid.uuid4()}.mwb"
+            # Exclusive hard-link publication prevents replacing an existing archive.
+            with archive.open("rb+") as archived:
+                os.fsync(archived.fileno())
+            os.link(archive, target)
+            archive.unlink()
+            snapshot.unlink()
+            staging.rmdir()
+            return {"projectId": project_id, "path": str(target),
+                    "objectCount": len(objects), "format": BACKUP_FORMAT}
+        except Exception:
+            # Preserve the staging directory and snapshot for diagnosis.
+            raise
+
+    def restore(self, archive: str, parent: str) -> dict:
+        source = Path(archive).resolve(strict=True)
+        root = Path(parent).resolve(strict=True)
+        if not source.is_file() or not root.is_dir():
+            raise ValueError("Choose an archive and project folder")
+        staging = root / f".morpheus-restore-{uuid.uuid4()}"
+        staging.mkdir()
+        try:
+            with zipfile.ZipFile(source) as bundle:
+                manifest_info = bundle.getinfo("backup.json")
+                if manifest_info.file_size > 16 * 1024 * 1024:
+                    raise ValueError("Desktop backup manifest is too large")
+                manifest = json.loads(bundle.read(manifest_info))
+                members = self._backup_members(manifest)
+                names = bundle.namelist()
+                if len(names) != len(set(names)) or set(names) != set(members) | {"backup.json"}:
+                    raise ValueError("Desktop backup contains unexpected or duplicate paths")
+                for info in bundle.infolist():
+                    if info.filename == "backup.json":
+                        continue
+                    receipt = members[info.filename]
+                    if info.is_dir() or info.file_size != receipt["byteCount"] or (
+                            ((info.external_attr >> 16) & 0o170000) == 0o120000):
+                        raise ValueError("Desktop backup has an invalid file entry")
+                    target = staging / info.filename
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    digest = hashlib.sha256()
+                    size = 0
+                    with bundle.open(info) as incoming, target.open("xb") as outgoing:
+                        for chunk in iter(lambda: incoming.read(1024 * 1024), b""):
+                            size += len(chunk)
+                            if size > receipt["byteCount"]:
+                                raise ValueError("Desktop backup file exceeds its receipt")
+                            digest.update(chunk)
+                            outgoing.write(chunk)
+                    if size != receipt["byteCount"] or digest.hexdigest() != receipt["sha256"]:
+                        raise ValueError(f"Desktop backup hash mismatch: {info.filename}")
+            project = self._project(staging)
+            if project["id"] != manifest["projectId"]:
+                raise ValueError("Desktop backup project identity differs")
+            with connect(staging / "project.sqlite") as db:
+                if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise ValueError("Restored project SQL failed integrity check")
+                objects = db.execute("SELECT sha256, byte_count FROM objects").fetchall()
+            expected_objects = {f"objects/{row['sha256'][:2]}/{row['sha256']}" for row in objects}
+            if set(members) - {"project.json", "project.sqlite", MIGRATION_BACKUP} != expected_objects:
+                raise ValueError("Desktop backup objects do not match project SQL")
+            for row in objects:
+                digest = row["sha256"]
+                if not self._matches_object(staging / "objects" / digest[:2] / digest,
+                                            digest, row["byte_count"]):
+                    raise ValueError(f"Restored project object is invalid: {digest}")
+            with connect(self.catalog) as db:
+                existing = db.execute("SELECT path FROM projects WHERE id=?", (project["id"],)).fetchone()
+            if existing is not None and Path(existing["path"]).exists():
+                raise ValueError("This project is already registered at another folder")
+            path = root / f"morpheus-{project['id']}"
+            self._require_supported_path(path)
+            if path.exists():
+                raise ValueError("Restore destination already exists")
+            staging.rename(path)
+            try:
+                registered = self.register(str(path))
+            except Exception:
+                path.rename(staging)
+                raise
+            return registered
+        except Exception:
+            # An invalid restore stays in a named staging folder, never cataloged.
+            raise
+
+    @staticmethod
     def _matches_object(path: Path, expected_hash: str, expected_size: int) -> bool:
         try:
             digest = hashlib.sha256()
@@ -302,11 +526,15 @@ def serve(data_dir: Path) -> None:
                 result = projects.diagnostics(request["projectId"])
             elif action == "importAsset":
                 result = projects.import_asset(request["projectId"], request["importId"], request["path"])
+            elif action == "backup":
+                result = projects.backup(request["projectId"], request["parent"])
+            elif action == "restore":
+                result = projects.restore(request["archive"], request["parent"])
             else:
                 raise ValueError("Unknown desktop command")
             response = {"id": request.get("id"), "ok": True, "result": result}
         except (KeyError, TypeError, ValueError, OSError, sqlite3.DatabaseError,
-                json.JSONDecodeError) as error:
+                json.JSONDecodeError, UnicodeError, zipfile.BadZipFile) as error:
             response = {"id": request.get("id") if isinstance(request, dict) else None,
                         "ok": False, "error": str(error)}
         print(json.dumps(response), flush=True)

@@ -12,4 +12,6 @@ contextBridge.exposeInMainWorld('morpheusDesktop', Object.freeze({
   registerExisting: projectPath => ipcRenderer.invoke('desktop:register-existing', projectPath),
   diagnostics: projectId => ipcRenderer.invoke('desktop:project-diagnostics', projectId),
   importAsset: input => ipcRenderer.invoke('desktop:import-asset', input),
+  backupProject: projectId => ipcRenderer.invoke('desktop:backup-project', projectId),
+  restoreProject: () => ipcRenderer.invoke('desktop:restore-project'),
 }))

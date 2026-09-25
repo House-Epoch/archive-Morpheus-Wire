@@ -67,17 +67,24 @@ record was changed to force it through.
 | Project manifest, revisions, approvals, queue, leases, attempts, media facts and export manifest | `project.sqlite` | Local workflow authority; no Supabase project mirror. |
 | Authored Story Atom graph and patch history | Pinned vendor `story_atom/<sandbox>/store.db` | The graph's own SQLite authority; JSON and wiki are derived projections. A workflow checkpoint references the accepted store publication. |
 | Inputs, checkpoints, provider response and output bytes | Project directory | Content-addressed immutable objects with verified hashes and atomic publication. |
-| Refresh token and optional user-owned provider keys | OS credential vault | Never SQLite, renderer state, logs, or export archive. |
+| Refresh token and optional user-owned provider keys | OS-protected credential storage | Never SQLite, renderer state, logs, or export archive. The first Windows slice uses Electron `safeStorage` for an encrypted refresh-token file outside projects. |
 
-`project.sqlite` uses WAL, foreign keys, schema-versioned migrations, one
-writer process and a project lock. Files are staged under a temporary name,
+`project.sqlite` and Story Atom's `store.db` are separate local SQLite
+authorities. A workflow checkpoint in `project.sqlite` records the accepted
+Story Atom store publication; a new authoring wave cannot advance past a store
+write until that receipt is committed. Recovery reconciles the store's
+publication with the workflow checkpoint instead of treating a derived JSON
+projection as graph truth. Both databases use WAL and schema-versioned
+migrations under one project writer lock. Files are staged under a temporary name,
 fsynced, renamed to an immutable hash key, then referenced by a committed SQL
 receipt. Recovery scans only SQL-pinned hashes, verifies bytes and resumes the
 earliest incomplete operation. Orphans are quarantined after an age threshold;
 missing pinned bytes are a named repair failure, never silent success. Backups
-capture a consistent SQLite snapshot and the referenced object set, with a
-manifest and restore validation. The user-selected folder is not a transient
-scratch directory.
+quiesce the writer, capture consistent snapshots of both SQLite authorities
+and the referenced object set, then verify a manifest on restore. The first
+backup implementation must refuse projects with a Story Atom store until the
+two-database checkpoint and backup protocol exists; silently omitting it would
+lose authored graph state. The user-selected folder is not transient scratch.
 
 ## Contracts to specify before implementation
 
@@ -311,3 +318,24 @@ distribution. System-browser PKCE and offline previously-verified identity
 remain to implement; the current direct password screen is transitional.
 Story Atom, paid provider work, the full project workspace and output export
 remain unwired to local authority. This slice is not the finished migration.
+
+## Local durability increment
+
+The desktop project directory now exposes backup and restore through native
+file pickers. A versioned `.mwb` archive contains a consistent SQLite snapshot,
+the project manifest, all SQL-referenced immutable media objects, and an older
+schema migration backup when present. Backup verifies file receipts before
+publishing the archive. Restore validates the archive members, hashes, SQL
+identity and integrity before registering the restored folder. An existing
+project is never overwritten. Untracked project content or a Story Atom store
+causes backup to stop with an explicit error; it is never silently omitted.
+
+The source service and rebuilt frozen service passed eight focused checks. A
+source Electron flow and a freshly installed NSIS app used the live EMV account
+to create a project, import bytes, back it up, sign out, restart, restore it to
+a new local account catalog, verify media integrity and deny project access
+after sign-out. This proves the desktop auth, UI, IPC and local SQL/files path
+for this increment. It does not prove Story Atom authoring, frames, video,
+provider charging, export, or completion of a fresh product. The current
+archive explicitly refuses Story Atom projects until both local SQL authorities
+can be captured under one coherent backup contract.

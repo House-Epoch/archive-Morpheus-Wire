@@ -8,8 +8,10 @@
 .desktop-navigation .nav-brand { cursor: default; }
 .desktop-studio .directory-feature-description .directory-feature-summary { flex: 0 0 auto; max-height: none; overflow: visible; }
 .desktop-add-existing { display: inline-flex; align-items: center; gap: 8px; }
+.desktop-directory-actions, .desktop-project-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.desktop-project-tools .directory-feature-open-cta { padding: 9px 12px; font-size: 12px; }
+.desktop-operation-status { padding: 12px 16px; border: 1px solid var(--accent-border); border-radius: 12px; background: rgba(101, 211, 255, 0.08); color: var(--text-primary); font-size: 13px; overflow-wrap: anywhere; }
 .desktop-local-dot { background: var(--accent-strong); box-shadow: 0 0 12px var(--accent-border); }
-.desktop-diagnostics-cta { margin-top: -6px; }
 .desktop-diagnostics { overflow: auto; max-height: 180px; border-top: 1px solid var(--border-subtle); padding-top: 12px; font-size: 12px; }
 .desktop-diagnostics p { margin: 5px 0; color: var(--text-secondary); }
 .desktop-diagnostics ul { list-style: none; padding: 0; margin: 0; }

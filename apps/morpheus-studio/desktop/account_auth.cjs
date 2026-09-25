@@ -138,7 +138,10 @@ function createAccountAuth({ safeStorage, userData, accountUrl = DEFAULT_ACCOUNT
     signOut() {
       return serialized(async () => {
         try {
-          if (client && accessToken) await client.auth.signOut({ scope: 'local' })
+          if (client && accessToken) {
+            const { error } = await client.auth.signOut({ scope: 'local' })
+            if (error) throw new Error('The account server could not confirm session revocation')
+          }
         } finally { await clear() }
         return { signedOut: true }
       })
