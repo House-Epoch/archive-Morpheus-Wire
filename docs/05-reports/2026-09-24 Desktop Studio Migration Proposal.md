@@ -1,23 +1,31 @@
 ---
 tags: [type/proposal, project/morpheus-wire, area/desktop]
-status: proposed
+status: in-progress
 date: 2026-09-24
 ---
 
 # Desktop Studio migration proposal
 
-## Decision to make
+## Owner direction and execution plan
 
 Move project authoring, Story Atom, media direction, job scheduling, checkpoints,
 artifacts, and export into a downloadable Electron Studio backed by a local SQL
 database and user-selected project directory. Keep the hosted site for public
 pages, Supabase Auth, account settings, subscription and pricing, wallet,
 transaction history, and a narrow managed-provider billing service. Supabase
-must not remain a second authority for desktop project progress. This proposal
-is a product architecture change; it does not amend the ratified ADR-002,
-ADR-011, Reliability Contract rule 9, or repository AGENTS.md until approved.
+must not remain a second authority for desktop project progress. The owner
+approved this boundary on 2026-09-24; [[ADR-015 Desktop Studio owns project execution]]
+now scopes ADR-002 and ADR-011 to legacy hosted projects during migration.
 Automatic device-to-device project sync and collaborative editing are outside
 this migration; either would need a separate content-sharing contract.
+
+All project management pages move to Electron, including the project list,
+creation, opening, renaming, settings, deletion, onboarding and imports. The
+same is true for review, Story Atom, references, frames, video/comic pages,
+recovery, diagnostics and exports. The hosted account surface has no project
+management or project execution after cutover. Public home and installer
+download remain web distribution pages; login, account settings, subscriptions,
+wallet and transactions remain hosted account services.
 
 The immediate live repair has reached main `2c37d69b`: the web and worker
 deployed successfully and the required post-deploy probe passed. The fresh
@@ -56,7 +64,8 @@ record was changed to force it through.
 | Identity, session, account profile and entitlements | Supabase Auth plus hosted account API | Device session bound to one user; revoke/refresh centrally. |
 | Subscription, price version, wallet balance, charges, refunds, transaction history | Hosted billing Postgres (currently Supabase) | Server-side append-only ledger; Stripe webhooks remain server-side. |
 | Managed-provider purchase intent, idempotency digest, provider request ID, settlement | Hosted billing gateway/Postgres | Content-free financial recovery record; no story graph or project artifact. |
-| Project manifest, Story Atom graph, revisions, approvals, queue, leases, attempts, media facts and export manifest | Per-project SQLite | One transactional project authority; no Supabase project mirror. |
+| Project manifest, revisions, approvals, queue, leases, attempts, media facts and export manifest | `project.sqlite` | Local workflow authority; no Supabase project mirror. |
+| Authored Story Atom graph and patch history | Pinned vendor `story_atom/<sandbox>/store.db` | The graph's own SQLite authority; JSON and wiki are derived projections. A workflow checkpoint references the accepted store publication. |
 | Inputs, checkpoints, provider response and output bytes | Project directory | Content-addressed immutable objects with verified hashes and atomic publication. |
 | Refresh token and optional user-owned provider keys | OS credential vault | Never SQLite, renderer state, logs, or export archive. |
 
@@ -264,9 +273,9 @@ customer data must not be bulk deleted as part of the code rollout.
 - Supabase currently contains Auth, Stripe commerce and wallet tables as well
   as hundreds of project migrations. Retire project data incrementally;
   retain a server financial ledger and provider purchase audit.
-- The repository's ratified ADR-002/ADR-011, Reliability Contract rule 9 and
-  AGENTS.md explicitly prohibit local durable project authority. Approval of
-  this proposal must precede implementation changes to those contracts.
+- The original ADR-002/ADR-011 and Reliability Contract rule 9 prohibit local
+  durable authority in the hosted pipeline. ADR-015 and AGENTS.md now scope
+  those rules during migration; the hosted path remains cloud-only.
 - Choose whether managed-provider output may use temporary encrypted escrow.
   Without it, guaranteed preservation of paid output through client failure
   is impossible. The proposed route keeps the current guarantee.
@@ -276,3 +285,29 @@ customer data must not be bulk deleted as part of the code rollout.
 - Grok 4.7 High and Claude 5.1 CLI reviews were requested. Both installed
   CLIs are currently unauthenticated; model consensus is pending and is not
   represented as completed evidence in this proposal.
+
+## First implemented slice
+
+The first source increment adds an Electron project library and per-project
+SQLite/manifest folder. Create, list, reopen after process death, and register
+an existing folder on a fresh installation are implemented and covered by real
+subprocess/SQLite and installed-Electron tests. The local service imports bytes
+to an immutable hash path, commits an idempotent SQL receipt, verifies pinned
+objects in diagnostics, and creates a verified backup before a v1-to-v2
+migration. It rejects Windows project folders too deep for hash-addressed media
+before creating anything and never recreates a missing project database.
+
+The desktop renderer reuses the website's project-directory and access-card
+design. A direct desktop password sign-in uses the hosted public Auth config,
+verifies the user online with Supabase `getUser`, stores the refresh token with
+Electron `safeStorage`, and opens an account-scoped local project catalog. The
+main process denies project IPC before verification and after sign-out. A real
+EMV test-account smoke passed against the live Auth endpoint in source Electron,
+packaged Electron and an installed Windows NSIS app. It created a project,
+imported an asset, verified SQL and object integrity, restarted and reopened,
+registered the folder in a fresh account catalog, and checked sign-out denial.
+The current installer is unsigned. It is a development artifact, not ready for
+distribution. System-browser PKCE and offline previously-verified identity
+remain to implement; the current direct password screen is transitional.
+Story Atom, paid provider work, the full project workspace and output export
+remain unwired to local authority. This slice is not the finished migration.

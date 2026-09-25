@@ -1,0 +1,150 @@
+// Real Electron/SQLite smoke. Uses a task-owned folder and a native picker stub
+// only to select that folder; project creation still crosses renderer -> IPC ->
+// frozen or Python service -> SQLite.
+import { _electron } from '@playwright/test'
+import electronPath from 'electron'
+import assert from 'node:assert/strict'
+import { createHash, randomUUID } from 'node:crypto'
+import { access, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = fileURLToPath(new URL('..', import.meta.url))
+const root = path.join(os.tmpdir(), `mw-desktop-smoke-${Date.now()}`)
+const account = path.join(root, 'account')
+const parent = path.join(root, 'projects')
+const packaged = process.env.MW_DESKTOP_EXE || null
+await mkdir(account, { recursive: true })
+await mkdir(parent, { recursive: true })
+if (!packaged && !process.env.MORPHEUS_DESKTOP_PYTHON) {
+  throw new Error('Set MORPHEUS_DESKTOP_PYTHON to a CPython 3.12 executable')
+}
+if (!process.env.TEST_ACCOUNT_USER || !process.env.TEST_USER_PASSWORD) {
+  throw new Error('Set TEST_ACCOUNT_USER and TEST_USER_PASSWORD for real account verification')
+}
+
+async function assertProjectAccessDenied(page) {
+  let denied = false
+  try { await page.evaluate(() => window.morpheusDesktop.listProjects()) }
+  catch { denied = true }
+  assert.equal(denied, true, 'Project IPC must be denied without a verified session')
+}
+
+async function signIn(page) {
+  await page.getByLabel('Email address').fill(process.env.TEST_ACCOUNT_USER)
+  await page.getByLabel('Password').fill(process.env.TEST_USER_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByTestId('home-start-creating').waitFor({ timeout: 30_000 })
+  const online = page.getByRole('navigation', { name: 'Studio navigation' }).getByText(/Online ·/)
+  await online.waitFor()
+  const identity = await online.textContent()
+  assert.ok(identity?.toLowerCase().includes(process.env.TEST_ACCOUNT_USER.toLowerCase()), 'Verified account email must be visible')
+  await page.evaluate(() => window.morpheusDesktop.listProjects())
+  return identity
+}
+
+async function launch(accountRoot = account) {
+  await mkdir(accountRoot, { recursive: true })
+  const app = await _electron.launch({
+    executablePath: packaged || electronPath,
+    args: packaged ? [`--desktop-data-root=${accountRoot}`] : ['.', `--desktop-data-root=${accountRoot}`],
+    cwd: appDir,
+    env: {
+      ...process.env,
+      MORPHEUS_DESKTOP_USER_DATA: accountRoot,
+    },
+  })
+  const page = await app.firstWindow()
+  try {
+    await page.getByRole('navigation', { name: 'Studio navigation' }).waitFor({ timeout: 30_000 })
+  } catch (error) {
+    process.stderr.write(`Desktop window URL: ${page.url()}\n`)
+    process.stderr.write(`Desktop window text: ${(await page.locator('body').innerText().catch(() => '')).slice(0, 700)}\n`)
+    throw error
+  }
+  return { app, page }
+}
+
+const first = await launch()
+const errors = []
+let project
+let verifiedIdentity
+first.page.on('pageerror', error => errors.push(error.message))
+try {
+  await assertProjectAccessDenied(first.page)
+  await first.page.screenshot({ path: path.join(root, 'desktop-sign-in.png'), fullPage: true })
+  verifiedIdentity = await signIn(first.page)
+  await first.app.evaluate(({ dialog }, selected) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] })
+  }, parent)
+  await first.page.getByTestId('home-start-creating').click()
+  await first.page.getByLabel('Project name *').fill('Desktop Smoke Kite')
+  await first.page.screenshot({ path: path.join(root, 'desktop-create-dialog.png'), fullPage: true })
+  await first.page.getByRole('button', { name: 'Choose folder and create' }).click()
+  await first.page.getByRole('heading', { name: 'Desktop Smoke Kite', level: 2 }).waitFor({ timeout: 30_000 })
+  await first.page.screenshot({ path: path.join(root, 'desktop-directory.png'), fullPage: true })
+  project = await first.page.evaluate(async () => (await window.morpheusDesktop.listProjects())[0])
+  const assetPath = path.join(root, 'frame.bin')
+  const assetBytes = Buffer.from('desktop media persists through the local IPC boundary')
+  await writeFile(assetPath, assetBytes)
+  await first.app.evaluate(({ dialog }, selected) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] })
+  }, assetPath)
+  const importId = randomUUID()
+  const chosenFile = await first.page.evaluate(() => window.morpheusDesktop.chooseFile())
+  if (chosenFile !== assetPath) throw new Error('Native file selection did not reach the renderer')
+  const imported = await first.page.evaluate(input => window.morpheusDesktop.importAsset(input),
+    { projectId: project.id, importId, path: chosenFile })
+  const expectedHash = createHash('sha256').update(assetBytes).digest('hex')
+  if (imported.sha256 !== expectedHash || imported.byteCount !== assetBytes.length) {
+    throw new Error('Local asset import receipt did not match the bytes')
+  }
+  await rm(assetPath)
+  await first.page.getByRole('button', { name: 'Run local diagnostics' }).click()
+  await first.page.getByText('Local data checks passed').waitFor()
+  await first.page.getByText('Media checked: 1', { exact: false }).waitFor()
+  await first.page.screenshot({ path: path.join(root, 'desktop.png'), fullPage: true })
+  if (errors.length) throw new Error(`Renderer errors: ${errors.join('; ')}`)
+} finally {
+  await first.app.close()
+}
+
+const second = await launch()
+try {
+  await second.page.getByTestId('home-start-creating').waitFor({ timeout: 30_000 })
+  const restoredIdentity = await second.page.getByRole('navigation', { name: 'Studio navigation' }).getByText(/Online ·/).textContent()
+  assert.equal(restoredIdentity, verifiedIdentity, 'Restored account must be the same verified user')
+  await second.page.evaluate(() => window.morpheusDesktop.listProjects())
+  await second.page.getByTestId(`project-card-${project.id}`).click()
+  await second.page.getByRole('heading', { name: 'Desktop Smoke Kite', level: 2 }).waitFor()
+  await second.page.getByRole('button', { name: 'Run local diagnostics' }).click()
+  await second.page.getByText('Local data checks passed').waitFor()
+  await second.page.getByText('Media checked: 1', { exact: false }).waitFor()
+  process.stdout.write(JSON.stringify({ ok: true, projectRoot: parent, accountRoot: account }) + '\n')
+} finally {
+  await second.app.close()
+}
+
+const projectFolder = path.join(parent, (await readdir(parent)).find(name => name.startsWith('morpheus-')))
+const third = await launch(path.join(root, 'new-account'))
+try {
+  await assertProjectAccessDenied(third.page)
+  assert.equal(await signIn(third.page), verifiedIdentity, 'New device account must verify the same test user')
+  await third.app.evaluate(({ dialog }, selected) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] })
+  }, projectFolder)
+  await third.page.getByRole('button', { name: 'Open existing project folder' }).click()
+  await third.page.getByRole('heading', { name: 'Desktop Smoke Kite', level: 2 }).waitFor()
+  await third.page.getByRole('button', { name: 'Sign out' }).click()
+  await third.page.getByRole('heading', { name: 'Sign in to Studio' }).waitFor()
+  await assertProjectAccessDenied(third.page)
+} finally {
+  await third.app.close()
+}
+
+const scopes = await readdir(path.join(account, 'projects'))
+assert.equal(scopes.length, 1, 'Project catalog must be scoped to one account hash')
+await access(path.join(account, 'projects', scopes[0], 'catalog.sqlite'))
+const otherScopes = await readdir(path.join(root, 'new-account', 'projects'))
+assert.deepEqual(otherScopes, scopes, 'The same verified account must select the same catalog scope')

@@ -8,8 +8,10 @@ Rules that bind every change:
 
 1. Story Atom is the only story model (`docs/04-decisions/ADR-001 …`). Never add
    a reader or writer for `narrative_graph*.json`.
-2. Supabase is the only durable state (`ADR-002`). Nothing a second request or
-   pod must see may live only on disk.
+2. For the existing hosted pipeline, Supabase is the only durable state
+   (`ADR-002`). For new Electron projects, the per-project SQLite database and
+   project directory are durable authority (`ADR-015`). Never blend these
+   authorities within one project.
 3. The Studio design is frozen (`ADR-005`). Front-end changes are behavioural.
 4. Failure handling obeys `docs/01-architecture/Reliability Contract.md`.
 5. Money safety invariants in `docs/01-architecture/Media Layer.md` are not
@@ -25,10 +27,11 @@ Rules that bind every change:
    gateway event loop (use `asyncio.to_thread`). When the site is slow, read
    `railway logs --service web | grep event_loop_stall` before theorising.
 
-## Cloud-only execution and storage contract
+## Existing hosted execution and storage contract
 
-Morpheus Wire is operated as a **stateless cloud-execution system**. This is
-mandatory for every feature, repair, test, migration, and operational tool:
+The existing Railway pipeline remains a **stateless cloud-execution system**
+until its projects are imported or archived. These rules bind changes to that
+pipeline and its operational tools:
 
 1. Supabase Postgres is the only durable authority for project records, job
    state, leases, retry/recovery decisions, and audit facts. Supabase Storage
@@ -55,9 +58,35 @@ mandatory for every feature, repair, test, migration, and operational tool:
    Supabase, discard scratch, then rehydrate and resume. A test that resumes
    from an existing local directory does not prove the contract.
 
-## One runtime architecture (ADR-011)
+## Desktop project contract (ADR-015)
 
-Local is not a second product. It is the same application on loopback.
+The downloadable Electron Studio owns the complete project experience: project
+management, authoring, Story Atom, references, frames, video/comic pages,
+recovery and export. The hosted site retains login/authorization and account,
+subscription, wallet and transaction management. Project rows, queues and
+artifacts for new desktop projects live in local SQLite and the selected
+project directory; the server remains authoritative for identity and money.
+
+1. A desktop process restart must recover from committed local SQL and verified
+   local bytes, not in-memory state or uncommitted scratch.
+2. No Supabase service-role or managed provider credential belongs in the
+   renderer, installer, project directory or logs.
+3. A paid managed-provider call requires an authorized server purchase intent
+   and one-time settlement/recovery protocol. A client retry cannot mean a new
+   purchase. Preserve paid output through the delivery escrow contract before
+   claiming the media pipeline ready.
+4. Keep the legacy cloud pipeline cloud-only during migration. Do not add a
+   local path fallback to its production code to make desktop tests pass.
+5. A local SQL test proves desktop durability only when it restarts the process,
+   discards scratch and reopens the real project directory. A desktop UI test
+   must exercise a real running Electron app and its local service.
+6. The initial desktop project library and installer are a development slice,
+   not proof that Story Atom, providers or the full media pipeline are available.
+
+## Legacy one runtime architecture (ADR-011)
+
+The old local development path is the hosted application on loopback. It is not
+the new Electron desktop product.
 
 1. Local paths are never durable application authority.
 2. Do not add local-path fallbacks to fix tests.

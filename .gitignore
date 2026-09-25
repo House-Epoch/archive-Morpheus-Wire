@@ -23,6 +23,8 @@ apps/*/smoke/artifacts/
 apps/*/smoke/last-run.json
 apps/morpheus-studio/build/
 apps/morpheus-studio/release/
+apps/morpheus-studio/desktop/bin/
+apps/morpheus-studio/desktop/build-service/
 .playwright-cli/
 .vite/
 

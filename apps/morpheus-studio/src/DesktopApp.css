@@ -1,0 +1,27 @@
+.desktop-studio { min-height: 100vh; background: var(--bg-primary); color: var(--text-primary); }
+.desktop-access-screen { min-height: 100vh; }
+.desktop-access-content { padding-top: 150px; }
+.desktop-access-note { margin: 24px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+.desktop-sign-out { white-space: nowrap; }
+.desktop-navigation .nav-runtime-pill { max-width: min(45vw, 430px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desktop-main-content { min-height: calc(100vh - 80px); }
+.desktop-navigation .nav-brand { cursor: default; }
+.desktop-studio .directory-feature-description .directory-feature-summary { flex: 0 0 auto; max-height: none; overflow: visible; }
+.desktop-add-existing { display: inline-flex; align-items: center; gap: 8px; }
+.desktop-local-dot { background: var(--accent-strong); box-shadow: 0 0 12px var(--accent-border); }
+.desktop-diagnostics-cta { margin-top: -6px; }
+.desktop-diagnostics { overflow: auto; max-height: 180px; border-top: 1px solid var(--border-subtle); padding-top: 12px; font-size: 12px; }
+.desktop-diagnostics p { margin: 5px 0; color: var(--text-secondary); }
+.desktop-diagnostics ul { list-style: none; padding: 0; margin: 0; }
+.desktop-diagnostics li { padding: 3px 0; overflow-wrap: anywhere; color: var(--text-secondary); }
+.desktop-studio .directory-project-card:disabled { opacity: .52; cursor: not-allowed; }
+.desktop-studio .directory-project-grid { min-height: 120px; }
+@media (max-width: 900px) {
+  .desktop-studio .project-directory-top.three-col { grid-template-columns: minmax(220px, 1fr) minmax(0, 1.4fr); }
+  .desktop-studio .directory-recent-list { grid-column: 1 / -1; }
+}
+@media (max-width: 620px) {
+  .desktop-studio .project-directory-top.three-col { grid-template-columns: 1fr; }
+  .desktop-studio .directory-recent-list { grid-column: auto; }
+  .desktop-studio .directory-feature-card-portrait { max-width: 320px; }
+}

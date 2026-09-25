@@ -92,7 +92,13 @@ export default defineConfig(({ mode }) => {
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  // E2E fixture pages contain generated imports into .vite/deps. They are not
+  // application entry points and may reference an absent cache on a clean run.
+  optimizeDeps: { entries: ['index.html'] },
   server: {
+    // Electron writes its GPU/cache databases under output/ during smoke runs.
+    // Watching those locked files on Windows crashes Vite with EBUSY.
+    watch: { ignored: ['**/output/**', '**/release/**', '**/desktop/build-service/**', '**/desktop/bin/**'] },
     host: '0.0.0.0',
     port: Number(env.STUDIO_PORT || process.env.STUDIO_PORT || 5173),
     strictPort: true,

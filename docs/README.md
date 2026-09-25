@@ -19,6 +19,12 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 > whose design is frozen except for the bounded project-workspace journey in
 > [[ADR-014 Progressive Studio project journey]].
 
+> [!note] Desktop migration
+> The abstract describes the existing hosted product. [[ADR-015 Desktop Studio
+> owns project execution]] moves all project pages and execution to Electron,
+> with local SQLite and project files as authority for new desktop projects.
+> Supabase remains for identity and financial records.
+
 ## Start here
 
 1. [[Product]] — what the product delivers and to whom ([[Product Outline]] and [[Product Spec v0.2.1]] are the owner's original sketches).
@@ -92,6 +98,9 @@ in a `> [!todo]` callout and the work is listed in [[Execution Plan]].
 - [[ADR-012 Comic panel and page direction]]
 - [[ADR-013 Sequential Director production without creative budget plans]]
 - [[ADR-014 Progressive Studio project journey]]
+- [[ADR-015 Desktop Studio owns project execution]] — owner-directed migration
+  of all project pages and execution to Electron; hosted auth/account/billing
+  remain while the existing cloud path is retired in stages.
 
 ## Reports
 

@@ -6,6 +6,14 @@ supersedes: docs/Architecture/PIPELINE_RELIABILITY.md (rule numbers preserved)
 ---
 # Reliability Contract
 
+> [!note] Desktop migration scope
+> Rule 9 remains mandatory for existing hosted projects and Railway workers.
+> [[ADR-015 Desktop Studio owns project execution]] makes the per-project
+> SQLite database and verified local directory durable authority for new
+> Electron projects. Rules 1-8 and 10-12 keep their semantic intent; their
+> cloud-specific storage and route details require versioned desktop contracts
+> before a corresponding desktop stage can ship.
+
 The runtime authority for how the Studio pipeline terminates, recovers and
 reports. Code cites these rules by number (`# Reliability Contract rule 3`);
 the numbers are stable. Rules 1–8 came from the 2026-09-01 live audit and are

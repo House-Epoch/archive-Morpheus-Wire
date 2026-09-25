@@ -5,6 +5,11 @@ date: 2026-09-03
 ---
 # ADR-002 Supabase is the only durable state
 
+> [!note] Transition scope
+> This remains the authority rule for existing hosted projects and Railway
+> workers. [[ADR-015 Desktop Studio owns project execution]] makes the local
+> project database and directory authoritative for new Electron projects.
+
 ## Decision
 
 Anything a second request, pod or process must see lives in Supabase

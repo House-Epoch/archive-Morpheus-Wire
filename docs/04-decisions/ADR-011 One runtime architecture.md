@@ -6,6 +6,12 @@ date: 2026-09-10
 ---
 # ADR-011 One runtime architecture
 
+> [!note] Transition scope
+> This describes the existing hosted pipeline and its local development
+> placement. [[ADR-015 Desktop Studio owns project execution]] defines a new
+> desktop product with local project authority; do not use this ADR to force
+> desktop project state into Supabase or add a disk fallback to the hosted path.
+
 ## Decision
 
 There is one Morpheus Wire execution architecture. Local, staging, and
