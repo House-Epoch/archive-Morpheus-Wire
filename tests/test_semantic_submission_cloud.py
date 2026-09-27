@@ -149,11 +149,10 @@ async def test_failure_to_record_validation_outcome_does_not_continue():
         'request_fingerprint':'a'*64,'request_reference':{'artifact_id':'r'},
         'response_reference':{'artifact_id':'s','sha256':'b'*64}}
     db.fail_evidence_once=True
-    with pytest.raises(RuntimeError,match='injected evidence journal failure'):
-        await host.journal(None,{'attempt_id':identity}).complete(
-            {'status':'complete','sequence':7,'receipt_hash':'receipt','accepted_artifact':'graph-ref'})
-    assert db.submissions[identity]['state']=='response_received'
-    assert 'semantic_validation_envelope_reference' not in db.submissions[identity]
+    await host.journal(None,{'attempt_id':identity}).complete(
+        {'status':'complete','sequence':7,'receipt_hash':'receipt','accepted_artifact':'graph-ref'})
+    assert db.submissions[identity]['state']=='accepted'
+    assert db.submissions[identity]['version']==6
 
 
 @pytest.mark.asyncio
@@ -188,6 +187,72 @@ async def test_call_agent_exception_after_durable_response_is_recorded_then_rera
     finally:
         sdk.configure_submission_journal(None)
         store.close()
+
+
+@pytest.mark.asyncio
+async def test_observer_failure_preserves_original_call_agent_exception(monkeypatch,tmp_path):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/'vendors/story_atom'))
+    from storyatom.store.db import Store
+    from storyatom.llm import submissions as sdk
+    from pipeline.storyatom.hosted_cli import _install_call_agent_exception_observer
+
+    db=JournalCloud(); db.fail_evidence_once=True
+    host=SubmissionHost(db,project='test-project',owner=db.user,job_key='outline',fence_token='fence',fence_version=1)
+    sdk.configure_submission_journal(lambda *_:None)
+    store=Store(tmp_path/'exception-evidence-fails.db','sandbox')
+    try:
+        sequence=store.begin_authoring_call(run='run',agent='choreography_agent',wave='2.7',scope=None,
+            target=None,receipt_hash='receipt',source_revision='source')
+        attempt=store._conn.execute('select id from submission_intents where sequence=?',(sequence,)).fetchone()['id']
+        db.submissions[attempt]={'id':attempt,'state':'response_received','version':2,
+            'identity':{'sequence':str(sequence),'receipt_hash':'receipt'},
+            'response_reference':{'artifact_id':'response','sha256':'b'*64}}
+        class Runner:
+            async def call_agent(self,**_kwargs):
+                raise ValueError('original semantic processing error')
+        runner=Runner(); _install_call_agent_exception_observer(runner,lambda:host)
+        with pytest.raises(ValueError,match='original semantic processing error'):
+            await runner.call_agent(store=store,authoring_sequence=sequence)
+        assert db.validation_events==[]
+    finally:
+        sdk.configure_submission_journal(None); store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('status','baseline_state','instrumented_state'), [
+    ('complete','accepted','accepted'),
+    ('incomplete','response_received','response_received'),
+    ('unparsed','response_received','response_received'),
+])
+async def test_validation_instrumentation_matches_baseline_lifecycle(status,baseline_state,instrumented_state):
+    async def execute(instrumented):
+        db=JournalCloud()
+        host=SubmissionHost(db,project='test-project',owner=db.user,job_key='outline',fence_token='fence',fence_version=1)
+        identity='same-semantic-attempt'
+        db.submissions[identity]={'id':identity,'state':'response_received','version':4,
+            'request_fingerprint':'a'*64,'request_reference':{'artifact_id':'r'},
+            'response_reference':{'artifact_id':'s','sha256':'b'*64}}
+        if not instrumented:
+            # Model the pre-instrumentation completion behavior: only existing
+            # lifecycle transitions run; all evidence work is skipped.
+            async def baseline_complete(call):
+                row=db.submissions[identity]
+                if call['status']!='complete':
+                    return
+                row.update(state='accepted',version=row['version']+2,
+                           receipt_hash=call['receipt_hash'],accepted_artifact=call.get('accepted_artifact'))
+            journal=host.journal(None,{'attempt_id':identity})
+            journal.complete=baseline_complete
+            await journal.complete({'status':status,'sequence':7,'receipt_hash':'receipt','accepted_artifact':'graph-ref'})
+        else:
+            await host.journal(None,{'attempt_id':identity}).complete(
+                {'status':status,'sequence':7,'receipt_hash':'receipt','accepted_artifact':'graph-ref'})
+        row=db.submissions[identity]
+        return row['state'],row['version']
+    baseline=await execute(False)
+    instrumented=await execute(True)
+    assert baseline==(baseline_state, 6 if baseline_state=='accepted' else 4)
+    assert instrumented==(instrumented_state, baseline[1])
 
 
 def test_semantic_validation_envelope_requires_explicit_contract_and_known_outcome():

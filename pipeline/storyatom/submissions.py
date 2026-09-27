@@ -173,8 +173,10 @@ class Journal:
         if len(rows) != 1:
             raise RuntimeError('Semantic acceptance has no durable provider response')
         row = rows[0]
+        # Validation evidence is advisory instrumentation: failures must never
+        # hold the existing semantic submission lifecycle transition.
         if row.get('response_reference') is not None:
-            await h.record_semantic_validation_evidence(row['id'], 'validation_result_observed', {
+            await _observe_semantic_validation_safely(h, row['id'], 'validation_result_observed', {
                 'outcome': call['status'], 'sequence': str(call['sequence']),
                 'receipt_hash': call['receipt_hash'],
                 'blocking_problems': call.get('blocking_problems') or [],
@@ -182,19 +184,19 @@ class Journal:
             try:
                 envelope = _semantic_validation_envelope(row, call, SEMANTIC_VALIDATION_CONTRACT)
             except Exception as exc:
-                await h.record_semantic_validation_evidence(row['id'], 'envelope_write_failed', {
+                await _observe_semantic_validation_safely(h, row['id'], 'envelope_write_failed', {
                     'phase': 'envelope_materialization', 'error_type': type(exc).__name__})
             else:
                 try:
                     reference = await h.put_semantic_validation_envelope(encoded(envelope))
                 except Exception as exc:
-                    await h.record_semantic_validation_evidence(row['id'], 'envelope_write_failed', {
+                    await _observe_semantic_validation_safely(h, row['id'], 'envelope_write_failed', {
                         'phase': 'storage_artifact_write', 'error_type': type(exc).__name__})
                 else:
                     try:
                         await h.record_semantic_validation_envelope(row['id'], reference)
                     except Exception as exc:
-                        await h.record_semantic_validation_evidence(row['id'], 'envelope_write_failed', {
+                        await _observe_semantic_validation_safely(h, row['id'], 'envelope_write_failed', {
                             'phase': 'journal_reference_write', 'error_type': type(exc).__name__})
         if call['status'] != 'complete':
             return  # Invalid semantics annotate the paid ledger; retain raw response.
@@ -217,10 +219,21 @@ async def record_call_agent_exception(host, store, sequence, error):
         'id': 'eq.' + intent['id'], 'project_id': 'eq.' + host.project, 'limit': '1'})
     if len(rows) != 1 or rows[0].get('state') != 'response_received':
         return False
-    await host.record_semantic_validation_evidence(intent['id'], 'call_agent_exception_after_response', {
+    await _observe_semantic_validation_safely(host, intent['id'], 'call_agent_exception_after_response', {
         'phase': 'storyatom_call_agent', 'exception_type': type(error).__name__,
         'sequence': str(sequence),
     })
+    return True
+
+
+async def _observe_semantic_validation_safely(host, attempt, event_type, evidence):
+    """Attempt advisory evidence persistence without affecting execution semantics."""
+    try:
+        await host.record_semantic_validation_evidence(attempt, event_type, evidence)
+    except Exception:
+        # The durable authority is unavailable; do not invent a fallback or
+        # replace the result/error of the instrumented operation.
+        return False
     return True
 
 

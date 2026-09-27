@@ -18,7 +18,12 @@ def _install_call_agent_exception_observer(runner_module, host_provider):
             store = kwargs.get('store')
             sequence = kwargs.get('authoring_sequence')
             if store is not None and sequence is not None:
-                await record_call_agent_exception(host_provider(), store, sequence, exc)
+                try:
+                    await record_call_agent_exception(host_provider(), store, sequence, exc)
+                except Exception:
+                    # Preserve the Story Atom execution exception. Observability
+                    # failure cannot replace it or alter caller-visible behavior.
+                    pass
             raise
 
     runner_module.call_agent = observed

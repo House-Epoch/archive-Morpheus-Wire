@@ -55,12 +55,13 @@ reference is write-once and service-only. Append-only
 `morpheuswire_semantic_validation_evidence` records the exact returned result,
 a `call_agent` exception observed after its response is durable, and each
 envelope-write failure phase plus exception type. It does not infer that a
-response caused an error or turn a missing result into rejection. When an
-evidence-event write itself fails, the caller stops rather than continuing
-without the required durable observation. This evidence table and its write RPC
-are the durable observability authority for these observations. If the write
-path fails, the error propagates and no durable observation is claimed; there is
-no secondary fallback that silently reports success.
+response caused an error or turn a missing result into rejection. If evidence
+cannot be persisted, existing lifecycle and execution semantics continue
+unchanged; evidence persistence does not gate lifecycle transitions, and an
+observability error does not replace an execution result or exception. This
+evidence table and its write RPC are the durable observability authority for
+these observations. If the write path fails, no durable observation is claimed;
+there is no secondary fallback.
 
 This is explicitly limited to the semantic submission journal. Its schema label
 identifies the generic Story Atom semantic-agent output boundary, and its
