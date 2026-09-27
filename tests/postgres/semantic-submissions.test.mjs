@@ -17,6 +17,7 @@ before(async()=>{
     grant usage on schema public,auth to service_role;
     grant select,insert,update on all tables in schema public,auth to service_role;`);
   await db.exec(await readFile(new URL('../../supabase/migrations/20260912215025_ms_semantic_submissions.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../../supabase/migrations/20260927100011_ms_semantic_submission_replay_envelope.sql',import.meta.url),'utf8'));
   await db.exec('set role service_role');
 });
 after(async()=>db.close());
@@ -100,6 +101,49 @@ test('paid response survives owner Stop but Stop cannot authorize acceptance or 
   const s=await f.invoke('response_received',2,{response_reference:response.reference,provider_response_id:'response-1'});
   assert.deepEqual(s.response_reference,response.reference);
   await assert.rejects(f.invoke('validated',3,{}),/job_stopped/);
+});
+
+test('semantic validation envelope reference is write-once and does not advance submission lifecycle',async()=>{
+  const f=await fixture();await f.invoke();await f.invoke('submission_started',0,{});
+  await f.invoke('provider_acknowledged',1,{provider_request_id:'request-1'});
+  const response=await f.asset('manifest','ms/response','e'.repeat(64),'application/octet-stream');
+  const before=await f.invoke('response_received',2,{response_reference:response.reference,provider_response_id:'response-1'});
+  const envelope=await f.asset('semantic-validation-envelope','ms/semantic-validation-envelope','f'.repeat(64));
+  const record=(reference=envelope.reference)=>db.query(`select morpheuswire_record_semantic_validation_envelope($1,$2,$3,$4,1,$5,$6) result`,
+    [f.project,f.owner,'outline',f.fence,f.id,reference]).then(r=>r.rows[0].result);
+  const saved=await record();
+  assert.deepEqual(saved.semantic_validation_envelope_reference,envelope.reference);
+  assert.equal(saved.state,before.state);assert.equal(saved.version,before.version);
+  assert.deepEqual(await record(),saved);
+  const other=await f.asset('semantic-validation-envelope','ms/another-envelope','d'.repeat(64));
+  await assert.rejects(record(other.reference),/semantic_validation_envelope_immutable/);
+  await db.exec('reset role');
+  await assert.rejects(db.query('update morpheuswire_semantic_submissions set semantic_validation_envelope_reference=null where id=$1',[f.id]),
+    /semantic_validation_envelope_immutable/);
+  await db.exec('set role service_role');
+  assert.equal((await db.query('select count(*) n from morpheuswire_semantic_submission_events where submission_id=$1',[f.id])).rows[0].n,4);
+});
+
+test('semantic validation observations append exact results, exceptions and envelope write failures',async()=>{
+  const f=await fixture();await f.invoke();await f.invoke('submission_started',0,{});
+  await f.invoke('provider_acknowledged',1,{provider_request_id:'request-1'});
+  const response=await f.asset('manifest','ms/response','e'.repeat(64),'application/octet-stream');
+  await f.invoke('response_received',2,{response_reference:response.reference,provider_response_id:'response-1'});
+  const record=(type,evidence)=>db.query(`select morpheuswire_record_semantic_validation_evidence(
+    $1,$2,$3,$4,1,$5,$6,$7,$8) result`,
+    [f.project,f.owner,'outline',f.fence,f.id,type,randomUUID(),evidence]).then(r=>r.rows[0].result);
+  await record('validation_result_observed',{outcome:'incomplete',sequence:'1',receipt_hash:'receipt',blocking_problems:['shape']});
+  await record('call_agent_exception_after_response',{phase:'storyatom_call_agent',exception_type:'ValueError',sequence:'1'});
+  await record('envelope_write_failed',{phase:'storage_artifact_write',error_type:'OSError'});
+  await assert.rejects(record('validation_result_observed',{outcome:'rejected',sequence:'1',receipt_hash:'receipt'}),
+    /semantic_validation_result_evidence_invalid/);
+  await db.exec('reset role');
+  const rows=(await db.query('select event_type,evidence from morpheuswire_semantic_validation_evidence where submission_id=$1 order by created_at',[f.id])).rows;
+  assert.deepEqual(rows.map(row=>row.event_type),[
+    'validation_result_observed','call_agent_exception_after_response','envelope_write_failed']);
+  await assert.rejects(db.query('delete from morpheuswire_semantic_validation_evidence where submission_id=$1',[f.id]),
+    /semantic_validation_evidence_immutable/);
+  await db.exec('set role service_role');
 });
 
 test('public callers cannot read or mutate submission evidence',async()=>{

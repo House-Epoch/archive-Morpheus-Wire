@@ -9,10 +9,20 @@ from pathlib import Path
 import re
 import sqlite3
 import tempfile
+from uuid import uuid4
 
 from persistence.assets import Assets
 from persistence.client import SupabaseSettings
 from pipeline.production.artifacts import CloudArtifacts
+
+SEMANTIC_VALIDATION_CONTRACT = {
+    # This identifies the runner boundary, not per-agent JSON-schema coverage.
+    'schema_id': 'storyatom.semantic-agent-output',
+    'schema_version': '1',
+    'validator_id': 'storyatom.agents.runner.call_agent',
+    'validator_version': (Path(__file__).resolve().parents[2] / 'vendors' / 'STORY_ATOM_REF').read_text(
+        encoding='utf-8').strip(),
+}
 
 
 def encoded(value):
@@ -38,11 +48,34 @@ class SubmissionHost:
                 media_type='application/vnd.sqlite3' if checkpoint else 'application/json',
                 role='checkpoint' if checkpoint else 'manifest')).reference()
 
+    async def put_semantic_validation_envelope(self, content):
+        return (await self.artifacts.put(project_id=self.project, user_id=self.owner,
+                content=content, media_type='application/json',
+                role='semantic-validation-envelope')).reference()
+
     async def rpc(self, attempt, operation, version, data):
         value = await self.client.rpc('morpheuswire_semantic_submission', {
             **self.context, 'p_id': attempt, 'p_operation': operation, 'p_version': version, 'p_data': data})
         if not isinstance(value, dict) or value.get('id') != attempt:
             raise RuntimeError('Semantic submission journal did not acknowledge the exact attempt')
+        return value
+
+    async def record_semantic_validation_envelope(self, attempt, reference):
+        value = await self.client.rpc('morpheuswire_record_semantic_validation_envelope', {
+            **self.context, 'p_id': attempt, 'p_reference': reference})
+        if not isinstance(value, dict) or value.get('id') != attempt:
+            raise RuntimeError('Semantic validation envelope was not acknowledged by its journal')
+        if value.get('semantic_validation_envelope_reference') != reference:
+            raise RuntimeError('Semantic validation envelope reference changed')
+        return value
+
+    async def record_semantic_validation_evidence(self, attempt, event_type, evidence):
+        evidence_id = str(uuid4())
+        value = await self.client.rpc('morpheuswire_record_semantic_validation_evidence', {
+            **self.context, 'p_id': attempt, 'p_event_type': event_type,
+            'p_evidence_id': evidence_id, 'p_evidence': evidence})
+        if not isinstance(value, dict) or value.get('id') != evidence_id:
+            raise RuntimeError('Semantic validation evidence was not durably acknowledged')
         return value
 
 
@@ -140,6 +173,29 @@ class Journal:
         if len(rows) != 1:
             raise RuntimeError('Semantic acceptance has no durable provider response')
         row = rows[0]
+        if row.get('response_reference') is not None:
+            await h.record_semantic_validation_evidence(row['id'], 'validation_result_observed', {
+                'outcome': call['status'], 'sequence': str(call['sequence']),
+                'receipt_hash': call['receipt_hash'],
+                'blocking_problems': call.get('blocking_problems') or [],
+            })
+            try:
+                envelope = _semantic_validation_envelope(row, call, SEMANTIC_VALIDATION_CONTRACT)
+            except Exception as exc:
+                await h.record_semantic_validation_evidence(row['id'], 'envelope_write_failed', {
+                    'phase': 'envelope_materialization', 'error_type': type(exc).__name__})
+            else:
+                try:
+                    reference = await h.put_semantic_validation_envelope(encoded(envelope))
+                except Exception as exc:
+                    await h.record_semantic_validation_evidence(row['id'], 'envelope_write_failed', {
+                        'phase': 'storage_artifact_write', 'error_type': type(exc).__name__})
+                else:
+                    try:
+                        await h.record_semantic_validation_envelope(row['id'], reference)
+                    except Exception as exc:
+                        await h.record_semantic_validation_evidence(row['id'], 'envelope_write_failed', {
+                            'phase': 'journal_reference_write', 'error_type': type(exc).__name__})
         if call['status'] != 'complete':
             return  # Invalid semantics annotate the paid ledger; retain raw response.
         if row['state'] == 'response_received':
@@ -148,6 +204,56 @@ class Journal:
         if row['state'] == 'validated':
             await self.transition(row, 'accepted', {'sequence':call['sequence'],
                 'accepted_artifact':call.get('accepted_artifact')})
+
+
+async def record_call_agent_exception(host, store, sequence, error):
+    """Record an exception only when this exact attempt already has a durable response."""
+    intent = store._conn.execute(
+        'SELECT id FROM submission_intents WHERE project=? AND sequence=?',
+        (store.project, sequence)).fetchone()
+    if intent is None:
+        return False
+    rows = await host.client.select_rows('morpheuswire_semantic_submissions', filters={
+        'id': 'eq.' + intent['id'], 'project_id': 'eq.' + host.project, 'limit': '1'})
+    if len(rows) != 1 or rows[0].get('state') != 'response_received':
+        return False
+    await host.record_semantic_validation_evidence(intent['id'], 'call_agent_exception_after_response', {
+        'phase': 'storyatom_call_agent', 'exception_type': type(error).__name__,
+        'sequence': str(sequence),
+    })
+    return True
+
+
+def _semantic_validation_envelope(row, call, contract):
+    """Build a pointer-only replay envelope for one semantic journal result."""
+    required = ('schema_id', 'schema_version', 'validator_id', 'validator_version')
+    if not isinstance(contract, dict) or any(
+            not isinstance(contract.get(key), str) or not contract[key].strip()
+            for key in required):
+        raise ValueError('Explicit semantic schema and validator identity required')
+    if (not row.get('request_fingerprint') or not row.get('request_reference')
+            or not row.get('response_reference') or not row['response_reference'].get('sha256')):
+        raise ValueError('Canonical semantic request and response evidence required')
+    status = call.get('status')
+    if status not in ('complete', 'unparsed', 'incomplete'):
+        raise ValueError('Known semantic validation result required')
+    outcome = status
+    attempt_id = row['id']
+    return {
+        'contract': 'morpheuswire.semantic_submission_validation_envelope',
+        'version': 1,
+        'scope': 'semantic_submission_journal_only',
+        'submission': {'table': 'morpheuswire_semantic_submissions', 'id': attempt_id},
+        'schema': {'id': contract['schema_id'], 'version': contract['schema_version']},
+        'validator': {'id': contract['validator_id'], 'version': contract['validator_version']},
+        'outcome': outcome,
+        'validation_evidence': {
+            'sequence': call.get('sequence'),
+            'receipt_hash': call.get('receipt_hash'),
+            'blocking_problems': call.get('blocking_problems') or [],
+        },
+        'authority_note': 'Request and response hashes and artifact references resolve only from the linked semantic submission row.',
+    }
 
 
 def configured_host():

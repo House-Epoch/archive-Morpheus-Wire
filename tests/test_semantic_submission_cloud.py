@@ -15,6 +15,9 @@ class JournalCloud(StorageDouble):
     def __init__(self):
         super().__init__()
         self.submissions = {}
+        self.validation_events = []
+        self.fail_reference_once = False
+        self.fail_evidence_once = False
         self.pointer = {'id':'checkpoint','project_id':'test-project','logical_path':'story_atom/sandbox/store.db',
                         'checksum_sha256':'a'*64,'storage_bucket':'project-assets','storage_object_path':'old'}
 
@@ -28,6 +31,30 @@ class JournalCloud(StorageDouble):
         return await super().select_rows(table,filters=filters,columns=columns)
 
     async def rpc(self,name,args):
+        if name=='morpheuswire_record_semantic_validation_evidence':
+            if self.fail_evidence_once:
+                self.fail_evidence_once=False
+                raise RuntimeError('injected evidence journal failure')
+            event={'id':args['p_evidence_id'],'submission_id':args['p_id'],
+                   'event_type':args['p_event_type'],'evidence':copy.deepcopy(args['p_evidence'])}
+            self.validation_events.append(event)
+            return copy.deepcopy(event)
+        if name=='morpheuswire_record_semantic_validation_envelope':
+            if self.fail_reference_once:
+                self.fail_reference_once=False
+                raise RuntimeError('injected reference write failure')
+            row=self.submissions[args['p_id']]
+            ref=args['p_reference']
+            asset=self.rows.get(ref['artifact_id'])
+            assert asset and asset['metadata']['namespace']=='semantic-submissions'
+            assert asset['metadata']['role']=='semantic-validation-envelope'
+            assert asset['checksum_sha256']==ref['sha256']
+            if row.get('semantic_validation_envelope_reference') is not None:
+                if row['semantic_validation_envelope_reference'] != ref:
+                    raise RuntimeError('semantic_validation_envelope_immutable')
+            else:
+                row['semantic_validation_envelope_reference']=copy.deepcopy(ref)
+            return copy.deepcopy(row)
         assert name=='morpheuswire_semantic_submission'
         identity,operation,data=args['p_id'],args['p_operation'],args['p_data']
         row=self.submissions.get(identity)
@@ -45,6 +72,133 @@ class JournalCloud(StorageDouble):
             row={**row,**data,'state':operation,'version':row['version']+1}
         self.submissions[identity]=row
         return copy.deepcopy(row)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('status','expected'), [('complete','complete'),('incomplete','incomplete'),('unparsed','unparsed')])
+async def test_semantic_validation_envelope_points_to_canonical_journal_and_is_immutable(monkeypatch,status,expected):
+    db=JournalCloud()
+    host=SubmissionHost(db,project='test-project',owner=db.user,job_key='outline',fence_token='fence',fence_version=1)
+    identity='semantic-attempt'
+    request_ref={'artifact_id':'request','sha256':'a'*64,'media_type':'application/json','durable_uri':'supabase://bucket/request'}
+    response_ref={'artifact_id':'response','sha256':'b'*64,'media_type':'application/octet-stream','durable_uri':'supabase://bucket/response'}
+    db.submissions[identity]={'id':identity,'state':'response_received','version':4,
+        'request_fingerprint':'a'*64,'request_reference':request_ref,'response_reference':response_ref}
+    call={'status':status,'sequence':7,'receipt_hash':'receipt','blocking_problems':['shape issue']}
+
+    await host.journal(None,{'attempt_id':identity}).complete(call)
+    row=db.submissions[identity]
+    reference=row['semantic_validation_envelope_reference']
+    asset=db.rows[reference['artifact_id']]
+    envelope=json.loads(await db.download_storage_object(asset['storage_bucket'],asset['storage_object_path']))
+    assert envelope['scope']=='semantic_submission_journal_only'
+    assert envelope['submission']=={'table':'morpheuswire_semantic_submissions','id':identity}
+    assert envelope['outcome']==expected
+    assert envelope['schema']=={'id':'storyatom.semantic-agent-output','version':'1'}
+    assert envelope['validator']['id']=='storyatom.agents.runner.call_agent'
+    assert envelope['validator']['version']==(Path(__file__).resolve().parents[1]/'vendors'/'STORY_ATOM_REF').read_text().strip()
+    assert 'request' not in envelope and 'response' not in envelope
+    assert row['request_fingerprint']=='a'*64 and row['request_reference']==request_ref
+    assert row['response_reference']==response_ref
+    if status=='complete':
+        assert row['version']==6 and row['state']=='accepted'
+    else:
+        assert row['version']==4 and row['state']=='response_received'
+
+    before=copy.deepcopy(reference)
+    await host.record_semantic_validation_envelope(identity,before)
+    changed=await host.put_semantic_validation_envelope(b'{"changed":true}')
+    with pytest.raises(RuntimeError,match='immutable'):
+        await host.record_semantic_validation_envelope(identity,changed)
+    assert row['semantic_validation_envelope_reference']==before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('failure_phase','expected_phase'), [
+    ('storage','storage_artifact_write'),('reference','journal_reference_write')])
+async def test_envelope_write_failure_is_durably_recorded_and_original_flow_continues(failure_phase,expected_phase):
+    db=JournalCloud()
+    host=SubmissionHost(db,project='test-project',owner=db.user,job_key='outline',fence_token='fence',fence_version=1)
+    identity='semantic-write-failure'
+    db.submissions[identity]={'id':identity,'state':'response_received','version':4,
+        'request_fingerprint':'a'*64,'request_reference':{'artifact_id':'r'},
+        'response_reference':{'artifact_id':'s','sha256':'b'*64}}
+    if failure_phase=='storage':
+        async def failed_put(_content):
+            raise OSError('injected storage failure')
+        host.put_semantic_validation_envelope=failed_put
+    else:
+        db.fail_reference_once=True
+
+    await host.journal(None,{'attempt_id':identity}).complete(
+        {'status':'complete','sequence':7,'receipt_hash':'receipt','accepted_artifact':'graph-ref'})
+    assert db.submissions[identity]['state']=='accepted'
+    assert db.submissions[identity].get('semantic_validation_envelope_reference') is None
+    assert [event['event_type'] for event in db.validation_events]==[
+        'validation_result_observed','envelope_write_failed']
+    assert db.validation_events[-1]['evidence']=={'phase':expected_phase,
+        'error_type':'OSError' if failure_phase=='storage' else 'RuntimeError'}
+
+
+@pytest.mark.asyncio
+async def test_failure_to_record_validation_outcome_does_not_continue():
+    db=JournalCloud()
+    host=SubmissionHost(db,project='test-project',owner=db.user,job_key='outline',fence_token='fence',fence_version=1)
+    identity='semantic-outcome-write-failure'
+    db.submissions[identity]={'id':identity,'state':'response_received','version':4,
+        'request_fingerprint':'a'*64,'request_reference':{'artifact_id':'r'},
+        'response_reference':{'artifact_id':'s','sha256':'b'*64}}
+    db.fail_evidence_once=True
+    with pytest.raises(RuntimeError,match='injected evidence journal failure'):
+        await host.journal(None,{'attempt_id':identity}).complete(
+            {'status':'complete','sequence':7,'receipt_hash':'receipt','accepted_artifact':'graph-ref'})
+    assert db.submissions[identity]['state']=='response_received'
+    assert 'semantic_validation_envelope_reference' not in db.submissions[identity]
+
+
+@pytest.mark.asyncio
+async def test_call_agent_exception_after_durable_response_is_recorded_then_reraised(monkeypatch,tmp_path):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/'vendors/story_atom'))
+    from storyatom.store.db import Store
+    from storyatom.llm import submissions as sdk
+    from pipeline.storyatom.hosted_cli import _install_call_agent_exception_observer
+
+    db=JournalCloud()
+    host=SubmissionHost(db,project='test-project',owner=db.user,job_key='outline',fence_token='fence',fence_version=1)
+    sdk.configure_submission_journal(lambda *_:None)
+    store=Store(tmp_path/'exception.db','sandbox')
+    try:
+        sequence=store.begin_authoring_call(run='run',agent='choreography_agent',wave='2.7',scope=None,
+            target=None,receipt_hash='receipt',source_revision='source')
+        attempt=store._conn.execute('select id from submission_intents where sequence=?',(sequence,)).fetchone()['id']
+        db.submissions[attempt]={'id':attempt,'state':'response_received','version':2,
+            'identity':{'sequence':str(sequence),'receipt_hash':'receipt'},
+            'response_reference':{'artifact_id':'response','sha256':'b'*64}}
+        class Runner:
+            async def call_agent(self,**_kwargs):
+                raise ValueError('injected semantic processing error')
+        runner=Runner()
+        _install_call_agent_exception_observer(runner,lambda:host)
+        with pytest.raises(ValueError,match='injected semantic processing error'):
+            await runner.call_agent(store=store,authoring_sequence=sequence)
+        assert db.validation_events==[{
+            'id':db.validation_events[0]['id'],'submission_id':attempt,
+            'event_type':'call_agent_exception_after_response',
+            'evidence':{'phase':'storyatom_call_agent','exception_type':'ValueError','sequence':str(sequence)}}]
+    finally:
+        sdk.configure_submission_journal(None)
+        store.close()
+
+
+def test_semantic_validation_envelope_requires_explicit_contract_and_known_outcome():
+    from pipeline.storyatom.submissions import _semantic_validation_envelope
+    row={'id':'semantic-attempt','request_fingerprint':'a'*64,'request_reference':{'artifact_id':'r'},
+         'response_reference':{'artifact_id':'s','sha256':'b'*64}}
+    with pytest.raises(ValueError,match='Explicit semantic schema'):
+        _semantic_validation_envelope(row,{'status':'complete'}, {})
+    contract={'schema_id':'schema','schema_version':'1','validator_id':'validator','validator_version':'1'}
+    with pytest.raises(ValueError,match='Known semantic validation'):
+        _semantic_validation_envelope(row,{'status':'guessed'},contract)
 
 
 @pytest.mark.asyncio

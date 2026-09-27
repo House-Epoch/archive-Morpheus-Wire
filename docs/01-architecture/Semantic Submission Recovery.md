@@ -44,6 +44,34 @@ authority without a live fence. New submissions, retrieval claims and acceptance
 all use the current fence. The database journal is service-only with RLS; callers
 cannot directly overwrite its rows or event history.
 
+## Semantic validation replay evidence
+
+`morpheuswire_semantic_submissions.semantic_validation_envelope_reference`
+points to an immutable Storage artifact for the semantic validation result.
+The envelope links back to that submission row; request fingerprints and
+request/response artifact references remain authoritative only on the row. The
+envelope does not copy those values or create a second source of truth. The
+reference is write-once and service-only. Append-only
+`morpheuswire_semantic_validation_evidence` records the exact returned result,
+a `call_agent` exception observed after its response is durable, and each
+envelope-write failure phase plus exception type. It does not infer that a
+response caused an error or turn a missing result into rejection. When an
+evidence-event write itself fails, the caller stops rather than continuing
+without the required durable observation. This evidence table and its write RPC
+are the durable observability authority for these observations. If the write
+path fails, the error propagates and no durable observation is claimed; there is
+no secondary fallback that silently reports success.
+
+This is explicitly limited to the semantic submission journal. Its schema label
+identifies the generic Story Atom semantic-agent output boundary, and its
+validator label/version identifies the pinned Story Atom runner. It does not
+claim per-agent JSON Schema identity, payment ledger coverage, or paid provider
+attempt semantics. Those boundaries remain outside this contract. Validation
+outcomes preserve the Story Atom call result (`complete`, `incomplete`, or
+`unparsed`) without changing graph acceptance or payment behavior. A thrown
+exception after response receipt is recorded as an exception at the call-agent
+boundary; it is not relabelled as a validation rejection.
+
 ## Provider capabilities and ambiguous outcomes
 
 For xAI Chat Completions, `deferred: true` returns a request ID. That ID is saved
