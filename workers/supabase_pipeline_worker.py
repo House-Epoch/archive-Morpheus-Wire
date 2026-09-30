@@ -8326,6 +8326,167 @@ async def _hydrate_workspace_state_from_user_projects(
     )
 
 
+async def _verify_project_creation_hydration(
+    persistence: Any,
+    project_id: str,
+    expected_owner_user_id: str,
+    project_dir: Path,
+) -> list[str]:
+    """Verify new project bootstrap files against their durable create receipt.
+
+    Legacy project IDs predate the create receipt and retain their existing
+    hydration path. New IDs may start work only when the owner row says create
+    is ready, its confirmed asset identities still match Supabase, and the
+    hydrated scratch bytes match those checksums.
+    """
+    if not project_id.startswith("project_"):
+        return []
+    rows = await persistence.select_rows(
+        "user_projects",
+        filters={"id": f"eq.{project_id}", "limit": "1"},
+        columns="id,owner_user_id,manifest_summary",
+    )
+    if not rows:
+        return ["project_creation_receipt"]
+    if str(rows[0].get("owner_user_id") or "") != expected_owner_user_id:
+        return ["project_creation_receipt"]
+    contract = ((rows[0].get("manifest_summary") or {}).get("creationContract") or {})
+    confirmed = contract.get("confirmedAssets")
+    if (contract.get("version") != "morpheus.project_creation/v1"
+            or contract.get("state") != "ready"
+            or not isinstance(confirmed, list)
+            or not {str(item.get("logicalPath") or "") for item in confirmed
+                    if isinstance(item, dict)}.issuperset(
+                        {"project_manifest.json", "source_files/onboarding_config.json"})):
+        return ["project_creation_receipt"]
+
+    invalid: list[str] = []
+    for identity in confirmed:
+        if not isinstance(identity, dict):
+            invalid.append("project_creation_receipt")
+            continue
+        rel = str(identity.get("logicalPath") or "").strip()
+        if not rel:
+            invalid.append("project_creation_receipt")
+            continue
+        row = await persistence.get_asset_by_rel_path(project_id, rel)
+        if (not isinstance(row, dict)
+                or row.get("storage_bucket") != identity.get("bucket")
+                or row.get("storage_object_path") != identity.get("objectPath")):
+            invalid.append(rel)
+            continue
+        # Editable source inputs may be replaced after project creation. The
+        # receipt proves the original identity; current index rows prove the
+        # authoritative replacement. Never accept scratch that matches neither.
+        current_sha = str(row.get("checksum_sha256") or "")
+        current_size = row.get("byte_size")
+        if row.get("id") == identity.get("assetId"):
+            if current_sha != identity.get("sha256") or current_size != identity.get("byteSize"):
+                invalid.append(rel)
+                continue
+        try:
+            content = (project_dir / rel).read_bytes()
+        except OSError:
+            invalid.append(rel)
+            continue
+        if (hashlib.sha256(content).hexdigest() != current_sha
+                or len(content) != current_size):
+            invalid.append(rel)
+    return sorted(set(invalid))
+
+
+async def _verify_storyatom_launch_assets_hydration(
+    persistence: Any,
+    project_id: str,
+    intent: dict[str, Any],
+    project_dir: Path,
+) -> list[str]:
+    """Verify immutable launch asset identities against rows and hydrated bytes."""
+    identities = intent.get("confirmed_assets")
+    if not isinstance(identities, list) or not identities:
+        return ["storyatom_launch_assets"]
+    invalid: list[str] = []
+    for identity in identities:
+        if not isinstance(identity, dict):
+            invalid.append("storyatom_launch_assets")
+            continue
+        rel = str(identity.get("logicalPath") or "").strip()
+        row = await persistence.get_asset_by_rel_path(project_id, rel) if rel else None
+        if (not isinstance(row, dict)
+                or str(row.get("id") or "") != str(identity.get("assetId") or "")
+                or row.get("storage_bucket") != identity.get("bucket")
+                or row.get("storage_object_path") != identity.get("objectPath")
+                or row.get("checksum_sha256") != identity.get("sha256")
+                or row.get("byte_size") != identity.get("byteSize")):
+            invalid.append(rel or "storyatom_launch_assets")
+            continue
+        try:
+            content = (project_dir / rel).read_bytes()
+        except OSError:
+            invalid.append(rel)
+            continue
+        if (hashlib.sha256(content).hexdigest() != identity.get("sha256")
+                or len(content) != identity.get("byteSize")):
+            invalid.append(rel)
+    return sorted(set(invalid))
+
+
+async def _claim_durable_storyatom_launch_intent(
+    persistence: Any,
+    job: dict[str, Any],
+    *,
+    project_id: str,
+    job_key: str,
+    owner_user_id: str,
+) -> dict[str, Any]:
+    """Claim the already-persisted initial launch; never build one from scratch."""
+    queue_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    intent_id = str(queue_payload.get("storyatom_launch_intent_id") or "").strip()
+    claim_intent = getattr(persistence, "claim_storyatom_launch_intent", None)
+    if not intent_id or not callable(claim_intent):
+        raise RuntimeError(
+            "storyatom_launch_intent_missing: worker cannot reconstruct launch authority"
+        )
+    fence_token = str(job.get("project_fence_token") or "").strip()
+    try:
+        fence_version = int(job.get("project_fence_version") or 0)
+    except (TypeError, ValueError):
+        fence_version = 0
+    worker_name = str(job.get("worker_name") or job.get("claimed_by") or "").strip()
+    if not fence_token or fence_version <= 0 or not worker_name:
+        raise RuntimeError("storyatom_launch_fence_missing: worker claim is not fenced")
+    intent = await claim_intent(
+        intent_id=intent_id,
+        project_id=project_id,
+        job_id=str(job.get("id") or ""),
+        worker_name=worker_name,
+        fence_token=fence_token,
+        fence_version=fence_version,
+    )
+    if not isinstance(intent, dict):
+        raise RuntimeError(
+            "storyatom_launch_claim_rejected: durable intent or worker fence is not claimable"
+        )
+    launch_inputs = intent.get("launch_inputs")
+    revision = intent.get("input_revision")
+    if (
+        intent.get("contract_version") != "morpheus.storyatom_launch/v1"
+        or intent.get("project_id") != project_id
+        or intent.get("job_key") != job_key
+        or str(intent.get("owner_user_id") or "") != str(owner_user_id or "")
+        or not isinstance(revision, str)
+        or len(revision) != 64
+        or any(char not in "0123456789abcdef" for char in revision)
+        or not isinstance(launch_inputs, dict)
+        or launch_inputs.get("operation") != "atom_outline"
+        or launch_inputs.get("jobKey") != "atom_outline"
+        or launch_inputs.get("targetPhase") != 1
+        or launch_inputs.get("skeletonOnly") is not True
+    ):
+        raise RuntimeError("storyatom_launch_contract_invalid: durable intent is not executable")
+    return intent
+
+
 _ACTIVE_UPSTREAM_JOB_STATUSES = frozenset(
     {
         "queued",
@@ -8721,6 +8882,53 @@ async def _run_claimed_job_body(
         hydrate_heartbeat_task.cancel()
         with suppress(asyncio.CancelledError):
             await hydrate_heartbeat_task
+    try:
+        creation_hydration_issues = await _verify_project_creation_hydration(
+            persistence, project_id, str(owner_user_id or ""), project_dir
+        )
+    except Exception as exc:  # noqa: BLE001 - new project starts fail closed on receipt read errors
+        log_exception(
+            LOGGER,
+            "worker_project_creation_receipt_verification_failed",
+            exc,
+            project_id=project_id,
+            job_key=job_key,
+        )
+        creation_hydration_issues = ["project_creation_receipt"]
+    if creation_hydration_issues:
+        with suppress(Exception):
+            await persistence.append_pipeline_event(
+                project_id=project_id,
+                event="worker_hydrate_incomplete",
+                level="error",
+                job_key=job_key,
+                message="Worker refused to start because durable project inputs did not hydrate correctly.",
+                details={"missing_paths": creation_hydration_issues,
+                         "target_phase": target_phase, "worker_name": WORKER_NAME},
+            )
+        raise RuntimeError(
+            "worker_hydrate_incomplete: durable project inputs failed creation-receipt verification"
+        )
+    storyatom_launch_intent: dict[str, Any] | None = None
+    if project_id.startswith("project_") and job_key == "atom_outline":
+        storyatom_launch_intent = await _claim_durable_storyatom_launch_intent(
+            persistence,
+            job,
+            project_id=project_id,
+            job_key=job_key,
+            owner_user_id=str(owner_user_id or ""),
+        )
+        launch_inputs = storyatom_launch_intent.get("launch_inputs")
+        # The durable row, not the queue payload or local project files, pins
+        # the operation arguments that will cross the subprocess boundary.
+        target_phase = int(launch_inputs["targetPhase"])
+        launch_asset_issues = await _verify_storyatom_launch_assets_hydration(
+            persistence, project_id, storyatom_launch_intent, project_dir
+        )
+        if launch_asset_issues:
+            raise RuntimeError(
+                "storyatom_launch_assets_mismatch: durable intent assets failed hydration verification"
+            )
     storyatom_usage_before: set[str] = set()
     if job_key in {
         "atom_outline",
@@ -9585,12 +9793,22 @@ async def _run_claimed_job_body(
                     impact_count=len(effective_retry_targets),
                 )
 
+    launch_inputs = (
+        storyatom_launch_intent.get("launch_inputs")
+        if isinstance(storyatom_launch_intent, dict)
+        and isinstance(storyatom_launch_intent.get("launch_inputs"), dict)
+        else None
+    )
     command = [sys.executable, "-m", "pipeline.directing.runtime", "--project-dir", str(project_dir)] if ms_claim else _build_pipeline_command(
         project_id,
         target_phase,
         project_dir=project_dir,
-        skeleton_only=bool(payload.get("skeletonOnly") or payload.get("skeleton_only")),
-        operation=job_key,
+        skeleton_only=(
+            bool(launch_inputs["skeletonOnly"])
+            if launch_inputs is not None
+            else bool(payload.get("skeletonOnly") or payload.get("skeleton_only"))
+        ),
+        operation=(str(launch_inputs["operation"]) if launch_inputs is not None else job_key),
         only=effective_retry_targets,
         expected_authoring_revision=expected_authoring_revision,
         media_only=bool(
@@ -9705,6 +9923,24 @@ async def _run_claimed_job_body(
             job_key=job_key,
         )
         return
+    if isinstance(storyatom_launch_intent, dict):
+        authorize_invocation = getattr(
+            persistence, "authorize_storyatom_launch_invocation", None
+        )
+        if not callable(authorize_invocation):
+            raise RuntimeError("storyatom_launch_authorization_unavailable: cannot fence invocation")
+        authorized = await authorize_invocation(
+            intent_id=str(storyatom_launch_intent.get("id") or ""),
+            project_id=project_id,
+            job_id=str(job.get("id") or ""),
+            worker_name=str(job.get("worker_name") or job.get("claimed_by") or ""),
+            fence_token=str(job.get("project_fence_token") or ""),
+            fence_version=int(job.get("project_fence_version") or 0),
+        )
+        if not isinstance(authorized, dict) or authorized.get("state") != "invocation_authorized":
+            raise RuntimeError(
+                "storyatom_launch_fence_lost: invocation was refused by the durable fence"
+            )
     log_event(
         LOGGER,
         logging.INFO,

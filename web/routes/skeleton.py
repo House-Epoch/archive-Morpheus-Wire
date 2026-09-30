@@ -93,7 +93,12 @@ def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
     @router.post("/api/projects/{project_id}/skeleton/generate")
     async def generate_project_skeleton(project_id: str) -> dict[str, Any]:
         project_dir = deps.assert_project(project_id)
-        _assert_skeleton_ready(project_dir, deps.load_json)
+        # New project_ work is admitted by the durable launch RPC, which reads
+        # the ready receipt, owner, inputs and confirmed Storage identities.
+        # A server-local scaffold is only scratch and cannot prove launch
+        # readiness. Legacy project IDs retain their existing validation.
+        if not project_id.startswith("project_"):
+            _assert_skeleton_ready(project_dir, deps.load_json)
         job = await deps.spawn_pipeline_phase_job(
             "atom_outline",
             1,

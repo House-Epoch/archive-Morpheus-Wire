@@ -4,6 +4,8 @@ import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 import workers.supabase_pipeline_worker as worker
 from persistence import SupabasePersistence, SupabaseSettings
 from web.workspace_api import (
@@ -92,6 +94,81 @@ def test_queued_revision_rescue_claim_is_detected(monkeypatch) -> None:
 
     assert worker._is_rescue_claim(job)
     assert not worker._job_matches_worker_revision(job)
+
+
+def test_storyatom_worker_uses_only_a_persisted_fenced_launch_intent() -> None:
+    class FakePersistence:
+        def __init__(self, row):
+            self.row = row
+            self.claim_args = None
+
+        async def claim_storyatom_launch_intent(self, **kwargs):
+            self.claim_args = kwargs
+            return self.row
+
+    revision = "a" * 64
+    row = {
+        "id": "intent-id",
+        "project_id": "project_123",
+        "job_key": "atom_outline",
+        "owner_user_id": "owner-id",
+        "contract_version": "morpheus.storyatom_launch/v1",
+        "input_revision": revision,
+        "launch_inputs": {
+            "jobKey": "atom_outline", "operation": "atom_outline",
+            "targetPhase": 1, "skeletonOnly": True,
+        },
+    }
+    persistence = FakePersistence(row)
+    job = {
+        "id": "job-id", "worker_name": "worker-a",
+        "project_fence_token": "fence-token", "project_fence_version": 3,
+        # Mutable queue operation hints deliberately disagree with the durable
+        # launch contract; the launch itself comes only from the persisted row.
+        "payload": {"storyatom_launch_intent_id": "intent-id", "targetPhase": 6,
+                    "skeletonOnly": False},
+    }
+    claimed = asyncio.run(worker._claim_durable_storyatom_launch_intent(
+        persistence, job, project_id="project_123", job_key="atom_outline",
+        owner_user_id="owner-id",
+    ))
+    assert claimed is row
+    assert persistence.claim_args == {
+        "intent_id": "intent-id", "project_id": "project_123", "job_id": "job-id",
+        "worker_name": "worker-a", "fence_token": "fence-token", "fence_version": 3,
+    }
+
+
+def test_storyatom_worker_fails_closed_without_durable_intent_or_fence() -> None:
+    class FakePersistence:
+        async def claim_storyatom_launch_intent(self, **_kwargs):
+            raise AssertionError("no database claim should happen without an intent pointer")
+
+    with pytest.raises(RuntimeError, match="storyatom_launch_intent_missing"):
+        asyncio.run(worker._claim_durable_storyatom_launch_intent(
+            FakePersistence(), {"payload": {}}, project_id="project_123",
+            job_key="atom_outline", owner_user_id="owner-id",
+        ))
+
+
+def test_storyatom_worker_rejects_mutated_durable_launch_shape() -> None:
+    class FakePersistence:
+        async def claim_storyatom_launch_intent(self, **_kwargs):
+            return {
+                "id": "intent-id", "project_id": "project_123", "job_key": "atom_outline",
+                "owner_user_id": "owner-id", "contract_version": "morpheus.storyatom_launch/v1",
+                "input_revision": "a" * 64,
+                "launch_inputs": {"operation": "frame_generation", "jobKey": "atom_outline",
+                                  "targetPhase": 1, "skeletonOnly": True},
+            }
+
+    job = {"id": "job-id", "worker_name": "worker-a", "project_fence_token": "fence-token",
+           "project_fence_version": 3, "payload": {"storyatom_launch_intent_id": "intent-id"}}
+    with pytest.raises(RuntimeError, match="storyatom_launch_contract_invalid"):
+        asyncio.run(worker._claim_durable_storyatom_launch_intent(
+            FakePersistence(), job, project_id="project_123", job_key="atom_outline",
+            owner_user_id="owner-id",
+        ))
 
 
 def test_claim_pipeline_job_passes_worker_revision() -> None:

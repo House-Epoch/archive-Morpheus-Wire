@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import os
 import shutil
@@ -18,7 +20,7 @@ from pydantic import BaseModel
 
 from core.economy import require_project_open_balance
 from core.request_metrics import time_span
-from core.ulid import deterministic_ulid, new_ulid
+from core.ulid import deterministic_ulid
 from pipeline.project_runtime_config import project_scopes_from_config
 
 # Max projects hydrated concurrently by bridge_list_projects. The studio home
@@ -620,9 +622,9 @@ class BridgeCreateProjectRequest(BaseModel):
     frameBudget: str | int | None = None
     mediaStyle: str = "live_clear"
     seedFile: str | None = None
-    # Stable for the lifetime of one create dialog submission. Retrying a
-    # failed storage mirror reuses the same project identity and prefix.
-    creationRequestId: str | None = None
+    # Stable for the lifetime of one create submission. Required so every
+    # retry resolves to the same owner-scoped durable project identity.
+    creationRequestId: str
 
 
 _KNOWN_PROJECT_SCOPES = ("film", "short_story", "comic", "trailer")
@@ -1316,24 +1318,75 @@ async def bridge_create_project(
     user = await deps.require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
     owner_email = str(user.get("email") or "")
+    if not owner_user_id:
+        raise HTTPException(status_code=401, detail="Authenticated project owner is required.")
 
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Project name is required.")
 
-    requested_scopes = normalize_project_scopes(payload.projectScopes, payload.projectScope)
-
     creation_request_id = str(payload.creationRequestId or "").strip()
-    if creation_request_id and (
+    if not creation_request_id:
+        raise HTTPException(status_code=400, detail="Project creation request ID is required.")
+    if (
         len(creation_request_id) > 128
         or any(not (char.isalnum() or char in "-_") for char in creation_request_id)
     ):
         raise HTTPException(status_code=400, detail="Invalid project creation request ID.")
-    project_ulid = (
-        deterministic_ulid(f"{owner_user_id}:{creation_request_id}")
-        if creation_request_id
-        else new_ulid()
-    )
-    project_id = f"{deps.slugify_project_id(payload.name)}_{project_ulid.lower()}"
+    project_ulid = deterministic_ulid(f"{owner_user_id}:{creation_request_id}")
+    project_id = f"project_{project_ulid.lower()}"
+    requested_scopes = normalize_project_scopes(payload.projectScopes, payload.projectScope)
+    normalized_creativity = deps.normalize_creativity(payload.creativityLevel)
+    seed_path: Path | None = None
+    seed_identity: dict[str, Any] | None = None
+    if payload.seedFile:
+        seed_path = Path(payload.seedFile)
+        if not seed_path.is_absolute():
+            seed_path = deps.app_dir / seed_path
+        seed_path = seed_path.resolve()
+        if not seed_path.is_file():
+            raise HTTPException(status_code=400, detail="Seed input file is unavailable.")
+        seed_digest = hashlib.sha256()
+        seed_size = 0
+        with seed_path.open("rb") as seed_stream:
+            for chunk in iter(lambda: seed_stream.read(1024 * 1024), b""):
+                seed_digest.update(chunk)
+                seed_size += len(chunk)
+        seed_identity = {
+            "name": seed_path.name,
+            "sha256": seed_digest.hexdigest(),
+            "byteSize": seed_size,
+        }
+    creation_inputs = {
+        "name": payload.name.strip(),
+        "description": payload.description.strip(),
+        "creativityLevel": normalized_creativity,
+        "projectScopes": requested_scopes,
+        "beatBudget": str(payload.beatBudget or "auto"),
+        "frameBudget": str(payload.frameBudget) if payload.frameBudget is not None else None,
+        "mediaStyle": payload.mediaStyle or None,
+        "seedFile": seed_identity,
+    }
+    creation_fingerprint = hashlib.sha256(
+        json.dumps(creation_inputs, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    existing_contract: dict[str, Any] = {}
+    try:
+        existing_rows = await deps.supabase_rest_select(
+            "user_projects",
+            {"select": "id,owner_user_id,manifest_summary", "id": f"eq.{project_id}", "limit": "1"},
+        )
+    except Exception as exc:
+        deps.gateway_log(logging.ERROR, "project_create_identity_lookup_failed",
+                         project_id=project_id, error_type=type(exc).__name__)
+        raise _mirror_create_retry("Project creation could not verify its durable identity; retry the create.") from None
+    if existing_rows:
+        existing = existing_rows[0]
+        if str(existing.get("owner_user_id") or "") != owner_user_id:
+            raise HTTPException(status_code=409, detail="Project creation identity is already owned by another account.")
+        existing_contract = (existing.get("manifest_summary") or {}).get("creationContract") or {}
+        existing_fingerprint = str(existing_contract.get("requestFingerprint") or "")
+        if existing_fingerprint and existing_fingerprint != creation_fingerprint:
+            raise HTTPException(status_code=409, detail="Project creation request ID was already used with different inputs.")
 
     # Doorway check, not a charge: the wallet must SHOW the minimum balance,
     # and keeps every credit of it. Nothing is debited, held, or refunded here,
@@ -1351,6 +1404,57 @@ async def bridge_create_project(
             },
         )
 
+    confirmed_prior_assets = existing_contract.get("confirmedAssets")
+    prior_paths = {
+        str(item.get("logicalPath") or "")
+        for item in confirmed_prior_assets or [] if isinstance(item, dict)
+    }
+    required_paths = {"project_manifest.json", "source_files/onboarding_config.json"}
+    if seed_identity:
+        required_paths.add(f"source_files/{seed_identity['name']}")
+    if (existing_contract.get("version") == "morpheus.project_creation/v1"
+            and existing_contract.get("requestFingerprint") == creation_fingerprint
+            and existing_contract.get("state") == "ready"
+            and isinstance(confirmed_prior_assets, list)
+            and prior_paths.issuperset(required_paths)):
+        # A transport retry after successful creation must not demote a ready
+        # durable project back to creating before it can return its response.
+        creation_contract = dict(existing_contract)
+    else:
+        creation_contract = {
+            "version": "morpheus.project_creation/v1",
+            "requestId": creation_request_id,
+            "requestFingerprint": creation_fingerprint,
+            "inputs": creation_inputs,
+            "state": "creating",
+            "confirmedAssets": [],
+        }
+    # Record the authenticated owner and request inputs before creating any
+    # local scratch. An interrupted request can then be resumed from this
+    # durable, idempotent intent.
+    if creation_contract.get("state") != "ready":
+        await deps.upsert_user_project_row(
+            owner_user_id,
+            owner_email,
+            project_id,
+            name=creation_inputs["name"],
+            description=creation_inputs["description"],
+            status="creating",
+            progress=0,
+            ulid=project_ulid,
+            storage_prefix=f"{owner_user_id}/{project_id}",
+            concept={
+                "projectName": creation_inputs["name"],
+                "projectScope": requested_scopes[0],
+                "projectScopes": requested_scopes,
+                "creativeFreedom": normalized_creativity,
+                "beatBudget": creation_inputs["beatBudget"],
+                "mediaStyle": creation_inputs["mediaStyle"],
+                "description": creation_inputs["description"],
+            },
+            manifest_summary={"creationContract": creation_contract},
+        )
+
     owner_root = (deps.projects_root / owner_user_id).resolve()
     owner_root.mkdir(parents=True, exist_ok=True)
 
@@ -1362,7 +1466,7 @@ async def bridge_create_project(
         "--id",
         project_id,
         "--creative-freedom",
-        deps.normalize_creativity(payload.creativityLevel),
+        normalized_creativity,
         "--scopes",
         *requested_scopes,
         "--beat-budget",
@@ -1373,11 +1477,13 @@ async def bridge_create_project(
     # default this used to hardcode.
     if payload.mediaStyle:
         args.extend(["--media-style", payload.mediaStyle])
-    if payload.seedFile:
-        args.extend(["--seed", payload.seedFile])
+    if seed_path is not None:
+        args.extend(["--seed", str(seed_path)])
 
     project_dir = deps.user_project_dir(owner_user_id, project_id)
-    required_rel_paths = ("project_manifest.json", "source_files/onboarding_config.json")
+    required_rel_paths = ["project_manifest.json", "source_files/onboarding_config.json"]
+    if seed_identity:
+        required_rel_paths.append(f"source_files/{seed_identity['name']}")
     scaffold_complete = all(path_is_file(project_dir / rel_path) for rel_path in required_rel_paths)
     if not scaffold_complete and project_dir.exists():
         # A crashed create may leave a partial exact-target directory. It has
@@ -1443,7 +1549,8 @@ async def bridge_create_project(
         ulid=project_ulid,
         storage_prefix=f"{owner_user_id}/{project_id}",
         concept=deps.read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {}),
-        manifest_summary={"coverSummary": summary.get("coverSummary")},
+        manifest_summary={"coverSummary": summary.get("coverSummary"),
+                          "creationContract": creation_contract},
         cover_image_url=summary.get("coverImageUrl"),
         current_gate=summary.get("currentGate"),
     )
@@ -1507,18 +1614,17 @@ async def bridge_create_project(
 
     persistence = deps.get_assets_persistence(None)
     if persistence is None:
-        if cloud_create or deps.media_mirror.is_available():
-            deps.gateway_log(
-                logging.ERROR,
-                "mirror_create_failed",
-                project_id=project_id,
-                reason="assets_persistence_unavailable",
-            )
-            raise _mirror_create_retry(
-                "Project scaffold could not be confirmed in storage; retry the create."
-            )
-        return summary
+        deps.gateway_log(
+            logging.ERROR,
+            "mirror_create_failed",
+            project_id=project_id,
+            reason="assets_persistence_unavailable",
+        )
+        raise _mirror_create_retry(
+            "Project scaffold could not be confirmed in storage; retry the create."
+        )
 
+    confirmed_assets: list[dict[str, Any]] = []
     for rel_path in required_rel_paths:
         local_path = project_dir / rel_path
         if not path_is_file(local_path):
@@ -1551,7 +1657,9 @@ async def bridge_create_project(
         storage_path = ""
         if isinstance(row, dict):
             storage_path = str(row.get("storage_object_path") or "").strip()
-        if not storage_path:
+        if (not row.get("id") or not storage_path or not row.get("storage_bucket")
+                or row.get("project_id") != project_id or row.get("logical_path") != rel_path
+                or not row.get("checksum_sha256") or row.get("byte_size") is None):
             deps.gateway_log(
                 logging.ERROR,
                 "required_asset_sync_failed",
@@ -1562,6 +1670,32 @@ async def bridge_create_project(
             raise _mirror_create_retry(
                 "Project scaffold could not be confirmed in storage; retry the create."
             )
+        confirmed_assets.append({
+            "logicalPath": rel_path,
+            "assetId": row.get("id"),
+            "bucket": row["storage_bucket"],
+            "objectPath": storage_path,
+            "sha256": row["checksum_sha256"],
+            "byteSize": row.get("byte_size"),
+        })
+    creation_contract["state"] = "ready"
+    creation_contract["confirmedAssets"] = confirmed_assets
+    await deps.upsert_user_project_row(
+        owner_user_id,
+        owner_email,
+        project_id,
+        name=summary["name"],
+        description=summary["description"],
+        status=summary["status"],
+        progress=int(summary["progress"] or 0),
+        ulid=project_ulid,
+        storage_prefix=f"{owner_user_id}/{project_id}",
+        concept=deps.read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {}),
+        manifest_summary={"coverSummary": summary.get("coverSummary"),
+                          "creationContract": creation_contract},
+        cover_image_url=summary.get("coverImageUrl"),
+        current_gate=summary.get("currentGate"),
+    )
     return summary
 
 
