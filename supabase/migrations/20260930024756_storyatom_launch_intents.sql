@@ -63,7 +63,6 @@ BEGIN
   IF NEW.state IS DISTINCT FROM OLD.state AND NOT (
     (OLD.state = 'accepted' AND NEW.state = 'claimed')
     OR (OLD.state = 'claimed' AND NEW.state = 'invocation_authorized')
-    OR (OLD.state = 'invocation_authorized' AND NEW.state = 'claimed')
   ) THEN
     RAISE EXCEPTION 'storyatom_launch_invalid_transition: % -> %', OLD.state, NEW.state
       USING ERRCODE = '23514';
@@ -323,7 +322,13 @@ BEGIN
     p_project_id, intent.owner_user_id, intent.source_snapshot,
     intent.confirmed_assets, intent.input_revision
   );
-  IF intent.state IN ('claimed', 'invocation_authorized')
+  -- Authorization is an at-most-once dispatch permit. There is no durable
+  -- receipt that can prove whether a process started after it was issued, so
+  -- a replacement fence must never make this intent claimable again.
+  IF intent.state = 'invocation_authorized' THEN
+    RETURN;
+  END IF;
+  IF intent.state = 'claimed'
      AND intent.claim_fence_token = p_fence_token
      AND intent.claim_fence_version = p_fence_version THEN
     RETURN;

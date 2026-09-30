@@ -231,3 +231,26 @@ test('a newer project fence reclaims the same durable intent and rejects the old
   assert.equal((await authorize(f, { worker: 'worker-b', token: nextToken, version: 2 })).state,
     'invocation_authorized');
 });
+
+test('invocation authorization is terminal and cannot be reclaimed by a replacement fence', async () => {
+  const f = await setup();
+  f.intent = await f.create();
+  await installClaim(f);
+  assert.equal((await claim(f)).state, 'claimed');
+  assert.equal((await authorize(f)).state, 'invocation_authorized');
+  const nextToken = randomUUID();
+  await db.query(
+    `update public.morpheuswire_pipeline_jobs
+       set worker_name='worker-b', project_fence_token=$1, project_fence_version=2
+     where id=$2`, [nextToken, f.job],
+  );
+  await db.query(
+    `update public.morpheuswire_project_execution_fences
+       set lease_token=$1, fence_version=2, owner_worker_name='worker-b', expires_at=now()+interval '1 hour'
+     where project_id=$2`, [nextToken, f.project],
+  );
+  assert.equal(await claim(f, { worker: 'worker-b', token: nextToken, version: 2 }), null);
+  const row = await db.query('select state from public.morpheuswire_storyatom_launch_intents where id=$1',
+    [f.intent.id]);
+  assert.equal(row.rows[0].state, 'invocation_authorized');
+});
