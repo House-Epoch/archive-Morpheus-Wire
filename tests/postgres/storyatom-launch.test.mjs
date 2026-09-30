@@ -165,7 +165,7 @@ test('creating projects, wrong owners, and changed asset identities cannot produ
   assert.equal((await claim(mismatch)).state, 'claimed');
   await db.query('update public.morpheuswire_project_assets set storage_object_path=$1 where id=$2',
     ['wrong/object', mismatch.assets[0].assetId]);
-  assert.equal(await authorize(mismatch), null);
+  await assert.rejects(authorize(mismatch), /storyatom_launch_stale_inputs/);
 });
 
 test('two concurrent claims for one intent yield exactly one winner', async () => {
@@ -181,6 +181,23 @@ test('two concurrent claims for one intent yield exactly one winner', async () =
   assert.equal(await authorize(f), null);
 });
 
+test('stale project inputs are rejected at claim and again before invocation', async () => {
+  const beforeClaim = await setup();
+  beforeClaim.intent = await beforeClaim.create();
+  await installClaim(beforeClaim);
+  await db.query('update public.user_projects set concept=$2 where id=$1',
+    [beforeClaim.project, { sourceText: 'Changed before claim.' }]);
+  await assert.rejects(claim(beforeClaim), /storyatom_launch_stale_inputs/);
+
+  const beforeInvoke = await setup();
+  beforeInvoke.intent = await beforeInvoke.create();
+  await installClaim(beforeInvoke);
+  assert.equal((await claim(beforeInvoke)).state, 'claimed');
+  await db.query('update public.user_projects set concept=$2 where id=$1',
+    [beforeInvoke.project, { sourceText: 'Changed after claim.' }]);
+  await assert.rejects(authorize(beforeInvoke), /storyatom_launch_stale_inputs/);
+});
+
 test('asset identities changing after intent creation reject invocation authorization', async () => {
   const f = await setup();
   f.intent = await f.create();
@@ -188,7 +205,7 @@ test('asset identities changing after intent creation reject invocation authoriz
   assert.equal((await claim(f)).state, 'claimed');
   await db.query('update public.morpheuswire_project_assets set checksum_sha256=$1 where id=$2',
     ['e'.repeat(64), f.assets[2].assetId]);
-  assert.equal(await authorize(f), null);
+  await assert.rejects(authorize(f), /storyatom_launch_stale_inputs/);
 });
 
 test('a newer project fence reclaims the same durable intent and rejects the old worker', async () => {

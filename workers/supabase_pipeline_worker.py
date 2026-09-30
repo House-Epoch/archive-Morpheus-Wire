@@ -8455,14 +8455,21 @@ async def _claim_durable_storyatom_launch_intent(
     worker_name = str(job.get("worker_name") or job.get("claimed_by") or "").strip()
     if not fence_token or fence_version <= 0 or not worker_name:
         raise RuntimeError("storyatom_launch_fence_missing: worker claim is not fenced")
-    intent = await claim_intent(
-        intent_id=intent_id,
-        project_id=project_id,
-        job_id=str(job.get("id") or ""),
-        worker_name=worker_name,
-        fence_token=fence_token,
-        fence_version=fence_version,
-    )
+    try:
+        intent = await claim_intent(
+            intent_id=intent_id,
+            project_id=project_id,
+            job_id=str(job.get("id") or ""),
+            worker_name=worker_name,
+            fence_token=fence_token,
+            fence_version=fence_version,
+        )
+    except Exception as exc:
+        if "storyatom_launch_stale_inputs" in str(exc):
+            raise RuntimeError(
+                "storyatom_launch_stale_inputs: durable launch inputs changed after intent creation"
+            ) from exc
+        raise
     if not isinstance(intent, dict):
         raise RuntimeError(
             "storyatom_launch_claim_rejected: durable intent or worker fence is not claimable"
@@ -9929,14 +9936,21 @@ async def _run_claimed_job_body(
         )
         if not callable(authorize_invocation):
             raise RuntimeError("storyatom_launch_authorization_unavailable: cannot fence invocation")
-        authorized = await authorize_invocation(
-            intent_id=str(storyatom_launch_intent.get("id") or ""),
-            project_id=project_id,
-            job_id=str(job.get("id") or ""),
-            worker_name=str(job.get("worker_name") or job.get("claimed_by") or ""),
-            fence_token=str(job.get("project_fence_token") or ""),
-            fence_version=int(job.get("project_fence_version") or 0),
-        )
+        try:
+            authorized = await authorize_invocation(
+                intent_id=str(storyatom_launch_intent.get("id") or ""),
+                project_id=project_id,
+                job_id=str(job.get("id") or ""),
+                worker_name=str(job.get("worker_name") or job.get("claimed_by") or ""),
+                fence_token=str(job.get("project_fence_token") or ""),
+                fence_version=int(job.get("project_fence_version") or 0),
+            )
+        except Exception as exc:
+            if "storyatom_launch_stale_inputs" in str(exc):
+                raise RuntimeError(
+                    "storyatom_launch_stale_inputs: durable launch inputs changed before invocation"
+                ) from exc
+            raise
         if not isinstance(authorized, dict) or authorized.get("state") != "invocation_authorized":
             raise RuntimeError(
                 "storyatom_launch_fence_lost: invocation was refused by the durable fence"
