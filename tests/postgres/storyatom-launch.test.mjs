@@ -1,0 +1,256 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+
+let db;
+const migrationFile = '20260930024756_storyatom_launch_intents.sql';
+
+before(async () => {
+  db = await PGlite.create({ extensions: { pgcrypto } });
+  await db.exec(`
+    create extension pgcrypto;
+    create role anon; create role authenticated; create role service_role;
+    create schema auth;
+    create table auth.users(id uuid primary key);
+    create table public.user_projects(
+      id text primary key, owner_user_id uuid, manifest_summary jsonb, concept jsonb
+    );
+    create table public.morpheuswire_project_assets(
+      id uuid primary key, project_id text, logical_path text, storage_bucket text,
+      storage_object_path text, checksum_sha256 text, byte_size bigint, asset_kind text
+    );
+    create table public.morpheuswire_pipeline_jobs(
+      id uuid primary key, project_id text, owner_user_id uuid, job_key text,
+      status text, worker_name text, project_fence_token uuid,
+      project_fence_version bigint
+    );
+    create table public.morpheuswire_project_execution_fences(
+      project_id text primary key, status text, lease_token uuid,
+      fence_version bigint, owner_job_id uuid, owner_worker_name text,
+      expires_at timestamptz
+    );
+    grant usage on schema public, auth to service_role;
+    grant select, insert, update on all tables in schema public, auth to service_role;
+  `);
+  await db.exec(await readFile(new URL(`../../supabase/migrations/${migrationFile}`, import.meta.url), 'utf8'));
+  await db.exec('set role service_role');
+});
+
+after(async () => db.close());
+
+async function setup({ ready = true } = {}) {
+  const project = `project_${randomUUID()}`;
+  const owner = randomUUID();
+  const job = randomUUID();
+  const request = randomUUID();
+  const fence = randomUUID();
+  const input = {
+    name: 'Evidence Project',
+    description: '',
+    creativityLevel: 'balanced',
+    projectScopes: ['film'],
+    beatBudget: 'auto',
+    frameBudget: null,
+    mediaStyle: null,
+    seedFile: { name: 'story_seed.txt', sha256: 'a'.repeat(64), byteSize: 12 },
+  };
+  const paths = [
+    ['project_manifest.json', 'b'.repeat(64), 45, 'project_file'],
+    ['source_files/onboarding_config.json', 'c'.repeat(64), 90, 'source_file'],
+    ['source_files/story_seed.txt', 'a'.repeat(64), 12, 'source_file'],
+  ];
+  const assets = [];
+  for (const [logicalPath, sha256, byteSize, assetKind] of paths) {
+    const assetId = randomUUID();
+    const bucket = 'project-assets';
+    const objectPath = `${owner}/${project}/${logicalPath}`;
+    assets.push({ logicalPath, assetId, bucket, objectPath, sha256, byteSize });
+    await db.query(
+      `insert into public.morpheuswire_project_assets
+       (id,project_id,logical_path,storage_bucket,storage_object_path,checksum_sha256,byte_size,asset_kind)
+       values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [assetId, project, logicalPath, bucket, objectPath, sha256, byteSize, assetKind],
+    );
+  }
+  const creationContract = {
+    version: 'morpheus.project_creation/v1',
+    requestId: 'create-request-1',
+    requestFingerprint: 'd'.repeat(64),
+    inputs: input,
+    state: ready ? 'ready' : 'creating',
+    confirmedAssets: assets,
+  };
+  await db.query('insert into auth.users values ($1)', [owner]);
+  await db.query(
+    'insert into public.user_projects(id,owner_user_id,manifest_summary,concept) values ($1,$2,$3,$4)',
+    [project, owner, { creationContract }, { sourceText: 'A durable story premise.' }],
+  );
+  const create = () => db.query(
+    'select * from public.create_morpheuswire_storyatom_launch_intent($1,$2,$3)',
+    [project, owner, request],
+  ).then(result => result.rows[0] || null);
+  return { project, owner, job, request, fence, assets, create };
+}
+
+async function claim(f, { worker = 'worker-a', token = f.fence, version = 1 } = {}) {
+  return db.query(
+    `select * from public.claim_morpheuswire_storyatom_launch_intent($1,$2,$3,$4,$5,$6)`,
+    [f.intent.id, f.project, f.job, worker, token, version],
+  ).then(result => result.rows[0] || null);
+}
+
+async function authorize(f, { worker = 'worker-a', token = f.fence, version = 1 } = {}) {
+  return db.query(
+    `select * from public.authorize_morpheuswire_storyatom_invocation($1,$2,$3,$4,$5,$6)`,
+    [f.intent.id, f.project, f.job, worker, token, version],
+  ).then(result => result.rows[0] || null);
+}
+
+async function installClaim(f, { worker = 'worker-a', token = f.fence, version = 1 } = {}) {
+  await db.query('insert into public.morpheuswire_pipeline_jobs values ($1,$2,$3,$4,$5,$6,$7,$8)',
+    [f.job, f.project, f.owner, 'atom_outline', 'running', worker, token, version]);
+  await db.query(
+    `insert into public.morpheuswire_project_execution_fences
+     values ($1,'held',$2,$3,$4,$5,now()+interval '1 hour')`,
+    [f.project, token, version, f.job, worker],
+  );
+}
+
+test('ready durable project creates an immutable revision-bound intent and retry returns that row', async () => {
+  const f = await setup();
+  const first = await f.create();
+  const retry = await f.create();
+  assert.ok(first.id);
+  assert.equal(first.id, retry.id);
+  assert.equal(first.contract_version, 'morpheus.storyatom_launch/v1');
+  assert.match(first.input_revision, /^[a-f0-9]{64}$/);
+  assert.deepEqual(first.confirmed_assets, f.assets);
+  assert.deepEqual(first.launch_inputs, {
+    jobKey: 'atom_outline', operation: 'atom_outline', targetPhase: 1, skeletonOnly: true,
+  });
+  await assert.rejects(
+    db.query("update public.morpheuswire_storyatom_launch_intents set launch_inputs='{}' where id=$1", [first.id]),
+    /storyatom_launch_intent_immutable/,
+  );
+});
+
+test('same launch key cannot silently bind to a changed durable input revision', async () => {
+  const f = await setup();
+  const first = await f.create();
+  await db.query('update public.user_projects set concept=$2 where id=$1',
+    [f.project, { sourceText: 'A changed premise.' }]);
+  await assert.rejects(f.create(), /storyatom_launch_idempotency_conflict/);
+  const rows = await db.query('select id,input_revision from public.morpheuswire_storyatom_launch_intents where id=$1',
+    [first.id]);
+  assert.equal(rows.rows[0].input_revision, first.input_revision);
+});
+
+test('creating projects, wrong owners, and changed asset identities cannot produce intents', async () => {
+  const notReady = await setup({ ready: false });
+  await assert.rejects(notReady.create(), /storyatom_launch_project_not_ready/);
+
+  const wrongOwner = await setup();
+  await assert.rejects(
+    db.query('select * from public.create_morpheuswire_storyatom_launch_intent($1,$2,$3)',
+      [wrongOwner.project, randomUUID(), wrongOwner.request]),
+    /storyatom_launch_owner_or_project_mismatch/,
+  );
+
+  const mismatch = await setup();
+  mismatch.intent = await mismatch.create();
+  await installClaim(mismatch);
+  assert.equal((await claim(mismatch)).state, 'claimed');
+  await db.query('update public.morpheuswire_project_assets set storage_object_path=$1 where id=$2',
+    ['wrong/object', mismatch.assets[0].assetId]);
+  await assert.rejects(authorize(mismatch), /storyatom_launch_stale_inputs/);
+});
+
+test('two concurrent claims for one intent yield exactly one winner', async () => {
+  const f = await setup();
+  f.intent = await f.create();
+  await installClaim(f);
+  const results = await Promise.all([claim(f), claim(f)]);
+  const winners = results.filter(Boolean);
+  assert.equal(winners.length, 1);
+  assert.equal(winners[0].state, 'claimed');
+  const unauthorized = await authorize(f);
+  assert.equal(unauthorized.state, 'invocation_authorized');
+  assert.equal(await authorize(f), null);
+});
+
+test('stale project inputs are rejected at claim and again before invocation', async () => {
+  const beforeClaim = await setup();
+  beforeClaim.intent = await beforeClaim.create();
+  await installClaim(beforeClaim);
+  await db.query('update public.user_projects set concept=$2 where id=$1',
+    [beforeClaim.project, { sourceText: 'Changed before claim.' }]);
+  await assert.rejects(claim(beforeClaim), /storyatom_launch_stale_inputs/);
+
+  const beforeInvoke = await setup();
+  beforeInvoke.intent = await beforeInvoke.create();
+  await installClaim(beforeInvoke);
+  assert.equal((await claim(beforeInvoke)).state, 'claimed');
+  await db.query('update public.user_projects set concept=$2 where id=$1',
+    [beforeInvoke.project, { sourceText: 'Changed after claim.' }]);
+  await assert.rejects(authorize(beforeInvoke), /storyatom_launch_stale_inputs/);
+});
+
+test('asset identities changing after intent creation reject invocation authorization', async () => {
+  const f = await setup();
+  f.intent = await f.create();
+  await installClaim(f);
+  assert.equal((await claim(f)).state, 'claimed');
+  await db.query('update public.morpheuswire_project_assets set checksum_sha256=$1 where id=$2',
+    ['e'.repeat(64), f.assets[2].assetId]);
+  await assert.rejects(authorize(f), /storyatom_launch_stale_inputs/);
+});
+
+test('a newer project fence reclaims the same durable intent and rejects the old worker', async () => {
+  const f = await setup();
+  f.intent = await f.create();
+  await installClaim(f);
+  assert.equal((await claim(f)).state, 'claimed');
+  const nextToken = randomUUID();
+  await db.query(
+    `update public.morpheuswire_pipeline_jobs
+       set worker_name='worker-b', project_fence_token=$1, project_fence_version=2
+     where id=$2`, [nextToken, f.job],
+  );
+  await db.query(
+    `update public.morpheuswire_project_execution_fences
+       set lease_token=$1, fence_version=2, owner_worker_name='worker-b', expires_at=now()+interval '1 hour'
+     where project_id=$2`, [nextToken, f.project],
+  );
+  assert.equal(await authorize(f), null);
+  const replacement = await claim(f, { worker: 'worker-b', token: nextToken, version: 2 });
+  assert.equal(replacement.state, 'claimed');
+  assert.equal(replacement.claim_fence_version, 2);
+  assert.equal((await authorize(f, { worker: 'worker-b', token: nextToken, version: 2 })).state,
+    'invocation_authorized');
+});
+
+test('invocation authorization is terminal and cannot be reclaimed by a replacement fence', async () => {
+  const f = await setup();
+  f.intent = await f.create();
+  await installClaim(f);
+  assert.equal((await claim(f)).state, 'claimed');
+  assert.equal((await authorize(f)).state, 'invocation_authorized');
+  const nextToken = randomUUID();
+  await db.query(
+    `update public.morpheuswire_pipeline_jobs
+       set worker_name='worker-b', project_fence_token=$1, project_fence_version=2
+     where id=$2`, [nextToken, f.job],
+  );
+  await db.query(
+    `update public.morpheuswire_project_execution_fences
+       set lease_token=$1, fence_version=2, owner_worker_name='worker-b', expires_at=now()+interval '1 hour'
+     where project_id=$2`, [nextToken, f.project],
+  );
+  assert.equal(await claim(f, { worker: 'worker-b', token: nextToken, version: 2 }), null);
+  const row = await db.query('select state from public.morpheuswire_storyatom_launch_intents where id=$1',
+    [f.intent.id]);
+  assert.equal(row.rows[0].state, 'invocation_authorized');
+});

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +21,39 @@ class _MediaMirror:
 class _AvailableMediaMirror:
     def is_available(self) -> bool:
         return True
+
+
+class _AssetPersistence:
+    """Small durable-asset model used by project-create contract tests."""
+
+    def __init__(self) -> None:
+        self.rows: dict[tuple[str, str], dict[str, Any]] = {}
+        self.objects: dict[tuple[str, str], bytes] = {}
+
+    async def ensure_asset_synced(self, project_dir: Path, rel_path: str, *, local_path=None):
+        path = local_path or project_dir / rel_path
+        content = path.read_bytes()
+        checksum = hashlib.sha256(content).hexdigest()
+        bucket = "assets"
+        object_path = f"{project_dir.name}/{rel_path}"
+        row = {
+            "id": f"asset-{checksum[:12]}",
+            "project_id": project_dir.name,
+            "logical_path": rel_path,
+            "storage_bucket": bucket,
+            "storage_object_path": object_path,
+            "checksum_sha256": checksum,
+            "byte_size": len(content),
+        }
+        self.rows[(project_dir.name, rel_path)] = row
+        self.objects[(bucket, object_path)] = content
+        return row
+
+    async def list_project_assets(self, project_id: str, *, asset_kinds=None):
+        return [dict(row) for (owner, _), row in self.rows.items() if owner == project_id]
+
+    async def download_storage_object(self, bucket: str, object_path: str) -> bytes:
+        return self.objects[(bucket, object_path)]
 
 
 class _StorageResponse:
@@ -137,6 +171,12 @@ def _deps(
         return []
 
     async def default_supabase_rest_select(*args, **kwargs):
+        if args and args[0] == "user_projects":
+            params = args[1] if len(args) > 1 else kwargs.get("params", {})
+            project_filter = str(params.get("id") or "")
+            project_id = project_filter.removeprefix("eq.")
+            row = calls.get("durable_project_rows", {}).get(project_id)
+            return [dict(row)] if row else []
         calls.setdefault("selects", []).append((args, kwargs))
         return []
 
@@ -148,7 +188,14 @@ def _deps(
 
     async def default_upsert_user_project_row(*args, **kwargs):
         calls.setdefault("upserts", []).append((args, kwargs))
-        return {}
+        row = {
+            "id": args[2],
+            "owner_user_id": args[0],
+            "owner_email": args[1],
+            **kwargs,
+        }
+        calls.setdefault("durable_project_rows", {})[row["id"]] = row
+        return row
 
     async def default_project_workers_payload(project_id: str):
         calls.setdefault("workers", []).append(project_id)
@@ -187,7 +234,9 @@ def _deps(
         ).append((project_dir, description)),
         upsert_user_project_row=upsert_user_project_row or default_upsert_user_project_row,
         read_json_if_exists=lambda _path, fallback: fallback,
-        get_assets_persistence=get_assets_persistence or (lambda _client: None),
+        get_assets_persistence=get_assets_persistence or (
+            lambda _client: calls.setdefault("asset_persistence", _AssetPersistence())
+        ),
         delete_user_project_row=delete_user_project_row or default_delete_user_project_row,
         normalize_email=lambda value: str(value or "").strip().lower(),
         super_admin_emails={"admin@example.com"},
@@ -200,7 +249,9 @@ def _deps(
 
 def test_bridge_create_project_rejects_blank_name(tmp_path: Path) -> None:
     deps = _deps(tmp_path, {})
-    payload = gateway_bridge_projects.BridgeCreateProjectRequest(name="   ")
+    payload = gateway_bridge_projects.BridgeCreateProjectRequest(
+        name="   ", creationRequestId="blank-name-1"
+    )
 
     try:
         asyncio.run(
@@ -243,8 +294,12 @@ def test_bridge_create_project_accepts_comic_and_forwards_scopes(
     script.parent.mkdir(parents=True)
     # Stand-in for the real create-project subprocess: records its argv.
     script.write_text(
-        "import json, pathlib, sys\n"
-        "pathlib.Path(sys.argv[0]).with_name('argv.json').write_text(json.dumps(sys.argv[1:]))\n",
+        "import json, os, pathlib, sys\n"
+        "pathlib.Path(sys.argv[0]).with_name('argv.json').write_text(json.dumps(sys.argv[1:]))\n"
+        "args=sys.argv[1:]; project=pathlib.Path(os.environ['MORPHEUSWIRE_PROJECTS_ROOT'])/args[args.index('--id')+1]\n"
+        "(project/'source_files').mkdir(parents=True)\n"
+        "(project/'project_manifest.json').write_text('{}', encoding='utf-8')\n"
+        "(project/'source_files'/'onboarding_config.json').write_text('{}', encoding='utf-8')\n",
         encoding="utf-8",
     )
     summary = {
@@ -264,6 +319,7 @@ def test_bridge_create_project_accepts_comic_and_forwards_scopes(
     payload = gateway_bridge_projects.BridgeCreateProjectRequest(
         name="Comic project",
         projectScopes=["comic", "film"],
+        creationRequestId="comic-create-1",
     )
 
     result = asyncio.run(
@@ -288,6 +344,16 @@ def test_bridge_create_project_retry_reuses_identity_and_complete_scaffold(
         return {"allowed": True}
 
     monkeypatch.setattr(gateway_bridge_projects, "require_project_open_balance", allow_open_balance)
+    script = tmp_path / "scripts" / "create_project.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        "import json, os, pathlib, sys\n"
+        "args=sys.argv[1:]; project=pathlib.Path(os.environ['MORPHEUSWIRE_PROJECTS_ROOT'])/args[args.index('--id')+1]\n"
+        "(project/'source_files').mkdir(parents=True)\n"
+        "(project/'project_manifest.json').write_text('{}', encoding='utf-8')\n"
+        "(project/'source_files'/'onboarding_config.json').write_text('{}', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
     calls: dict[str, Any] = {}
     deps = _deps(
         tmp_path,
@@ -302,7 +368,7 @@ def test_bridge_create_project_retry_reuses_identity_and_complete_scaffold(
     )
     from core.ulid import deterministic_ulid
     suffix = deterministic_ulid("owner_1:request-1234567890").lower()
-    project_dir = tmp_path / "owner_1" / f"stable_1_{suffix}"
+    project_dir = tmp_path / "owner_1" / f"project_{suffix}"
     (project_dir / "source_files").mkdir(parents=True)
     (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
     (project_dir / "source_files" / "onboarding_config.json").write_text("{}", encoding="utf-8")
@@ -311,7 +377,13 @@ def test_bridge_create_project_retry_reuses_identity_and_complete_scaffold(
     second = asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=deps))
 
     assert first == second
-    assert [entry[0][2] for entry in calls["upserts"]] == [project_dir.name, project_dir.name]
+    assert len(calls["upserts"]) == 5
+    assert {entry[0][2] for entry in calls["upserts"]} == {project_dir.name}
+    row = calls["durable_project_rows"][project_dir.name]
+    assert row["manifest_summary"]["creationContract"]["state"] == "ready"
+    assert {asset["logicalPath"] for asset in row["manifest_summary"]["creationContract"]["confirmedAssets"]} == {
+        "project_manifest.json", "source_files/onboarding_config.json"
+    }
 
 
 def test_bridge_create_project_sanitizes_subprocess_failure(
@@ -338,7 +410,9 @@ def test_bridge_create_project_sanitizes_subprocess_failure(
     with pytest.raises(HTTPException) as exc_info:
         asyncio.run(
             gateway_bridge_projects.bridge_create_project(
-                gateway_bridge_projects.BridgeCreateProjectRequest(name="Private failure"),
+                gateway_bridge_projects.BridgeCreateProjectRequest(
+                    name="Private failure", creationRequestId="private-failure-1"
+                ),
                 object(),
                 deps=deps,
             )
@@ -354,6 +428,200 @@ def test_bridge_create_project_sanitizes_subprocess_failure(
     }
     assert "super-secret" not in repr(exc_info.value.detail)
     assert "/private/owner" not in repr(exc_info.value.detail)
+
+
+def test_create_request_identity_rejects_changed_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def allow_open_balance(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {"allowed": True}
+
+    monkeypatch.setattr(gateway_bridge_projects, "require_project_open_balance", allow_open_balance)
+    script = tmp_path / "scripts" / "create_project.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        "import os, pathlib, sys\n"
+        "args=sys.argv[1:]; project=pathlib.Path(os.environ['MORPHEUSWIRE_PROJECTS_ROOT'])/args[args.index('--id')+1]\n"
+        "(project/'source_files').mkdir(parents=True)\n"
+        "(project/'project_manifest.json').write_text('{}', encoding='utf-8')\n"
+        "(project/'source_files'/'onboarding_config.json').write_text('{}', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    calls: dict[str, Any] = {}
+    deps = _deps(
+        tmp_path,
+        calls,
+        build_project_summary_scoped=lambda *_args, **_kwargs: {
+            "name": "Stable", "description": "", "status": "created", "progress": 0,
+            "coverSummary": None, "coverImageUrl": None, "currentGate": None,
+        },
+    )
+    first = gateway_bridge_projects.BridgeCreateProjectRequest(
+        name="Stable", creationRequestId="same-request-identity"
+    )
+    asyncio.run(gateway_bridge_projects.bridge_create_project(first, object(), deps=deps))
+    changed = gateway_bridge_projects.BridgeCreateProjectRequest(
+        name="Renamed", creationRequestId="same-request-identity"
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(gateway_bridge_projects.bridge_create_project(changed, object(), deps=deps))
+    assert exc_info.value.status_code == 409
+    assert "different inputs" in str(exc_info.value.detail)
+
+
+def test_project_creation_recovers_after_scratch_is_discarded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def allow_open_balance(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {"allowed": True}
+
+    monkeypatch.setattr(gateway_bridge_projects, "require_project_open_balance", allow_open_balance)
+    script = tmp_path / "scripts" / "create_project.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        "import json, pathlib, sys\n"
+        "args=sys.argv[1:]\n"
+        "root=pathlib.Path(__import__('os').environ['MORPHEUSWIRE_PROJECTS_ROOT'])\n"
+        "project_id=args[args.index('--id')+1]\n"
+        "name=args[args.index('--name')+1]\n"
+        "project=root/project_id\n"
+        "(project/'source_files').mkdir(parents=True)\n"
+        "(project/'project_manifest.json').write_text(json.dumps({'projectName':name}), encoding='utf-8')\n"
+        "(project/'source_files'/'onboarding_config.json').write_text(json.dumps({'projectName':name}), encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    calls: dict[str, Any] = {}
+    deps = _deps(
+        tmp_path,
+        calls,
+        build_project_summary_scoped=lambda *_args, **_kwargs: {
+            "name": "Recovery", "description": "", "status": "created", "progress": 0,
+            "coverSummary": None, "coverImageUrl": None, "currentGate": None,
+        },
+    )
+    request = gateway_bridge_projects.BridgeCreateProjectRequest(
+        name="Recovery", description="Durable input", creationRequestId="recovery-create-1"
+    )
+    asyncio.run(gateway_bridge_projects.bridge_create_project(request, object(), deps=deps))
+    row = next(iter(calls["durable_project_rows"].values()))
+    contract = row["manifest_summary"]["creationContract"]
+    assert row["owner_user_id"] == "owner_1"
+    assert contract["inputs"]["description"] == "Durable input"
+    assert contract["state"] == "ready"
+    expected = {item["logicalPath"]: item for item in contract["confirmedAssets"]}
+    assert set(expected) == {"project_manifest.json", "source_files/onboarding_config.json"}
+
+    project_dir = tmp_path / "owner_1" / row["id"]
+    import shutil
+    shutil.rmtree(project_dir)
+
+    from persistence import SupabasePersistence, SupabaseSettings
+
+    client = SupabasePersistence(SupabaseSettings(
+        url="https://example.supabase.co", service_role_key="service-role",
+        asset_bucket="assets", export_bucket="exports", signed_url_ttl_seconds=3600,
+    ))
+    asset_persistence = calls["asset_persistence"]
+    client.list_project_assets = asset_persistence.list_project_assets
+    client.download_storage_object = asset_persistence.download_storage_object
+
+    async def no_selection_restore(*_args: Any, **_kwargs: Any) -> bool:
+        return False
+
+    client._restore_onboarding_selection = no_selection_restore
+    hydrated = asyncio.run(client.hydrate_project_tree(row["id"], tmp_path, force_refresh=True))
+    for rel_path, identity in expected.items():
+        content = (hydrated / rel_path).read_bytes()
+        assert hashlib.sha256(content).hexdigest() == identity["sha256"]
+        assert len(content) == identity["byteSize"]
+
+    from workers.supabase_pipeline_worker import _verify_project_creation_hydration
+
+    class WorkerPersistence:
+        async def select_rows(self, table, *, filters, columns):
+            assert table == "user_projects"
+            return [{"id": row["id"], "owner_user_id": row["owner_user_id"],
+                     "manifest_summary": row["manifest_summary"]}]
+
+        async def get_asset_by_rel_path(self, project_id, rel_path):
+            return asset_persistence.rows.get((project_id, rel_path))
+
+    assert asyncio.run(_verify_project_creation_hydration(
+        WorkerPersistence(), row["id"], "owner_1", hydrated
+    )) == []
+    onboarding = hydrated / "source_files" / "onboarding_config.json"
+    onboarding.write_text("{}", encoding="utf-8")
+    assert asyncio.run(_verify_project_creation_hydration(
+        WorkerPersistence(), row["id"], "owner_1", hydrated
+    )) == ["source_files/onboarding_config.json"]
+    assert asyncio.run(_verify_project_creation_hydration(
+        WorkerPersistence(), row["id"], "other-owner", hydrated
+    )) == ["project_creation_receipt"]
+    onboarding_identity = expected["source_files/onboarding_config.json"]
+    onboarding.write_bytes(asset_persistence.objects[(
+        onboarding_identity["bucket"], onboarding_identity["objectPath"]
+    )])
+    durable_asset_row = asset_persistence.rows[(row["id"], "source_files/onboarding_config.json")]
+    durable_object_path = durable_asset_row["storage_object_path"]
+    durable_asset_row["storage_object_path"] = "forged/replacement.json"
+    assert asyncio.run(_verify_project_creation_hydration(
+        WorkerPersistence(), row["id"], "owner_1", hydrated
+    )) == ["source_files/onboarding_config.json"]
+    durable_asset_row["storage_object_path"] = durable_object_path
+
+
+def test_project_creation_failure_stays_creating_and_retry_reaches_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def allow_open_balance(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {"allowed": True}
+
+    monkeypatch.setattr(gateway_bridge_projects, "require_project_open_balance", allow_open_balance)
+    script = tmp_path / "scripts" / "create_project.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        "import os, pathlib, sys\n"
+        "args=sys.argv[1:]; project=pathlib.Path(os.environ['MORPHEUSWIRE_PROJECTS_ROOT'])/args[args.index('--id')+1]\n"
+        "(project/'source_files').mkdir(parents=True)\n"
+        "(project/'project_manifest.json').write_text('{}', encoding='utf-8')\n"
+        "(project/'source_files'/'onboarding_config.json').write_text('{}', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    calls: dict[str, Any] = {}
+    class FailOncePersistence(_AssetPersistence):
+        failed = False
+
+        async def ensure_asset_synced(self, project_dir: Path, rel_path: str, *, local_path=None):
+            if not self.failed:
+                self.failed = True
+                raise RuntimeError("simulated storage interruption")
+            return await super().ensure_asset_synced(project_dir, rel_path, local_path=local_path)
+
+    assets = FailOncePersistence()
+    deps = _deps(
+        tmp_path,
+        calls,
+        get_assets_persistence=lambda _client: assets,
+        build_project_summary_scoped=lambda *_args, **_kwargs: {
+            "name": "Retry", "description": "", "status": "created", "progress": 0,
+            "coverSummary": None, "coverImageUrl": None, "currentGate": None,
+        },
+    )
+    payload = gateway_bridge_projects.BridgeCreateProjectRequest(
+        name="Retry", creationRequestId="create-fails-before-ready"
+    )
+
+    with pytest.raises(HTTPException) as failed:
+        asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=deps))
+    assert failed.value.status_code == 502
+    project_id, row = next(iter(calls["durable_project_rows"].items()))
+    assert row["manifest_summary"]["creationContract"]["state"] == "creating"
+    assert row["manifest_summary"]["creationContract"]["confirmedAssets"] == []
+
+    asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=deps))
+    recovered = calls["durable_project_rows"][project_id]
+    assert recovered["manifest_summary"]["creationContract"]["state"] == "ready"
+    assert len(recovered["manifest_summary"]["creationContract"]["confirmedAssets"]) == 2
 
 
 def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:

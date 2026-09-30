@@ -5645,6 +5645,39 @@ async def _spawn_pipeline_phase_job(
                 skipped=sync_result.get("skipped", 0),
             )
 
+            if job_name == "atom_outline" and project_id.startswith("project_"):
+                if not _owner_user_id:
+                    raise HTTPException(
+                        status_code=401,
+                        detail="Authenticated project owner is required for Story Atom launch.",
+                    )
+                if not callable(getattr(persistence, "create_storyatom_launch_intent", None)):
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Durable Story Atom launch storage is unavailable.",
+                    )
+                # One stable key identifies this project's initial outline
+                # launch. Supabase snapshots the ready project and confirmed
+                # assets after scaffold sync; retries reuse the same immutable
+                # record and changed inputs conflict instead of replacing it.
+                launch_request_id = str(
+                    uuid.uuid5(
+                        uuid.NAMESPACE_URL,
+                        f"morpheuswire:storyatom-initial-launch:{project_id}:atom_outline:v1",
+                    )
+                )
+                launch_intent = await persistence.create_storyatom_launch_intent(
+                    project_id=project_id,
+                    owner_user_id=str(_owner_user_id),
+                    launch_request_id=launch_request_id,
+                )
+                if not isinstance(launch_intent, dict) or not launch_intent.get("id"):
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Supabase did not confirm a durable Story Atom launch intent.",
+                    )
+                revision_payload["storyatom_launch_intent_id"] = str(launch_intent["id"])
+
             queue_message = f"Queued: {running_message or progress_message}"
             # Pillar 1.3 — stamp the web->worker boundary with the
             # correlation_id bound on this request. The worker reads it off
@@ -5695,6 +5728,8 @@ async def _spawn_pipeline_phase_job(
             log("Queue", "Queued pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, phases=phases)
             job["message"] = queue_message
             return job
+        except HTTPException:
+            raise
         except Exception as exc:
             log_exception_with_context(
                 "Queue",
@@ -5740,6 +5775,12 @@ async def _spawn_pipeline_phase_job(
         existing.get("process") is None or existing["process"].returncode is None
     ):
         return existing
+
+    if job_name == "atom_outline" and project_id.startswith("project_"):
+        raise HTTPException(
+            status_code=503,
+            detail="Durable Story Atom launch storage is required for this project.",
+        )
 
     # Explicit local execution mode only. Queue mode returns above or raises
     # on handoff failure; it must never fall through to this subprocess path.

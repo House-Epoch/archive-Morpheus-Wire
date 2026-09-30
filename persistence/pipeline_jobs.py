@@ -163,6 +163,10 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = (
     # Railway SIGTERMs the worker on every rolling deploy, so this fired on
     # any deploy that interrupted a job.
     "economy_hold_id",
+    # Stable pointer to the immutable Story Atom launch record. Queue payloads
+    # are progress metadata and can be rewritten; this value only locates the
+    # durable contract which authorizes the initial Story Atom invocation.
+    "storyatom_launch_intent_id",
     "economyHoldId",
     # Story Atom revision binding. These values are authorization inputs, not
     # progress metadata: a heartbeat/requeue must never silently replace or
@@ -329,6 +333,71 @@ def _utc_now() -> str:
 
 
 class PipelineJobs(GraphSnapshots):
+    @staticmethod
+    def _single_rpc_row(data: Any) -> dict[str, Any] | None:
+        if isinstance(data, list):
+            return data[0] if data and isinstance(data[0], dict) else None
+        return data if isinstance(data, dict) else None
+
+    async def create_storyatom_launch_intent(
+        self, *, project_id: str, owner_user_id: str, launch_request_id: str
+    ) -> dict[str, Any] | None:
+        data = await self.rpc(
+            "create_morpheuswire_storyatom_launch_intent",
+            {
+                "p_project_id": project_id,
+                "p_owner_user_id": owner_user_id,
+                "p_launch_request_id": launch_request_id,
+            },
+        )
+        return self._single_rpc_row(data)
+
+    async def claim_storyatom_launch_intent(
+        self,
+        *,
+        intent_id: str,
+        project_id: str,
+        job_id: str,
+        worker_name: str,
+        fence_token: str,
+        fence_version: int,
+    ) -> dict[str, Any] | None:
+        data = await self.rpc(
+            "claim_morpheuswire_storyatom_launch_intent",
+            {
+                "p_intent_id": intent_id,
+                "p_project_id": project_id,
+                "p_job_id": job_id,
+                "p_worker_name": worker_name,
+                "p_fence_token": fence_token,
+                "p_fence_version": int(fence_version),
+            },
+        )
+        return self._single_rpc_row(data)
+
+    async def authorize_storyatom_launch_invocation(
+        self,
+        *,
+        intent_id: str,
+        project_id: str,
+        job_id: str,
+        worker_name: str,
+        fence_token: str,
+        fence_version: int,
+    ) -> dict[str, Any] | None:
+        data = await self.rpc(
+            "authorize_morpheuswire_storyatom_invocation",
+            {
+                "p_intent_id": intent_id,
+                "p_project_id": project_id,
+                "p_job_id": job_id,
+                "p_worker_name": worker_name,
+                "p_fence_token": fence_token,
+                "p_fence_version": int(fence_version),
+            },
+        )
+        return self._single_rpc_row(data)
+
     async def claim_pipeline_job(
         self,
         worker_name: str,
