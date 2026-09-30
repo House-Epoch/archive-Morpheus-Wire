@@ -39,7 +39,7 @@ def test_compiler_preserves_exact_director_authored_prompt() -> None:
 
 def test_prompt_builder_preserves_current_release_and_renderer_leaf() -> None:
     root = Path(__file__).resolve().parents[1]
-    builder = runpy.run_path(str(root / "docs/02-redesign/ms-handoff/checks/build_director_prompts.py"))
+    builder = runpy.run_path(str(root / "agent_prompts/runtime-ms-handoff/checks/build_director_prompts.py"))
     assert builder["RELEASE"] == RELEASE
     assert builder["manifest"]() == verify_release(RELEASE)
     for relative, expected in builder["outputs"]().items():

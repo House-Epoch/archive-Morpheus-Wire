@@ -59,7 +59,7 @@ def test_previous_frame_prefix_is_legacy_only_when_v2_direction_is_structured():
 
 
 def test_image_payload_matches_authenticated_schema_without_a_fictitious_resolution():
-    schema_path = Path(__file__).resolve().parents[1] / 'docs/05-reports/MS Nano Banana Lite Schema.json'
+    schema_path = Path(__file__).resolve().parents[1] / 'tests/fixtures/prompt-schemas/nano-banana-lite-schema.json'
     raw = schema_path.read_bytes()
     assert hashlib.sha256(raw).hexdigest() == SCHEMA_SHA256
     schema = json.loads(raw)['components']['schemas']

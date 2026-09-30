@@ -64,6 +64,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-studio/dist
 
+# Runtime contracts, audiovisual evidence and legal documents must survive
+# Docker filtering even though the repository documentation vault is removed.
+RUN test -f /app/agent_prompts/runtime-ms-handoff/contracts/director-prompt-release.json \
+    && test -f /app/agent_prompts/runtime-ms-handoff/amendments/video-tools-v2/release.json \
+    && test -f /app/pipeline/directing/data/ms-full-av-primary-evidence.json \
+    && test -f /app/legal/privacy-policy.md
+
 # Story Atom is a git submodule (vendors/story_atom, branch main). Railway
 # GitHub checkouts do not populate submodule trees, so restore the pin when the
 # package is missing. Set service variable GITHUB_TOKEN (repo scope) so the

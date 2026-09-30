@@ -60,8 +60,8 @@ jobs:
       - name: Verify published vendor pin and exact director release
         run: |
           python scripts/bump_story_atom.py --check
-          python docs/02-redesign/ms-handoff/checks/build_director_prompts.py --check
-          python docs/02-redesign/ms-handoff/checks/validate_director_prompts.py
+          python agent_prompts/runtime-ms-handoff/checks/build_director_prompts.py --check
+          python agent_prompts/runtime-ms-handoff/checks/validate_director_prompts.py
       - name: Run tests
         # These must match the shipped image (see Dockerfile), or CI green says
         # nothing about the deploy. Spatial was pinned ON here while the

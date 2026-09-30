@@ -32,8 +32,8 @@ func main() {
 		panic(err)
 	}
 	for _, name := range []string{"pipeline/directing/av_profiles.py",
-		"docs/01-architecture/ms-full-av-primary-evidence.json",
-		"docs/01-architecture/Media Layer.md", ".env.operator-test"} {
+		"pipeline/directing/data/ms-full-av-primary-evidence.json",
+		"legal/privacy-policy.md", ".env.operator-test"} {
 		excluded, err := matcher.MatchesOrParentMatches(name)
 		if err != nil {
 			panic(err)

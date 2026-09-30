@@ -24,9 +24,10 @@ def test_filtered_runtime_evidence_is_packaged_and_importable(tmp_path):
     assert result.returncode == 0, result.stderr
     assert set(result.stdout.splitlines()) == {
         'pipeline/directing/av_profiles.py',
-        'docs/01-architecture/ms-full-av-primary-evidence.json'}
-    evidence = tmp_path/'docs/01-architecture/ms-full-av-primary-evidence.json'
-    assert evidence.read_bytes() == (ROOT/'docs/01-architecture/ms-full-av-primary-evidence.json').read_bytes()
+        'pipeline/directing/data/ms-full-av-primary-evidence.json',
+        'legal/privacy-policy.md'}
+    evidence = tmp_path/'pipeline/directing/data/ms-full-av-primary-evidence.json'
+    assert evidence.read_bytes() == (ROOT/'pipeline/directing/data/ms-full-av-primary-evidence.json').read_bytes()
     probe = "import runpy,json,sys; m=runpy.run_path(sys.argv[1]); print(json.dumps([m['profile'](m['AV'])['evidence_sha256'],m['profile'](m['AUDIO'])['evidence_sha256']]))"
     imported = subprocess.run([sys.executable, '-c', probe, str(tmp_path/'pipeline/directing/av_profiles.py')],
                               cwd=ROOT, capture_output=True, text=True, timeout=30, check=True)

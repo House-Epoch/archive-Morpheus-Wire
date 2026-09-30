@@ -14,7 +14,7 @@ from pipeline.directing.cloud_images import _token
 from pipeline.production.board import digest
 from pipeline.production.tariffs import Meter, TariffSnapshot
 
-EVIDENCE_PATH = Path(__file__).resolve().parents[2]/'docs/01-architecture/ms-full-av-primary-evidence.json'
+EVIDENCE_PATH = Path(__file__).resolve().parent/'data/ms-full-av-primary-evidence.json'
 EVIDENCE = json.loads(EVIDENCE_PATH.read_text(encoding='utf-8'))
 EVIDENCE_SHA = digest(EVIDENCE)
 AV = 'gemini31_av_24fps_v1'

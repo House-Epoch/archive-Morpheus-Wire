@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = ROOT / "docs/02-redesign/ms-handoff"
+SPEC = ROOT / "agent_prompts/runtime-ms-handoff"
 RELEASE = "ms.directors/1.2.0"
 PREVIOUS_RELEASE = "ms.directors/1.1.0"
 LEGACY_RELEASE = "ms.directors/1.0.0"
