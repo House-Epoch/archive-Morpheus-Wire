@@ -7,7 +7,7 @@ the frame chain).
 Aspect: 16:9 | Resolution: 1K.
 
 Grid modes (control variable 1 — ``MORPHEUSWIRE_LOCATION_GRID_MODE``):
-  * ``spatial_tour_2x3`` / ``21:9`` (default, docs/00-overview/Product Outline.md) — six-dir
+  * ``spatial_tour_2x3`` / ``21:9`` (default, the product contract) — six-dir
     photo tour on a **21:9 even 2×3** canvas. Cell keys match Story Atom
     ``northwest|north|northeast|southwest|south|southeast`` for
     ``frame.camera_facing_direction``.
@@ -111,7 +111,7 @@ from pipeline.spatial.spectrum_grid import (  # noqa: E402
 
 
 def location_grid_mode(template_type: str = "") -> str:
-    """Active location-grid mode (docs/00-overview/Product Outline.md location_reference_handler).
+    """Active location-grid mode (the location_reference_handler product contract).
 
     Control variable 1 — ``MORPHEUSWIRE_LOCATION_GRID_MODE``:
       * ``spatial_tour_2x3`` / ``21:9`` / ``2x3`` (default) — six-dir photo tour
@@ -170,7 +170,7 @@ def location_previs_enabled() -> bool:
 def location_previs_layout() -> str:
     """Layout of the solid-lit build-up skeleton.
 
-    Northstar (docs/00-overview/Product Outline.md): previs grid is **21:9 / 2×3** matching the
+    Northstar (the product contract): previs grid is **21:9 / 2×3** matching the
     photo tour (six even cells). Legacy spectrum/orbit remain opt-in only.
 
     ``MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT``:
@@ -1976,14 +1976,14 @@ def build_spatial_tour_grid_prompt(
     location_seed: dict | None = None,
     cardinal_views: dict | None = None,
 ) -> str:
-    """Northstar spatial-active prompt (docs/00-overview/Product Outline.md): 21:9 / 2×3 tour."""
+    """Northstar spatial-active prompt (the product contract): 21:9 / 2×3 tour."""
     # Accepts either the resolved prefix text or a media_style slug; the
     # media-style prefix must LEAD the prompt on every image generation.
     style = resolve_media_style_prefix(None, media_style)
     # The assembler leads its flat prompt with the same prefix — drop it from
     # the embedded base so the style envelope appears exactly once, up front.
     base_prompt = strip_leading_media_style_prefix(base_prompt, style)
-    # Structure from docs/00-overview/Product Outline.md location_reference_handler
+    # Structure from the location_reference_handler product contract
     # ``is spatial active? → yes`` preset prompt, led by the style prefix.
     authored_views = _location_text_form(
         location_id or "location",
@@ -2023,7 +2023,7 @@ def build_spatial_bypass_grid_prompt(
 ) -> str:
     """Photo-tour prompt when SpatialLang/Media3D is inactive (product default).
 
-    docs/00-overview/Product Outline.md location_reference_handler → ``is spatial active? no``:
+    the location_reference_handler product contract → ``is spatial active? no``:
     **21:9 / 2×3 even cells**, six Story Atom view slices (NW/N/NE/SW/S/SE),
     base still + ``grid_guide.png`` as image_input.
     """
@@ -2049,7 +2049,7 @@ def build_spatial_bypass_grid_prompt(
         "[bottom center cell: get south view: close angle], "
         "[bottom right: get southeast view, wide angle]"
     )
-    # Verbatim continuity / topology mandates from docs/00-overview/Product Outline.md.
+    # Verbatim continuity / topology mandates from the product contract.
     degree_cells = seed.get("degree_cells") if isinstance(seed.get("degree_cells"), list) else []
     if degree_cells:
         mandates = (

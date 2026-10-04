@@ -3,7 +3,6 @@
 This catalog is evidence, not spend authority. Runtime eligibility requires the
 caller's account, tariff and canary evidence. No arbitrary endpoint, settings,
 fallback, input cropping or second provider submission exists in this module.
-See docs/01-architecture/MS Video Renderer Profiles.md.
 """
 from __future__ import annotations
 

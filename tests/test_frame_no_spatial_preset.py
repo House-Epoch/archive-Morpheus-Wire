@@ -1,4 +1,4 @@
-"""Product frame_handler spatial-off preset (docs/00-overview/Product Outline.md)."""
+"""Product frame_handler spatial-off preset contract."""
 
 from __future__ import annotations
 

@@ -274,10 +274,8 @@ def _replicate_cost_shape(
     Maps the handler's adapted input onto the pricing table's per-unit
     rate. The migration seeds the *base* rate (1K/2K for nano-banana-pro,
     1-4MP for p-image-upscale, 1-second for grok-imagine-video); this
-    helper scales it to the actual billable quantity.
-
-    Reference: docs/01-architecture/Media Layer.md (provider routes) for the exact
-    resolution/price tiers.
+    Scales the seeded base rate to the actual billable quantity using the
+    provider route's resolution/price tiers.
     """
     lowered = (model or "").lower()
 
