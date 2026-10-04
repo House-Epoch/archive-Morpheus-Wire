@@ -74,3 +74,95 @@ async def test_worker_recovers_failed_audit_chain_without_repeating_paid_work():
     with pytest.raises(AVAuditError, match='exhausted'):
         await observe_clip(runtime, artifact_reference={'artifact_id': 'clip'},
             input_reference={}, request_reference={'artifact_id': 'request'})
+
+
+def _moment_av_inputs():
+    images = [dict(artifact_id='image'+str(i), sha256=str(i)*64,
+                   media_type='image/png', durable_uri='supabase://assets/image'+str(i))
+              for i in (1, 2)]
+    task = {'CALL': {'selected_moment_video_contract': 'morpheus.selected_moment_video/v1',
+                    'available_video_moments': [
+                        {'decision_id': 'decision'+str(i), 'artifact_reference': image}
+                        for i, image in enumerate(images, 1)]},
+            'TARGET_CLIP': {'intent': {'format': 'morpheus.video_assignment/v1'}}}
+    # The Director input only inspected a storyboard. The compiled request
+    # preserves exact selected moment IDs and original renderer images.
+    original = {'attachments': [{'artifact_id': 'storyboard', 'source_ids': []}]}
+    request = {'selected_frame_ids': ['decision1', 'decision2'],
+               'references': [images[0] | {'uri': 'https://signed.invalid/image1', 'role': 'opening_anchor'}]}
+    return task, original, request, images
+
+
+def test_modern_av_resolves_all_selected_original_moments_without_legacy_slots():
+    from pipeline.production.autonomous_av import _clip_image_references
+    task, original, request, images = _moment_av_inputs()
+    assert _clip_image_references(task, original, request) == images
+
+
+@pytest.mark.parametrize('fault', ['unknown', 'repeat', 'hash', 'foreign_renderer', 'missing_available', 'missing_uri'])
+def test_modern_av_rejects_inexact_saved_frame_authority(fault):
+    from pipeline.production.autonomous_av import _clip_image_references
+    task, original, request, _ = _moment_av_inputs()
+    if fault == 'unknown': request['selected_frame_ids'] = ['missing']
+    elif fault == 'repeat': request['selected_frame_ids'] = ['decision1', 'decision1']
+    elif fault == 'hash': request['references'][0]['sha256'] = 'f'*64
+    elif fault == 'foreign_renderer': request['references'][0]['artifact_id'] = 'foreign'
+    elif fault == 'missing_uri': del request['references'][0]['durable_uri']
+    else: del task['CALL']['available_video_moments']
+    with pytest.raises(AVAuditError, match='Exact selected original'):
+        _clip_image_references(task, original, request)
+
+
+def test_legacy_av_retains_explicit_required_frame_coverage():
+    from pipeline.production.autonomous_av import _clip_image_references
+    _, _, _, images = _moment_av_inputs()
+    task = {'TARGET_CLIP': {'intent': {'required_frame_ids': ['required']}}}
+    original = {'attachments': [images[0] | {'source_ids': ['selected']},
+                                images[1] | {'source_ids': ['required']}]}
+    request = {'references': [images[0]]}
+    assert _clip_image_references(task, original, request) == images
+    original['attachments'].pop()
+    with pytest.raises(AVAuditError, match='Exact selected original'):
+        _clip_image_references(task, original, request)
+    del task['TARGET_CLIP']['intent']['required_frame_ids']
+    with pytest.raises(AVAuditError, match='Exact selected original'):
+        _clip_image_references(task, original, request)
+
+
+@pytest.mark.asyncio
+async def test_modern_clip_av_submission_and_cold_recovery_keep_original_attempt(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from pipeline.production import autonomous_av
+    task, original, request, images = _moment_av_inputs()
+    original['task_json'] = json.dumps(task)
+    request['timing'] = {'target_duration_ms': 5000}
+    input_ref, request_ref = {'artifact_id': 'input'}, {'artifact_id': 'request'}
+    published = []
+    async def read(reference, role):
+        return original if reference == input_ref else request
+    async def put(value):
+        published.append(value)
+        return {'artifact_id': 'manifest'+str(len(published))}
+    prepare = AsyncMock(return_value={'evidence_reference': {'artifact_id': 'evidence'}})
+    monkeypatch.setattr(autonomous_av, 'prepare_av_inputs', prepare)
+    service = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
+        'status': 'quality_report_ready', 'output_reference': {'artifact_id': 'report'}}))
+    runtime = SimpleNamespace(identity={'run_id': '11111111-1111-4111-8111-111111111111',
+        'project_id': 'project', 'user_id': 'owner'}, fence={}, av_observer=service,
+        context={'plan': {'contract_repair_call_cap': 1}, 'usage_job_id': 'usage'},
+        _attempt_exists=AsyncMock(return_value=False), read=AsyncMock(side_effect=read),
+        put=AsyncMock(side_effect=put), cloud=object(),
+        runs=SimpleNamespace(budget=SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}}))),
+        config={'recorded_at': '2026-10-04T00:00:00Z'}, _ensure_postpaid_affordability=AsyncMock())
+    args = dict(artifact_reference={'artifact_id': 'paid_clip'}, input_reference=input_ref,
+                request_reference=request_ref)
+    result = await autonomous_av.observe_clip(runtime, **args)
+    assert prepare.await_args.kwargs['image_references'] == images
+    assert published[0]['inspected_image_references'] == images
+    assert service.reserve.await_args.kwargs['attempt_id'] == result['attempt_id']
+    runtime._attempt_exists.return_value = True
+    runtime.read.reset_mock()
+    assert await autonomous_av.observe_clip(runtime, **args) == result
+    runtime.read.assert_not_awaited()
+    assert service.reserve.await_count == prepare.await_count == 1

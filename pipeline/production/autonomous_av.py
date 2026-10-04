@@ -38,6 +38,71 @@ class ProductionAVObservation(PaidAVObservation):
         return value
 
 
+def _clip_image_references(task: dict, original: dict, request: dict) -> list[dict]:
+    """Resolve original pixels from the exact persisted video input contract."""
+    keys = ('artifact_id', 'sha256', 'media_type', 'durable_uri')
+    try:
+        references = request['references']
+        if not isinstance(references, list) or not references:
+            raise ValueError
+        selected = [row['artifact_id'] for row in references]
+        if len(selected) != len(set(selected)):
+            raise ValueError
+        if task.get('CALL', {}).get('selected_moment_video_contract') == 'morpheus.selected_moment_video/v1':
+            available = task['CALL']['available_video_moments']
+            ids = request['selected_frame_ids']
+            if (not isinstance(available, list) or not isinstance(ids, list) or not ids
+                    or any(not isinstance(cid, str) or not cid for cid in ids)
+                    or len(ids) != len(set(ids))):
+                raise ValueError
+            by_decision = {row['decision_id']: row['artifact_reference'] for row in available}
+            if len(by_decision) != len(available) or any(cid not in by_decision for cid in ids):
+                raise ValueError
+            # Selected moments include textual/context selections as well as
+            # renderer inputs. AV inspects their original pixels, never the
+            # storyboard contact sheet used for Director selection.
+            images = [{key: by_decision[cid][key] for key in keys} for cid in ids]
+            by_artifact = {row['artifact_id']: row for row in images}
+            for row in references:
+                expected = by_artifact.get(row['artifact_id'])
+                if expected is None or any(row.get(key) != expected[key]
+                                          for key in ('sha256', 'media_type')):
+                    raise ValueError
+                if row.get('durable_uri') != expected['durable_uri']:
+                    raise ValueError
+        else:
+            required = task['TARGET_CLIP']['intent']['required_frame_ids']
+            if not isinstance(required, list) or any(not isinstance(cid, str) or not cid for cid in required):
+                raise ValueError
+            required = set(required)
+            attachments = original['attachments']
+            covered = set()
+            images = []
+            for image in attachments:
+                if not isinstance(image['source_ids'], list) or any(
+                        not isinstance(cid, str) or not cid for cid in image['source_ids']):
+                    raise ValueError
+                source_ids = set(image['source_ids'])
+                if image['artifact_id'] in selected or required.intersection(source_ids):
+                    images.append({key: image[key] for key in keys})
+                    covered.update(required.intersection(source_ids))
+            by_artifact = {row['artifact_id']: row for row in images}
+            if covered != required or any(cid not in by_artifact for cid in selected):
+                raise ValueError
+            for row in references:
+                if any(row.get(key) != by_artifact[row['artifact_id']][key]
+                       for key in ('sha256', 'media_type')):
+                    raise ValueError
+        unique = {}
+        for image in images:
+            if image['artifact_id'] in unique and unique[image['artifact_id']] != image:
+                raise ValueError
+            unique[image['artifact_id']] = image
+        return list(unique.values())
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise AVAuditError('Exact selected original video-frame references required for audiovisual review') from exc
+
+
 async def observe_clip(runtime, *, artifact_reference, input_reference, request_reference):
     """Resume the same full AV request, including after discarding all scratch."""
     service = runtime.av_observer
@@ -59,11 +124,7 @@ async def observe_clip(runtime, *, artifact_reference, input_reference, request_
         import json
         task = json.loads(original['task_json'])
         request = await runtime.read(request_reference, 'manifest')
-        required = set(task['TARGET_CLIP']['intent']['required_frame_ids'])
-        selected = {image['artifact_id'] for image in request['references']}
-        images = [{key: image[key] for key in ('artifact_id', 'sha256', 'media_type', 'durable_uri')}
-                  for image in original['attachments'] if image['artifact_id'] in selected
-                  or required.intersection(image['source_ids'])]
+        images = _clip_image_references(task, original, request)
         context_ref = await runtime.put({'format': 'ms.production_av_context/v1',
             'director_input_reference': input_reference, 'director_input': original,
             'request_reference': request_reference, 'delivery': request['timing'],
