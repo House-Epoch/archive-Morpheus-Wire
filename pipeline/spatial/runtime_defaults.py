@@ -1,6 +1,6 @@
 """Pipeline visual standards — defaults applied at process boot.
 
-Northstar (docs/00-overview/Product Outline.md location_reference_handler): SpatialLang is
+Northstar (location_reference_handler product contract): SpatialLang is
 **optional**. Product default is spatial **off** until Media3D outputs improve;
 locations use the non-spatial bypass (base still → nano-banana grid).
 

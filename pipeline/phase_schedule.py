@@ -27,7 +27,7 @@ STATUS -- READ BEFORE USING ``Rung.phase``
 ==========================================
 
 The ``phase=`` integers below are the **target** ladder, not what production
-writes today. Nothing reads this module yet, and the flip has NOT happened:
+writes today. The flip has NOT happened:
 
 * jobs are still spawned with the old numbers (``web/sidecar_app.py``),
 * 63 numeric branches across 8 files still test the old numbers -- 23 of them in
@@ -39,7 +39,10 @@ writes today. Nothing reads this module yet, and the flip has NOT happened:
 ``target_phase == 4`` means Entity References in production and Script Authoring
 here. Moving those branches non-atomically would mis-render and mis-bill live
 jobs, so the flip is its own change. Until then use ``Rung.key`` for identity and
-``resolve_rung`` for persisted rows -- it accepts both numbering schemes.
+``resolve_rung`` for persisted rows -- it accepts both numbering schemes, and is
+the phase-only fallback already used by ``pipeline/ensemble/worker_bridge.py``.
+(Note: phase 5 is shared by script and frames, so a phase-only lookup can return
+``ambiguous_ui_target_phase``.)
 
 Use ``phase_names``/``ladder_for`` freely for LABELS; they are keyed by rung, not
 by the persisted integer.
@@ -91,7 +94,8 @@ class Rung:
 
 # ── the retiring v5 ladder ─────────────────────────────────────────────────
 #
-# NarrativeGraphV5 is being retired entirely (docs/04-decisions/ADR-001 Story Atom is the only story model.md, PR
+# NarrativeGraphV5 is retired (ADR-001 Story Atom is the only story model; see
+# docs/04-decisions/README.md, PR
 # #450). Its orchestrator ladder is recorded here because 72 dormant projects
 # still carry its `target_phase` values, and those numbers stay correct FOR
 # THOSE ROWS until the v5 code and data are deleted. Nothing new should be

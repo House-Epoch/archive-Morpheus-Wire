@@ -10,7 +10,7 @@ ALLOWED_TRACKED_TOP_LEVEL = {
     ".agents",
     ".claude",
     # Agent/editor configuration, same class as .agents and .claude.
-    # .cursor carries the Cloud agent environment that AGENTS.md documents.
+    # .cursor carries the Cloud agent environment.
     ".cursor",
     ".dockerignore",
     ".env.example",
@@ -18,17 +18,13 @@ ALLOWED_TRACKED_TOP_LEVEL = {
     ".gitattributes",
     ".github",
     ".gitignore",
+    ".ignore",
     ".gitmodules",
     ".pre-commit-config.yaml",
     ".vscode",
-    "AGENTS.md",
-    "CONTRIBUTING.md",
     "Dockerfile",
     "LICENSE",
     "MORPHEUS_REDESIGN_CHECKLIST.md",
-    "docs/00-overview/Product Outline.md",
-    "README.md",
-    "SECURITY.md",
     "access",
     "agent_prompts",
     "alpha_gating",

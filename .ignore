@@ -1,0 +1,22 @@
+# Search/tooling exclusions — local-only artifacts and duplicated trees that
+# bloat routine searches. These exclusions do not change Git tracking,
+# retention, authority or deletion permissions. Artifacts can contain paid
+# outputs, recovery data and current evidence. Inspect an excluded path with
+# an explicit path and --no-ignore when the task needs it.
+
+# Full code snapshots / second checkouts (duplicates of the live tree)
+.claude/worktrees/
+investigation/audit-20261004/review-source/
+
+# Local run artifacts and logs
+.artifacts/
+.dev-logs/
+.test-artifacts/
+.playwright-cli/
+output/
+apps/morpheus-studio/playwright-report/
+apps/morpheus-studio/output/
+
+# Python caches (incl. the one shipped inside the project scaffold)
+__pycache__/
+.pytest_cache/
