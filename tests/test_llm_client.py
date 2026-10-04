@@ -69,6 +69,18 @@ def make_config(**overrides: Any) -> Config:
     return dataclasses.replace(base, **overrides)
 
 
+def test_external_operator_never_constructs_provider_transport(monkeypatch):
+    monkeypatch.setenv("STORYATOM_EXTERNAL_OPERATOR", "1")
+    pool = ClientPool(make_config(xai_api_key="", deepseek_api=""), conv_id="project_test")
+    for tier in MODEL_TIERS:
+        client = pool.for_model(tier)
+        assert client.provider == "external_operator"
+        assert client.model == "client_reasoning"
+        with unittest.TestCase().assertRaisesRegex(RuntimeError, "durable host journal"):
+            asyncio.run(client.chat_json())
+    assert pool._clients == {}
+
+
 class _Response:
     def __init__(self, status_code: int, payload: dict | None = None, text: str = ""):
         self.status_code = status_code

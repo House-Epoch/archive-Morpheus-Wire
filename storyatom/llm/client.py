@@ -91,6 +91,15 @@ class LlmResult:
     usage_raw: dict | None = None
 
 
+class _ExternalOperatorNoTransport:
+    provider = 'external_operator'
+    model = 'client_reasoning'
+    timeout = 30.0
+
+    async def chat_json(self, *args, **kwargs):
+        raise RuntimeError('External operator transport must pass through the durable host journal')
+
+
 class LlmError(RuntimeError):
     def __init__(
         self,
@@ -710,6 +719,9 @@ class ClientPool:
 
     def for_agent(self, spec) -> OpenAICompatClient:
         client = self.for_model(spec.model)
+        from storyatom.llm.submissions import external_operator_enabled
+        if external_operator_enabled():
+            return client
         if spec.name != 'viewer_agent':
             return client
         return self.explicit_client(provider=client.provider, model=client.model,
@@ -717,6 +729,11 @@ class ClientPool:
             service_tier=client.service_tier, timeout=GLOBAL_VIEWER_TIMEOUT_SECONDS)
 
     def for_model(self, model: str) -> OpenAICompatClient:
+        from storyatom.llm.submissions import external_operator_enabled
+        if external_operator_enabled():
+            # call_agent obtains the response from the durable host journal.
+            # Never construct a provider transport or require a provider key.
+            return _ExternalOperatorNoTransport()  # type: ignore[return-value]
         cached = self._clients.get(model)
         if cached is not None:
             return cached

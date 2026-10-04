@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 from contextvars import ContextVar
 from functools import wraps
 from typing import Protocol
@@ -21,12 +22,24 @@ class SubmissionUnknown(ContractError):
         super().__init__('SEMANTIC_OUTCOME_UNKNOWN', '/provider/submission', message)
 
 
+class ExternalOperatorPending(RuntimeError):
+    """The exact semantic call is durably prepared for a connected client."""
+
+
+def external_operator_enabled() -> bool:
+    return os.environ.get('STORYATOM_EXTERNAL_OPERATOR') == '1'
+
+
 class SubmissionJournal(Protocol):
     async def prepare(self, identity: dict, request: dict, capability: dict) -> dict: ...
     async def transition(self, row: dict, state: str, evidence: dict) -> dict: ...
     async def response(self, row: dict) -> bytes: ...
     async def receive(self, row: dict, body: bytes, response_id: str | None) -> dict: ...
     async def complete(self, call: dict) -> None: ...
+    async def external_response(self, *, system: str, user: str,
+                                temperature: float, max_tokens: int | None,
+                                reasoning_effort: str | None,
+                                images: list | None) -> object: ...
 
 
 _factory = None
