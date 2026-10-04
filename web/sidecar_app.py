@@ -330,7 +330,7 @@ async def _reauthorize_registered_claim() -> None:
         headers, body, path=binding[3] if len(binding) > 3 else "",
         persistence=get_pipeline_jobs_persistence(supabase_http_client),
         projects_root=PROJECTS_ROOT, internal_secret_verified=True,
-        server_project_dir=_default_project_dir(),
+        server_project_dir=SINGLE_PROJECT_DIR,
         require_server_authority=_REQUIRE_INTERNAL_SHARED_SECRET)
     if accepted != project_dir:
         raise RegisteredInternalClaimError("registered callback claim changed")
@@ -1023,21 +1023,23 @@ async def _internal_shared_secret_guard(request: Request, call_next):
         )
         try:
             body = await request.json()
+            from core.registered_claim_context import claim_from_headers
+            registered_claim = claim_from_headers(request.headers)
             from web.reference_purchase_admission import resolve_reference_or_registered_claim
             claim_dir = await resolve_reference_or_registered_claim(
                 request.headers, body, path=request.url.path,
                 persistence=get_pipeline_jobs_persistence(supabase_http_client),
                 projects_root=PROJECTS_ROOT,
                 internal_secret_verified=trusted_internal_request,
-                server_project_dir=_default_project_dir(),
+                server_project_dir=(SINGLE_PROJECT_DIR if registered_claim is not None
+                                    else _default_project_dir()),
                 require_server_authority=_REQUIRE_INTERNAL_SHARED_SECRET,
             )
             if claim_dir is not None:
-                from core.registered_claim_context import claim_from_headers
                 from web.reference_purchase_admission import reference_callback_lease
                 reference_lease = await reference_callback_lease(
                     path=request.url.path, headers=request.headers, body=body,
-                    claim=claim_from_headers(request.headers),
+                    claim=registered_claim,
                     persistence=get_pipeline_jobs_persistence(supabase_http_client),
                 )
                 reference_scope.enter_context(reference_lease.usage_context())
