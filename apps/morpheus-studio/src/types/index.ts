@@ -1601,6 +1601,18 @@ export interface ProjectDocument {
 }
 
 export interface WorkspaceSnapshot {
+  /** The durable approval revision and exact evidence visible for each review gate. */
+  approvalAuthority?: {
+    approvalRevision: number;
+    gates: Record<string, {
+      evidence: {
+        source_assets?: Array<Record<string, unknown>>;
+        review_assets?: Array<Record<string, unknown>>;
+        producer_jobs?: Array<Record<string, unknown>>;
+        [key: string]: unknown;
+      };
+    }>;
+  } | null;
   projectDocument?: ProjectDocument | null;
   project: Project;
   creativeConcept: CreativeConcept;

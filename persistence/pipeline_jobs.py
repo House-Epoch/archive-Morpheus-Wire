@@ -85,6 +85,10 @@ def _pipeline_payload_revision(payload: dict[str, Any]) -> str:
 
 
 _PIPELINE_PAYLOAD_PRESERVED_KEYS = (
+    # Canonical review grant consumed by this attempt. Heartbeats must not
+    # drop it or select another grant after withdrawal.
+    "approval_authority",
+    "checkpoint_publication_id",
     "correlation_id",
     "correlationId",
     "dispatch_revision",
@@ -1264,6 +1268,12 @@ class PipelineJobs(GraphSnapshots):
                 str(retry_scope_revision or "").strip() or None
             ),
         }
+        publication = (payload or {}).get("checkpointPublication")
+        if status == "complete" and isinstance(publication, dict):
+            response = await self.rpc("morpheuswire_complete_checkpoint_publication", {
+                "p_transition": rpc_payload, "p_publication": publication,
+            })
+            return bool(response)
         response = await self.rpc(MORPHEUSWIRE_TRANSITION_PIPELINE_JOB_RPC, rpc_payload)
         return bool(response)
 

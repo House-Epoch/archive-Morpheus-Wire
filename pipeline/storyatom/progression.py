@@ -153,11 +153,10 @@ def _text(value: Any) -> str:
 
 
 def _approved(approvals: Mapping[str, Any], gate: str) -> bool:
-    start = tuple(_APPROVAL_KEYS).index(gate)
-    return any(
-        _text(approvals.get(_APPROVAL_KEYS[name]))
-        for name in tuple(_APPROVAL_KEYS)[start:]
-    )
+    # A later timestamp cannot grant an earlier review, especially after a
+    # withdrawal. Retained exact stamps still work; holes need reconciliation.
+    keys = tuple(_APPROVAL_KEYS)
+    return all(_text(approvals.get(_APPROVAL_KEYS[name])) for name in keys[:keys.index(gate) + 1])
 
 
 def uses_legacy_prelaunch(project_dir: Path | str) -> bool:

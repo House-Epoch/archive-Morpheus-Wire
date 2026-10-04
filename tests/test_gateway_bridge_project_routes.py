@@ -1046,7 +1046,7 @@ def test_bridge_list_projects_rejects_row_checkpoint_beyond_revoked_approvals(
     )
     assert calls["touches"][0][1]["status"] == "entity_review"
     assert calls["touches"][0][1]["progress"] == 42
-    assert calls["touches"][0][1]["current_gate"] == "entity_review"
+    assert "current_gate" not in calls["touches"][0][1]
 
 
 def test_bridge_list_projects_clamps_surviving_artifacts_to_revoked_frontier(
@@ -1106,7 +1106,7 @@ def test_bridge_list_projects_clamps_surviving_artifacts_to_revoked_frontier(
     )
     assert calls["touches"][0][1]["status"] == "entity_review"
     assert calls["touches"][0][1]["progress"] == 42
-    assert calls["touches"][0][1]["current_gate"] == "entity_review"
+    assert "current_gate" not in calls["touches"][0][1]
 
 
 def test_bridge_list_projects_reconciles_revoked_preapproval_thirty_percent_row(
@@ -1166,7 +1166,7 @@ def test_bridge_list_projects_reconciles_revoked_preapproval_thirty_percent_row(
     )
     assert calls["touches"][0][1]["status"] == "skeleton_review"
     assert calls["touches"][0][1]["progress"] == 20
-    assert calls["touches"][0][1]["current_gate"] == "skeleton"
+    assert "current_gate" not in calls["touches"][0][1]
 
 
 def test_bridge_list_projects_keeps_replica_when_it_leads_the_row(tmp_path: Path) -> None:
@@ -2508,7 +2508,7 @@ def test_summary_checkpoint_patch_still_moves_checkpoint_forward() -> None:
 
     assert patch["status"] == "entity_review"
     assert patch["progress"] == 42
-    assert patch["current_gate"] == "entity"
+    assert "current_gate" not in patch
 
 
 def test_bridge_list_projects_id_filter_reaches_beyond_the_first_page(tmp_path: Path) -> None:

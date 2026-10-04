@@ -57,7 +57,10 @@ def test_approval_runtime_maps_gates_and_rejects_unknown() -> None:
 
 def test_approval_runtime_applies_gate_and_saves_workspace_state() -> None:
     saved: list[dict[str, Any]] = []
-    state: dict[str, Any] = {}
+    state: dict[str, Any] = {"approvals": {
+        "skeletonApprovedAt": "outline", "preAssetsApprovedAt": "cast",
+        "referencesApprovedAt": "references", "scriptApprovedAt": "script",
+    }}
 
     approvals = _runtime(saved).apply_gate_approval(state, "timeline")
 

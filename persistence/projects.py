@@ -110,6 +110,35 @@ def is_morpheuswire_project_slug_conflict(exc: BaseException) -> bool:
 
 
 class Projects(SupabaseClient):
+    async def checkpoint_review(self, project_id: str, actor_user_id: str) -> dict[str, Any]:
+        return await self.rpc("morpheuswire_checkpoint_review", {
+            "p_project_id": project_id, "p_actor_user_id": actor_user_id,
+        })
+
+    async def fetch_checkpoint_command(self, project_id: str, command_id: str) -> dict[str, Any] | None:
+        rows = await self.select_rows("morpheuswire_checkpoint_commands", filters={
+            "project_id": f"eq.{project_id}", "command_id": f"eq.{command_id}", "limit": "1",
+        }, columns="command_id")
+        return rows[0] if rows else None
+
+    async def checkpoint_dispatch_pending(self, project_id: str, actor_user_id: str) -> list[dict[str, Any]]:
+        rows = await self.rpc("morpheuswire_checkpoint_dispatch_pending", {
+            "p_project_id": project_id, "p_actor_user_id": actor_user_id,
+        })
+        if not isinstance(rows, list):
+            raise RuntimeError("checkpoint dispatch read returned an invalid result")
+        return rows
+
+    async def checkpoint_command(
+        self, *, project_id: str, actor_user_id: str, command_id: str,
+        action: str, gate: str, expected_revision: int, evidence: dict[str, Any],
+    ) -> dict[str, Any]:
+        return await self.rpc("morpheuswire_checkpoint_command", {
+            "p_project_id": project_id, "p_actor_user_id": actor_user_id,
+            "p_command_id": command_id, "p_action": action, "p_gate": gate,
+            "p_expected_revision": expected_revision, "p_evidence": evidence,
+        })
+
     async def ensure_project(
         self,
         project_dir: Path,

@@ -1572,6 +1572,218 @@ async function normalizeComicPageAsync(page: ComicPage): Promise<ComicPage> {
   };
 }
 
+type ApprovalReviewBinding = Record<string, unknown>;
+interface ReviewedApprovalAuthority {
+  approvalRevision: number;
+  gates: Record<string, { evidence: ApprovalReviewBinding }>;
+}
+
+interface ReviewedApprovalContext {
+  gate: string;
+  expectedApprovalRevision: number;
+  reviewBinding: ApprovalReviewBinding;
+}
+
+const reviewedApprovalAuthorities = new Map<string, ReviewedApprovalAuthority>();
+const approvalCommandIds = new Map<string, string>();
+const approvalCommandsInFlight = new Map<string, Promise<unknown>>();
+const APPROVAL_COMMAND_STORAGE_PREFIX = 'morpheuswire.approval-command.v1:';
+const NATIVE_RECOVERY_STORAGE_PREFIX = 'morpheuswire.native-stage-recovery.v1:';
+
+interface PendingNativeApprovalRecovery {
+  context: ReviewedApprovalContext;
+  commandId: string;
+}
+
+function nativeRecoveryStorageKey(projectId: string, gate: string): string {
+  return `${NATIVE_RECOVERY_STORAGE_PREFIX}${encodeURIComponent(projectId)}:${encodeURIComponent(gate)}`;
+}
+
+function loadNativeApprovalRecovery(projectId: string, gate: string): PendingNativeApprovalRecovery | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.sessionStorage.getItem(nativeRecoveryStorageKey(projectId, gate));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingNativeApprovalRecovery>;
+    const context = parsed.context;
+    if (!context || context.gate !== gate || !Number.isInteger(context.expectedApprovalRevision)
+        || !context.reviewBinding || typeof context.reviewBinding !== 'object'
+        || typeof parsed.commandId !== 'string'
+        || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(parsed.commandId)) {
+      window.sessionStorage.removeItem(nativeRecoveryStorageKey(projectId, gate));
+      return null;
+    }
+    return { context, commandId: parsed.commandId };
+  } catch {
+    return null;
+  }
+}
+
+function saveNativeApprovalRecovery(
+  projectId: string,
+  context: ReviewedApprovalContext,
+  commandId: string,
+): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(
+        nativeRecoveryStorageKey(projectId, context.gate),
+        JSON.stringify({ context, commandId } satisfies PendingNativeApprovalRecovery),
+      );
+    }
+  } catch {
+    // The command ID itself remains in the hashed retry entry; a later click
+    // can still recover if this browser permits storage again.
+  }
+}
+
+function clearNativeApprovalRecovery(projectId: string, gate: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(nativeRecoveryStorageKey(projectId, gate));
+    }
+  } catch {
+    // The durable server command remains authoritative if browser storage is unavailable.
+  }
+}
+
+function canonicalGateCandidates(gate: string): string[] {
+  const normalized = String(gate || '').trim().toLowerCase();
+  const candidates: Record<string, string[]> = {
+    skeleton: ['outline', 'skeleton'],
+    outline: ['outline', 'skeleton'],
+    entity_review: ['entity', 'entity_review', 'pre_assets'],
+    entity: ['entity', 'entity_review', 'pre_assets'],
+    references: ['references', 'reference'],
+    reference: ['references', 'reference'],
+    script: ['script'],
+    script_review: ['script', 'script_review'],
+    timeline: ['timeline'],
+    video: ['video'],
+  };
+  return candidates[normalized] || [normalized];
+}
+
+function cloneJsonValue<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function cacheReviewedApprovalAuthority(snapshot: WorkspaceSnapshot): void {
+  const projectId = String(snapshot.project?.id || '').trim();
+  const authority = snapshot.approvalAuthority;
+  if (!projectId || !authority || !Number.isInteger(authority.approvalRevision)
+      || !authority.gates || typeof authority.gates !== 'object') {
+    if (projectId) reviewedApprovalAuthorities.delete(projectId);
+    return;
+  }
+  reviewedApprovalAuthorities.set(projectId, cloneJsonValue(authority));
+}
+
+function reviewedApprovalContext(projectId: string, gate: string): ReviewedApprovalContext {
+  const authority = reviewedApprovalAuthorities.get(projectId);
+  if (!authority) {
+    throw new Error('Refresh this project before approving or requesting changes. The reviewed gate authority is unavailable.');
+  }
+  const candidates = canonicalGateCandidates(gate);
+  const selected = candidates.map((key) => authority.gates[key]).find((item) =>
+    item && item.evidence && typeof item.evidence === 'object',
+  );
+  if (!selected) {
+    throw new Error('Refresh this project before approving or requesting changes. This gate has no reviewed evidence binding.');
+  }
+  return {
+    gate: String(gate || '').trim().toLowerCase(),
+    expectedApprovalRevision: authority.approvalRevision,
+    reviewBinding: cloneJsonValue(selected.evidence),
+  };
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+async function approvalCommandStorageKey(value: unknown): Promise<string> {
+  if (!globalThis.crypto?.subtle || typeof TextEncoder === 'undefined') {
+    throw new Error('Secure approval retry storage is unavailable. Refresh the page and try again.');
+  }
+  const bytes = new TextEncoder().encode(stableJson(value));
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${APPROVAL_COMMAND_STORAGE_PREFIX}${hex}`;
+}
+
+function newApprovalCommandId(): string {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  if (!globalThis.crypto?.getRandomValues) {
+    throw new Error('Secure approval command IDs are unavailable. Refresh the page and try again.');
+  }
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+async function approvalCommandIdFor(storageKey: string): Promise<string> {
+  const cached = approvalCommandIds.get(storageKey);
+  if (cached) return cached;
+  let stored: string | null = null;
+  try {
+    stored = typeof window !== 'undefined' ? window.sessionStorage.getItem(storageKey) : null;
+  } catch {
+    // The in-memory map still protects retries within this page session.
+  }
+  if (stored && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(stored)) {
+    approvalCommandIds.set(storageKey, stored);
+    return stored;
+  }
+  const commandId = newApprovalCommandId();
+  approvalCommandIds.set(storageKey, commandId);
+  try {
+    if (typeof window !== 'undefined') window.sessionStorage.setItem(storageKey, commandId);
+  } catch {
+    // Keep the command ID in memory if browser storage is disabled.
+  }
+  return commandId;
+}
+
+function clearApprovalCommand(storageKey: string, projectId: string): void {
+  approvalCommandIds.delete(storageKey);
+  reviewedApprovalAuthorities.delete(projectId);
+  try {
+    if (typeof window !== 'undefined') window.sessionStorage.removeItem(storageKey);
+  } catch {
+    // Clearing the in-memory authority still forces a workspace refresh.
+  }
+}
+
+const DEFINITIVE_APPROVAL_CONFLICTS = new Set([
+  'checkpoint_revision_conflict',
+  'checkpoint_evidence_changed',
+  'checkpoint_source_changed',
+  'checkpoint_idempotency_conflict',
+  'checkpoint_reconciliation_needed',
+  'checkpoint_command_required',
+  'checkpoint_withdrawn',
+]);
+
+function isDefinitiveApprovalConflict(error: unknown): boolean {
+  return error instanceof ApiProblemError
+    && Boolean(error.code && DEFINITIVE_APPROVAL_CONFLICTS.has(error.code));
+}
+
+/** Test seam for clearing reviewed authority and replay state between cases. */
+export function resetApprovalAuthorityState(): void {
+  reviewedApprovalAuthorities.clear();
+  approvalCommandIds.clear();
+  approvalCommandsInFlight.clear();
+}
+
 async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<WorkspaceSnapshot> {
   if (!snapshot || typeof snapshot !== 'object' || !isProjectLike((snapshot as Partial<WorkspaceSnapshot>).project)) {
     throw new Error('Workspace payload is invalid or incomplete. The active runtime may not be selected yet.');
@@ -1612,7 +1824,7 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
       .map((frameId) => frameById.get(frameId))
       .filter((frame): frame is TimelineFrame => Boolean(frame)),
   }));
-  return {
+  const normalized: WorkspaceSnapshot = {
     ...snapshot,
     project,
     creativeConcept,
@@ -1625,6 +1837,8 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
     messages: (snapshot.messages || []).map(normalizeAgentMessage),
     reports,
   };
+  cacheReviewedApprovalAuthority(normalized);
+  return normalized;
 }
 
 // ============================================================================
@@ -2044,6 +2258,13 @@ export interface ProductionExecution {
   lanes: Record<'frames' | 'clips', { accepted: number; total: number; next_target: string | null }>;
 }
 
+export interface ProductionApprovalAuthority {
+  revision: number;
+  command_id: string;
+  required_gate: string;
+  source_assets: Array<Record<string, unknown>>;
+}
+
 /** All mutations require an explicit owner action; reads never start work. */
 export const ProductionRunsAPI = {
   mode: (projectId: string): Promise<{ enabled: boolean }> => fetchApi(`/api/projects/${projectId}/production-mode`),
@@ -2075,10 +2296,12 @@ export const ProductionRunsAPI = {
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/close`, {
       method: 'POST', body: JSON.stringify({ expected_version: run.version, reason }),
     }),
-  approveStage: (projectId: string, run: ProductionRun, stage: 'prepare' | 'frames' | 'clips'): Promise<Record<string, unknown>> =>
+  approveStage: (projectId: string, run: ProductionRun, stage: 'prepare' | 'frames' | 'clips',
+    approvalAuthority?: ProductionApprovalAuthority): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/stages`, {
       method: 'POST', body: JSON.stringify({ stage, authorize: true,
-        expected_version: run.version, authoring_revision: run.context.authoring_revision }),
+        expected_version: run.version, authoring_revision: run.context.authoring_revision,
+        ...(approvalAuthority ? { approvalAuthority } : {}) }),
     }),
   authorizeReplacement: (projectId: string, run: ProductionRun, attemptId: string, reason: string,
     failureKind?: 'provider_storage_limit' | 'provider_response_unavailable'): Promise<Record<string, unknown>> =>
@@ -2091,7 +2314,8 @@ export const ProductionRunsAPI = {
    * state. No client BudgetPlan and no confirmation form: the Progress Approve
    * click is the only owner action.
    */
-  startFromProject: async (projectId: string, preferred: 'frames' | 'clips' = 'frames'): Promise<ProductionRun | Record<string, unknown>> => {
+  startFromProject: async (projectId: string, preferred: 'frames' | 'clips' = 'frames',
+    approvalAuthority?: ProductionApprovalAuthority): Promise<ProductionRun | Record<string, unknown>> => {
     const current = await ProductionRunsAPI.current(projectId);
     if (current.run) {
       const full = await ProductionRunsAPI.get(projectId, current.run.run_id);
@@ -2103,13 +2327,17 @@ export const ProductionRunsAPI = {
           || resolution.action === 'resume_authorized_look_repair' || resolution.action === 'resume_authorized_coverage_repair'
           || resolution.action === 'resume_verified_frame_context')
           && 'stage' in resolution) {
-        return ProductionRunsAPI.approveStage(projectId, full.run, resolution.stage);
+        return approvalAuthority
+          ? ProductionRunsAPI.approveStage(projectId, full.run, resolution.stage, approvalAuthority)
+          : ProductionRunsAPI.approveStage(projectId, full.run, resolution.stage);
       }
       if (full.diagnostic) {
         throw new Error(full.diagnostic.message);
       }
       const stage = full.run.status === 'pending_preparation' ? 'prepare' : (full.next_stage || preferred);
-      return ProductionRunsAPI.approveStage(projectId, full.run, stage);
+      return approvalAuthority
+        ? ProductionRunsAPI.approveStage(projectId, full.run, stage, approvalAuthority)
+        : ProductionRunsAPI.approveStage(projectId, full.run, stage);
     }
     const bootstrap = await ProductionRunsAPI.bootstrap(projectId);
     if (bootstrap.prerequisites?.length) {
@@ -2123,7 +2351,10 @@ export const ProductionRunsAPI = {
     });
     // The same owner click authorizes the first durable stage. If dispatch
     // fails, the saved run remains the retry target on the next click.
-    return ProductionRunsAPI.approveStage(projectId, run, run.status === 'pending_preparation' ? 'prepare' : preferred);
+    const initialStage = run.status === 'pending_preparation' ? 'prepare' : preferred;
+    return approvalAuthority
+      ? ProductionRunsAPI.approveStage(projectId, run, initialStage, approvalAuthority)
+      : ProductionRunsAPI.approveStage(projectId, run, initialStage);
   },
 };
 
@@ -2138,37 +2369,113 @@ export const WorkflowAPI = {
    * starts sequential Director production when that runtime is enabled.
    */
   approve: async (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> => {
-    if (gate === 'script' || gate === 'timeline') {
-      const mode = await ProductionRunsAPI.mode(projectId);
-      if (mode.enabled) {
-        await ProductionRunsAPI.startFromProject(projectId, gate === 'timeline' ? 'clips' : 'frames');
-        const snapshot = await WorkspaceAPI.get(projectId);
-        dispatchEconomyRefresh();
-        return snapshot;
-      }
-    }
-    // Best-effort client authorize so local disk + audit row exist even if a
-    // proxy strips something from the approve body; the sidecar also authorizes
-    // server-side on the same click (idempotent).
-    const paidStages = PAID_STAGES_BY_GATE[gate as keyof typeof PAID_STAGES_BY_GATE] ?? [];
-    for (const paidStage of paidStages) {
+    // Capture the exact snapshot the user reviewed before any await. In
+    // particular, a mode probe or retry never refreshes and silently rebases
+    // this click onto newer evidence.
+    const nativeCandidate = gate === 'script' || gate === 'timeline';
+    const pendingNativeRecovery = nativeCandidate
+      ? loadNativeApprovalRecovery(projectId, String(gate).toLowerCase())
+      : null;
+    const context = pendingNativeRecovery?.context || reviewedApprovalContext(projectId, gate);
+    const mode = pendingNativeRecovery
+      ? { enabled: true }
+      : nativeCandidate
+        ? await ProductionRunsAPI.mode(projectId)
+        : { enabled: false };
+    if (nativeCandidate && mode.enabled) {
+      let result: {
+        workspace: WorkspaceSnapshot;
+        replayed: boolean;
+        admission: ProductionApprovalAuthority;
+      };
       try {
-        await MediaSpendAPI.authorizeStage(projectId, paidStage);
-      } catch (err) {
-        if (isAuthoringPackageBlock(err)) {
-          throw err;
+        result = await sendApprovalCommand(
+          projectId,
+          'approve',
+          context,
+          undefined,
+          async (body) => {
+            // Persist the reviewed context before the network call. If this
+            // command or the next stage RPC loses its acknowledgement, the
+            // next click repeats this same payload and admission.
+            saveNativeApprovalRecovery(projectId, context, body.commandId);
+            const response = await fetchApi<{
+              command: Record<string, unknown> & {
+                admission?: ProductionApprovalAuthority;
+                dispatchCurrent?: boolean;
+              };
+              workspace: WorkspaceSnapshot;
+              replayed: boolean;
+            }>(`/api/projects/${projectId}/approval-command`, {
+              method: 'POST',
+              headers: { 'Idempotency-Key': body.commandId },
+              body: JSON.stringify(body),
+            });
+            if (response.command?.dispatchCurrent === false) {
+              throw new ApiProblemError({
+                status: 409,
+                code: 'checkpoint_withdrawn',
+                detail: 'This approval was withdrawn. Refresh the project and review the current checkpoint before continuing.',
+              });
+            }
+            const admission = response.command?.admission;
+            if (!admission || admission.command_id !== body.commandId
+                || !Number.isInteger(admission.revision)
+                || !Array.isArray(admission.source_assets)
+                || !admission.required_gate) {
+              throw new Error('The approval was recorded, but its native production admission is unavailable. Retry this exact approval.');
+            }
+            return {
+              workspace: await normalizeWorkspace(response.workspace),
+              replayed: response.replayed === true,
+              admission,
+            };
+          },
+          pendingNativeRecovery?.commandId,
+        );
+      } catch (error) {
+        if (isDefinitiveApprovalConflict(error)) {
+          clearNativeApprovalRecovery(projectId, context.gate);
         }
-        // Transient pre-auth failures still fall through: the server authorizes
-        // on the same click. A proven authoring blocker must not.
-        console.warn(`Client media spend pre-auth for ${paidStage} failed:`, err);
+        throw error;
       }
+      // Replaying this exact command passes the same admission into the
+      // durable stage RPC, which can recover its existing queue/outbox work
+      // after a lost acknowledgement without minting another command.
+      try {
+        await ProductionRunsAPI.startFromProject(
+          projectId,
+          gate === 'timeline' ? 'clips' : 'frames',
+          result.admission,
+        );
+      } catch (error) {
+        if (isDefinitiveApprovalConflict(error)) {
+          clearNativeApprovalRecovery(projectId, context.gate);
+        }
+        throw error;
+      }
+      const snapshot = await WorkspaceAPI.get(projectId);
+      clearNativeApprovalRecovery(projectId, context.gate);
+      dispatchEconomyRefresh();
+      return snapshot;
     }
-    const snapshot = await fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/approve`, {
-      method: 'POST',
-      body: JSON.stringify({ gate }),
-    }).then(normalizeWorkspace);
+
+    const result = await sendApprovalCommand(projectId, 'approve', context, undefined, async (body) => {
+      const response = await fetchApi<WorkspaceSnapshot & { approvalCommandReplayed?: boolean }>(
+        `/api/projects/${projectId}/approve`,
+        {
+          method: 'POST',
+          headers: { 'Idempotency-Key': body.commandId },
+          body: JSON.stringify(body),
+        },
+      );
+      return {
+        workspace: await normalizeWorkspace(response),
+        replayed: response.approvalCommandReplayed === true,
+      };
+    });
     dispatchEconomyRefresh();
-    return snapshot;
+    return result.workspace;
   },
 
   // I2 fix: /request-changes now returns the full workspace snapshot
@@ -2176,12 +2483,68 @@ export const WorkflowAPI = {
   // `API.workspace.get()` round-trip and hydrateWorkspace() with the
   // returned snapshot directly. The legacy `changeRequests` list lives
   // at `snapshot.workflow?.changeRequests`.
-  requestChanges: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video', feedback: string): Promise<WorkspaceSnapshot> =>
-    fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/request-changes`, {
-      method: 'POST',
-      body: JSON.stringify({ gate, feedback }),
-    }).then(normalizeWorkspace),
+  requestChanges: async (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video', feedback: string): Promise<WorkspaceSnapshot> => {
+    const context = reviewedApprovalContext(projectId, gate);
+    const result = await sendApprovalCommand(projectId, 'request_changes', context, feedback, async (body) => {
+      const response = await fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/request-changes`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': body.commandId },
+        body: JSON.stringify(body),
+      });
+      return { workspace: await normalizeWorkspace(response), replayed: false };
+    });
+    return result.workspace;
+  },
 };
+
+interface ApprovalCommandBody extends ReviewedApprovalContext {
+  commandId: string;
+  feedback?: string;
+}
+
+async function sendApprovalCommand<T>(
+  projectId: string,
+  action: 'approve' | 'request_changes',
+  context: ReviewedApprovalContext,
+  feedback: string | undefined,
+  send: (body: ApprovalCommandBody) => Promise<T>,
+  commandIdOverride?: string,
+): Promise<T> {
+  const identity = {
+    action,
+    projectId,
+    gate: context.gate,
+    expectedApprovalRevision: context.expectedApprovalRevision,
+    reviewBinding: context.reviewBinding,
+    ...(feedback !== undefined ? { feedback } : {}),
+  };
+  const storageKey = await approvalCommandStorageKey(identity);
+  const pending = approvalCommandsInFlight.get(storageKey) as Promise<T> | undefined;
+  if (pending) return pending;
+  if (commandIdOverride) approvalCommandIds.set(storageKey, commandIdOverride);
+
+  const work = (async () => {
+    const commandId = await approvalCommandIdFor(storageKey);
+    const body: ApprovalCommandBody = {
+      ...context,
+      commandId,
+      ...(feedback !== undefined ? { feedback } : {}),
+    };
+    try {
+      return await send(body);
+    } catch (error) {
+      if (error instanceof ApiProblemError && error.code
+          && DEFINITIVE_APPROVAL_CONFLICTS.has(error.code)) {
+        clearApprovalCommand(storageKey, projectId);
+      }
+      throw error;
+    } finally {
+      approvalCommandsInFlight.delete(storageKey);
+    }
+  })();
+  approvalCommandsInFlight.set(storageKey, work);
+  return work;
+}
 
 // ============================================================================
 // Entities API (Cast, Locations, Props)

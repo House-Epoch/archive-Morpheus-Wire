@@ -11,14 +11,27 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
+from web.checkpoint_authority import CheckpointCommand
 
 
 class UIApprovalRequest(BaseModel):
     gate: str
+    commandId: str | None = None
+    expectedApprovalRevision: int | None = None
+    reviewBinding: dict[str, Any] | None = None
+
+    def command(self) -> CheckpointCommand | None:
+        if self.commandId is None and self.expectedApprovalRevision is None and self.reviewBinding is None:
+            return None
+        from web.checkpoint_authority import require_command
+        return require_command({
+            "commandId": self.commandId,
+            "expectedApprovalRevision": self.expectedApprovalRevision,
+            "reviewBinding": self.reviewBinding,
+        })
 
 
-class UIChangeRequest(BaseModel):
-    gate: str
+class UIChangeRequest(UIApprovalRequest):
     feedback: str
 
 
@@ -48,6 +61,7 @@ class SkeletonRouteDependencies:
     # (pre-approved execute tier) and records the exchange in chat.
     # Optional so tests and minimal wiring keep working.
     run_checkpoint_change_request: Callable[[str, str], Any] | None = None
+    checkpoint_command: Callable[..., Awaitable[dict[str, Any]]] | None = None
 
 
 def _assert_skeleton_ready(project_dir: Path, load_json: Callable[[Path, Any], Any]) -> None:
@@ -112,13 +126,25 @@ def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
         }
 
     @router.post("/api/projects/{project_id}/skeleton/approve")
-    async def approve_project_skeleton(project_id: str) -> dict[str, Any]:
+    async def approve_project_skeleton(project_id: str, req: UIApprovalRequest | None = None) -> dict[str, Any]:
+        if req is not None:
+            return await deps.continue_workflow_gate(project_id, "skeleton", command=req.command())
         return await deps.continue_workflow_gate(project_id, "skeleton")
 
     @router.post("/api/projects/{project_id}/approve")
     async def approve_project_gate(project_id: str, req: UIApprovalRequest) -> dict[str, Any]:
         gate = str(req.gate or "").strip().lower()
+        if deps.checkpoint_command is not None:
+            return await deps.continue_workflow_gate(project_id, gate, command=req.command())
         return await deps.continue_workflow_gate(project_id, gate)
+
+    @router.post("/api/projects/{project_id}/approval-command")
+    async def approve_checkpoint_command(project_id: str, req: UIApprovalRequest) -> dict[str, Any]:
+        if deps.checkpoint_command is None:
+            raise HTTPException(503, "Canonical checkpoint authority unavailable")
+        return await deps.continue_workflow_gate(
+            project_id, req.gate, command=req.command(), command_only=True,
+        )
 
     @router.post("/api/projects/{project_id}/request-changes")
     async def request_project_changes(
@@ -129,6 +155,41 @@ def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
         project_dir = deps.assert_project(project_id)
         normalized_gate = str(req.gate).strip().lower()
         approval_keys_to_revoke = deps.approval_keys_to_revoke(req.gate)
+        if deps.checkpoint_command is not None:
+            receipt = await deps.checkpoint_command(
+                project_id, normalized_gate, req.command(),
+                action="revoke", feedback=req.feedback,
+            )
+            # Durable withdrawal/cancellation committed before all cache,
+            # invalidation and optional edit side effects. Replay never edits.
+            state = dict(deps.workspace_state())
+            state["approvals"] = dict(receipt.get("approvals") or {})
+            state["approvalRevision"] = receipt["approvalRevision"]
+            deps.save_workspace_state_file(state)
+            agent_response_text: str | None = None
+            if not receipt.get("replayed"):
+                threshold = deps.target_phase_threshold_for_gate_revoke(req.gate)
+                if threshold is not None:
+                    deps.mark_pipeline_invalidation(
+                        project_dir, threshold, f"Approval revoked: {normalized_gate}",
+                        source="checkpoint_change_request", subject_type="approval_gate",
+                        subject_id=normalized_gate, clear_approvals=approval_keys_to_revoke,
+                    )
+                if deps.run_checkpoint_change_request is not None and req.feedback.strip():
+                    try:
+                        result = await asyncio.to_thread(
+                            deps.run_checkpoint_change_request, normalized_gate, req.feedback,
+                        )
+                        agent_response_text = str(getattr(result, "text", "") or "") or None
+                    except Exception as exc:
+                        deps.log_exception("Chat", "request_changes_agent_failed", exc,
+                                           project_id=project_id, gate=normalized_gate)
+            snapshot = await deps.workspace_snapshot_async(project_id)
+            snapshot["approvalCommandReplayed"] = bool(receipt.get("replayed"))
+            snapshot["checkpointCommand"] = receipt
+            if agent_response_text:
+                snapshot["checkpointEditResponse"] = agent_response_text
+            return snapshot
         # A freshly deployed pod may have an empty or stale approval cache.
         # Read durable authority before revoking only this gate and successors.
         state = await deps.refresh_checkpoint_state(project_id, deps.workspace_state())

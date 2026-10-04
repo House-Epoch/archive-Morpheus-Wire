@@ -48,12 +48,9 @@ _GATE_ORDER = tuple(_APPROVAL_KEYS)
 
 
 def _approved(approvals: dict[str, Any], gate: str) -> bool:
-    """Higher durable approvals imply every earlier approval."""
-    start = _GATE_ORDER.index(gate)
-    return any(
-        str(approvals.get(_APPROVAL_KEYS[name]) or "").strip()
-        for name in _GATE_ORDER[start:]
-    )
+    """An approval belongs to its exact gate, including retained projects."""
+    return all(str(approvals.get(_APPROVAL_KEYS[name]) or "").strip()
+               for name in _GATE_ORDER[:_GATE_ORDER.index(gate) + 1])
 
 
 def _lane_ready(recovery: dict[str, dict[str, Any]], lane: str) -> bool:

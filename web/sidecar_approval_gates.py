@@ -146,8 +146,9 @@ def apply_gate_approval(
     approvals = dict(state.get("approvals") or {})
     clock = now_iso or (lambda: datetime.now(timezone.utc).isoformat())
     timestamp = clock()
-    for implied_key in implied_approval_keys(gate) or (key,):
-        approvals.setdefault(implied_key, timestamp)
+    missing = missing_prior_approval_keys(gate, approvals)
+    if missing:
+        raise ValueError("Approval reconciliation required; missing prior gates: " + ", ".join(missing))
     approvals[key] = approvals.get(key) or timestamp
     state["approvals"] = approvals
     save_workspace_state_file(state)

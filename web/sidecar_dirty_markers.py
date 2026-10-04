@@ -22,6 +22,7 @@ async def mark_timeline_video_dirty(
     workspace_state: Callable[[], dict[str, Any]],
     mark_pipeline_invalidation: Callable[..., Any],
     sync_checkpoint_state_to_supabase: Callable[..., Awaitable[None]],
+    canonical_authority: bool = False,
 ) -> None:
     mark_pipeline_invalidation(
         project_dir,
@@ -34,7 +35,8 @@ async def mark_timeline_video_dirty(
     )
     state = workspace_state()
     approvals = dict(state.get("approvals") or {})
-    await sync_checkpoint_state_to_supabase(current_project_id(), approvals, current_gate=None)
+    if not canonical_authority:
+        await sync_checkpoint_state_to_supabase(current_project_id(), approvals, current_gate=None)
 
 
 async def mark_frame_regeneration_dirty(
@@ -47,6 +49,7 @@ async def mark_frame_regeneration_dirty(
     workspace_state: Callable[[], dict[str, Any]],
     mark_pipeline_invalidation: Callable[..., Any],
     sync_checkpoint_state_to_supabase: Callable[..., Awaitable[None]],
+    canonical_authority: bool = False,
 ) -> None:
     mark_pipeline_invalidation(
         project_dir,
@@ -59,4 +62,5 @@ async def mark_frame_regeneration_dirty(
     )
     state = workspace_state()
     approvals = dict(state.get("approvals") or {})
-    await sync_checkpoint_state_to_supabase(current_project_id(), approvals, current_gate=None)
+    if not canonical_authority:
+        await sync_checkpoint_state_to_supabase(current_project_id(), approvals, current_gate=None)

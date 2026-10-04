@@ -1183,9 +1183,8 @@ def _summary_checkpoint_patch(
     if _int_value(row.get("progress")) != next_progress:
         patch["progress"] = next_progress
 
-    next_gate = _nullable_text(summary.get("currentGate"))
-    if _nullable_text(row.get("current_gate")) != next_gate:
-        patch["current_gate"] = next_gate
+    # The gate belongs to the command/producer authority. A delayed listing
+    # poll must never overwrite a later withdrawal with its local projection.
 
     if existing_manifest != next_manifest:
         patch["manifest_summary"] = next_manifest

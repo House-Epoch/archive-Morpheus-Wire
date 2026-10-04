@@ -1304,6 +1304,15 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
         project_id,
         workers=workers,
     )
+    if _queue_execution_enabled():
+        try:
+            snapshot["approvalAuthority"] = await _checkpoint_review(project_id)
+        except HTTPException as exc:
+            # A read can remain useful while grants fail closed. Never reuse a
+            # pod-local command/revision when the canonical read is unavailable.
+            snapshot["approvalAuthority"] = {
+                "gates": {}, "reconciliationNeeded": exc.detail,
+            }
     from pipeline.production.output import apply_production_projection
     try:
         return apply_production_projection(snapshot, await _production_output(project_id))
@@ -2745,61 +2754,22 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # same project_id, surfacing as a HomeScreen card → ProjectWorkspace
     # status disagreement (e.g. "Video Generation" vs "Reference Image Populate"
     # observed live on `frame_budget_test_1777170848233`, 2026-04-28).
-    # Append-only: only fills in keys missing locally — never overwrites a
-    # local approval the sidecar may have written but not yet flushed.
-    # Load invalidations early so hydration can avoid restoring approvals
-    # whose downstream phases are already marked dirty (the local state
-    # intentionally cleared them, likely via mark_pipeline_invalidation).
+    # Replace, including an empty row after withdrawal. This is a projection
+    # read only; downstream admission still checks the durable command in SQL.
     invalidations = load_pipeline_invalidations(PROJECT_DIR)
     persistence_bundle = get_persistence_bundle(supabase_http_client)
     if persistence_bundle is not None:
         try:
             db_approvals = await persistence_bundle.projects.fetch_user_project_approvals(project_id)
         except Exception as exc:
-            log_event(
-                logging.getLogger("PipelineCatchup"),
-                logging.WARNING,
-                "fetch_user_project_approvals_failed",
-                project_id=project_id,
-                error=str(exc)[:300],
-            )
-            db_approvals = None
-        if db_approvals:
-            local_state = load_workspace_state(PROJECT_DIR)
-            local_approvals = dict(local_state.get("approvals") or {})
-            invalidated_phases = {
-                int(str(k).split("_", 1)[1])
-                for k in invalidations
-                if re.fullmatch(r"phase_\d+", str(k))
-            }
-            gate_to_min_phase = {
-                "skeletonApprovedAt": 1,
-                "preAssetsApprovedAt": 3,
-                "referencesApprovedAt": 4,
-                "scriptApprovedAt": 5,
-                "timelineApprovedAt": 5,
-                "videoApprovedAt": 6,
-            }
-            # Only hydrate keys that are missing locally AND whose
-            # downstream phases are not invalidated. This prevents the
-            # append-only hydration from zombie-restoring an approval
-            # that was intentionally cleared by invalidation.
-            missing = {
-                k: v for k, v in db_approvals.items()
-                if not local_approvals.get(k)
-                and not any(gate_to_min_phase.get(k, 99) <= p for p in invalidated_phases)
-            }
-            if missing:
-                local_approvals.update(missing)
-                local_state["approvals"] = local_approvals
-                save_workspace_state(PROJECT_DIR, local_state)
-                log_event(
-                    logging.getLogger("PipelineCatchup"),
-                    logging.INFO,
-                    "approvals_hydrated_from_db",
-                    project_id=project_id,
-                    keys_added=sorted(missing.keys()),
-                )
+            log_exception_with_context("PipelineCatchup", "fetch_user_project_approvals_failed", exc,
+                                       project_id=project_id)
+            return
+        if db_approvals is None:
+            return
+        local_state = load_workspace_state(PROJECT_DIR)
+        local_state["approvals"] = dict(db_approvals)
+        save_workspace_state(PROJECT_DIR, local_state)
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
 
     # Phase-2 REP self-heal. If the manifest carries a stale
@@ -3325,6 +3295,7 @@ async def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: st
         workspace_state=_workspace_state,
         mark_pipeline_invalidation=mark_pipeline_invalidation,
         sync_checkpoint_state_to_supabase=_sync_checkpoint_state_to_supabase,
+        canonical_authority=_queue_execution_enabled(),
     )
 
 
@@ -3338,6 +3309,7 @@ async def _mark_frame_regeneration_dirty(reason: str, *, source: str, subject_id
         workspace_state=_workspace_state,
         mark_pipeline_invalidation=mark_pipeline_invalidation,
         sync_checkpoint_state_to_supabase=_sync_checkpoint_state_to_supabase,
+        canonical_authority=_queue_execution_enabled(),
     )
 
 
@@ -3440,6 +3412,7 @@ async def _authorize_paid_stage_spend(
     expected_authoring_revision: str | None = None,
     defer_authoring_binding: bool = False,
     spend_plan: Any | None = None,
+    approval_authority: dict[str, Any] | None = None,
 ) -> None:
     """Step approval *is* the spend approval for the next paid media stage.
 
@@ -3557,6 +3530,7 @@ async def _authorize_paid_stage_spend(
             actor_id=actor_id,
             idempotency_key=(
                 f"gate:{gate_name}:{stage}:{revision or 'deferred'}"
+                + (f":{approval_authority['command_id']}" if approval_authority else "")
             ),
             estimated_max_usd=float(
                 getattr(plan, "estimated_max_usd", 0.0) or 0.0
@@ -3567,6 +3541,7 @@ async def _authorize_paid_stage_spend(
                 "gate": gate_name,
                 "plan_hash": str(getattr(plan, "plan_hash", "") or ""),
                 "billing_mode": "per_item",
+                **({"approval_authority": approval_authority} if approval_authority else {}),
             },
         )
         return
@@ -3723,8 +3698,110 @@ async def _authorize_media_restyle_job_spend(
     return plans
 
 
-async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
+async def _checkpoint_review(project_id: str) -> dict[str, Any]:
+    from web.checkpoint_authority import read_authority
+    from pipeline.project_runtime_config import read_project_scopes
+    from pipeline.production.runs import production_director_enabled
+    authority = await read_authority(
+        get_projects_persistence(supabase_http_client), project_id,
+        str(current_request_user_ctx().get("id") or ""),
+    )
+    script = (authority.get("gates") or {}).get("script")
+    if isinstance(script, dict) and isinstance(script.get("evidence"), dict):
+        scopes = await asyncio.to_thread(read_project_scopes, _assert_project(project_id))
+        if production_director_enabled() and scopes != ["comic"]:
+            dispatch = ["production_prepare", "frame_generation"]
+        elif set(scopes) & {"film", "short_story", "trailer", "music_video"}:
+            dispatch = ["frame_generation"]
+        else:
+            dispatch = []
+        script["evidence"]["dispatch_jobs"] = dispatch
+    return authority
+
+
+async def _assert_checkpoint_edit_authority(project_id: str) -> None:
+    if not _queue_execution_enabled():
+        return
+    authority = await _checkpoint_review(project_id)
+    approvals = authority.get("approvals") or {}
+    if any(approvals.get(key) for key in (
+        "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt",
+    )):
+        raise HTTPException(409, detail={
+            "error": "checkpoint_edit_requires_withdrawal",
+            "message": "Request changes at Script before editing reviewed frames or timing.",
+        })
+
+
+async def _recover_checkpoint_dispatch(project_id: str, command: Any) -> None:
+    """Recover durable pending intents without treating a receipt as admission."""
     project_dir = _assert_project(project_id)
+    persistence = get_projects_persistence(supabase_http_client)
+    actor = str(current_request_user_ctx().get("id") or "")
+    authority = await _checkpoint_review(project_id)
+    state = _workspace_state()
+    state["approvals"] = dict(authority.get("approvals") or {})
+    state["approvalRevision"] = authority["approvalRevision"]
+    _save_workspace_state_file(state)
+    try:
+        pending = await persistence.checkpoint_dispatch_pending(project_id, actor)
+    except Exception as exc:
+        from web.checkpoint_authority import checkpoint_problem
+        raise checkpoint_problem(exc) from exc
+    selected = [row for row in pending if str(row.get("command_id") or row.get("commandId") or "")
+                == str(command.commandId)]
+    if not selected:
+        return
+    await _refresh_project_scaffold(project_id, force=True)
+    phases = {"preproduction_build": 2, "reference_build": 4, "script_generation": 5,
+              "frame_generation": 5, "page_generation": 6, "video_generation": 6, "export": 7}
+    for row in selected:
+        job = str(row.get("jobKey") or row.get("job_key") or "")
+        # Native prepare is resumed by the same owned run/stage command. This
+        # endpoint cannot invent its run identity from a generic phase row.
+        if job == "production_prepare":
+            continue
+        if job not in phases:
+            raise HTTPException(409, detail={"error": "checkpoint_dispatch_unknown"})
+        await _spawn_pipeline_phase_job(
+            job, phases[job], approval_authority=row["admission"],
+            **_pipeline_spawn_kwargs(job, phases[job]),
+        )
+
+
+async def _checkpoint_command(
+    project_id: str, gate: str, command: Any, *, action: str = "approve", feedback: str = "",
+) -> dict[str, Any]:
+    from web.checkpoint_authority import commit_command
+    _assert_project(project_id)
+    return await commit_command(
+        get_projects_persistence(supabase_http_client), project_id,
+        str(current_request_user_ctx().get("id") or ""), gate, command,
+        action=action, feedback=feedback,
+    )
+
+
+async def _continue_workflow_gate(
+    project_id: str, gate: str, *, command: Any = None, command_only: bool = False,
+) -> dict[str, Any]:
+    project_dir = _assert_project(project_id)
+    canonical_receipt = None
+    if _queue_execution_enabled():
+        from web.checkpoint_authority import require_command, is_recorded
+        command = require_command(command)
+        persistence = get_projects_persistence(supabase_http_client)
+        if await is_recorded(persistence, project_id, command):
+            # Lost acknowledgements replay before current semantic/readiness
+            # checks. Later compiler work or withdrawal cannot erase a receipt.
+            canonical_receipt = await _checkpoint_command(project_id, gate, command)
+            if not command_only:
+                await _recover_checkpoint_dispatch(project_id, command)
+            snapshot = await _workspace_snapshot_async(project_id)
+            snapshot["approvalCommandReplayed"] = True
+            snapshot["checkpointCommand"] = canonical_receipt
+            if command_only:
+                return {"command": canonical_receipt, "workspace": snapshot, "replayed": True}
+            return snapshot
     # The worker writes Story Atom to Storage; this web pod is often still on
     # the previous gate's disk. Script/timeline facts (`beats_compiled`,
     # `frames_rendered`) must be measured after a forced scaffold hydrate, or
@@ -3740,7 +3817,8 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     # to make a later review surface visible. Check before approval or pricing.
     normalized_authoring_gate = str(gate or "").strip().lower()
     accepted_revision = None
-    if normalized_authoring_gate in {"skeleton", "outline", "entity", "entity_review", "pre_asset", "pre_assets", "references", "reference"}:
+    if normalized_authoring_gate in {"skeleton", "outline", "entity", "entity_review", "pre_asset", "pre_assets", "references", "reference",
+                                     "script", "script_review", "timeline", "video"}:
         from web.authoring_gate import require_authoring_gate
         accepted_revision = await asyncio.to_thread(
             require_authoring_gate, project_dir, normalized_authoring_gate
@@ -3864,6 +3942,65 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                         },
                     )
 
+    if _queue_execution_enabled():
+        authority = await _checkpoint_review(project_id)
+        aliases = {"outline": "skeleton", "entity_review": "pre_assets", "entity": "pre_assets",
+                   "pre_asset": "pre_assets", "reference": "references", "script_review": "script"}
+        command_gate = aliases.get(str(gate).strip().lower(), str(gate).strip().lower())
+        candidate = (authority.get("gates") or {}).get(command_gate) or {}
+        if candidate.get("evidence") != command.reviewBinding:
+            raise HTTPException(409, detail={
+                "error": "checkpoint_evidence_changed",
+                "message": "Reviewed output changed or its producer proof is unavailable. Refresh and reconcile this review.",
+            })
+        if not accepted_revision or candidate.get("outputRevision") != accepted_revision:
+            raise HTTPException(409, detail={
+                "error": "checkpoint_evidence_changed",
+                "message": "The current authored output differs from its reviewed producer publication. Reconcile this stage before approving it.",
+            })
+        canonical_receipt = await _checkpoint_command(project_id, gate, command)
+        state["approvals"] = dict(canonical_receipt.get("approvals") or {})
+        state["approvalRevision"] = canonical_receipt["approvalRevision"]
+        _save_workspace_state_file(state)
+        if command_only:
+            snapshot = await _workspace_snapshot_async(project_id)
+            return {"command": canonical_receipt, "workspace": snapshot,
+                    "replayed": bool(canonical_receipt.get("replayed"))}
+        await _recover_checkpoint_dispatch(project_id, command)
+        snapshot = await _workspace_snapshot_async(project_id)
+        snapshot["checkpointCommand"] = canonical_receipt
+        snapshot["approvalCommandReplayed"] = bool(canonical_receipt.get("replayed"))
+        return snapshot
+
+    def apply_checkpoint_projection(state: dict[str, Any], gate: str) -> dict[str, Any]:
+        if canonical_receipt is None:
+            return _apply_gate_approval(state, gate)
+        state["approvals"] = dict(canonical_receipt["approvals"])
+        _save_workspace_state_file(state)
+        return state["approvals"]
+
+    async def sync_checkpoint_projection(*args: Any, **kwargs: Any) -> None:
+        if canonical_receipt is None:
+            await _sync_checkpoint_state_to_supabase(*args, **kwargs)
+
+    async def spawn_checkpoint_job(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        if canonical_receipt is not None:
+            kwargs["approval_authority"] = canonical_receipt["admission"]
+        try:
+            return await _spawn_pipeline_phase_job(*args, **kwargs)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            from web.checkpoint_authority import checkpoint_problem
+            raise checkpoint_problem(exc) from exc
+
+    async def checkpoint_response(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        snapshot = await _gate_approve_response(*args, **kwargs)
+        if canonical_receipt is not None:
+            snapshot["checkpointCommand"] = canonical_receipt
+            snapshot["approvalCommandReplayed"] = bool(canonical_receipt.get("replayed"))
+        return snapshot
+
     async def authorize_media_spend_for_gate(
         stage: str,
         *,
@@ -3875,6 +4012,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             stage,
             gate_name=gate_name,
             defer_authoring_binding=defer_authoring_binding,
+            approval_authority=canonical_receipt["admission"] if canonical_receipt is not None else None,
         )
 
 
@@ -3923,8 +4061,8 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             await require_media_spend("pages", defer_authoring_binding=True)
         # Validate gate name explicitly (raises HTTPException on unknown gates).
         _approval_key(gate)
-        approvals = _apply_gate_approval(state, gate)
-        await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+        approvals = apply_checkpoint_projection(state, gate)
+        await sync_checkpoint_projection(project_id, approvals, current_gate=None)
         if renders_video:
             preflight_error = _video_generation_preflight_error()
             if preflight_error:
@@ -3936,13 +4074,13 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 return await _workspace_snapshot_async(project_id)
         # Comic-only projects render their authored page packages here. Film
         # scopes use the bound Director clip lane instead.
-        await _spawn_pipeline_phase_job(
+        await spawn_checkpoint_job(
             "video_generation",
             6,
             display_name="Film Render" if renders_video else "Page Assembly",
             **_pipeline_spawn_kwargs("video_generation", 6),
         )
-        return await _gate_approve_response(
+        return await checkpoint_response(
             project_id,
             gate=normalized_gate,
             job_name="video_generation",
@@ -3959,9 +4097,9 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # the stored Studio alias. Matching only the alias let an approve sent
         # under the name we publish validate, fall through to the terminal
         # `else`, and return 200 having recorded nothing and spawned nothing.
-        approvals = _apply_gate_approval(state, gate)
-        await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
-        await _spawn_pipeline_phase_job(
+        approvals = apply_checkpoint_projection(state, gate)
+        await sync_checkpoint_projection(project_id, approvals, current_gate=None)
+        await spawn_checkpoint_job(
             "preproduction_build",
             3,
             display_name="Spatial Scene Plan",
@@ -3984,10 +4122,10 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         renders_frames = _frame_render_scope_active()
         if renders_frames:
             await require_media_spend("frames", defer_authoring_binding=True)
-        approvals = _apply_gate_approval(state, gate)
-        await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+        approvals = apply_checkpoint_projection(state, gate)
+        await sync_checkpoint_projection(project_id, approvals, current_gate=None)
         if renders_frames:
-            await _spawn_pipeline_phase_job(
+            await spawn_checkpoint_job(
                 "frame_generation",
                 5,
                 display_name="Story Atom Frame Images",
@@ -4067,16 +4205,16 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             # satisfy the base artifacts while state variants, age plates, and
             # sublocation tour grids still need rendering. The render itself
             # skips everything that already exists, so re-running is cheap.
-            await _sync_checkpoint_state_to_supabase(
+            await sync_checkpoint_projection(
                 project_id,
                 approvals,
                 current_gate="references" if not approvals.get("referencesApprovedAt") else None,
             )
             return await _workspace_snapshot_async(project_id)
         if references_gate and existing_approvals.get("preAssetsApprovedAt") and phase4_manifest_complete:
-            approvals = _apply_gate_approval(state, gate)
+            approvals = apply_checkpoint_projection(state, gate)
             next_gate = "script" if direct_pipeline else None
-            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=next_gate)
+            await sync_checkpoint_projection(project_id, approvals, current_gate=next_gate)
             if completed_script_is_current:
                 # Replaying an already-recorded References approval must not
                 # restore Story Atom to the Stage-3 checkpoint and erase the
@@ -4085,7 +4223,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 # completed row post-dates every relevant invalidation, and no
                 # queue mutation or provider spend is needed.
                 return await _workspace_snapshot_async(project_id)
-            await _spawn_pipeline_phase_job(
+            await spawn_checkpoint_job(
                 "script_generation" if direct_pipeline else "frame_generation",
                 5,
                 display_name="Script Authoring" if direct_pipeline else "Story Atom Frame Images",
@@ -4104,17 +4242,17 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 approvals.pop("referencesApprovedAt", None)
             state["approvals"] = approvals
             _save_workspace_state_file(state)
-            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
-            await _spawn_pipeline_phase_job(
+            await sync_checkpoint_projection(project_id, approvals, current_gate=None)
+            await spawn_checkpoint_job(
                 "reference_build",
                 4,
                 display_name="Entity Reference Rendering",
             )
         else:
-            approvals = _apply_gate_approval(state, gate)
+            approvals = apply_checkpoint_projection(state, gate)
             next_gate = "script" if direct_pipeline else None
-            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=next_gate)
-            await _spawn_pipeline_phase_job(
+            await sync_checkpoint_projection(project_id, approvals, current_gate=next_gate)
+            await spawn_checkpoint_job(
                 "script_generation" if direct_pipeline else "frame_generation",
                 5,
                 display_name="Script Authoring" if direct_pipeline else "Story Atom Frame Images",
@@ -4168,12 +4306,12 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             )
             if readiness_error:
                 raise HTTPException(status_code=409, detail=readiness_error)
-        approvals = _apply_gate_approval(state, gate)
-        await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+        approvals = apply_checkpoint_projection(state, gate)
+        await sync_checkpoint_projection(project_id, approvals, current_gate=None)
         # The video gate's spec continuation is export. Enqueue it in the
         # approval request itself so progress does not depend on a later
         # workspace GET happening to run the catch-up router.
-        await _spawn_pipeline_phase_job(
+        await spawn_checkpoint_job(
             "export",
             7,
             **_pipeline_spawn_kwargs("export", 7),
@@ -4199,7 +4337,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             },
         )
 
-    return await _gate_approve_response(project_id, gate=normalized_gate)
+    return await checkpoint_response(project_id, gate=normalized_gate)
 
 
 _chat_runtime = _sidecar_chat_runtime.SidecarChatRuntime(
@@ -4340,6 +4478,7 @@ async def _spawn_pipeline_phase_job(
     target_media_style: str | None = None,
     pin_dispatch_revision: bool = True,
     production_run_id: str | None = None,
+    approval_authority: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     retry_targets = tuple(
         dict.fromkeys(
@@ -4657,6 +4796,47 @@ async def _spawn_pipeline_phase_job(
     _owner_ctx = current_request_user_ctx()
     _owner_user_id = _owner_ctx.get("id") or None
     _owner_email = _owner_ctx.get("email") or None
+    if _queue_execution_enabled() and job_name not in {"atom_outline", "production_stop"}:
+        from web.checkpoint_authority import read_authority
+        if approval_authority is None:
+            # Recovery/catch-up can consume an existing durable grant. It may
+            # never manufacture one from cached timestamps or graph facts.
+            authority = await read_authority(
+                get_projects_persistence(supabase_http_client), project_id,
+                str(_owner_user_id or ""),
+            )
+            entry = (authority.get("admissions") or {}).get(job_name) or {}
+            if entry.get("state") in {"pending", "admitted"}:
+                approval_authority = entry.get("admission")
+        if approval_authority is None:
+            raise HTTPException(409, detail={
+                "error": "checkpoint_reconciliation_needed",
+                "message": "This operation has no current reviewed approval. Refresh and reconcile its review.",
+            })
+        revision_payload["approval_authority"] = approval_authority
+        queued_persistence = get_pipeline_jobs_persistence(supabase_http_client)
+        existing_bound = await queued_persistence.get_pipeline_job(project_id, job_name)
+        if isinstance(existing_bound, dict):
+            existing_admission = (existing_bound.get("payload") or {}).get("approval_authority") or {}
+            if (existing_admission.get("command_id") == approval_authority.get("command_id")
+                    and existing_bound.get("status") in {"queued", "running", "complete"}
+                    and not existing_bound.get("cancel_requested")):
+                # Same approved intent is recovery of the existing job. Return
+                # before pricing/reservations; never reset purchased outputs.
+                return {
+                    "id": existing_bound["id"], "name": job_name,
+                    "status": existing_bound["status"],
+                    "progress": existing_bound.get("progress") or 0,
+                    "message": existing_bound.get("message") or "Approved operation already admitted",
+                    "activePhase": existing_bound.get("active_phase") or target_phase,
+                    "targetPhase": existing_bound.get("target_phase") or target_phase,
+                    "idempotentReplay": True,
+                }
+            if existing_bound.get("status") == "running" and existing_bound.get("cancel_requested"):
+                raise HTTPException(409, detail={
+                    "error": "job_cancel_in_progress",
+                    "message": "The previous operation is stopping. Retry this command after it finishes.",
+                })
 
     # Queue-state guards run BEFORE the quota and credit gates below, and they
     # have to stay there.
@@ -4688,7 +4868,9 @@ async def _spawn_pipeline_phase_job(
             )
 
         _existing_active = next(
-            (row for row in _existing_rows if str(row.get("job_key") or "") == job_name),
+            (row for row in _existing_rows if str(row.get("job_key") or "") == job_name
+             and not (approval_authority is not None and row.get("status") == "queued"
+                      and row.get("cancel_requested"))),
             None,
         )
         if _existing_active is not None:
@@ -4755,6 +4937,20 @@ async def _spawn_pipeline_phase_job(
                         "dead_lettered_at": str(_existing_payload.get("dead_lettered_at") or ""),
                     },
                 )
+
+    if _queue_execution_enabled() and approval_authority is not None:
+        # Every queue entrance, including cold-pod catch-up and exact command
+        # replay, establishes the same idempotent paid grant before admission.
+        # A receipt can survive a crash between command commit and this step.
+        from pipeline.media.items import paid_stage_scopes_for_job
+        for paid_stage, paid_only in paid_stage_scopes_for_job(
+            PROJECT_DIR, job_name, only=retry_targets or None,
+        ):
+            await _authorize_paid_stage_spend(
+                PROJECT_DIR, paid_stage,
+                gate_name=str(approval_authority["required_gate"]), only=paid_only,
+                defer_authoring_binding=True, approval_authority=approval_authority,
+            )
 
     # Admin Console quota gate: refuse to spawn a phase job if the owning
     # team is already over its monthly jobs / tokens / cost ceiling. The
@@ -6162,6 +6358,7 @@ async def _production_run_bootstrap(project_id: str) -> dict:
 
 
 app.include_router(create_production_run_router(ProductionRunRouteDependencies(
+    canonical_checkpoint_authority=_queue_execution_enabled,
     web_build_revision=_service_build_revision,
     assert_project=_assert_project,
     current_actor_id=lambda: str(current_request_user_ctx().get("id") or ""),
@@ -6177,6 +6374,7 @@ app.include_router(
             continue_workflow_gate=_continue_workflow_gate,
             spawn_pipeline_phase_job=_spawn_pipeline_phase_job,
             current_actor_id=lambda: str(current_request_user_ctx().get("id") or ""),
+            canonical_checkpoint_authority=True,
         )
     )
 )
@@ -6267,6 +6465,7 @@ app.include_router(
             target_phase_threshold_for_gate_revoke=_target_phase_threshold_for_gate_revoke,
             mark_pipeline_invalidation=mark_pipeline_invalidation,
             record_approval_revocations=_record_checkpoint_approval_revocations,
+            checkpoint_command=_checkpoint_command,
             active_queue_jobs=_active_queue_jobs,
             cancel_queue_job=_cancel_queue_job,
             log_exception=log_exception_with_context,
@@ -6360,6 +6559,7 @@ app.include_router(
     create_frame_review_router(
         FrameReviewRouteDependencies(
             assert_project=_assert_project,
+            assert_edit_authority=_assert_checkpoint_edit_authority,
             production_output=_production_output,
             production_export=_production_export,
             refresh_project_scaffold=_refresh_project_scaffold,
@@ -6394,6 +6594,7 @@ app.include_router(
     create_timeline_router(
         TimelineRouteDependencies(
             assert_project=_assert_project,
+            assert_edit_authority=_assert_checkpoint_edit_authority,
             production_output=_production_output,
             workspace_snapshot=_workspace_snapshot,
             continue_workflow_gate=_continue_workflow_gate,

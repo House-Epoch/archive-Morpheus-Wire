@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
+from web.checkpoint_authority import CheckpointCommand
 
 from pipeline.export_archives import (
     IMAGE_EXTENSIONS,
@@ -49,6 +50,7 @@ class FrameReviewRouteDependencies:
     log_exception: Callable[..., None]
     production_output: Callable[[str], Awaitable[dict[str, Any] | None]] | None = None
     production_export: Callable[[str, str, str | None], Awaitable[dict[str, Any] | None]] | None = None
+    assert_edit_authority: Callable[[str], Awaitable[None]] | None = None
 
 
 # Retained aliases: the zip assembly moved to pipeline/export_archives.py so
@@ -644,8 +646,9 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         return deps.workspace_snapshot(project_id)["storyboardFrames"]
 
     @router.post("/api/projects/{project_id}/storyboard/approve")
-    async def approve_project_storyboard(project_id: str) -> Any:
-        snapshot = await deps.continue_workflow_gate(project_id, "references")
+    async def approve_project_storyboard(project_id: str, command: CheckpointCommand | None = None) -> Any:
+        kwargs = {"command": command} if command is not None else {}
+        snapshot = await deps.continue_workflow_gate(project_id, "references", **kwargs)
         return snapshot["storyboardFrames"]
 
     @router.post("/api/projects/{project_id}/storyboard/{frame_id}/upload")
@@ -655,6 +658,8 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         image: UploadFile = File(...),
     ) -> dict[str, str]:
         project_dir = deps.assert_project(project_id)
+        if deps.assert_edit_authority:
+            await deps.assert_edit_authority(project_id)
         target = deps.frame_upload_path(project_dir, frame_id, image.filename or ".png")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(await image.read())

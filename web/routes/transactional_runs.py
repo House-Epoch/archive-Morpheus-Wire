@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
+from web.checkpoint_authority import CheckpointCommand
 
 from pipeline.kernel.workflow_ledger import (
     LEDGER_REL_PATH,
@@ -21,6 +22,7 @@ class TransactionalApprovalRequest(BaseModel):
     decision: str = "approved"
     graphContentHash: str = ""
     feedback: str = Field(default="", max_length=8000)
+    command: CheckpointCommand | None = None
 
 
 class TransactionalRestartRequest(BaseModel):
@@ -34,6 +36,7 @@ class TransactionalRunRouteDependencies:
     continue_workflow_gate: Callable[[str, str], Awaitable[dict[str, Any]]]
     spawn_pipeline_phase_job: Callable[..., Awaitable[dict[str, Any]]]
     current_actor_id: Callable[[], str] = lambda: ""
+    canonical_checkpoint_authority: bool = False
 
 
 _GATE_ALIASES = {
@@ -112,6 +115,19 @@ def create_transactional_run_router(deps: TransactionalRunRouteDependencies) -> 
                     f"{MAX_APPROVAL_IDEMPOTENCY_KEY_CHARS} characters"
                 ),
             )
+        if deps.canonical_checkpoint_authority:
+            if decision != "approved":
+                raise HTTPException(422, "Use the canonical project change-request endpoint")
+            from uuid import UUID, uuid5, NAMESPACE_URL
+            if req.command is None:
+                from web.checkpoint_authority import require_command
+                require_command(None)
+            expected_command_id = uuid5(NAMESPACE_URL, f"morpheus:{project_id}:{run_id}:{normalized_idempotency_key}")
+            if UUID(str(req.command.commandId)) != expected_command_id:
+                raise HTTPException(409, "Command identity must bind this run and Idempotency-Key")
+            workspace = await deps.continue_workflow_gate(project_id, normalized_gate, command=req.command)
+            return {"approval": workspace.get("checkpointCommand"), "workspace": workspace,
+                    "idempotentReplay": bool(workspace.get("approvalCommandReplayed"))}
         ledger = _ledger(project_dir, project_id, run_id)
         try:
             existing = ledger.approval_by_idempotency(

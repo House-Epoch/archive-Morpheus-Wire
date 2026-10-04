@@ -125,7 +125,7 @@ def test_target_phase_threshold_for_gate_revoke_maps_downstream_work() -> None:
 
 def test_apply_gate_approval_updates_state_and_persists() -> None:
     saved: list[dict[str, Any]] = []
-    state: dict[str, Any] = {"approvals": {"skeletonApprovedAt": "old"}}
+    state: dict[str, Any] = {"approvals": {"skeletonApprovedAt": "old", "preAssetsApprovedAt": "cast-reviewed"}}
 
     approvals = apply_gate_approval(
         state,
@@ -136,28 +136,20 @@ def test_apply_gate_approval_updates_state_and_persists() -> None:
 
     assert approvals == {
         "skeletonApprovedAt": "old",
-        "preAssetsApprovedAt": "2026-05-14T12:00:00+00:00",
+        "preAssetsApprovedAt": "cast-reviewed",
         "referencesApprovedAt": "2026-05-14T12:00:00+00:00",
     }
     assert state["approvals"] == approvals
     assert saved == [{"approvals": approvals}]
 
 
-def test_apply_gate_approval_backfills_prior_gate_approvals() -> None:
-    approvals = apply_gate_approval(
-        {"approvals": {}},
-        "timeline",
-        save_workspace_state_file=lambda _item: None,
-        now_iso=lambda: "2026-05-14T12:00:00+00:00",
-    )
-
-    assert approvals == {
-        "skeletonApprovedAt": "2026-05-14T12:00:00+00:00",
-        "preAssetsApprovedAt": "2026-05-14T12:00:00+00:00",
-        "referencesApprovedAt": "2026-05-14T12:00:00+00:00",
-        "scriptApprovedAt": "2026-05-14T12:00:00+00:00",
-        "timelineApprovedAt": "2026-05-14T12:00:00+00:00",
-    }
+def test_apply_gate_approval_requires_reconciliation_without_prior_reviews() -> None:
+    state = {"approvals": {}}
+    saved = []
+    with pytest.raises(ValueError, match="reconciliation required"):
+        apply_gate_approval(state, "timeline", save_workspace_state_file=saved.append)
+    assert state == {"approvals": {}}
+    assert saved == []
 
 
 def test_apply_gate_approval_rejects_unknown_gate() -> None:

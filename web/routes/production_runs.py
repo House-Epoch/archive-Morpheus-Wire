@@ -5,10 +5,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from pipeline.production.runs import (
     ProductionRunError,
@@ -80,6 +80,20 @@ class StageRequest(StrictRequest):
     # Numerical run caps are distinct from the item authorization and its
     # revision. Require owner acknowledgment again for each paid stage.
     authorize: Literal[True]
+    approvalAuthority: dict[str, Any] | None = None
+
+    @field_validator('approvalAuthority')
+    @classmethod
+    def validate_checkpoint_admission(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        UUID(str(value.get('command_id') or ''))
+        revision = value.get('revision')
+        if (not isinstance(revision, int) or isinstance(revision, bool) or revision < 0
+                or value.get('required_gate') not in {'skeleton', 'pre_assets', 'references', 'script', 'timeline', 'video'}
+                or not isinstance(value.get('source_assets'), list)):
+            raise ValueError('Current checkpoint admission is required')
+        return value
 
 
 @dataclass(frozen=True)
@@ -91,6 +105,7 @@ class ProductionRunRouteDependencies:
     spawn_pipeline_phase_job: Callable[..., Awaitable[dict[str, Any]]]
     bootstrap: Callable[[str], Awaitable[dict[str, Any]]]
     web_build_revision: Callable[[], str]
+    canonical_checkpoint_authority: Callable[[], bool] | None = None
 
 
 def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRouter:
@@ -408,6 +423,12 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
     async def stage(project_id: str, run_id: UUID, req: StageRequest) -> dict:
         try:
             runs, actor = service(project_id)
+            if (deps.canonical_checkpoint_authority and deps.canonical_checkpoint_authority()
+                    and req.approvalAuthority is None):
+                raise HTTPException(428, detail={
+                    'error': 'checkpoint_command_required',
+                    'message': 'Review and approve this checkpoint before continuing production.',
+                })
             row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
             await current_revision(project_id, req.authoring_revision)
             if row['version'] != req.expected_version:
@@ -425,16 +446,20 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             if req.stage != 'prepare':
                 # The grant is exact-revision only. An existing deferred legacy
                 # grant cannot authorize this new director path.
-                stage_authorization_id = str(uuid4())
+                stage_authorization_id = str(uuid5(NAMESPACE_URL,
+                    f"morpheus:stage-grant:{run_id}:{req.stage}:{req.approvalAuthority['command_id']}")) \
+                    if req.approvalAuthority is not None else str(uuid4())
                 await runs.client.create_media_execution_authorization(
                     authorization_id=stage_authorization_id,
                     project_id=project_id, stage=req.stage, authoring_revision=req.authoring_revision,
                     actor_id=actor, estimated_max_usd=0.0, defer_authoring_binding=False,
                     idempotency_key=f'ms:{run_id}:{req.stage}:{stage_authorization_id}',
                     metadata={'mode': 'ms.director', 'production_run_id': str(run_id),
-                              'budget_revision': row['context']['revision_stamp']['budget_revision']})
+                              'budget_revision': row['context']['revision_stamp']['budget_revision'],
+                              **({'approval_authority': req.approvalAuthority} if req.approvalAuthority else {})})
             queued = await deps.spawn_pipeline_phase_job(job_key, phase, expected_authoring_revision=req.authoring_revision,
-                production_run_id=str(run_id), display_name='Production preparation' if req.stage == 'prepare' else None)
+                production_run_id=str(run_id), display_name='Production preparation' if req.stage == 'prepare' else None,
+                approval_authority=req.approvalAuthority)
             return queued
         except HTTPException:
             raise

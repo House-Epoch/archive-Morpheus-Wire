@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
+from web.checkpoint_authority import CheckpointCommand
 
 
 class TimelineFrameUpdateRequest(BaseModel):
@@ -66,6 +67,7 @@ class TimelineRouteDependencies:
     ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
     record_timeline_selection: Callable[..., bool] | None = None
     production_output: Callable[[str], Awaitable[dict[str, Any] | None]] | None = None
+    assert_edit_authority: Callable[[str], Awaitable[None]] | None = None
 
 
 def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
@@ -94,8 +96,9 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
         return snapshot["timelineFrames"]
 
     @router.post("/api/projects/{project_id}/timeline/approve")
-    async def approve_project_timeline(project_id: str) -> Any:
-        snapshot = await deps.continue_workflow_gate(project_id, "timeline")
+    async def approve_project_timeline(project_id: str, command: CheckpointCommand | None = None) -> Any:
+        kwargs = {"command": command} if command is not None else {}
+        snapshot = await deps.continue_workflow_gate(project_id, "timeline", **kwargs)
         return snapshot["timelineFrames"]
 
     @router.put("/api/projects/{project_id}/timeline/beats/{beat_id}/hero-frame")
@@ -105,6 +108,8 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
         req: HeroFrameSelectionRequest,
     ) -> dict[str, Any]:
         deps.assert_project(project_id)
+        if deps.assert_edit_authority:
+            await deps.assert_edit_authority(project_id)
         snapshot = deps.workspace_snapshot(project_id)
         beat_set = next(
             (item for item in snapshot.get("beatFrameSets") or [] if item.get("beatId") == beat_id),
@@ -154,6 +159,8 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
         req: TimelineFrameUpdateRequest,
     ) -> dict[str, Any]:
         deps.assert_project(project_id)
+        if deps.assert_edit_authority:
+            await deps.assert_edit_authority(project_id)
         overrides = deps.timeline_overrides()
         snapshot_before = deps.workspace_snapshot(project_id)
         current_frame = next((item for item in snapshot_before["timelineFrames"] if item["id"] == frame_id), None)
@@ -223,6 +230,8 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
     @router.post("/api/projects/{project_id}/timeline/{frame_id}/regenerate")
     async def regenerate_project_timeline_frame(project_id: str, frame_id: str) -> Any:
         deps.assert_project(project_id)
+        if deps.assert_edit_authority:
+            await deps.assert_edit_authority(project_id)
         overrides = deps.timeline_overrides()
         expanded = next((item for item in overrides.get("expandedFrames") or [] if item.get("id") == frame_id), None)
         source_frame_id = expanded.get("sourceFrameId") if expanded else frame_id
@@ -263,6 +272,8 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
     @router.delete("/api/projects/{project_id}/timeline/{frame_id}")
     async def remove_project_timeline_frame(project_id: str, frame_id: str) -> dict[str, bool]:
         deps.assert_project(project_id)
+        if deps.assert_edit_authority:
+            await deps.assert_edit_authority(project_id)
         overrides = deps.timeline_overrides()
         snapshot = deps.workspace_snapshot(project_id)
         current_frame = next((item for item in snapshot["timelineFrames"] if item["id"] == frame_id), None)
@@ -294,6 +305,8 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
         req: TimelineExpandRequest,
     ) -> list[dict[str, Any]]:
         deps.assert_project(project_id)
+        if deps.assert_edit_authority:
+            await deps.assert_edit_authority(project_id)
         direction = "before" if str(req.direction).lower() == "before" else "after"
         timeline = deps.workspace_snapshot(project_id)["timelineFrames"]
         source_frame = next((item for item in timeline if item["id"] == frame_id), None)
@@ -332,6 +345,8 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
         req: TimelineDialogueUpdateRequest,
     ) -> dict[str, Any]:
         deps.assert_project(project_id)
+        if deps.assert_edit_authority:
+            await deps.assert_edit_authority(project_id)
         overrides = deps.timeline_overrides()
         if req.text is not None:
             deps.set_timeline_dialogue_override(dialogue_id, "text", req.text, overrides)
@@ -359,6 +374,8 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
         req: TimelineFrameEditRequest,
     ) -> Any:
         deps.assert_project(project_id)
+        if deps.assert_edit_authority:
+            await deps.assert_edit_authority(project_id)
         if not req.prompt.strip():
             raise HTTPException(status_code=400, detail="Edit prompt is required")
 
@@ -407,6 +424,8 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
         image: UploadFile = File(...),
     ) -> dict[str, str]:
         project_dir = deps.assert_project(project_id)
+        if deps.assert_edit_authority:
+            await deps.assert_edit_authority(project_id)
         target = deps.frame_upload_path(project_dir, frame_id, image.filename or ".png")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(await image.read())
