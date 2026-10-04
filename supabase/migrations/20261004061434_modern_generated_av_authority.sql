@@ -1809,7 +1809,7 @@ begin
           (case input_count when 1 then 'opening_anchor' else 'closing_anchor' end))
       or (p_expected_intent->>'operation'='reference-to-video'
         and input_row->>'role' not in ('identity','state','place','look',
-          'previous_frame','action_beat','storyboard'))
+          'previous_frame','action_beat','storyboard','opening_anchor','closing_anchor'))
       or not exists(select 1 from jsonb_array_elements(decision.selected_moments) selected
         join public.morpheuswire_production_director_moments moment
           on moment.run_id=b.id and moment.id=(selected->>'moment_id')::uuid
