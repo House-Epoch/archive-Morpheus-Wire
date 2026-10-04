@@ -93,17 +93,28 @@ async def _resolve_user_or_401(request: Request, deps: GatewayProfileDependencie
     return user
 
 
+def _validated_profile_row(rows: Any, *, user_id: str, detail: str = "profile_unavailable") -> dict[str, Any] | None:
+    if not isinstance(rows, list) or len(rows) > 1:
+        raise HTTPException(status_code=503, detail=detail)
+    if not rows:
+        return None
+    row = rows[0]
+    if not isinstance(row, dict) or str(row.get("user_id") or "") != user_id:
+        raise HTTPException(status_code=503, detail=detail)
+    return row
+
+
 async def _fetch_profile_row(user_id: str) -> dict[str, Any] | None:
     try:
         rows = await _pgrest_service_get(
             "user_profiles",
             params={"select": PROFILE_SELECT, "user_id": f"eq.{user_id}", "limit": "1"},
         )
-    except HTTPException:
-        return None
-    if isinstance(rows, list) and rows:
-        return rows[0]
-    return None
+    except (HTTPException, httpx.HTTPError, ValueError) as exc:
+        # An unavailable read is not evidence that the user never saved a
+        # profile. In particular, do not let PATCH interpret it as INSERT.
+        raise HTTPException(status_code=503, detail="profile_unavailable") from exc
+    return _validated_profile_row(rows, user_id=user_id)
 
 
 async def fetch_profile_for_bootstrap(user_id: str) -> dict[str, Any]:
@@ -168,12 +179,15 @@ async def patch_profile(request: Request, *, deps: GatewayProfileDependencies) -
             params={"user_id": f"eq.{user_id}"},
         )
 
-    row = rows[0] if isinstance(rows, list) and rows else None
+    row = _validated_profile_row(rows, user_id=user_id, detail="profile_update_unconfirmed")
     if row is None:
         deps.gateway_log(logging.WARNING, "profile_update_returned_no_rows", user_id=user_id)
         # Fall back to fetching the row so the client always sees the
         # current persisted state.
         row = await _fetch_profile_row(user_id)
+
+    if row is None or any(row.get(field) != value for field, value in patch.items()):
+        raise HTTPException(status_code=503, detail="profile_update_unconfirmed")
 
     return {"profile": _serialize_profile(row, user_id=user_id)}
 
@@ -273,9 +287,12 @@ async def upload_avatar(
             params={"user_id": f"eq.{user_id}"},
         )
 
-    row = rows[0] if isinstance(rows, list) and rows else None
+    row = _validated_profile_row(rows, user_id=user_id, detail="profile_update_unconfirmed")
     if row is None:
         row = await _fetch_profile_row(user_id)
+
+    if row is None or row.get("avatar_url") != public_url:
+        raise HTTPException(status_code=503, detail="profile_update_unconfirmed")
 
     return {"profile": _serialize_profile(row, user_id=user_id), "avatar_url": public_url}
 
@@ -319,9 +336,11 @@ async def delete_avatar(
         body={"avatar_url": None},
         params={"user_id": f"eq.{user_id}"},
     )
-    row = rows[0] if isinstance(rows, list) and rows else None
+    row = _validated_profile_row(rows, user_id=user_id, detail="profile_update_unconfirmed")
     if row is None:
         row = await _fetch_profile_row(user_id)
+    if row is not None and row.get("avatar_url") is not None:
+        raise HTTPException(status_code=503, detail="profile_update_unconfirmed")
     return {"profile": _serialize_profile(row, user_id=user_id)}
 
 

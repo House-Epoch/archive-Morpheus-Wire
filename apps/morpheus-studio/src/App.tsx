@@ -53,6 +53,7 @@ const ObserverView = lazy(() =>
 );
 import { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
 import { configureProfileApi } from './lib/profileApi';
+import { profileBelongsToUser, resolveAccountProfile } from './lib/profileIdentity';
 import { configureEconomyApi } from './lib/economyApi';
 import {
   AUTH_ACTION_PATH,
@@ -848,7 +849,7 @@ function App() {
   useEffect(() => {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<UserProfile>).detail;
-      if (detail && typeof detail === 'object') {
+      if (profileBelongsToUser(detail, sessionRef.current?.user?.id)) {
         setProfileOverride(detail);
       }
     };
@@ -914,11 +915,11 @@ function App() {
     setProfileOverride((current) => {
       if (!current) return current;
       if (!bootstrap?.authenticated) return null;
-      const viewerUserId = bootstrap.profile?.user_id ?? null;
-      if (viewerUserId && current.user_id !== viewerUserId) return null;
+      const viewerUserId = bootstrap.userId ?? bootstrap.profile?.user_id ?? null;
+      if (!viewerUserId || current.user_id !== viewerUserId) return null;
       return current;
     });
-  }, [bootstrap?.authenticated, bootstrap?.profile?.user_id, bootstrap?.viewer?.email]);
+  }, [bootstrap?.authenticated, bootstrap?.userId, bootstrap?.profile?.user_id, bootstrap?.viewer?.email]);
 
   const [email, setEmail] = useState('');
   const [lookup, setLookup] = useState<AuthEmailLookup | null>(null);
@@ -1869,6 +1870,7 @@ function App() {
   }
 
   if (session?.access_token && bootstrap?.viewer.allowed && accessMode !== 'reset_password') {
+    const accountProfile = resolveAccountProfile(bootstrap, session.user.id, profileOverride);
     if (bootstrap.consent?.enforced && !bootstrap.consent.satisfied) {
       return (
         <Suspense fallback={<LoadingScreen message="Loading…" />}>
@@ -1951,9 +1953,10 @@ function App() {
       return (
         <Suspense fallback={<LoadingScreen message="Loading profile…" />}>
           <ProfilePage
+            key={session.user.id}
             viewer={bootstrap.viewer}
             supportEmail={supportEmail}
-            initialProfile={profileOverride ?? bootstrap.profile ?? null}
+            initialProfile={accountProfile}
             initialPrivacyPreferences={bootstrap.privacyPreferences ?? null}
             onBack={() => moveToSurface('studio', true)}
           />
@@ -1982,7 +1985,7 @@ function App() {
     return (
       <StudioRuntime
         viewer={bootstrap.viewer}
-        profile={profileOverride ?? bootstrap.profile ?? null}
+        profile={accountProfile}
         onOpenAdminConsole={() => moveToSurface('admin_console')}
         onOpenLanding={() => moveToSurface('landing')}
         onOpenNewsMore={() => moveToSurface('news_more')}
