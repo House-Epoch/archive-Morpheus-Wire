@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 from web.auth_middleware import SupabaseAuthTransientError
@@ -22,6 +22,7 @@ def _client_for(
     super_admin_emails: set[str] | None = None,
     calls: dict[str, Any] | None = None,
     local_user: dict[str, Any] | None = None,
+    profile: dict[str, Any] | Exception | None = None,
 ) -> TestClient:
     app = FastAPI()
     calls = calls if calls is not None else {}
@@ -58,6 +59,12 @@ def _client_for(
     async def fetch_consent_status(_user_id: str, _email: str) -> dict[str, Any]:
         return {"satisfied": True, "enforced": True, "outstanding": []}
 
+    async def fetch_profile(user_id: str) -> dict[str, Any]:
+        calls["profile_user_id"] = user_id
+        if isinstance(profile, Exception):
+            raise profile
+        return profile or {"user_id": user_id, "display_name": ""}
+
     deps = GatewayAuthDependencies(
         auth_enabled=lambda: enabled,
         supabase_url="https://supabase.test",
@@ -85,6 +92,7 @@ def _client_for(
             "effectiveRole": "basic",
             "allowed": True,
         },
+        fetch_profile=fetch_profile if profile is not None else None,
     )
     register_gateway_auth_routes(app, lambda: deps)
     return TestClient(app)
@@ -232,3 +240,47 @@ def test_auth_bootstrap_surfaces_transient_auth_as_retryable_503() -> None:
 
     assert response.status_code == 503
     assert response.headers["retry-after"] == "2"
+
+
+def test_bootstrap_keeps_authenticated_identity_when_profile_read_fails(monkeypatch) -> None:
+    async def no_grant(_user_id: str) -> None:
+        return None
+
+    monkeypatch.setattr("core.economy.grant_signup_bonus", no_grant)
+    calls: dict[str, Any] = {}
+    client = _client_for(
+        fetch_user={"id": "owner-a", "email": "user@example.com"},
+        profile=HTTPException(status_code=503, detail="private upstream evidence"),
+        calls=calls,
+    )
+
+    response = client.get("/auth/bootstrap", headers={"authorization": "Bearer token-a"})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["authenticated"] is True
+    assert payload["userId"] == "owner-a"
+    assert payload["profileStatus"] == "unavailable"
+    assert "profile" not in payload
+    assert calls["profile_user_id"] == "owner-a"
+    assert "private upstream evidence" not in str(calls["logs"])
+
+
+def test_bootstrap_reads_profile_by_authenticated_id(monkeypatch) -> None:
+    async def no_grant(_user_id: str) -> None:
+        return None
+
+    monkeypatch.setattr("core.economy.grant_signup_bonus", no_grant)
+    calls: dict[str, Any] = {}
+    client = _client_for(
+        fetch_user={"id": "owner-b", "email": "user@example.com"},
+        profile={"user_id": "owner-b", "display_name": "Saved name"},
+        calls=calls,
+    )
+
+    payload = client.get("/auth/bootstrap", headers={"authorization": "Bearer token-b"}).json()
+
+    assert payload["userId"] == "owner-b"
+    assert payload["profileStatus"] == "available"
+    assert payload["profile"]["display_name"] == "Saved name"
+    assert calls["profile_user_id"] == "owner-b"

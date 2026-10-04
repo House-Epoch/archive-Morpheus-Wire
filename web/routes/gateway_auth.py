@@ -326,6 +326,8 @@ async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> 
         "consent": consent,
         "supportEmail": deps.support_email,
     }
+    if user.get("id"):
+        response["userId"] = str(user["id"])
     fetch_improvement_preference = getattr(deps, "fetch_improvement_preference", None)
     if fetch_improvement_preference is not None:
         try:
@@ -344,9 +346,16 @@ async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> 
     if fetch_profile is not None and user_id:
         try:
             response["profile"] = await fetch_profile(str(user_id))
+            response["profileStatus"] = "available"
         except Exception as exc:  # noqa: bare-except-ok
             # Profile fetch is best-effort — never block the bootstrap on it.
-            deps.gateway_log(logging.WARNING, "auth_bootstrap_profile_fetch_failed", error=str(exc))
+            response["profileStatus"] = "unavailable"
+            deps.gateway_log(
+                logging.WARNING,
+                "auth_bootstrap_profile_fetch_failed",
+                user_id=str(user_id),
+                error_type=type(exc).__name__,
+            )
     return response
 
 

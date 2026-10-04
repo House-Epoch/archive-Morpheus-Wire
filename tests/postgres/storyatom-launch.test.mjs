@@ -7,11 +7,13 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 
 let db;
 const migrationFile = '20260930024756_storyatom_launch_intents.sql';
+const guardMigrationFile = '20261004014454_storyatom_launch_contract_null_guards.sql';
 
 before(async () => {
   db = await PGlite.create({ extensions: { pgcrypto } });
   await db.exec(`
-    create extension pgcrypto;
+    create schema extensions;
+    create extension pgcrypto with schema extensions;
     create role anon; create role authenticated; create role service_role;
     create schema auth;
     create table auth.users(id uuid primary key);
@@ -32,10 +34,11 @@ before(async () => {
       fence_version bigint, owner_job_id uuid, owner_worker_name text,
       expires_at timestamptz
     );
-    grant usage on schema public, auth to service_role;
+    grant usage on schema public, auth, extensions to service_role;
     grant select, insert, update on all tables in schema public, auth to service_role;
   `);
   await db.exec(await readFile(new URL(`../../supabase/migrations/${migrationFile}`, import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL(`../../supabase/migrations/${guardMigrationFile}`, import.meta.url), 'utf8'));
   await db.exec('set role service_role');
 });
 
@@ -166,6 +169,45 @@ test('creating projects, wrong owners, and changed asset identities cannot produ
   await db.query('update public.morpheuswire_project_assets set storage_object_path=$1 where id=$2',
     ['wrong/object', mismatch.assets[0].assetId]);
   await assert.rejects(authorize(mismatch), /storyatom_launch_stale_inputs/);
+});
+
+test('missing or nullable receipt fields cannot authorize a launch from otherwise valid assets', async () => {
+  for (const field of ['creationContract', 'version', 'state', 'confirmedAssets']) {
+    for (const value of ['missing', 'null']) {
+      const f = await setup();
+      const result = await db.query('select manifest_summary from public.user_projects where id=$1',
+        [f.project]);
+      const summary = result.rows[0].manifest_summary;
+      const target = field === 'creationContract' ? summary : summary.creationContract;
+      if (value === 'missing') delete target[field];
+      else target[field] = null;
+      await db.query('update public.user_projects set manifest_summary=$2 where id=$1',
+        [f.project, summary]);
+      await assert.rejects(f.create(), /storyatom_launch_project_not_ready/, `${field}: ${value}`);
+      const intents = await db.query(
+        'select count(*)::integer as count from public.morpheuswire_storyatom_launch_intents where project_id=$1',
+        [f.project]);
+      assert.equal(intents.rows[0].count, 0);
+    }
+  }
+});
+
+test('anonymous and authenticated callers cannot create or claim service-owned launch authority', async () => {
+  const f = await setup();
+  f.intent = await f.create();
+  await installClaim(f);
+  for (const role of ['anon', 'authenticated']) {
+    await db.exec(`set role ${role}`);
+    try {
+      await assert.rejects(f.create(), /permission denied/);
+      await assert.rejects(claim(f), /permission denied/);
+      await assert.rejects(authorize(f), /permission denied/);
+      await assert.rejects(db.query('select id from public.morpheuswire_storyatom_launch_intents'),
+        /permission denied/);
+    } finally {
+      await db.exec('set role service_role');
+    }
+  }
 });
 
 test('two concurrent claims for one intent yield exactly one winner', async () => {

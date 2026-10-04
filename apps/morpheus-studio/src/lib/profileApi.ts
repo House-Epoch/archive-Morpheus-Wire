@@ -15,12 +15,20 @@ function authHeaders(): Record<string, string> {
   return headers;
 }
 
+function confirmedProfile(payload: unknown): UserProfile {
+  const profile = (payload as { profile?: UserProfile } | null)?.profile;
+  if (!profile || typeof profile !== 'object' || typeof profile.user_id !== 'string' || !profile.user_id
+    || typeof profile.display_name !== 'string' || typeof profile.social_handle !== 'string') {
+    throw new Error('Could not confirm your saved profile. Reload and try again.');
+  }
+  return profile;
+}
+
 export async function fetchProfile(signal?: AbortSignal): Promise<UserProfile | null> {
   const response = await fetchWithTimeout('/api/profile', { headers: authHeaders(), signal });
   if (response.status === 401) return null;
   if (!response.ok) throw new Error(`Profile API ${response.status}`);
-  const payload = (await response.json()) as { profile?: UserProfile };
-  return payload.profile ?? null;
+  return confirmedProfile(await response.json());
 }
 
 export interface ProfileUpdate {
@@ -70,9 +78,8 @@ export async function updateProfile(patch: ProfileUpdate): Promise<UserProfile |
     const message = await response.text().catch(() => '');
     throw new Error(message || `Profile update failed (${response.status})`);
   }
-  const payload = (await response.json()) as { profile?: UserProfile };
-  const next = payload.profile ?? null;
-  if (next) broadcastProfile(next);
+  const next = confirmedProfile(await response.json());
+  broadcastProfile(next);
   return next;
 }
 
@@ -95,9 +102,8 @@ export async function uploadAvatar(file: File): Promise<UserProfile | null> {
     const message = await response.text().catch(() => '');
     throw new Error(message || `Avatar upload failed (${response.status})`);
   }
-  const payload = (await response.json()) as { profile?: UserProfile };
-  const next = payload.profile ?? null;
-  if (next) broadcastProfile(next);
+  const next = confirmedProfile(await response.json());
+  broadcastProfile(next);
   return next;
 }
 
@@ -110,9 +116,8 @@ export async function deleteAvatar(): Promise<UserProfile | null> {
     const message = await response.text().catch(() => '');
     throw new Error(message || `Avatar delete failed (${response.status})`);
   }
-  const payload = (await response.json()) as { profile?: UserProfile };
-  const next = payload.profile ?? null;
-  if (next) broadcastProfile(next);
+  const next = confirmedProfile(await response.json());
+  broadcastProfile(next);
   return next;
 }
 

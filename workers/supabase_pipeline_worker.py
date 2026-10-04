@@ -4725,6 +4725,12 @@ async def _requeue_transient_supabase_job(
     project_dir: Path | None = None,
     requeue_message: str | None = None,
 ) -> bool:
+    if _authorized_initial_storyatom_launch(job):
+        log_event(
+            LOGGER, logging.WARNING, "worker_initial_launch_retry_refused",
+            project_id=project_id, job_key=job_key, reason=reason,
+        )
+        return False
     current = None
     try:
         current = await _current_job_row(persistence, project_id, job_key)
@@ -6904,6 +6910,8 @@ def _payload_for_recovered_claim(
 def _automatic_checkpoint_retry_policy(
     failure_cause: str,
     payload: dict[str, Any] | None,
+    *,
+    launch_invocation_authorized: bool = False,
 ) -> tuple[str, int, int] | None:
     """Return ``(counter_key, next_attempt, limit)`` for a safe retry.
 
@@ -6911,6 +6919,11 @@ def _automatic_checkpoint_retry_policy(
     known transient, or its bounded budget is exhausted. Keeping the decision
     pure makes reconnect behavior deterministic and directly testable.
     """
+    # An initial durable launch permit is terminal once invocation is
+    # authorized. Requeueing its same immutable intent can never dispatch
+    # again, and conceals the original failure behind a rejected claim.
+    if launch_invocation_authorized:
+        return None
     limit = _AUTOMATIC_CHECKPOINT_RETRY_LIMITS.get(failure_cause)
     if limit is None:
         return None
@@ -8375,15 +8388,12 @@ async def _verify_project_creation_hydration(
                 or row.get("storage_object_path") != identity.get("objectPath")):
             invalid.append(rel)
             continue
-        # Editable source inputs may be replaced after project creation. The
-        # receipt proves the original identity; current index rows prove the
-        # authoritative replacement. Never accept scratch that matches neither.
+        # The receipt establishes the owner and input storage paths. Source
+        # and manifest uploads upsert by project/logical path, retaining the
+        # asset id when authorized edits change bytes. Verify scratch against
+        # the current durable index rather than the immutable create checksum.
         current_sha = str(row.get("checksum_sha256") or "")
         current_size = row.get("byte_size")
-        if row.get("id") == identity.get("assetId"):
-            if current_sha != identity.get("sha256") or current_size != identity.get("byteSize"):
-                invalid.append(rel)
-                continue
         try:
             content = (project_dir / rel).read_bytes()
         except OSError:
@@ -8492,6 +8502,67 @@ async def _claim_durable_storyatom_launch_intent(
     ):
         raise RuntimeError("storyatom_launch_contract_invalid: durable intent is not executable")
     return intent
+
+
+_STORYATOM_LAUNCH_FAILURE_CODES = frozenset({
+    "storyatom_launch_intent_missing",
+    "storyatom_launch_fence_missing",
+    "storyatom_launch_stale_inputs",
+    "storyatom_launch_claim_rejected",
+    "storyatom_launch_contract_invalid",
+    "storyatom_launch_assets_mismatch",
+    "storyatom_launch_authorization_unavailable",
+    "storyatom_launch_fence_lost",
+})
+
+
+def _worker_supervisor_failure_cause(exc: BaseException) -> str:
+    """Preserve known pre-subprocess contract failures in durable diagnostics."""
+    detail = str(exc)
+    code = detail.split(":", 1)[0].strip()
+    if code in _STORYATOM_LAUNCH_FAILURE_CODES:
+        return code
+    if "worker_hydrate_incomplete" in detail:
+        return "worker_hydrate_incomplete"
+    if "worker_prerequisite_incomplete" in detail:
+        return "worker_prerequisite_incomplete"
+    return "worker_exception"
+
+
+def _authorized_initial_storyatom_launch(job: dict[str, Any]) -> bool:
+    """Only this worker's successful durable authorization establishes the fact."""
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    intent_id = str(payload.get("storyatom_launch_intent_id") or "").strip()
+    return bool(
+        str(job.get("project_id") or "").startswith("project_")
+        and job.get("job_key") == "atom_outline"
+        and intent_id
+        and job.get("_storyatom_launch_invocation_authorized") == intent_id
+    )
+
+
+def _initial_launch_reconciliation_payload(
+    job: dict[str, Any], payload: dict[str, Any], *, reason: str,
+) -> dict[str, Any]:
+    """Retain the original failure evidence while refusing another invocation."""
+    result = dict(payload)
+    result.setdefault("failure_cause", reason)
+    result.update({
+        "storyatom_launch_intent_id": str((job.get("payload") or {}).get("storyatom_launch_intent_id") or ""),
+        "retryable": False,
+        "requires_user_input": False,
+        "recovery_mode": "system",
+        "repair_classification": "launch_outcome_reconciliation",
+        "resolutionAction": "reconcile_launch_outcome",
+        "launchRecoveryBlocked": {"reason": reason, "invocationAuthorized": True},
+    })
+    return result
+
+
+_INITIAL_LAUNCH_RECONCILIATION_MESSAGE = (
+    "Story Atom launch stopped after invocation authorization. "
+    "Its outcome needs reconciliation before another launch."
+)
 
 
 _ACTIVE_UPSTREAM_JOB_STATUSES = frozenset(
@@ -9955,6 +10026,8 @@ async def _run_claimed_job_body(
             raise RuntimeError(
                 "storyatom_launch_fence_lost: invocation was refused by the durable fence"
             )
+        job["_storyatom_launch_invocation_authorized"] = str(storyatom_launch_intent.get("id") or "")
+        job["_storyatom_launch_project_dir"] = str(project_dir)
     log_event(
         LOGGER,
         logging.INFO,
@@ -10396,6 +10469,15 @@ async def _run_claimed_job_body(
                         ),
                     }
                 )
+                initial_launch_blocked = _authorized_initial_storyatom_launch(job)
+                stuck_terminal = stuck_recovery_exhausted or initial_launch_blocked
+                if initial_launch_blocked:
+                    stuck_status = "error"
+                    stuck_message = _INITIAL_LAUNCH_RECONCILIATION_MESSAGE
+                    stuck_payload = _initial_launch_reconciliation_payload(
+                        job, stuck_payload, reason="semantic_progress_heartbeat_stale",
+                    )
+                    stuck_payload.pop("rehydrate_hint", None)
                 # Publish the last safe checkpoint while this attempt still
                 # owns the project fence. Releasing/requeueing first lets a new
                 # job hydrate while this stale worker is still uploading.
@@ -10446,7 +10528,7 @@ async def _run_claimed_job_body(
                         job_key=job_key,
                         target_phase=target_phase,
                     )
-                if stuck_recovery_exhausted:
+                if stuck_terminal:
                     # Refresh user_projects before the terminal error releases
                     # the project fence. A different queued job for this
                     # project may claim immediately afterwards and must not be
@@ -10485,7 +10567,7 @@ async def _run_claimed_job_body(
                             datetime.now(timezone.utc)
                             + timedelta(seconds=STUCK_PROGRESS_REQUEUE_DELAY_SECONDS)
                         ).isoformat()
-                        if not stuck_recovery_exhausted
+                        if not stuck_terminal
                         else None,
                     )
                 except ProjectFenceOwnershipLost:
@@ -10503,7 +10585,7 @@ async def _run_claimed_job_body(
                 with suppress(Exception):
                     await persistence.append_pipeline_event(
                         project_id=project_id,
-                        event="worker_job_stuck_requeued",
+                        event="worker_initial_launch_stuck_stopped" if initial_launch_blocked else "worker_job_stuck_requeued",
                         level="warning",
                         job_key=job_key,
                         message=stuck_message,
@@ -10517,6 +10599,7 @@ async def _run_claimed_job_body(
                             "recovery_count": stuck_recovery_count,
                             "recovery_limit": STUCK_PROGRESS_RECOVERY_LIMIT,
                             "recovery_exhausted": stuck_recovery_exhausted,
+                            "launch_recovery_blocked": initial_launch_blocked,
                             "artifact_progress": artifact_progress,
                         },
                     )
@@ -10524,10 +10607,12 @@ async def _run_claimed_job_body(
                     with suppress(Exception):
                         await tracker.complete_job(
                             usage_handle,
-                            status="failed" if stuck_recovery_exhausted else "interrupted",
+                            status="failed" if stuck_terminal else "interrupted",
                             metadata={
                                 "reason": (
-                                    "stuck_progress_limit_exceeded"
+                                    "launch_outcome_reconciliation"
+                                    if initial_launch_blocked
+                                    else "stuck_progress_limit_exceeded"
                                     if stuck_recovery_exhausted
                                     else "stuck_progress_requeued"
                                 ),
@@ -11258,7 +11343,7 @@ async def _run_claimed_job_body(
                 unlinked=int(sync_result.get("unlinked") or 0),
                 freed_bytes=int(sync_result.get("freed_bytes") or 0),
             )
-        elif effective_returncode in (-15, -2):
+        elif effective_returncode in (-15, -2) and not _authorized_initial_storyatom_launch(job):
             # Graceful-shutdown requeue. The subprocess was killed by SIGTERM
             # (-15, e.g. Railway rolling deploy or local-dev kill) or SIGINT
             # (-2, Ctrl-C). It is NOT a real failure: the work was simply
@@ -11368,6 +11453,8 @@ async def _run_claimed_job_body(
             early_failure_cause = _classify_failure_cause(
                 stderr_tail, effective_returncode, stdout_tail
             )
+            if effective_returncode in (-15, -2) and _authorized_initial_storyatom_launch(job):
+                early_failure_cause = "worker_shutdown_interrupted"
             try:
                 from pipeline.storyatom.observability import (
                     persist_storyatom_failure_artifacts,
@@ -11429,11 +11516,13 @@ async def _run_claimed_job_body(
                     checkpoint_retry = _automatic_checkpoint_retry_policy(
                         early_failure_cause,
                         prior_payload,
+                        launch_invocation_authorized=storyatom_launch_intent is not None,
                     )
             else:
                 checkpoint_retry = _automatic_checkpoint_retry_policy(
                     early_failure_cause,
                     prior_payload,
+                    launch_invocation_authorized=storyatom_launch_intent is not None,
                 )
             if checkpoint_retry is not None:
                 retry_key, next_retry_count, retry_limit = checkpoint_retry
@@ -12287,6 +12376,15 @@ async def _run_claimed_job_body(
                 excerpt = _failure_excerpt(stderr_tail, stdout_tail)
                 if excerpt:
                     failure_payload["stderr_excerpt"] = excerpt
+            if storyatom_launch_intent is not None:
+                if effective_returncode in (-15, -2):
+                    failure_cause = "worker_shutdown_interrupted"
+                    failure_payload["failure_cause"] = failure_cause
+                    failure_payload["interrupt_signal"] = "SIGTERM" if effective_returncode == -15 else "SIGINT"
+                failure_payload = _initial_launch_reconciliation_payload(
+                    job, failure_payload, reason=failure_cause,
+                )
+                failure_message = _INITIAL_LAUNCH_RECONCILIATION_MESSAGE
             repeated_failure_alert = _should_alert_repeated_failure(new_signature, same_count)
             if repeated_failure_alert:
                 failure_payload["repeated_failure_alert"] = {
@@ -12743,11 +12841,7 @@ async def main() -> None:
             # and SQL audit trails can distinguish them from generic
             # worker exceptions, and the retry UX surfaces a specific
             # "project tree sync missing" banner.
-            supervisor_failure_cause = "worker_exception"
-            if "worker_hydrate_incomplete" in str(exc):
-                supervisor_failure_cause = "worker_hydrate_incomplete"
-            elif "worker_prerequisite_incomplete" in str(exc):
-                supervisor_failure_cause = "worker_prerequisite_incomplete"
+            supervisor_failure_cause = _worker_supervisor_failure_cause(exc)
             # Preserve existing payload keys (correlation_id, phaseNumbers,
             # prior_failure_cause, dead_lettered context, trace ids, etc.)
             # so supervisor-level failure metadata enriches rather than
@@ -12766,6 +12860,13 @@ async def main() -> None:
                     "last_worker_host": WORKER_NAME,
                 }
             )
+            if supervisor_failure_cause in _STORYATOM_LAUNCH_FAILURE_CODES:
+                supervisor_payload.update({
+                    "retryable": False,
+                    "requires_user_input": False,
+                    "recovery_mode": "system",
+                    "repair_classification": "launch_contract_reconciliation",
+                })
             if project_id and job_key:
                 # Retry the error-status write when Supabase is transiently
                 # 5xx-ing. Without this, a Cloudflare 502 on the PATCH would
@@ -12913,6 +13014,46 @@ async def main() -> None:
                     owner_email=str(job.get("owner_email") or "").strip() or None,
                 ):
                     continue
+                initial_launch_blocked = _authorized_initial_storyatom_launch(job)
+                if initial_launch_blocked:
+                    # The terminal permit cannot be handed to another worker.
+                    # Stop the owning task before flushing its closed SQLite
+                    # checkpoint, and retain this fence until the final write.
+                    owned_task = next((task for task, owned_job in in_flight_jobs.items()
+                                       if owned_job is job), None)
+                    if owned_task is not None and not owned_task.done():
+                        owned_task.cancel()
+                        await asyncio.gather(owned_task, return_exceptions=True)
+                    interrupt_payload = _initial_launch_reconciliation_payload(
+                        job, interrupt_payload, reason="worker_shutdown_interrupted",
+                    )
+                    interrupt_payload["wait_reason"] = "launch_outcome_reconciliation"
+                    interrupt_payload["checkpointPreserved"] = False
+                    launch_project_dir = str(job.get("_storyatom_launch_project_dir") or "").strip()
+                    if launch_project_dir:
+                        async def _launch_shutdown_sync_heartbeat(snapshot: dict[str, int]) -> None:
+                            if not await _heartbeat_claimed_job(
+                                persistence, job, project_id=project_id, job_key=job_key,
+                                progress=int((current or job).get("progress") or 0),
+                                message="Saving interrupted Story Atom launch checkpoint",
+                                active_phase=active_phase, target_phase=target_phase,
+                            ):
+                                raise ProjectFenceOwnershipLost(
+                                    f"project fence lost during launch shutdown sync for {project_id}/{job_key}"
+                                )
+                        await _launch_shutdown_sync_heartbeat({})
+                        try:
+                            await persistence.sync_project_tree(
+                                Path(launch_project_dir), include_story_atom_store=True,
+                                heartbeat=_launch_shutdown_sync_heartbeat,
+                            )
+                            interrupt_payload["checkpointPreserved"] = True
+                        except ProjectFenceOwnershipLost:
+                            raise
+                        except Exception as sync_exc:
+                            interrupt_payload["checkpointSyncError"] = type(sync_exc).__name__
+                            log_exception(LOGGER, "worker_initial_launch_shutdown_sync_failed", sync_exc,
+                                          project_id=project_id, job_key=job_key)
                 # Mirror the subprocess -15/-2 requeue path (status='queued',
                 # progress=0, worker_name cleared). update_pipeline_job zeros
                 # attempt_count and clears next_eligible_at on the 'queued'
@@ -12923,9 +13064,9 @@ async def main() -> None:
                     job,
                     project_id=project_id,
                     job_key=job_key,
-                    status="queued",
+                    status="error" if initial_launch_blocked else "queued",
                     progress=0,
-                    message=(
+                    message=_INITIAL_LAUNCH_RECONCILIATION_MESSAGE if initial_launch_blocked else (
                         "Interrupted by worker shutdown — requeued for the next "
                         "worker (revision pin cleared)."
                     ),
@@ -12937,7 +13078,7 @@ async def main() -> None:
                 log_event(
                     LOGGER,
                     logging.WARNING,
-                    "worker_shutdown_job_requeued",
+                    "worker_initial_launch_shutdown_stopped" if initial_launch_blocked else "worker_shutdown_job_requeued",
                     worker_name=WORKER_NAME,
                     project_id=project_id,
                     job_key=job_key,

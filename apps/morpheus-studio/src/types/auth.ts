@@ -91,9 +91,11 @@ export interface PrivacyPreferences {
 
 export interface AuthBootstrapPayload {
   authenticated: boolean;
+  userId?: string;
   supportEmail: string;
   viewer: AuthViewerState;
   consent?: ConsentStatus | null;
   profile?: UserProfile;
+  profileStatus?: 'available' | 'unavailable';
   privacyPreferences?: PrivacyPreferences;
 }

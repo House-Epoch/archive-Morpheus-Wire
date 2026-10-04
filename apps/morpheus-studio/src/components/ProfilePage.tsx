@@ -98,7 +98,8 @@ export function ProfilePage({
     let active = true;
     fetchProfile(controller.signal)
       .then((next) => {
-        if (!active || !next) return;
+        if (!active) return;
+        if (!next) throw new Error('Profile unavailable');
         setProfile(next);
         setLoadFailed(false);
         setDisplayName(next.display_name || '');
@@ -149,7 +150,10 @@ export function ProfilePage({
         newsletter_opt_in: newsletter,
         phase_complete_email_opt_in: phaseEmails,
       });
-      if (next) setProfile(next);
+      if (!next || (profile && next.user_id !== profile.user_id)) {
+        throw new Error('Could not confirm your saved profile. Reload and try again.');
+      }
+      setProfile(next);
       if (
         privacyPreferences?.eligible
         && privacyPreferences.submitDataForImprovement !== dataShare
@@ -352,7 +356,7 @@ export function ProfilePage({
               type="button"
               className="btn-accent"
               onClick={() => void handleSave()}
-              disabled={saving || (loadFailed && !profile)}
+              disabled={saving || loading || (loadFailed && !profile)}
             >
               {saving ? (
                 <>
