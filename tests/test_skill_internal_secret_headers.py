@@ -5,9 +5,8 @@ that does not carry X-MorpheusWire-Internal-Secret once
 MORPHEUSWIRE_INTERNAL_SHARED_SECRET is provisioned (which the Dockerfile forces
 on for hosted deploys via MORPHEUSWIRE_REQUIRE_INTERNAL_SHARED_SECRET=1).
 
-These scripts inline their own copy of
-core.usage_tracking.usage_job_forward_headers to stay dependency-free, and that
-copy silently omitted the secret. Live effect: every project cover fell back to
+These scripts use one dependency-light header helper. An older inlined copy
+silently omitted the secret. Live effect: every project cover fell back to
 the local poster with
 "401 Unauthorized for url 'http://127.0.0.1:8000/internal/fresh-generation'"
 recorded in reports/project_cover_meta.json, and Phase-6 video/transition
@@ -18,13 +17,15 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
+from core.registered_claim_context import CLAIM_FIELDS
 
 SKILLS_DIR = Path(__file__).resolve().parents[1] / "pipeline" / "agent" / "skills"
 
-# Every skill script that POSTs to /internal/* with its own inlined header
-# helper. Keep in sync with `grep -l _usage_job_headers pipeline/agent/skills/*`.
+# Every extensionless skill script that POSTs to /internal/*. Keep in sync
+# with the actual `_usage_job_headers` consumers under pipeline/agent/skills.
 INTERNAL_API_SKILLS = (
     "sw_edit_image",
     "sw_extend_video",
@@ -84,3 +85,15 @@ def test_skill_forwards_secret_without_usage_job(skill, monkeypatch):
     headers = _load_skill(skill)._usage_job_headers()
 
     assert headers == {"X-MorpheusWire-Internal-Secret": "s3cr3t-value"}
+
+
+@pytest.mark.parametrize("skill", INTERNAL_API_SKILLS)
+def test_skill_forwards_entire_registered_claim(skill, monkeypatch):
+    values = {"job_id": str(uuid4()), "project_id": "project_live",
+              "owner_id": str(uuid4()), "fence_token": str(uuid4()),
+              "fence_version": "2", "input_revision": "a" * 64}
+    for name, (env_name, _) in CLAIM_FIELDS.items():
+        monkeypatch.setenv(env_name, values[name])
+    headers = _load_skill(skill)._usage_job_headers()
+    for name, (_, header) in CLAIM_FIELDS.items():
+        assert headers[header] == values[name]

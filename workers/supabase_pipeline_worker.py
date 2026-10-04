@@ -5207,6 +5207,10 @@ async def _replan_fenced_authoring_transition(
         )
         return None
 
+    from workers.checkpoint_publication_bridge import registered_checkpoint_job
+    if registered_checkpoint_job(job):
+        return _decline("registered_publication_requires_atomic_revision_transition")
+
     transition_match = _AUTHORING_REVISION_TRANSITION_RE.search(
         "\n".join(stdout_tail[-40:] + stderr_tail[-40:])
     )
@@ -8849,6 +8853,9 @@ async def _run_claimed_job_body(
     improvement_capture_decision: dict[str, Any] | None = None,
 ) -> None:
 
+    from workers.checkpoint_publication_bridge import registered_checkpoint_job
+    registered_checkpoint = registered_checkpoint_job(job)
+
     from pipeline.storyatom.chrono_publication import require_verified_publication
     await require_verified_publication(persistence, project_id)
 
@@ -9081,7 +9088,11 @@ async def _run_claimed_job_body(
     # PROJECTS_ROOT/{owner_user_id}/{project_id} so web + worker share one tree
     # and Supabase assets land where Studio resolves the project.
     owner_for_layout = str(job.get("owner_user_id") or "").strip()
-    hydrate_root = (PROJECTS_DIR / owner_for_layout) if owner_for_layout else PROJECTS_DIR
+    if registered_checkpoint:
+        from workers.checkpoint_publication_bridge import registered_claim_root
+        hydrate_root = registered_claim_root(PROJECTS_DIR, job, owner_for_layout)
+    else:
+        hydrate_root = (PROJECTS_DIR / owner_for_layout) if owner_for_layout else PROJECTS_DIR
     hydrate_heartbeat_stop = asyncio.Event()
 
     async def _hydrate_lease_heartbeat() -> None:
@@ -9718,7 +9729,7 @@ async def _run_claimed_job_body(
     # All readers are on canonical names after C.1 step 3; the env_compat
     # layer was retired in step 5.
     env["MORPHEUSWIRE_APP_ROOT"] = str(APP_DIR)
-    env["MORPHEUSWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
+    env["MORPHEUSWIRE_PROJECTS_ROOT"] = str(hydrate_root if registered_checkpoint else PROJECTS_DIR)
     # Product visual standards for location grids + frame cam previs (Phase 4/5).
     # setdefault so operator/Railway overrides still win when explicitly set.
     env.setdefault("MORPHEUSWIRE_LOCATION_GRID_MODE", "shot_spectrum_3x3")
@@ -9761,6 +9772,25 @@ async def _run_claimed_job_body(
     env["MORPHEUSWIRE_CURRENT_RUN_ID"] = job_key
     env["MORPHEUSWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
     fence_token, fence_version = _job_fence_binding(job)
+    if registered_checkpoint:
+        admitted_input = (str(storyatom_launch_intent.get("input_revision") or "")
+                          if storyatom_launch_intent is not None
+                          else expected_authoring_revision)
+        if not admitted_input or not fence_token or fence_version is None or not owner_user_id:
+            raise RuntimeError("registered_internal_claim_incomplete: provider callback is closed")
+        env.update({
+            "MORPHEUSWIRE_REGISTERED_JOB_ID": str(job["id"]),
+            "MORPHEUSWIRE_REGISTERED_PROJECT_ID": project_id,
+            "MORPHEUSWIRE_REGISTERED_OWNER_ID": str(owner_user_id),
+            "MORPHEUSWIRE_REGISTERED_FENCE_TOKEN": fence_token,
+            "MORPHEUSWIRE_REGISTERED_FENCE_VERSION": str(fence_version),
+            "MORPHEUSWIRE_REGISTERED_INPUT_REVISION": admitted_input,
+        })
+    else:
+        for name in ("MORPHEUSWIRE_REGISTERED_JOB_ID", "MORPHEUSWIRE_REGISTERED_PROJECT_ID",
+                     "MORPHEUSWIRE_REGISTERED_OWNER_ID", "MORPHEUSWIRE_REGISTERED_FENCE_TOKEN",
+                     "MORPHEUSWIRE_REGISTERED_FENCE_VERSION", "MORPHEUSWIRE_REGISTERED_INPUT_REVISION"):
+            env.pop(name, None)
     if fence_token:
         env["MORPHEUSWIRE_PROJECT_FENCE_TOKEN"] = fence_token
     if fence_version is not None:
@@ -9887,11 +9917,15 @@ async def _run_claimed_job_body(
     try:
         from core.project_paths import owner_user_id_from_project_layout, stamp_owner_user_id
 
-        layout_owner = owner_user_id_from_project_layout(project_dir, PROJECTS_DIR)
+        layout_owner = (str(owner_user_id or "") if registered_checkpoint else
+                        owner_user_id_from_project_layout(project_dir, PROJECTS_DIR))
         stamp_owner_user_id(env, layout_owner)
     except Exception as _exc:
         LOGGER.debug("Owner detection failed for %s: %s", project_dir.name, _exc, exc_info=True)
-    env.setdefault("PROJECT_DIR", str(project_dir))
+    if registered_checkpoint:
+        env["PROJECT_DIR"] = str(project_dir)
+    else:
+        env.setdefault("PROJECT_DIR", str(project_dir))
 
     sidecar_url = env["SW_SERVER_URL"]
     # Surface preflight wait to the studio while the slot is "taken" but
@@ -10116,10 +10150,11 @@ async def _run_claimed_job_body(
                     f"project fence lost during cancel sync for {project_id}/{job_key}"
                 )
         try:
-            await persistence.sync_project_tree(
-                project_dir,
-                heartbeat=_pre_spawn_cancel_heartbeat,
-            )
+            if not registered_checkpoint:
+                await persistence.sync_project_tree(
+                    project_dir,
+                    heartbeat=_pre_spawn_cancel_heartbeat,
+                )
         except ProjectFenceOwnershipLost:
             raise
         except Exception as sync_exc:
@@ -10382,10 +10417,11 @@ async def _run_claimed_job_body(
                     f"project fence lost during stop sync for {project_id}/{job_key}"
                 )
         try:
-            await persistence.sync_project_tree(
-                project_dir,
-                heartbeat=_cancel_sync_heartbeat,
-            )
+            if not registered_checkpoint:
+                await persistence.sync_project_tree(
+                    project_dir,
+                    heartbeat=_cancel_sync_heartbeat,
+                )
         except ProjectFenceOwnershipLost:
             raise
         except Exception as sync_exc:
@@ -10674,20 +10710,13 @@ async def _run_claimed_job_body(
                                 f"project fence lost during stuck recovery for {project_id}/{job_key}"
                             )
 
-                    await persistence.sync_project_tree(
-                        project_dir,
-                        # The stalled child has been terminated and both
-                        # output pumps have joined above, so Story Atom no
-                        # longer has SQLite open.  Its store.db is the
-                        # authoritative wave checkpoint; omitting it here
-                        # hydrates only agent JSON on the next claim and
-                        # deterministically replays the same scopes forever.
-                        # Live periodic syncs intentionally keep the default
-                        # false while the child may still be writing.
-                        include_story_atom_store=True,
-                        heartbeat=_stuck_sync_heartbeat,
-                        heartbeat_interval_seconds=30.0,
-                    )
+                    if not registered_checkpoint:
+                        await persistence.sync_project_tree(
+                            project_dir,
+                            include_story_atom_store=True,
+                            heartbeat=_stuck_sync_heartbeat,
+                            heartbeat_interval_seconds=30.0,
+                        )
                 except ProjectFenceOwnershipLost:
                     raise
                 except Exception as sync_exc:
@@ -10834,7 +10863,8 @@ async def _run_claimed_job_body(
             now = time.monotonic()
             checkpoint_sync_requested = bool(progress_state.sync_requested and now >= next_sync_not_before)
             periodic_sync_due = now >= next_sync_not_before and now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS
-            if not isinstance(payload.get("ms_director"), dict) and (checkpoint_sync_requested or periodic_sync_due):
+            if (not registered_checkpoint and not isinstance(payload.get("ms_director"), dict)
+                    and (checkpoint_sync_requested or periodic_sync_due)):
                 checkpoint_paths: list[str] = []
                 checkpoint_events: list[dict[str, str]] = []
                 try:
@@ -11067,13 +11097,27 @@ async def _run_claimed_job_body(
                 # Claim resolved executable scope using exact cloud coverage.
                 # Keep any separately reported source failures losslessly.
                 final_payload = adapt_frame_generation_payload(final_payload)
-            await _transition_claimed_job(persistence, job, project_id=project_id, job_key=job_key,
-                status="complete" if ms_status == "complete" else "queued" if ms_waiting else "error",
-                progress=100 if ms_status == "complete" else min(99, int(100 * counts["done"] / max(1, counts["expected"]))),
-                message=ms_message, active_phase=target_phase, target_phase=target_phase, payload=final_payload,
-                result=ms_result, cancel_requested=False,
-                next_eligible_at=((_parse_utc_datetime(ms_result.get('next_check_at'))
-                    or datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat() if ms_waiting else None))
+            if registered_checkpoint and ms_status == "complete":
+                from workers.checkpoint_publication_bridge import publish_registered_checkpoint
+                publication_proof = await publish_registered_checkpoint(
+                    persistence, job=job, project_dir=project_dir, target_phase=target_phase,
+                    payload=final_payload, result=ms_result, binding=ms_binding,
+                    heartbeat=lambda: _heartbeat_claimed_job(
+                        persistence, job, project_id=project_id, job_key=job_key,
+                        progress=99, message="Publishing Director checkpoint",
+                        active_phase=target_phase, target_phase=target_phase),
+                )
+                # The CAS releases the project fence. A newer worker may own
+                # current state already; this old clone cannot rewrite the
+                # project listing after that boundary.
+            else:
+                await _transition_claimed_job(persistence, job, project_id=project_id, job_key=job_key,
+                    status="complete" if ms_status == "complete" else "queued" if ms_waiting else "error",
+                    progress=100 if ms_status == "complete" else min(99, int(100 * counts["done"] / max(1, counts["expected"]))),
+                    message=ms_message, active_phase=target_phase, target_phase=target_phase, payload=final_payload,
+                    result=ms_result, cancel_requested=False,
+                    next_eligible_at=((_parse_utc_datetime(ms_result.get('next_check_at'))
+                        or datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat() if ms_waiting else None))
             # Closing usage before the durable queue transition strands a
             # reclaimed job when that transition fails. Keep attribution live
             # through settlement and the terminal CAS; provider waits remain
@@ -11157,7 +11201,7 @@ async def _run_claimed_job_body(
         # compatibility Studio surfaces still consume these derived files.
         # Publish them under the claimed job before the full tree sync and
         # before the queue row can become complete.
-        if effective_returncode == 0 and job_key == "atom_outline":
+        if effective_returncode == 0 and job_key == "atom_outline" and not registered_checkpoint:
             try:
                 still_owned = await _heartbeat_claimed_job(
                     persistence,
@@ -11203,7 +11247,7 @@ async def _run_claimed_job_body(
                     job_key=job_key,
                 )
 
-        if effective_returncode == 0 and job_key == "script_generation":
+        if effective_returncode == 0 and job_key == "script_generation" and not registered_checkpoint:
             try:
                 still_owned = await _heartbeat_claimed_job(
                     persistence,
@@ -11332,6 +11376,50 @@ async def _run_claimed_job_body(
                     target_phase=target_phase,
                     issues=empty_progress_issues,
                 )
+
+        if effective_returncode == 0 and registered_checkpoint:
+            from core.replicate_retry_window import clear_replicate_retry_window
+            from workers.checkpoint_publication_bridge import publish_registered_checkpoint
+
+            progress_state.carry_payload = {}
+            final_payload = _merge_artifact_progress_evidence(
+                progress_state.snapshot_payload(target_phase=target_phase), final_artifact_progress
+            )
+            clear_replicate_retry_window(final_payload)
+            final_payload["circuit_breaker"] = {
+                "same_count": 0, "signature": "", "last_succeeded_at": _utc_iso(),
+            }
+            proof = await publish_registered_checkpoint(
+                persistence, job=job, project_dir=project_dir, target_phase=target_phase,
+                payload=final_payload, result={},
+                heartbeat=lambda: _heartbeat_claimed_job(
+                    persistence, job, project_id=project_id, job_key=job_key,
+                    progress=99, message="Publishing registered checkpoint",
+                    active_phase=target_phase, target_phase=target_phase),
+            )
+            await _append_worker_lifecycle_event(
+                persistence, project_id=project_id, job_key=job_key,
+                target_phase=target_phase, event="worker_job_completed", stage="job_complete",
+                message="Worker completed registered checkpoint.", job=job,
+                details={"publication_id": proof["publicationId"],
+                         "pointers_current": proof.get("pointersCurrent") is True},
+            )
+            if usage_handle is not None and tracker is not None:
+                with suppress(Exception):
+                    await tracker.complete_job(usage_handle, status="succeeded", metadata={})
+            try:
+                if economy_hold_id:
+                    from core.economy_settlement import settle_job
+                    await settle_job(economy_hold_id, f"{project_id}:{job_key}",
+                        usage_job_id=(usage_handle.id if usage_handle is not None else None),
+                        expected_authoring_revision=expected_authoring_revision or None)
+                elif usage_handle is not None:
+                    from core.economy_settlement import settle_postpaid_usage_job
+                    await settle_postpaid_usage_job(str(job.get("owner_user_id") or ""),
+                        f"{project_id}:{job_key}", usage_job_id=str(usage_handle.id))
+            except Exception as settlement_exc:
+                LOGGER.warning("registered checkpoint settlement failed: %s", settlement_exc, exc_info=True)
+            return
 
         if effective_returncode == 0:
             if job_key not in _MEDIA_STYLE_MUTATION_JOBS:
@@ -12107,16 +12195,13 @@ async def _run_claimed_job_body(
                         f"project fence lost during failure sync for {project_id}/{job_key}"
                     )
             try:
-                await persistence.sync_project_tree(
-                    project_dir,
-                    unlink_uploaded=False,
-                    # The subprocess has exited, so the SQLite checkpoint is
-                    # closed and safe to retain even when an output contract
-                    # rejects the run. This keeps partial authored evidence
-                    # available for diagnosis and a deliberate retry.
-                    include_story_atom_store=True,
-                    heartbeat=_failure_sync_heartbeat,
-                )
+                if not registered_checkpoint:
+                    await persistence.sync_project_tree(
+                        project_dir,
+                        unlink_uploaded=False,
+                        include_story_atom_store=True,
+                        heartbeat=_failure_sync_heartbeat,
+                    )
             except ProjectFenceOwnershipLost:
                 raise
             except Exception as failure_sync_exc:
@@ -13304,7 +13389,8 @@ async def main() -> None:
                     interrupt_payload["wait_reason"] = "launch_outcome_reconciliation"
                     interrupt_payload["checkpointPreserved"] = False
                     launch_project_dir = str(job.get("_storyatom_launch_project_dir") or "").strip()
-                    if launch_project_dir:
+                    from workers.checkpoint_publication_bridge import registered_checkpoint_job
+                    if launch_project_dir and not registered_checkpoint_job(job):
                         async def _launch_shutdown_sync_heartbeat(snapshot: dict[str, int]) -> None:
                             if not await _heartbeat_claimed_job(
                                 persistence, job, project_id=project_id, job_key=job_key,

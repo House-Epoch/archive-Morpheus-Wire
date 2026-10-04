@@ -470,6 +470,9 @@ def usage_job_forward_headers() -> dict[str, str]:
     Returns {} when no pipeline run is active (UI/agent traffic), so callers
     can pass the result unconditionally."""
     headers: dict[str, str] = {}
+    from core.registered_claim_context import claim_headers_from_env
+
+    headers.update(claim_headers_from_env())
     usage_job_id = _current_usage_job_id()
     if usage_job_id:
         headers[USAGE_JOB_ID_HEADER] = usage_job_id

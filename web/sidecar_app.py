@@ -283,6 +283,8 @@ CURRENT_REP_ROUND_CAP_VERSION = 3
 
 _request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("morpheuswire_request_id", default=None)
 _project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("morpheuswire_project_dir", default=SINGLE_PROJECT_DIR)
+_registered_claim_request_var: contextvars.ContextVar[tuple[Any, Any, Path] | None] = contextvars.ContextVar(
+    "morpheuswire_registered_claim_request", default=None)
 
 
 def _sanitize_project_id(project_id: str) -> str:
@@ -298,7 +300,45 @@ def _default_project_dir() -> Path | None:
 
 
 def _current_project_dir() -> Path:
+    binding = _registered_claim_request_var.get()
+    if binding is not None:
+        from web.registered_internal_claim import assert_claim_tree
+        assert_claim_tree(PROJECTS_ROOT, _project_dir_var.get())
     return _context_current_project_dir(_project_dir_var, _default_project_dir)
+
+
+def _assert_registered_path_at_use(path: Path) -> None:
+    binding = _registered_claim_request_var.get()
+    if binding is None:
+        return
+    from web.registered_internal_claim import assert_claim_tree, assert_registered_path
+    project_dir = binding[2]
+    assert_claim_tree(PROJECTS_ROOT, project_dir)
+    assert_registered_path(path, project_dir)
+
+
+async def _reauthorize_registered_claim() -> None:
+    binding = _registered_claim_request_var.get()
+    if binding is None:
+        return
+    from web.registered_internal_claim import (
+        RegisteredInternalClaimError, resolve_registered_internal_claim,
+    )
+    headers, body, project_dir = binding
+    accepted = await resolve_registered_internal_claim(
+        headers, body, persistence=get_pipeline_jobs_persistence(supabase_http_client),
+        projects_root=PROJECTS_ROOT, internal_secret_verified=True,
+        server_project_dir=_default_project_dir(),
+        require_server_authority=_REQUIRE_INTERNAL_SHARED_SECRET)
+    if accepted != project_dir:
+        raise RegisteredInternalClaimError("registered callback claim changed")
+
+
+async def _registered_provider_request_hook(_request: httpx.Request) -> None:
+    # The provider client is distinct from the Supabase client. This hook is
+    # immediately before each outbound provider/upload/poll request, including
+    # waits inside handler.generate(), and cannot recursively call itself.
+    await _reauthorize_registered_claim()
 
 
 def _optional_current_project_dir() -> Path | None:
@@ -669,7 +709,10 @@ async def lifespan(app: FastAPI):
     # this shared client is handed to those same handlers via handler_factory).
     # Replicate create/poll/download apply tighter per-request overrides in
     # web.sidecar_replicate.
-    http_client = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0))
+    http_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(300.0, connect=10.0),
+        event_hooks={"request": [_registered_provider_request_hook]},
+    )
     # Dedicated Supabase pool. The 300s budget above is for media transfers and
     # must never govern the pool-acquire wait on DB reads: injecting the handler
     # client into persistence made SupabaseClient treat it as caller-managed
@@ -939,6 +982,14 @@ _REQUIRE_INTERNAL_SHARED_SECRET = str(
 @app.middleware("http")
 async def _internal_shared_secret_guard(request: Request, call_next):
     internal_request = request.url.path.startswith("/internal/")
+    if internal_request:
+        from web.registered_internal_claim import (
+            RegisteredInternalClaimError, assert_unique_security_headers,
+        )
+        try:
+            assert_unique_security_headers(request.scope.get("headers", []))
+        except RegisteredInternalClaimError as exc:
+            return JSONResponse(status_code=400, content={"detail": str(exc)})
     trusted_internal_request = False
     if internal_request and _REQUIRE_INTERNAL_SHARED_SECRET and not _INTERNAL_SHARED_SECRET:
         return JSONResponse(
@@ -955,33 +1006,71 @@ async def _internal_shared_secret_guard(request: Request, call_next):
             )
         trusted_internal_request = True
 
-    if trusted_internal_request and request.headers.get(
-        "X-MorpheusWire-Improvement-Capture"
-    ) == "1":
-        user_id = str(request.headers.get("X-MorpheusWire-User-Id") or "").strip()
-        consent_event_id = str(
-            request.headers.get("X-MorpheusWire-Improvement-Consent-Event") or ""
-        ).strip()
-        policy_version = str(
-            request.headers.get("X-MorpheusWire-Improvement-Policy") or ""
-        ).strip()
-        if user_id and consent_event_id and policy_version == "improvement-v1":
-            from observability.api_call_logger import activate_full_pipeline_observability
+    claim_token = None
+    registered_token = None
+    if internal_request:
+        from web.registered_internal_claim import (
+            RegisteredInternalClaimError, assert_registered_internal_route_admitted,
+            resolve_registered_internal_claim,
+        )
+        try:
+            body = await request.json()
+            claim_dir = await resolve_registered_internal_claim(
+                request.headers, body,
+                persistence=get_pipeline_jobs_persistence(supabase_http_client),
+                projects_root=PROJECTS_ROOT,
+                internal_secret_verified=trusted_internal_request,
+                server_project_dir=_default_project_dir(),
+                require_server_authority=_REQUIRE_INTERNAL_SHARED_SECRET,
+            )
+            if claim_dir is not None:
+                assert_registered_internal_route_admitted(request.url.path)
+                claim_token = _project_dir_var.set(claim_dir)
+                registered_token = _registered_claim_request_var.set((request.headers, body, claim_dir))
+        except (RegisteredInternalClaimError, ValueError) as exc:
+            return JSONResponse(status_code=409, content={"detail": str(exc)})
 
-            with activate_full_pipeline_observability(
-                True,
-                project_id=str(
-                    request.headers.get("X-MorpheusWire-Project-Id") or ""
-                ).strip()
-                or None,
-                run_id=str(request.headers.get("X-MorpheusWire-Run-Id") or "").strip()
-                or None,
-                user_id=user_id,
-                consent_event_id=consent_event_id,
-                policy_version=policy_version,
-            ):
-                return await call_next(request)
-    return await call_next(request)
+    try:
+        if trusted_internal_request and request.headers.get(
+            "X-MorpheusWire-Improvement-Capture"
+        ) == "1":
+            user_id = str(request.headers.get("X-MorpheusWire-User-Id") or "").strip()
+            consent_event_id = str(
+                request.headers.get("X-MorpheusWire-Improvement-Consent-Event") or ""
+            ).strip()
+            policy_version = str(
+                request.headers.get("X-MorpheusWire-Improvement-Policy") or ""
+            ).strip()
+            if user_id and consent_event_id and policy_version == "improvement-v1":
+                from observability.api_call_logger import activate_full_pipeline_observability
+
+                with activate_full_pipeline_observability(
+                    True,
+                    project_id=str(
+                        request.headers.get("X-MorpheusWire-Project-Id") or ""
+                    ).strip()
+                    or None,
+                    run_id=str(request.headers.get("X-MorpheusWire-Run-Id") or "").strip()
+                    or None,
+                    user_id=user_id,
+                    consent_event_id=consent_event_id,
+                    policy_version=policy_version,
+                ):
+                    response = await call_next(request)
+                    if registered_token is not None:
+                        await _reauthorize_registered_claim()
+                    return response
+        response = await call_next(request)
+        if registered_token is not None:
+            await _reauthorize_registered_claim()
+        return response
+    except RegisteredInternalClaimError as exc:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+    finally:
+        if registered_token is not None:
+            _registered_claim_request_var.reset(registered_token)
+        if claim_token is not None:
+            _project_dir_var.reset(claim_token)
 
 
 # ---------------------------------------------------------------------------
@@ -1010,6 +1099,7 @@ signal.signal(signal.SIGTERM, _signal_handler)
 # ---------------------------------------------------------------------------
 
 def _resolve_output(output_path: str) -> Path:
+    _assert_registered_path_at_use(Path(output_path))
     return _sidecar_generation_helpers.resolve_output(PROJECT_DIR, output_path)
 
 
@@ -1040,6 +1130,9 @@ def _publish_handler_output(
     handler: str,
     asset_id: str,
 ) -> Path:
+    _assert_registered_path_at_use(requested_output)
+    if generated_path is not None:
+        _assert_registered_path_at_use(generated_path)
     return _sidecar_generation_helpers.publish_handler_output(
         generated_path,
         requested_output,
@@ -1064,6 +1157,7 @@ def _entity_reference_is_locked(project_dir: Path, entity_type: str, entity_id: 
 
 
 def _temp_handler_output_dir(project_dir: Path, category: str, entity_id: str) -> Path:
+    _assert_registered_path_at_use(project_dir / ".tmp" / "handler_outputs")
     return _sidecar_generation_helpers.temp_handler_output_dir(project_dir, category, entity_id)
 
 
@@ -1075,6 +1169,9 @@ def _publish_batch_handler_output(
     handler: str,
     asset_id: str,
 ) -> bool:
+    _assert_registered_path_at_use(requested_output)
+    if generated_path is not None:
+        _assert_registered_path_at_use(generated_path)
     return _sidecar_generation_helpers.publish_batch_handler_output(
         entry,
         generated_path,
@@ -7104,6 +7201,8 @@ async def _replicate_predict(model: str, pred_input: dict, headers: dict) -> dic
 
 
 async def _upload_to_replicate(file_path: Path) -> str:
+    _assert_registered_path_at_use(file_path)
+    await _reauthorize_registered_claim()
     return await _sidecar_replicate_runtime.upload_to_replicate(
         file_path,
         deps=_replicate_runtime_deps,
@@ -7119,6 +7218,8 @@ async def _poll_replicate_prediction(prediction_id: str, headers: dict) -> dict:
 
 
 async def _download_file(url: str, output: Path) -> None:
+    _assert_registered_path_at_use(output)
+    await _reauthorize_registered_claim()
     await _sidecar_replicate_runtime.download_file(
         url,
         output,
