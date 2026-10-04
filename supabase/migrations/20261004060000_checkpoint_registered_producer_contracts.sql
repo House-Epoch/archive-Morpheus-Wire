@@ -664,12 +664,34 @@ begin
       public.morpheuswire_approval_gate_index(gate_name)-1];
     select * into binding from public.morpheuswire_checkpoint_bindings
       where project_id=p_project_id and gate=consumed_gate for share;
-    if not found or binding.output_revision is distinct from p_input_revision
-      or job.expected_authoring_revision is distinct from p_input_revision
+    if not found or job.expected_authoring_revision is distinct from p_input_revision
       or job.payload#>>'{approval_authority,command_id}' is distinct from binding.command_id::text
       or job.payload#>>'{approval_authority,revision}' is distinct from binding.approval_revision::text
       or binding.source_assets is distinct from source_assets
       or binding.source_context is distinct from source_context then return false; end if;
+    -- Revision truth belongs to the publication approved by this exact command.
+    -- The binding stores its snapshot and human revision, not an output revision.
+    if not exists (
+      select 1 from public.morpheuswire_checkpoint_commands command
+      join public.morpheuswire_checkpoint_publications publication
+        on publication.id::text=lower(command.evidence->>'publication_id')
+      where command.project_id=binding.project_id and command.command_id=binding.command_id
+        and command.action='approve' and command.gate=binding.gate
+        and command.actor_user_id=p_owner_user_id
+        and publication.project_id=command.project_id and publication.gate=command.gate
+        and publication.owner_user_id=command.actor_user_id
+        and command.evidence->>'input_revision'=publication.input_revision
+        and command.evidence->>'output_revision'=publication.output_revision
+        and command.evidence->'source_assets'=binding.source_assets
+        and command.evidence->'source_context'=binding.source_context
+        and command.evidence->'review_assets'=binding.review_assets
+        and command.evidence->'producer_jobs'=binding.producer_jobs
+        and publication.source_assets=binding.source_assets
+        and publication.source_context=binding.source_context
+        and publication.review_assets=binding.review_assets
+        and command.result->>'approvalRevision'=binding.approval_revision::text
+        and publication.output_revision=p_input_revision
+    ) then return false; end if;
   end if;
   return true;
 end; $$;

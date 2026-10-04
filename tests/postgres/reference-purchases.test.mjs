@@ -15,7 +15,6 @@ before(async()=>{
     create table morpheuswire_pipeline_jobs(id uuid primary key,project_id text,owner_user_id uuid,status text,
       cancel_requested boolean,job_key text,expected_authoring_revision text,project_fence_token uuid,project_fence_version bigint,
       payload jsonb default '{"checkpoint_publication_contract":"v1"}');
-    create table morpheuswire_checkpoint_bindings(project_id text,gate text,output_revision text);
     create table morpheuswire_checkpoint_publication_policy(gate text primary key,enabled boolean default false);
     insert into morpheuswire_checkpoint_publication_policy values('references',false);
     create table morpheuswire_project_execution_fences(project_id text primary key,status text,lease_token uuid,
@@ -31,6 +30,15 @@ before(async()=>{
       language plpgsql as $$ begin if $5->>'approved' is distinct from 'true' then raise exception 'authority_stale'; end if; end $$;
     grant usage on schema public,auth to service_role;
     grant select,insert,update on all tables in schema public,auth to service_role;`);
+  // Preserve the real predecessor row type. Do not invent a binding revision
+  // column that can hide a PL/pgSQL runtime error in the joined schema.
+  const predecessor=await readFile(new URL('../../supabase/migrations/20261004040209_bounded_checkpoint_approval_authority.sql',import.meta.url),'utf8');
+  for(const table of ['morpheuswire_checkpoint_commands','morpheuswire_checkpoint_bindings','morpheuswire_checkpoint_publications']){
+    const ddl=predecessor.match(new RegExp('create table public\\.'+table+' \\([\\s\\S]*?\\n\\);'));
+    assert.ok(ddl,'canonical predecessor table '+table);
+    await db.exec(ddl[0]);
+  }
+  await db.exec('grant select on morpheuswire_checkpoint_commands,morpheuswire_checkpoint_bindings,morpheuswire_checkpoint_publications to service_role');
   await db.exec(await readFile(new URL('../../supabase/migrations/20261004072000_reference_media_purchase_journal.sql',import.meta.url),'utf8'));
   await db.exec('set role service_role');
 });

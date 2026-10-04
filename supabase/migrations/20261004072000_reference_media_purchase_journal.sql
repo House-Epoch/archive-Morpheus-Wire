@@ -255,10 +255,31 @@ begin
   select * into binding from public.morpheuswire_checkpoint_bindings
     where project_id=job.project_id and gate='pre_assets' for share;
   source_assets:=public.morpheuswire_approval_source_assets(job.project_id);
-  if not found or binding.output_revision is distinct from job.expected_authoring_revision
-    or source_assets='[]'::jsonb or source_assets is distinct from
+  if not found or source_assets='[]'::jsonb or source_assets is distinct from
       public.morpheuswire_approval_launch_source_assets(job.project_id) then
     raise exception 'reference_recovery_current_source_required'; end if;
+  -- Follow the consumed approval, never a newer unapproved publication.
+  if not exists (
+    select 1 from public.morpheuswire_checkpoint_commands command
+    join public.morpheuswire_checkpoint_publications publication
+      on publication.id::text=lower(command.evidence->>'publication_id')
+    where command.project_id=binding.project_id and command.command_id=binding.command_id
+      and command.action='approve' and command.gate=binding.gate
+      and command.actor_user_id=job.owner_user_id
+      and publication.project_id=command.project_id and publication.gate=command.gate
+      and publication.owner_user_id=command.actor_user_id
+      and command.evidence->>'input_revision'=publication.input_revision
+      and command.evidence->>'output_revision'=publication.output_revision
+      and command.evidence->'source_assets'=binding.source_assets
+      and command.evidence->'source_context'=binding.source_context
+      and command.evidence->'review_assets'=binding.review_assets
+      and command.evidence->'producer_jobs'=binding.producer_jobs
+      and publication.source_assets=binding.source_assets
+      and publication.source_context=binding.source_context
+      and publication.review_assets=binding.review_assets
+      and command.result->>'approvalRevision'=binding.approval_revision::text
+      and publication.output_revision=job.expected_authoring_revision
+  ) then raise exception 'reference_recovery_current_source_required'; end if;
   select * into usage from public.morpheuswire_usage_jobs where id=p_usage_job_id for share;
   if not found or usage.project_id is distinct from job.project_id
     or usage.user_id is distinct from job.owner_user_id
