@@ -736,7 +736,17 @@ async def call_agent(
             )
             images = video_images or None
 
-    if spec.name in GLOBAL_SEMANTIC_AGENTS:
+    from storyatom.llm.submissions import current_submission, external_operator_enabled
+    if external_operator_enabled():
+        submission = current_submission()
+        if submission is None:
+            raise RuntimeError('External operator requires the durable host submission journal')
+        result = await submission[0].external_response(
+            system=payload.system, user=user_text, temperature=temperature,
+            max_tokens=max_tokens, reasoning_effort=spec.reasoning_effort,
+            images=images,
+        )
+    elif spec.name in GLOBAL_SEMANTIC_AGENTS:
         # A semantic attempt is exactly one provider submission. Any replacement
         # must return through the durable recovery budget, never a hidden lane.
         result = await chat_json_with_retry(

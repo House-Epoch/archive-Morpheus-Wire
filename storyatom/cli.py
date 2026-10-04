@@ -514,7 +514,8 @@ async def run_waves(
     # provider on a missing key, which turned an unset env var into a run that
     # finished, reported success, and had answered every DeepSeek wave on grok.
     missing = _missing_keys(cfg, waves, policy)
-    if missing:
+    from storyatom.llm.submissions import external_operator_enabled
+    if missing and not external_operator_enabled():
         raise ValueError("\n".join(missing))
 
     store = _store(project)
@@ -568,9 +569,14 @@ async def run_waves(
                 # `finally`; this is `status.json` learning the same thing. Without
                 # it a crashed run leaves the count from the run *before* it, which
                 # is worse than no count — it reads as current and is not.
-                _update_status_failed(
-                    project, runner.report, waves=waves, run_id=run_id, error=exc
-                )
+                from storyatom.llm.submissions import ExternalOperatorPending
+                if isinstance(exc, ExternalOperatorPending):
+                    project.update_status(status='awaiting_external_operator', error='',
+                        run=run_id, waves=list(waves), phase=first_wave)
+                else:
+                    _update_status_failed(
+                        project, runner.report, waves=waves, run_id=run_id, error=exc
+                    )
                 raise
         finally:
             # The invoice, even for a run that raised. `runner.report` is the
@@ -603,6 +609,7 @@ async def run_waves(
 def cmd_run(cfg: Config, args: Any) -> int:
     """Run the waves, stopping at the first gate that is due."""
     from storyatom.waves.runner import AuthoringWaveFailed
+    from storyatom.llm.submissions import ExternalOperatorPending
     from storyatom.waves.spec import WAVE_ORDER
 
     project = SandboxProject.open(cfg.sandbox_root, args.project_id)
@@ -638,6 +645,9 @@ def cmd_run(cfg: Config, args: Any) -> int:
     except (ValueError, AuthoringWaveFailed) as e:
         print(e, file=sys.stderr)
         return 2
+    except ExternalOperatorPending as e:
+        print(str(e), file=sys.stderr)
+        return 76
     except Exception:
         # Everything the run recorded before it died is on disk. Printing it
         # here, then re-raising, is the difference between diagnosing a live
