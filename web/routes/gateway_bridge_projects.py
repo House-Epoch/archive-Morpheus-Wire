@@ -16,7 +16,7 @@ from core.windows_path import path_is_file
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictInt
 
 from core.economy import require_project_open_balance
 from core.request_metrics import time_span
@@ -619,7 +619,7 @@ class BridgeCreateProjectRequest(BaseModel):
     # Multi-scope selection; when present it wins over the single projectScope.
     projectScopes: list[str] = []
     beatBudget: str | int = "auto"
-    frameBudget: str | int | None = None
+    frameBudget: str | StrictInt | None = None
     mediaStyle: str = "live_clear"
     seedFile: str | None = None
     # Stable for the lifetime of one create submission. Required so every
@@ -1336,6 +1336,20 @@ async def bridge_create_project(
     project_id = f"project_{project_ulid.lower()}"
     requested_scopes = normalize_project_scopes(payload.projectScopes, payload.projectScope)
     normalized_creativity = deps.normalize_creativity(payload.creativityLevel)
+    requested_frame_budget: int | str | None = None
+    requested_beat_budget: int | str = str(payload.beatBudget or "auto")
+    if payload.frameBudget is not None:
+        if payload.frameBudget in ("", "auto"):
+            requested_frame_budget = "auto"
+            requested_beat_budget = "auto"
+        else:
+            try:
+                requested_frame_budget = int(payload.frameBudget)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="Frame budget must be a positive integer or 'auto'.") from None
+            if requested_frame_budget < 1:
+                raise HTTPException(status_code=400, detail="Frame budget must be a positive integer or 'auto'.")
+            requested_beat_budget = (requested_frame_budget + 5) // 6
     seed_path: Path | None = None
     seed_identity: dict[str, Any] | None = None
     if payload.seedFile:
@@ -1361,19 +1375,38 @@ async def bridge_create_project(
         "description": payload.description.strip(),
         "creativityLevel": normalized_creativity,
         "projectScopes": requested_scopes,
-        "beatBudget": str(payload.beatBudget or "auto"),
-        "frameBudget": str(payload.frameBudget) if payload.frameBudget is not None else None,
+        "beatBudget": requested_beat_budget,
+        "frameBudget": requested_frame_budget if requested_frame_budget is not None else (
+            "auto" if requested_beat_budget in ("", "auto") else int(requested_beat_budget) * 6
+        ),
         "mediaStyle": payload.mediaStyle or None,
         "seedFile": seed_identity,
     }
     creation_fingerprint = hashlib.sha256(
         json.dumps(creation_inputs, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     ).hexdigest()
+    # v1 receipts written before exact frame-budget forwarding fingerprinted
+    # the submitted values (including a null frameBudget). Let an identical
+    # retry find that receipt without changing its identity during rollout.
+    legacy_creation_inputs = {
+        "name": payload.name.strip(),
+        "description": payload.description.strip(),
+        "creativityLevel": normalized_creativity,
+        "projectScopes": requested_scopes,
+        "beatBudget": str(payload.beatBudget or "auto"),
+        "frameBudget": str(payload.frameBudget) if payload.frameBudget is not None else None,
+        "mediaStyle": payload.mediaStyle or None,
+        "seedFile": seed_identity,
+    }
+    legacy_creation_fingerprint = hashlib.sha256(
+        json.dumps(legacy_creation_inputs, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
     existing_contract: dict[str, Any] = {}
     try:
         existing_rows = await deps.supabase_rest_select(
             "user_projects",
-            {"select": "id,owner_user_id,manifest_summary", "id": f"eq.{project_id}", "limit": "1"},
+            {"select": "id,owner_user_id,name,description,status,progress,ulid,created_at,updated_at,last_opened_at,concept,manifest_summary,cover_image_url,current_gate",
+             "id": f"eq.{project_id}", "limit": "1"},
         )
     except Exception as exc:
         deps.gateway_log(logging.ERROR, "project_create_identity_lookup_failed",
@@ -1385,7 +1418,9 @@ async def bridge_create_project(
             raise HTTPException(status_code=409, detail="Project creation identity is already owned by another account.")
         existing_contract = (existing.get("manifest_summary") or {}).get("creationContract") or {}
         existing_fingerprint = str(existing_contract.get("requestFingerprint") or "")
-        if existing_fingerprint and existing_fingerprint != creation_fingerprint:
+        if existing_fingerprint and existing_fingerprint not in {
+            creation_fingerprint, legacy_creation_fingerprint
+        }:
             raise HTTPException(status_code=409, detail="Project creation request ID was already used with different inputs.")
 
     # Doorway check, not a charge: the wallet must SHOW the minimum balance,
@@ -1412,11 +1447,27 @@ async def bridge_create_project(
     required_paths = {"project_manifest.json", "source_files/onboarding_config.json"}
     if seed_identity:
         required_paths.add(f"source_files/{seed_identity['name']}")
-    if (existing_contract.get("version") == "morpheus.project_creation/v1"
-            and existing_contract.get("requestFingerprint") == creation_fingerprint
+    prior_ready = (existing_contract.get("version") == "morpheus.project_creation/v1"
+            and existing_contract.get("requestFingerprint") in {creation_fingerprint, legacy_creation_fingerprint}
             and existing_contract.get("state") == "ready"
             and isinstance(confirmed_prior_assets, list)
-            and prior_paths.issuperset(required_paths)):
+            and prior_paths.issuperset(required_paths))
+    legacy_replay = (
+        existing_contract.get("requestFingerprint") == legacy_creation_fingerprint
+        and legacy_creation_fingerprint != creation_fingerprint
+    )
+    if legacy_replay:
+        if not prior_ready:
+            raise HTTPException(
+                status_code=409,
+                detail="Historical project creation requires reconciliation before retry; use a new request ID to create with the current budget contract.",
+            )
+        # The prior receipt describes the old submitted inputs, while its
+        # confirmed bytes may contain the former beat-derived frame budget.
+        # An identical retry reads that ready identity; it must neither stamp
+        # new normalized inputs over old bytes nor recreate missing scratch.
+        return summary_from_row(existing, deps=deps)
+    if prior_ready:
         # A transport retry after successful creation must not demote a ready
         # durable project back to creating before it can return its response.
         creation_contract = dict(existing_contract)
@@ -1469,9 +1520,11 @@ async def bridge_create_project(
         normalized_creativity,
         "--scopes",
         *requested_scopes,
-        "--beat-budget",
-        str(payload.beatBudget or "auto"),
     ]
+    if requested_frame_budget is not None:
+        args.extend(["--frame-budget", str(requested_frame_budget)])
+    else:
+        args.extend(["--beat-budget", str(requested_beat_budget)])
     # Omitted, not defaulted: create_project derives the style from the scope
     # when none is sent, so a comic starts inked instead of on the live-action
     # default this used to hardcode.
