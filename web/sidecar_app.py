@@ -986,11 +986,11 @@ _REQUIRE_INTERNAL_SHARED_SECRET = str(
 
 @app.middleware("http")
 async def _internal_shared_secret_guard(request: Request, call_next):
+    from web.registered_internal_claim import (
+        RegisteredInternalClaimError, assert_unique_security_headers,
+    )
     internal_request = request.url.path.startswith("/internal/")
     if internal_request:
-        from web.registered_internal_claim import (
-            RegisteredInternalClaimError, assert_unique_security_headers,
-        )
         try:
             assert_unique_security_headers(request.scope.get("headers", []))
         except RegisteredInternalClaimError as exc:
@@ -1018,7 +1018,7 @@ async def _internal_shared_secret_guard(request: Request, call_next):
     registered_token = None
     if internal_request:
         from web.registered_internal_claim import (
-            RegisteredInternalClaimError, assert_registered_internal_route_admitted,
+            assert_registered_internal_route_admitted,
             resolve_registered_internal_claim,
         )
         try:

@@ -87,6 +87,16 @@ def _database_code(response: httpx.Response) -> str | None:
     return (value if isinstance(value, str) and len(value) == 5 and value.isascii() and value.isalnum() else None)
 
 
+def _postgrest_code(response: httpx.Response) -> str | None:
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    value = body.get('code') if isinstance(body, dict) else None
+    return (value if isinstance(value, str) and len(value) == 8 and value.startswith('PGRST')
+            and value[5:].isascii() and value[5:].isdigit() else None)
+
+
 def _preview_text(value: Any, *, limit: int = 800) -> str:
     text = str(value or "").strip()
     if len(text) <= limit:
@@ -462,6 +472,7 @@ class SupabaseClient:
                     f"Supabase request failed: {method} {path} -> {response.status_code} {details}",
                     status_code=response.status_code,
                     database_code=_database_code(response),
+                    postgrest_code=_postgrest_code(response),
                 ) from exc
             return response
 
@@ -483,6 +494,7 @@ class SupabaseClient:
                 f"{method} {path} -> {last_response.status_code} {details}",
                 status_code=last_response.status_code,
                 database_code=_database_code(last_response),
+                postgrest_code=_postgrest_code(last_response),
             )
         if last_transport_exc is not None:
             raise RuntimeError(

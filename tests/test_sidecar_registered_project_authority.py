@@ -19,6 +19,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from core.registered_claim_context import CLAIM_FIELDS, registered_claim_root
+from core.cloud_errors import SupabaseRequestError
 from pipeline.media.reference_purchase import current_reference_purchase
 
 
@@ -102,6 +103,27 @@ def harness(tmp_path):
         return await context["_internal_shared_secret_guard"](request, handler)
     return SimpleNamespace(claim=claim, cold=cold, context=context, state=state,
                            headers=headers, invoke=invoke, root=tmp_path)
+
+
+@pytest.mark.parametrize("failure", [
+    SupabaseRequestError("policy registry unavailable", status_code=404),
+    RuntimeError("ordinary route failure"),
+])
+def test_noninternal_route_failure_preserves_original_error(harness, failure):
+    async def run():
+        request = Request(dict(type="http", method="POST",
+            path="/api/projects/project_native_outer/skeleton/generate",
+            raw_path=b"/api/projects/project_native_outer/skeleton/generate",
+            query_string=b"", scheme="http", headers=[]))
+        async def handler(_):
+            raise failure
+        with pytest.raises(type(failure)) as caught:
+            await harness.context["_internal_shared_secret_guard"](request, handler)
+        assert caught.value is failure
+        assert harness.context["_project_dir_var"].get() is None
+        assert harness.context["_registered_claim_request_var"].get() is None
+        assert current_reference_purchase() is None
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize("status", ["reserved", "settled"])

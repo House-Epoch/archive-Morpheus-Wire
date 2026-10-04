@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from core.windows_path import path_for_io, path_write_bytes_atomic
+from core.cloud_errors import SupabaseRequestError
 from web.checkpoint_edit_runtime import (CheckpointEditRuntime, RegisteredEditPolicies,
     checkpoint_actor_middleware, explicit_sidecar_actor, reviewed_dispatch_intent)
 
@@ -216,6 +217,37 @@ def test_empty_registry_can_keep_legacy_reads_without_minting_edit_policy(tmp_pa
     assert asyncio.run(CheckpointEditRuntime(lambda: store, projection).refresh_registered_cache_locked(
         project_id="p", actor_user_id=store.owner, project_dir=tmp_path)) is False
     assert asyncio.run(RegisteredEditPolicies.load(store)).for_path("frames/composed/f_gen.png") is None
+
+
+def test_missing_policy_table_blocks_refresh_before_assets_or_authority(tmp_path):
+    store = Store()
+    calls = []
+    async def unavailable(table, **kwargs):
+        calls.append(table)
+        raise SupabaseRequestError("private database response", status_code=404, postgrest_code="PGRST205")
+    store.select_rows = unavailable
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(CheckpointEditRuntime(lambda: store, projection).refresh_registered_cache_locked(
+            project_id="p", actor_user_id=store.owner, project_dir=tmp_path))
+    assert caught.value.status_code == 503
+    assert caught.value.detail == {
+        "code": "checkpoint_schema_not_ready", "retryable": False,
+        "phase": "checkpoint_registry_read", "action": "wait_for_service_repair",
+        "message": "This step is temporarily unavailable.", "projectId": "p",
+    }
+    assert "private" not in json.dumps(caught.value.detail)
+    assert calls == ["morpheuswire_human_edit_policy"]
+    assert store.downloads == [] and store.snapshots == 0 and list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("status,code", [(401, "PGRST205"), (403, "PGRST205"), (404, "PGRST204"), (404, None), (500, "PGRST205")])
+def test_other_registry_failures_are_not_mislabeled_or_fallback(status, code):
+    failure = SupabaseRequestError("private", status_code=status, postgrest_code=code)
+    async def unavailable(*args, **kwargs):
+        raise failure
+    with pytest.raises(SupabaseRequestError) as caught:
+        asyncio.run(RegisteredEditPolicies.load(SimpleNamespace(select_rows=unavailable)))
+    assert caught.value is failure
 
 
 def test_explicit_sidecar_actor_refuses_spawn_fallback_and_observers():

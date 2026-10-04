@@ -999,12 +999,19 @@ async function fetchApi<T>(
   const projectId = endpointProjectId;
 
   if (!response.ok) {
+    // Preserve explicit structural refusals before any resend or rebind.
+    let errorAllowsRetry = true;
+    try {
+      errorAllowsRetry = problemFromPayload(response.status, await response.clone().json()).retryable !== false;
+    } catch {
+      // Unstructured proxy failures retain the existing recovery contract.
+    }
     // 503 Service Unavailable — the gateway returns this when Supabase
     // GoTrue is transiently 5xx'ing (distinct from a bad token, which
     // is 401). Wait briefly and retry with the same token before the
     // rebind/refresh paths kick in, since a Cloudflare blip against
     // Supabase shouldn't force a full auth re-negotiation.
-    if (allowRebind && response.status === 503) {
+    if (allowRebind && errorAllowsRetry && response.status === 503) {
       const retryAfter = response.headers.get('retry-after');
       const waitMs = Math.min(Math.max(Number(retryAfter) || 0, 0.5) * 1000, 3000);
       await new Promise((resolve) => setTimeout(resolve, waitMs));
@@ -1033,6 +1040,7 @@ async function fetchApi<T>(
     }
     if (
       allowRebind &&
+      errorAllowsRetry &&
       projectId &&
       // Added 500 to the rebindable-status list because cross-wired requests
       // (apiBaseUrl=/runtime/A, path=/api/projects/B) come back as 500 from

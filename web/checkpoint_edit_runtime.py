@@ -10,6 +10,7 @@ import contextvars
 import copy
 import hashlib
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -21,7 +22,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import UUID
+from fastapi import HTTPException
 
+from core.cloud_errors import SupabaseRequestError
+from core.logging import log_event
 from core.windows_path import path_for_io, path_is_file, path_write_bytes_atomic
 from persistence.assets.core import ASSET_SCAFFOLD_KINDS, guess_asset_kind, is_scaffold_hydrate_path
 from web.checkpoint_edit_publication import CheckpointEditPublisher, _path, fail
@@ -93,7 +97,16 @@ class RegisteredEditPolicies:
 
     @classmethod
     async def load(cls, persistence):
-        rows = await persistence.select_rows("morpheuswire_human_edit_policy", filters={"order": "path_pattern.asc"})
+        try:
+            rows = await persistence.select_rows("morpheuswire_human_edit_policy", filters={"order": "path_pattern.asc"})
+        except SupabaseRequestError as exc:
+            if exc.status_code == 404 and exc.postgrest_code == "PGRST205":
+                raise HTTPException(503, detail={
+                    "code": "checkpoint_schema_not_ready", "retryable": False,
+                    "phase": "checkpoint_registry_read", "action": "wait_for_service_repair",
+                    "message": "This step is temporarily unavailable.",
+                }) from exc
+            raise
         allowed_buckets = {persistence.settings.asset_bucket, persistence.settings.export_bucket}
         normalized, patterns = [], []
         for row in rows:
@@ -233,7 +246,19 @@ class CheckpointEditRuntime:
         persistence = self.get_persistence()
         if persistence is None:
             return False
-        policies = await RegisteredEditPolicies.load(persistence)
+        try:
+            policies = await RegisteredEditPolicies.load(persistence)
+        except HTTPException as exc:
+            if isinstance(exc.detail, dict) and exc.detail.get("code") == "checkpoint_schema_not_ready":
+                exc.detail = {**exc.detail, "projectId": project_id}
+                log_event(logging.getLogger(__name__), logging.ERROR, "checkpoint_schema_not_ready",
+                    project_id=project_id, phase="checkpoint_registry_read",
+                    required_object="morpheuswire_human_edit_policy", postgrest_code="PGRST205",
+                    provider_submission="not_performed_by_registry_read",
+                    payment_action="not_performed_by_registry_read", outcome_scope="registry_read_only",
+                    persistence_state="registry_read_failed",
+                    build_revision=os.getenv("RAILWAY_GIT_COMMIT_SHA") or None)
+            raise
         if not policies.rows:
             return False
         await self._owner(persistence, project_id, actor_user_id)
