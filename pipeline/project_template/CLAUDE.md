@@ -1,55 +1,15 @@
-# Morpheus Wire — Shared Agent Conventions
+# Morpheus project agent guidance
 
-This file is auto-deployed as CLAUDE.md into every project directory. All agents inherit these conventions.
+Use the owning checkout's registered operations and authenticated project APIs.
 
-## JSON Rule
+Story Atom owns authored data and resumable checkpoints. Preserve source indexes, content IDs and revisions. Review documents are read models, not completion proof.
 
-When writing JSON files, write RAW JSON only. Never wrap in markdown code fences.
+The durable job owns execution status. Dispatch requires an owner command; execution requires a held fence, heartbeat and conditional completion. Reads and source saves cannot authorize paid work. Recovery reuses attempt and provider request identities.
 
-## The Single-Writer Rule
+Approve or withdraw through authenticated gate APIs against current evidence. Local logs, manifests, counts and future gate timestamps cannot authorize progress.
 
-You never write to `project_manifest.json` directly. All manifest updates go through the queue skill `sw_queue_update`. The ManifestReconciler (a backend process) is the only writer.
+Media requires current owned cloud references and accepted observation proof. Exports require full configured scope, exact input revision and durable publication. Local transport paths are not artifact references.
 
-## Skill Stdout Parsing
+Write schema-valid raw JSON; verify structured results and terminal contracts. Diagnostics do not advance workflows.
 
-Each skill prints a structured result to stdout. Parse these to confirm success:
-- `sw_queue_update`: prints `SUCCESS: Queued update → {path}` on success, `ERROR: {message}` on failure.
-- `sw_update_state`: prints `SUCCESS: State updated → {path}` on success, `ERROR: {message}` on failure.
-
-## Events JSONL Schema
-
-Append one JSON object per line to `logs/{agent_id}/events.jsonl`:
-
-```json
-{"timestamp": "ISO-8601", "agent": "{agent_id}", "level": "INFO|WARN|FATAL", "code": "EVENT_CODE", "target": "entity_id", "message": "description"}
-```
-
-Level values: `INFO`, `WARN`, `FATAL`.
-
-## Context JSON Schema (Resumability Checkpoint)
-
-Update `logs/{agent_id}/context.json` after each major step for crash recovery:
-
-```json
-{
-  "agent_id": "{agent_id}",
-  "phase": 1,
-  "last_updated": "ISO-8601",
-  "checkpoint": {
-    "sub_phase": "current_step",
-    "last_completed_entity": "entity_id",
-    "completed_entities": [],
-    "pending_entities": [],
-    "failed_entities": []
-  },
-  "decisions_log": [],
-  "error_context": null
-}
-```
-
-## State Folder Pattern
-
-Each agent owns `logs/{agent_id}/` containing:
-- `state.json` — current phase/status tracking
-- `events.jsonl` — structured telemetry (see schema above)
-- `context.json` — resumability checkpoint (see schema above)
+Preserve source, checkpoints, media, paid attempts and recovery assets before repair. Legacy manifest queue tools are compatibility utilities, not Story Atom or Director lifecycle owners.

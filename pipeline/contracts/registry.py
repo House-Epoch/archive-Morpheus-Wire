@@ -1,4 +1,8 @@
-"""Canonical Stage 0-7 registry; no stage-local contract copies."""
+"""Historical Stage 0-7 metadata retained for compatibility readers.
+
+Retired compiler entries do not authorize current execution or completion.
+Live operations are defined by pipeline.storyatom.operation_contracts.
+"""
 
 from __future__ import annotations
 
