@@ -13,6 +13,7 @@ import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { showFullErrorToast } from '../lib/errorToast';
 import { showsComicPageStrip } from '../lib/projectScopes';
+import { clearStudioProjectLinkFromLocation } from '../lib/studioProjectHistory';
 import { projectDisplayName } from '../lib/projectDisplay';
 import { applyProgressiveRunEvent, emptyProgressiveRun, normalizeProgressiveRunEvent, type ProgressiveRunProjection } from '../lib/progressiveRun';
 import { ProgressiveCostSummary } from './ProgressiveCostSummary';
@@ -338,6 +339,7 @@ export function ProjectWorkspace() {
         API.ws.disconnect();
         selectProject(null);
         setCurrentView('home');
+        clearStudioProjectLinkFromLocation();
         return;
       }
 
@@ -527,6 +529,7 @@ export function ProjectWorkspace() {
     API.ws.disconnect();
     selectProject(null);
     setCurrentView('home');
+    clearStudioProjectLinkFromLocation();
     if (bridgeService.isAvailable()) {
       void bridgeService.returnToProjects().catch((error) => {
         console.warn('Background returnToProjects failed (non-fatal):', error);

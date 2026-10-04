@@ -19,6 +19,7 @@ import type { CreativityLevel, MediaStyle, ProjectScope, SourceDocument, VisualR
 import { MEDIA_STYLES } from '../types';
 import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 import { PROJECT_SCOPE_OPTIONS, defaultMediaStyleForScope } from '../lib/projectScopes';
+import { clearStudioProjectLinkFromLocation } from '../lib/studioProjectHistory';
 
 // Name and one line each. The three-bullet lists these cards used to carry
 // were the same idea said twice: nobody reads nine bullets to pick between
@@ -479,6 +480,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
         }
         selectProject(null);
         setCurrentView('home');
+        clearStudioProjectLinkFromLocation();
       } catch (error) {
         console.error('Failed to return to projects:', error);
         setSubmitError(error instanceof Error ? error.message : 'Could not go back. Try again.');

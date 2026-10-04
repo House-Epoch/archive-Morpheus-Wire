@@ -23,6 +23,7 @@ import type { Project } from '../types';
 import { statusLabelForScopes } from '../lib/pipelineDisplay';
 import { projectDisplayName } from '../lib/projectDisplay';
 import { projectPipelineAttention } from '../lib/projectPipelineState';
+import { clearStudioProjectLinkFromLocation } from '../lib/studioProjectHistory';
 import {
   enqueueProjectDeletes,
   pendingProjectDeleteIds,
@@ -422,6 +423,7 @@ export function HomeScreen() {
     setActionError(message);
     selectProject(null);
     setCurrentView('home');
+    clearStudioProjectLinkFromLocation();
   };
 
   // The store `projects` array gets a new identity on every setProjects

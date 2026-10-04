@@ -93,6 +93,18 @@ import {
 } from './lib/authSecurity';
 import { emitTabEvent, onTabEvent } from './lib/tabSync';
 import { deepLinkProjectView, openDeepLinkedProject } from './lib/deepLinkProject';
+import {
+  pendingStudioProjectLinkId,
+  reconcileStudioProjectDestination,
+  retainStudioProjectLinkAfterAttempt,
+} from './lib/studioProjectReconciliation';
+import {
+  clearStudioProjectLinkFromLocation,
+  ownsStudioProjectHistoryNavigation,
+  planStudioProjectHistoryEntry,
+  useStudioProjectHistoryNavigationEpoch,
+  useStudioProjectHistorySync,
+} from './lib/studioProjectHistory';
 import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState, UserProfile } from './types/auth';
 import type { Project } from './types';
 import './App.css';
@@ -227,6 +239,9 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
   if (typeof window === 'undefined') {
     return;
   }
+  if (surface === 'landing') {
+    clearStudioProjectLinkFromLocation();
+  }
   const url = new URL(window.location.href);
   if (surface === 'admin_console') {
     url.searchParams.set('surface', 'admin-console');
@@ -255,8 +270,7 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
     url.pathname = '/';
   }
   if (surface === 'landing') {
-    // A consumed ?project= deep link would otherwise force the studio
-    // surface again on the next reload of a landing URL.
+    // An explicit workspace target should not survive a landing transition.
     url.searchParams.delete('project');
   }
   // Landing-page fragments (#access-form, #top) are surface-local; carrying
@@ -282,26 +296,23 @@ function pushStudioProjectHistoryEntry(projectId: string) {
   if (typeof window === 'undefined') {
     return;
   }
-  const currentState = isPlainHistoryState(window.history.state) ? window.history.state : {};
-  if (
-    currentState.morpheusStudioView === STUDIO_PROJECT_HISTORY_VIEW &&
-    currentState.morpheusProjectId === projectId
-  ) {
+  const plan = planStudioProjectHistoryEntry(window.location.href, window.history.state, projectId);
+  if (plan.method === 'none') {
     return;
   }
-  const url = new URL(window.location.href);
-  url.searchParams.set('surface', 'studio');
-  const next = `${url.pathname}${url.search}${url.hash}`;
-  window.history.pushState(
-    {
-      ...currentState,
-      morpheusSurface: 'studio',
-      morpheusStudioView: STUDIO_PROJECT_HISTORY_VIEW,
-      morpheusProjectId: projectId,
-    },
+  window.history[plan.method === 'replace' ? 'replaceState' : 'pushState'](
+    plan.state,
     document.title,
-    next,
+    plan.url,
   );
+}
+
+function readLiveStudioRouteState(): { currentView: string; currentProjectId: string | null } {
+  const state = useMorpheusStore.getState();
+  return {
+    currentView: state.currentView,
+    currentProjectId: state.currentProject?.id ?? null,
+  };
 }
 
 function readShareTokenFromLocation(): string | null {
@@ -320,22 +331,6 @@ function readProjectIdFromLocation(): string | null {
   const url = new URL(window.location.href);
   const projectId = url.searchParams.get('project')?.trim();
   return projectId || null;
-}
-
-function clearProjectIdFromLocation() {
-  if (typeof window === 'undefined') {
-    return;
-  }
-  const url = new URL(window.location.href);
-  if (!url.searchParams.has('project')) {
-    return;
-  }
-  url.searchParams.delete('project');
-  window.history.replaceState(
-    window.history.state,
-    document.title,
-    `${url.pathname}${url.search}${url.hash}`,
-  );
 }
 
 function readTrialInviteFromLocation(): { email: string; token: string } | null {
@@ -428,15 +423,15 @@ function StudioRuntime({
   );
   const currentProjectId = currentProject?.id ?? null;
   const currentProjectStatus = currentProject?.status ?? null;
-  // /?project=<id> deep link. Captured once on mount and consumed by the
-  // first reconciliation below — before this, the param was parsed only to
-  // pick the studio surface and then silently ignored, so a shared project
-  // URL dropped the recipient on the home directory (or into their own
-  // last-open project).
-  const deepLinkProjectIdRef = useRef<string | null>(readProjectIdFromLocation());
-  // A Studio entry is a navigation destination, not an instruction to resume
-  // whichever workspace happened to be persisted by a prior browser session.
-  // Explicit ?project= links are handled separately below.
+  // /?project=<id> deep link. Captured once on mount and resolved by the first
+  // reconciliation below so reloads reopen only the explicit, owner-validated target.
+  const [initialDeepLinkProjectId] = useState(readProjectIdFromLocation);
+  const deepLinkProjectIdRef = useRef<string | null>(initialDeepLinkProjectId);
+  const deepLinkProjectPendingRef = useRef(Boolean(initialDeepLinkProjectId));
+  const { begin: beginHistoryNavigation, isCurrent: isHistoryNavigationCurrent } =
+    useStudioProjectHistoryNavigationEpoch();
+  // A plain Studio entry is the directory. An explicit project URL is resolved
+  // below and must not briefly expose an unrelated persisted workspace.
   const isInitialStudioEntryRef = useRef(true);
   const showNavigation = true;
 
@@ -447,6 +442,8 @@ function StudioRuntime({
     isInitialStudioEntryRef.current = false;
     if (!deepLinkProjectIdRef.current) {
       selectProject(null);
+      setCurrentView('home');
+    } else {
       setCurrentView('home');
     }
   }, [selectProject, setCurrentView]);
@@ -512,101 +509,103 @@ function StudioRuntime({
             : bridgeProjects;
         setProjects(reconciledProjects);
 
-        const deepLinkId = deepLinkProjectIdRef.current;
-        if (deepLinkId) {
-          // One shot: whether it resolves or not, don't fight the user's
-          // later navigation over a stale URL param.
-          deepLinkProjectIdRef.current = null;
-          let target = reconciledProjects.find((project) => project.id === deepLinkId) ?? null;
-          if (!target) {
-            // The first page only holds the newest projects, so a link to an
-            // older one (a phase-completion email CTA, a saved URL) must be
-            // fetched by id before it can be honoured.
-            target = await bridgeService.getProject(deepLinkId).catch(() => null);
-            if (cancelled) {
-              return;
-            }
-            if (target) {
-              setProjects([target, ...reconciledProjects]);
-            }
-          }
-          const opened = await openDeepLinkedProject<Project>({
-            target,
-            currentProjectId,
-            backendProjectId: backendState?.currentProjectId || null,
-            bindProject: (projectId) => bridgeService.selectProject(projectId).catch(() => null),
-            selectProject,
-            consumeProjectLink: clearProjectIdFromLocation,
-            openTargetView: (project) => setCurrentView(deepLinkProjectView(project.status)),
-            isCancelled: () => cancelled,
-          });
-          if (cancelled) {
-            return;
-          }
-          if (opened) {
-            return;
-          }
-          // Unknown id (deleted project, foreign link) or select failed —
-          // fall through to the normal flow rather than dead-ending.
-        }
-
-        const persistedStillValid = currentProjectId
-          ? reconciledProjects.some((project) => project.id === currentProjectId)
-          : false;
-
-        const persistedProject = currentProjectId
-          ? reconciledProjects.find((project) => project.id === currentProjectId) || null
+        const pendingDeepLinkId = deepLinkProjectPendingRef.current
+          ? deepLinkProjectIdRef.current
           : null;
-
-        if (persistedProject && persistedStillValid && backendState) {
-          // Only rebind when the backend-state fetch actually succeeded.
-          // On a bridge blip backendState is null; treating that as "no
-          // active project" would fire selectProject on every effect run —
-          // an unbounded select/hydrate loop against a struggling gateway.
-          const activeProjectId = backendState.currentProjectId || null;
-          if (activeProjectId !== persistedProject.id) {
-            const rebound = await bridgeService.selectProject(persistedProject.id).catch(() => null);
-            if (cancelled) {
-              return;
-            }
-            if (rebound) {
-              selectProject(persistedProject);
-              return;
-            }
-          }
+        const deepLinkId = pendingStudioProjectLinkId(
+          pendingDeepLinkId,
+          readProjectIdFromLocation(),
+        );
+        if (pendingDeepLinkId && !deepLinkId) {
+          // A deliberate exit clears the URL. Do not retry its old startup ID
+          // when the resulting store update starts a fresh reconciliation.
+          deepLinkProjectPendingRef.current = false;
+          deepLinkProjectIdRef.current = null;
         }
+        const destination = await reconcileStudioProjectDestination<Project>({
+          explicitProjectId: deepLinkId,
+          resolveExplicitProject: async (projectId) => {
+            let target = reconciledProjects.find((project) => project.id === projectId) ?? null;
+            if (!target) {
+              // The first page holds only the newest projects, so fetch an
+              // older target by ID before deciding whether it is valid.
+              target = await bridgeService.getProject(projectId).catch(() => null);
+              if (!cancelled && target) {
+                setProjects([target, ...reconciledProjects]);
+              }
+            }
+            return target;
+          },
+          openExplicitProject: (target) =>
+            openDeepLinkedProject<Project>({
+              target,
+              currentProjectId,
+              backendProjectId: backendState?.currentProjectId || null,
+              bindProject: (projectId) => bridgeService.selectProject(projectId).catch(() => null),
+              selectProject,
+              preserveProjectLink: pushStudioProjectHistoryEntry,
+              openTargetView: (project) => setCurrentView(deepLinkProjectView(project.status)),
+              isCancelled: () => cancelled,
+            }),
+          rejectExplicitProject: () => {
+            // An explicit target that cannot be validated or bound must not
+            // fall through and reopen an unrelated persisted project.
+            selectProject(null);
+            setCurrentView('home');
+            clearStudioProjectLinkFromLocation();
+          },
+          reconcilePersistedSelection: async () => {
+            const persistedStillValid = currentProjectId
+              ? reconciledProjects.some((project) => project.id === currentProjectId)
+              : false;
 
-        // NO auto-select. Reaching the directory with no project selected is a
-        // destination, not a state to recover from.
-        //
-        // This used to open `backendState.currentProjectId` — the server's
-        // "active project" pointer — whenever the user landed on home without
-        // one. It was guarded by `userDismissedAutoSelect`, a persisted "the
-        // user chose to leave" flag, except NOTHING EVER SET THAT FLAG: the
-        // setter existed on the store and had no call sites, so the guard was
-        // always false and the branch always fired.
-        //
-        // Two user-visible bugs came out of that. Opening the studio dropped
-        // you into the last project instead of the picker. And Back was worse:
-        // it clears the project locally and fires `returnToProjects()`
-        // fire-and-forget, so while that POST is in flight the server still
-        // names the project you just left — this effect read that stale
-        // pointer and put you straight back in. The store comment predicted
-        // exactly this ("leaving a project would just snap the user right back
-        // in because returnToProjects() is async").
-        //
-        // A deep link still opens its project: that path is
-        // `deepLinkProjectIdRef`, handled above and driven by an explicit URL,
-        // not by whatever the server happened to have open last.
+            const persistedProject = currentProjectId
+              ? reconciledProjects.find((project) => project.id === currentProjectId) || null
+              : null;
 
-        if (currentProjectId && !persistedStillValid) {
-          selectProject(null);
-          setCurrentView('home');
+            if (persistedProject && persistedStillValid && backendState) {
+              // Only rebind when the backend-state fetch actually succeeded.
+              // On a bridge blip backendState is null; treating that as "no
+              // active project" would fire selectProject on every effect run —
+              // an unbounded select/hydrate loop against a struggling gateway.
+              const activeProjectId = backendState.currentProjectId || null;
+              if (activeProjectId !== persistedProject.id) {
+                const rebound = await bridgeService.selectProject(persistedProject.id).catch(() => null);
+                if (cancelled) {
+                  return;
+                }
+                if (rebound) {
+                  selectProject(persistedProject);
+                  return;
+                }
+              }
+            }
+
+            // NO auto-select. Reaching the directory with no project selected
+            // is a destination, not a state to recover from.
+            if (currentProjectId && !persistedStillValid) {
+              selectProject(null);
+              setCurrentView('home');
+              clearStudioProjectLinkFromLocation();
+              return;
+            }
+
+            if (!currentProjectId && currentView !== 'home') {
+              setCurrentView('home');
+            }
+          },
+          isCancelled: () => cancelled,
+        });
+        if (deepLinkId) {
+          deepLinkProjectIdRef.current = retainStudioProjectLinkAfterAttempt(
+            deepLinkId,
+            readProjectIdFromLocation(),
+            destination,
+          );
+          deepLinkProjectPendingRef.current = deepLinkProjectIdRef.current !== null;
+        }
+        if (destination !== 'persisted-selection') {
           return;
-        }
-
-        if (!currentProjectId && currentView !== 'home') {
-          setCurrentView('home');
         }
       } catch {
         // Leave current UI state alone if bridge reconciliation fails.
@@ -642,15 +641,38 @@ function StudioRuntime({
   // that is where the user was, and Back writes view='home' so the next visit
   // opens the directory. Neither needs inferring from a leftover project.
 
-  useEffect(() => {
-    if (currentView !== 'project' || !currentProjectId) {
-      return;
-    }
-    pushStudioProjectHistoryEntry(currentProjectId);
-  }, [currentProjectId, currentView]);
+  useStudioProjectHistorySync({
+    renderedView: currentView,
+    renderedProjectId: currentProjectId,
+    pendingProjectRef: deepLinkProjectPendingRef,
+    readLiveRouteState: readLiveStudioRouteState,
+    persistProjectLink: pushStudioProjectHistoryEntry,
+  });
 
   useEffect(() => {
     const handleProjectHistoryNav = (event: PopStateEvent) => {
+      const generation = beginHistoryNavigation();
+      const startingRoute = useMorpheusStore.getState();
+      const startingView = startingRoute.currentView;
+      const startingProjectId = startingRoute.currentProject?.id ?? null;
+      const isCancelled = (targetProjectId: string) => {
+        const liveState = useMorpheusStore.getState();
+        return !ownsStudioProjectHistoryNavigation({
+          generationCurrent: isHistoryNavigationCurrent(generation),
+          targetProjectId,
+          locationProjectId: readProjectIdFromLocation(),
+          liveView: liveState.currentView,
+          liveProjectId: liveState.currentProject?.id ?? null,
+          startingView,
+          startingProjectId,
+        });
+      };
+      const returnToDirectory = () => {
+        selectProject(null);
+        setCurrentView('home');
+        clearStudioProjectLinkFromLocation();
+      };
+
       if (isStudioProjectHistoryState(event.state)) {
         // Navigating INTO a project history entry (browser Forward after
         // backing out, or Back/Forward between two project entries).
@@ -660,41 +682,62 @@ function StudioRuntime({
           isPlainHistoryState(event.state) && typeof event.state.morpheusProjectId === 'string'
             ? event.state.morpheusProjectId
             : null;
-        if (!targetId || (currentView === 'project' && targetId === currentProjectId)) {
+        if (!targetId || readProjectIdFromLocation() !== targetId) {
+          returnToDirectory();
           return;
         }
-        const target = useMorpheusStore
-          .getState()
-          .projects.find((project) => project.id === targetId);
-        if (!target) {
-          // Project not in the loaded page (pagination / deleted) — leave
-          // the UI alone rather than jumping to a project we can't render.
+        if ((currentView === 'project' || currentView === 'onboarding') && targetId === currentProjectId) {
           return;
         }
-        selectProject(target);
-        setCurrentView('project');
-        if (bridgeService.isAvailable()) {
-          void bridgeService.selectProject(target.id).catch(() => undefined);
+        if (!bridgeService.isAvailable()) {
+          returnToDirectory();
+          return;
         }
+
+        void (async () => {
+          const target = await bridgeService.getProject(targetId).catch(() => null);
+          if (isCancelled(targetId)) {
+            return;
+          }
+          if (!target || target.id !== targetId) {
+            returnToDirectory();
+            return;
+          }
+          const backendState = await bridgeService.getBackendState().catch(() => null);
+          if (isCancelled(targetId)) {
+            return;
+          }
+          const opened = await openDeepLinkedProject<Project>({
+            target,
+            currentProjectId: useMorpheusStore.getState().currentProject?.id ?? null,
+            backendProjectId: backendState?.currentProjectId || null,
+            bindProject: (projectId) => bridgeService.selectProject(projectId).catch(() => null),
+            selectProject,
+            preserveProjectLink: pushStudioProjectHistoryEntry,
+            openTargetView: (project) => setCurrentView(deepLinkProjectView(project.status)),
+            isCancelled: () => isCancelled(targetId),
+          });
+          if (!isCancelled(targetId) && !opened) {
+            returnToDirectory();
+          }
+        })();
         return;
       }
-      if (currentView !== 'project') {
+      if (currentView !== 'project' && currentView !== 'onboarding') {
         return;
       }
-      selectProject(null);
-      setCurrentView('home');
+      returnToDirectory();
       if (bridgeService.isAvailable()) {
         void bridgeService.returnToProjects().catch((error) => {
           console.warn('Background returnToProjects failed (non-fatal):', error);
         });
       }
     };
-
     window.addEventListener('popstate', handleProjectHistoryNav);
     return () => {
       window.removeEventListener('popstate', handleProjectHistoryNav);
     };
-  }, [currentProjectId, currentView, selectProject, setCurrentView]);
+  }, [beginHistoryNavigation, currentProjectId, currentView, isHistoryNavigationCurrent, selectProject, setCurrentView]);
 
   // Studio onboarding tour, react-joyride@3 (React 19 compatible).
   // The Help menu's "Tour the studio" button calls handleStartTour

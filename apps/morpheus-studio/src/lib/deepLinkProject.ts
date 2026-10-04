@@ -8,7 +8,7 @@ interface OpenDeepLinkedProjectOptions<T extends DeepLinkProjectTarget> {
   backendProjectId: string | null;
   bindProject(projectId: string): Promise<unknown | null>;
   selectProject(project: T): void;
-  consumeProjectLink(): void;
+  preserveProjectLink(projectId: string): void;
   openTargetView(project: T): void;
   isCancelled(): boolean;
 }
@@ -33,7 +33,7 @@ export async function openDeepLinkedProject<T extends DeepLinkProjectTarget>({
   backendProjectId,
   bindProject,
   selectProject,
-  consumeProjectLink,
+  preserveProjectLink,
   openTargetView,
   isCancelled,
 }: OpenDeepLinkedProjectOptions<T>): Promise<boolean> {
@@ -54,7 +54,7 @@ export async function openDeepLinkedProject<T extends DeepLinkProjectTarget>({
   if (target.id !== currentProjectId) {
     selectProject(target);
   }
-  consumeProjectLink();
+  preserveProjectLink(target.id);
   openTargetView(target);
   return true;
 }

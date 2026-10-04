@@ -4,6 +4,7 @@ import { useMorpheusStore } from '../store';
 import API, { isPipelineWaitConflict } from '../services/api';
 import { bridgeService } from '../services';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
+import { clearStudioProjectLinkFromLocation } from '../lib/studioProjectHistory';
 import {
   ChevronLeft,
   Activity,
@@ -482,6 +483,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     // directory. Fire-and-forget it in the background.
     selectProject(null);
     setCurrentView('home');
+    clearStudioProjectLinkFromLocation();
     if (bridgeService.isAvailable()) {
       void bridgeService.returnToProjects().catch((error) => {
         console.warn('Background returnToProjects failed (non-fatal):', error);
