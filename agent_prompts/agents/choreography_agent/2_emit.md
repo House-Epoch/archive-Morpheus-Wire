@@ -27,19 +27,23 @@ Agent: `choreography_agent`.
 | `activity` | no | posture/basic activity when it establishes the next physical state |
 | `in_motion` | yes | true when speech continues while people move |
 | `attested` | yes | `stated` · `implied` · `required` · `authored` |
-| `extent` | cond | exact original-source row pair when `attested` is `stated` or `implied`; both rows must be within the supplied grid's 1..N bounds |
+| `source_quote` | cond | nonempty unique contiguous verbatim excerpt from SOURCE when `attested` is `stated` or `implied`; preserve words, case and punctuation, allowing only line-wrap whitespace differences |
 | `warrant` | cond | why this journey is the faithful realization; **required** on `authored` |
 | `authored_from[]` | cond | existing `cho_` / `loc_` / `subloc_` / identity ids this journey is built from; **required** on `authored` |
-| `evidence[]` | yes | `spk_` ids and/or row coords (flanking `cho_` for required; `authored_from` ids may repeat here) |
+| `evidence[]` | yes | existing graph ids (`spk_`, flanking `cho_` for required; `authored_from` ids may repeat here); source_quote supplies source evidence |
 
 Order nodes as the story-space journey, not as a mere source-row extract.
 
-The source grid in this call declares its exact row count. An extent must name
-rows in that grid, never a position in this prompt, a different document, or
-an imagined continuation. If a journey is constructed between attested
+The source-anchor contract is `storyatom.source_anchor/v1`. The runtime, not
+you, owns `extent` and `source_anchor_receipt`: emit neither field. It resolves
+your unchanged source_quote against the canonical request grid and rejects
+absent or repeated quotes. Include enough surrounding original words to make
+the excerpt unique, within a single source file. Never quote a registry,
+expanded story, role instruction, or worked example as original source.
+If a journey is constructed between attested
 positions, use `required` or `authored` with the required provenance fields;
-do not give that construction a made-up source extent. The coordinates in the
-worked answer below illustrate JSON shape only.
+give that construction neither source_quote nor extent. The quotes in the
+worked answer below illustrate JSON shape only and are not this source.
 
 - `stated` = directly established
 - `implied` = strongly inferable
@@ -60,8 +64,8 @@ worked answer below illustrate JSON shape only.
       "activity": "Both standing. Neither sits down.",
       "in_motion": false,
       "attested": "stated",
-      "extent": [1402, 1431],
-      "evidence": ["spk_dlg_0088_0001", "spk_dlg_0089_0001", "r1402-r1431"]
+      "source_quote": "Lyra stood at the far side of the table. Sett stood between her and the hall door.",
+      "evidence": ["spk_dlg_0088_0001", "spk_dlg_0089_0001"]
     },
     {
       "cid": "cho_0042",
@@ -73,8 +77,8 @@ worked answer below illustrate JSON shape only.
       "co_present": ["cast_lyra", "cast_sett"],
       "in_motion": true,
       "attested": "implied",
-      "extent": [1432, 1447],
-      "evidence": ["spk_dlg_0090_0001", "spk_dlg_0091_0001", "r1432-r1447"]
+      "source_quote": "Lyra backed through the kitchen door into the hall, and Sett followed.",
+      "evidence": ["spk_dlg_0090_0001", "spk_dlg_0091_0001"]
     },
     {
       "cid": "cho_0043",
@@ -85,7 +89,7 @@ worked answer below illustrate JSON shape only.
       "co_present": [],
       "in_motion": false,
       "attested": "required",
-      "evidence": ["cho_0042", "cho_0044", "r1447", "r1448"]
+      "evidence": ["cho_0042", "cho_0044"]
     },
     {
       "cid": "cho_0044",
@@ -96,8 +100,8 @@ worked answer below illustrate JSON shape only.
       "co_present": [],
       "in_motion": false,
       "attested": "stated",
-      "extent": [1448, 1460],
-      "evidence": ["r1448-r1460"]
+      "source_quote": "She leaned on the bathroom sink, both hands on its edge.",
+      "evidence": []
     },
     {
       "cid": "cho_0045",

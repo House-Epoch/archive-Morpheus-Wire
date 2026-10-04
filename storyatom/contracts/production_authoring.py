@@ -105,8 +105,10 @@ def _output_schema(phase, server_owned=False, director_contract_version=None):
 
 def _check_source(nodes, source_text, grid_data, *, require_verbatim_text=False):
     require(isinstance(source_text, str) and bool(source_text), 'SOURCE_REQUIRED', '/source_text', 'complete original source text required')
-    has_extent = any('extent' in node.fields for node in nodes)
-    require(not has_extent or isinstance(grid_data, dict), 'SOURCE_GRID_REQUIRED', '/source_grid', 'exact original coordinate grid required to check dialogue extents')
+    has_source_claim = any(any(key in node.fields for key in ('extent', 'source_quote', 'source_anchor_receipt'))
+                           for node in nodes)
+    require(not has_source_claim or isinstance(grid_data, dict) and bool(grid_data),
+            'SOURCE_GRID_REQUIRED', '/source_grid', 'exact original coordinate grid required to check source evidence')
     if not grid_data:
         return
     require(grid_data.get('format') == 'storyatom.grid/v1.5', 'INVALID_SOURCE_GRID', '/source_grid/format', 'original grid format required')
@@ -115,6 +117,18 @@ def _check_source(nodes, source_text, grid_data, *, require_verbatim_text=False)
                 'INVALID_SOURCE_GRID', '/source_grid/rows', 'original source grid rows must be contiguous')
     require(all(len(row.text) == 72 for row in grid.rows), 'INVALID_SOURCE_GRID', '/source_grid/rows', 'source coordinates require exact width rows')
     for node in nodes:
+        if 'source_quote' in node.fields or 'source_anchor_receipt' in node.fields:
+            from storyatom.intake.source_anchor import FORMAT, resolve_source_quote
+            receipt = node.fields.get('source_anchor_receipt')
+            require(isinstance(receipt, dict) and receipt.get('format') == FORMAT,
+                    'SOURCE_ANCHOR_INVALID', '/nodes/' + node.cid, 'persisted source quote requires its runtime receipt')
+            authored = {key: value for key, value in node.fields.items()
+                        if key not in {'extent', 'source_anchor_receipt'}}
+            authored['cid'] = node.cid
+            resolved = resolve_source_quote(authored, grid_data,
+                                            expected_grid_digest=receipt.get('source_grid_digest'))
+            require(node.fields.get('extent') == resolved['extent'] and receipt == resolved['source_anchor_receipt'],
+                    'SOURCE_ANCHOR_CONFLICT', '/nodes/' + node.cid, 'persisted source coordinates differ from quoted evidence')
         extent = node.fields.get('extent')
         if extent is None:
             continue

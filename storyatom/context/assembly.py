@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from storyatom.context.standing import GENERIC_SYSTEM
+from storyatom.contracts import digest
 
 if TYPE_CHECKING:
     from storyatom.intake.grid import Grid
@@ -85,6 +86,8 @@ class Payload:
     prefix_hash: str
     images: list[tuple[Path, str]]
     shared_prefix_hash: str = ""
+    source_grid_digest: str = ""
+    source_anchor_contract: str = ""
 
     def segment(self, index: float) -> Segment | None:
         for seg in self.segments:
@@ -161,6 +164,8 @@ def build(
         prefix_hash=_hash(segments, PREFIX_THROUGH),
         images=carried,
         shared_prefix_hash=_hash(segments, SHARED_THROUGH),
+        source_grid_digest=digest(grid.to_dict()),
+        source_anchor_contract="storyatom.source_anchor/v1" if agent.name == "choreography_agent" else "",
     )
 
 
@@ -195,6 +200,7 @@ def _source_text(grid: "Grid") -> str:
     rows = len(grid.rows)
     header = (
         f"# SOURCE — normalized, fixed-width, {rows} rows\n"
+        f"Canonical source grid digest: {digest(grid.to_dict())}\n"
         "Every row is addressable: r0412 is a row, r0412c04-r0412c37 a span inside "
         "one. Cite what you claim."
     )

@@ -895,6 +895,8 @@ async def call_agent(
             ledger=ledger,
             call=call or spec.name,
             subject=subject,
+            expected_source_grid_digest=getattr(payload, "source_grid_digest", ""),
+            source_anchor_contract=getattr(payload, "source_anchor_contract", ""),
         )
     edge_writes += _write_edges(
         spec,
@@ -960,6 +962,8 @@ def _write_nodes(
     ledger: MintLedger | None = None,
     call: str = "",
     subject: str | None = None,
+    expected_source_grid_digest: str = "",
+    source_anchor_contract: str = "",
 ) -> tuple[list[str], int]:
     nodes = raw.get(NODES_KEY)
     if nodes is None:
@@ -1036,6 +1040,35 @@ def _write_nodes(
             problems.append(f"{spec.name}: duplicate node {cid} in one response; later write refused")
             continue
         seen.add(cid)
+        if spec.name == "choreography_agent" and source_anchor_contract:
+            from storyatom.intake.source_anchor import FORMAT
+            if source_anchor_contract != FORMAT:
+                problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_CONTRACT: unsupported request contract; node refused")
+                continue
+            attested = item.get("attested")
+            if not isinstance(attested, str) or attested not in {"stated", "implied", "required", "authored"}:
+                problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_INVALID: valid choreography attestation required; node refused")
+                continue
+            if "source_anchor_receipt" in item or "extent" in item:
+                problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_CONFLICT: runtime source coordinates cannot be authored; node refused")
+                continue
+            if attested in {"stated", "implied"} and "source_quote" not in item:
+                problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_REQUIRED: source-backed journey requires its verbatim source quote; node refused")
+                continue
+        if "source_quote" in item:
+            try:
+                from storyatom.intake.source_anchor import resolve_source_quote
+                if spec.name != "choreography_agent" or item.get("attested") not in {"stated", "implied"}:
+                    raise ValueError("SOURCE_ANCHOR_OWNER: source quote requires a source-backed choreography owner")
+                sandbox = Path(store.path).parent
+                paths = [path for path in (sandbox / "source/grid.json", sandbox / "source/source_grid.json") if path.is_file()]
+                if len(paths) != 1:
+                    raise ValueError("SOURCE_ANCHOR_GRID_INVALID: one original source grid is required")
+                item = resolve_source_quote(item, json.loads(paths[0].read_text(encoding="utf-8")),
+                                            expected_grid_digest=expected_source_grid_digest)
+            except (ValueError, KeyError, TypeError, OSError) as exc:
+                problems.append(f"{spec.name}: {cid} — {exc}; node refused")
+                continue
         source_problem = _dialogue_source_problem(spec, item, store=store)
         if source_problem:
             problems.append(f"{spec.name}: {cid} — {source_problem}; node refused")

@@ -2452,9 +2452,14 @@ class WaveRunner:
             source_rows = len(self.grid.rows)
             source_bounds = (
                 f" The supplied source grid has exactly {source_rows} rows. "
-                f"Every source extent you emit must cite original rows from 1 through {source_rows}; "
-                "the worked JSON in emit.md is only a shape example and its row numbers "
-                "are not coordinates for this source. Do not invent, shift, or clamp a range."
+                f"Its original rows run from 1 through {source_rows}. "
+                "For stated or implied nodes emit source_quote: a nonempty, unique, "
+                "contiguous verbatim excerpt from SOURCE, sufficient to locate the claim "
+                "within one file. Preserve every word, case and punctuation; only source "
+                "line-wrap whitespace may differ. Do not emit extent or source_anchor_receipt: "
+                "the runtime derives coordinates from the exact request grid. Required or "
+                "authored nodes have no source_quote or extent and cite graph provenance. "
+                "Worked examples are illustrative JSON shapes, never source evidence."
             )
         return (
             "This is your only call and there is no second one. Read the whole source "
