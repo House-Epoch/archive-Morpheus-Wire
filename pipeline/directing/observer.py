@@ -107,7 +107,8 @@ def preflight_video_observer_capacity(prepared: PreparedVideoDirector, *, limits
 async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: str,
                            director_input_reference: dict, artifact_reference: dict,
                            observation_id: str, limits: VideoEvidenceLimits,
-                           observation_evidence_reference: dict | None = None) -> PreparedObservation:
+                           observation_evidence_reference: dict | None = None,
+                           selected_moment: dict | None = None) -> PreparedObservation:
     """Attach the actual take and the exact pinned directing context.
 
     Video is explicitly sample-scoped. Its observation cannot claim complete
@@ -127,8 +128,26 @@ async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: s
         raise DirectorInputError('Observer needs the exact registered director input')
     director_task = json.loads(original['task_json'])
     video = original['format'] == 'morpheus.video_director_input/v2'
-    intent = director_task['TARGET_CLIP' if video else 'TARGET_FRAME']['intent']
-    identity = intent['clip_id' if video else 'frame_id']
+    target = director_task['TARGET_CLIP' if video else 'TARGET_FRAME']
+    if not video and 'intent' not in target:
+        # Current frame turns select a moment before rendering. Their original
+        # input has a turn ID, not an authored frame slot. Pin the actual
+        # selected decision in the observer input and on cold restore.
+        if (not isinstance(selected_moment, dict)
+                or not isinstance(selected_moment.get('decision_id'), str)
+                or not selected_moment.get('decision_id')
+                or not isinstance(selected_moment.get('prompt'), str)
+                or not selected_moment['prompt'].strip()
+                or not isinstance(selected_moment.get('chronology_context'), dict)):
+            raise DirectorInputError('Selected frame observation needs its exact durable decision')
+        identity = selected_moment['decision_id']
+        intent = {'frame_id': identity, 'prompt': selected_moment['prompt'],
+                  'chronology_context': selected_moment['chronology_context']}
+    else:
+        if selected_moment is not None:
+            raise DirectorInputError('Selected moment context applies only to frame turns')
+        intent = target['intent']
+        identity = intent['clip_id' if video else 'frame_id']
     if director_task['PROJECT'].get('project_id') != project_id:
         raise DirectorInputError('Observer context belongs to another project')
     if not isinstance(observation_id, str) or not observation_id:
@@ -193,13 +212,15 @@ async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: s
     schema = json.loads((ROOT/'vendors/story_atom/storyatom/contracts/handoff-v1.schema.json').read_text(encoding='utf-8'))
     from pipeline.directing.contract_version import version
     from pipeline.directing.observed_state import EVIDENCE_CONTRACT, output_schema as state_output_schema
-    selected_release = STATE_RELEASE if version(intent) else RELEASE
+    selected_release = (STATE_RELEASE if (version(intent) or selected_moment is not None
+        or (director_task.get('CALL') or {}).get('selected_moment_video_contract')
+            == 'morpheus.selected_moment_video/v1') else RELEASE)
     evidence_policy = (director_task.get('CALL') or {}).get('observer_evidence_contract')
     if evidence_policy not in {None, EVIDENCE_CONTRACT}:
         raise DirectorInputError('Unsupported observer evidence contract')
     closed_evidence = evidence_policy == EVIDENCE_CONTRACT
     allowed_evidence_ids = {image.artifact.artifact_id for image in attached} | {artifact.artifact_id}
-    if version(intent):
+    if selected_release == STATE_RELEASE:
         schema = state_output_schema(schema, allowed_evidence_ids if closed_evidence else None)
     elif closed_evidence:
         schema['$defs']['ObservationEvidence']['properties']['artifact_id'] = {
@@ -213,7 +234,7 @@ async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: s
             'their pixels are also supplied. For sampled video the source clip ID is permitted only with '
             'the existing sampled-time and ending-evidence rules. Never invent or abbreviate an ID, or copy '
             'one merely mentioned in story text. List each claim citation in the observation evidence array.')
-    if version(intent):
+    if selected_release == STATE_RELEASE:
         instruction += ('\nReturn observed_state as Morpheus generated-media evidence, not Story Atom authority. '
             'For stills record visible character position/orientation/gaze/expression, props, camera, lighting and continuity. '
             'For clips record only the observed ending state and cite ending evidence. Every claim cites actual supplied evidence. '
@@ -230,7 +251,8 @@ async def prepare_observer(*, cloud: CloudArtifacts, project_id: str, user_id: s
     task = {'CALL': {'agent_role': 'observer', 'execution_mode': director_task['CALL']['execution_mode'],
         'prompt_release': selected_release, 'context_manifest': director_task['CALL']['context_manifest']},
         'TARGET': {'intent_id': identity, 'intent': intent, 'artifact': artifact_reference,
-            'observation_id': observation_id, 'modality': modality},
+            'observation_id': observation_id, 'modality': modality,
+            **({'selected_moment': selected_moment} if selected_moment is not None else {})},
         'director_input_reference': director_input_reference,
         'observation_evidence_reference': observation_evidence_reference,
         'SOURCE_CONTEXT': director_task, 'EVIDENCE': evidence,
@@ -256,7 +278,8 @@ async def restore_observer(*, cloud: CloudArtifacts, project_id: str, user_id: s
     prepared = await prepare_observer(cloud=cloud, project_id=project_id, user_id=user_id,
         director_input_reference=task['director_input_reference'], artifact_reference=task['TARGET']['artifact'],
         observation_id=task['TARGET']['observation_id'], limits=limits,
-        observation_evidence_reference=task['observation_evidence_reference'])
+        observation_evidence_reference=task['observation_evidence_reference'],
+        selected_moment=task['TARGET'].get('selected_moment'))
     if prepared.record() != record:
         raise DirectorInputError('Restored observer input changed')
     return prepared

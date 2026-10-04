@@ -3,14 +3,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import re
-import tempfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from core.windows_path import path_for_io, path_is_file, path_read_text, path_write_bytes_atomic
 
 
 @dataclass(frozen=True)
@@ -22,12 +22,12 @@ class SidecarChatState:
     def chat_history_path(self) -> Path:
         """Legacy single-conversation history path. Kept only for migration."""
         path = self.project_dir() / "logs" / "ui_chat_history.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path_for_io(path.parent).mkdir(parents=True, exist_ok=True)
         return path
 
     def conversations_dir(self) -> Path:
         path = self.project_dir() / "logs" / "morpheus_conversations"
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path_for_io(path.parent).mkdir(parents=True, exist_ok=True)
         return path
 
     def conversations_index_path(self) -> Path:
@@ -43,22 +43,29 @@ class SidecarChatState:
         return f"conv_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
 
     def load_conversations_index(self) -> list[dict[str, Any]]:
-        data = self.load_json(self.conversations_index_path(), [])
+        path = self.conversations_index_path()
+        try:
+            data = json.loads(path_read_text(path)) if path_is_file(path) else []
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            data = []
         return data if isinstance(data, list) else []
 
     def save_conversations_index(self, index: list[dict[str, Any]]) -> None:
         path = self.conversations_index_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+        path_for_io(path.parent).mkdir(parents=True, exist_ok=True)
+        path_write_bytes_atomic(path, (json.dumps(index, indent=2) + "\n").encode("utf-8"))
 
     def load_conversation_history(self, conversation_id: str) -> list[dict[str, Any]]:
-        data = self.load_json(self.conversation_path(conversation_id), [])
+        path = self.conversation_path(conversation_id)
+        try:
+            data = json.loads(path_read_text(path)) if path_is_file(path) else []
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            data = []
         return data if isinstance(data, list) else []
 
     def save_conversation_history(self, conversation_id: str, history: list[dict[str, Any]]) -> None:
         path = self.conversation_path(conversation_id)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+        path_write_bytes_atomic(path, (json.dumps(history, indent=2) + "\n").encode("utf-8"))
         self._schedule_conversation_sync(path)
 
     def conversation_preview(self, history: list[dict[str, Any]]) -> str:
@@ -116,8 +123,11 @@ class SidecarChatState:
 
         legacy_path = self.chat_history_path()
         legacy_history: list[dict[str, Any]] = []
-        if legacy_path.exists():
-            legacy_data = self.load_json(legacy_path, [])
+        if path_is_file(legacy_path):
+            try:
+                legacy_data = json.loads(path_read_text(legacy_path))
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                legacy_data = []
             if isinstance(legacy_data, list) and legacy_data:
                 legacy_history = legacy_data
 
@@ -143,7 +153,7 @@ class SidecarChatState:
     def resolve_conversation_id(self, conversation_id: str | None) -> str:
         if conversation_id:
             try:
-                if self.conversation_path(conversation_id).exists():
+                if path_is_file(self.conversation_path(conversation_id)):
                     return conversation_id
             except ValueError:
                 pass
@@ -164,22 +174,15 @@ class SidecarChatState:
 
     def chat_focus_path(self) -> Path:
         path = self.project_dir() / "logs" / "ui_chat_focus.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path_for_io(path.parent).mkdir(parents=True, exist_ok=True)
         return path
 
     def save_chat_focus(self, focus: dict[str, Any] | None) -> None:
         target = self.chat_focus_path()
-        fd, tmp_path = tempfile.mkstemp(dir=str(target.parent), suffix=".tmp", prefix=f"{target.name}.")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(json.dumps({"focus": focus}, indent=2) + "\n")
-            os.replace(tmp_path, str(target))
-        except Exception:
-            try:
-                Path(tmp_path).unlink(missing_ok=True)
-            except OSError:
-                pass
-            raise
+        path_write_bytes_atomic(
+            target,
+            (json.dumps({"focus": focus}, indent=2) + "\n").encode("utf-8"),
+        )
 
     def _schedule_conversation_sync(self, path: Path) -> None:
         project_dir = self.project_dir()

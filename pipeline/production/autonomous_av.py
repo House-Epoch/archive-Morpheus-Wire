@@ -82,6 +82,7 @@ async def observe_clip(runtime, *, artifact_reference, input_reference, request_
             'reviewer_user_id': None, 'automatic_acceptance': False,
             'evidence_reference': evidence, 'evidence_sha256': EVIDENCE_SHA,
             'revision_stamp': snapshot['revision_stamp'], 'recorded_at': runtime.config['recorded_at']})
+        await runtime._ensure_postpaid_affordability()
         await service.reserve(**runtime.identity, attempt_id=attempt_id,
             input_reference=inputs['evidence_reference'], approval_reference=authorization,
             request_profile_id=AV, usage_job_id=runtime.context['usage_job_id'])

@@ -19,6 +19,7 @@ the Story Atom outline result (never a separate legacy authoring path).
 from __future__ import annotations
 
 import json
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -204,6 +205,115 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path_write_bytes_atomic(path, (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
 
+def _projection_rows(graph: dict[str, Any], collection: str, prefixes: tuple[str, ...]) -> list[dict[str, Any]]:
+    """Read one authored collection from either native workspace or package graph shape."""
+    direct = graph.get(collection)
+    if isinstance(direct, dict):
+        rows = [dict(value, _projection_id=str(key)) for key, value in direct.items() if isinstance(value, dict)]
+    elif isinstance(direct, list):
+        rows = [dict(value) for value in direct if isinstance(value, dict)]
+    else:
+        rows = []
+    nodes = graph.get("nodes")
+    if isinstance(nodes, list):
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            cid = str(node.get("cid") or node.get("id") or "")
+            if cid.startswith(prefixes):
+                rows.append(dict(node, _projection_id=cid))
+    unique: dict[str, dict[str, Any]] = {}
+    for index, row in enumerate(rows):
+        identifier = str(row.get("_projection_id") or row.get("cid") or row.get("id") or f"row_{index}")
+        unique.setdefault(identifier, row)
+    return sorted(
+        unique.values(),
+        key=lambda row: (
+            _safe_ordinal(row.get("ordinal", row.get("number"))),
+            str(row.get("_projection_id") or row.get("cid") or row.get("id") or ""),
+        ),
+    )
+
+
+def _safe_ordinal(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _projection_label(row: dict[str, Any]) -> str:
+    fields = row.get("fields") if isinstance(row.get("fields"), dict) else {}
+    return _line(row.get("title") or row.get("name") or fields.get("title") or fields.get("name")
+                 or row.get("_projection_id") or row.get("cid") or row.get("id") or "Untitled")
+
+
+def _projection_summary(row: dict[str, Any]) -> str:
+    fields = row.get("fields") if isinstance(row.get("fields"), dict) else {}
+    return _line(
+        row.get("summary") or row.get("description") or row.get("text")
+        or row.get("line") or row.get("logline") or row.get("statement") or fields.get("summary")
+        or fields.get("description") or fields.get("text") or fields.get("line")
+        or fields.get("logline") or fields.get("premise")
+    )
+
+
+def creative_output_markdown(graph: dict[str, Any]) -> tuple[str, dict[str, int]]:
+    """Render a stable script-stage read model from the authoritative graph."""
+    graph = dict(graph or {})
+    scenes = _projection_rows(graph, "scenes", ("scene_",))
+    beats = _projection_rows(graph, "beats", ("beat_",))
+    events = _projection_rows(graph, "events", ("evt_", "event_"))
+    pages = _projection_rows(graph, "pages", ("page_",))
+    panels = _projection_rows(graph, "panels", ("panel_",))
+    cuts = _projection_rows(graph, "cuts", ("cut_",))
+    title = ""
+    project = graph.get("project")
+    if isinstance(project, dict):
+        title = _line(project.get("title") or project.get("name"))
+    if not title:
+        title = _line(graph.get("project_name") or graph.get("title"))
+    lines = [f"# {title or 'Creative Output'}", "", "<!-- source: story_atom_graph_projection -->", ""]
+    for heading, rows in (
+        ("Scenes", scenes), ("Beats", beats), ("Events", events),
+        ("Pages", pages), ("Panels", panels), ("Cuts", cuts),
+    ):
+        lines.extend([f"## {heading}", ""])
+        if not rows:
+            lines.extend(["_(none authored)_", ""])
+            continue
+        for row in rows:
+            identifier = _line(row.get("_projection_id") or row.get("cid") or row.get("id"))
+            label = _projection_label(row)
+            ordinal = _safe_ordinal(row.get("ordinal", row.get("number")))
+            prefix = f"{ordinal}. " if ordinal > 0 else ""
+            suffix = f" (`{identifier}`)" if identifier else ""
+            lines.append(f"- {prefix}**{label}**{suffix}")
+            summary = _projection_summary(row)
+            if summary:
+                lines.append(f"  {summary}")
+        lines.append("")
+    markdown = "\n".join(lines).rstrip() + "\n"
+    return markdown, {
+        "sceneCount": len(scenes), "beatCount": len(beats), "eventCount": len(events),
+        "pageCount": len(pages), "panelCount": len(panels), "cutCount": len(cuts),
+    }
+
+
+def materialize_creative_output(project_dir: Path | str, graph: dict[str, Any]) -> dict[str, Any]:
+    """Write the deterministic creative_output.md graph projection."""
+    rel_path = Path("creative_output") / "creative_output.md"
+    body, counts = creative_output_markdown(graph)
+    encoded = body.encode("utf-8")
+    path_write_bytes_atomic(Path(project_dir) / rel_path, encoded)
+    return {
+        "path": rel_path.as_posix(),
+        **counts,
+        "sha256": hashlib.sha256(encoded).hexdigest(),
+        "bytes": len(encoded),
+    }
+
+
 def materialize_atom_outline_artifacts(
     project_dir: Path | str,
     graph: dict[str, Any],
@@ -294,5 +404,7 @@ __all__ = [
     "ATOM_OUTLINE_PHASE_NAMES",
     "LEGACY_OUTLINE_SKELETON_MD",
     "atom_outline_markdown",
+    "creative_output_markdown",
+    "materialize_creative_output",
     "materialize_atom_outline_artifacts",
 ]

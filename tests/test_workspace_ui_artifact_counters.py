@@ -67,3 +67,28 @@ def test_artifact_stats_skeleton_fallback_without_graph(tmp_path: Path) -> None:
     assert stats["sceneCount"] == 2
     assert stats["beatCount"] == 2
     assert stats["skeletonCastCount"] == 1
+
+
+def test_native_graph_counts_override_stale_manifest_markers(tmp_path: Path) -> None:
+    project = tmp_path / "native"
+    _write(
+        project / "creative_output" / "manifest.md",
+        "///Beats\n/:id=stale_1\n///Beats\n/:id=stale_2\n///Cast\n/:id=stale_cast\n///Props\n",
+    )
+    graph = {
+        "world": {"cid": "world_main"},
+        "cast": {"cast_ada": {"cid": "cast_ada"}},
+        "locations": {"loc_harbor": {"cid": "loc_harbor"}},
+        "props": {},
+        "scenes": {"scene_1": {"cid": "scene_1"}},
+        "beats": {"beat_1": {"cid": "beat_1", "act": {"status": "compiled"}}},
+        "frames": {},
+    }
+
+    stats = _artifact_stats(project, graph=graph, manifest={"frames": []})
+
+    assert stats["beatCount"] == 1
+    assert stats["sceneCount"] == 1
+    assert stats["skeletonCastCount"] == 1
+    assert stats["skeletonLocationCount"] == 1
+    assert stats["skeletonPropCount"] == 0

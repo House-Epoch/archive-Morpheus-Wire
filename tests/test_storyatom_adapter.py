@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.vendor_pins import STORY_SUBMODULE, vendors_root
+from core.windows_path import path_write_bytes_atomic
 from pipeline.storyatom import adapter as sa_adapter
 from pipeline.storyatom.adapter import (
     STAGE1_WAVES,
@@ -42,6 +43,32 @@ from pipeline.storyatom.adapter import (
     wrap_bags_unpaid,
 )
 from pipeline.storyatom.testing import FixtureStoryAtomEngine
+
+
+@pytest.mark.parametrize('config,expected', [
+    ({'projectScopes': ['comic']}, 'comic'),
+    ({'projectScopes': ['trailer'], 'projectScope': 'film'}, 'trailer'),
+    ({'projectScopes': ['comic', 'film'], 'projectScope': 'film'}, 'comic'),
+    ({'projectScope': 'comic'}, 'comic'),
+    ({}, 'feature-length'),
+])
+def test_authoring_scope_uses_canonical_config_selection(tmp_path, config, expected):
+    assert sa_adapter.project_scope(tmp_path, config=config) == expected
+
+
+@pytest.mark.skipif(
+    os.name != "nt" or sys.version_info[:2] != (3, 12),
+    reason="exercises the real Windows Python 3.12 long-path filesystem boundary",
+)
+def test_outline_contract_check_accepts_existing_file_beyond_max_path(tmp_path: Path) -> None:
+    from pipeline.storyatom.adapter import _outline_artifacts_present
+
+    sandbox = tmp_path.joinpath(*(["nested-segment-" + "x" * 34] * 4))
+    path = sandbox / "graph" / "project_graph.json"
+    assert len(str(path)) > 260
+    path_write_bytes_atomic(path, b'{"nodes": [{"cid": "chr_1"}]}\n')
+
+    assert _outline_artifacts_present(sandbox)
 
 
 def test_stage4_comic_handoff_counts_pages_not_panels(

@@ -14,6 +14,8 @@ from pipeline.storyatom.outline_artifacts import (
     ATOM_OUTLINE_MD,
     ATOM_OUTLINE_PHASE_NAMES,
     materialize_atom_outline_artifacts,
+    creative_output_markdown,
+    materialize_creative_output,
 )
 from web.workspace_outline import _build_skeleton_plan
 from workers.supabase_pipeline_worker import _publish_atom_outline_review_artifacts
@@ -179,5 +181,86 @@ def test_legacy_graph_shape_materialization_remains_compatible(tmp_path):
     materialize_atom_outline_artifacts(tmp_path, graph)
     text = (tmp_path / ATOM_OUTLINE_MD).read_text(encoding="utf-8")
     assert "Legacy premise" in text and "Mara" in text and "Delivery" in text
+
+
+def test_creative_output_is_a_deterministic_graph_projection(tmp_path):
+    graph = {
+        "project": {"title": "Projection test"},
+        "nodes": [
+            {"cid": "beat_2", "ordinal": 2, "fields": {"summary": "Second beat"}},
+            {"cid": "scene_1", "ordinal": 1, "fields": {"title": "Opening", "description": "At dawn."}},
+            {"cid": "beat_1", "ordinal": 1, "fields": {"summary": "First beat"}},
+            {"cid": "evt_1", "fields": {"text": "The bell rings."}},
+        ],
+    }
+
+    first, counts = creative_output_markdown(graph)
+    second, _ = creative_output_markdown(graph)
+    report = materialize_creative_output(tmp_path, graph)
+
+    assert first == second
+    assert first.index("Opening") < first.index("First beat") < first.index("Second beat")
+    assert "The bell rings." in first
+    assert counts == {"sceneCount": 1, "beatCount": 2, "eventCount": 1,
+                      "pageCount": 0, "panelCount": 0, "cutCount": 0}
+    assert (tmp_path / report["path"]).read_text(encoding="utf-8") == first
+    assert report["bytes"] == len(first.encode("utf-8"))
+
+
+@pytest.mark.asyncio
+async def test_script_terminal_publisher_publishes_revision_bound_projection(tmp_path, monkeypatch):
+    from workers.supabase_pipeline_worker import _publish_script_creative_output
+
+    graph = {"nodes": [
+        {"cid": "scene_1", "ordinal": 1, "title": "Arrival"},
+        {"cid": "beat_1", "ordinal": 1, "summary": "The courier arrives."},
+    ]}
+    monkeypatch.setattr("pipeline.storyatom.adapter.current_authoring_revision", lambda _root: "out-rev")
+    monkeypatch.setattr("pipeline.storyatom.adapter.project_scope", lambda _root: "feature-length")
+    monkeypatch.setattr("pipeline.storyatom.authoring_checkpoint.stage3_authorship_complete", lambda _sandbox, scope: scope == "feature-length")
+    monkeypatch.setattr("pipeline.storyatom.v15_graph.find_sandbox_dir", lambda _root: tmp_path / "story_atom" / "sandbox")
+    monkeypatch.setattr("pipeline.storyatom.v15_graph.load_project_graph", lambda _sandbox: graph)
+
+    class Persistence:
+        settings = SimpleNamespace(asset_bucket="project-assets")
+        async def ensure_asset_synced(self, root, rel):
+            body = (root / rel).read_bytes()
+            return {"id": rel, "project_id": "project-test", "logical_path": rel,
+                    "storage_bucket": "project-assets", "storage_object_path": f"project-test/{rel}",
+                    "checksum_sha256": hashlib.sha256(body).hexdigest(), "byte_size": len(body)}
+
+    heartbeat_calls = []
+    async def heartbeat():
+        heartbeat_calls.append(True)
+        return True
+
+    receipt = await _publish_script_creative_output(
+        Persistence(), tmp_path / "project-test", project_id="project-test",
+        owner_user_id="owner-test", input_authoring_revision="input-rev", heartbeat=heartbeat,
+    )
+
+    assert receipt["operation"] == "script_generation"
+    assert receipt["inputAuthoringRevision"] == "input-rev"
+    assert receipt["outputAuthoringRevision"] == "out-rev"
+    assert receipt["ownerUserId"] == "owner-test"
+    asset = receipt["artifacts"]["creative_output/creative_output.md"]
+    assert asset["objectPath"] == "project-test/creative_output/creative_output.md"
+    assert len(heartbeat_calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_script_terminal_publisher_refuses_incomplete_ledger(tmp_path, monkeypatch):
+    from workers.supabase_pipeline_worker import _publish_script_creative_output
+
+    monkeypatch.setattr("pipeline.storyatom.adapter.current_authoring_revision", lambda _root: "out-rev")
+    monkeypatch.setattr("pipeline.storyatom.adapter.project_scope", lambda _root: "feature-length")
+    monkeypatch.setattr("pipeline.storyatom.authoring_checkpoint.stage3_authorship_complete", lambda *_args: False)
+    monkeypatch.setattr("pipeline.storyatom.v15_graph.find_sandbox_dir", lambda _root: tmp_path / "sandbox")
+    with pytest.raises(ValueError, match="authorship_incomplete"):
+        await _publish_script_creative_output(
+            SimpleNamespace(settings=SimpleNamespace(asset_bucket="project-assets")),
+            tmp_path / "project-test", project_id="project-test", owner_user_id="owner",
+            input_authoring_revision="input", heartbeat=_owned,
+        )
 
 

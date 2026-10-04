@@ -589,6 +589,11 @@ async def run_native_export(
                 except ProductionOutputError as exc:
                     report.fail(item_id, str(exc))
             return report
+        scopes = project_scopes_from_config(read_onboarding_config(root))
+        if any(scope in {"film", "short_story", "trailer"} for scope in scopes):
+            raise ProductionOutputError(
+                'Current Director output is required for a durable film export'
+            )
     sa = open_story_atom_graph(project_dir)
     if not sa.ready:
         raise RuntimeError(f"Story Atom graph is unavailable for {Path(project_dir)}")

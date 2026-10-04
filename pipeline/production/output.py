@@ -48,6 +48,26 @@ class ProductionOutput:
         return await self.client.rpc('morpheuswire_production_output_snapshot', {
             'p_project_id': identity['project_id'], 'p_owner_user_id': str(UUID(identity['user_id']))})
 
+    async def _require_observed_output(self, identity, snapshot, moment_snapshot):
+        """Admit current pointers only when their exact accepted proofs survive.
+
+        Renderer settlement proves delivery, not observation. The service-only
+        RPC joins each current pointer to its run, target, moment, immutable
+        record and accepted observation proof. Empty planned lanes are valid.
+        """
+        for stage, rows in (('frames', moment_snapshot.get('moments') or []),
+                            ('clips', snapshot.get('clips') or [])):
+            expected = sum(row.get('generated_media_id') is not None for row in rows)
+            observed = await self.client.rpc('morpheuswire_observed_generated_progress', {
+                'p_run_id': snapshot['run']['run_id'],
+                'p_owner_user_id': str(UUID(identity['user_id'])), 'p_stage': stage})
+            if (not isinstance(observed, dict)
+                    or type(observed.get('total')) is not int
+                    or type(observed.get('accepted')) is not int
+                    or observed['total'] != expected or observed['accepted'] != expected):
+                raise ProductionOutputError(
+                    'Current generated ' + stage + ' require exact accepted observation proofs')
+
     async def _clip_accounting(self, identity, record, artifact_reference, clip_id):
         """Read mechanical timing from the generated fact or its exact sample manifest.
 
@@ -96,6 +116,7 @@ class ProductionOutput:
             'p_run_id': run['run_id'], 'p_owner_user_id': str(UUID(user_id))})
         video_decision_snapshot = await self.client.rpc('morpheuswire_director_video_decision_snapshot', {
             'p_run_id': run['run_id'], 'p_owner_user_id': str(UUID(user_id))})
+        await self._require_observed_output(identity, snapshot, moment_snapshot)
         lane = await self._json(identity, refs['clip_lane'], 'intent') if refs.get('clip_lane') else {}
         clip_intents = lane.get('clip_intents', [])
         from pipeline.directing.contract_version import lane_format
@@ -315,6 +336,8 @@ class ProductionOutput:
         if digest({'production': snapshot, 'director_moments': moment_snapshot,
                    'video_decisions': video_decision_snapshot}) != projection['fingerprint']:
             raise ProductionOutputError('Generated outputs changed during export; refresh and download the current revision')
+        await self._require_observed_output(
+            {'project_id': project_id, 'user_id': user_id}, snapshot, moment_snapshot)
 
     async def export(self, *, project_id: str, user_id: str, projection: dict, kind: str,
                      destination: Path, scope: str | None = None) -> dict:
