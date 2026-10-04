@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -238,6 +239,40 @@ def project_document(*, project_id: str, status: str, nodes: list[dict[str, Any]
             if item and item not in target:
                 target.append(item)
 
+    # These are Story Atom identity namespaces, not words in the outline's
+    # rehydrated display text. A chr_ participant can name a place or prop.
+    entity_buckets = {
+        'cast': 'participants', 'xtr': 'participants', 'crd': 'participants',
+        'loc': 'locations', 'subloc': 'locations', 'prop': 'props',
+    }
+    entity_id = re.compile(r'^(cast|xtr|crd|loc|subloc|prop)_[A-Za-z0-9][A-Za-z0-9_-]*$')
+
+    def add_entities(event: dict, value: Any, source: str, *, allow_participants: bool = True) -> None:
+        entries = value if isinstance(value, list) else [value]
+        for item in entries:
+            if isinstance(item, dict):
+                # A packet body may name a cast identity separately from its
+                # age/state variant. Only that explicit identity is usable.
+                bound_cast = _text(item.get('cast_id'))
+                cid = bound_cast or _text(item.get('cid') or item.get('id'))
+            elif isinstance(item, str):
+                cid = item.strip()
+                bound_cast = ''
+            else:
+                cid = ''
+                bound_cast = ''
+            kind = cid.split('_', 1)[0] if '_' in cid else ''
+            declared = _text(item.get('type')) if isinstance(item, dict) and not bound_cast else ''
+            conflicting_type = declared in (entity_buckets.keys() | {'age', 'state'}) and declared != kind
+            destination = entity_buckets.get(kind) if entity_id.fullmatch(cid) and not conflicting_type else None
+            if destination:
+                if destination != 'participants' or allow_participants:
+                    add_unique(event[destination], [cid])
+            elif cid or item:
+                # age_/state_ are variant tags, and untyped names have no
+                # canonical identity. Neither belongs in Characters.
+                diagnose('UNKNOWN_ENTITY_REFERENCE', f'{source}:{cid or "untyped"}')
+
     def ensure(cid: str, title: str = '') -> dict:
         if cid not in events:
             events[cid] = {'id': cid, 'sequence': 0, 'title': title,
@@ -252,13 +287,18 @@ def project_document(*, project_id: str, status: str, nodes: list[dict[str, Any]
 
     # Chronicle insertion order is the existing outline contract. lane_seq is
     # only local to a lane, never a global display number or identity source.
+    authored_participants = {
+        cid for cid, node in index.items()
+        if cid.startswith('chr_') and 'participants' in node
+    }
     for row in (outline_surface.get('values') or {}).get('outline.items') or []:
         cid = _text(row.get('id'))
         if not cid:
             diagnose('UNMATCHED_EVENT_SOURCE', 'outline-without-id')
             continue
         event = ensure(cid, _text(row.get('line')))
-        add_unique(event['participants'], refs(row.get('participants')))
+        if cid not in authored_participants:
+            add_entities(event, row.get('participants') or [], cid + ':outline')
         for pos, line in enumerate(row.get('dialogueLines') or []):
             if _text(line.get('text')):
                 event['dialogue'].append({'id': _text(line.get('id')) or f'{cid}:legacy-line:{pos}',
@@ -270,7 +310,8 @@ def project_document(*, project_id: str, status: str, nodes: list[dict[str, Any]
     for cid, node in index.items():
         if cid.startswith('chr_'):
             event = ensure(cid, _text(node.get('line')))
-            add_unique(event['participants'], refs(node.get('participants')))
+            if cid in authored_participants:
+                add_entities(event, node.get('participants') or [], cid + ':chr')
 
     lineage_keys = ('canonical_event_id', 'chr_id', 'chr_ids', 'source_event_id',
                     'source_events', 'chr_events', 'evt_id', 'event_id',
@@ -369,10 +410,9 @@ def project_document(*, project_id: str, status: str, nodes: list[dict[str, Any]
             event['dialogue'][previous] = line
 
     def enrich(event: dict, row: dict) -> None:
-        for key, destination in [('bodies', 'participants'), ('extras', 'participants'),
-                                 ('places', 'locations'), ('props', 'props')]:
-            add_unique(event[destination], [_text(item.get('cid')) or _text((item.get('strings') or {}).get('name'))
-                                            for item in row.get(key) or []])
+        for key in ('bodies', 'extras', 'places', 'props'):
+            add_entities(event, row.get(key) or [], event['id'] + ':' + key,
+                         allow_participants=event['id'] not in authored_participants)
         for line in row.get('dialogue') or []:
             if isinstance(line, dict):
                 line_id = _text(line.get('cid') or line.get('id'))

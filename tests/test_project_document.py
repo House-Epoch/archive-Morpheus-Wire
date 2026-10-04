@@ -1,5 +1,6 @@
 """Product invariants at the existing server presentation boundary."""
 import copy
+import json
 import pytest
 from pipeline.storyatom.presentation import project_document
 
@@ -138,3 +139,74 @@ def test_existing_shot_and_motion_details_survive_canonical_projection():
     event = project_document(**data)['events'][0]
     assert event['production'] == ['close-up \u00b7 low angle', 'Frame 1']
     assert 'Crosses the room.' in event['action']
+
+
+def test_authored_chronicle_participants_are_classified_by_exact_graph_identity():
+    data = fixture()
+    data['nodes'][0]['participants'] = [
+        'cast_mei', 'xtr_vendor', 'crd_market', 'loc_market',
+        'subloc_stall', 'prop_coin', 'cast_mei', 'age_mei_adult',
+        'state_mei_running', 'untyped visitor',
+        'cast_mei at age_mei_adult',
+    ]
+    data['outline_surface']['values']['outline.items'][0]['participants'] = [
+        'Mei', 'Market', 'cast_imposter',
+    ]
+    data['outline_packet'] = {'events': [{
+        'cid': 'chr_0001', 'bodies': [{'cid': 'cast_imposter'}],
+        'places': [{'cid': 'loc_market'}], 'props': [{'cid': 'prop_coin'}],
+    }]}
+    before = json.dumps(data, sort_keys=True, separators=(',', ':')).encode()
+    result = project_document(**data)
+    event = result['events'][0]
+    assert event['participants'] == ['cast_mei', 'xtr_vendor', 'crd_market']
+    assert event['locations'] == ['loc_market', 'subloc_stall']
+    assert event['props'] == ['prop_coin']
+    assert {d['sourceId'] for d in result['diagnostics']
+            if d['code'] == 'UNKNOWN_ENTITY_REFERENCE'} == {
+                'chr_0001:chr:age_mei_adult',
+                'chr_0001:chr:state_mei_running',
+                'chr_0001:chr:untyped visitor',
+                'chr_0001:chr:cast_mei at age_mei_adult',
+            }
+    assert json.dumps(data, sort_keys=True, separators=(',', ':')).encode() == before
+
+
+def test_explicit_empty_authored_participants_override_all_display_and_packet_cast():
+    data = fixture()
+    data['nodes'][0]['participants'] = []
+    data['outline_surface']['values']['outline.items'][0]['participants'] = ['cast_wrong']
+    data['outline_packet'] = {'events': [{
+        'cid': 'chr_0001', 'bodies': [{'cid': 'cast_wrong'}],
+        'extras': [{'cid': 'xtr_wrong'}], 'places': [{'cid': 'loc_real'}],
+    }]}
+    event = project_document(**data)['events'][0]
+    assert event['participants'] == []
+    assert event['locations'] == ['loc_real']
+
+
+def test_legacy_packet_fallback_accepts_only_canonical_ids_and_explicit_cast_binding():
+    data = fixture()
+    data['outline_surface']['values']['outline.items'][0]['participants'] = [
+        'cast_mei', 'Mei', 'loc_market', 'cast_mei',
+    ]
+    data['outline_packet'] = {'events': [{
+        'cid': 'chr_0001',
+        'bodies': [{'cid': 'cast_mei'}, {'cid': 'age_mei_adult', 'cast_id': 'cast_mei'},
+                   {'cid': 'age_unknown'}, {'cid': 'cast_bad', 'type': 'loc'},
+                   {'strings': {'name': 'Invented Name'}}],
+        'extras': [{'cid': 'xtr_vendor'}, {'cid': 'crd_market'}],
+        'places': [{'cid': 'subloc_stall'}], 'props': [{'cid': 'prop_coin'}],
+    }]}
+    result = project_document(**data)
+    event = result['events'][0]
+    assert event['participants'] == ['cast_mei', 'xtr_vendor', 'crd_market']
+    assert event['locations'] == ['loc_market', 'subloc_stall']
+    assert event['props'] == ['prop_coin']
+    assert any(d['code'] == 'UNKNOWN_ENTITY_REFERENCE' and
+               d['sourceId'] == 'chr_0001:outline:Mei' for d in result['diagnostics'])
+    assert any(d['code'] == 'UNKNOWN_ENTITY_REFERENCE' and
+               d['sourceId'] == 'chr_0001:bodies:age_unknown' for d in result['diagnostics'])
+    assert any(d['code'] == 'UNKNOWN_ENTITY_REFERENCE' and
+               d['sourceId'] == 'chr_0001:bodies:cast_bad' for d in result['diagnostics'])
+    assert 'Invented Name' not in event['participants']
