@@ -44,6 +44,8 @@ def checkpoint_problem(exc: Exception) -> HTTPException:
         ("approval_owner_or_project_mismatch", "checkpoint_forbidden", "Project is unavailable to this user."),
         ("approval_job_owner_mismatch", "checkpoint_forbidden", "Project is unavailable to this user."),
         ("approval_job_owner_immutable", "checkpoint_forbidden", "Project is unavailable to this user."),
+        ("approval_paused_admission_identity_immutable", "checkpoint_dispatch_pending", "Reconcile the previous paused operation before continuing, then retry the same command."),
+        ("approval_admitted_job_id_immutable", "checkpoint_dispatch_pending", "Reconcile the admitted operation before continuing, then retry the same command."),
         ("approval_paid_job_owner_mismatch", "checkpoint_forbidden", "Project is unavailable to this user."),
         ("approval_command_identity_conflict", "checkpoint_idempotency_conflict", "This command was already used with different review inputs."),
         ("approval_revision_conflict", "checkpoint_revision_conflict", "Approval state changed. Refresh and review the current step."),

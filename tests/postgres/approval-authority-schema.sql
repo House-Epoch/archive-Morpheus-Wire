@@ -39,7 +39,8 @@ create table public.morpheuswire_media_item_charges (
  metadata jsonb not null default '{}'::jsonb
 );
 create table public.morpheuswire_project_execution_fences (
- project_id text primary key, status text not null, owner_job_id uuid,
+ project_id text primary key, status text not null,
+ owner_job_id uuid references public.morpheuswire_pipeline_jobs(id) on delete set null,
  owner_job_key text,owner_worker_name text,
  lease_token uuid, fence_version bigint not null, expires_at timestamptz,
  heartbeat_at timestamptz,updated_at timestamptz not null default clock_timestamp(),

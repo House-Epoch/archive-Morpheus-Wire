@@ -19,9 +19,10 @@ class _Graph:
 
 
 class _QueuePersistence:
-    def __init__(self, persisted, events):
+    def __init__(self, persisted, events, admitted_outbox=None):
         self.persisted = persisted
         self.events = events
+        self.admitted_outbox = admitted_outbox or []
         self.enqueued = None
 
     async def get_pipeline_job(self, _project_id, _job_key):
@@ -29,6 +30,18 @@ class _QueuePersistence:
 
     async def sync_project_tree(self, *_args, **_kwargs):
         return {"synced": 0, "skipped": 0}
+
+    async def select_rows(self, table, *, filters, columns):
+        assert table == "morpheuswire_checkpoint_dispatch_outbox"
+        assert filters["project_id"] == f"eq.{PROJECT_ID}"
+        assert filters["job_id"] == f"eq.{self.persisted['id']}"
+        assert filters["state"] == "eq.admitted"
+        self.events.append(("outbox-query", filters, columns))
+        if self.admitted_outbox:
+            return self.admitted_outbox
+        if self.persisted and self.persisted.get("admitted"):
+            return [{"command_id": OLD_COMMAND}]
+        return []
 
     async def update_pipeline_job(self, **kwargs):
         self.events.append("enqueue")
@@ -45,6 +58,7 @@ def _configure_spawn(
     active_rows=None,
     authority=None,
     paid_grant_error=None,
+    admitted_outbox=None,
 ):
     import core.economy as economy
     import core.quotas as quotas
@@ -55,7 +69,7 @@ def _configure_spawn(
     import web.authoring_gate as authoring_gate
     import web.checkpoint_authority as checkpoint_authority
 
-    persistence = _QueuePersistence(persisted, events)
+    persistence = _QueuePersistence(persisted, events, admitted_outbox)
     admissions = {"reference_build": {"state": "pending", "admission": authority}}
 
     async def authorize(_project_dir, _stage, **kwargs):
@@ -122,6 +136,48 @@ def _admission(command_id=NEW_COMMAND):
         "source_assets": [{"assetId": "source-a", "revision": "sha256:a"}],
     }
 
+
+@pytest.mark.parametrize("admitted", [True, False])
+@pytest.mark.asyncio
+async def test_paused_rebinding_parks_admitted_intent_before_paid_grant(tmp_path, monkeypatch, admitted):
+    events = []
+    admission = _admission()
+    persistence, _admissions = _configure_spawn(
+        monkeypatch, tmp_path, events=events, authority=admission,
+        persisted={
+            "id": "09e00e2a-9b8a-4c5e-aa4b-82c8b3739db7",
+            "status": "paused", "admitted": admitted,
+            "payload": {"approval_authority": _admission(OLD_COMMAND)},
+        },
+    )
+    if admitted:
+        with pytest.raises(HTTPException) as error:
+            await sidecar._spawn_pipeline_phase_job(
+                "reference_build", 4, expected_authoring_revision="authored-rev-17",
+            )
+        assert error.value.status_code == 409
+        assert error.value.detail["error"] == "checkpoint_dispatch_pending"
+        assert events == [("outbox-query", {
+            "project_id": f"eq.{PROJECT_ID}",
+            "job_id": "eq.09e00e2a-9b8a-4c5e-aa4b-82c8b3739db7",
+            "state": "eq.admitted",
+            "limit": "1",
+        }, "command_id")]
+        assert persistence.enqueued is None
+    else:
+        await sidecar._spawn_pipeline_phase_job(
+            "reference_build", 4, expected_authoring_revision="authored-rev-17",
+        )
+        assert events == [
+            ("outbox-query", {
+                "project_id": f"eq.{PROJECT_ID}",
+                "job_id": "eq.09e00e2a-9b8a-4c5e-aa4b-82c8b3739db7",
+                "state": "eq.admitted",
+                "limit": "1",
+            }, "command_id"),
+            ("paid-grant", admission),
+            "enqueue",
+        ]
 
 @pytest.mark.asyncio
 async def test_spawn_unwraps_sql_admission_and_publishes_paid_grant_before_enqueue(tmp_path, monkeypatch):
@@ -209,3 +265,37 @@ async def test_failed_paid_grant_leaves_dispatch_pending_without_queue_write(tmp
     assert persistence.enqueued is None
     assert events == [("paid-grant", admission)]
     assert admissions["reference_build"]["state"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_same_command_replay_of_paused_admitted_row_conflicts_before_paid_grant(tmp_path, monkeypatch):
+    events = []
+    admission = _admission(NEW_COMMAND)
+    persisted = {
+        "id": "09e00e2a-9b8a-4c5e-aa4b-82c8b3739db7",
+        "status": "paused",
+        "payload": {"approval_authority": admission},
+    }
+    persistence, _admissions = _configure_spawn(
+        monkeypatch,
+        tmp_path,
+        events=events,
+        persisted=persisted,
+        authority=admission,
+        admitted_outbox=[{"command_id": NEW_COMMAND}],
+    )
+
+    with pytest.raises(HTTPException) as excinfo:
+        await sidecar._spawn_pipeline_phase_job(
+            "reference_build", 4, expected_authoring_revision="authored-rev-17",
+        )
+
+    assert excinfo.value.status_code == 409
+    assert excinfo.value.detail["error"] == "checkpoint_dispatch_pending"
+    assert events == [("outbox-query", {
+        "project_id": f"eq.{PROJECT_ID}",
+        "job_id": "eq.09e00e2a-9b8a-4c5e-aa4b-82c8b3739db7",
+        "state": "eq.admitted",
+        "limit": "1",
+    }, "command_id")]
+    assert persistence.enqueued is None

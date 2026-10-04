@@ -4837,6 +4837,27 @@ async def _spawn_pipeline_phase_job(
                     "error": "job_cancel_in_progress",
                     "message": "The previous operation is stopping. Retry this command after it finishes.",
                 })
+            if existing_bound.get("status") == "paused":
+                try:
+                    # A paused row with an already-admitted outbox entry is
+                    # frozen even when this is an exact command replay. Check
+                    # before restoring any paid grant so the durable SQL
+                    # transition can return a controlled reconciliation result.
+                    admitted = await queued_persistence.select_rows(
+                        "morpheuswire_checkpoint_dispatch_outbox", filters={
+                            "project_id": f"eq.{project_id}",
+                            "job_id": f"eq.{existing_bound['id']}",
+                            "state": "eq.admitted", "limit": "1",
+                        }, columns="command_id",
+                    )
+                except Exception as exc:
+                    from web.checkpoint_authority import checkpoint_problem
+                    raise checkpoint_problem(exc) from exc
+                if admitted:
+                    raise HTTPException(409, detail={
+                        "error": "checkpoint_dispatch_pending",
+                        "message": "Approval is recorded. Reconcile the previous paused operation before continuing, then retry the same command.",
+                    })
 
     # Queue-state guards run BEFORE the quota and credit gates below, and they
     # have to stay there.

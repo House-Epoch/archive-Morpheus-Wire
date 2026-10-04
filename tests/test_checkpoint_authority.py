@@ -77,6 +77,8 @@ def test_approval_revision_bigint_max_is_valid_input():
     ("approval_job_owner_immutable", 403, "checkpoint_forbidden"),
     ("approval_authority_revision_invalid", 409, "checkpoint_revision_conflict"),
     ("approval_paid_revision_invalid", 409, "checkpoint_revision_conflict"),
+    ("approval_paused_admission_identity_immutable", 409, "checkpoint_dispatch_pending"),
+    ("approval_admitted_job_id_immutable", 409, "checkpoint_dispatch_pending"),
 ])
 def test_owner_and_revision_guard_errors_have_safe_public_labels(marker, status, code):
     from web.checkpoint_authority import checkpoint_problem

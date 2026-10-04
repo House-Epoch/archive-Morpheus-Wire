@@ -244,6 +244,146 @@ def test_active_job_owner_rewrite_is_rejected():
     db.close()
 
 
+def test_paused_admitted_job_cannot_rebind_identity_or_command():
+    project, owner, _source, review, job_id, token = fixture()
+    _proof, _evidence, command, approved = publish_and_approve(project, owner, review, job_id, token)
+    db = connect()
+    run(db, "set role service_role")
+    paused = uuid.uuid4()
+    payload = {"approval_authority": approved["admission"]}
+    run(db, """insert into public.morpheuswire_pipeline_jobs
+      (id,project_id,owner_user_id,job_key,target_phase,status,payload)
+      values (%s,%s,%s,'preproduction_build',2,'queued',%s::jsonb)""",
+      paused, project, owner, json.dumps(payload))
+    run(db, "update public.morpheuswire_pipeline_jobs set status='paused' where id=%s", paused)
+    assert run(db, """select state,job_id from public.morpheuswire_checkpoint_dispatch_outbox
+      where project_id=%s and command_id=%s""", project, command) == ["admitted", paused]
+    other_project = "approval_" + uuid.uuid4().hex
+    run(db, "insert into public.user_projects(id,owner_user_id) values (%s,%s)", other_project, owner)
+    changes = [
+        ("owner_user_id=%s", uuid.uuid4()),
+        ("project_id=%s", other_project),
+        ("job_key=%s", "script_generation"),
+        ("id=%s", uuid.uuid4()),
+        ("payload=%s::jsonb", json.dumps({"approval_authority": {**approved["admission"], "revision": 999}})),
+    ]
+    for status in ("paused", "queued"):
+        for assignment, value in changes:
+            with pytest.raises(Exception, match="approval_paused_admission_identity_immutable"):
+                run(db, f"update public.morpheuswire_pipeline_jobs set {assignment},status=%s where id=%s",
+                    value, status, paused)
+    assert run(db, """select id,project_id,owner_user_id,job_key,status,payload
+      from public.morpheuswire_pipeline_jobs where id=%s""", paused) == [
+          paused, project, owner, "preproduction_build", "paused", payload
+      ]
+    # Unchanged pause maintenance and terminal cleanup remain possible.
+    run(db, "update public.morpheuswire_pipeline_jobs set progress=17 where id=%s", paused)
+    run(db, "update public.morpheuswire_pipeline_jobs set cancel_requested=true where id=%s", paused)
+    run(db, "update public.morpheuswire_pipeline_jobs set status='error' where id=%s", paused)
+    assert run(db, "select status,cancel_requested from public.morpheuswire_pipeline_jobs where id=%s",
+               paused) == ["error", True]
+    db.close()
+
+
+def test_paused_legacy_job_cleanup_remains_available_without_admitted_outbox():
+    db = connect()
+    project, owner, job_id = "approval_" + uuid.uuid4().hex, uuid.uuid4(), uuid.uuid4()
+    run(db, "insert into public.user_projects(id,owner_user_id) values (%s,%s)", project, owner)
+    run(db, "set role service_role")
+    run(db, """insert into public.morpheuswire_pipeline_jobs
+      (id,project_id,owner_user_id,job_key,target_phase,status,payload)
+      values (%s,%s,%s,'preproduction_build',2,'paused','{}'::jsonb)""",
+      job_id, project, owner)
+    run(db, "update public.morpheuswire_pipeline_jobs set progress=5,cancel_requested=true where id=%s", job_id)
+    run(db, "update public.morpheuswire_pipeline_jobs set status='error' where id=%s", job_id)
+    assert run(db, "select status,cancel_requested from public.morpheuswire_pipeline_jobs where id=%s",
+               job_id) == ["error", True]
+    db.close()
+
+
+def test_paused_admission_recovery_uses_terminal_then_fresh_command():
+    project, owner, _source, review, job_id, token = fixture()
+    _proof, evidence, old_command, first = publish_and_approve(project, owner, review, job_id, token)
+    db = connect()
+    run(db, "set role service_role")
+    paused = uuid.uuid4()
+    run(db, """insert into public.morpheuswire_pipeline_jobs
+      (id,project_id,owner_user_id,job_key,target_phase,status,payload)
+      values (%s,%s,%s,'preproduction_build',2,'queued',%s::jsonb)""",
+      paused, project, owner, json.dumps({"approval_authority": first["admission"]}))
+    run(db, "update public.morpheuswire_pipeline_jobs set status='paused' where id=%s", paused)
+    run(db, "select public.morpheuswire_checkpoint_command(%s,%s,%s,'revoke','skeleton',1,'{}'::jsonb)",
+        project, owner, uuid.uuid4())
+    with pytest.raises(Exception, match="approval_authority_stale"):
+        run(db, "update public.morpheuswire_pipeline_jobs set status='queued' where id=%s", paused)
+    second = run(db, """select public.morpheuswire_checkpoint_command(
+      %s,%s,%s,'approve','skeleton',2,%s::jsonb)""",
+      project, owner, uuid.uuid4(), json.dumps(evidence))[0]
+    with pytest.raises(Exception, match="approval_paused_admission_identity_immutable"):
+        run(db, """update public.morpheuswire_pipeline_jobs
+          set status='queued',payload=%s::jsonb where id=%s""",
+          json.dumps({"approval_authority": second["admission"]}), paused)
+    run(db, "update public.morpheuswire_pipeline_jobs set status='error',cancel_requested=true where id=%s", paused)
+    run(db, """update public.morpheuswire_pipeline_jobs
+      set status='queued',cancel_requested=false,payload=%s::jsonb where id=%s""",
+      json.dumps({"approval_authority": second["admission"]}), paused)
+    assert run(db, """select state from public.morpheuswire_checkpoint_dispatch_outbox
+      where project_id=%s and command_id=%s""", project, old_command)[0] == "admitted"
+    assert run(db, """select state from public.morpheuswire_checkpoint_dispatch_outbox
+      where project_id=%s and command_id=%s""", project, second["commandId"])[0] == "admitted"
+    db.close()
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_admitted_active_job_cannot_rewrite_primary_key(status):
+    project, owner, _source, review, job_id, token = fixture()
+    _proof, _evidence, command, approved = publish_and_approve(project, owner, review, job_id, token)
+    db = connect()
+    run(db, "set role service_role")
+    active_id, active_token = uuid.uuid4(), uuid.uuid4()
+    run(db, """insert into public.morpheuswire_pipeline_jobs
+      (id,project_id,owner_user_id,job_key,target_phase,status,payload,
+       project_fence_token,project_fence_version)
+      values (%s,%s,%s,'preproduction_build',2,'queued',%s::jsonb,%s,2)""",
+      active_id, project, owner, json.dumps({"approval_authority": approved["admission"]}),
+      active_token)
+    if status == "running":
+        run(db, """update public.morpheuswire_project_execution_fences
+          set status='held',owner_job_id=%s,owner_job_key='preproduction_build',
+          owner_worker_name='worker',lease_token=%s,fence_version=2,
+          expires_at=clock_timestamp()+interval '10 minutes' where project_id=%s""",
+          active_id, active_token, project)
+        run(db, """update public.morpheuswire_pipeline_jobs
+          set status='running',worker_name='worker',claimed_by='worker' where id=%s""",
+          active_id)
+    with pytest.raises(Exception, match="approval_admitted_job_id_immutable"):
+        run(db, "update public.morpheuswire_pipeline_jobs set id=%s where id=%s",
+            uuid.uuid4(), active_id)
+    assert run(db, "select id,status from public.morpheuswire_pipeline_jobs where id=%s", active_id) == [active_id, status]
+    assert run(db, """select job_id,state from public.morpheuswire_checkpoint_dispatch_outbox
+      where project_id=%s and command_id=%s""", project, command) == [active_id, "admitted"]
+    db.close()
+
+
+def test_unadmitted_legacy_queued_job_id_rewrite_is_not_caught_by_admission_guard():
+    db = connect()
+    project, owner, old_id, new_id = (
+        "approval_" + uuid.uuid4().hex, uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    )
+    run(db, "insert into public.user_projects(id,owner_user_id) values (%s,%s)", project, owner)
+    run(db, "set session_replication_role=replica")
+    run(db, """insert into public.morpheuswire_pipeline_jobs
+      (id,project_id,owner_user_id,job_key,target_phase,status,payload)
+      values (%s,%s,%s,'preproduction_build',2,'queued','{}'::jsonb)""",
+      old_id, project, owner)
+    run(db, "set session_replication_role=origin")
+    run(db, "set role service_role")
+    run(db, "update public.morpheuswire_pipeline_jobs set id=%s where id=%s", new_id, old_id)
+    assert run(db, "select id from public.morpheuswire_pipeline_jobs where project_id=%s", project)[0] == new_id
+    assert run(db, "select count(*) from public.morpheuswire_checkpoint_dispatch_outbox where project_id=%s", project)[0] == 0
+    db.close()
+
+
 @pytest.mark.parametrize("bad_revision", [-1, 1.5, "nope", "9" * 100, 9223372036854775808])
 def test_invalid_authority_revision_rejects_without_consuming_outbox(bad_revision):
     project, owner, _source, review, job_id, token = fixture()
