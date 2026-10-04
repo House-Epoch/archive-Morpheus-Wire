@@ -16,6 +16,7 @@ def _client_for(
     snapshot: dict[str, Any] | None = None,
     overrides: dict[str, Any] | None = None,
     calls: list[tuple[str, Any]] | None = None,
+    publish_checkpoint_edit: Any = None,
 ) -> TestClient:
     timeline_snapshot = snapshot or {
         "timelineFrames": [
@@ -116,6 +117,7 @@ def _client_for(
         create_timeline_router(
             TimelineRouteDependencies(
                 assert_project=lambda _project_id: project_dir,
+                publish_checkpoint_edit=publish_checkpoint_edit,
                 workspace_snapshot=workspace_snapshot,
                 continue_workflow_gate=continue_workflow_gate,
                 timeline_overrides=lambda: override_state,
@@ -157,132 +159,92 @@ def test_timeline_read_generate_and_approve_routes(tmp_path: Path) -> None:
     assert calls == [("gate", ("project-a", "references")), ("gate", ("project-a", "timeline"))]
 
 
-def test_select_beat_hero_requires_ready_member_and_persists_selection(tmp_path: Path) -> None:
-    calls: list[tuple[str, Any]] = []
-    frames = [
-        {"id": f"f_{index:03d}", "status": "complete", "imageUrl": f"/frames/f_{index:03d}.png"}
-        for index in range(1, 7)
-    ]
-    snapshot = {
-        "timelineFrames": frames,
-        "dialogueBlocks": [],
-        "beatFrameSets": [
-            {
-                "beatId": "beat_1",
-                "frameIds": [frame["id"] for frame in frames],
-                "selectedFrameId": "f_001",
-            }
-        ],
-    }
-    overrides = {"expandedFrames": [], "heroFrameByBeat": {"beat_1": "f_001"}}
-    client = _client_for(tmp_path / "project-a", snapshot=snapshot, overrides=overrides, calls=calls)
-
-    response = client.put(
-        "/api/projects/project-a/timeline/beats/beat_1/hero-frame",
-        json={"frameId": "f_004"},
-    )
-
-    assert response.status_code == 200
-    assert overrides["heroFrameByBeat"] == {"beat_1": "f_004"}
-    assert any(name == "dirty" for name, _payload in calls)
+def _edit_headers() -> dict[str, str]:
+    return {"X-Morpheus-Command-Id": "12345678-1111-4111-8111-111111111111",
+        "X-Morpheus-Edit-Authority": json.dumps({"approvalRevision": 4,
+            "publication": {"publicationId": "12345678-2222-4222-8222-222222222222",
+                "inputRevision": "input", "outputRevision": "output", "reviewAssets": [],
+                "affectedPublications": [], "nativeRun": None}, "sourceAssets": [], "sourceContext": {}})}
 
 
-def test_timeline_frame_update_saves_overrides_and_returns_frame(tmp_path: Path) -> None:
-    calls: list[tuple[str, Any]] = []
-
-    response = _client_for(tmp_path / "project-a", calls=calls).put(
-        "/api/projects/project-a/timeline/f_001",
-        json={
-            "prompt": "New prompt",
-            "dialogueId": "dlg_2",
-            "duration": 7,
-            "trimStart": 0.25,
-            "trimEnd": 4.5,
-        },
-    )
-
-    assert response.status_code == 200
-    assert response.json()["id"] == "f_001"
-    assert ("set_prompt", ("f_001", "New prompt")) in calls
-    assert ("set_dialogue", ("f_001", "dlg_2")) in calls
-    assert ("redistribute", ("project-a", "dlg_1", {})) in calls
-    assert ("redistribute", ("project-a", "dlg_2", {"pinned_frame_id": "f_001", "pinned_duration": 7.0})) in calls
-    assert ("set_trim", ("f_001", {"trim_start": 0.25, "trim_end": 4.5})) in calls
-    assert calls[-1] == ("catchup", "project-a")
+def test_select_beat_hero_publishes_exact_command_and_returns_accepted_selection(tmp_path: Path) -> None:
+    calls = []
+    published = []
+    async def publish(**kwargs):
+        published.append(kwargs)
+        return {"value": {"beatId": "beat_1", "selectedFrameId": "f_004"}}
+    overrides = {"heroFrameByBeat": {"beat_1": "f_001"}}
+    response = _client_for(tmp_path / "project-a", overrides=overrides, calls=calls,
+        publish_checkpoint_edit=publish).put("/api/projects/project-a/timeline/beats/beat_1/hero-frame",
+            json={"frameId": "f_004"}, headers=_edit_headers())
+    assert response.status_code == 200 and response.json()["selectedFrameId"] == "f_004"
+    assert published[0]["operation"] == "hero" and published[0]["payload"] == {"beatId": "beat_1", "frameId": "f_004"}
+    assert overrides == {"heroFrameByBeat": {"beat_1": "f_001"}} and calls == []
 
 
-def test_timeline_regenerate_uses_prompt_payload_and_marks_video_dirty(tmp_path: Path) -> None:
+def test_timeline_frame_update_publishes_one_batch_and_returns_accepted_frame(tmp_path: Path) -> None:
+    calls = []
+    published = []
+    async def publish(**kwargs):
+        published.append(kwargs)
+        return {"value": {"id": "f_001", "prompt": "New prompt"}}
+    payload = {"prompt": "New prompt", "dialogueId": "dlg_2", "duration": 7,
+        "trimStart": 0.25, "trimEnd": 4.5}
+    response = _client_for(tmp_path / "project-a", calls=calls, publish_checkpoint_edit=publish).put(
+        "/api/projects/project-a/timeline/f_001", json=payload, headers=_edit_headers())
+    assert response.status_code == 200 and response.json()["id"] == "f_001"
+    assert published[0]["operation"] == "frame" and published[0]["payload"] == {"frameId": "f_001", **payload}
+    assert published[0]["expected_authority"] == json.loads(_edit_headers()["X-Morpheus-Edit-Authority"])
+    assert calls == []
+
+
+def test_timeline_regenerate_requires_paid_execution_binding(tmp_path: Path) -> None:
+    calls = []
+    response = _client_for(tmp_path / "project-a", calls=calls).post(
+        "/api/projects/project-a/timeline/f_001/regenerate")
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "human_edit_paid_execution_binding_required"
+    assert calls == []
+
+
+def test_timeline_expand_dialogue_and_upload_delegate_but_paid_edit_is_closed(tmp_path: Path) -> None:
     project_dir = tmp_path / "project-a"
-    prompt_path = project_dir / "prompts" / "f_001_image.json"
-    prompt_path.parent.mkdir(parents=True)
-    prompt_path.write_text(
-        json.dumps({"prompt": "Frame prompt", "size": "landscape_16_9", "reference_images": ["ref.png"]}),
-        encoding="utf-8",
-    )
-    calls: list[tuple[str, Any]] = []
-
-    response = _client_for(project_dir, calls=calls).post(
-        "/api/projects/project-a/timeline/f_001/regenerate"
-    )
-
-    assert response.status_code == 200
-    assert response.json()["id"] == "f_001"
-    assert ("generate_frame", {
-        "prompt": "Frame prompt",
-        "size": "landscape_16_9",
-        "output_path": "frames/composed/f_001.png",
-        "output_format": "png",
-        "reference_images": ["ref.png"],
-        "frame_id": "f_001",
-        "phase": "ui_regenerate_frame",
-    }) in calls
-    assert ("dirty", ("timeline_frame_regenerated", {"source": "ui_timeline_regenerate", "subject_id": "f_001"})) in calls
+    calls = []
+    published = []
+    new_id = "f_001_before_12345678111141118111111111111111"
+    async def publish(**kwargs):
+        published.append(kwargs)
+        values = {"expand": [{"id": new_id}], "dialogue": {"id": "dlg_1"},
+            "upload": {"imageUrl": "/api/project/file/current.png"}}
+        return {"value": values[kwargs["operation"]]}
+    client = _client_for(project_dir, calls=calls, publish_checkpoint_edit=publish)
+    expand = client.post("/api/projects/project-a/timeline/f_001/expand", json={"direction": "before"}, headers=_edit_headers())
+    dialogue = client.put("/api/projects/project-a/timeline/dialogue/dlg_1", json={"text": "Line", "duration": 3}, headers=_edit_headers())
+    edit = client.post("/api/projects/project-a/timeline/f_001/edit", json={"prompt": "Make it warmer"})
+    upload = client.post(f"/api/projects/project-a/timeline/{new_id}/upload", headers=_edit_headers(),
+        files={"image": ("upload.png", b"png-bytes", "image/png")})
+    assert expand.status_code == 200 and expand.json()[0]["id"] == new_id
+    assert dialogue.status_code == 200 and dialogue.json()["id"] == "dlg_1"
+    assert edit.status_code == 409 and edit.json()["detail"]["code"] == "human_edit_paid_execution_binding_required"
+    assert upload.status_code == 200 and upload.json() == {"imageUrl": "/api/project/file/current.png"}
+    assert [x["operation"] for x in published] == ["expand", "dialogue", "upload"]
+    assert published[2]["content"] == b"png-bytes" and calls == []
+    assert not project_dir.exists()
 
 
-def test_timeline_expand_dialogue_edit_and_upload_routes(tmp_path: Path) -> None:
-    project_dir = tmp_path / "project-a"
-    prompt_path = project_dir / "prompts" / "f_001_image.json"
-    prompt_path.parent.mkdir(parents=True)
-    prompt_path.write_text(json.dumps({"prompt": "Base prompt"}), encoding="utf-8")
-    calls: list[tuple[str, Any]] = []
-    client = _client_for(project_dir, calls=calls)
-
-    expand_response = client.post("/api/projects/project-a/timeline/f_001/expand", json={"direction": "before"})
-    dialogue_response = client.put(
-        "/api/projects/project-a/timeline/dialogue/dlg_1",
-        json={"text": "Line", "duration": 3},
-    )
-    edit_response = client.post(
-        "/api/projects/project-a/timeline/f_001/edit",
-        json={"prompt": "Make it warmer"},
-    )
-    upload_response = client.post(
-        "/api/projects/project-a/timeline/f_001_before_01/upload",
-        files={"image": ("upload.png", b"png-bytes", "image/png")},
-    )
-
-    assert expand_response.status_code == 200
-    assert expand_response.json()[0]["id"] == "f_001_before_01"
-    assert dialogue_response.status_code == 200
-    assert dialogue_response.json()["id"] == "dlg_1"
-    assert edit_response.status_code == 200
-    assert edit_response.json()["id"] == "f_001"
-    assert upload_response.status_code == 200
-    assert upload_response.json() == {"imageUrl": "/api/project/file/frames/uploads/f_001_before_01_upload.png"}
-    assert (project_dir / "frames" / "uploads" / "f_001_before_01_upload.png").read_bytes() == b"png-bytes"
-    assert any(call[0] == "edit_image" and "Preserve continuity" in call[1]["prompt"] for call in calls)
-    assert ("sync_asset", "frames/uploads/f_001_before_01_upload.png") in calls
-    assert ("dirty", ("timeline_frame_uploaded", {"source": "ui_timeline_upload", "subject_id": "f_001_before_01"})) in calls
-
-
-def test_timeline_delete_protects_last_dialogue_frame(tmp_path: Path) -> None:
-    response = _client_for(
-        tmp_path / "project-a",
-        snapshot={
-            "timelineFrames": [{"id": "f_001", "dialogueId": "dlg_1"}],
-            "dialogueBlocks": [{"id": "dlg_1", "linkedFrameIds": ["f_001"]}],
-        },
-    ).delete("/api/projects/project-a/timeline/f_001")
-
+def test_timeline_delete_protects_last_dialogue_frame_in_clone_publication(tmp_path: Path) -> None:
+    from fastapi import HTTPException
+    from web.checkpoint_edit_publication import _apply
+    from tempfile import TemporaryDirectory
+    snapshot = {"timelineFrames": [{"id": "f_001", "dialogueId": "dlg_1"}],
+        "dialogueBlocks": [{"id": "dlg_1", "linkedFrameIds": ["f_001"]}]}
+    async def publish(**kwargs):
+        with TemporaryDirectory() as temp:
+            _apply(Path(temp), kwargs["project_id"], kwargs["command_id"], kwargs["operation"],
+                kwargs["payload"], None, lambda _pid, _root: snapshot)
+        raise AssertionError("last dialogue frame was removed")
+    response = _client_for(tmp_path / "project-a", snapshot=snapshot, publish_checkpoint_edit=publish).delete(
+        "/api/projects/project-a/timeline/f_001", headers=_edit_headers())
     assert response.status_code == 400
-    assert response.json()["detail"] == "A dialogue block must keep at least one linked frame"
+    assert response.json()["detail"]["code"] == "human_edit_dialogue_requires_link"
+    assert not (tmp_path / "project-a").exists()

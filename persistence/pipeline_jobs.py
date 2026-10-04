@@ -792,6 +792,7 @@ class PipelineJobs(GraphSnapshots):
         payload_drop_keys: frozenset[str] | None = None,
         expected_authoring_revision: str | None = None,
         retry_scope_revision: str | None = None,
+        native_dispatch: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Write a job row.
 
@@ -812,6 +813,28 @@ class PipelineJobs(GraphSnapshots):
         ``cancel_requested=False``. An implicit ``queued`` write over a
         paused row is converted to the terminal pause hold instead.
         """
+        if native_dispatch is not None:
+            if status != "queued" or cancel_requested is not False or not owner_user_id:
+                raise ValueError("native_dispatch requires explicit owned queue admission")
+            required = {"command_id", "approval_command_id", "approval_revision", "run_id", "run_version"}
+            if set(native_dispatch) != required or not expected_authoring_revision:
+                raise ValueError("native_dispatch contract is incomplete")
+            receipt = await self.rpc("morpheuswire_dispatch_production_stage", {
+                "p_project_id": project_id,
+                "p_actor_user_id": owner_user_id,
+                "p_command_id": native_dispatch["command_id"],
+                "p_approval_command_id": native_dispatch["approval_command_id"],
+                "p_expected_approval_revision": native_dispatch["approval_revision"],
+                "p_run_id": native_dispatch["run_id"],
+                "p_expected_run_version": native_dispatch["run_version"],
+                "p_job_key": job_key,
+                "p_authoring_revision": expected_authoring_revision,
+                "p_payload": dict(payload or {}),
+            })
+            # Lost-ACK replay returns the current queue projection, including
+            # cancellation. It never performs a second upsert or fallback.
+            return receipt["currentJob"]
+
         payload_out: dict[str, Any] = dict(payload or {})
         drop_keys = frozenset(payload_drop_keys or frozenset())
         write_payload = payload is not None or status == "queued"

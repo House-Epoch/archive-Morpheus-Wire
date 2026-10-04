@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, HTTPException, Response, UploadFile
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile, Header
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from web.checkpoint_authority import CheckpointCommand
@@ -48,6 +48,7 @@ class FrameReviewRouteDependencies:
     ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
     project_file_url: Callable[[str | Path], str]
     log_exception: Callable[..., None]
+    publish_checkpoint_edit: Callable[..., Awaitable[dict[str, Any]]] | None = None
     production_output: Callable[[str], Awaitable[dict[str, Any] | None]] | None = None
     production_export: Callable[[str, str, str | None], Awaitable[dict[str, Any] | None]] | None = None
     assert_edit_authority: Callable[[str], Awaitable[None]] | None = None
@@ -652,31 +653,18 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         return snapshot["storyboardFrames"]
 
     @router.post("/api/projects/{project_id}/storyboard/{frame_id}/upload")
-    async def upload_storyboard_frame(
-        project_id: str,
-        frame_id: str,
-        image: UploadFile = File(...),
-    ) -> dict[str, str]:
-        project_dir = deps.assert_project(project_id)
-        if deps.assert_edit_authority:
-            await deps.assert_edit_authority(project_id)
-        target = deps.frame_upload_path(project_dir, frame_id, image.filename or ".png")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(await image.read())
-        await deps.sync_project_asset_if_needed(project_dir, target.relative_to(project_dir))
-        from web.media_tools_service import attach_story_atom_frame_image
-
-        attach_story_atom_frame_image(
-            project_dir,
-            frame_id,
-            target.relative_to(project_dir).as_posix(),
-        )
-        await deps.mark_frame_regeneration_dirty(
-            "frame_reference_uploaded",
-            source="ui_frame_upload",
-            subject_id=frame_id,
-        )
-        await deps.ensure_pipeline_catchup(project_id)
-        return {"imageUrl": deps.project_file_url(target.relative_to(project_dir))}
+    async def upload_storyboard_frame(project_id: str, frame_id: str, image: UploadFile = File(...),
+        command_id: str | None = Header(None, alias="X-Morpheus-Command-Id"),
+        authority: str | None = Header(None, alias="X-Morpheus-Edit-Authority")) -> dict[str, str]:
+        from web.checkpoint_edit_publication import require_edit_command, require_edit_authority
+        command_id = require_edit_command(command_id)
+        expected_authority = require_edit_authority(authority)
+        deps.assert_project(project_id)
+        if deps.publish_checkpoint_edit is None:
+            raise HTTPException(409, detail={"code": "human_edit_publication_unavailable"})
+        result = await deps.publish_checkpoint_edit(project_id=project_id, command_id=command_id,
+            operation="upload", payload={"frameId": frame_id, "filename": image.filename or ".png"},
+            expected_authority=expected_authority, content=await image.read())
+        return result["value"]
 
     return router

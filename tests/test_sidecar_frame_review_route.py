@@ -20,6 +20,7 @@ def _client_for(
     synced_assets: list[str] | None = None,
     dirty: list[tuple[str, str, str | None]] | None = None,
     production_export: Any = None,
+    publish_checkpoint_edit: Any = None,
 ) -> TestClient:
     frame_snapshot = snapshot or {
         "project": {"name": "Demo Project"},
@@ -69,6 +70,7 @@ def _client_for(
         create_frame_review_router(
             FrameReviewRouteDependencies(
                 assert_project=lambda _project_id: project_dir,
+                publish_checkpoint_edit=publish_checkpoint_edit,
                 refresh_project_scaffold=refresh_project_scaffold,
                 workspace_snapshot=lambda _project_id: frame_snapshot,
                 get_assets_persistence=lambda: None,
@@ -119,28 +121,21 @@ def test_frame_review_storyboard_compatibility_routes_return_frame_records(tmp_p
     assert side_effects == [("catchup", "project-a"), ("gate", "project-a:references")]
 
 
-def test_frame_review_upload_writes_single_frame_and_marks_regeneration_dirty(tmp_path: Path) -> None:
+def test_frame_review_upload_publishes_command_without_live_write(tmp_path: Path) -> None:
+    from tests.test_sidecar_timeline_route import _edit_headers
     project_dir = tmp_path / "project-a"
-    synced_assets: list[str] = []
-    dirty: list[tuple[str, str, str | None]] = []
-    side_effects: list[tuple[str, str | None]] = []
-
-    response = _client_for(
-        project_dir,
-        synced_assets=synced_assets,
-        dirty=dirty,
-        side_effects=side_effects,
-    ).post(
-        "/api/projects/project-a/storyboard/f_001/upload",
-        files={"image": ("upload.png", b"png-bytes", "image/png")},
-    )
-
-    assert response.status_code == 200
-    assert response.json() == {"imageUrl": "/api/project/file/frames/uploads/f_001_upload.png"}
-    assert (project_dir / "frames" / "uploads" / "f_001_upload.png").read_bytes() == b"png-bytes"
-    assert synced_assets == ["frames/uploads/f_001_upload.png"]
-    assert dirty == [("frame_reference_uploaded", "ui_frame_upload", "f_001")]
-    assert side_effects == [("catchup", "project-a")]
+    synced_assets, dirty, side_effects, published = [], [], [], []
+    async def publish(**kwargs):
+        published.append(kwargs)
+        return {"value": {"imageUrl": "/api/project/file/current.png"}}
+    response = _client_for(project_dir, synced_assets=synced_assets, dirty=dirty,
+        side_effects=side_effects, publish_checkpoint_edit=publish).post(
+        "/api/projects/project-a/storyboard/f_001/upload", headers=_edit_headers(),
+        files={"image": ("upload.png", b"png-bytes", "image/png")})
+    assert response.status_code == 200 and response.json() == {"imageUrl": "/api/project/file/current.png"}
+    assert published[0]["operation"] == "upload" and published[0]["content"] == b"png-bytes"
+    assert published[0]["payload"] == {"frameId": "f_001", "filename": "upload.png"}
+    assert synced_assets == dirty == side_effects == [] and not project_dir.exists()
 
 
 def test_frame_review_downloads_frame_images_zip(tmp_path: Path) -> None:

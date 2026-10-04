@@ -13,13 +13,15 @@ import time
 import unicodedata
 from contextlib import suppress
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Awaitable, Callable
+from pathlib import Path, PurePosixPath
+from typing import Any, Awaitable, Callable, Mapping, TypedDict
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
+from uuid import UUID
 
 import httpx
 
 from core.file_lock import advisory_path_lock
+from core.windows_path import path_for_io, path_is_file
 from media.paths import (
     cast_composites_dir,
     entity_descriptor_from_relative_path,
@@ -43,6 +45,36 @@ LOGGER = configure_logging("morpheuswire-runtime")
 
 MORPHEUSWIRE_PROJECT_ASSETS_TABLE = "morpheuswire_project_assets"
 MORPHEUSWIRE_PROJECT_EXPORTS_TABLE = "morpheuswire_project_exports"
+
+
+class CompilerAssetStageSpec(TypedDict):
+    """Explicit identity for an immutable compiler stage, never an index write."""
+
+    ownerUserId: str
+    assetId: str
+    assetKind: str
+    bucket: str
+    contentType: str
+
+
+def _validate_compiler_stage_spec(
+    rel_path: str | Path, spec: CompilerAssetStageSpec, allowed_buckets: set[str],
+) -> str:
+    rel = rel_path.as_posix() if isinstance(rel_path, Path) else rel_path
+    logical = PurePosixPath(rel)
+    if (not rel or logical.is_absolute() or ".." in logical.parts or "\\" in rel
+            or logical.as_posix() != rel or rel.startswith(("source_files/", "ms/"))):
+        raise ValueError("compiler_publication_path_invalid")
+    try:
+        UUID(spec["ownerUserId"])
+        UUID(spec["assetId"])
+        if (spec["bucket"] not in allowed_buckets or not spec["assetKind"]
+                or not spec["contentType"]):
+            raise ValueError("invalid stage identity")
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise ValueError("compiler_publication_identity_invalid") from exc
+    return rel
+
 
 _HYDRATE_LOCKS_MAX_SIZE = 200
 _HYDRATE_LOCKS_TTL_SECONDS = 120.0
@@ -1494,8 +1526,37 @@ class Assets(Economy):
         *,
         local_path: Path | None = None,
         metadata: dict[str, Any] | None = None,
+        stage_only: CompilerAssetStageSpec | None = None,
         _skip_ensure_project: bool = False,
     ) -> dict[str, Any]:
+        """Sync an asset, or explicitly stage compiler bytes without publication.
+
+        ``stage_only`` requires the owner and stable asset UUID chosen by the
+        compiler publication caller. It returns only a verified staging identity;
+        the caller must include it in the final SQL publication batch. Omitted
+        options retain the legacy upload/index behavior.
+        """
+        if stage_only is not None:
+            # This branch must precede project registration, indexed reads,
+            # mutable uploads, reference events and export publication.
+            rel = _validate_compiler_stage_spec(
+                rel_path, stage_only,
+                {self.settings.asset_bucket, self.settings.export_bucket},
+            )
+            root = path_for_io(project_dir, force=True).resolve(strict=True)
+            source = path_for_io(local_path or (root / rel), force=True).resolve(strict=True)
+            if not source.is_relative_to(root) or not path_is_file(source):
+                raise ValueError("compiler_publication_path_invalid")
+            content = _read_bytes(source)
+            from persistence.checkpoint_edits import stage_reviewed_asset
+
+            return await stage_reviewed_asset(
+                self, project_id=project_dir.name,
+                owner_user_id=stage_only["ownerUserId"], logical_path=rel,
+                content=content, asset_kind=stage_only["assetKind"],
+                bucket=stage_only["bucket"], content_type=stage_only["contentType"],
+                mode="compiler", metadata=metadata, asset_id=stage_only["assetId"],
+            )
         normalized_rel = _normalize_rel_path(rel_path)
         if normalized_rel.startswith("ms/"):
             raise ValueError("Production artifacts must be written through CloudArtifacts")
@@ -1972,6 +2033,7 @@ class Assets(Economy):
         heartbeat: Callable[[dict[str, int]], Awaitable[None]] | None = None,
         heartbeat_interval_seconds: float = 45.0,
         exclude_rel_paths: set[str] | frozenset[str] | tuple[str, ...] | None = None,
+        checkpoint_stage_map: Mapping[str, CompilerAssetStageSpec] | None = None,
         _skip_ensure_project: bool = False,
     ) -> dict[str, int]:
         """Walk project_dir, push every persistable file to Supabase.
@@ -2001,18 +2063,41 @@ class Assets(Economy):
         `heartbeat_interval_seconds` while the walk is in flight. Workers
         use this to bump `morpheuswire_pipeline_jobs.updated_at` so the
         reclaim window can't fire while the tree is draining.
+
+        ``checkpoint_stage_map`` is the complete reviewed-path exclusion map
+        for a compiler publication. This pass skips those files, both legacy
+        graph aliases, project registration and graph snapshot publication.
+        The caller separately stages the bounded batch with checkpoint_edits;
+        this method never accepts or stages the mapped files. Legacy callers
+        that omit the map retain their existing mutable upload behavior.
         """
-        story_atom_ready = _local_story_atom_ready(project_dir)
-        if not _skip_ensure_project:
-            await self.ensure_project(
-                project_dir,
-                include_graph_snapshot=not story_atom_ready,
-            )
+        protected_pass = checkpoint_stage_map is not None
+        protected = set()
+        if protected_pass:
+            if not checkpoint_stage_map:
+                raise ValueError("compiler_publication_artifacts_invalid")
+            protected = {
+                _validate_compiler_stage_spec(
+                    rel, spec, {self.settings.asset_bucket, self.settings.export_bucket},
+                )
+                for rel, spec in checkpoint_stage_map.items()
+            }
         excluded = {
             _normalize_rel_path(rel)
             for rel in (exclude_rel_paths or ())
             if _normalize_rel_path(rel)
         }
+        if protected_pass:
+            excluded.update(protected)
+            # Graph snapshots and legacy aliases represent the same mutable
+            # projection; neither may escape a protected compiler sync.
+            excluded.update(_LEGACY_NARRATIVE_GRAPH_PATHS)
+        story_atom_ready = _local_story_atom_ready(project_dir)
+        if not _skip_ensure_project and not protected_pass:
+            await self.ensure_project(
+                project_dir,
+                include_graph_snapshot=not story_atom_ready,
+            )
 
         if concurrency is None:
             # Default 8 (was 16): Supabase shared-pooler tiers (free,
@@ -2060,7 +2145,7 @@ class Assets(Economy):
         # the web pod reads it eagerly, and we don't want the heavy file
         # uploads to delay it by the life of the fan-out. Prefer v5 when
         # present (ensemble / Story Atom); fall back to legacy path.
-        if not story_atom_ready:
+        if not story_atom_ready and not protected_pass:
             for _path, rel in paths_to_sync:
                 if rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
                     await self.upsert_graph_snapshot(project_dir, reason="tree_sync")
@@ -2165,13 +2250,14 @@ class Assets(Economy):
                 asset_kind = guess_asset_kind(rel)
                 local_unlinked = 0
                 local_freed = 0
-                if story_atom_ready and asset_kind in {
+                if (story_atom_ready and "graph/production_state.json" not in excluded
+                        and asset_kind in {
                     "frame_image",
                     "video_clip",
                     "cast_asset",
                     "location_asset",
                     "prop_asset",
-                }:
+                }):
                     # The media upload and production-state upload fan out in
                     # parallel. Stamp the returned durable pointer before the
                     # worker unlinks the local bytes; otherwise the completion
