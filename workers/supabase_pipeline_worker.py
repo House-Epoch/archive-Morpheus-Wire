@@ -2510,6 +2510,93 @@ def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
         return ["Story Atom outline completion could not be verified; operator must inspect the checkpoint"]
 
 
+_ATOM_OUTLINE_REVIEW_PATHS = (
+    "creative_output/atom_outline.md",
+    "creative_output/outline_skeleton.md",
+    "bible/bible_cast.json",
+    "bible/bible_locations.json",
+    "bible/bible_props.json",
+    "bible/bible_summary.json",
+)
+
+
+async def _publish_atom_outline_review_artifacts(
+    persistence: Any,
+    project_dir: Path,
+    *,
+    project_id: str,
+    owner_user_id: str,
+    input_authoring_revision: str,
+    heartbeat: Callable[[], Awaitable[bool]],
+) -> dict[str, Any]:
+    """Bind the authored outline to Studio's six durable review artifacts.
+
+    The pipeline job row remains the completion authority. This result is
+    evidence carried on that row, not a second mutable job-status file.
+    """
+    from core.windows_path import path_for_io
+    from pipeline.storyatom.adapter import current_authoring_revision
+    from pipeline.storyatom.outline_artifacts import materialize_atom_outline_artifacts
+    from pipeline.storyatom.v15_graph import find_sandbox_dir, load_project_graph
+
+    if project_dir.name != project_id or not owner_user_id:
+        raise ValueError("terminal_bind_outline_identity_mismatch")
+    bucket = str(persistence.settings.asset_bucket or "")
+    if not bucket:
+        raise ValueError("terminal_bind_outline_bucket_missing")
+    output_revision = str(current_authoring_revision(project_dir) or "")
+    if not output_revision:
+        raise ValueError("terminal_bind_outline_revision_missing")
+    sandbox = find_sandbox_dir(project_dir)
+    graph = load_project_graph(sandbox) if sandbox is not None else None
+    if not isinstance(graph, dict) or not graph.get("nodes"):
+        raise ValueError("terminal_bind_missing_outline: authored Story Atom graph is unavailable")
+    materialize_atom_outline_artifacts(project_dir, graph)
+    if str(current_authoring_revision(project_dir) or "") != output_revision:
+        raise ValueError("terminal_bind_outline_revision_changed")
+    artifacts: dict[str, dict[str, Any]] = {}
+    for rel in _ATOM_OUTLINE_REVIEW_PATHS:
+        if not await heartbeat():
+            raise ProjectFenceOwnershipLost("project fence lost during outline publication")
+        body = path_for_io(project_dir / rel).read_bytes()
+        if not body.strip():
+            raise ValueError(f"terminal_bind_missing_outline: {rel} is empty")
+        if rel.endswith(".json"):
+            if not isinstance(json.loads(body), dict):
+                raise ValueError(f"terminal_bind_missing_outline: {rel} is not a JSON object")
+        elif rel.endswith(".md") and b"## Chronology" not in body:
+            raise ValueError(f"terminal_bind_missing_outline: {rel} has no authored chronology")
+        checksum = hashlib.sha256(body).hexdigest()
+        row = await persistence.ensure_asset_synced(project_dir, rel)
+        if (
+            not isinstance(row, dict)
+            or not str(row.get("id") or "").strip()
+            or str(row.get("checksum_sha256") or "") != checksum
+            or int(row.get("byte_size") or 0) != len(body)
+            or row.get("project_id") != project_id
+            or row.get("logical_path") != rel
+            or row.get("storage_bucket") != bucket
+            or row.get("storage_object_path") != f"{project_id}/{rel}"
+        ):
+            raise ValueError(f"terminal_bind_outline_publication_mismatch: {rel}")
+        artifacts[rel] = {"assetId": row["id"], "sha256": checksum, "bytes": len(body),
+                          "bucket": bucket, "objectPath": row["storage_object_path"]}
+    if not await heartbeat():
+        raise ProjectFenceOwnershipLost("project fence lost after outline publication")
+    if str(current_authoring_revision(project_dir) or "") != output_revision:
+        raise ValueError("terminal_bind_outline_revision_changed")
+    if artifacts[_ATOM_OUTLINE_REVIEW_PATHS[0]]["sha256"] != artifacts[_ATOM_OUTLINE_REVIEW_PATHS[1]]["sha256"]:
+        raise ValueError("terminal_bind_outline_mismatch: Studio outline copies differ")
+    return {
+        "operation": "atom_outline",
+        "projectId": project_id,
+        "ownerUserId": owner_user_id,
+        "inputAuthoringRevision": input_authoring_revision,
+        "outputAuthoringRevision": output_revision,
+        "artifacts": artifacts,
+    }
+
+
 def _media_job_empty_progress_contract_issues(
     job_key: str,
     payload: dict[str, Any] | None,
@@ -10085,6 +10172,7 @@ async def _run_claimed_job_body(
     # produced "xai_api" for a pure gate-fact failure (live 2026-08-19).
     success_contract_failed = False
     gate_retry_targets: list[str] = []
+    outline_output_receipt: dict[str, Any] | None = None
 
     stdout_task = asyncio.create_task(
         _stream_subprocess_output(
@@ -10981,6 +11069,56 @@ async def _run_claimed_job_body(
                     issues=contract_issues,
                 )
 
+        # The modern Outline gate reads the Story Atom graph directly, while
+        # compatibility Studio surfaces still consume these derived files.
+        # Publish them under the claimed job before the full tree sync and
+        # before the queue row can become complete.
+        if effective_returncode == 0 and job_key == "atom_outline":
+            try:
+                still_owned = await _heartbeat_claimed_job(
+                    persistence,
+                    job,
+                    project_id=project_id,
+                    job_key=job_key,
+                    progress=99,
+                    message="Publishing outline review artifacts",
+                    active_phase=target_phase,
+                    target_phase=target_phase,
+                )
+                if not still_owned:
+                    raise ProjectFenceOwnershipLost(
+                        f"project fence lost before outline publication for {project_id}/{job_key}"
+                    )
+                outline_output_receipt = await _publish_atom_outline_review_artifacts(
+                    persistence,
+                    project_dir,
+                    project_id=project_id,
+                    owner_user_id=str(owner_user_id or ""),
+                    input_authoring_revision=str(expected_authoring_revision or ""),
+                    heartbeat=lambda: _heartbeat_claimed_job(
+                        persistence, job, project_id=project_id, job_key=job_key,
+                        progress=99, message="Publishing outline review artifacts",
+                        active_phase=target_phase, target_phase=target_phase,
+                    ),
+                )
+            except ProjectFenceOwnershipLost:
+                raise
+            except Exception as exc:
+                effective_returncode = 1
+                success_contract_failed = True
+                outline_summary = (
+                    "FAIL: atom_outline terminal review artifact publication failed: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+                stdout_tail.append(outline_summary)
+                log_exception(
+                    LOGGER,
+                    "worker_atom_outline_terminal_bind_failed",
+                    exc,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
+
         # Media-phase gate contracts. This MUST run before the
         # sync_project_tree(unlink_uploaded=True) below, so a failed contract
         # does not first delete the local media the heal path would need.
@@ -11137,6 +11275,8 @@ async def _run_claimed_job_body(
             final_payload = _merge_artifact_progress_evidence(
                 final_payload, final_artifact_progress
             )
+            if outline_output_receipt is not None:
+                final_payload["outlineOutputReceipt"] = outline_output_receipt
             clear_replicate_retry_window(final_payload)
             # Success resets the breaker. If we left a stale count, the NEXT
             # queued run would trip quarantine on a job that's now healthy.

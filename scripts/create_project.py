@@ -122,6 +122,7 @@ def create_project(
     seed_file: Path | None = None,
     creative_freedom: str = "balanced",
     beat_budget: int | str | None = None,
+    frame_budget: int | str | None = None,
     project_scope: str = "film",
     project_scopes: list[str] | tuple[str, ...] | None = None,
     # None -> the scope's own default. A literal here would have to be one
@@ -168,9 +169,27 @@ def create_project(
             print("ERROR: beat budget must be a positive integer or 'auto'")
             sys.exit(1)
 
-    # Internal v1 readers still consume frameBudget during the cutover. Keep a
-    # mechanical six-frames-per-beat alias; BeatBudget is the public authority.
-    normalized_budget = None if normalized_beat_budget is None else normalized_beat_budget * 6
+    # An explicit frame target is the exact creation authority. Beat-only
+    # callers retain the historical six-frames-per-beat behavior.
+    if frame_budget is not None:
+        if frame_budget in ("", "auto"):
+            normalized_budget = None
+            normalized_beat_budget = None
+        else:
+            try:
+                if isinstance(frame_budget, bool) or not isinstance(frame_budget, (int, str)):
+                    raise ValueError("invalid frame budget type")
+                normalized_budget = int(frame_budget)
+            except (TypeError, ValueError):
+                print("ERROR: frame budget must be a positive integer or 'auto'")
+                sys.exit(1)
+            if normalized_budget < 1:
+                print("ERROR: frame budget must be a positive integer or 'auto'")
+                sys.exit(1)
+            normalized_beat_budget = (normalized_budget + 5) // 6
+    else:
+        # Internal v1 readers still consume frameBudget during the cutover.
+        normalized_budget = None if normalized_beat_budget is None else normalized_beat_budget * 6
 
     # Resolved after the scopes are validated, so the primary scope picks it.
     if not media_style:
@@ -310,6 +329,11 @@ def main():
             "highest-effort full-story coverage"
         ),
     )
+    parser.add_argument(
+        "--frame-budget",
+        default=None,
+        help="Exact maximum frame count as a positive integer, or 'auto'; overrides --beat-budget",
+    )
     parser.add_argument("--project-scope", default="film", choices=list(PROJECT_SCOPES))
     parser.add_argument(
         "--scopes",
@@ -333,6 +357,7 @@ def main():
         seed_file=Path(args.seed) if args.seed else None,
         creative_freedom=args.creative_freedom,
         beat_budget=args.beat_budget,
+        frame_budget=args.frame_budget,
         project_scope=args.project_scope,
         project_scopes=args.scopes,
         media_style=args.media_style,

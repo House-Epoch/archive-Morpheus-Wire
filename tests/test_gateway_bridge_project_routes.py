@@ -337,6 +337,59 @@ def test_bridge_create_project_accepts_comic_and_forwards_scopes(
     assert "--project-scope" not in argv
 
 
+@pytest.mark.parametrize("budget", [True, 1.5])
+def test_bridge_create_project_rejects_non_integer_json_frame_budget(budget: Any) -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        gateway_bridge_projects.BridgeCreateProjectRequest(name="Invalid", frameBudget=budget)
+
+
+def test_bridge_create_project_persists_exact_frame_budget_in_creation_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def allow_open_balance(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {"allowed": True}
+
+    monkeypatch.setattr(gateway_bridge_projects, "require_project_open_balance", allow_open_balance)
+    script = tmp_path / "scripts" / "create_project.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        "import json, os, pathlib, sys\n"
+        "args=sys.argv[1:]; pathlib.Path(sys.argv[0]).with_name('argv.json').write_text(json.dumps(args))\n"
+        "project=pathlib.Path(os.environ['MORPHEUSWIRE_PROJECTS_ROOT'])/args[args.index('--id')+1]\n"
+        "frames=int(args[args.index('--frame-budget')+1]); (project/'source_files').mkdir(parents=True)\n"
+        "(project/'project_manifest.json').write_text('{}', encoding='utf-8')\n"
+        "(project/'source_files'/'onboarding_config.json').write_text(json.dumps({'frameBudget':frames,'beatBudget':(frames+5)//6}), encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    calls: dict[str, Any] = {}
+    deps = _deps(
+        tmp_path,
+        calls,
+        build_project_summary_scoped=lambda *_args, **_kwargs: {
+            "name": "One frame", "description": "", "status": "created", "progress": 0,
+            "coverSummary": None, "coverImageUrl": None, "currentGate": None,
+        },
+    )
+    request = gateway_bridge_projects.BridgeCreateProjectRequest(
+        name="One frame", creationRequestId="one-frame-create-1", beatBudget=12, frameBudget=1,
+    )
+
+    asyncio.run(gateway_bridge_projects.bridge_create_project(request, object(), deps=deps))
+
+    argv = json.loads(script.with_name("argv.json").read_text(encoding="utf-8"))
+    assert argv[argv.index("--frame-budget") + 1] == "1"
+    assert "--beat-budget" not in argv
+    row = next(iter(calls["durable_project_rows"].values()))
+    contract = row["manifest_summary"]["creationContract"]
+    assert contract["inputs"]["frameBudget"] == 1
+    assert contract["inputs"]["beatBudget"] == 1
+    asset_store = calls["asset_persistence"]
+    persisted = asset_store.objects[("assets", f"{row['id']}/source_files/onboarding_config.json")]
+    assert json.loads(persisted) == {"frameBudget": 1, "beatBudget": 1}
+
+
 def test_bridge_create_project_retry_reuses_identity_and_complete_scaffold(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -384,6 +437,74 @@ def test_bridge_create_project_retry_reuses_identity_and_complete_scaffold(
     assert {asset["logicalPath"] for asset in row["manifest_summary"]["creationContract"]["confirmedAssets"]} == {
         "project_manifest.json", "source_files/onboarding_config.json"
     }
+
+
+@pytest.mark.parametrize("state", ["ready", "creating", "failed"])
+def test_legacy_budget_retry_preserves_ready_receipt_and_refuses_partial_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    from core.ulid import deterministic_ulid
+
+    async def allow_open_balance(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {"allowed": True}
+
+    monkeypatch.setattr(gateway_bridge_projects, "require_project_open_balance", allow_open_balance)
+    request_id = "legacy-exact-frame-retry"
+    project_id = "project_" + deterministic_ulid(f"owner_1:{request_id}").lower()
+    project = tmp_path / "owner_1" / project_id
+    (project / "source_files").mkdir(parents=True)
+    (project / "project_manifest.json").write_text('{"projectName":"Legacy"}', encoding="utf-8")
+    config_path = project / "source_files/onboarding_config.json"
+    config_path.write_text('{"frameBudget":72,"beatBudget":12}', encoding="utf-8")
+    legacy_inputs = {
+        "name": "Legacy", "description": "", "creativityLevel": "balanced",
+        "projectScopes": ["film"], "beatBudget": "12", "frameBudget": "1",
+        "mediaStyle": "live_clear", "seedFile": None,
+    }
+    fingerprint = hashlib.sha256(json.dumps(
+        legacy_inputs, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")).hexdigest()
+    assets = _AssetPersistence()
+    confirmed = []
+    for rel in ("project_manifest.json", "source_files/onboarding_config.json"):
+        row = asyncio.run(assets.ensure_asset_synced(project, rel))
+        confirmed.append({"logicalPath": rel, "assetId": row["id"],
+                          "bucket": row["storage_bucket"], "objectPath": row["storage_object_path"],
+                          "sha256": row["checksum_sha256"], "byteSize": row["byte_size"]})
+    contract = {"version": "morpheus.project_creation/v1", "requestId": request_id,
+                "requestFingerprint": fingerprint, "inputs": legacy_inputs,
+                "state": state, "confirmedAssets": confirmed}
+    persisted = {"id": project_id, "owner_user_id": "owner_1", "name": "Legacy",
+                 "status": "created", "progress": 0, "concept": {"frameBudget": 72, "beatBudget": 12},
+                 "manifest_summary": {"creationContract": contract}}
+    calls = {"durable_project_rows": {project_id: persisted}, "asset_persistence": assets}
+    before_row = json.dumps(persisted, sort_keys=True)
+    before_bytes = config_path.read_bytes()
+    before_objects = dict(assets.objects)
+    deps = _deps(tmp_path, calls)
+    payload = gateway_bridge_projects.BridgeCreateProjectRequest(
+        name="Legacy", creationRequestId=request_id, beatBudget=12, frameBudget=1,
+    )
+    if state == "ready":
+        result = asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=deps))
+        assert result["id"] == project_id and result["beatBudget"] == 12
+        assert config_path.read_bytes() == before_bytes
+        # A cold replica must also read the already-ready identity rather than
+        # recreate a one-frame scaffold over the old confirmed 72-frame input.
+        config_path.unlink()
+        asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=deps))
+        assert not config_path.exists()
+    else:
+        with pytest.raises(HTTPException) as exc_info:
+            asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=deps))
+        assert exc_info.value.status_code == 409
+        assert "reconciliation" in str(exc_info.value.detail)
+        assert config_path.read_bytes() == before_bytes
+    assert json.dumps(persisted, sort_keys=True) == before_row
+    assert assets.objects == before_objects
+    assert assets.objects[("assets", f"{project_id}/source_files/onboarding_config.json")] == before_bytes
+    assert not calls.get("upserts")
+    assert not calls.get("description_updates")
 
 
 def test_bridge_create_project_sanitizes_subprocess_failure(

@@ -127,6 +127,24 @@ def test_create_project_short_story_scope_round_trips(tmp_path: Path, monkeypatc
     assert onboarding["projectScopes"] == ["short_story"]
 
 
+def test_create_project_exact_frame_budget_overrides_beat_budget(tmp_path: Path, monkeypatch) -> None:
+    module = _create_project_module()
+    onboarding = _created_onboarding(
+        module, tmp_path, monkeypatch, beat_budget=12, frame_budget=1
+    )
+    assert onboarding["frameBudget"] == 1
+    assert onboarding["beatBudget"] == 1
+
+
+@pytest.mark.parametrize("budget", [0, True, 1.5, "1.5"])
+def test_create_project_rejects_invalid_explicit_frame_budget(tmp_path: Path, monkeypatch, budget) -> None:
+    module = _create_project_module()
+    monkeypatch.setattr(module, "PROJECTS_DIR", tmp_path / "projects")
+    monkeypatch.setattr(module, "TEMPLATE_DIR", REPO_ROOT / "pipeline" / "project_template")
+    with pytest.raises(SystemExit):
+        module.create_project("bad_frame_budget", "Bad", frame_budget=budget)
+
+
 def test_create_project_initializes_empty_production_state(tmp_path: Path, monkeypatch) -> None:
     module = _create_project_module()
     monkeypatch.setattr(module, "PROJECTS_DIR", tmp_path / "projects")
@@ -196,6 +214,20 @@ def test_cli_scopes_flag_parses_multi_select(tmp_path: Path, monkeypatch) -> Non
     )
     module.main()
     assert captured["project_scopes"] == ["film", "comic"]
+
+
+def test_cli_frame_budget_is_forwarded_with_precedence(tmp_path: Path, monkeypatch) -> None:
+    module = _create_project_module()
+    captured: dict = {}
+    monkeypatch.setattr(module, "create_project", lambda **kwargs: captured.update(kwargs))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["create_project.py", "--name", "N", "--id", "x", "--beat-budget", "12", "--frame-budget", "1"],
+    )
+    module.main()
+    assert captured["beat_budget"] == "12"
+    assert captured["frame_budget"] == "1"
 
 
 def test_cli_project_scope_flag_still_works(tmp_path: Path, monkeypatch) -> None:
