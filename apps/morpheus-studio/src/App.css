@@ -8928,6 +8928,18 @@ button.nav-project-spend:hover {
   gap: 8px;
 }
 
+.workspace-progressive-status {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-height: 120px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.workspace-progressive-status:empty {
+  display: none;
+}
+
 .workspace-splitter {
   position: relative;
   z-index: 5;

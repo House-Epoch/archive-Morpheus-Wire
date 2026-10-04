@@ -597,13 +597,15 @@ export function ProjectWorkspace() {
   return (
     <div className="project-workspace-shell" data-testid="project-workspace-shell">
       <div className={`project-workspace ${isTimelineCollapsed ? 'timeline-collapsed' : ''}`.trim()} data-testid="project-workspace">
+        <div className="workspace-progressive-status">
+          <ProgressiveRunActivity projection={progressiveRun} />
+          <ProgressiveCostSummary projection={progressiveRun} />
+        </div>
         <div
           className="workspace-main workspace-main-resizable"
           style={{ '--workspace-detail-pct': `${workspaceSplit}%` } as CSSProperties}
         >
           <StudioJourneyPanel />
-          <ProgressiveRunActivity projection={progressiveRun} />
-          <ProgressiveCostSummary projection={progressiveRun} />
           <div
             className="workspace-splitter"
             role="separator"
