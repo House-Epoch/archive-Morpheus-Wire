@@ -295,6 +295,23 @@ async def test_last_clip_commit_crash_resumes_complete_without_provider_repost(m
 async def test_new_full_av_reservation_checks_wallet_after_paid_renderer(monkeypatch):
     from pipeline.production import autonomous_av
     run = str(uuid4())
+    image = {'artifact_id': str(uuid4()), 'sha256': 'a' * 64,
+             'media_type': 'image/png', 'durable_uri': 'supabase://assets/original-frame'}
+    artifact_ref, input_ref, request_ref = ({'artifact_id': str(uuid4())} for _ in range(3))
+    revision = {'board_revision': 'before'}
+    media_id = str(uuid4())
+    async def rows(table, **_):
+        if table == 'morpheuswire_production_attempts':
+            return [{'id': media_id, 'target_id': 'clip', 'status': 'complete',
+                     'outcome': 'delivered', 'input_manifest': request_ref,
+                     'revision_stamp': revision, 'actual_micro_usd': 42,
+                     'provider_request_id': 'original-paid-render'}]
+        if table == 'morpheuswire_production_video_decisions':
+            return [{'id': str(uuid4()), 'input_reference': input_ref,
+                     'decision_reference': {}}]
+        if table == 'morpheuswire_av_commitments':
+            return []
+        raise AssertionError(table)
     service = SimpleNamespace(reserve=AsyncMock(),execute=AsyncMock())
     runtime = SimpleNamespace(
         identity={'run_id': run, 'project_id': 'project', 'user_id': 'owner'},
@@ -304,20 +321,31 @@ async def test_new_full_av_reservation_checks_wallet_after_paid_renderer(monkeyp
         _attempt_exists=AsyncMock(return_value=False),
         _ensure_postpaid_affordability=AsyncMock(side_effect=DirectorInputError('exhausted')),
         read=AsyncMock(side_effect=[
-            {'task_json': json.dumps({'TARGET_CLIP': {'intent': {'required_frame_ids': []}}}),
-             'attachments': []},
-            {'references': [], 'timing': {}}]),
+            {'task_json': json.dumps({'CALL': {
+                'selected_moment_video_contract': 'morpheus.selected_moment_video/v1',
+                'available_video_moments': [{'decision_id': 'frame', 'artifact_reference': image}]
+             }}), 'attachments': []},
+            {'references': [image], 'selected_frame_ids': ['frame'], 'timing': {}}]),
         put=AsyncMock(return_value={'artifact_id': str(uuid4())}),
-        runs=SimpleNamespace(budget=SimpleNamespace(snapshot=AsyncMock(
-            return_value={'revision_stamp': {'board_revision': 'before'}}))),
+        client=SimpleNamespace(select_rows=AsyncMock(side_effect=rows)),
+        runs=SimpleNamespace(get=AsyncMock(return_value={'status': 'ready', 'context': {
+            'format': 'ms.director_runtime/v1', 'mode': 'ms.director'}}),
+            budget=SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': revision}))),
         cloud=object(),
     )
     monkeypatch.setattr(autonomous_av, 'prepare_av_inputs', AsyncMock(return_value={
         'evidence_reference': {'artifact_id': str(uuid4())}}))
     with pytest.raises(DirectorInputError, match='exhausted'):
-        await observe_clip(runtime, artifact_reference={'artifact_id': str(uuid4())},
-            input_reference={'artifact_id': str(uuid4())},
-            request_reference={'artifact_id': str(uuid4())})
+        await observe_clip(runtime, artifact_reference=artifact_ref,
+            input_reference=input_ref, request_reference=request_ref)
+    autonomous_av.prepare_av_inputs.assert_awaited_once()
+    assert autonomous_av.prepare_av_inputs.await_args.kwargs['image_references'] == [image]
+    authorization = runtime.put.await_args.args[0]
+    assert authorization['format'] == 'ms.generated_media_av_authorization/v1'
+    assert authorization['media_attempt_id'] == media_id
+    assert authorization['source_reference'] == artifact_ref
+    assert authorization['request_reference'] == request_ref
+    runtime._ensure_postpaid_affordability.assert_awaited_once()
     service.reserve.assert_not_awaited()
     service.execute.assert_not_awaited()
 
