@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, ConfigDict, ValidationError
 class CheckpointCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     commandId: UUID
-    expectedApprovalRevision: int = Field(ge=0)
+    expectedApprovalRevision: int = Field(ge=0, le=9223372036854775807, strict=True)
     reviewBinding: dict[str, Any]
 
 
@@ -42,9 +42,14 @@ def checkpoint_problem(exc: Exception) -> HTTPException:
         pass
     for marker, code, public in (
         ("approval_owner_or_project_mismatch", "checkpoint_forbidden", "Project is unavailable to this user."),
+        ("approval_job_owner_mismatch", "checkpoint_forbidden", "Project is unavailable to this user."),
+        ("approval_job_owner_immutable", "checkpoint_forbidden", "Project is unavailable to this user."),
+        ("approval_paid_job_owner_mismatch", "checkpoint_forbidden", "Project is unavailable to this user."),
         ("approval_command_identity_conflict", "checkpoint_idempotency_conflict", "This command was already used with different review inputs."),
         ("approval_revision_conflict", "checkpoint_revision_conflict", "Approval state changed. Refresh and review the current step."),
         ("approval_authority_stale", "checkpoint_revision_conflict", "This operation's approval changed. Refresh before continuing."),
+        ("approval_authority_revision_invalid", "checkpoint_revision_conflict", "This operation has an invalid approval revision. Refresh before continuing."),
+        ("approval_paid_revision_invalid", "checkpoint_revision_conflict", "This operation has an invalid approval revision. Refresh before continuing."),
         ("approval_source_drift", "checkpoint_source_changed", "Story source changed. Reconcile its reviews before continuing."),
         ("approval_source_context_drift", "checkpoint_source_changed", "Story source changed. Reconcile its reviews before continuing."),
         ("approval_asset_drift", "checkpoint_evidence_changed", "Reviewed output changed. Refresh and review it again."),

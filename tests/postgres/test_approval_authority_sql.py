@@ -203,6 +203,130 @@ def test_revoke_queued_then_reapprove_reuses_row_with_new_command():
     db.close()
 
 
+def test_foreign_owner_cannot_consume_approved_dispatch():
+    project, owner, _source, review, job_id, token = fixture()
+    _proof, _evidence, command, approved = publish_and_approve(project, owner, review, job_id, token)
+    db = connect()
+    run(db, "set role service_role")
+    with pytest.raises(Exception, match="approval_job_owner_mismatch"):
+        run(db, """insert into public.morpheuswire_pipeline_jobs
+          (id,project_id,owner_user_id,job_key,target_phase,status,payload)
+          values (%s,%s,%s,'preproduction_build',2,'queued',%s::jsonb)""",
+          uuid.uuid4(), project, uuid.uuid4(),
+          json.dumps({"approval_authority": approved["admission"]}))
+    assert run(db, """select state from public.morpheuswire_checkpoint_dispatch_outbox
+      where project_id=%s and command_id=%s""", project, command)[0] == "pending"
+    assert run(db, """select count(*) from public.morpheuswire_pipeline_jobs
+      where project_id=%s and job_key='preproduction_build'""", project)[0] == 0
+    db.close()
+
+
+def test_active_job_owner_rewrite_is_rejected():
+    project, owner, _source, review, job_id, token = fixture()
+    _proof, _evidence, _command, approved = publish_and_approve(project, owner, review, job_id, token)
+    db = connect()
+    run(db, "set role service_role")
+    queued = uuid.uuid4()
+    run(db, """insert into public.morpheuswire_pipeline_jobs
+      (id,project_id,owner_user_id,job_key,target_phase,status,payload)
+      values (%s,%s,%s,'preproduction_build',2,'queued',%s::jsonb)""",
+      queued, project, owner, json.dumps({"approval_authority": approved["admission"]}))
+    with pytest.raises(Exception, match="approval_job_owner_mismatch|approval_job_owner_immutable"):
+        run(db, "update public.morpheuswire_pipeline_jobs set owner_user_id=%s where id=%s",
+            uuid.uuid4(), queued)
+    assert run(db, "select owner_user_id from public.morpheuswire_pipeline_jobs where id=%s", queued)[0] == owner
+    other_project = "approval_" + uuid.uuid4().hex
+    run(db, "insert into public.user_projects(id,owner_user_id) values (%s,%s)", other_project, owner)
+    with pytest.raises(Exception, match="approval_job_project_immutable"):
+        run(db, "update public.morpheuswire_pipeline_jobs set project_id=%s where id=%s",
+            other_project, queued)
+    assert run(db, "select project_id from public.morpheuswire_pipeline_jobs where id=%s", queued)[0] == project
+    db.close()
+
+
+@pytest.mark.parametrize("bad_revision", [-1, 1.5, "nope", "9" * 100, 9223372036854775808])
+def test_invalid_authority_revision_rejects_without_consuming_outbox(bad_revision):
+    project, owner, _source, review, job_id, token = fixture()
+    _proof, _evidence, command, approved = publish_and_approve(project, owner, review, job_id, token)
+    db = connect()
+    run(db, "set role service_role")
+    authority = {**approved["admission"], "revision": bad_revision}
+    with pytest.raises(Exception, match="approval_authority_revision_invalid"):
+        run(db, """insert into public.morpheuswire_pipeline_jobs
+          (id,project_id,owner_user_id,job_key,target_phase,status,payload)
+          values (%s,%s,%s,'preproduction_build',2,'queued',%s::jsonb)""",
+          uuid.uuid4(), project, owner, json.dumps({"approval_authority": authority}))
+    assert run(db, """select state from public.morpheuswire_checkpoint_dispatch_outbox
+      where project_id=%s and command_id=%s""", project, command)[0] == "pending"
+    db.close()
+
+
+def test_bigint_max_revision_reaches_stale_comparison_without_overflow():
+    project, owner, _source, review, job_id, token = fixture()
+    _proof, _evidence, command, approved = publish_and_approve(project, owner, review, job_id, token)
+    db = connect()
+    run(db, "set role service_role")
+    authority = {**approved["admission"], "revision": 9223372036854775807}
+    with pytest.raises(Exception, match="approval_authority_stale"):
+        run(db, """insert into public.morpheuswire_pipeline_jobs
+          (id,project_id,owner_user_id,job_key,target_phase,status,payload)
+          values (%s,%s,%s,'preproduction_build',2,'queued',%s::jsonb)""",
+          uuid.uuid4(), project, owner, json.dumps({"approval_authority": authority}))
+    assert run(db, """select state from public.morpheuswire_checkpoint_dispatch_outbox
+      where project_id=%s and command_id=%s""", project, command)[0] == "pending"
+    db.close()
+
+
+def test_paid_predecessor_guard_rejects_preexisting_malformed_authority():
+    db = connect()
+    project, owner, job_id, attempt_id = "approval_" + uuid.uuid4().hex, uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    run(db, "insert into public.user_projects(id,owner_user_id) values (%s,%s)", project, owner)
+    # Model an already-persisted active row from before this additive guard.
+    run(db, "set session_replication_role=replica")
+    run(db, """insert into public.morpheuswire_pipeline_jobs
+      (id,project_id,owner_user_id,job_key,target_phase,status,payload)
+      values (%s,%s,%s,'frame_generation',5,'running',%s::jsonb)""",
+      job_id, project, owner, json.dumps({"approval_authority": {"revision": "9" * 100}}))
+    run(db, "set session_replication_role=origin")
+    run(db, "insert into public.morpheuswire_production_attempts(id,job_id,status) values (%s,%s,'reserved')",
+        attempt_id, job_id)
+    run(db, "set role service_role")
+    with pytest.raises(Exception, match="approval_paid_revision_invalid"):
+        run(db, "update public.morpheuswire_production_attempts set status='submitting' where id=%s", attempt_id)
+    assert run(db, "select status from public.morpheuswire_production_attempts where id=%s", attempt_id)[0] == "reserved"
+    db.close()
+
+
+@pytest.mark.parametrize("payload", [{}, {"approval_authority": {"revision": "9" * 100}}])
+def test_revoke_cancels_preexisting_malformed_running_job(payload):
+    db = connect()
+    project, owner, job_id, fence_token = (
+        "approval_" + uuid.uuid4().hex, uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    )
+    run(db, "insert into public.user_projects(id,owner_user_id) values (%s,%s)", project, owner)
+    # A pre-migration active job must remain withdrawable, even if its old
+    # authority envelope is absent or malformed. Keep a real held fence.
+    run(db, "set session_replication_role=replica")
+    run(db, """insert into public.morpheuswire_pipeline_jobs
+      (id,project_id,owner_user_id,job_key,target_phase,status,payload,
+       project_fence_token,project_fence_version,worker_name,claimed_by)
+      values (%s,%s,%s,'frame_generation',5,'running',%s::jsonb,%s,1,'worker','worker')""",
+      job_id, project, owner, json.dumps(payload), fence_token)
+    run(db, "set session_replication_role=origin")
+    run(db, """insert into public.morpheuswire_project_execution_fences
+      (project_id,status,owner_job_id,owner_job_key,owner_worker_name,
+       lease_token,fence_version,expires_at)
+      values (%s,'held',%s,'frame_generation','worker',%s,1,
+        clock_timestamp()+interval '10 minutes')""", project, job_id, fence_token)
+    run(db, "set role service_role")
+    revoked = run(db, """select public.morpheuswire_checkpoint_command(
+      %s,%s,%s,'revoke','script',0,'{}'::jsonb)""", project, owner, uuid.uuid4())[0]
+    assert revoked["approvalRevision"] == 1
+    assert run(db, "select status,cancel_requested from public.morpheuswire_pipeline_jobs where id=%s",
+               job_id) == ["running", True]
+    db.close()
+
+
 def test_website_media_reserve_checks_withdrawal_even_for_existing_lease():
     project, owner, source, review, atom_job, atom_token = fixture()
     _proof, _evidence, skeleton_command, skeleton = publish_and_approve(
@@ -398,6 +522,24 @@ def test_revoke_first_rejects_late_queue_and_direct_grant_patch():
         run(db, "update public.user_projects set skeleton_approved_at=clock_timestamp() where id=%s", project)
     with pytest.raises(Exception, match="approval_command_required"):
         run(db, "update public.user_projects set current_gate='video' where id=%s", project)
+    db.close()
+
+
+def test_service_role_cannot_spoof_command_marker_to_patch_projection():
+    project, owner, _source, review, job_id, token = fixture()
+    _proof, _evidence, _command, approved = publish_and_approve(project, owner, review, job_id, token)
+    assert approved["approvalRevision"] == 1  # canonical definer call still succeeds
+    db = connect()
+    run(db, "set role service_role")
+    run(db, "select set_config('morpheuswire.approval_command','on',false)")
+    for statement in (
+        "update public.user_projects set skeleton_approved_at=clock_timestamp() where id=%s",
+        "update public.user_projects set approval_revision=approval_revision+1 where id=%s",
+        "update public.user_projects set current_gate='video' where id=%s",
+    ):
+        with pytest.raises(Exception, match="approval_command_required"):
+            run(db, statement, project)
+    assert run(db, "select approval_revision,current_gate from public.user_projects where id=%s", project) == [1, None]
     db.close()
 
 

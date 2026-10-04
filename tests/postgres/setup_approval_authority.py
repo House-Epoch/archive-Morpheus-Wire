@@ -53,6 +53,7 @@ if not trigger:
 psql(trigger.group(0))
 psql(extract_function(canonical, "transition_morpheuswire_pipeline_job"))
 psql((ROOT / "supabase/migrations/20261004040209_bounded_checkpoint_approval_authority.sql").read_text())
+psql((ROOT / "supabase/migrations/20261004050120_approval_admission_owner_revision_guard.sql").read_text())
 # Synthetic test registrations exercise mechanics only. The shipped migration
 # intentionally leaves this registry empty until authentic producer checkers
 # and complete path sets are reviewed and registered.

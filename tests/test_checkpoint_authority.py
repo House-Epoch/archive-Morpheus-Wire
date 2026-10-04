@@ -60,6 +60,32 @@ def test_missing_or_partial_approval_command_fails_closed() -> None:
     assert malformed.value.status_code == 422
 
 
+@pytest.mark.parametrize("revision", [True, -1, 1.5, "7", 9223372036854775808])
+def test_approval_revision_requires_a_canonical_nonnegative_bigint(revision):
+    with pytest.raises(HTTPException) as error:
+        _command(expectedApprovalRevision=revision)
+    assert error.value.status_code == 422
+
+
+def test_approval_revision_bigint_max_is_valid_input():
+    assert _command(expectedApprovalRevision=9223372036854775807).expectedApprovalRevision == 9223372036854775807
+
+
+@pytest.mark.parametrize("marker,status,code", [
+    ("approval_job_owner_mismatch", 403, "checkpoint_forbidden"),
+    ("approval_paid_job_owner_mismatch", 403, "checkpoint_forbidden"),
+    ("approval_job_owner_immutable", 403, "checkpoint_forbidden"),
+    ("approval_authority_revision_invalid", 409, "checkpoint_revision_conflict"),
+    ("approval_paid_revision_invalid", 409, "checkpoint_revision_conflict"),
+])
+def test_owner_and_revision_guard_errors_have_safe_public_labels(marker, status, code):
+    from web.checkpoint_authority import checkpoint_problem
+    problem = checkpoint_problem(RuntimeError(f"{marker} owner=private-owner payload=private-review"))
+    assert problem.status_code == status
+    assert problem.detail["error"] == code
+    assert "private-" not in str(problem.detail)
+
+
 @pytest.mark.asyncio
 async def test_revoke_rpc_receives_stable_command_payload_including_feedback() -> None:
     calls: list[dict] = []
