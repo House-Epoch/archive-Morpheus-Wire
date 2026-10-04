@@ -6,7 +6,11 @@ by the same attempt ID, never by creating a replacement request.
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 from collections.abc import Mapping
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pipeline.production.artifacts import CloudArtifacts
@@ -149,6 +153,91 @@ class ProductionBudget:
         return await self.client.rpc('morpheuswire_record_production_receipt', {
             **self._ids(run_id, user_id, attempt_id), 'p_request_digest': request_digest,
             'p_provider_request_id': provider_request_id, 'p_receipt': receipt,
+        })
+
+    @staticmethod
+    def _higgsfield_claim(*, attempt_id: str, job_id: str, fence_token: str,
+                          fence_version: int) -> dict:
+        _integer(fence_version, 'fence version', positive=True)
+        return {'p_attempt_id': str(UUID(attempt_id)), 'p_job_id': str(UUID(job_id)),
+            'p_fence_token': str(UUID(fence_token)), 'p_fence_version': fence_version}
+
+    async def register_higgsfield_submission_intent(self, *, attempt_id: str, job_id: str,
+            fence_token: str, fence_version: int, intent: dict,
+            compiled_request_text: str, request_body_text: str) -> dict:
+        if not isinstance(intent, dict) or not isinstance(compiled_request_text, str) or not isinstance(request_body_text, str):
+            raise ValueError('Exact Higgsfield intent and canonical source texts are required')
+        try:
+            parsed_body = json.loads(request_body_text)
+            canonical_body = json.dumps(parsed_body, ensure_ascii=False, sort_keys=True,
+                separators=(',', ':'), allow_nan=False)
+            body_matches = parsed_body == intent.get('request_body') and canonical_body == request_body_text
+        except (ValueError, TypeError):
+            body_matches = False
+        if (intent.get('schema') != 'morpheus.higgsfield_submission_intent/v1'
+                or hashlib.sha256(compiled_request_text.encode('utf-8')).hexdigest() != intent.get('compiled_request_sha256')
+                or hashlib.sha256(request_body_text.encode('utf-8')).hexdigest() != intent.get('body_sha256')
+                or not body_matches):
+            raise ValueError('Higgsfield persisted intent hashes differ from their exact canonical source texts')
+        return await self.client.rpc('morpheuswire_register_higgsfield_submission_intent', {
+            **self._higgsfield_claim(attempt_id=attempt_id, job_id=job_id,
+                fence_token=fence_token, fence_version=fence_version),
+            'p_intent': intent, 'p_compiled_request_text': compiled_request_text,
+            'p_request_body_text': request_body_text,
+        })
+
+    async def authorize_higgsfield_submission_replay(self, *, attempt_id: str, job_id: str,
+            fence_token: str, fence_version: int, intent: dict) -> dict:
+        if not isinstance(intent, dict):
+            raise ValueError('Exact persisted Higgsfield intent is required for replay authorization')
+        return await self.client.rpc('morpheuswire_authorize_higgsfield_submission_replay', {
+            **self._higgsfield_claim(attempt_id=attempt_id, job_id=job_id,
+                fence_token=fence_token, fence_version=fence_version), 'p_intent': intent,
+        })
+
+    async def record_higgsfield_submission_receipt(self, *, attempt_id: str, job_id: str,
+            fence_token: str, fence_version: int, provider_receipt: dict) -> dict:
+        allowed = {'request_id', 'provider', 'model', 'operation', 'idempotency_key',
+            'endpoint', 'body_sha256', 'status_url', 'cancel_url'}
+        if not isinstance(provider_receipt, dict) or set(provider_receipt) - allowed:
+            raise ValueError('Exact Higgsfield provider receipt is required')
+        model_to_operation = {
+            'bytedance/seedance-2.5/image-to-video': 'image-to-video',
+            'bytedance/seedance-2.5/reference-to-video': 'reference-to-video'}
+        model = provider_receipt.get('model')
+        try:
+            request_id = str(UUID(provider_receipt.get('request_id')))
+            key = str(UUID(provider_receipt.get('idempotency_key')))
+        except (TypeError, ValueError, AttributeError):
+            raise ValueError('Higgsfield receipt requires canonical request and idempotency UUIDs') from None
+        if (request_id != provider_receipt.get('request_id') or key != provider_receipt.get('idempotency_key')
+                or provider_receipt.get('provider') != 'higgsfield'
+                or model not in model_to_operation
+                or provider_receipt.get('operation') != model_to_operation.get(model)
+                or provider_receipt.get('endpoint') != 'https://api.higgsfield.ai/' + model
+                or not re.fullmatch(r'[a-f0-9]{64}', str(provider_receipt.get('body_sha256', '')))):
+            raise ValueError('Higgsfield receipt differs from a canonical persisted model intent')
+        for action in ('status', 'cancel'):
+            field = action + '_url'
+            if field not in provider_receipt:
+                continue
+            try:
+                value = provider_receipt[field]
+                parsed = urlsplit(value)
+                safe = (isinstance(value, str) and value.startswith('https://')
+                    and not any(ord(char) < 33 or ord(char) == 127 for char in value)
+                    and parsed.scheme == 'https' and parsed.hostname == 'api.higgsfield.ai'
+                    and parsed.netloc.lower() in {'api.higgsfield.ai', 'api.higgsfield.ai:443'}
+                    and not parsed.username and not parsed.password and parsed.port in {None, 443}
+                    and parsed.path == f'/requests/{request_id}/{action}' and not parsed.fragment)
+            except (TypeError, ValueError):
+                safe = False
+            if not safe:
+                raise ValueError('Higgsfield lifecycle URL is not the exact returned same-origin request URL')
+        return await self.client.rpc('morpheuswire_record_higgsfield_submission_receipt', {
+            **self._higgsfield_claim(attempt_id=attempt_id, job_id=job_id,
+                fence_token=fence_token, fence_version=fence_version),
+            'p_provider_receipt': provider_receipt,
         })
 
     async def recover_attempt(self, *, run_id: str, user_id: str, attempt_id: str) -> dict:

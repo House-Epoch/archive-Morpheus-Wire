@@ -14,7 +14,8 @@ class VideoLaneError(ValueError):
     pass
 
 
-def validate_default_lane(lane: dict, *, revision_stamp: dict, director_contract_version: str | None) -> None:
+def validate_default_lane(lane: dict, *, revision_stamp: dict, director_contract_version: str | None,
+                          minimum_duration_ms: int = 1000) -> None:
     """Validate only the Morpheus contract; Story Atom does not author this lane."""
     expected_format = 'morpheus.clip_lane/v2' if director_contract_version else 'morpheus.clip_lane/v1'
     if (not isinstance(lane, dict) or lane.get('format') != expected_format
@@ -43,11 +44,12 @@ def validate_default_lane(lane: dict, *, revision_stamp: dict, director_contract
         and duration.get('mode') in {'director_selectable', 'fixed'}
         and (duration.get('mode') != 'fixed' or duration.get('fixed_ms') == duration.get('minimum_ms') == duration.get('maximum_ms'))
         and (duration.get('mode') != 'director_selectable' or duration.get('fixed_ms') is None))
-    if (not isinstance(timing, dict) or type(timing.get('target_duration_ms')) is not int
+    if (type(minimum_duration_ms) is not int or not 1000 <= minimum_duration_ms <= 30000
+            or not isinstance(timing, dict) or type(timing.get('target_duration_ms')) is not int
             or not isinstance(timing.get('dialogue_timing'), list)
             or not valid_duration_authority
             or any(type(duration.get(key)) is not int for key in ('minimum_ms', 'maximum_ms', 'locked_dialogue_ms'))
-            or not 0 < duration['minimum_ms'] <= timing['target_duration_ms'] <= duration['maximum_ms']
+            or not minimum_duration_ms <= duration['minimum_ms'] <= timing['target_duration_ms'] <= duration['maximum_ms']
             or duration['locked_dialogue_ms'] != 0):
         raise VideoLaneError('Default clip duration must be a preferred value inside Morpheus bounds')
     if not re.fullmatch(r'clip_[0-9a-f]{32}', item['clip_id']):
@@ -57,11 +59,12 @@ def validate_default_lane(lane: dict, *, revision_stamp: dict, director_contract
 def default_video_lane(*, run_id: str, revision_stamp: dict, scene_id: str,
                        look: dict, chronology_ids: list[str], preferred_duration_ms: int = 5000,
                        brief: str | None = None, duration_selectable: bool = True,
-                       maximum_duration_ms: int = 8000,
+                       maximum_duration_ms: int = 8000, minimum_duration_ms: int = 1000,
                        director_contract_version: str | None = None) -> dict:
-    if (type(maximum_duration_ms) is not int or not 1000 <= maximum_duration_ms <= 8000
+    if (type(minimum_duration_ms) is not int or not 1000 <= minimum_duration_ms <= 30000
+            or type(maximum_duration_ms) is not int or not minimum_duration_ms <= maximum_duration_ms <= 30000
             or type(preferred_duration_ms) is not int
-            or not 1000 <= preferred_duration_ms <= maximum_duration_ms):
+            or not minimum_duration_ms <= preferred_duration_ms <= maximum_duration_ms):
         raise VideoLaneError('Preferred video duration must fit the authorized run duration bound')
     if not chronology_ids or any(not isinstance(identity, str) or not identity.strip()
                                   for identity in chronology_ids):
@@ -69,7 +72,7 @@ def default_video_lane(*, run_id: str, revision_stamp: dict, scene_id: str,
     run_uuid = UUID(run_id)
     clip_id = 'clip_' + uuid5(run_uuid, 'morpheus.default_video_lane/v1').hex
     duration_authority = ({'mode': 'director_selectable', 'fixed_ms': None,
-        'minimum_ms': 1000, 'maximum_ms': maximum_duration_ms, 'locked_dialogue_ms': 0}
+        'minimum_ms': minimum_duration_ms, 'maximum_ms': maximum_duration_ms, 'locked_dialogue_ms': 0}
         if duration_selectable else {'mode': 'fixed', 'fixed_ms': preferred_duration_ms,
             'minimum_ms': preferred_duration_ms, 'maximum_ms': preferred_duration_ms,
             'locked_dialogue_ms': 0})
@@ -91,5 +94,5 @@ def default_video_lane(*, run_id: str, revision_stamp: dict, scene_id: str,
     lane.update(version_fields({'director_contract_version': director_contract_version}
         if director_contract_version else {}))
     validate_default_lane(lane, revision_stamp=revision_stamp,
-        director_contract_version=director_contract_version)
+        director_contract_version=director_contract_version, minimum_duration_ms=minimum_duration_ms)
     return lane

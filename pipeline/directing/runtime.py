@@ -45,6 +45,8 @@ from pipeline.directing.video_compile import (
 )
 from pipeline.directing.video_media import prepare_video_director
 from pipeline.directing.video_routes import (
+    HIGGSFIELD_SEEDANCE_IMAGE_PROFILE,
+    HIGGSFIELD_SEEDANCE_REFERENCE_PROFILE,
     VideoProfileError,
     measured_video_timing,
     video_operation_options,
@@ -695,6 +697,8 @@ class DirectorRuntime:
                 'instruction': ('Chronology is read-only context. Inspect every storyboard label M0001, M0002, and so on, then choose exact generated Morpheus moment decision IDs from available_video_moments. '
                     + f'Select at most {MAXIMUM_AV_IMAGE_REFERENCES} moments so the full audiovisual profile can inspect every original image. '
                     + 'Keep the authored clip count and creative brief. Choose a whole-second duration inside the offered route and remaining run limits, and explain that choice in duration_reason. Choose opening and closing anchors only when the offered renderer capability supports them; otherwise choose its supported generated-frame references. Never rely on required or eligible legacy frame-slot IDs. Default production resolution is 480p. '
+                    + ('The only eligible renderer is the selected Higgsfield Seedance 2.5 480p profile. Use whole-second durations from four seconds through the exact maximum offered by the assignment and remaining run budget (never above the provider limit of 30 seconds). A fixed clip shorter than four seconds is invalid; do not clamp, pad, trim, or switch providers. Preserve the original ordered image URLs and assigned roles exactly. '
+                       if self._higgsfield_only_video_config() else '')
                     + (intent.get('brief', '') + ' Preferred duration: ' + str(intent.get('base_design', {}).get('target_duration_ms', 5000)) + ' ms.'
                        if intent.get('format') == 'morpheus.video_assignment/v1' else ''))}},
             'TARGET_CLIP': {'intent': intent, 'intent_sha256': digest(intent), 'pinned_references': None}}
@@ -937,8 +941,11 @@ class DirectorRuntime:
         guidance = self.context.get('production_guidance') or {}
         from pipeline.production.video_lane import default_video_lane
         from pipeline.production.spend_envelope import plan_generated_video_ms_fuse
+        minimum_duration_ms = 4000 if self._higgsfield_only_video_config() else 1000
         authorized_video_ms = plan_generated_video_ms_fuse(self.context['plan'])
         maximum_video_ms = min(8000, (authorized_video_ms // 1000) * 1000)
+        if maximum_video_ms < minimum_duration_ms:
+            raise DirectorInputError('Higgsfield default video is unavailable because the authorized run duration is below its four-second minimum')
         chronology_ids = []
         for row in moments:
             context = row.get('chronology_context') or {}
@@ -949,9 +956,11 @@ class DirectorRuntime:
             revision_stamp=self.context.get('authorized_revision_stamp') or self.context['revision_stamp'],
             scene_id=scene_id, look=look, chronology_ids=chronology_ids,
             preferred_duration_ms=guidance.get('preferred_video_duration_ms', 5000),
-            brief=guidance.get('video_brief'),
+            brief=((guidance.get('video_brief') or '') + (f' Use a whole-second duration from 4 through {maximum_video_ms // 1000} seconds; do not clamp, pad, trim, or switch providers.'
+                if minimum_duration_ms == 4000 else '')) or None,
             duration_selectable=guidance.get('video_duration_selectable', True),
             maximum_duration_ms=maximum_video_ms,
+            minimum_duration_ms=minimum_duration_ms,
             director_contract_version=self.context.get('director_contract_version'))
         reference = await self.put(lane, 'intent')
         from pipeline.production.runs import ProductionRuns
@@ -962,6 +971,17 @@ class DirectorRuntime:
             fence_token=self.context['fence_token'], fence_version=self.context['fence_version'])
         refs['clip_lane'] = reference
         self.context['context_version'] = receipt['version']
+
+    def _higgsfield_only_video_config(self) -> bool:
+        """True only for a new-run executor set already guarded as Higgsfield-only."""
+        videos = (self.config or {}).get('videos') if isinstance(getattr(self, 'config', None), dict) else None
+        profile_ids = [row.get('request_profile_id') for row in videos if isinstance(row, dict)] if isinstance(videos, list) else []
+        higgsfield_ids = {HIGGSFIELD_SEEDANCE_IMAGE_PROFILE, HIGGSFIELD_SEEDANCE_REFERENCE_PROFILE}
+        if not any(identity in higgsfield_ids for identity in profile_ids):
+            return False
+        from pipeline.directing.executor_config import require_higgsfield_new_run_config
+        require_higgsfield_new_run_config(self.config)
+        return True
 
     def _frame_budget(self) -> int:
         cap = self.context['plan'].get('runaway_request_fuse')
@@ -1209,6 +1229,23 @@ class DirectorRuntime:
                     # to rewrite a completed creative direction or manufacture
                     # an approval/repair state.
                     raise
+                if self._higgsfield_only_video_config():
+                    prepared_intent = json.loads(prepared.assembled.task_json)['TARGET_CLIP']['intent']
+                    authority = prepared_intent.get('duration_authority') or {}
+                    fixed_ms = authority.get('fixed_ms')
+                    maximum_ms = authority.get('maximum_ms')
+                    if authority.get('mode') == 'fixed' and (type(fixed_ms) is not int or fixed_ms < 4000):
+                        raise DirectorInputError(
+                            'Current fixed clip is shorter than Higgsfield’s four-second minimum; revise the source intent before paid reasoning')
+                    if authority.get('mode') == 'director_selectable' and (
+                            type(maximum_ms) is not int or maximum_ms < 4000):
+                        raise DirectorInputError(
+                            'Current duration authority has no intersection with Higgsfield’s four-second minimum')
+                    if not authority and 'target_duration_ms' not in prepared_intent.get('allowed_changes', []):
+                        authored_ms = (prepared_intent.get('base_design') or {}).get('target_duration_ms')
+                        if type(authored_ms) is int and authored_ms < 4000:
+                            raise DirectorInputError(
+                                'Current fixed clip is shorter than Higgsfield’s four-second minimum; revise the source intent before paid reasoning')
             input_ref = await self.put(prepared.record())
             director = self.directors[stage]
             if not director_exists:
@@ -1339,7 +1376,16 @@ class DirectorRuntime:
                             task=prepared_task, selections=[board_selection, *actual_selections],
                             required_visual_artifact_ids=[row.reference['artifact_id'] for row in actual_selections],
                             limits=self.limits, board_provenance_references=prepared.board_provenance_references)
-                        compiled = await compile_video_direction(render_prepared, decision)
+                        from pipeline.directing.decision import validate_video_direction
+                        decision = await validate_video_direction(render_prepared, decision)
+                        selected_profile = decision['selection']['request_profile_id']
+                        if selected_profile in {HIGGSFIELD_SEEDANCE_IMAGE_PROFILE, HIGGSFIELD_SEEDANCE_REFERENCE_PROFILE}:
+                            from pipeline.directing.higgsfield_video_inputs import compile_signed_higgsfield_video
+                            compiled = await compile_signed_higgsfield_video(cloud=self.cloud,
+                                prepared=render_prepared, decision=decision,
+                                project_id=self.identity['project_id'], user_id=self.identity['user_id'])
+                        else:
+                            compiled = await compile_video_direction(render_prepared, decision)
                 request_ref = await self.put(compiled)
                 settings = self.config['image'] if stage == 'frames' else next(
                     row for row in self.config['videos'] if row['request_profile_id'] == compiled['request_profile_id'])
@@ -1489,7 +1535,8 @@ async def _execute_with_usage(persistence, *, context: dict, project_dir: Path) 
     reasoning = XaiResponsesTransport(api_key=os.environ.get('XAI_API_KEY', ''), timeout_seconds=3600, maximum_response_bytes=8_000_000)
     image = ReplicateImageTransport(api_key=os.environ.get('REPLICATE_API_TOKEN', ''))
     video = VideoTransportSuite(xai_api_key=os.environ.get('XAI_API_KEY', ''),
-        replicate_api_key=os.environ.get('REPLICATE_API_TOKEN', ''))
+        replicate_api_key=os.environ.get('REPLICATE_API_TOKEN', ''),
+        higgsfield_api_key=os.environ.get('HF_KEY', ''))
     av_key = os.environ.get('REPLICATE_API_TOKEN', '')
     av = ReplicateAVTransport(api_key=av_key) if context['operation'] == 'clips' else None
     try:
@@ -1649,7 +1696,8 @@ async def _recover_before_authoring(persistence, *, project_dir: Path):
     xai_key, image_key = os.environ.get('XAI_API_KEY', ''), os.environ.get('REPLICATE_API_TOKEN', '')
     reasoning = XaiResponsesTransport(api_key=xai_key, timeout_seconds=60, maximum_response_bytes=8_000_000) if xai_key else Unavailable()
     image = ReplicateImageTransport(api_key=image_key) if image_key else Unavailable()
-    video = VideoTransportSuite(xai_api_key=xai_key, replicate_api_key=image_key)
+    video = VideoTransportSuite(xai_api_key=xai_key, replicate_api_key=image_key,
+        higgsfield_api_key=os.environ.get('HF_KEY', ''))
     from pipeline.directing.av_transport import ReplicateAVTransport
     av = ReplicateAVTransport(api_key=image_key) if image_key else Unavailable()
     recovery = {'format': 'ms.paid_recovery/v1', 'run_id': identity['run_id'], 'results': [], 'next_cursor': None}

@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 import re
+from uuid import uuid4
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -19,6 +20,8 @@ from urllib.parse import urlparse
 DEFAULT_PRODUCTION_RESOLUTION = '480p'
 HIGHER_RESOLUTION_PROFILES = frozenset()
 SEEDANCE_ADAPTIVE_PROFILE = 'seedance_i2v_adaptive_480p_v3'
+HIGGSFIELD_SEEDANCE_REFERENCE_PROFILE = 'higgsfield_seedance25_r2v_480p_v1'
+HIGGSFIELD_SEEDANCE_IMAGE_PROFILE = 'higgsfield_seedance25_i2v_480p_v1'
 _RETIRED_PROFILES = {'seedance_i2v_v2': 'opening_frame_requires_adaptive_aspect_ratio'}
 
 
@@ -67,8 +70,23 @@ class VideoRouteProfile:
 _XAI_DOCS = 'https://docs.x.ai/developers/model-capabilities/video/'
 _SEEDANCE_DOCS = 'https://replicate.com/bytedance/seedance-2.5/api/schema'
 _SEEDANCE_SCHEMA_SHA256 = 'fb6db78b297b61a8871f10117b687b418271d43bee3b59b4b6756522a399f4db'
+_HIGGSFIELD_REFERENCE_DOCS = 'https://open.higgsfield.ai/models/bytedance/seedance-2.5/reference-to-video/api-reference'
+_HIGGSFIELD_REFERENCE_SCHEMA_SHA256 = '1148ff03d684863893474b2e52d57de2b2bed4414f2f54ec13e1e207ee91e5ef'
+# Local fingerprint of the normalized documented I2V fields, not an upstream schema digest.
+_HIGGSFIELD_IMAGE_SCHEMA_SHA256 = '6bd2cec1722cc933fbf0d6a75980048580a30a4624207ca0e96bbccd5ea7665f'
 _REF_ROLES = ('identity', 'state', 'place', 'look', 'previous_frame', 'action_beat', 'storyboard')
+_HIGGSFIELD_REFERENCE_ROLES = (*_REF_ROLES, 'opening_anchor', 'closing_anchor')
 _PROFILES = (
+    VideoRouteProfile('higgsfield.seedance-2.5.image_to_video.480p.v1', HIGGSFIELD_SEEDANCE_IMAGE_PROFILE,
+        'higgsfield', 'bytedance/seedance-2.5/image-to-video', 'image_to_video',
+        '/bytedance/seedance-2.5/image-to-video', 'image_url', ('opening_anchor', 'closing_anchor'), 2,
+        4000, 30000, '480p', 'unknown', 'native', 2000, ('single_frame', 'reference_set'),
+        'https://open.higgsfield.ai/models/bytedance/seedance-2.5/image-to-video/api-reference'),
+    VideoRouteProfile('higgsfield.seedance-2.5.reference_to_video.480p.v1', HIGGSFIELD_SEEDANCE_REFERENCE_PROFILE,
+        'higgsfield', 'bytedance/seedance-2.5/reference-to-video', 'reference_to_video',
+        '/bytedance/seedance-2.5/reference-to-video', 'image_urls', _HIGGSFIELD_REFERENCE_ROLES, 10,
+        4000, 30000, '480p', '16:9', 'native', 2000, ('reference_set', 'storyboard'),
+        _HIGGSFIELD_REFERENCE_DOCS),
     VideoRouteProfile('seedance.image_to_video.adaptive.480p.v3', SEEDANCE_ADAPTIVE_PROFILE, 'replicate',
         'bytedance/seedance-2.5', 'image_to_video', '/models/bytedance/seedance-2.5/predictions',
         'image', ('opening_anchor',), 1, 4000, 30000, '480p', 'adaptive', 'native', 2000,
@@ -135,6 +153,13 @@ def provider_visual_binding(request_profile_id: str, index: int, role: str) -> d
         field = 'image'
     elif profile.api_field == 'reference_images':
         field = f'reference_images[{index}]'
+    elif profile.api_field == 'image_urls':
+        field = f'image_urls[{index}]'
+    elif profile.api_field == 'image_url' and profile.provider == 'higgsfield':
+        if role != ('opening_anchor', 'closing_anchor')[index]:
+            raise VideoProfileError('Image-to-video anchors must be opening then optional closing image',
+                repair_class=REFERENCE_SLOT_CONTRACT)
+        field = ('image_url', 'end_image_url')[index]
     else:
         raise VideoProfileError('Selected profile has no installed image input mapping')
     return {'provider_input_path': ('input.' if profile.provider == 'replicate' else '') + field,
@@ -165,6 +190,10 @@ def video_operation_options(*, evidence: Mapping[str, Mapping[str, Any]] | None 
                 reasons.append(f'{name}_unverified')
         if profile.provider == 'replicate' and fact.get('schema_sha256') != _SEEDANCE_SCHEMA_SHA256:
             reasons.append('provider_schema_revision_unverified')
+        higgsfield_schema = (_HIGGSFIELD_IMAGE_SCHEMA_SHA256 if profile.api_field == 'image_url'
+            else _HIGGSFIELD_REFERENCE_SCHEMA_SHA256)
+        if profile.provider == 'higgsfield' and fact.get('schema_sha256') != higgsfield_schema:
+            reasons.append('provider_schema_revision_unverified')
         if not fact.get('tariff_revision'):
             reasons.append('tariff_revision_unknown')
         if not fact.get('capability_revision'):
@@ -175,14 +204,16 @@ def video_operation_options(*, evidence: Mapping[str, Mapping[str, Any]] | None 
             'provider_id': profile.provider, 'model_id': profile.model,
             'operation': profile.operation,
             'max_input_images': 0 if profile.api_field in ('video', 'reference_videos') else profile.maximum_inputs,
-            'supports_temporal_anchors': profile.operation == 'temporal_anchors',
+            'supports_temporal_anchors': profile.operation == 'temporal_anchors' or (
+                profile.provider == 'higgsfield' and profile.api_field == 'image_url' and profile.maximum_inputs == 2),
             'first_frame_conditioning': profile.operation in ('image_to_video', 'temporal_anchors'),
             'min_output_duration_ms': profile.minimum_duration_ms,
             'max_output_duration_ms': profile.maximum_duration_ms,
             'allowed_resolutions': [] if profile.resolution == 'unknown' else [profile.resolution],
             'allowed_aspect_ratios': [] if profile.aspect_ratio == 'unknown' else [profile.aspect_ratio],
             'audio_behavior': profile.audio_behavior,
-            'idempotency': 'unknown', 'reconciliation': 'request_id',
+            'idempotency': 'provider_keyed_same_request' if profile.provider == 'higgsfield' else 'unknown',
+            'reconciliation': 'request_id',
             'tariff_revision': fact.get('tariff_revision') or 'unknown',
             'canary_status': 'passed' if fact.get('transport_canary_passed') is True else 'unverified',
             'evidence_url': profile.evidence_url, 'checked_at': '2026-09-05T00:00:00Z',
@@ -192,7 +223,12 @@ def video_operation_options(*, evidence: Mapping[str, Mapping[str, Any]] | None 
             'capability': capability, 'enabled': not reasons,
             'eligibility': 'eligible' if not reasons else 'ineligible', 'exclusion_reasons': reasons,
             'permitted_visual_modes': list(profile.visual_modes), 'annotated_board_allowed': False,
-            'input_slots': ([{'api_field': field, 'media_type': 'image', 'roles': [role],
+            'input_slots': ([{'api_field': 'image_url', 'media_type': 'image', 'roles': ['opening_anchor'],
+                'min_count': 1, 'max_count': 1, 'max_bytes': None, 'max_duration_ms': None,
+                'allowed_combinations': ['image_url']}, {'api_field': 'end_image_url', 'media_type': 'image',
+                'roles': ['closing_anchor'], 'min_count': 0, 'max_count': 1, 'max_bytes': None,
+                'max_duration_ms': None, 'allowed_combinations': ['image_url', 'end_image_url']}]
+                if profile.provider == 'higgsfield' and profile.api_field == 'image_url' else [{'api_field': field, 'media_type': 'image', 'roles': [role],
                 'min_count': 1, 'max_count': 1, 'max_bytes': None, 'max_duration_ms': None,
                 'allowed_combinations': ['image', 'last_frame_image']}
                 for field, role in zip(('image', 'last_frame_image'), profile.roles, strict=True)]
@@ -214,12 +250,15 @@ def video_operation_options(*, evidence: Mapping[str, Mapping[str, Any]] | None 
             'budget_assessment': fact,
             'evidence': {'official_schema': profile.evidence_url, 'transport_canary': capability['canary_status'],
                 'media_quality': 'unverified', 'adapter_revision': 'ms.video-adapter/2.0.0',
+                **({'official_schema_sha256': higgsfield_schema,
+                    'provider_model_version': 'mutable_official_named_endpoint'} if profile.provider == 'higgsfield' else {}),
                 **({'official_schema_sha256': _SEEDANCE_SCHEMA_SHA256, 'provider_model_version': 'mutable_official_named_endpoint'}
                     if profile.provider == 'replicate' else {})},
             'preference': {
                 'preferred_resolution': DEFAULT_PRODUCTION_RESOLUTION,
                 'preferred_for': ('default 480p production'
-                    if profile.resolution == DEFAULT_PRODUCTION_RESOLUTION
+                    if profile.provider == 'higgsfield' and profile.api_field == 'image_url'
+                    and profile.resolution == DEFAULT_PRODUCTION_RESOLUTION
                     else 'eligible original animation or people-free shots'
                     if profile.provider == 'replicate' else ''),
                 'overrides_eligibility': False},
@@ -251,7 +290,7 @@ def compile_video_request(
     source_duration_ms: int | None = None, delivered_start_ms: int = 0,
     delivered_end_ms: int | None = None, include_output_timing_policy: bool = True,
     include_output_geometry_policy: bool = True, renderer_projection: dict | None = None,
-    duration_execution: dict | None = None,
+    duration_execution: dict | None = None, idempotency_key: str | None = None,
 ) -> dict:
     """Compile exact already-hydrated inputs. Does not authorize or submit.
 
@@ -284,6 +323,10 @@ def compile_video_request(
             repair_class=REFERENCE_SLOT_CONTRACT)
     if profile.operation == 'temporal_anchors' and [ref.get('role') for ref in refs] != ['opening_anchor', 'closing_anchor']:
         raise VideoProfileError('Temporal anchors require exactly the opening image then the closing image',
+            repair_class=REFERENCE_SLOT_CONTRACT)
+    if (profile.provider == 'higgsfield' and profile.api_field == 'image_url'
+            and [ref.get('role') for ref in refs] not in (['opening_anchor'], ['opening_anchor', 'closing_anchor'])):
+        raise VideoProfileError('Higgsfield image anchors require opening then optional closing image in order',
             repair_class=REFERENCE_SLOT_CONTRACT)
     actual_ids = [ref.get('artifact_id') for ref in refs]
     if actual_ids != list(expected_artifact_ids) or len(set(actual_ids)) != len(actual_ids):
@@ -318,6 +361,14 @@ def compile_video_request(
             raise VideoProfileError('Profile accepts verified PNG/JPEG/WebP images only')
         uri = str(ref.get('uri', ''))
         parsed = urlparse(uri)
+        if profile.provider == 'higgsfield':
+            try:
+                valid_url = (parsed.scheme == 'https' and parsed.hostname and not parsed.username
+                    and not parsed.password and parsed.port in {None, 443} and not parsed.fragment)
+            except ValueError:
+                valid_url = False
+            if not valid_url or uri.startswith('data:'):
+                raise VideoProfileError('Higgsfield image inputs require their exact approved HTTPS URL')
         if not (parsed.scheme == 'https' and parsed.hostname and not parsed.username
                 or uri.startswith(f'data:{ref["media_type"]};base64,')):
             raise VideoProfileError('Input must be a verified HTTPS asset or exact image data URI')
@@ -342,14 +393,22 @@ def compile_video_request(
         'duration': target_duration_ms // 1000, 'resolution': profile.resolution}
     if profile.provider == 'xai':
         payload['model'] = profile.model
-    else:
+    elif profile.provider == 'replicate':
         payload.update(generate_audio=True, watermark=False, output_format='mp4')
-    if profile.aspect_ratio != 'inherit':
+    else:
+        payload.update(generate_audio=True, output_format='mp4')
+    if profile.aspect_ratio not in {'inherit', 'unknown'}:
         payload['aspect_ratio'] = profile.aspect_ratio
     if profile.api_field == 'image':
         payload['image'] = {'url': refs[0]['uri']} if profile.provider == 'xai' else refs[0]['uri']
     elif profile.api_field == 'reference_images':
         payload['reference_images'] = [{'url': ref['uri']} if profile.provider == 'xai' else ref['uri'] for ref in refs]
+    elif profile.api_field == 'image_urls' and profile.provider == 'higgsfield':
+        payload['image_urls'] = [ref['uri'] for ref in refs]
+    elif profile.api_field == 'image_url' and profile.provider == 'higgsfield':
+        payload['image_url'] = refs[0]['uri']
+        if len(refs) == 2:
+            payload['end_image_url'] = refs[1]['uri']
     elif profile.operation == 'temporal_anchors':
         payload.update(image=refs[0]['uri'], last_frame_image=refs[1]['uri'])
     else:
@@ -362,7 +421,10 @@ def compile_video_request(
         'timing': {'target_duration_ms': target_duration_ms, 'source_duration_ms': source_duration_ms,
             'generated_duration_ms': target_duration_ms, 'returned_duration_ms': target_duration_ms,
             'delivered_start_ms': delivered_start_ms, 'delivered_end_ms': end_ms},
-        **({'schema_sha256': _SEEDANCE_SCHEMA_SHA256} if profile.provider == 'replicate' else {})}
+        **({'schema_sha256': _SEEDANCE_SCHEMA_SHA256} if profile.provider == 'replicate' else
+            {'schema_sha256': _HIGGSFIELD_IMAGE_SCHEMA_SHA256 if profile.api_field == 'image_url'
+             else _HIGGSFIELD_REFERENCE_SCHEMA_SHA256} if profile.provider == 'higgsfield' else {}),
+        **({'idempotency_key': idempotency_key or str(uuid4())} if profile.provider == 'higgsfield' else {})}
     if renderer_projection is not None:
         request['renderer_projection'] = renderer_projection
         if renderer_projection.get('format') == 'ms.director_renderer_bindings/v1':
@@ -433,7 +495,7 @@ def validate_compiled_video_request(request: Mapping[str, Any], *, for_submissio
             delivered_end_ms=timing['delivered_end_ms'], include_output_timing_policy='output_timing_policy' in request,
             include_output_geometry_policy='output_geometry_policy' in request,
             renderer_projection=request.get('renderer_projection'),
-            duration_execution=request.get('duration_execution'))
+            duration_execution=request.get('duration_execution'), idempotency_key=request.get('idempotency_key'))
     except (KeyError, TypeError) as exc:
         raise VideoProfileError('Malformed compiled renderer request') from exc
     if _canonical(compiled) != _canonical(request):

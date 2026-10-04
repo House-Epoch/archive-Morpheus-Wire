@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from pipeline.directing.paid import PaidDirectorError, ProviderHTTPFailure
+from pipeline.directing.higgsfield_video_transport import HiggsfieldVideoTransport
 from pipeline.directing.video_routes import validate_compiled_video_request
 
 _ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,199}\Z')
@@ -146,10 +147,12 @@ class _UnavailableVideoTransport:
 class VideoTransportSuite:
     """Select transport from a durable paid attempt, never transient route state."""
 
-    def __init__(self, *, xai_api_key: str, replicate_api_key: str, maximum_video_bytes=100_000_000):
+    def __init__(self, *, xai_api_key: str, replicate_api_key: str, higgsfield_api_key: str = '',
+            maximum_video_bytes=100_000_000):
         self.providers = {
             'xai': XaiVideoTransport(api_key=xai_api_key, maximum_video_bytes=maximum_video_bytes) if xai_api_key else _UnavailableVideoTransport(),
-            'replicate': ReplicateVideoTransport(api_key=replicate_api_key, maximum_video_bytes=maximum_video_bytes) if replicate_api_key else _UnavailableVideoTransport()}
+            'replicate': ReplicateVideoTransport(api_key=replicate_api_key, maximum_video_bytes=maximum_video_bytes) if replicate_api_key else _UnavailableVideoTransport(),
+            'higgsfield': HiggsfieldVideoTransport(api_key=higgsfield_api_key, maximum_video_bytes=maximum_video_bytes) if higgsfield_api_key else _UnavailableVideoTransport()}
 
     def for_provider(self, provider):
         if provider not in self.providers:

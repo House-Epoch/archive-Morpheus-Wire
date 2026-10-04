@@ -8,6 +8,19 @@ import pytest
 from pipeline.production.video_lane import default_video_lane, validate_default_lane
 
 
+def test_higgsfield_lane_intersects_four_second_floor_with_run_fuse():
+    lane = default_video_lane(run_id=str(uuid4()), revision_stamp={}, scene_id='s1',
+        look={'snapshot_id': 'look'}, chronology_ids=['chr1'], minimum_duration_ms=4000,
+        maximum_duration_ms=8000)
+    assert lane['clip_intents'][0]['duration_authority']['minimum_ms'] == 4000
+    assert lane['clip_intents'][0]['duration_authority']['maximum_ms'] == 8000
+    for maximum, preferred in [(3000, 3000), (8000, 3000)]:
+        with pytest.raises(ValueError, match='authorized run duration bound'):
+            default_video_lane(run_id=str(uuid4()), revision_stamp={}, scene_id='s1',
+                look={'snapshot_id': 'look'}, chronology_ids=['chr1'], minimum_duration_ms=4000,
+                maximum_duration_ms=maximum, preferred_duration_ms=preferred)
+
+
 def test_default_lane_is_run_bound_single_standalone_preferred_duration_assignment():
     run_id = str(uuid4())
     revision = {'story_revision': 'story-1', 'board_revision': 'board-2'}
@@ -89,3 +102,37 @@ async def test_finished_frame_run_attaches_default_lane_once(monkeypatch):
     assert attached.await_args.kwargs['refs'] == {'clip_lane': reference}
     assert runtime.context['refs']['clip_lane'] == reference
     assert runtime.context['context_version'] == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fuse', [3000, 8000])
+async def test_higgsfield_default_runtime_checks_floor_before_lane_persistence(monkeypatch, fuse):
+    from pipeline.directing.runtime import DirectorRuntime
+    from pipeline.directing.video_routes import HIGGSFIELD_SEEDANCE_IMAGE_PROFILE
+    from pipeline.production import runs as runs_module
+
+    runtime = DirectorRuntime.__new__(DirectorRuntime)
+    runtime.config = {'videos': [{'request_profile_id': HIGGSFIELD_SEEDANCE_IMAGE_PROFILE}]}
+    runtime.identity = {'project_id': 'project', 'user_id': str(uuid4())}
+    runtime.context = {'run_id': str(uuid4()), 'context_version': 1, 'job_id': str(uuid4()),
+        'fence_token': str(uuid4()), 'fence_version': 1, 'revision_stamp': {},
+        'plan': {'video_enabled': True, 'scene_ids': ['scene'], 'generated_video_ms_fuse': fuse},
+        'refs': {'looks': {'scene': {}}}}
+    runtime.read = AsyncMock(return_value={'snapshot_id': 'look'})
+    runtime.put = AsyncMock(return_value={})
+    attached = AsyncMock(return_value={'version': 2})
+    runtime.client = SimpleNamespace()
+    monkeypatch.setattr(runs_module, 'ProductionRuns', lambda _: SimpleNamespace(attach=attached))
+    if fuse < 4000:
+        with pytest.raises(ValueError, match='four-second minimum'):
+            await runtime._ensure_default_video_lane({'finished': {'frame_budget': 1}}, [
+                {'chronology_context': {'chr_id': 'chr1'}}])
+        runtime.put.assert_not_awaited()
+        attached.assert_not_awaited()
+    else:
+        await runtime._ensure_default_video_lane({'finished': {'frame_budget': 1}}, [
+            {'chronology_context': {'chr_id': 'chr1'}}])
+        intent = runtime.put.await_args.args[0]['clip_intents'][0]
+        assert intent['duration_authority']['minimum_ms'] == 4000
+        assert intent['duration_authority']['maximum_ms'] == 8000
+        assert '4 through 8 seconds' in intent['brief']

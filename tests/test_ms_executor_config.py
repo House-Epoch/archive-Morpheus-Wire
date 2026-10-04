@@ -1,12 +1,20 @@
 from copy import deepcopy
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
-from pipeline.directing.executor_config import DIRECTOR_MODEL, ENV, agent_route, director_route, server_config, validate_config
+from pipeline.directing.executor_config import (DIRECTOR_MODEL, ENV, agent_route, director_route,
+    executor_bootstrap, persist_server_config, require_higgsfield_new_run_config, server_config, validate_config)
 from pipeline.directing.image_compile import MODEL, PROFILE_ID, SCHEMA_SHA256
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.directing.video_routes import video_operation_options
+from pipeline.directing.video_routes import (
+    HIGGSFIELD_SEEDANCE_IMAGE_PROFILE,
+    HIGGSFIELD_SEEDANCE_REFERENCE_PROFILE,
+    _HIGGSFIELD_IMAGE_SCHEMA_SHA256,
+    _HIGGSFIELD_REFERENCE_SCHEMA_SHA256,
+)
 from pipeline.production.board import digest
 
 
@@ -127,3 +135,70 @@ def test_executor_rejects_uninstalled_higher_resolution_adapters():
         for row in value['videos']}
     enabled = [o['request_profile_id'] for o in video_operation_options(evidence=evidence) if o['enabled']]
     assert enabled == ['xai_i2v_480p_native_v2', 'xai_r2v_480p_native_v2']
+
+
+def higgsfield_config_fixture():
+    value = config_fixture()
+    rows = []
+    for profile_id, provider_operation, schema in (
+            (HIGGSFIELD_SEEDANCE_IMAGE_PROFILE, 'image-to-video', _HIGGSFIELD_IMAGE_SCHEMA_SHA256),
+            (HIGGSFIELD_SEEDANCE_REFERENCE_PROFILE, 'reference-to-video', _HIGGSFIELD_REFERENCE_SCHEMA_SHA256)):
+        model = ('bytedance/seedance-2.5/image-to-video' if profile_id == HIGGSFIELD_SEEDANCE_IMAGE_PROFILE
+            else 'bytedance/seedance-2.5/reference-to-video')
+        profile_operation = ('image_to_video' if profile_id == HIGGSFIELD_SEEDANCE_IMAGE_PROFILE
+            else 'reference_to_video')
+        rows.append({'account_access': True, 'capability_verified': True, 'transport_canary_passed': True,
+            'request_profile_id': profile_id, 'schema_sha256': schema,
+            'tariff': {'revision': value['tariff_revision'], 'provider': 'higgsfield', 'model': model,
+                'operation': profile_operation, 'recorded_at': '2026-10-04T00:00:00Z',
+                'meters': [{'name': 'generated_ms', 'micro_usd_per_unit': 1, 'units_per_price': 1},
+                    {'name': 'input_images', 'micro_usd_per_unit': 1, 'units_per_price': 1}],
+                'fees_and_taxes_included': True}})
+    value['videos'] = rows
+    return value
+
+
+def test_new_run_config_requires_only_evidenced_higgsfield_480p_profiles():
+    value = higgsfield_config_fixture()
+    assert require_higgsfield_new_run_config(validate_config(value)) == value
+    mixed = deepcopy(value)
+    mixed['videos'].append(config_fixture()['videos'][0])
+    assert validate_config(mixed) == mixed
+    with pytest.raises(DirectorInputError, match='Higgsfield default video evidence is unavailable'):
+        require_higgsfield_new_run_config(mixed)
+    legacy = config_fixture()
+    assert validate_config(legacy) == legacy
+    with pytest.raises(DirectorInputError, match='Higgsfield default video evidence is unavailable'):
+        require_higgsfield_new_run_config(legacy)
+
+
+@pytest.mark.asyncio
+async def test_legacy_xai_config_cannot_be_persisted_as_new_run_config(monkeypatch):
+    from pipeline.directing import executor_config
+
+    legacy = config_fixture()
+    monkeypatch.setattr(executor_config, 'server_config', AsyncMock(return_value=legacy))
+    put = AsyncMock()
+    monkeypatch.setattr(executor_config.CloudArtifacts, 'put', put)
+    with pytest.raises(DirectorInputError, match='Higgsfield default video evidence is unavailable'):
+        await persist_server_config(SimpleNamespace(enabled=True), project_id='project', user_id='owner')
+    put.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_reports_higgsfield_default_unavailable_for_legacy_or_expired_config(monkeypatch):
+    from pipeline.directing import executor_config
+
+    monkeypatch.setattr(executor_config.CloudArtifacts, 'authorize', AsyncMock())
+    monkeypatch.setattr(executor_config, 'server_config', AsyncMock(return_value=config_fixture()))
+    result = await executor_bootstrap(SimpleNamespace(enabled=True), project_id='project', user_id='owner')
+    assert result['available'] is False
+    assert 'higgsfield_default_video_evidence_unavailable' in result['prerequisites']
+
+    async def expired(_persistence):
+        raise DirectorInputError('Executor capability and tariff evidence expired')
+    monkeypatch.setattr(executor_config, 'server_config', expired)
+    result = await executor_bootstrap(SimpleNamespace(enabled=True), project_id='project', user_id='owner')
+    assert result['available'] is False
+    assert 'higgsfield_default_video_evidence_unavailable' in result['prerequisites']
+    assert any('expired' in item for item in result['prerequisites'])

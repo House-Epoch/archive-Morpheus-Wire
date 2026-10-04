@@ -34,9 +34,11 @@ def compiled(**overrides):
 
 def test_catalog_records_entire_suite_but_cannot_claim_access_or_quality():
     options = video_operation_options()
-    assert len(options) == 10
-    assert len({o['route_id'] for o in options}) == 10
-    assert {o['capability']['model_id'] for o in options if 'seedance' in o['route_id']} == {'bytedance/seedance-2.5'}
+    assert len(options) == 12
+    assert len({o['route_id'] for o in options}) == 12
+    assert {o['capability']['model_id'] for o in options if 'seedance' in o['route_id']} == {
+        'bytedance/seedance-2.5', 'bytedance/seedance-2.5/image-to-video',
+        'bytedance/seedance-2.5/reference-to-video'}
     assert all(not o['enabled'] and o['exclusion_reasons'] for o in options)
     assert all(o['evidence']['transport_canary'] == 'unverified' for o in options)
     assert all(o['annotated_board_allowed'] is False for o in options)
@@ -56,7 +58,8 @@ def test_caller_evidence_does_not_enable_an_unknown_schema():
 
 def test_default_selection_prefers_480p_for_xai_and_seedance():
     """Product lock: automatic_clear prefers 480p across live providers."""
-    from pipeline.directing.video_routes import _SEEDANCE_SCHEMA_SHA256
+    from pipeline.directing.video_routes import (
+        _HIGGSFIELD_IMAGE_SCHEMA_SHA256, _HIGGSFIELD_REFERENCE_SCHEMA_SHA256, _SEEDANCE_SCHEMA_SHA256)
 
     base = {'account_access': True, 'budget_authorized': True,
             'transport_canary_passed': True, 'tariff_revision': 't1', 'capability_revision': 'c1'}
@@ -64,6 +67,8 @@ def test_default_selection_prefers_480p_for_xai_and_seedance():
     for profile_id, fact in evidence.items():
         if profile_id.startswith('seedance_'):
             fact['schema_sha256'] = _SEEDANCE_SCHEMA_SHA256
+    evidence['higgsfield_seedance25_r2v_480p_v1']['schema_sha256'] = _HIGGSFIELD_REFERENCE_SCHEMA_SHA256
+    evidence['higgsfield_seedance25_i2v_480p_v1']['schema_sha256'] = _HIGGSFIELD_IMAGE_SCHEMA_SHA256
     options = video_operation_options(evidence=evidence)
     enabled = [o['request_profile_id'] for o in options if o['enabled']]
     assert 'xai_i2v_480p_native_v2' in enabled
@@ -71,11 +76,13 @@ def test_default_selection_prefers_480p_for_xai_and_seedance():
     assert 'seedance_i2v_adaptive_480p_v3' in enabled
     assert 'seedance_anchors_v2' in enabled
     assert 'seedance_references_v2' in enabled
+    assert enabled[0] == 'higgsfield_seedance25_i2v_480p_v1'
     preferred = default_production_eligible_profiles(options)
     assert preferred == enabled
     assert all(o['output_contract']['resolution'] == '480p'
                 for o in options if o['request_profile_id'] in preferred)
     assert all(o['preference']['preferred_resolution'] == '480p' for o in options)
+    assert options[0]['preference']['preferred_for'] == 'default 480p production'
     assert not {'xai_i2v_1080p_native_v3', 'xai_r2v_720p_native_v3'} & set(enabled)
 
 
@@ -210,6 +217,62 @@ def test_seedance_reference_profile_preserves_all_thirty_images_and_one_based_al
     with pytest.raises(VideoProfileError, match='input slots'):
         compiled(request_profile_id='seedance_references_v2', references=refs+[reference('extra', 'identity')],
             expected_artifact_ids=[row['artifact_id'] for row in refs]+['extra'], visual_input_mode='reference_set')
+
+
+def test_higgsfield_reference_profile_preserves_every_selected_anchor_and_exact_schema():
+    from pipeline.directing.video_routes import HIGGSFIELD_SEEDANCE_REFERENCE_PROFILE
+
+    refs = [reference('selected_' + str(n), role)
+        for n, role in enumerate(('opening_anchor', 'identity', 'state', 'place', 'look',
+                                   'previous_frame', 'action_beat', 'storyboard', 'closing_anchor', 'look'))]
+    request = compiled(request_profile_id=HIGGSFIELD_SEEDANCE_REFERENCE_PROFILE, references=refs,
+        expected_artifact_ids=[row['artifact_id'] for row in refs], visual_input_mode='reference_set',
+        target_duration_ms=30000)
+    payload = request['payload']
+    assert request['endpoint'] == '/bytedance/seedance-2.5/reference-to-video'
+    assert payload == {'prompt': 'She turns toward the doorway.', 'duration': 30, 'resolution': '480p',
+        'aspect_ratio': '16:9', 'image_urls': [row['uri'] for row in refs],
+        'output_format': 'mp4', 'generate_audio': True}
+    assert request['idempotency_key'] and len(request['idempotency_key']) == 36
+    assert request['schema_sha256']
+    assert [row['artifact_id'] for row in request['references']] == [row['artifact_id'] for row in refs]
+    assert provider_visual_binding(HIGGSFIELD_SEEDANCE_REFERENCE_PROFILE, 9, 'look') == {
+        'provider_input_path': 'image_urls[9]'}
+    assert validate_compiled_video_request(request) == request
+
+    mutated = deepcopy(request)
+    mutated['idempotency_key'] = 'not-the-authorized-key'
+    with pytest.raises(VideoProfileError, match='modified'):
+        validate_compiled_video_request(mutated)
+
+
+def test_higgsfield_image_profile_preserves_opening_and_optional_closing_anchor():
+    from pipeline.directing.video_routes import HIGGSFIELD_SEEDANCE_IMAGE_PROFILE
+
+    refs = [reference('opening', 'opening_anchor'), reference('closing', 'closing_anchor')]
+    request = compiled(request_profile_id=HIGGSFIELD_SEEDANCE_IMAGE_PROFILE, references=refs,
+        expected_artifact_ids=['opening', 'closing'], visual_input_mode='reference_set', target_duration_ms=4000)
+    assert request['endpoint'] == '/bytedance/seedance-2.5/image-to-video'
+    assert request['payload'] == {'prompt': 'She turns toward the doorway.', 'duration': 4, 'resolution': '480p',
+        'image_url': refs[0]['uri'], 'end_image_url': refs[1]['uri'],
+        'output_format': 'mp4', 'generate_audio': True}
+    assert 'aspect_ratio' not in request['payload']
+    assert request['profile']['aspect_ratio'] == 'unknown'
+    assert provider_visual_binding(HIGGSFIELD_SEEDANCE_IMAGE_PROFILE, 0, 'opening_anchor') == {
+        'provider_input_path': 'image_url'}
+    assert provider_visual_binding(HIGGSFIELD_SEEDANCE_IMAGE_PROFILE, 1, 'closing_anchor') == {
+        'provider_input_path': 'end_image_url'}
+    assert validate_compiled_video_request(request) == request
+    with pytest.raises(VideoProfileError, match='opening then optional closing'):
+        compiled(request_profile_id=HIGGSFIELD_SEEDANCE_IMAGE_PROFILE,
+            references=refs[::-1], expected_artifact_ids=['closing', 'opening'], visual_input_mode='reference_set')
+
+
+def test_higgsfield_reference_profile_fails_closed_above_application_cap():
+    refs = [reference('selected_' + str(n), 'identity') for n in range(11)]
+    with pytest.raises(VideoProfileError, match='input slots'):
+        compiled(request_profile_id='higgsfield_seedance25_r2v_480p_v1', references=refs,
+            expected_artifact_ids=[row['artifact_id'] for row in refs], visual_input_mode='reference_set')
 
 
 def test_seedance_runtime_needs_exact_schema_revision_and_all_current_account_proofs():

@@ -11,6 +11,10 @@ from pipeline.directing.media import DirectorMediaLimits
 from pipeline.directing.paid import DirectorModelRoute
 from pipeline.directing.prompts import DirectorInputError
 from pipeline.directing.video_routes import video_operation_options
+from pipeline.directing.video_routes import (
+    HIGGSFIELD_SEEDANCE_IMAGE_PROFILE,
+    HIGGSFIELD_SEEDANCE_REFERENCE_PROFILE,
+)
 from pipeline.directing.video_samples import VideoEvidenceLimits
 from pipeline.production.artifacts import CloudArtifacts
 from pipeline.production.board import canonical, digest
@@ -36,6 +40,25 @@ def media_limits(config: dict) -> VideoEvidenceLimits:
 # model stored on their reservation; execute restores that record.
 DIRECTOR_MODEL = 'grok-4.7'
 _LEGACY_DIRECTOR_MODELS = frozenset({'grok-4.6', 'grok-4.3'})
+_NEW_RUN_HIGGSFIELD_PROFILES = frozenset({
+    HIGGSFIELD_SEEDANCE_IMAGE_PROFILE, HIGGSFIELD_SEEDANCE_REFERENCE_PROFILE})
+
+
+def require_higgsfield_new_run_config(config: dict) -> dict:
+    """Require an evidenced Higgsfield-only 480p video set for new runs.
+
+    This deliberately does not participate in validating historical run
+    references. Those keep the exact profile identities already reserved.
+    """
+    videos = config.get('videos') if isinstance(config, dict) else None
+    if (not isinstance(videos, list) or not videos
+            or HIGGSFIELD_SEEDANCE_IMAGE_PROFILE not in {
+                row.get('request_profile_id') for row in videos if isinstance(row, dict)}
+            or any(not isinstance(row, dict)
+                or row.get('request_profile_id') not in _NEW_RUN_HIGGSFIELD_PROFILES for row in videos)):
+        raise DirectorInputError(
+            'Higgsfield default video evidence is unavailable; new runs require the 480p Higgsfield I2V profile and no fallback providers')
+    return config
 
 
 def director_route(config: dict) -> DirectorModelRoute:
@@ -154,18 +177,22 @@ async def executor_bootstrap(persistence, *, project_id: str, user_id: str) -> d
     try:
         config = await server_config(persistence)
         if config is None:
-            return {'available': False, 'prerequisites': ['server_executor_configuration']}
+            return {'available': False, 'prerequisites': [
+                'server_executor_configuration', 'higgsfield_default_video_evidence_unavailable']}
+        require_higgsfield_new_run_config(config)
         return {'available': True, 'prerequisites': [], 'executor_revision': config['revision'],
             'capability_revision': config['capability_revision'], 'tariff_revision': config['tariff_revision'],
             'director_maximum_micro_usd': director_route(config).tariff.maximum_charge(director_route(config).maximum_quantities())}
     except DirectorInputError as exc:
-        return {'available': False, 'prerequisites': [str(exc)]}
+        return {'available': False, 'prerequisites': [
+            'higgsfield_default_video_evidence_unavailable', str(exc)]}
 
 
 async def persist_server_config(persistence, *, project_id: str, user_id: str) -> dict:
     config = await server_config(persistence)
     if config is None:
-        raise DirectorInputError('Server executor configuration must be verified before authorizing a paid run')
+        raise DirectorInputError('Higgsfield default video evidence is unavailable; server configuration is not verified')
+    require_higgsfield_new_run_config(config)
     artifact = await CloudArtifacts(persistence, namespace='production').put(project_id=project_id, user_id=user_id,
         content=canonical(config), media_type='application/json', role='manifest')
     return artifact.reference()

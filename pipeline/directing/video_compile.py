@@ -245,11 +245,15 @@ def preflight_video_renderer(prepared: PreparedVideoDirector) -> dict:
     return result
 
 
-async def compile_video_direction(prepared: PreparedVideoDirector, decision: dict) -> dict:
+async def compile_video_direction(prepared: PreparedVideoDirector, decision: dict, *,
+                                  reference_urls: dict[str, str] | None = None) -> dict:
     decision = await validate_video_direction(prepared, decision)
     task = json.loads(prepared.assembled.task_json)
     semantics = prepared.assembled.prompt_release in SEMANTICS_RELEASES
     selection, direction = decision['selection'], decision['envelope']['result']
+    if reference_urls is not None and set(reference_urls) != {
+            binding['artifact_id'] for binding in direction['references']}:
+        raise DirectorInputError('Renderer URLs must cover exactly the selected original images')
     actual = {image.artifact.artifact_id: image for image in prepared.attachments}
     media = {row['artifact_id']: row for row in task['MEDIA']['artifacts']}
     boards = {row['artifact_id']: row for row in task['BOARDS'].get('manifests', [])}
@@ -263,7 +267,15 @@ async def compile_video_direction(prepared: PreparedVideoDirector, decision: dic
         board = boards.get(image.artifact.artifact_id)
         references.append({**image.artifact.reference(), 'role': binding['role'],
             'annotation_mode': board['annotation_mode'] if board else 'none',
-            'uri': 'data:' + image.artifact.media_type + ';base64,' + base64.b64encode(image.content).decode()})
+            'uri': (reference_urls[image.artifact.artifact_id] if reference_urls is not None else
+                'data:' + image.artifact.media_type + ';base64,' + base64.b64encode(image.content).decode())})
+        if get_video_profile(selection['request_profile_id']).provider == 'higgsfield':
+            matches = [row for row in task['CALL'].get('available_video_moments', [])
+                if row['decision_id'] in direction['selected_frame_ids']
+                and row['artifact_reference']['artifact_id'] == binding['artifact_id']]
+            if len(matches) != 1:
+                raise DirectorInputError('Higgsfield renderer original must bind one exact selected moment decision')
+            references[-1]['entity_id'] = matches[0]['decision_id']
         subjects, identities = _subjects(metadata, binding, entities, variants, thin=semantics)
         selected_variants.extend(identities)
         item = {'input_index': index+1, **provider_visual_binding(selection['request_profile_id'], index, binding['role']),

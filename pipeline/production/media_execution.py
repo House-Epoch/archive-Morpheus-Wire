@@ -325,6 +325,11 @@ class PaidMediaExecution:
             return None, 'unobserved_fees_or_invoice'
         quantities = {'output_images': 1} if self.category == 'image' else {
             'generated_ms': observed['generated_ms'], 'input_images': facts['quantities']['input_images']}
+        if self.category == 'video' and facts['provider'] == 'higgsfield':
+            # Public lifecycle responses do not report the account's billed
+            # amount. A tariff estimate can reserve funds, but cannot prove
+            # actual cost for settlement.
+            return None, 'higgsfield_actual_invoice_unavailable'
         if self.category == 'video' and facts['provider'] == 'replicate' and facts['model'] == 'bytedance/seedance-2.5':
             # Replicate's current billingConfig explicitly names this metric.
             # AAC/container padding is delivered media, never billable seconds.
@@ -431,7 +436,10 @@ class PaidMediaExecution:
             response = await self._read(project_id, user_id, attempt['response_manifest'], 'observation')
         elif attempt.get('provider_request_id'):
             try:
-                response = await transport.recover(attempt['provider_request_id'])
+                if attempt['tariff_snapshot']['provider'] == 'higgsfield':
+                    response = await transport.recover(attempt['provider_request_id'], receipt=attempt.get('receipt'))
+                else:
+                    response = await transport.recover(attempt['provider_request_id'])
             except (PaidDirectorError, ProviderHTTPFailure) as exc:
                 attempt = await self._http_diagnostic(project_id, user_id, ids, attempt, exc)
                 return {'status': 'awaiting_same_response', 'attempt': attempt, 'reason': type(exc).__name__}
@@ -440,6 +448,14 @@ class PaidMediaExecution:
             # A request reserved before a profile retirement may be recovered,
             # but it cannot acquire a wallet or a submitting marker now.
             self.validate_request(request, for_submission=True)
+            if facts['provider'] == 'higgsfield':
+                from pipeline.directing.higgsfield_video_inputs import require_higgsfield_input_lifetime, verify_higgsfield_source_origin
+                try:
+                    await verify_higgsfield_source_origin(self.cloud.client.settings.url)
+                    require_higgsfield_input_lifetime(request, origin=self.cloud.client.settings.url)
+                except DirectorInputError:
+                    return {'status': 'operator_reconciliation', 'attempt': attempt,
+                        'reason': 'higgsfield_original_input_urls_unavailable'}
             lease, attempt = await self._wallet(project_id=project_id, user_id=user_id, run_id=run_id,
                 attempt=attempt, project_dir=project_dir, stage=stage, facts=facts)
             begun = await self.client.rpc('morpheuswire_begin_media_request', {
@@ -449,19 +465,71 @@ class PaidMediaExecution:
             if not begun['may_submit']:
                 return {'status': 'submission_already_started', 'attempt': begun['attempt']}
             attempt = begun['attempt']
-            async def received_identity(identity):
+            compiled_request_text = None
+            if facts['provider'] == 'higgsfield':
+                manifest_artifact, manifest_bytes = await self.cloud.read(project_id=project_id,
+                    user_id=user_id, artifact_id=attempt['input_manifest']['artifact_id'],
+                    maximum_bytes=self.limits.images.max_total_bytes)
+                if (manifest_artifact.reference() != attempt['input_manifest']
+                        or manifest_artifact.role != 'manifest'
+                        or manifest_bytes != canonical(request)):
+                    raise PaidDirectorError('Higgsfield source is not the exact immutable compiled request')
+                compiled_request_text = manifest_bytes.decode('utf-8')
+
+            async def register_higgsfield_intent(intent, source_text, body_text):
+                if facts['provider'] != 'higgsfield' or source_text != compiled_request_text:
+                    raise PaidDirectorError('Higgsfield intent source differs from the original attempt manifest')
+                return await self.budget.register_higgsfield_submission_intent(
+                    attempt_id=attempt['id'], job_id=job_id, fence_token=fence_token,
+                    fence_version=fence_version, intent=intent,
+                    compiled_request_text=source_text, request_body_text=body_text)
+
+            async def authorize_higgsfield_replay(intent):
+                if facts['provider'] != 'higgsfield':
+                    raise PaidDirectorError('Replay authority is available only for Higgsfield')
+                try:
+                    await verify_higgsfield_source_origin(self.cloud.client.settings.url)
+                    require_higgsfield_input_lifetime(request, origin=self.cloud.client.settings.url)
+                except DirectorInputError as exc:
+                    raise PaidDirectorError(str(exc)) from None
+                return await self.budget.authorize_higgsfield_submission_replay(
+                    attempt_id=attempt['id'], job_id=job_id, fence_token=fence_token,
+                    fence_version=fence_version, intent=intent)
+
+            async def received_identity(identity, *, receipt=None):
                 nonlocal attempt
-                attempt = await self.budget.record_receipt(**ids, request_digest=attempt['request_digest'],
-                    provider_request_id=identity, receipt={'provider': facts['provider'], 'model': facts['model'],
+                if facts['provider'] == 'higgsfield':
+                    result = await self.budget.record_higgsfield_submission_receipt(
+                        attempt_id=attempt['id'], job_id=job_id, fence_token=fence_token,
+                        fence_version=fence_version, provider_receipt=receipt)
+                    if (not isinstance(result, dict) or result.get('recorded') is not True
+                            or result.get('provider_request_id') != identity):
+                        raise PaidDirectorError('Higgsfield purchase identity was not durably recorded')
+                    attempt['provider_request_id'] = identity
+                    attempt['receipt'] = {**attempt.get('receipt', {}), **receipt}
+                    return result
+                stored = {'provider': facts['provider'], 'model': facts['model'],
                         'operation': facts['operation'], 'request_id': identity,
-                        'response_digest': digest({'request_id': identity, 'request_digest': attempt['request_digest']})})
+                        'response_digest': digest({'request_id': identity, 'request_digest': attempt['request_digest']})}
+                if receipt is not None:
+                    raise PaidDirectorError('Only the exact Higgsfield receipt RPC may persist lifecycle URLs')
+                attempt = await self.budget.record_receipt(**ids, request_digest=attempt['request_digest'],
+                    provider_request_id=identity, receipt=stored)
             try:
+                submit_options = {'on_identity': received_identity}
+                if facts['provider'] == 'higgsfield':
+                    submit_options.update(register_intent=register_higgsfield_intent,
+                        authorize_replay=authorize_higgsfield_replay,
+                        compiled_request_text=compiled_request_text)
                 with lease.usage_context():
-                    response = await transport.submit(request, on_identity=received_identity)
+                    response = await transport.submit(request, **submit_options)
             except (PaidDirectorError, ProviderHTTPFailure) as exc:
                 attempt = await self._http_diagnostic(project_id, user_id, ids, attempt, exc)
                 return {'status': 'awaiting_same_response' if attempt.get('provider_request_id') else 'operator_reconciliation',
                     'attempt': attempt, 'reason': type(exc).__name__}
+            if response.get('status') == 'reconcile_required':
+                return {'status': 'operator_reconciliation', 'attempt': attempt,
+                    'reason': 'higgsfield_request_id_saved_without_safe_recovery_url'}
         if response.get('id') != attempt.get('provider_request_id'):
             raise PaidDirectorError('Provider result identity differs from its durable paid receipt')
         status = response.get('status')
@@ -482,7 +550,11 @@ class PaidMediaExecution:
             raw = archived['raw']
         else:
             try:
-                raw = await transport.fetch(url)
+                if attempt['tariff_snapshot']['provider'] == 'higgsfield':
+                    raw = await transport.fetch(url, request_id=attempt['provider_request_id'],
+                        receipt=attempt['receipt'])
+                else:
+                    raw = await transport.fetch(url)
             except (PaidDirectorError, ProviderHTTPFailure) as exc:
                 return {'status': 'awaiting_same_artifact', 'attempt': attempt,
                     'response_reference': raw_response.reference(), 'reason': type(exc).__name__}
