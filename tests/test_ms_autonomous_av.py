@@ -160,9 +160,59 @@ async def test_modern_clip_av_submission_and_cold_recovery_keep_original_attempt
     result = await autonomous_av.observe_clip(runtime, **args)
     assert prepare.await_args.kwargs['image_references'] == images
     assert published[0]['inspected_image_references'] == images
+    assert published[-1]['policy'] == 'automatic_clear'
     assert service.reserve.await_args.kwargs['attempt_id'] == result['attempt_id']
     runtime._attempt_exists.return_value = True
     runtime.read.reset_mock()
     assert await autonomous_av.observe_clip(runtime, **args) == result
     runtime.read.assert_not_awaited()
     assert service.reserve.await_count == prepare.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('policy', [None, 'manual', 'automatic_clear'])
+async def test_production_av_requires_exact_machine_policy_when_validating_authorization(policy):
+    from types import SimpleNamespace
+    from pipeline.directing.av_profiles import EVIDENCE
+    authority = dict(format='ms.production_av_authorization/v1', project_id='project',
+        owner_user_id='owner', run_id='run', source_reference={'artifact_id': 'clip'},
+        request_profile_ids=[AV], actor='machine', reviewer_user_id=None,
+        automatic_acceptance=False, evidence_sha256=EVIDENCE_SHA,
+        evidence_reference={'artifact_id': 'evidence'})
+    if policy is not None:
+        authority['policy'] = policy
+    service = ProductionAVObservation(SimpleNamespace(enabled=True), transport=None)
+    service._read = AsyncMock(side_effect=[authority, EVIDENCE])
+    args = ('project', 'owner', 'run', {'artifact_id': 'authorization'}, {'artifact_id': 'clip'})
+    if policy == 'automatic_clear':
+        assert await service._approval(*args, for_submission=False) == authority
+    else:
+        with pytest.raises(AVAuditError, match='Exact production audiovisual authorization'):
+            await service._approval(*args, for_submission=False)
+        assert service._read.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('row', [None, {'status': 'closed', 'context': {'review_policy': 'automatic_clear'}},
+    {'status': 'ready', 'context': {'review_policy': 'approval_required'}},
+    {'status': 'ready', 'context': {'review_policy': 'unsupported'}},
+    {'status': 'ready', 'context': {}}, {'status': 'ready', 'context': {'review_policy': 'automatic_clear'}}])
+async def test_first_av_submission_requires_current_run_policy(row):
+    from types import SimpleNamespace
+    from pipeline.directing.av_profiles import EVIDENCE
+    authority = dict(format='ms.production_av_authorization/v1', project_id='project',
+        owner_user_id='owner', run_id='run', source_reference={'artifact_id': 'clip'},
+        request_profile_ids=[AV], actor='machine', policy='automatic_clear', reviewer_user_id=None,
+        automatic_acceptance=False, evidence_sha256=EVIDENCE_SHA,
+        evidence_reference={'artifact_id': 'evidence'})
+    client = SimpleNamespace(enabled=True, select_rows=AsyncMock(return_value=[row] if row else []))
+    service = ProductionAVObservation(client, transport=None)
+    service._read = AsyncMock(side_effect=[authority, EVIDENCE])
+    args = ('project', 'owner', 'run', {'artifact_id': 'authorization'}, {'artifact_id': 'clip'})
+    if row and row['status'] == 'ready' and row['context'].get('review_policy') == 'automatic_clear':
+        assert await service._approval(*args, for_submission=True) == authority
+    else:
+        with pytest.raises(AVAuditError, match='no longer active'):
+            await service._approval(*args, for_submission=True)
+    assert client.select_rows.await_args.kwargs['filters'] == {
+        'run_id': 'eq.run', 'project_id': 'eq.project', 'owner_user_id': 'eq.owner', 'limit': '1'}
