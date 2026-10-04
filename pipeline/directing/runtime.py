@@ -22,6 +22,10 @@ from pipeline.directing.executor_config import (
 )
 from pipeline.directing.image_compile import MODEL, PROFILE_ID, compile_image_direction
 from pipeline.directing.media import ImageSelection, prepare_image_director
+from pipeline.directing.observer import (
+    PaidObserver, prepare_observer, preflight_still_observer_capacity,
+    preflight_video_observer_capacity,
+)
 from pipeline.directing.paid import (
     PaidDirectorError,
     PaidImageDirector,
@@ -50,6 +54,7 @@ from pipeline.production.board import ProductionBoard, canonical, digest
 from pipeline.production.clips import ProductionClips
 from pipeline.production.generated_media import new_record as generated_media_record
 from pipeline.production.generated_media import artifact as generated_artifact, fact as generated_fact, record as generated_record
+from pipeline.production.autonomous_av import ProductionAVObservation, observe_clip
 from pipeline.production.runs import ProductionRuns, load_claimed_run
 from pipeline.production.visual_board import build_visual_board
 from pipeline.storyatom.contracts import contract_call
@@ -87,7 +92,9 @@ def _director_operation_cost(token_settlement: dict, media_settlement: dict | No
 
 
 def _mechanical_generated_record(candidate: dict, *, target_id: str, intent_sha256: str,
-                                provider_receipt: dict, predecessor_id: str | None = None) -> dict:
+                                provider_receipt: dict, predecessor_id: str | None = None,
+                                observation_reference: dict | None = None,
+                                machine_acceptance: dict | None = None) -> dict:
     """Translate a paid candidate into the new non-review fact contract."""
     return generated_media_record(
         target_id=target_id, intent_sha256=intent_sha256,
@@ -96,6 +103,8 @@ def _mechanical_generated_record(candidate: dict, *, target_id: str, intent_sha2
         direction_reference=candidate['direction_reference'],
         artifact_reference=candidate['artifact_reference'],
         provider_receipt=provider_receipt, predecessor_id=predecessor_id,
+        observation_reference=observation_reference,
+        **({'machine_acceptance': machine_acceptance} if machine_acceptance is not None else {}),
         **({key: candidate[key] for key in ('request_reference', 'frame_takes', 'timing',
                                              'measured_media', 'delivery', 'video_samples_reference',
                                              'video_decision_id', 'selected_moments') if key in candidate}))
@@ -232,7 +241,7 @@ def reservation_rule(exc: BaseException) -> str | None:
 
 class DirectorRuntime:
     def __init__(self, persistence, *, context: dict, config: dict, project_dir: Path, reasoning_transport,
-                 image_execution, video_execution):
+                 image_execution, video_execution, av_transport=None):
         self.client, self.context, self.config, self.project_dir = persistence, context, config, project_dir
         self.runs = ProductionRuns(persistence)
         self.cloud = self.runs.cloud
@@ -245,6 +254,8 @@ class DirectorRuntime:
             'frames': PaidImageDirector(persistence, transport=reasoning_transport, limits=self.limits.images),
             'clips': PaidVideoDirector(persistence, transport=reasoning_transport, limits=self.limits)}
         self.renderers = {'frames': image_execution, 'clips': video_execution}
+        self.observer = PaidObserver(persistence, transport=reasoning_transport, limits=self.limits)
+        self.av_observer = ProductionAVObservation(persistence, transport=av_transport)
         self.identity = {key: context[key] for key in ('project_id', 'user_id', 'run_id')}
         self.fence = {key: context[key] for key in ('job_id', 'fence_token', 'fence_version')}
         self.repair = None
@@ -461,6 +472,159 @@ class DirectorRuntime:
                 f'Director credits are exhausted before the next paid operation (balance={int(balance)})'
             )
 
+    @staticmethod
+    def _observer_id(media_id: str) -> str:
+        return str(uuid5(UUID(media_id), 'generated-media-observer/v1'))
+
+    async def _require_observed_progress(self, stage: str, count: int) -> None:
+        if count < 0:
+            raise DirectorInputError('Generated media progress count is invalid')
+        observed = await self.client.rpc('morpheuswire_observed_generated_progress', {
+            'p_run_id': self.identity['run_id'], 'p_owner_user_id': self.identity['user_id'],
+            'p_stage': stage,
+        })
+        if (not isinstance(observed, dict) or type(observed.get('total')) is not int
+                or type(observed.get('accepted')) is not int
+                or observed['total'] != count or observed['accepted'] != count):
+            raise DirectorInputError(
+                'Current generated media lacks exact accepted observer proof; '
+                'pause this run for operator reconciliation')
+
+    async def _preflight_observer_budget(self, *, stage: str, target: str, revision: dict,
+                                         media_id: str, media_maximum: int) -> None:
+        """Ask the locked run budget about both the render and required observer.
+
+        Existing paid media passes zero future media cost. The admission RPC
+        checks the claim and observer call capacity before a new provider POST;
+        final reservation and settlement remain the financial authority.
+        """
+        route = director_route(self.config)
+        observer_maximum = route.tariff.reservation_snapshot(route.maximum_quantities())['maximum_micro_usd']
+        av_maximum = 0
+        if stage == 'clips':
+            from pipeline.directing.av_profiles import AV, profile as av_profile, tariff as av_tariff
+            profile = av_profile(AV)
+            av_maximum = av_tariff(AV, revision=self.config['tariff_revision'],
+                recorded_at=self.config['recorded_at']).reservation_snapshot(
+                    profile['maximum_quantities'])['maximum_micro_usd']
+        admitted = await self.client.rpc('morpheuswire_preflight_generated_observation', {
+            'p_run_id': self.identity['run_id'], 'p_owner_user_id': self.identity['user_id'],
+            'p_stage': stage, 'p_target_id': target, 'p_revision_stamp': revision,
+            'p_media_attempt_id': media_id, 'p_observer_attempt_id': self._observer_id(media_id),
+            'p_media_maximum_micro_usd': media_maximum,
+            'p_observer_maximum_micro_usd': observer_maximum,
+            'p_av_maximum_micro_usd': av_maximum,
+            **{'p_' + key: value for key, value in self.fence.items()},
+        })
+        if (not isinstance(admitted, dict) or admitted.get('affordable') is not True
+                or admitted.get('run_id') != self.identity['run_id']
+                or admitted.get('stage') != stage or admitted.get('target_id') != target
+                or admitted.get('revision_stamp') != revision):
+            raise DirectorInputError('Observer budget admission changed or is unavailable')
+
+    async def _observe_generated(self, *, stage: str, target: str, media_id: str,
+                                 director_input_reference: dict, artifact_reference: dict,
+                                 completed: int, total: int, selected_moment: dict | None = None,
+                                 evidence_reference: dict | None = None,
+                                 request_reference: dict | None = None) -> dict:
+        """Resume one exact observer after the paid output has been published."""
+        observer_id = self._observer_id(media_id)
+        if stage == 'clips':
+            if evidence_reference is None or request_reference is None:
+                raise DirectorInputError('Clip observation requires its decoded samples and renderer request')
+            av = await observe_clip(self, artifact_reference=artifact_reference,
+                input_reference=director_input_reference, request_reference=request_reference)
+            if av['status'] != 'ready':
+                return {'status': 'pending', 'result': await self._pending(av, stage, target, completed, total)}
+            evidence = await self.read(evidence_reference, 'manifest')
+            evidence_reference = await self.put({**evidence, 'av_observation': {
+                'attempt_id': av['attempt_id'], 'report_reference': av['report_reference']}})
+        exists = await self._attempt_exists(observer_id)
+        if not exists:
+            prepared = await prepare_observer(cloud=self.cloud,
+                project_id=self.identity['project_id'], user_id=self.identity['user_id'],
+                director_input_reference=director_input_reference,
+                artifact_reference=artifact_reference,
+                observation_id=str(uuid5(UUID(media_id), 'observation/v1')),
+                limits=self.limits, selected_moment=selected_moment,
+                observation_evidence_reference=evidence_reference)
+            input_reference = await self.put(prepared.record())
+            await self._ensure_postpaid_affordability()
+            await self.observer.reserve(**self.identity, attempt_id=observer_id,
+                input_reference=input_reference, route=director_route(self.config),
+                usage_job_id=self.context['usage_job_id'],
+                **self.reasoning_reservation_options(observer_id))
+        observed = await self.observer.execute(**self.identity, **self.fence, attempt_id=observer_id)
+        if observed['status'] != 'observation_ready':
+            return {'status': 'pending', 'result': await self._pending(observed, stage, target, completed, total)}
+        await self._settle_postpaid_operation(operation_attempt_id=observer_id, target_id=target)
+        observation_reference = observed['output_reference']
+        observation = await self.read(observation_reference, 'observation')
+        blocking = [row for row in observation['differences'] if row['severity'] == 'blocking']
+        review_only = stage == 'frames' and observation['recommendation'] != 'accept'
+        if blocking or observation['recommendation'] == 'reject' or review_only:
+            reason_code = ('observed_generated_media_review_required' if review_only and not blocking
+                else 'observed_generated_media_rejected')
+            diagnostic_reference = await self.put({
+                'format': 'ms.observed_generated_rejection/v1',
+                'run_id': self.identity['run_id'], 'stage': stage, 'target_id': target,
+                'media_attempt_id': media_id, 'observer_attempt_id': observer_id,
+                'artifact_reference': artifact_reference,
+                'observation_reference': observation_reference,
+                'reason_code': reason_code,
+                'requires_user_input': True,
+            })
+            return {'status': 'rejected', 'result': self.result('needs_input', stage=stage,
+                target_id=target, completed=completed, total=total,
+                reason=('The saved frame observation needs review before it can advance.'
+                    if review_only and not blocking else
+                    'The saved observation found blocking differences. Review the paid output before authorizing a bounded replacement.'),
+                reason_code=reason_code,
+                requires_user_input=True,
+                runtime_classification={'class': 'observer_rejection',
+                    'requires_user_input': True, 'repairability': 'human_input_required'},
+                observation_reference=observation_reference,
+                diagnostic_reference=diagnostic_reference)}
+        request = await self.read(observed['attempt']['input_manifest'], 'manifest')
+        observer_input = await self.read(request['input_reference'], 'manifest')
+        proof = {
+            'observer_attempt_id': observer_id,
+            'observer_request_canonical': canonical(request).decode(),
+            'observer_input_canonical': canonical(observer_input).decode(),
+            'observation_canonical': canonical(observation).decode(),
+        }
+        if stage == 'clips':
+            evidence = await self.read(evidence_reference, 'manifest')
+            proof['evidence_canonical'] = canonical(evidence).decode()
+            proof['av_report_canonical'] = canonical(
+                await self.read(evidence['av_observation']['report_reference'], 'observation')).decode()
+            av_rows = await self.client.select_rows('morpheuswire_production_attempts', filters={
+                'id': 'eq.' + evidence['av_observation']['attempt_id'],
+                'run_id': 'eq.' + self.identity['run_id'], 'limit': '1'})
+            if len(av_rows) != 1 or not av_rows[0].get('input_manifest'):
+                raise DirectorInputError('Full audiovisual report has no exact paid request')
+            proof['av_request_canonical'] = canonical(
+                await self.read(av_rows[0]['input_manifest'], 'manifest')).decode()
+        return {'status': 'accepted', 'observation_reference': observation_reference,
+                'observer_attempt_id': observer_id, 'evidence_reference': evidence_reference,
+                'proof': proof}
+
+    async def _commit_observed(self, *, stage: str, target: str, generated_media_id: str,
+                               revision: dict, predecessor_id: str | None, record: dict,
+                               proof: dict, moment_id: str | None = None) -> dict:
+        if stage == 'frames' and moment_id is None:
+            raise DirectorInputError('Accepted frame requires its selected moment')
+        return await self.client.rpc('morpheuswire_commit_observed_generated_media', {
+            'p_run_id': self.identity['run_id'], 'p_owner_user_id': self.identity['user_id'],
+            'p_generated_media_id': generated_media_id, 'p_stage': stage,
+            'p_target_id': target, 'p_moment_id': moment_id,
+            'p_expected_revision_stamp': revision,
+            'p_board_revision': 'board_' + generated_media_id,
+            'p_predecessor_id': predecessor_id, 'p_record': record,
+            'p_proof': proof,
+            **{'p_' + key: value for key, value in self.fence.items()},
+        })
+
     async def _catalog_inputs(self, catalog: dict, intent: dict) -> list[ImageSelection]:
         from pipeline.directing.coverage_capacity import catalog_selections
         return catalog_selections(catalog, intent)
@@ -653,6 +817,7 @@ class DirectorRuntime:
         moments = state.get('moments') or []
         frame_budget = self._frame_budget()
         completed = sum(bool(row.get('generated_media_id')) for row in moments)
+        await self._require_observed_progress('frames', completed)
         if state.get('finished'):
             await self._ensure_default_video_lane(state, moments)
             return self.result('complete', stage='frames', completed=completed, total=completed)
@@ -682,6 +847,7 @@ class DirectorRuntime:
             director_exists = await self._attempt_exists(director_id)
             prepared = (await self._restore_frame_director_input(director_id, turn_id)
                 if director_exists else await self._prepare_frame_turn(state=state, frame_budget=frame_budget, turn_id=turn_id))
+            preflight_still_observer_capacity(prepared, limits=self.limits)
             input_ref = await self.put(prepared.record())
             director = self.directors['frames']
             if not director_exists:
@@ -720,13 +886,17 @@ class DirectorRuntime:
                     'input_reference': input_ref, 'prompt': direction['prompt'],
                     'reference_ids': direction['reference_ids'], 'model': direction['model']}, **self.fence)
 
+        preflight_still_observer_capacity(prepared, limits=self.limits)
         compiled = await compile_image_direction(prepared, decision)
         request_ref = await self.put(compiled)
         image_settings = self.config['image']
         image_attempt_id = str(uuid5(UUID(decision_id), 'frame-render/v1'))
         exists = await self._attempt_exists(image_attempt_id)
+        pricing = tariff(image_settings['tariff'])
         if not exists:
-            pricing = tariff(image_settings['tariff'])
+            await self._preflight_observer_budget(stage='frames', target=decision_id,
+                revision=revision, media_id=image_attempt_id,
+                media_maximum=pricing.reservation_snapshot({'output_images': 1})['maximum_micro_usd'])
             await self._ensure_postpaid_affordability()
             await self.renderers['frames'].reserve(**self.identity, **self.fence,
                 usage_job_id=self.context['usage_job_id'], attempt_id=image_attempt_id,
@@ -736,6 +906,15 @@ class DirectorRuntime:
             attempt_id=image_attempt_id, project_dir=self.project_dir, stage='frames')
         if rendered['status'] != 'delivered':
             return await self._pending(rendered, 'frames', decision_id, completed, frame_budget)
+        observation = await self._observe_generated(stage='frames', target=decision_id,
+            media_id=image_attempt_id, director_input_reference=input_ref,
+            artifact_reference=rendered['output_reference'], completed=completed,
+            total=frame_budget, selected_moment={
+                'decision_id': decision_id,
+                'prompt': moment['decision_reference']['prompt'],
+                'chronology_context': moment['chronology_context']})
+        if observation['status'] != 'accepted':
+            return observation['result']
         previous_id = next((row.get('generated_media_id') for row in reversed(moments)
             if row.get('generated_media_id')), None)
         generated_media_id = str(uuid5(UUID(decision_id), 'generated-media/v1'))
@@ -743,11 +922,17 @@ class DirectorRuntime:
             intent_sha256=digest(moment['chronology_context']), operation=compiled['operation'],
             input_reference=input_ref, direction_reference=decision_ref,
             artifact_reference=rendered['output_reference'],
-            provider_receipt={'director_attempt_id': director_id, 'media_attempt_id': image_attempt_id},
-            predecessor_id=previous_id, request_reference=request_ref)
-        await self.board.commit_selected_moment(**self.identity, moment_id=moment['id'],
-            generated_media_id=generated_media_id, expected_revision_stamp=revision,
-            board_revision='board_' + generated_media_id, record=generated, **self.fence)
+            provider_receipt={'director_attempt_id': director_id, 'media_attempt_id': image_attempt_id,
+                'observer_attempt_id': observation['observer_attempt_id']},
+            predecessor_id=previous_id, request_reference=request_ref,
+            observation_reference=observation['observation_reference'],
+            machine_acceptance={'format': 'morpheus.machine_generated_acceptance/v1',
+                'decision': 'accept', 'actor': 'machine', 'reviewer_user_id': None,
+                'observation_id': str(uuid5(UUID(image_attempt_id), 'observation/v1'))})
+        await self._commit_observed(stage='frames', target=decision_id,
+            moment_id=moment['id'], generated_media_id=generated_media_id,
+            revision=revision, predecessor_id=previous_id, record=generated,
+            proof=observation['proof'])
         self.context['revision_stamp'] = {**revision, 'board_revision': 'board_' + generated_media_id}
         settlement = await self._settle_postpaid_operation(
             media_settlement=rendered.get('wallet_settlement'), media_attempt_id=image_attempt_id,
@@ -955,6 +1140,9 @@ class DirectorRuntime:
         except DirectorInputError:
             if not await self._has_existing_clip_director_attempt():
                 raise
+        await self._require_observed_progress('frames', sum(
+            bool(moment.get('generated_media_id'))
+            for moment in moment_state.get('moments') or []))
         service = self.board if stage == 'frames' else self.clips
         refs = self.context['refs']
         state = await service.snapshot(**self.identity)
@@ -967,6 +1155,8 @@ class DirectorRuntime:
             args = {'coverage_reference': refs['coverage']} if stage == 'frames' else {'intent_reference': refs['clip_lane']}
             await service.register_generated(**self.identity, **self.fence, revision_stamp=state['revision_stamp'], **args)
             state = await service.snapshot(**self.identity)
+        await self._require_observed_progress(stage,
+            sum(bool(slot.get('generated_media_id')) for slot in state['slots']))
         target_key = 'frame_id' if stage == 'frames' else 'clip_id'
         selected_ids = self.context.get('only')
         if stage == 'frames' and selected_ids is not None:
@@ -1024,6 +1214,7 @@ class DirectorRuntime:
                 if stage == 'frames' and director_exists
                 else await self._prepare_target(stage, intent, state, index))
             if stage == 'clips':
+                preflight_video_observer_capacity(prepared, limits=self.limits)
                 if director_needs_capacity and self.context.get('director_contract_version') == 'storyatom.director_semantics/v2':
                     from pipeline.directing.duration import preflight_duration_capacity
                     preflight_duration_capacity(prepared)
@@ -1176,6 +1367,11 @@ class DirectorRuntime:
                     'input_images': len(compiled['references'])}
                 renderer = self.renderers[stage]
                 media_needs_capacity = not media_exists or await self._attempt_is_reserved(media_id)
+                media_pricing = tariff(settings['tariff'])
+                if stage == 'clips' and not media_exists:
+                    await self._preflight_observer_budget(stage=stage, target=target,
+                        revision=revision, media_id=media_id,
+                        media_maximum=media_pricing.reservation_snapshot(maximum)['maximum_micro_usd'])
                 if media_needs_capacity and director_exists:
                     # Preserve mechanical image look limits before reserving
                     # another paid renderer attempt.
@@ -1186,7 +1382,6 @@ class DirectorRuntime:
                         await check_runtime_look_capacity(self)
                 if not media_exists:
                     try:
-                        media_pricing = tariff(settings['tariff'])
                         await self._ensure_postpaid_affordability()
                         await renderer.reserve(**self.identity, **self.fence, usage_job_id=self.context['usage_job_id'],
                             attempt_id=media_id, target_id=target, compiled=compiled,
@@ -1219,6 +1414,13 @@ class DirectorRuntime:
                 # the requested creative duration remains unchanged.
                 delivery_timing = measured_video_timing(
                     compiled, sampled['evidence']['measured_media']['duration_ms'])
+                observation = await self._observe_generated(stage='clips', target=target,
+                    media_id=media_id, director_input_reference=input_ref,
+                    artifact_reference=artifact_ref, completed=completed, total=total,
+                    evidence_reference=evidence_ref, request_reference=request_ref)
+                if observation['status'] != 'accepted':
+                    return observation['result']
+                evidence_ref = observation['evidence_reference']
             previous_id = state['slots'][index-1].get('generated_media_id') if index else None
             generated_media_id = (str(uuid5(UUID(video_decision_id), 'generated-media/v1'))
                 if stage == 'clips' else self.id(target, 'generated_media', revision))
@@ -1235,20 +1437,18 @@ class DirectorRuntime:
                     'video_samples_reference': evidence_ref} if stage == 'clips' else {})}
             mechanical = _mechanical_generated_record(
                 generated, target_id=target, intent_sha256=digest(intent),
+                predecessor_id=previous_id,
                 provider_receipt={'director_attempt_id': directed['attempt']['id'] if stage == 'clips' else director_id,
-                                  'media_attempt_id': media_id})
-            commit_args = dict(**self.identity, **self.fence,
-                generated_media_id=generated_media_id,
-                expected_revision_stamp=revision, board_revision='board_' + generated_media_id,
-                predecessor_id=previous_id, record=mechanical)
-            if stage == 'frames':
-                await self.board.commit_selected_moment(
-                    **self.identity, **self.fence, moment_id=selected_moment['id'],
-                    generated_media_id=generated_media_id,
-                    expected_revision_stamp=revision, board_revision='board_' + generated_media_id,
-                    record=mechanical)
-            else:
-                await self.clips.commit_generated(**commit_args, clip_id=target)
+                                  'media_attempt_id': media_id,
+                                  'observer_attempt_id': observation['observer_attempt_id']},
+                observation_reference=observation['observation_reference'],
+                machine_acceptance={'format': 'morpheus.machine_generated_acceptance/v1',
+                    'decision': 'accept', 'actor': 'machine', 'reviewer_user_id': None,
+                    'observation_id': str(uuid5(UUID(media_id), 'observation/v1'))})
+            await self._commit_observed(stage=stage, target=target,
+                moment_id=selected_moment['id'] if selected_moment else None,
+                generated_media_id=generated_media_id, revision=revision,
+                predecessor_id=previous_id, record=mechanical, proof=observation['proof'])
             settlement = await self._settle_postpaid_operation(
                 media_settlement=rendered.get('wallet_settlement') if stage != 'frames' or direction['operation'] != 'reuse' else None,
                 media_attempt_id=media_id, operation_attempt_id=media_id or director_id,
@@ -1298,6 +1498,7 @@ async def _execute_with_usage(persistence, *, context: dict, project_dir: Path) 
         reference=context['refs']['executor_config'], revision_stamp=context['revision_stamp'], plan=context['plan'])
     from pipeline.directing.image_transport import ReplicateImageTransport
     from pipeline.directing.video_transport import VideoTransportSuite
+    from pipeline.directing.av_transport import ReplicateAVTransport
     from pipeline.production.media_execution import PaidMediaExecution
     # Complete source/reference reasoning can approach the old five-minute
     # limit. Keep a finite one-hour total deadline inside the worker watchdog;
@@ -1306,11 +1507,14 @@ async def _execute_with_usage(persistence, *, context: dict, project_dir: Path) 
     image = ReplicateImageTransport(api_key=os.environ.get('REPLICATE_API_TOKEN', ''))
     video = VideoTransportSuite(xai_api_key=os.environ.get('XAI_API_KEY', ''),
         replicate_api_key=os.environ.get('REPLICATE_API_TOKEN', ''))
+    av_key = os.environ.get('REPLICATE_API_TOKEN', '')
+    av = ReplicateAVTransport(api_key=av_key) if context['operation'] == 'clips' else None
     try:
         runtime = DirectorRuntime(persistence, context=context, config=config, project_dir=project_dir,
             reasoning_transport=reasoning,
             image_execution=PaidMediaExecution(persistence, transport=image, category='image', limits=media_limits(config)),
-            video_execution=PaidMediaExecution(persistence, transport=video, category='video', limits=media_limits(config)))
+            video_execution=PaidMediaExecution(persistence, transport=video, category='video', limits=media_limits(config)),
+            av_transport=av)
         if context['operation'] == 'prepare':
             from pipeline.directing.intent_authoring import prepare_claimed_production
             result = await prepare_claimed_production(runtime)
@@ -1327,6 +1531,8 @@ async def _execute_with_usage(persistence, *, context: dict, project_dir: Path) 
         await reasoning.aclose()
         await image.aclose()
         await video.aclose()
+        if av is not None:
+            await av.aclose()
 
 
 def _safe_failure_details(exc: Exception) -> dict:

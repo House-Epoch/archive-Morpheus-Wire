@@ -125,7 +125,8 @@ async def test_generated_is_verified_against_partial_durable_progress_without_as
     monkeypatch.setattr(result, 'durable_progress', AsyncMock(return_value={
         'done': 2, 'expected': 5, 'finished': False}))
     value = terminal(status='generated', completed=2, total=5)
-    counts = await result.verify_director_result(None, project_id='project', user_id='user',
+    db = SimpleNamespace(rpc=AsyncMock(return_value={'total': 2, 'accepted': 2}))
+    counts = await result.verify_director_result(db, project_id='project', user_id='user',
         binding={'run_id': 'run-1', 'operation': 'frames'}, value=value)
     assert counts['done'] == 2 and counts['expected'] == 5
 
@@ -137,9 +138,12 @@ async def test_fresh_film_progress_uses_authorized_guidance_when_plan_ceiling_is
         'plan': {}, 'production_guidance': {'desired_frame_count': 2},
     }}), budget=SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}})))
     monkeypatch.setattr(result, 'ProductionRuns', lambda _: service)
-    db = SimpleNamespace(rpc=AsyncMock(return_value={'moments': [{
-        'generated_media_id': 'media-1', 'generated_media': {'id': 'media-1'},
-    }], 'finished': None}))
+    async def rpc(name, _payload):
+        if name == 'morpheuswire_observed_generated_progress':
+            return {'total': 1, 'accepted': 1}
+        return {'moments': [{'generated_media_id': 'media-1',
+                             'generated_media': {'id': 'media-1'}}], 'finished': None}
+    db = SimpleNamespace(rpc=AsyncMock(side_effect=rpc))
     progress = await result.durable_progress(db, project_id='film', user_id='owner',
         run_id='run', operation='frames')
     assert progress == {'done': 1, 'expected': 2, 'finished': False,
@@ -148,7 +152,7 @@ async def test_fresh_film_progress_uses_authorized_guidance_when_plan_ceiling_is
         binding={'run_id': 'run', 'operation': 'frames'},
         value=terminal(status='generated', run_id='run', completed=1, total=2))
     assert verified == progress
-    assert db.rpc.await_count == 2
+    assert db.rpc.await_count == 3
 
 
 @pytest.mark.parametrize('lines,code', [([], 0), ([json.dumps(terminal()), json.dumps(terminal())], 0),

@@ -37,8 +37,8 @@ from core.vendor_pins import (
     submodule_initialized,
     vendors_root,
 )
-from core.windows_path import path_for_io
-from pipeline.project_runtime_config import read_onboarding_config
+from core.windows_path import path_for_io, path_is_dir, path_is_file, path_read_text, path_write_bytes_atomic
+from pipeline.project_runtime_config import project_scopes_from_config, read_onboarding_config
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +152,7 @@ def project_scope(project_dir: Path | str, config: dict | None = None) -> str:
     resolved = Path(project_dir)
     if config is None:
         config = read_onboarding_config(resolved)
-    return map_scope(str(config.get("projectScope") or ""))
+    return map_scope(project_scopes_from_config(config)[0])
 
 
 def storyatom_authors_pages(project_dir: Path | str, config: dict | None = None) -> bool:
@@ -285,8 +285,8 @@ def storyatom_runtime_sandbox_root(sandbox: Path | str) -> str:
 
 
 def _sandbox_identity_evidence(sandbox: Path) -> bool:
-    return sandbox.is_dir() and any(
-        path.is_file()
+    return path_is_dir(sandbox) and any(
+        path_is_file(path)
         for path in (
             sandbox / "store.db",
             sandbox / _RETRY_CHECKPOINT_NAME,
@@ -315,7 +315,7 @@ def _migrate_windows_sandbox_alias(resolved: Path, configured: Path, cleaned: st
     target = root / short_id
     alias_path = root / ".morpheuswire_storyatom_project_id.json"
     try:
-        alias = json.loads(alias_path.read_text(encoding="utf-8"))
+        alias = json.loads(path_read_text(alias_path))
     except (OSError, ValueError, TypeError):
         alias = {}
     if str(alias.get("projectId") or "") == short_id and _sandbox_identity_evidence(target):
@@ -328,27 +328,25 @@ def _migrate_windows_sandbox_alias(resolved: Path, configured: Path, cleaned: st
 
     try:
         shutil.copytree(_extended(configured), _extended(staging))
-        if target.exists():
+        if path_is_dir(target) or path_is_file(target):
             archived = root / f".{short_id}.orphaned-{migration_stamp}"
-            target.replace(archived)
-        staging.replace(target)
+            path_for_io(target).replace(path_for_io(archived))
+        path_for_io(staging).replace(path_for_io(target))
     except Exception:
         # A failed staging tree is deliberately unselectable and retained for
         # diagnosis; no alias is written until the complete rename commits.
         raise
-    temporary = alias_path.with_suffix(".tmp")
-    temporary.write_text(
-        json.dumps(
+    path_write_bytes_atomic(
+        alias_path,
+        (json.dumps(
             {
                 "format": "morpheuswire.storyatom_project_id.v1",
                 "projectId": short_id,
                 "sourceProjectId": cleaned,
             },
             sort_keys=True,
-        ) + "\n",
-        encoding="utf-8",
+        ) + "\n").encode("utf-8"),
     )
-    temporary.replace(alias_path)
     return short_id
 
 
@@ -405,12 +403,12 @@ class StoryAtomRunResult:
 
 def intake_complete(sandbox_dir: Path | str) -> bool:
     root = Path(sandbox_dir)
-    return (root / "source" / "grid.json").is_file() or (root / "source" / "source_grid.json").is_file()
+    return path_is_file(root / "source" / "grid.json") or path_is_file(root / "source" / "source_grid.json")
 
 
 def _outline_artifacts_present(sandbox_dir: Path | str) -> bool:
     root = Path(sandbox_dir)
-    return (root / "store.db").is_file() or (root / "graph" / "project_graph.json").is_file()
+    return path_is_file(root / "store.db") or path_is_file(root / "graph" / "project_graph.json")
 
 
 def stage1_complete(sandbox_dir: Path | str, scope: str | None = None) -> bool:
@@ -436,7 +434,7 @@ def stage1_complete(sandbox_dir: Path | str, scope: str | None = None) -> bool:
     if set(outline.missing) != {"cast_"}:
         return False
     try:
-        report = json.loads((root / "run_report.json").read_text(encoding="utf-8"))
+        report = json.loads(path_read_text(root / "run_report.json"))
     except (OSError, ValueError, TypeError):
         return False
     for wave in report.get("waves") or []:
@@ -450,7 +448,7 @@ def stage1_complete(sandbox_dir: Path | str, scope: str | None = None) -> bool:
 def store_checkpoint_complete(sandbox_dir: Path | str) -> bool:
     path = Path(sandbox_dir) / "store.db"
     try:
-        return path.is_file() and path.stat().st_size > 0
+        return path_is_file(path) and path_for_io(path).stat().st_size > 0
     except OSError:
         return False
 

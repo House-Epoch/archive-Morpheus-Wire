@@ -2683,6 +2683,26 @@ def _spend_block_reason(exc: HTTPException) -> str | None:
     return reason if reason in _ABSORBABLE_SPEND_BLOCKS else None
 
 
+async def _initial_outline_command_allows_catchup(project_id: str) -> bool:
+    """Catch-up repairs an accepted command; source submission is not a command."""
+    if not project_id.startswith("project_"):
+        return True
+    owner_user_id = str(current_request_user_ctx().get("id") or "")
+    persistence = get_pipeline_jobs_persistence(supabase_http_client)
+    read = getattr(persistence, "get_initial_storyatom_launch_intent", None)
+    if not owner_user_id or not callable(read):
+        return False
+    try:
+        intent = await read(project_id=project_id, owner_user_id=owner_user_id)
+    except Exception as exc:
+        log("PipelineCatchup", "Initial launch command could not be confirmed; no job scheduled",
+            project_id=project_id, error_type=type(exc).__name__)
+        return False
+    # Claimed/invoked commands already belong to the worker recovery contract.
+    # A read or a source edit must not mint another paid attempt.
+    return isinstance(intent, dict) and intent.get("state") == "accepted"
+
+
 async def _ensure_pipeline_catchup(project_id: str) -> None:
     _assert_project(project_id)
     # Debounce FIRST. This gate used to sit ~100 lines lower, after
@@ -3019,6 +3039,8 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         return
 
     job_name, target_phase = next_target
+    if job_name == "atom_outline" and not await _initial_outline_command_allows_catchup(project_id):
+        return
     if _queue_execution_enabled():
         # A user Stop parks the row and waits for an explicit Resume. Checked
         # BEFORE the failed-job guard because a cancel in flight
@@ -3115,6 +3137,12 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     try:
         await _spawn_pipeline_phase_job(job_name, target_phase, **_pipeline_spawn_kwargs(job_name, target_phase))
     except HTTPException as exc:
+        if (job_name == "atom_outline" and exc.status_code == 409
+                and isinstance(exc.detail, dict)
+                and exc.detail.get("error") == "storyatom_initial_publication_blocked"):
+            log("PipelineCatchup", "Initial command is worker-owned or stopped; no new queue row",
+                project_id=project_id, reason=exc.detail.get("reason"))
+            return
         _blocked_reason = _spend_block_reason(exc)
         if _blocked_reason is None:
             raise
@@ -3161,6 +3189,8 @@ async def _repair_approval_frontier_if_needed(project_id: str) -> bool:
     if next_target is None:
         return False
     job_name, target_phase = next_target
+    if job_name == "atom_outline" and not await _initial_outline_command_allows_catchup(project_id):
+        return False
     failed_job = await _failed_queue_job(project_id, job_name)
     if failed_job is not None and await _failed_job_still_blocks_catchup(
         project_id, job_name, failed_job
@@ -3180,6 +3210,10 @@ async def _repair_approval_frontier_if_needed(project_id: str) -> bool:
             **_pipeline_spawn_kwargs(job_name, target_phase),
         )
     except HTTPException as exc:
+        if (job_name == "atom_outline" and exc.status_code == 409
+                and isinstance(exc.detail, dict)
+                and exc.detail.get("error") == "storyatom_initial_publication_blocked"):
+            return False
         blocked = _spend_block_reason(exc)
         if blocked is None:
             raise
@@ -5645,7 +5679,10 @@ async def _spawn_pipeline_phase_job(
                 skipped=sync_result.get("skipped", 0),
             )
 
-            if job_name == "atom_outline" and project_id.startswith("project_"):
+            initial_launch = job_name == "atom_outline" and project_id.startswith("project_")
+            launch_request_id = None
+            launch_intent = None
+            if initial_launch:
                 if not _owner_user_id:
                     raise HTTPException(
                         status_code=401,
@@ -5660,12 +5697,8 @@ async def _spawn_pipeline_phase_job(
                 # launch. Supabase snapshots the ready project and confirmed
                 # assets after scaffold sync; retries reuse the same immutable
                 # record and changed inputs conflict instead of replacing it.
-                launch_request_id = str(
-                    uuid.uuid5(
-                        uuid.NAMESPACE_URL,
-                        f"morpheuswire:storyatom-initial-launch:{project_id}:atom_outline:v1",
-                    )
-                )
+                from persistence.pipeline_jobs import initial_storyatom_launch_request_id
+                launch_request_id = initial_storyatom_launch_request_id(project_id)
                 launch_intent = await persistence.create_storyatom_launch_intent(
                     project_id=project_id,
                     owner_user_id=str(_owner_user_id),
@@ -5693,32 +5726,77 @@ async def _spawn_pipeline_phase_job(
             # ensures we never hit this branch for a dead-lettered row, so
             # a reset here is safe: a new enqueue is by definition a fresh
             # work item regardless of prior history on the same job_key.
+            queue_payload = {
+                "phaseNumbers": phases,
+                **retry_payload,
+                **revision_payload,
+                "cancelRequested": False,
+                "correlation_id": dispatch_correlation_id,
+                "skeletonOnly": bool(skeleton_only),
+                "forcePhase6Regeneration": force_phase6_regeneration,
+                "worker_origin": _resolve_worker_origin(),
+                "dispatch_revision": _service_build_revision(),
+                "dispatch_revision_pin_released": not pin_dispatch_revision,
+                "economy_hold_id": _economy_hold_id,
+            }
+            if initial_launch:
+                publish = getattr(persistence, "publish_initial_storyatom_job", None)
+                if not callable(publish):
+                    raise HTTPException(503, "Atomic Story Atom launch publication is unavailable")
+                publication = await publish(
+                    project_id=project_id, owner_user_id=str(_owner_user_id),
+                    launch_request_id=str(launch_request_id),
+                    intent_id=str(launch_intent["id"]), payload=queue_payload,
+                    message=queue_message, progress=int(job.get("progress") or 0),
+                    active_phase=int(job.get("activePhase") or active_phase),
+                    owner_email=_owner_email or None,
+                    expected_authoring_revision=resolved_authoring_revision or None,
+                )
+                outcome = publication.get("outcome") if isinstance(publication, dict) else None
+                published_job = publication.get("job") if isinstance(publication, dict) else None
+                if outcome not in {"published", "replayed", "worker_owned", "blocked"}:
+                    raise HTTPException(503, "Story Atom launch publication was not confirmed")
+                if outcome != "published" and _economy_hold_id:
+                    await _release_unattached_spawn_hold(
+                        _economy_hold_id, project_id=project_id, job_name=job_name,
+                        expected_authoring_revision=resolved_authoring_revision or None,
+                    )
+                if outcome == "blocked" or not isinstance(published_job, dict):
+                    raise HTTPException(status_code=409, detail={
+                        "error": "storyatom_initial_publication_blocked",
+                        "reason": publication.get("reason") or "job_unavailable",
+                        "projectId": project_id,
+                    })
+                if outcome == "worker_owned" and published_job.get("status") == "queued":
+                    raise HTTPException(status_code=409, detail={
+                        "error": "storyatom_initial_publication_blocked",
+                        "reason": publication.get("reason") or "worker_owned",
+                        "projectId": project_id,
+                    })
+                # Read back the winning durable row. A lost ACK or a racing
+                # worker must not appear as this request's new queued attempt.
+                job.update(
+                    status=str(published_job.get("status") or ""),
+                    progress=int(published_job.get("progress") or 0),
+                    message=str(published_job.get("message") or ""),
+                    activePhase=int(published_job.get("active_phase") or 0),
+                    targetPhase=int(published_job.get("target_phase") or target_phase),
+                )
+                winning_payload = published_job.get("payload")
+                job["correlationId"] = (
+                    winning_payload.get("correlation_id")
+                    if isinstance(winning_payload, dict) else None
+                )
+                log("Queue", "Initial Story Atom command publication reconciled",
+                    project_id=project_id, outcome=outcome, status=job["status"])
+                return job
             await persistence.update_pipeline_job(
-                project_id=project_id,
-                job_key=job_name,
-                status="queued",
-                progress=int(job.get("progress") or 0),
-                message=queue_message,
+                project_id=project_id, job_key=job_name, status="queued",
+                progress=int(job.get("progress") or 0), message=queue_message,
                 active_phase=int(job.get("activePhase") or active_phase),
-                target_phase=target_phase,
-                cancel_requested=False,
-                payload={
-                    "phaseNumbers": phases,
-                    **retry_payload,
-                    **revision_payload,
-                    "cancelRequested": False,
-                    "correlation_id": dispatch_correlation_id,
-                    "skeletonOnly": bool(skeleton_only),
-                    "forcePhase6Regeneration": force_phase6_regeneration,
-                    "worker_origin": _resolve_worker_origin(),
-                    "dispatch_revision": _service_build_revision(),
-                    "dispatch_revision_pin_released": not pin_dispatch_revision,
-                    "economy_hold_id": _economy_hold_id,
-                },
-                payload_drop_keys=retry_payload_drop_keys,
-                worker_name="",
-                attempt_count=0,
-                next_eligible_at=None,
+                target_phase=target_phase, cancel_requested=False,
+                payload=queue_payload, payload_drop_keys=retry_payload_drop_keys,
+                worker_name="", attempt_count=0, next_eligible_at=None,
                 expected_authoring_revision=resolved_authoring_revision or None,
                 retry_scope_revision=resolved_retry_revision or None,
             )

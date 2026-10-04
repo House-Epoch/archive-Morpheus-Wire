@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from types import SimpleNamespace
 
 import pytest
 
@@ -101,6 +102,47 @@ def _set_paused(monkeypatch: pytest.MonkeyPatch, row: dict[str, Any] | None) -> 
 
     monkeypatch.setattr(server, "_paused_queue_job", _paused)
     monkeypatch.setattr(server, "_any_paused_queue_job", _any)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", [None, "accepted", "claimed", "invocation_authorized", "unavailable"])
+async def test_initial_source_poll_only_repairs_an_existing_unclaimed_command(catchup_harness, state):
+    harness = catchup_harness
+    patch = harness["monkeypatch"]
+    patch.setattr(server, "_next_pipeline_target", lambda *args, **kwargs: ("atom_outline", 1))
+    patch.setattr(server, "current_request_user_ctx", lambda: {"id": "owner_1"})
+    reads = []
+    async def read(**kwargs):
+        reads.append(kwargs)
+        if state == "unavailable":
+            raise RuntimeError("unavailable")
+        return None if state is None else {"state": state}
+    patch.setattr(server, "get_pipeline_jobs_persistence",
+                  lambda _client: SimpleNamespace(get_initial_storyatom_launch_intent=read))
+    _set_paused(patch, None)
+    # Polls from a second instance/reload do not authorize a first run. An
+    # accepted explicit command can recover its interrupted queue publication.
+    await server._ensure_pipeline_catchup("project_1")
+    assert harness["spawned"] == ([("atom_outline", 1)] if state == "accepted" else [])
+    assert reads == [{"project_id": "project_1", "owner_user_id": "owner_1"}]
+
+
+@pytest.mark.asyncio
+async def test_initial_catchup_absorbs_worker_owned_publication_race(catchup_harness):
+    patch = catchup_harness["monkeypatch"]
+    patch.setattr(server, "_next_pipeline_target", lambda *args, **kwargs: ("atom_outline", 1))
+    patch.setattr(server, "current_request_user_ctx", lambda: {"id": "owner_1"})
+    async def read(**_kwargs):
+        return {"state": "accepted"}
+    patch.setattr(server, "get_pipeline_jobs_persistence",
+                  lambda _client: SimpleNamespace(get_initial_storyatom_launch_intent=read))
+    async def raced(*_args, **_kwargs):
+        raise server.HTTPException(status_code=409, detail={
+            "error": "storyatom_initial_publication_blocked", "reason": "invocation_authorized"})
+    patch.setattr(server, "_spawn_pipeline_phase_job", raced)
+    _set_paused(patch, None)
+    await server._ensure_pipeline_catchup("project_1")
+    assert catchup_harness["spawned"] == []
 
 
 @pytest.mark.asyncio

@@ -211,3 +211,79 @@ async def test_generated_clip_accounting_rehydrates_exact_cloud_measurement():
         await service._clip_accounting({'project_id': 'project', 'user_id': 'owner'},
             {**record, 'timing': {**record['timing'], 'returned_duration_ms': 5000}},
             source, 'clip-one')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('observed', [None, {}, {'total': True, 'accepted': True},
+    {'total': 1, 'accepted': 0}, {'total': 0, 'accepted': 0},
+    {'total': 2, 'accepted': 2}, {'total': 1, 'accepted': '1'}])
+async def test_current_output_rejects_missing_or_inexact_observer_proof_before_media_reads(observed):
+    owner, run_id = str(uuid4()), str(uuid4())
+    context = {'mode': 'ms.director', 'revision_stamp': {},
+               'authoring_revision': 'current', 'refs': {}}
+    snapshot = {'run': {'run_id': run_id, 'project_id': 'project',
+        'owner_user_id': owner, 'context_reference': {}, 'context': context},
+        'revision_stamp': {}, 'clips': []}
+    moments = {'moments': [{'id': str(uuid4()), 'generated_media_id': str(uuid4())}]}
+    async def rpc(name, args):
+        if name == 'morpheuswire_director_moment_snapshot':
+            return moments
+        if name == 'morpheuswire_director_video_decision_snapshot':
+            return {'decisions': []}
+        assert args == {'p_run_id': run_id, 'p_owner_user_id': owner, 'p_stage': 'frames'}
+        return observed
+    cloud = Cloud(b'')
+    cloud.describe = AsyncMock()
+    service = _service(SimpleNamespace(rpc=rpc), cloud)
+    service._snapshot = AsyncMock(return_value=snapshot)
+    service._json = AsyncMock(return_value=context)
+    with pytest.raises(ProductionOutputError, match='exact accepted observation proofs'):
+        await service.current(project_id='project', user_id=owner)
+    cloud.describe.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_empty_planned_output_requires_exact_zero_proof_counts_and_remains_incomplete():
+    owner, run_id = str(uuid4()), str(uuid4())
+    context = {'mode': 'ms.director', 'revision_stamp': {},
+               'authoring_revision': 'current', 'refs': {}}
+    snapshot = {'run': {'run_id': run_id, 'project_id': 'project',
+        'owner_user_id': owner, 'context_reference': {}, 'context': context},
+        'revision_stamp': {}, 'clips': [], 'clip_lane': None}
+    async def rpc(name, _args):
+        return {'morpheuswire_director_moment_snapshot': {'moments': [], 'finished': False},
+            'morpheuswire_director_video_decision_snapshot': {'decisions': []},
+            'morpheuswire_observed_generated_progress': {'total': 0, 'accepted': 0}}[name]
+    service = _service(SimpleNamespace(rpc=rpc), Cloud(b''))
+    service._snapshot = AsyncMock(return_value=snapshot)
+    service._json = AsyncMock(return_value=context)
+    output = await service.current(project_id='project', user_id=owner)
+    assert not output['frames_complete'] and not output['clips_complete']
+
+
+@pytest.mark.asyncio
+async def test_export_rechecks_observation_proofs_even_when_output_fingerprint_is_unchanged(tmp_path):
+    from pipeline.production.board import digest
+    owner, run_id = str(uuid4()), str(uuid4())
+    snapshot = {'run': {'run_id': run_id}, 'clips': []}
+    moments = {'moments': [{'generated_media_id': str(uuid4())}]}
+    decisions = {'decisions': []}
+    projection = _frame_projection(Cloud(_image_bytes()))
+    projection['fingerprint'] = digest({'production': snapshot,
+        'director_moments': moments, 'video_decisions': decisions})
+    async def rpc(name, _args):
+        return {'morpheuswire_director_moment_snapshot': moments,
+            'morpheuswire_director_video_decision_snapshot': decisions,
+            'morpheuswire_observed_generated_progress': {'total': 1, 'accepted': 0}}[name]
+    cloud = Cloud(b'')
+    cloud.read = AsyncMock()
+    cloud.put = AsyncMock()
+    service = _service(SimpleNamespace(rpc=rpc), cloud)
+    service._snapshot = AsyncMock(return_value=snapshot)
+    scratch = tmp_path / 'export'
+    with pytest.raises(ProductionOutputError, match='exact accepted observation proofs'):
+        await service.export(project_id='project', user_id=owner, projection=projection,
+                             kind='images', destination=scratch)
+    assert not scratch.exists()
+    cloud.read.assert_not_awaited()
+    cloud.put.assert_not_awaited()

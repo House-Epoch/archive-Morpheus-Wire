@@ -17,6 +17,7 @@ import logging
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable, Mapping
+from core.windows_path import path_read_text
 
 LOGGER = logging.getLogger(__name__)
 
@@ -420,7 +421,7 @@ def inspect_graph(
 
 def _json_has_nonempty_rows(path: Path, *keys: str) -> bool:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path_read_text(path))
     except (OSError, UnicodeError, json.JSONDecodeError):
         return False
     if isinstance(payload, list):
@@ -468,7 +469,7 @@ def _offline_script_cids(sandbox_dir: Path, scope: str) -> set[str]:
 def _authored_empty_cast(sandbox_dir: Path) -> bool:
     """True only when Story Atom's cast agent ran and declared no cast."""
     try:
-        report = json.loads((sandbox_dir / "run_report.json").read_text(encoding="utf-8"))
+        report = json.loads(path_read_text(sandbox_dir / "run_report.json"))
     except (OSError, UnicodeError, json.JSONDecodeError, TypeError):
         return False
     for wave in report.get("waves") or []:

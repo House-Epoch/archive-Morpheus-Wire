@@ -10,11 +10,13 @@ project and the working 2026-07-26 one.
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from pathlib import Path
 from typing import Any
 
 from pipeline.ensemble.spec import PIPELINE_ENGINE
 from workers.supabase_pipeline_worker import _gate_fact_success_contract_issues
+import pytest
 
 
 def _issues(project_dir: Path, **kwargs: Any) -> list[str]:
@@ -107,3 +109,30 @@ def test_native_gate_context_is_best_effort(monkeypatch) -> None:
     assert _native_gate_unresolved_context(Path("unused"), object(), "deliverable_lanes") == ""
     # Facts without a lane map stay silent rather than recomputing recovery.
     assert _native_gate_unresolved_context(Path("unused"), object(), "beats_compiled") == ""
+
+
+@pytest.mark.parametrize('scopes,frames,pages,passes', [
+    (['film', 'comic'], False, True, False),
+    (['film', 'comic'], True, False, False),
+    (['film', 'comic'], True, True, True),
+    (['film'], False, True, False),
+    (['film'], True, False, True),
+    (['comic'], False, True, True),
+])
+def test_frame_terminal_contract_requires_each_configured_scope(
+    tmp_path, monkeypatch, scopes, frames, pages, passes,
+):
+    import pipeline.storyatom.graph_handle as graph_module
+    import workers.supabase_pipeline_worker as worker
+    source = tmp_path / 'source_files'
+    source.mkdir()
+    (source / 'onboarding_config.json').write_text(json.dumps({
+        'projectScope': scopes[0], 'projectScopes': scopes}), encoding='utf-8')
+    facts = {'references_complete': True, 'beats_compiled': True,
+        'frames_rendered': frames, 'has_pages': pages,
+        'clips_complete': False, 'pages_rendered': False}
+    monkeypatch.setattr(graph_module, 'open_story_atom_graph', lambda _path:
+        SimpleNamespace(ready=True, gate_facts=lambda: facts))
+    monkeypatch.setattr(worker, '_native_gate_unresolved_context', lambda *_args: '')
+    issues = _issues(tmp_path, operation='frame_generation')
+    assert (not issues) is passes

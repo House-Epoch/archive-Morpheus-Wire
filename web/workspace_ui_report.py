@@ -49,6 +49,20 @@ def _count_manifest_marker_blocks(project_dir: Path, marker: str) -> int:
     return count
 
 
+def _story_atom_graph_authoritative(project_dir: Path, graph: dict[str, Any]) -> bool:
+    if any(
+        isinstance(graph.get(key), dict) and bool(graph[key])
+        for key in ("world", "cast", "locations", "props", "scenes", "beats", "frames", "dialogue")
+    ):
+        return True
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        return bool(open_story_atom_graph(project_dir).ready)
+    except Exception:  # noqa: BLE001 - legacy projects still use their manifest fallback
+        return False
+
+
 def classify_ui_gate(path: str) -> str:
     text = str(path or "").lower()
     if "/concept" in text:
@@ -110,8 +124,13 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
     )
     graph_scene_count = len(graph.get("scenes") or {}) if isinstance(graph.get("scenes"), dict) else 0
     graph_beats = graph.get("beats") if isinstance(graph.get("beats"), dict) else {}
+    graph_authoritative = _story_atom_graph_authoritative(project_dir, graph)
     # Hermetic skeleton uses ///Beats blocks before a graph exists.
-    beat_count = max(len(graph_beats), _count_manifest_marker_blocks(project_dir, "///Beats"))
+    beat_count = (
+        len(graph_beats)
+        if graph_authoritative
+        else max(len(graph_beats), _count_manifest_marker_blocks(project_dir, "///Beats"))
+    )
     beat_records = list(graph_beats.values())
     script_ready = bool(beat_records) and all(
         isinstance(record, dict)
@@ -158,9 +177,18 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         "frameIntentCount": frame_intent_count,
         "expectedFrameCount": expected_frame_count,
         "dialogueNodeCount": len(graph.get("dialogue") or {}) if isinstance(graph.get("dialogue"), dict) else 0,
-        "skeletonCastCount": _count_manifest_marker_blocks(project_dir, "///Cast"),
-        "skeletonLocationCount": _count_manifest_marker_blocks(project_dir, "///Locations"),
-        "skeletonPropCount": _count_manifest_marker_blocks(project_dir, "///Props"),
+        "skeletonCastCount": (
+            len(_graph_registry(graph, "cast"))
+            if graph_authoritative else _count_manifest_marker_blocks(project_dir, "///Cast")
+        ),
+        "skeletonLocationCount": (
+            len(_graph_registry(graph, "locations"))
+            if graph_authoritative else _count_manifest_marker_blocks(project_dir, "///Locations")
+        ),
+        "skeletonPropCount": (
+            len(_graph_registry(graph, "props"))
+            if graph_authoritative else _count_manifest_marker_blocks(project_dir, "///Props")
+        ),
     }
 
 

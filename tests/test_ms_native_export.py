@@ -197,10 +197,15 @@ async def test_cloud_export_retains_old_bytes_and_rehydrates_native_master(tmp_p
     identity = {'project_id': 'test-project', 'user_id': db.user}
     run_id = str(uuid4())
     revision = {'story_revision': 'story-1', 'board_revision': 'board-1'}
-    production_snapshot = {'run': {'run_id': run_id, 'project_id': identity['project_id']}}
+    production_snapshot = {'run': {'run_id': run_id, 'project_id': identity['project_id']}, 'clips': []}
     moment_snapshot, video_snapshot = {'moments': []}, {'decisions': []}
 
     async def rpc(name, _args):
+        if name == 'morpheuswire_observed_generated_progress':
+            # Synthetic accepted authority for this FFmpeg/storage unit test;
+            # actual observer admission is exercised by PostgreSQL smoke.
+            count = len(production_snapshot['clips']) if _args['p_stage'] == 'clips' else 0
+            return {'total': count, 'accepted': count}
         return {'morpheuswire_production_output_snapshot': production_snapshot,
             'morpheuswire_director_moment_snapshot': moment_snapshot,
             'morpheuswire_director_video_decision_snapshot': video_snapshot}[name]
@@ -219,6 +224,8 @@ async def test_cloud_export_retains_old_bytes_and_rehydrates_native_master(tmp_p
         rows.append({'id': 'clip-'+str(index+1), 'scene_id': 'scene-1', 'sequence': index+1,
             'generated_media_id': str(uuid4()), 'artifact': artifact,
             'delivery': measured['delivery'], 'measured_media': measured['measured_media']})
+        production_snapshot['clips'].append({'clip_id': rows[-1]['id'],
+            'generated_media_id': rows[-1]['generated_media_id']})
     projection = {'format': 'ms.production_output/v1', 'project_id': identity['project_id'],
         'run_id': run_id, 'revision_stamp': revision,
         'fingerprint': digest({'production': production_snapshot, 'director_moments': moment_snapshot,

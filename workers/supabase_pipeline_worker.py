@@ -2597,6 +2597,89 @@ async def _publish_atom_outline_review_artifacts(
     }
 
 
+async def _publish_script_creative_output(
+    persistence: Any,
+    project_dir: Path,
+    *,
+    project_id: str,
+    owner_user_id: str,
+    input_authoring_revision: str,
+    heartbeat: Callable[[], Awaitable[bool]],
+) -> dict[str, Any]:
+    """Bind script authoring to the deterministic Creative Output read model."""
+    from core.windows_path import path_for_io
+    from pipeline.storyatom.adapter import current_authoring_revision, project_scope
+    from pipeline.storyatom.authoring_checkpoint import stage3_authorship_complete
+    from pipeline.storyatom.outline_artifacts import materialize_creative_output
+    from pipeline.storyatom.v15_graph import find_sandbox_dir, load_project_graph
+
+    rel = "creative_output/creative_output.md"
+    if project_dir.name != project_id or not owner_user_id:
+        raise ValueError("terminal_bind_script_identity_mismatch")
+    bucket = str(persistence.settings.asset_bucket or "")
+    if not bucket:
+        raise ValueError("terminal_bind_script_bucket_missing")
+    output_revision = str(current_authoring_revision(project_dir) or "").strip()
+    if not output_revision:
+        raise ValueError("terminal_bind_script_revision_missing")
+    sandbox = find_sandbox_dir(project_dir)
+    scope = project_scope(project_dir)
+    if sandbox is None or not stage3_authorship_complete(sandbox, scope):
+        raise ValueError("terminal_bind_script_authorship_incomplete")
+    graph = load_project_graph(sandbox)
+    if not isinstance(graph, dict) or not graph.get("nodes"):
+        raise ValueError("terminal_bind_script_graph_unavailable")
+    materialized = materialize_creative_output(project_dir, graph)
+    if scope == "trailer":
+        script_count = int(materialized.get("cutCount") or 0)
+    elif scope == "comic":
+        script_count = int(materialized.get("pageCount") or 0) + int(materialized.get("panelCount") or 0)
+    else:
+        script_count = int(materialized.get("beatCount") or 0)
+    if script_count < 1:
+        raise ValueError("terminal_bind_script_projection_empty")
+
+    if not await heartbeat():
+        raise ProjectFenceOwnershipLost("project fence lost before script publication")
+    if str(current_authoring_revision(project_dir) or "").strip() != output_revision:
+        raise ValueError("terminal_bind_script_revision_changed")
+    body = path_for_io(project_dir / rel).read_bytes()
+    checksum = hashlib.sha256(body).hexdigest()
+    if not body.strip() or checksum != materialized.get("sha256") or len(body) != materialized.get("bytes"):
+        raise ValueError("terminal_bind_script_projection_mismatch")
+    row = await persistence.ensure_asset_synced(project_dir, rel)
+    if (
+        not isinstance(row, dict)
+        or not str(row.get("id") or "").strip()
+        or str(row.get("checksum_sha256") or "") != checksum
+        or int(row.get("byte_size") or 0) != len(body)
+        or row.get("project_id") != project_id
+        or row.get("logical_path") != rel
+        or row.get("storage_bucket") != bucket
+        or row.get("storage_object_path") != f"{project_id}/{rel}"
+    ):
+        raise ValueError(f"terminal_bind_script_publication_mismatch: {rel}")
+    if not await heartbeat():
+        raise ProjectFenceOwnershipLost("project fence lost after script publication")
+    if str(current_authoring_revision(project_dir) or "").strip() != output_revision:
+        raise ValueError("terminal_bind_script_revision_changed")
+    return {
+        "operation": "script_generation",
+        "projectId": project_id,
+        "ownerUserId": owner_user_id,
+        "inputAuthoringRevision": input_authoring_revision,
+        "outputAuthoringRevision": output_revision,
+        "scope": scope,
+        "projection": materialized,
+        "artifacts": {
+            rel: {
+                "assetId": row["id"], "sha256": checksum, "bytes": len(body),
+                "bucket": bucket, "objectPath": row["storage_object_path"],
+            }
+        },
+    }
+
+
 def _media_job_empty_progress_contract_issues(
     job_key: str,
     payload: dict[str, Any] | None,
@@ -2948,9 +3031,9 @@ def _gate_fact_success_contract_issues(
             native_fact = {
                 "references_rendered": bool(facts["references_complete"]),
                 "beats_compiled": bool(facts["beats_compiled"]),
-                "frames_rendered": bool(
-                    facts["frames_rendered"] or facts["has_pages"]
-                ),
+                "frames_rendered": (
+                    not renders_video or bool(facts["frames_rendered"])
+                ) and (not renders_comic or bool(facts["has_pages"])),
                 "deliverable_lanes": (
                     not renders_video or bool(facts["clips_complete"])
                 ) and (not renders_comic or bool(facts["pages_rendered"])),
@@ -10173,6 +10256,7 @@ async def _run_claimed_job_body(
     success_contract_failed = False
     gate_retry_targets: list[str] = []
     outline_output_receipt: dict[str, Any] | None = None
+    script_output_receipt: dict[str, Any] | None = None
 
     stdout_task = asyncio.create_task(
         _stream_subprocess_output(
@@ -11119,6 +11203,52 @@ async def _run_claimed_job_body(
                     job_key=job_key,
                 )
 
+        if effective_returncode == 0 and job_key == "script_generation":
+            try:
+                still_owned = await _heartbeat_claimed_job(
+                    persistence,
+                    job,
+                    project_id=project_id,
+                    job_key=job_key,
+                    progress=99,
+                    message="Publishing Creative Output review artifact",
+                    active_phase=target_phase,
+                    target_phase=target_phase,
+                )
+                if not still_owned:
+                    raise ProjectFenceOwnershipLost(
+                        f"project fence lost before script publication for {project_id}/{job_key}"
+                    )
+                script_output_receipt = await _publish_script_creative_output(
+                    persistence,
+                    project_dir,
+                    project_id=project_id,
+                    owner_user_id=str(owner_user_id or ""),
+                    input_authoring_revision=str(expected_authoring_revision or ""),
+                    heartbeat=lambda: _heartbeat_claimed_job(
+                        persistence, job, project_id=project_id, job_key=job_key,
+                        progress=99, message="Publishing Creative Output review artifact",
+                        active_phase=target_phase, target_phase=target_phase,
+                    ),
+                )
+            except ProjectFenceOwnershipLost:
+                raise
+            except Exception as exc:
+                effective_returncode = 1
+                success_contract_failed = True
+                script_summary = (
+                    "FAIL: script_generation terminal review artifact publication failed: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+                stdout_tail.append(script_summary)
+                log_exception(
+                    LOGGER,
+                    "worker_script_generation_terminal_bind_failed",
+                    exc,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
+
         # Media-phase gate contracts. This MUST run before the
         # sync_project_tree(unlink_uploaded=True) below, so a failed contract
         # does not first delete the local media the heal path would need.
@@ -11277,6 +11407,8 @@ async def _run_claimed_job_body(
             )
             if outline_output_receipt is not None:
                 final_payload["outlineOutputReceipt"] = outline_output_receipt
+            if script_output_receipt is not None:
+                final_payload["scriptOutputReceipt"] = script_output_receipt
             clear_replicate_retry_window(final_payload)
             # Success resets the breaker. If we left a stale count, the NEXT
             # queued run would trip quarantine on a job that's now healthy.
@@ -11314,6 +11446,8 @@ async def _run_claimed_job_body(
                     "freed_bytes": int(sync_result.get("freed_bytes") or 0),
                     "listing_status": listing_fields.get("status"),
                     "listing_progress": listing_fields.get("progress"),
+                    **({"outline_materialization": outline_output_receipt} if outline_output_receipt is not None else {}),
+                    **({"script_output_receipt": script_output_receipt} if script_output_receipt is not None else {}),
                 },
             )
             # The project now waits on a person: start the reminder clock

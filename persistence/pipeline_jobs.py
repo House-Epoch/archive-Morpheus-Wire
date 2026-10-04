@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import time
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
@@ -328,6 +329,11 @@ _PAYLOAD_READ_FAILED = object()
 LOGGER = logging.getLogger("persistence.pipeline_jobs")
 
 
+def initial_storyatom_launch_request_id(project_id: str) -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_URL,
+                         f"morpheuswire:storyatom-initial-launch:{project_id}:atom_outline:v1"))
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -342,15 +348,78 @@ class PipelineJobs(GraphSnapshots):
     async def create_storyatom_launch_intent(
         self, *, project_id: str, owner_user_id: str, launch_request_id: str
     ) -> dict[str, Any] | None:
-        data = await self.rpc(
-            "create_morpheuswire_storyatom_launch_intent",
-            {
-                "p_project_id": project_id,
-                "p_owner_user_id": owner_user_id,
-                "p_launch_request_id": launch_request_id,
-            },
-        )
+        payload = {
+            "p_project_id": project_id,
+            "p_owner_user_id": owner_user_id,
+            "p_launch_request_id": launch_request_id,
+        }
+        try:
+            data = await self.rpc("create_morpheuswire_storyatom_launch_intent", payload)
+        except Exception as exc:
+            # Two explicit clicks can both see the intent absent. The loser
+            # may receive the unique-key conflict after the winner commits;
+            # rerun the canonical RPC once so it compares the immutable input
+            # revision and returns the winner, or its real stale-input error.
+            if (getattr(exc, "database_code", None) != "23505"
+                    or "storyatom_launch_idempotency_conflict" in str(exc)):
+                raise
+            data = await self.rpc("create_morpheuswire_storyatom_launch_intent", payload)
         return self._single_rpc_row(data)
+
+    async def get_initial_storyatom_launch_intent(
+        self, *, project_id: str, owner_user_id: str
+    ) -> dict[str, Any] | None:
+        """Read the existing owner command; never manufacture launch authority."""
+        request_id = initial_storyatom_launch_request_id(project_id)
+        rows = await self.select_rows(
+            "morpheuswire_storyatom_launch_intents",
+            columns="id,project_id,owner_user_id,launch_request_id,job_key,contract_version,state",
+            filters={"project_id": f"eq.{project_id}", "owner_user_id": f"eq.{owner_user_id}",
+                     "launch_request_id": f"eq.{request_id}", "job_key": "eq.atom_outline", "limit": "2"},
+        )
+        if rows == []:
+            return None
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            raise ValueError("storyatom_launch_command_read_unconfirmed")
+        row = rows[0]
+        expected = {"project_id": project_id, "owner_user_id": owner_user_id,
+                    "launch_request_id": request_id, "job_key": "atom_outline",
+                    "contract_version": "morpheus.storyatom_launch/v1"}
+        if not row.get("id") or any(row.get(key) != value for key, value in expected.items()):
+            raise ValueError("storyatom_launch_command_identity_mismatch")
+        try:
+            uuid.UUID(row["id"])
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("storyatom_launch_command_identity_mismatch") from exc
+        if row.get("state") not in {"accepted", "claimed", "invocation_authorized"}:
+            raise ValueError("storyatom_launch_command_state_invalid")
+        return row
+
+    async def publish_initial_storyatom_job(
+        self, *, project_id: str, owner_user_id: str, launch_request_id: str,
+        intent_id: str, payload: dict[str, Any], message: str, progress: int,
+        active_phase: int, owner_email: str | None = None,
+        expected_authoring_revision: str | None = None,
+    ) -> dict[str, Any]:
+        """Atomically publish or read the existing worker-owned initial job."""
+        data = await self.rpc("publish_morpheuswire_initial_storyatom_job", {
+            "p_project_id": project_id,
+            "p_owner_user_id": owner_user_id,
+            "p_launch_request_id": launch_request_id,
+            "p_intent_id": intent_id,
+            "p_payload": payload,
+            "p_message": message,
+            "p_progress": progress,
+            "p_active_phase": active_phase,
+            "p_owner_email": owner_email,
+            "p_expected_authoring_revision": expected_authoring_revision,
+        })
+        row = self._single_rpc_row(data)
+        if (not isinstance(row, dict) or row.get("outcome") not in
+                {"published", "replayed", "worker_owned", "blocked"}
+                or (row.get("job") is not None and not isinstance(row.get("job"), dict))):
+            raise ValueError("storyatom_initial_publication_unconfirmed")
+        return row
 
     async def claim_storyatom_launch_intent(
         self,

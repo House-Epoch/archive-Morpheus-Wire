@@ -1,6 +1,7 @@
 """Read exact stage-three completion from a hydrated vendor checkpoint."""
 from pathlib import Path
 import sqlite3
+from core.windows_path import path_for_io, path_is_file
 from pipeline.storyatom.publication_receipts import effective_calls, publication_frontier
 
 def _active_call(con: sqlite3.Connection) -> str:
@@ -27,7 +28,7 @@ def incomplete_authoring_frontier(
     barriers. Any newer incomplete call or stale earlier output moves/invalidates
     that frontier. Legacy checkpoints cannot authorize skipping paid work.
     """
-    if not (sandbox / 'store.db').is_file():
+    if not path_is_file(sandbox / 'store.db'):
         return None
     try:
         con = _readonly_checkpoint(sandbox / 'store.db')
@@ -63,7 +64,7 @@ def source_repair_frontier(sandbox: Path, waves: tuple[str, ...], scope: str | N
     Never use this shortcut to skip an unfinished paid prefix. Older checkpoint
     schemas simply cannot establish this recovery authority.
     """
-    if not (sandbox/'store.db').is_file():
+    if not path_is_file(sandbox/'store.db'):
         return None
     try:
         con = _readonly_checkpoint(sandbox/'store.db')
@@ -88,16 +89,25 @@ def source_repair_frontier(sandbox: Path, waves: tuple[str, ...], scope: str | N
 def _readonly_checkpoint(path: Path):
     # Windows hydrated scratch uses the extended-path prefix. It is a filesystem
     # prefix, not a URI authority; sqlite rejects file://%3F/... .
-    absolute = str(path.resolve())
-    if absolute.startswith('\\\\?\\'):
-        absolute = absolute[4:]
-    return sqlite3.connect(Path(absolute).as_uri()+'?mode=ro', uri=True)
+    # SQLite URI parsing treats the Win32 extended prefix as URI syntax. Use a
+    # short file URI only when it remains addressable; otherwise open the
+    # extended path directly and apply read-only/query-only mode on the handle.
+    absolute = path.resolve()
+    extended = path_for_io(absolute, force=True)
+    raw = str(extended)
+    if raw.startswith('\\\\?\\'):
+        if not path_is_file(extended):
+            raise sqlite3.OperationalError('Story Atom checkpoint is unavailable')
+        connection = sqlite3.connect(raw, uri=False)
+        connection.execute('PRAGMA query_only=ON')
+        return connection
+    return sqlite3.connect(absolute.as_uri()+'?mode=ro', uri=True)
 
 
 def preserved_chrono_frontier(sandbox: Path, waves: tuple[str, ...], scope: str | None):
-    if not (sandbox/'store.db').is_file() or '3' not in waves:
+    if not path_is_file(sandbox/'store.db') or '3' not in waves:
         return None
-    with (sandbox/'store.db').open('rb') as stream:
+    with path_for_io(sandbox/'store.db').open('rb') as stream:
         if stream.read(16) != b'SQLite format 3\x00':
             return None  # Non-Store artifacts cannot establish a publication shortcut.
     con = _readonly_checkpoint(sandbox/'store.db')
@@ -116,14 +126,16 @@ def stage3_authorship_complete(sandbox: Path, scope: str) -> bool:
     plans = {
         'comic': ('page_agent', 'panel_agent', 'page_'),
         'feature-length': ('scene_agent', 'beat_agent', 'scene_'),
+        'short-film': ('scene_agent', 'beat_agent', 'scene_'),
+        'full-feature': ('scene_agent', 'beat_agent', 'scene_'),
         'trailer': ('cuts_agent', None, 'cut_'),
     }
     if scope not in plans:
         return False
     path = sandbox/'store.db'
-    if not path.is_file():
+    if not path_is_file(path):
         return False
-    with path.open('rb') as stream:
+    with path_for_io(path).open('rb') as stream:
         if stream.read(16) != b'SQLite format 3\x00':
             return False
     first, second, prefix = plans[scope]
@@ -188,9 +200,9 @@ def unfinished_authorship(
     Later media failures must not invalidate a completed outline.
     """
     path = sandbox/'store.db'
-    if not path.is_file():
+    if not path_is_file(path):
         return ()
-    with path.open('rb') as stream:
+    with path_for_io(path).open('rb') as stream:
         if stream.read(16) != b'SQLite format 3\x00':
             return ()
     try:

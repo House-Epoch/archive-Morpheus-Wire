@@ -1,6 +1,9 @@
 import json
+import os
 import sqlite3
+import sys
 from types import SimpleNamespace
+from pathlib import Path
 
 import pytest
 
@@ -31,6 +34,28 @@ def test_complete_fanout_is_recovered_from_fresh_copied_checkpoint(checkpoint,tm
     shutil.copy2(checkpoint/'store.db',hydrated/'store.db')
     assert stage3_authorship_complete(hydrated,'comic')
     assert not stage3_authorship_complete(hydrated,'feature-length')
+
+
+@pytest.mark.skipif(os.name != "nt" or sys.version_info[:2] != (3, 12),
+                    reason="exercises SQLite access on a real Windows Python 3.12 long path")
+def test_readonly_checkpoint_opens_extended_path_without_uri_corruption(tmp_path: Path):
+    from core.windows_path import path_for_io
+    from pipeline.storyatom.authoring_checkpoint import _readonly_checkpoint
+
+    sandbox = tmp_path.joinpath(*(["checkpoint-segment-" + "x" * 32] * 5))
+    database = sandbox / "store.db"
+    assert len(str(database)) > 260
+    path_for_io(database.parent).mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(str(path_for_io(database))) as connection:
+        connection.execute("CREATE TABLE probe (value TEXT)")
+        connection.execute("INSERT INTO probe VALUES ('long-path-ok')")
+
+    connection = _readonly_checkpoint(database)
+    try:
+        assert connection.execute("SELECT value FROM probe").fetchone()[0] == "long-path-ok"
+        assert connection.execute("PRAGMA query_only").fetchone()[0] == 1
+    finally:
+        connection.close()
 
 
 @pytest.mark.parametrize('mutation', [

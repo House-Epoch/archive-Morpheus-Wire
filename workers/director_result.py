@@ -213,6 +213,19 @@ async def verify_director_result(persistence, *, project_id: str, user_id: str, 
     else:
         if not value.get('diagnostic_reference') and not row['context']['prerequisites']:
             raise ProductionRunError('Input wait must identify durable missing prerequisites or a diagnostic')
+    if value['status'] in {'generated', 'complete'} and binding['operation'] in {'frames', 'clips'}:
+        observed = await persistence.rpc('morpheuswire_observed_generated_progress', {
+            'p_run_id': binding['run_id'], 'p_owner_user_id': user_id,
+            'p_stage': binding['operation'],
+        })
+        if (not isinstance(observed, dict)
+                or type(observed.get('total')) is not int
+                or type(observed.get('accepted')) is not int
+                or observed['total'] != counts['done']
+                or observed['accepted'] != counts['done']):
+            raise ProductionRunError(
+                'Current generated media lacks exact accepted observer proof; '
+                'pause this run for operator reconciliation')
     diagnostic = None
     if value.get('diagnostic_reference'):
         artifact, raw = await runs.cloud.read(
