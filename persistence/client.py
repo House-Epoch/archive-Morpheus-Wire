@@ -61,6 +61,9 @@ class SupabaseSettings:
         service_role_key = str(os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
         if not url or not service_role_key:
             return None
+        from core.supabase_config import validate_supabase_environment
+
+        validate_supabase_environment()
         return cls(
             url=url,
             service_role_key=service_role_key,

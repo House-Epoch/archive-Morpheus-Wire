@@ -2516,6 +2516,9 @@ async def correlation_unhandled_exception_handler(
 
 @app.on_event("startup")
 async def startup_event() -> None:
+    from core.supabase_config import validate_supabase_environment
+
+    validate_supabase_environment()
     get_http_client()
     get_supabase_http_client()
     _require_env("SUPABASE_URL", SUPABASE_URL)
