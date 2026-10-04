@@ -256,6 +256,26 @@ def classify_job(
     stage = _JOB_TO_STAGE.get(operation, "")
     status = _text(row.get("status")).lower()
     codes = _job_codes(row)
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    terminal_outline = stage == "outline" and status in FAILED_JOB_STATUSES and (
+        payload.get("systemReconciliationRequired") is True
+        or payload.get("retryable") is False
+    )
+    if terminal_outline:
+        return JobClassification(
+            operation=operation,
+            stage=stage,
+            status=STATUS_FAILED_NONBLOCKING if completion_true else STATUS_FAILED_BLOCKING,
+            blocking=not completion_true,
+            retryable=False,
+            active=False,
+            reason_code="historical_failed_attempt" if completion_true else "system_reconciliation_required",
+            display_message=(
+                "An earlier attempt failed. The durable result later completed."
+                if completion_true else
+                "System reconciliation is required before this operation can be retried."
+            ),
+        )
 
     if any(token in codes for token in CREDIT_STOP_CODES):
         return JobClassification(

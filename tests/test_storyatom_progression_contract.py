@@ -317,6 +317,51 @@ def test_active_failed_required_work_is_blocking() -> None:
     assert snapshot.next_operation == "frame_generation"
 
 
+@pytest.mark.parametrize(
+    ("payload", "expected_retryable"),
+    [
+        ({"retryable": True}, True),
+        ({"retryable": False}, False),
+        ({}, True),
+        ({"systemReconciliationRequired": True}, False),
+    ],
+)
+def test_terminal_outline_launch_failure_respects_retry_authority(
+    payload: dict, expected_retryable: bool
+) -> None:
+    classified = classify_job(
+        _job("atom_outline", "error", payload=payload),
+        completion_true=False,
+    )
+    assert classified.status == STATUS_FAILED_BLOCKING
+    assert classified.blocking is True
+    assert classified.retryable is expected_retryable
+
+
+def test_later_stage_explicit_nonretryable_payload_keeps_existing_behavior() -> None:
+    classified = classify_job(
+        _job("frame_generation", "error", payload={"retryable": False}),
+        completion_true=False,
+    )
+    assert classified.status == STATUS_FAILED_BLOCKING
+    assert classified.retryable is True
+
+
+@pytest.mark.parametrize("cause", ["insufficient_credits", "cancelled"])
+@pytest.mark.parametrize("completion_true", [False, True])
+def test_terminal_outline_retry_authority_precedes_failure_labels(cause, completion_true) -> None:
+    classified = classify_job(
+        _job("atom_outline", "error", payload={
+            "failure_cause": cause, "retryable": False,
+            "systemReconciliationRequired": True,
+        }),
+        completion_true=completion_true,
+    )
+    assert classified.retryable is False
+    assert classified.blocking is not completion_true
+    assert classified.status == (STATUS_FAILED_NONBLOCKING if completion_true else STATUS_FAILED_BLOCKING)
+
+
 def test_credit_stop_is_not_a_generic_error() -> None:
     classified = classify_job(
         _job("video_generation", "error", waitReason="insufficient_credits"),
