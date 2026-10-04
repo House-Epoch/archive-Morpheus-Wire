@@ -751,6 +751,8 @@ class BaseHandler(ABC):
         is read from ``id`` or ``request_id`` — Replicate names it the first,
         xAI the second.
         """
+        from pipeline.media.reference_purchase import current_reference_purchase, purchase_id
+        reference = current_reference_purchase()
         trace = _trace_fields(extra_headers)
         metadata: dict[str, Any] = _media_generation_metadata(
             handler_name=self.handler_name,
@@ -803,6 +805,8 @@ class BaseHandler(ABC):
                 except (TypeError, ValueError):
                     pass
         metadata["per_call_multiplier"] = per_call_multiplier
+        if reference is not None:
+            metadata["reference_purchase_id"] = purchase_id(reference.billing_item_id)
 
         context = get_current_context() if get_current_context is not None else None
         _COST_TRACKER.record_replicate(
@@ -878,7 +882,17 @@ class BaseHandler(ABC):
         amplifying the outage.
         """
         headers = self._replicate_headers(extra_headers)
+        from pipeline.media.reference_purchase import current_reference_purchase, ReferencePurchase
+        reference = current_reference_purchase()
+        if reference is not None:
+            if get_persistence_client is None:
+                raise ProviderOutcomeUncertain("Reference purchase persistence is unavailable")
+            purchase = ReferencePurchase(get_persistence_client(), reference)
+            return await purchase.predict(self.client, model, pred_input, headers)
         context = get_current_context() if get_current_context is not None else None
+        if (str(getattr(context, "run_id", "") or "") == "reference_build"
+                or os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID") == "reference_build"):
+            raise ProviderOutcomeUncertain("Production References requires its canonical purchase binding")
         billing_item_id = str(getattr(context, "billing_item_id", "") or "").strip()
         since = None
         project_id = ""
@@ -1278,6 +1292,12 @@ class BaseHandler(ABC):
         extra_headers: dict[str, str] | None = None,
     ) -> dict:
         """Ensure a prediction reaches terminal state (poll if processing)."""
+        from pipeline.media.reference_purchase import current_reference_purchase, ReferencePurchase
+        reference = current_reference_purchase()
+        if reference is not None:
+            purchase = ReferencePurchase(get_persistence_client(), reference)
+            return await purchase.resolve(self.client, self._replicate_headers(extra_headers),
+                polls=POLL_MAX_ATTEMPTS, interval=POLL_INITIAL_INTERVAL_S)
         status = prediction.get("status", "")
         if status in ("succeeded", "failed", "canceled", "timeout"):
             return prediction
@@ -1421,6 +1441,11 @@ class BaseHandler(ABC):
         """
         route: ModelRoute = MODEL_ROUTES[handler_name]
         chain = [route.primary] + route.fallback
+        from pipeline.media.reference_purchase import current_reference_purchase
+        if current_reference_purchase() is not None:
+            if route.upscale:
+                raise ProviderOutcomeUncertain("Reference plan requires an unsupported paid upscale slot")
+            chain = [route.primary]
 
         last_error: dict | None = None
         last_model = chain[0]
@@ -1451,6 +1476,8 @@ class BaseHandler(ABC):
                     return prediction, model
 
                 # Failed — classify and decide whether to continue the chain
+                if current_reference_purchase() is not None:
+                    return prediction, model
                 error_msg = prediction.get("error", "") or ""
                 logs = prediction.get("logs", "") or ""
                 detail = prediction.get("error_detail")
@@ -1539,6 +1566,9 @@ class BaseHandler(ABC):
         the rescue also fails — ``resolution_used`` lets callers report
         whether the result was actually downshifted.
         """
+        from pipeline.media.reference_purchase import current_reference_purchase
+        if current_reference_purchase() is not None:
+            raise ProviderOutcomeUncertain("Reference replacement model purchase is not authorized")
         requested_resolution = str(pred_input.get("resolution") or "").upper()
         rescue_resolution = self._CAPACITY_RESCUE_DOWNSHIFTS.get(
             requested_resolution, requested_resolution
@@ -1587,6 +1617,9 @@ class BaseHandler(ABC):
         extra_headers: dict[str, str] | None = None,
     ) -> tuple[dict, str] | None:
         """Last-resort direct xAI image rescue after Banana-family failures."""
+        from pipeline.media.reference_purchase import current_reference_purchase
+        if current_reference_purchase() is not None:
+            raise ProviderOutcomeUncertain("Reference replacement provider purchase is not authorized")
         if error_detail.get("failure_type") not in {
             "UPSTREAM_TRANSIENT",
             "SAFETY_FILTER",
@@ -1671,16 +1704,26 @@ class BaseHandler(ABC):
         """
         from .models import BatchResult
 
+        from pipeline.media.reference_purchase import current_reference_purchase, current_reference_batch
+        reference_batch = current_reference_batch()
+        if reference_batch is not None and len(reference_batch) != len(inputs):
+            raise ProviderOutcomeUncertain("Reference batch billing identities do not match its children")
+        if current_reference_purchase() is not None and len(inputs) > 1:
+            raise ProviderOutcomeUncertain("A reference batch requires a separate real lease per child")
+
         semaphore = asyncio.Semaphore(max_concurrent)
 
-        async def _guarded(inp: Any) -> Any:
+        async def _guarded(index: int, inp: Any) -> Any:
             async with semaphore:
                 try:
-                    return await self.generate(inp)
+                    if reference_batch is None:
+                        return await self.generate(inp)
+                    with reference_batch[index].usage_context():
+                        return await self.generate(inp)
                 except Exception as exc:  # noqa: bare-except-ok
                     return self._make_error_output(inp, exc)
 
-        results = list(await asyncio.gather(*[_guarded(i) for i in inputs]))
+        results = list(await asyncio.gather(*[_guarded(index, item) for index, item in enumerate(inputs)]))
         succeeded = sum(1 for r in results if getattr(r, "success", False))
         return BatchResult(
             results=results,

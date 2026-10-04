@@ -11,7 +11,7 @@ import asyncio
 import hashlib
 import os
 import uuid
-from contextlib import nullcontext
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -254,10 +254,17 @@ class MediaItemLease:
     metadata: dict[str, Any] = field(default_factory=dict)
     _closed: bool = False
 
+    @contextmanager
     def usage_context(self):
         if not self.enabled or not self.item_charge_id:
-            return nullcontext()
-        return activate_usage_context(billing_item_id=self.item_charge_id)
+            yield
+            return
+        with ExitStack() as stack:
+            stack.enter_context(activate_usage_context(billing_item_id=self.item_charge_id))
+            if self.stage == "references" and self.metadata.get("reference_purchase"):
+                from pipeline.media.reference_purchase import activate_reference_purchase
+                stack.enter_context(activate_reference_purchase(self))
+            yield
 
     async def _routed_usage_cost(self, persistence: Any) -> tuple[float, int, dict[str, Any]]:
         try:
@@ -282,6 +289,18 @@ class MediaItemLease:
             raise MediaItemBillingError(
                 f"media item usage attribution unavailable: {self.item_id}"
             )
+        if self.stage == "references":
+            from pipeline.media.reference_purchase import ReferenceBinding, ReferencePurchase
+            purchase = ReferencePurchase(persistence, ReferenceBinding.from_lease(self))
+            bought = await purchase.step("read")
+            if bought.get("state") != "response_received" or bought.get("response_status") != "succeeded":
+                raise MediaItemBillingError("reference usage has no original terminal purchase")
+            if any((row.get("metadata") or {}).get("reference_purchase_id") != bought["id"]
+                or (row.get("metadata") or {}).get("prediction_id") != bought["provider_request_id"]
+                or (row.get("request_id") and row["request_id"] != bought["provider_request_id"])
+                or row.get("provider") != bought["provider"] or row.get("model") != bought["model"]
+                for row in rows):
+                raise MediaItemBillingError("reference usage differs from original purchase")
 
         from core.cost_router import route
 
@@ -291,9 +310,9 @@ class MediaItemLease:
                 f"media item usage is unpriceable: {self.item_id}"
             )
         request_ids = [
-            str(row.get("request_id") or "").strip()
+            str(row.get("request_id") or (row.get("metadata") or {}).get("prediction_id") or "").strip()
             for row in rows
-            if str(row.get("request_id") or "").strip()
+            if str(row.get("request_id") or (row.get("metadata") or {}).get("prediction_id") or "").strip()
         ]
         return (
             float(routed.billable_usd),
@@ -319,12 +338,18 @@ class MediaItemLease:
         if persistence is None:
             raise MediaItemBillingError("media item settlement persistence unavailable")
         routed_metadata: dict[str, Any] = {}
+        if self.stage == "references" and actual_cost_usd is not None:
+            raise MediaItemBillingError("reference settlement requires its observed usage ledger")
         if actual_cost_usd is None:
             try:
                 actual, settled_credits, routed_metadata = await self._routed_usage_cost(
                     persistence
                 )
             except MediaItemBillingError:
+                if self.stage == "references":
+                    # A bought reference with unknown usage stays unsettled.
+                    # The reserved ceiling is never evidence of actual spend.
+                    raise
                 durable = str(
                     artifact_content_hash or self.reconciled_artifact_hash or ""
                 ).strip()
@@ -343,6 +368,10 @@ class MediaItemLease:
             if not provider_request_id:
                 request_ids = routed_metadata.get("provider_request_ids") or []
                 provider_request_id = str(request_ids[-1] if request_ids else "") or None
+            if self.stage == "references":
+                request_ids = routed_metadata.get("provider_request_ids") or []
+                if len(set(request_ids)) != 1 or provider_request_id != request_ids[0]:
+                    raise MediaItemBillingError("reference settlement differs from its original provider identity")
         else:
             actual = max(0.0, float(actual_cost_usd))
             settled_credits = unit_credits_billed(actual)
@@ -378,6 +407,13 @@ class MediaItemLease:
         persistence = get_persistence_client()
         if persistence is None:
             raise MediaItemBillingError("media item release persistence unavailable")
+        if self.stage == "references" and self.metadata.get("reference_purchase"):
+            from pipeline.media.reference_purchase import ReferenceBinding, ReferencePurchase
+            purchase = ReferencePurchase(persistence, ReferenceBinding.from_lease(self))
+            row = await purchase.step("read")
+            if row.get("state") not in {"absent", "prepared"}:
+                # A replaceable lease cannot erase an ambiguous/accepted POST.
+                return {"reason": "purchase_pending", "item_charge_id": self.item_charge_id}
         result = await persistence.release_media_item(
             item_charge_id=self.item_charge_id,
             lease_token=self.lease_token,
@@ -486,6 +522,12 @@ async def reserve_media_item(
         ),
         **(metadata or {}),
     }
+    if stage == "references":
+        billing_metadata["reference_purchase"] = {
+            "project_id": project_id, "owner_user_id": user_id,
+            "usage_job_id": str(getattr(context, "usage_job_id", "") or "").strip(),
+            "source_revision": revision, "input_hash": _digest(input_hash),
+        }
     result = await persistence.reserve_media_item(
         authorization_id=str(authorization.get("id") or ""),
         user_id=user_id,
@@ -574,6 +616,11 @@ async def reserve_media_item(
                     "artifact_path": artifact_path,
                 }
             )
+            return reserved
+        if stage == "references":
+            # Recovery keeps the exact economic item and its purchase slot.
+            # It never releases/re-reserves to manufacture fresh POST authority.
+            reserved.metadata["reference_purchase_recovery"] = True
             return reserved
         stored_token = str(stored_metadata.get("fence_token") or "").strip()
         held_by_dead_attempt = bool(

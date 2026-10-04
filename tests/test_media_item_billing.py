@@ -80,8 +80,8 @@ def test_settlement_uses_usage_rows_attributed_to_the_item(
     async def run() -> None:
         lease = await billing.reserve_media_item(
             project_dir=tmp_path,
-            stage="references",
-            item_id="prop:prop_1:grid",
+            stage="frames",
+            item_id="frame:frame_1",
             input_hash="package-1",
             provider="replicate",
             model="google/nano-banana-2-lite",
