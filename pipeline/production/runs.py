@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Awaitable, Callable
 from uuid import UUID, uuid5
 
 from pipeline.directing.visual_capacity import (
@@ -25,6 +26,7 @@ MAX_JSON_BYTES = 16 * 1024 * 1024
 # Frame-to-frame production is autonomous.  Human review was never a real
 # production lane and must not be representable in a newly-created run.
 JOBS = {'production_prepare': 'prepare', 'frame_generation': 'frames', 'video_generation': 'clips'}
+NATIVE_QUEUE_CONTEXT_KEYS = frozenset({'worker_origin', 'dispatch_revision', 'dispatch_revision_pin_released'})
 
 
 def production_director_enabled() -> bool:
@@ -357,7 +359,97 @@ class ProductionRuns:
             'p_fence_token': str(UUID(fence_token)) if fence_token else None, 'p_fence_version': fence_version})
 
     async def dispatch(self, *, project_id: str, user_id: str, job_key: str, authoring_revision: str,
-                       run_id: str | None = None) -> dict | None:
+                       run_id: str | None = None, command_id: str | None = None,
+                       expected_version: int | None = None, approval_authority: dict | None = None,
+                       payload: dict | None = None,
+                       queue_context: Callable[[], dict] | None = None,
+                       before_admission: Callable[[], Awaitable[None]] | None = None) -> dict | None:
+        """Admit native work through SQL using the caller's frozen authority.
+
+        A journaled command is replayed before live run/version checks or grant
+        creation. The returned envelope exposes the actual current job and its
+        current admission, including obsolete/cancelled retries. This method
+        never writes a generic queue row or derives newer observed authority.
+        """
+        if job_key not in JOBS:
+            return await self.validate_dispatch(project_id=project_id, user_id=user_id,
+                job_key=job_key, authoring_revision=authoring_revision, run_id=run_id)
+        gate = 'timeline' if job_key == 'video_generation' else 'script'
+        if (not isinstance(approval_authority, dict) or not command_id or not run_id
+                or type(expected_version) is not int or expected_version < 1
+                or not isinstance(authoring_revision, str) or not authoring_revision
+                or approval_authority.get('required_gate') != gate
+                or type(approval_authority.get('revision')) is not int
+                or approval_authority['revision'] < 1
+                or not isinstance(approval_authority.get('source_assets'), list)):
+            raise ProductionRunError('native_dispatch_authority_required: use the observed checkpoint and production run')
+        try:
+            actor = str(UUID(user_id))
+            command = str(UUID(command_id))
+            run = str(UUID(run_id))
+            approved_command = str(UUID(approval_authority['command_id']))
+            frozen_payload = json.loads(canonical(payload if payload is not None else {}))
+            frozen_authority = json.loads(canonical(approval_authority))
+        except (KeyError, ValueError, TypeError, AttributeError) as exc:
+            raise ProductionRunError('native_dispatch_authority_required: explicit command UUIDs are required') from exc
+        if not isinstance(frozen_payload, dict):
+            raise ProductionRunError('native_dispatch_payload_invalid')
+        if ('approval_authority' in frozen_payload
+                and frozen_payload['approval_authority'] != frozen_authority):
+            raise ProductionRunError('native_dispatch_payload_authority_conflict')
+        frozen_payload['approval_authority'] = frozen_authority
+        previous = await self.client.select_rows('morpheuswire_native_dispatch_commands', filters={
+            'project_id': 'eq.' + project_id, 'actor_user_id': 'eq.' + actor,
+            'command_id': 'eq.' + command, 'limit': '1'}, columns='command_id,request')
+        if previous:
+            # Restore only trusted server routing metadata, never newer client
+            # approval/run/authoring inputs. SQL compares the complete request.
+            original = previous[0]['request']['payload']
+            for key in NATIVE_QUEUE_CONTEXT_KEYS:
+                if key not in frozen_payload and key in original:
+                    frozen_payload[key] = original[key]
+        elif queue_context is not None:
+            observed_queue_context = json.loads(canonical(queue_context()))
+            if not isinstance(observed_queue_context, dict) or set(observed_queue_context) != NATIVE_QUEUE_CONTEXT_KEYS:
+                raise ProductionRunError('native_dispatch_queue_context_required')
+            for key, value in observed_queue_context.items():
+                if key in frozen_payload and frozen_payload[key] != value:
+                    raise ProductionRunError('native_dispatch_payload_authority_conflict')
+                frozen_payload[key] = value
+        if (not isinstance(frozen_payload.get('worker_origin'), str) or not frozen_payload['worker_origin']
+                or not isinstance(frozen_payload.get('dispatch_revision'), str) or not frozen_payload['dispatch_revision']
+                or type(frozen_payload.get('dispatch_revision_pin_released')) is not bool):
+            raise ProductionRunError('native_dispatch_queue_context_required')
+        parameters = {'p_project_id': project_id, 'p_actor_user_id': actor,
+            'p_command_id': command, 'p_approval_command_id': approved_command,
+            'p_expected_approval_revision': frozen_authority['revision'], 'p_run_id': run,
+            'p_expected_run_version': expected_version, 'p_job_key': job_key,
+            'p_authoring_revision': authoring_revision, 'p_payload': frozen_payload}
+        # This read only chooses whether fresh external prerequisites may run.
+        # SQL remains the immutable identity/replay and queue mutation authority.
+        if not previous and before_admission is not None:
+            await before_admission()
+        receipt = await self.client.rpc('morpheuswire_dispatch_production_stage', parameters)
+        if (not isinstance(receipt, dict) or receipt.get('commandId') != command
+                or receipt.get('runId') != run or receipt.get('approval_authority') != frozen_authority
+                or type(receipt.get('dispatchCurrent')) is not bool
+                or type(receipt.get('replayed')) is not bool):
+            raise ProductionRunError('native_dispatch_receipt_invalid')
+        current = receipt.get('currentJob')
+        if current is not None and not isinstance(current, dict):
+            raise ProductionRunError('native_dispatch_receipt_invalid')
+        if receipt['dispatchCurrent'] and (not isinstance(current, dict)
+                or current.get('id') != receipt.get('jobId')
+                or current.get('status') not in {'queued', 'running'}
+                or current.get('cancel_requested')
+                or not isinstance(current.get('payload'), dict)
+                or current['payload'].get('native_dispatch_command_id') != command):
+            raise ProductionRunError('native_dispatch_receipt_invalid')
+        return receipt
+
+    async def validate_dispatch(self, *, project_id: str, user_id: str, job_key: str, authoring_revision: str,
+                                run_id: str | None = None) -> dict | None:
+        """Read-only prerequisite preview; does not admit work or spend."""
         if job_key not in JOBS:
             if await self.current(project_id=project_id, user_id=user_id):
                 raise ProductionRunError('End the current production plan before changing source, references or media style')

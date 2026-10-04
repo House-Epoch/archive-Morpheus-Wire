@@ -804,13 +804,25 @@ def _edit_preset_payloads(project_dir: Path, frame_id: str | None) -> list[dict[
     return payloads
 
 
-def register_media_tools_routes(app: FastAPI) -> None:
+def register_media_tools_routes(app: FastAPI, *, checkpoint_edits: Any = None) -> None:
     # Imports are local to dodge gateway_app ↔ routes circular-import risk
     # during module load. Resolved at registration time.
     from web.gateway_app import (
         require_authenticated_user,
         resolve_authorized_project_dir,
     )
+
+    @app.get("/bridge/projects/{project_id}/edit-workspace")
+    async def bridge_edit_workspace(project_id: str, request: Request) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        actor = str(user.get("id") or "")
+        if not actor:
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        if checkpoint_edits is None:
+            raise HTTPException(409, detail={"code": "human_edit_publication_unavailable"})
+        project_dir = await resolve_authorized_project_dir(actor, project_id)
+        return await checkpoint_edits.paired_workspace(project_id=project_id, actor_user_id=actor,
+            project_dir=project_dir)
 
     @app.post(
         "/bridge/projects/{project_id}/operations/mass_edit",
@@ -822,32 +834,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         body: MassEditBridgeRequest,
     ) -> dict[str, Any]:
         user = await require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-        owner_email = str(user.get("email") or "")
-        if not owner_user_id:
-            raise HTTPException(status_code=401, detail="missing user id")
-
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-
-        inp = MassEditInput(
-            project_id=project_id,
-            scope=body.scope,
-            chunk_size=body.chunk_size,
-        )
-        try:
-            job_key = await dispatch_mass_edit_job(
-                inp=inp,
-                project_dir=project_dir,
-                owner_user_id=owner_user_id,
-                owner_email=owner_email,
-            )
-        except RuntimeError as exc:
-            raise HTTPException(status_code=503, detail=str(exc))
-
-        return {
-            "job_id": job_key,
-            "status_url": f"/bridge/projects/{project_id}/operations/{job_key}",
-        }
+        if not user.get("id"):
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        raise HTTPException(409, detail={"code": "human_edit_paid_execution_binding_required",
+            "message": "This mutation requires registered publication or an admitted compiler job with a held execution fence."})
 
     @app.get("/bridge/projects/{project_id}/operations/{job_id}")
     async def bridge_get_operation_status(
@@ -919,15 +909,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         image: UploadFile = File(...),
     ) -> dict[str, Any]:
         user = await require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-        if not owner_user_id:
-            raise HTTPException(status_code=401, detail="missing user id")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-
-        return {
-            "frame_id": frame_id,
-            "asset": await _store_reference_upload(project_dir, frame_id, image),
-        }
+        if not user.get("id"):
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        raise HTTPException(409, detail={"code": "human_edit_paid_execution_binding_required",
+            "message": "This mutation requires registered publication or an admitted compiler job with a held execution fence."})
 
     @app.get("/bridge/projects/{project_id}/add-frame/reference-assets")
     async def bridge_list_add_frame_reference_assets(
@@ -978,15 +963,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         image: UploadFile = File(...),
     ) -> dict[str, Any]:
         user = await require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-        if not owner_user_id:
-            raise HTTPException(status_code=401, detail="missing user id")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-        context_id = _add_frame_reference_context(after_frame_id, before_frame_id)
-        return {
-            "context_id": context_id,
-            "asset": await _store_reference_upload(project_dir, context_id, image),
-        }
+        if not user.get("id"):
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        raise HTTPException(409, detail={"code": "human_edit_paid_execution_binding_required",
+            "message": "This mutation requires registered publication or an admitted compiler job with a held execution fence."})
 
     @app.post("/bridge/projects/{project_id}/frames/{frame_id}/edit")
     async def bridge_edit_frame(
@@ -996,65 +976,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         body: EditFrameRequest,
     ) -> dict[str, Any]:
         user = await require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-        if not owner_user_id:
-            raise HTTPException(status_code=401, detail="missing user id")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-
-        head_rel = frame_image_path(frame_id)
-        head_path = await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
-        replacement_size = _media_size_for_image_path(head_path)
-
-        sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
-        media_ref = MediaRef(
-            project_id=project_id,
-            media_id=f"frame:{frame_id}",
-            kind="image",
-            rel_path=head_rel,
-        )
-        async with httpx.AsyncClient(timeout=300.0) as http_client:
-            skill_result = await run_edit_media(
-                inp=EditMediaInput(
-                    media_ref=media_ref,
-                    user_prompt=body.user_prompt,
-                    reference_media_refs=_reference_media_refs(project_id, body.reference_rel_paths),
-                    size=replacement_size,
-                ),
-                project_dir=project_dir,
-                sidecar_url=sidecar_url,
-                http_client=http_client,
-            )
-        outcome = commit_chunk_edits(
-            project_dir,
-            [EditPair(head_rel_path=head_rel, new_artifact_rel_path=skill_result.output_rel_path)],
-        )
-        if outcome.failed_pairs:
-            raise HTTPException(
-                status_code=500,
-                detail=f"commit failed: {outcome.failed_pairs[0][1]}",
-            )
-        await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
-        await record_revision_event(
-            project_id=project_id,
-            media_id=f"frame:{frame_id}",
-            head_rel_path=head_rel,
-            owner_user_id=owner_user_id,
-            local_rel_path=head_rel,
-            prompt=body.user_prompt,
-            model=skill_result.model,
-            prediction_id=skill_result.prediction_id,
-            manifest_commit_id=outcome.commit_id,
-            origin="media_tools",
-        )
-        return _frame_mutation_response(
-            project_dir=project_dir,
-            frame_id=frame_id,
-            head_rel=head_rel,
-            artifact_id=skill_result.artifact_id,
-            prediction_id=skill_result.prediction_id,
-            model=skill_result.model,
-            manifest_commit_id=outcome.commit_id,
-        )
+        if not user.get("id"):
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        raise HTTPException(409, detail={"code": "human_edit_paid_execution_binding_required",
+            "message": "This mutation requires registered publication or an admitted compiler job with a held execution fence."})
 
     @app.post("/bridge/projects/{project_id}/frames/{frame_id}/regenerate")
     async def bridge_regenerate_frame(
@@ -1064,75 +989,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         body: RegenerateFrameRequest,
     ) -> dict[str, Any]:
         user = await require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-        if not owner_user_id:
-            raise HTTPException(status_code=401, detail="missing user id")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-
-        head_rel = frame_image_path(frame_id)
-        head_path = await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
-        replacement_size = _media_size_for_image_path(head_path)
-
-        prompt = body.prompt or _frame_prompt_from_timeline(project_id, project_dir, frame_id)
-        if not prompt:
-            raise HTTPException(
-                status_code=400,
-                detail=f"frame {frame_id} has no prompt; pass prompt explicitly in the request body",
-            )
-
-        sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
-        media_ref = MediaRef(
-            project_id=project_id,
-            media_id=f"frame:{frame_id}",
-            kind="image",
-            rel_path=head_rel,
-        )
-        async with httpx.AsyncClient(timeout=300.0) as http_client:
-            skill_result = await run_regenerate_media(
-                inp=RegenerateMediaInput(
-                    media_ref=media_ref,
-                    prompt=prompt,
-                    reuse_seed=body.reuse_seed,
-                    seed=body.seed,
-                    reference_media_refs=_reference_media_refs(project_id, body.reference_rel_paths),
-                    size=replacement_size,
-                ),
-                project_dir=project_dir,
-                sidecar_url=sidecar_url,
-                http_client=http_client,
-            )
-        outcome = commit_chunk_edits(
-            project_dir,
-            [EditPair(head_rel_path=head_rel, new_artifact_rel_path=skill_result.output_rel_path)],
-        )
-        if outcome.failed_pairs:
-            raise HTTPException(
-                status_code=500,
-                detail=f"commit failed: {outcome.failed_pairs[0][1]}",
-            )
-        await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
-        await record_revision_event(
-            project_id=project_id,
-            media_id=f"frame:{frame_id}",
-            head_rel_path=head_rel,
-            owner_user_id=owner_user_id,
-            local_rel_path=head_rel,
-            prompt=prompt,
-            model=skill_result.model,
-            prediction_id=skill_result.prediction_id,
-            manifest_commit_id=outcome.commit_id,
-            origin="media_tools",
-        )
-        return _frame_mutation_response(
-            project_dir=project_dir,
-            frame_id=frame_id,
-            head_rel=head_rel,
-            artifact_id=skill_result.artifact_id,
-            prediction_id=skill_result.prediction_id,
-            model=skill_result.model,
-            manifest_commit_id=outcome.commit_id,
-            prompt_used=prompt,
-        )
+        if not user.get("id"):
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        raise HTTPException(409, detail={"code": "human_edit_paid_execution_binding_required",
+            "message": "This mutation requires registered publication or an admitted compiler job with a held execution fence."})
 
     @app.post("/bridge/projects/{project_id}/frames/{frame_id}/revert")
     async def bridge_revert_frame(
@@ -1142,35 +1002,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         body: RevertFrameRequest,
     ) -> dict[str, Any]:
         user = await require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-        if not owner_user_id:
-            raise HTTPException(status_code=401, detail="missing user id")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-
-        head_rel = frame_image_path(frame_id)
-        media_ref = MediaRef(
-            project_id=project_id,
-            media_id=f"frame:{frame_id}",
-            kind="image",
-            rel_path=head_rel,
-        )
-        result = run_revert_media(
-            inp=RevertMediaInput(media_ref=media_ref, steps_back=body.steps_back),
-            project_dir=project_dir,
-        )
-        if not result.reverted:
-            raise HTTPException(status_code=404, detail="no revisions available to revert")
-        await _sync_committed_head(project_dir, result.head_rel_path)
-        try:
-            invalidate_workspace_snapshot_cache(project_dir)
-        except Exception:  # noqa: bare-except-ok
-            pass
-        return {
-            "frame_id": frame_id,
-            "head_rel_path": result.head_rel_path,
-            "revisions_remaining": result.revisions_remaining,
-            "reverted": True,
-        }
+        if not user.get("id"):
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        raise HTTPException(409, detail={"code": "human_edit_paid_execution_binding_required",
+            "message": "This mutation requires registered publication or an admitted compiler job with a held execution fence."})
 
     @app.post("/bridge/projects/{project_id}/clips/{frame_id}/extend")
     async def bridge_extend_clip(
@@ -1180,63 +1015,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         body: ExtendClipRequest,
     ) -> dict[str, Any]:
         user = await require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-        if not owner_user_id:
-            raise HTTPException(status_code=401, detail="missing user id")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-
-        head_rel = frame_video_path(frame_id)
-        await _require_media_head(project_dir, head_rel, f"clip {frame_id} has no head video")
-
-        sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
-        media_ref = MediaRef(
-            project_id=project_id,
-            media_id=f"frame:{frame_id}",
-            kind="video",
-            rel_path=head_rel,
-        )
-        async with httpx.AsyncClient(timeout=600.0) as http_client:
-            skill_result = await run_extend_clip(
-                inp=ExtendClipInput(
-                    media_ref=media_ref,
-                    extend_seconds=body.extend_seconds,
-                    prompt=body.prompt,
-                ),
-                project_dir=project_dir,
-                sidecar_url=sidecar_url,
-                http_client=http_client,
-            )
-        outcome = commit_chunk_edits(
-            project_dir,
-            [EditPair(head_rel_path=head_rel, new_artifact_rel_path=skill_result.output_rel_path)],
-        )
-        if outcome.failed_pairs:
-            raise HTTPException(
-                status_code=500,
-                detail=f"commit failed: {outcome.failed_pairs[0][1]}",
-            )
-        await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
-        await record_revision_event(
-            project_id=project_id,
-            media_id=f"frame:{frame_id}",
-            head_rel_path=head_rel,
-            owner_user_id=owner_user_id,
-            local_rel_path=head_rel,
-            prompt=body.prompt,
-            model=skill_result.model,
-            prediction_id=skill_result.prediction_id,
-            manifest_commit_id=outcome.commit_id,
-            origin="media_tools",
-        )
-        return {
-            "frame_id": frame_id,
-            "head_rel_path": head_rel,
-            "artifact_id": skill_result.artifact_id,
-            "prediction_id": skill_result.prediction_id,
-            "model": skill_result.model,
-            "added_seconds": skill_result.added_seconds,
-            "manifest_commit_id": outcome.commit_id,
-        }
+        if not user.get("id"):
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        raise HTTPException(409, detail={"code": "human_edit_paid_execution_binding_required",
+            "message": "This mutation requires registered publication or an admitted compiler job with a held execution fence."})
 
     @app.get("/bridge/projects/{project_id}/frames/{frame_id}/revisions")
     async def bridge_list_frame_revisions(
@@ -1287,26 +1069,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         request: Request,
     ) -> dict[str, Any]:
         user = await require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-        if not owner_user_id:
-            raise HTTPException(status_code=401, detail="missing user id")
-        if index < 0 or index >= 3:
-            raise HTTPException(status_code=400, detail="index must be 0..2")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-        head_rel = frame_image_path(frame_id)
-        result = restore_revision_at_index(project_dir, head_rel, index)
-        if result is None:
-            raise HTTPException(status_code=404, detail=f"rev_{index} not present")
-        await _sync_committed_head(project_dir, head_rel)
-        try:
-            invalidate_workspace_snapshot_cache(project_dir)
-        except Exception:  # noqa: bare-except-ok
-            pass
-        return {
-            "frame_id": frame_id,
-            "head_rel_path": head_rel,
-            "restored_index": index,
-        }
+        if not user.get("id"):
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        raise HTTPException(409, detail={"code": "human_edit_paid_execution_binding_required",
+            "message": "This mutation requires registered publication or an admitted compiler job with a held execution fence."})
 
     @app.post("/bridge/projects/{project_id}/frames/{frame_id}/upload")
     async def bridge_upload_frame_image(
@@ -1315,55 +1081,34 @@ def register_media_tools_routes(app: FastAPI) -> None:
         request: Request,
         image: UploadFile = File(...),
     ) -> dict[str, Any]:
+        from web.checkpoint_edit_publication import require_edit_command, require_edit_authority
         user = await require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-        if not owner_user_id:
-            raise HTTPException(status_code=401, detail="missing user id")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-
-        head_rel = frame_image_path(frame_id)
-        head_path = project_dir / head_rel
-        head_path.parent.mkdir(parents=True, exist_ok=True)
-
-        # Write upload to a temporary artifact path then commit via the
-        # standard archive+promote flow so revisions are preserved.
-        suffix = Path(image.filename or "upload.png").suffix or ".png"
-        artifact_rel = f"frames/composed/{frame_id}_upload_{uuid4().hex[:8]}{suffix}"
-        artifact_path = project_dir / artifact_rel
-        artifact_path.parent.mkdir(parents=True, exist_ok=True)
-        artifact_path.write_bytes(await image.read())
-
-        outcome = commit_chunk_edits(
-            project_dir,
-            [EditPair(head_rel_path=head_rel, new_artifact_rel_path=artifact_rel)],
+        actor = str(user.get("id") or "")
+        if not actor:
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        command = require_edit_command(request.headers.get("X-Morpheus-Command-Id"))
+        authority = require_edit_authority(request.headers.get("X-Morpheus-Edit-Authority"))
+        if checkpoint_edits is None:
+            raise HTTPException(409, detail={"code": "human_edit_publication_unavailable"})
+        project_dir = await resolve_authorized_project_dir(actor, project_id)
+        from web.gateway_write_leases import (
+            implicit_session_id, session_id_from_request, upsert_write_lease,
+            writer_lease_conflict_response,
         )
-        if outcome.failed_pairs:
-            raise HTTPException(
-                status_code=500,
-                detail=f"commit failed: {outcome.failed_pairs[0][1]}",
-            )
-        await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
-        invalidate_workspace_snapshot_cache(project_dir)
-        await record_revision_event(
-            project_id=project_id,
-            media_id=f"frame:{frame_id}",
-            head_rel_path=head_rel,
-            owner_user_id=owner_user_id,
-            local_rel_path=head_rel,
-            prompt=None,
-            model=None,
-            prediction_id=None,
-            manifest_commit_id=outcome.commit_id,
-            origin="upload",
-        )
-        image_url = project_file_url(project_dir, head_rel)
-        return {
-            "frame_id": frame_id,
-            "head_rel_path": head_rel,
-            "image_url": image_url,
-            "thumbnail_url": image_url,
-            "manifest_commit_id": outcome.commit_id,
-        }
+        session_id = session_id_from_request(request) or implicit_session_id(actor)
+        lease = upsert_write_lease(project_id, actor, str(user.get("email") or ""),
+            session_id, claim_if_missing=True, renew=True)
+        if lease is not None and not lease.is_owned_by(actor, session_id):
+            return writer_lease_conflict_response(project_id, actor, session_id, lease)
+        result = await checkpoint_edits.publish(project_id=project_id, actor_user_id=actor,
+            project_dir=project_dir, command_id=command, operation="upload",
+            payload={"frameId": frame_id, "filename": image.filename or ".png"},
+            expected_authority=authority, content=await image.read())
+        image_url = result["value"]["imageUrl"]
+        # The immutable SQL publication receipt identifies the edit. It is
+        # never presented as a legacy local manifest/archive commit.
+        return {"frame_id": frame_id, "image_url": image_url, "thumbnail_url": image_url,
+            "command_id": command, "publication_receipt": result["receipt"]}
 
     @app.post("/bridge/projects/{project_id}/frames/add")
     async def bridge_add_frame(
@@ -1372,42 +1117,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         body: AddFrameRequest,
     ) -> dict[str, Any]:
         user = await require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-        if not owner_user_id:
-            raise HTTPException(status_code=401, detail="missing user id")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-        sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
-        async with httpx.AsyncClient(timeout=180.0) as http_client:
-            result = await run_add_frame(
-                inp=AddFrameInput(
-                    project_id=project_id,
-                    prompt=body.prompt,
-                    after_frame_id=body.after_frame_id,
-                    before_frame_id=body.before_frame_id,
-                    size=body.size,
-                    reference_media_refs=_reference_media_refs(project_id, body.reference_rel_paths),
-                ),
-                project_dir=project_dir,
-                sidecar_url=sidecar_url,
-                http_client=http_client,
-            )
-        await _sync_add_frame_outputs(
-            project_dir,
-            output_rel_path=result.output_rel_path,
-            inserted_in_manifest=result.inserted_in_manifest,
-        )
-        return {
-            "frame_id": result.frame_id,
-            "output_rel_path": result.output_rel_path,
-            "sequence_index": result.sequence_index,
-            "artifact_id": result.artifact_id,
-            "prediction_id": result.prediction_id,
-            "model": result.model,
-            "after_frame_id": result.after_frame_id,
-            "before_frame_id": result.before_frame_id,
-            "inserted_in_manifest": result.inserted_in_manifest,
-            "inserted_in_graph": result.inserted_in_graph,
-        }
+        if not user.get("id"):
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        raise HTTPException(409, detail={"code": "human_edit_paid_execution_binding_required",
+            "message": "This mutation requires registered publication or an admitted compiler job with a held execution fence."})
 
     @app.post("/bridge/projects/{project_id}/media/transform")
     async def bridge_transform_media(
@@ -1416,72 +1129,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         body: TransformMediaRequest,
     ) -> dict[str, Any]:
         user = await require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-        if not owner_user_id:
-            raise HTTPException(status_code=401, detail="missing user id")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-
-        # Resolve the source ref. Two input modes:
-        #   - frame_id + media_kind  → conventional head path
-        #   - source_rel_path        → any file under project_dir
-        if body.frame_id:
-            rel_path = (
-                frame_image_path(body.frame_id)
-                if body.media_kind == "image"
-                else frame_video_path(body.frame_id)
-            )
-            media_id = f"frame:{body.frame_id}"
-            media_kind = body.media_kind
-        elif body.source_rel_path:
-            rel_path = body.source_rel_path
-            media_id = f"path:{body.source_rel_path}"
-            media_kind = body.media_kind
-        else:
-            raise HTTPException(
-                status_code=400,
-                detail="either frame_id or source_rel_path is required",
-            )
-
-        await _require_media_head(project_dir, rel_path, f"source missing: {rel_path}")
-        source_ref = MediaRef(
-            project_id=project_id,
-            media_id=media_id,
-            kind=media_kind,
-            rel_path=rel_path,
-        )
-        try:
-            result: TransformMediaResult = run_transform_media(
-                inp=TransformMediaInput(
-                    media_ref=source_ref,
-                    kind=body.kind,
-                    target_aspect=body.target_aspect,
-                    aspect_mode=body.aspect_mode,
-                    pad_color=body.pad_color,
-                    target_video_codec=body.target_video_codec,
-                    keep_audio=body.keep_audio,
-                    target_audio_codec=body.target_audio_codec,
-                    target_image_format=body.target_image_format,
-                    image_quality=body.image_quality,
-                    thumbnail_at_seconds=body.thumbnail_at_seconds,
-                    thumbnail_width=body.thumbnail_width,
-                ),
-                project_dir=project_dir,
-            )
-        except FileNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=str(exc))
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail=str(exc))
-        await _sync_committed_head(project_dir, result.output_rel_path)
-        return {
-            "kind": result.kind,
-            "source_rel_path": source_ref.rel_path,
-            "output_rel_path": result.output_rel_path,
-            "output_size_bytes": result.output_size_bytes,
-            "output_media_id": result.output_media_ref.media_id,
-            "output_media_kind": result.output_media_ref.kind,
-        }
+        if not user.get("id"):
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        raise HTTPException(409, detail={"code": "human_edit_paid_execution_binding_required",
+            "message": "This mutation requires registered publication or an admitted compiler job with a held execution fence."})
 
     @app.get("/bridge/projects/{project_id}/media/edit-presets")
     async def bridge_list_edit_presets(
@@ -1509,90 +1160,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
         body: ReframeMediaRequest,
     ) -> dict[str, Any]:
         user = await require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-        if not owner_user_id:
-            raise HTTPException(status_code=401, detail="missing user id")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-
-        head_rel = frame_image_path(body.frame_id)
-        await _require_media_head(project_dir, head_rel, f"frame image missing: {head_rel}")
-        source_ref = MediaRef(
-            project_id=project_id,
-            media_id=f"frame:{body.frame_id}",
-            kind="image",
-            rel_path=head_rel,
-        )
-        sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
-        try:
-            async with httpx.AsyncClient(timeout=900.0) as http_client:
-                result: ReframeMediaResult = await run_reframe_media(
-                    inp=ReframeMediaInput(
-                        media_ref=source_ref,
-                        pan_degrees=body.pan_degrees,
-                        tilt_degrees=body.tilt_degrees,
-                        zoom_factor=body.zoom_factor,
-                        target_aspect=body.target_aspect,
-                        mode=body.mode,
-                    ),
-                    project_dir=project_dir,
-                    sidecar_url=sidecar_url,
-                    http_client=http_client,
-                )
-        except FileNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=str(exc))
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail=str(exc))
-
-        manifest_commit_id = ""
-        if result.path_used != "camera_resolve" and result.output_rel_path:
-            # Commit the reframed output onto the frame head (prior archived).
-            outcome = commit_chunk_edits(
-                project_dir,
-                [
-                    EditPair(
-                        head_rel_path=head_rel,
-                        new_artifact_rel_path=result.output_rel_path,
-                    )
-                ],
-            )
-            if outcome.failed_pairs:
-                raise HTTPException(
-                    status_code=500,
-                    detail=f"reframe commit failed: {outcome.failed_pairs[0][1]}",
-                )
-            manifest_commit_id = outcome.commit_id
-            await sync_media_commit_to_cloud(project_dir, outcome.committed_pairs)
-            await record_revision_event(
-                project_id=project_id,
-                media_id=f"frame:{body.frame_id}",
-                head_rel_path=head_rel,
-                owner_user_id=owner_user_id,
-                local_rel_path=head_rel,
-                prompt=None,
-                model=result.model,
-                prediction_id=result.prediction_id,
-                manifest_commit_id=manifest_commit_id,
-                origin="media_tools",
-            )
-        try:
-            invalidate_workspace_snapshot_cache(project_dir)
-        except Exception:  # noqa: bare-except-ok
-            pass
-        image_url = project_file_url(project_dir, head_rel)
-        return {
-            "frame_id": body.frame_id,
-            "head_rel_path": head_rel,
-            "path_used": result.path_used,
-            "marked_dirty": result.marked_dirty,
-            "output_rel_path": result.output_rel_path,
-            "manifest_commit_id": manifest_commit_id,
-            "prediction_id": result.prediction_id,
-            "model": result.model,
-            "image_url": image_url,
-            "thumbnail_url": image_url,
-        }
+        if not user.get("id"):
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        raise HTTPException(409, detail={"code": "human_edit_paid_execution_binding_required",
+            "message": "This mutation requires registered publication or an admitted compiler job with a held execution fence."})
 
     @app.post("/bridge/projects/{project_id}/clips/transition")
     async def bridge_transition_clips(
@@ -1601,89 +1172,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
         body: TransitionClipsRequest,
     ) -> dict[str, Any]:
         user = await require_authenticated_user(request)
-        owner_user_id = str(user.get("id") or "")
-        if not owner_user_id:
-            raise HTTPException(status_code=401, detail="missing user id")
-        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-
-        left_rel = frame_video_path(body.left_frame_id)
-        right_rel = frame_video_path(body.right_frame_id)
-        for rel in (left_rel, right_rel):
-            await _require_media_head(project_dir, rel, f"clip missing: {rel}")
-
-        left_ref = MediaRef(
-            project_id=project_id, media_id=f"frame:{body.left_frame_id}",
-            kind="video", rel_path=left_rel,
-        )
-        right_ref = MediaRef(
-            project_id=project_id, media_id=f"frame:{body.right_frame_id}",
-            kind="video", rel_path=right_rel,
-        )
-        sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
-        try:
-            async with httpx.AsyncClient(timeout=900.0) as http_client:
-                result = await run_transition_clips(
-                    inp=TransitionClipsInput(
-                        left_clip=left_ref,
-                        right_clip=right_ref,
-                        duration_seconds=body.duration_seconds,
-                        user_prompt=body.user_prompt,
-                    ),
-                    project_dir=project_dir,
-                    sidecar_url=sidecar_url,
-                    http_client=http_client,
-                )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail=str(exc))
-        except FileNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=str(exc))
-        # Commit both source clips with their woven halves so the
-        # transition material now sits in between them in the timeline.
-        try:
-            outcome = await _commit_and_sync_transition_outputs(
-                project_dir,
-                left_head_rel_path=left_rel,
-                right_head_rel_path=right_rel,
-                new_left_rel_path=result.new_left_rel_path,
-                new_right_rel_path=result.new_right_rel_path,
-                transition_rel_path=result.transition_rel_path,
-            )
-        except RuntimeError as exc:
-            raise HTTPException(
-                status_code=500,
-                detail=f"transition commit failed: {exc}",
-            ) from exc
-        # Audit-log both displaced heads — one event per source clip.
-        for frame_id, head_rel in (
-            (body.left_frame_id, left_rel),
-            (body.right_frame_id, right_rel),
-        ):
-            await record_revision_event(
-                project_id=project_id,
-                media_id=f"frame:{frame_id}",
-                head_rel_path=head_rel,
-                owner_user_id=owner_user_id,
-                local_rel_path=head_rel,
-                prompt=body.user_prompt or None,
-                model=result.model,
-                prediction_id=result.prediction_id,
-                manifest_commit_id=outcome.commit_id,
-                origin="media_tools",
-            )
-        return {
-            "output_rel_path": result.transition_rel_path,
-            "transition_rel_path": result.transition_rel_path,
-            "left_head_rel_path": left_rel,
-            "right_head_rel_path": right_rel,
-            "new_left_rel_path": result.new_left_rel_path,
-            "new_right_rel_path": result.new_right_rel_path,
-            "prediction_id": result.prediction_id,
-            "model": result.model,
-            "duration_seconds_requested": result.duration_seconds_requested,
-            "transition_duration_seconds": result.transition_duration_seconds,
-            "left_duration_seconds": result.left_duration_seconds,
-            "right_duration_seconds": result.right_duration_seconds,
-            "manifest_commit_id": outcome.commit_id,
-        }
+        if not user.get("id"):
+            raise HTTPException(401, detail={"code": "human_edit_authenticated_actor_required"})
+        raise HTTPException(409, detail={"code": "human_edit_paid_execution_binding_required",
+            "message": "This mutation requires registered publication or an admitted compiler job with a held execution fence."})

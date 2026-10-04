@@ -2,6 +2,8 @@
 // Exposes all I/O paths for backend wiring
 
 import { CHAT_FETCH_TIMEOUT_MS, correlationIdOf, fetchWithTimeout } from '../lib/fetchWithTimeout';
+import { clearObservedEdits, observeEditWorkspace, publishObservedEdit, publishNativeStage,
+  type EditAuthoritySnapshot, type EditObservation } from './checkpointEdits';
 
 /** `RequestInit` plus an optional per-request deadline (defaults live in fetchWithTimeout). */
 type ApiRequestInit = RequestInit & { timeoutMs?: number };
@@ -405,6 +407,7 @@ export function configureBackendBaseForProject(projectId: string, apiUrl: string
 }
 
 export function setApiAccessToken(token: string | null): void {
+  if (apiAccessToken !== (token && token.trim() ? token.trim() : null)) clearObservedEdits();
   apiAccessToken = token && token.trim() ? token.trim() : null;
 }
 
@@ -413,6 +416,7 @@ export function getApiAccessToken(): string | null {
 }
 
 export function setApiShareToken(token: string | null): void {
+  clearObservedEdits();
   apiShareToken = token && token.trim() ? token.trim() : null;
 }
 
@@ -1909,6 +1913,23 @@ export function workspaceGatewayIsProven(projectId: string): boolean {
 
 export const WorkspaceAPI = {
   get: async (projectId: string, signal?: AbortSignal): Promise<WorkspaceSnapshot> => {
+    if (!apiShareToken) {
+      try {
+        const pair = await fetchApi<{ workspace: WorkspaceSnapshot; authority: EditAuthoritySnapshot }>(
+          `/bridge/projects/${encodeURIComponent(projectId)}/edit-workspace`, { signal });
+        if (pair.workspace?.project?.id !== projectId) throw new Error('Edit workspace project mismatch');
+        const snapshot = await normalizeWorkspace(pair.workspace);
+        observeEditWorkspace(projectId, pair.authority, snapshot.timelineFrames || [], snapshot.dialogueBlocks || []);
+        workspaceGatewayProven.add(projectId);
+        workspaceGatewayFailures.delete(projectId);
+        return snapshot;
+      } catch (error) {
+        clearObservedEdits(projectId);
+        if (signal?.aborted) throw error;
+        // Reads stay available while edit policy is unavailable; the mutation
+        // adapter requires paired authority and cannot use this legacy read.
+      }
+    }
     try {
       // Awaited rather than returned so an incomplete payload counts as a
       // gateway miss here instead of resolving as a proven success.
@@ -2203,6 +2224,7 @@ export const MediaSpendAPI = {
 };
 
 export interface ProductionRun {
+  user_id?: string;
   run_id: string;
   version: number;
   status: 'pending_preparation' | 'ready' | 'closed';
@@ -2297,12 +2319,21 @@ export const ProductionRunsAPI = {
       method: 'POST', body: JSON.stringify({ expected_version: run.version, reason }),
     }),
   approveStage: (projectId: string, run: ProductionRun, stage: 'prepare' | 'frames' | 'clips',
-    approvalAuthority?: ProductionApprovalAuthority): Promise<Record<string, unknown>> =>
-    fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/stages`, {
-      method: 'POST', body: JSON.stringify({ stage, authorize: true,
-        expected_version: run.version, authoring_revision: run.context.authoring_revision,
-        ...(approvalAuthority ? { approvalAuthority } : {}) }),
-    }),
+    approvalAuthority?: ProductionApprovalAuthority): Promise<Record<string, unknown>> => {
+    if (!approvalAuthority) return Promise.reject(new Error('Review and approve this checkpoint before continuing production.'));
+    let owner = run.user_id || '';
+    if (!owner && apiAccessToken) {
+      try { owner = String(JSON.parse(atob(apiAccessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub || ''); }
+      catch { /* only used as a retry namespace; server verifies the actor */ }
+    }
+    return publishNativeStage(owner, projectId, { runId: run.run_id, stage, authorize: true,
+      expected_version: run.version, authoring_revision: run.context.authoring_revision, approvalAuthority }, (intent, headers) => {
+      const { runId, ...body } = intent;
+      return fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(String(runId))}/stages`, {
+        method: 'POST', headers, body: JSON.stringify(body),
+      });
+    });
+  },
   authorizeReplacement: (projectId: string, run: ProductionRun, attemptId: string, reason: string,
     failureKind?: 'provider_storage_limit' | 'provider_response_unavailable'): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/production-runs/${encodeURIComponent(run.run_id)}/replacements`, {
@@ -2718,11 +2749,12 @@ export const StoryboardAPI = {
   uploadFrame: (projectId: string, frameId: string, file: File): Promise<{ imageUrl: string }> => {
     const formData = new FormData();
     formData.append('image', file);
-    return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/storyboard/${frameId}/upload`, {
+    return publishObservedHumanEdit<{ imageUrl: string }>(projectId, 'upload', { frameId, filename: file.name },
+      `/api/projects/${projectId}/storyboard/${frameId}/upload`, {
       method: 'POST',
       body: formData,
       headers: {},
-    }).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
+    }, file).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
   },
 
   // Frames tab export style 1: every frame image plus a .txt of its prompt.
@@ -2741,6 +2773,20 @@ export const StoryboardAPI = {
 // ============================================================================
 // Timeline API
 // ============================================================================
+
+export function publishObservedHumanEdit<T>(projectId: string, operation: string,
+  payload: Record<string, unknown>, endpoint: string, options: ApiRequestInit,
+  file?: File, observation?: EditObservation): Promise<T> {
+  return publishObservedEdit(projectId, operation, payload, headers => {
+    const merged = new Headers(options.headers);
+    Object.entries(headers).forEach(([key, value]) => merged.set(key, value));
+    return fetchApi<T>(endpoint, { ...options, headers: merged });
+  }, file, observation);
+}
+
+export interface TimelineEditFields {
+  duration?: number; prompt?: string; dialogueId?: string; trimStart?: number; trimEnd?: number;
+}
 
 export const TimelineAPI = {
   // GET /api/projects/:id/timeline - Get timeline frames
@@ -2766,33 +2812,35 @@ export const TimelineAPI = {
   approve: (projectId: string): Promise<void> =>
     fetchApi(`/api/projects/${projectId}/timeline/approve`, { method: 'POST' }),
 
-  selectHeroFrame: (projectId: string, beatId: string, frameId: string): Promise<BeatFrameSet> =>
-    fetchApi<BeatFrameSet>(`/api/projects/${projectId}/timeline/beats/${encodeURIComponent(beatId)}/hero-frame`, {
+  selectHeroFrame: (projectId: string, beatId: string, frameId: string, observation?: EditObservation): Promise<BeatFrameSet> =>
+    publishObservedHumanEdit<BeatFrameSet>(projectId, 'hero', { beatId, frameId },
+      `/api/projects/${projectId}/timeline/beats/${encodeURIComponent(beatId)}/hero-frame`, {
       method: 'PUT',
       body: JSON.stringify({ frameId }),
-    }),
+    }, undefined, observation),
 
   // PUT /api/projects/:id/timeline/:frameId - Update frame
-  updateFrame: (projectId: string, frameId: string, data: {
-    duration?: number;
-    prompt?: string;
-    dialogueId?: string;
-    trimStart?: number;
-    trimEnd?: number;
-  }): Promise<TimelineFrame> =>
-    fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}`, {
+  updateFrame: (projectId: string, frameId: string, data: TimelineEditFields): Promise<TimelineFrame> =>
+    publishObservedHumanEdit<TimelineFrame>(projectId, 'frame', { frameId, ...data }, `/api/projects/${projectId}/timeline/${frameId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     }).then(normalizeTimelineFrameAsync),
+
+  updateFrames: (projectId: string, frames: Array<TimelineEditFields & { frameId: string }>,
+    observation?: EditObservation): Promise<TimelineFrame[]> =>
+    publishObservedHumanEdit<TimelineFrame[]>(projectId, 'frame_batch', { frames },
+      `/api/projects/${projectId}/timeline/frames/batch`, { method: 'PUT', body: JSON.stringify({ frames }) },
+      undefined, observation).then(frames => Promise.all(frames.map(normalizeTimelineFrameAsync))),
 
   // POST /api/projects/:id/timeline/:frameId/upload - Upload custom frame image
   uploadFrame: (projectId: string, frameId: string, file: File): Promise<{ imageUrl: string }> => {
     const formData = new FormData();
     formData.append('image', file);
-    return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/timeline/${frameId}/upload`, {
+    return publishObservedHumanEdit<{ imageUrl: string }>(projectId, 'upload', { frameId, filename: file.name },
+      `/api/projects/${projectId}/timeline/${frameId}/upload`, {
       method: 'POST',
       body: formData,
-    }).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
+    }, file).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
   },
 
   // POST /api/projects/:id/timeline/:frameId/regenerate - Regenerate frame
@@ -2808,11 +2856,11 @@ export const TimelineAPI = {
 
   // DELETE /api/projects/:id/timeline/:frameId - Remove frame
   removeFrame: (projectId: string, frameId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/timeline/${frameId}`, { method: 'DELETE' }),
+    publishObservedHumanEdit(projectId, 'remove', { frameId }, `/api/projects/${projectId}/timeline/${frameId}`, { method: 'DELETE' }),
 
   // POST /api/projects/:id/timeline/:frameId/expand - Expand frame
   expandFrame: (projectId: string, frameId: string, direction: 'before' | 'after'): Promise<TimelineFrame[]> =>
-    fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline/${frameId}/expand`, {
+    publishObservedHumanEdit<TimelineFrame[]>(projectId, 'expand', { frameId, direction }, `/api/projects/${projectId}/timeline/${frameId}/expand`, {
       method: 'POST',
       body: JSON.stringify({ direction }),
     }).then((frames) => Promise.all(frames.map(normalizeTimelineFrameAsync))),
@@ -2825,7 +2873,7 @@ export const TimelineAPI = {
     endFrame?: number;
     duration?: number;
   }): Promise<DialogueBlock> =>
-    fetchApi(`/api/projects/${projectId}/timeline/dialogue/${dialogueId}`, {
+    publishObservedHumanEdit(projectId, 'dialogue', { dialogueId, ...data }, `/api/projects/${projectId}/timeline/dialogue/${dialogueId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     }),

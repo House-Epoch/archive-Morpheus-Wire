@@ -130,6 +130,7 @@ describe('OnboardingSummary queued media-style mutation', () => {
     expect(screen.getByRole('status').getAttribute('aria-busy')).toBe('true');
 
     activeStyle = 'new_digital_anime';
+    await waitFor(() => expect(resolveWorkers).toBeTypeOf('function'));
     resolveWorkers([
       {
         id: 'media_style_change',

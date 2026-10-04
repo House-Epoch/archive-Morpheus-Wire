@@ -24,7 +24,7 @@ async def test_verified_claim_supplies_one_original_usage_row_to_real_item_reser
     monkeypatch, tmp_path, operation, job_key, fail_after_reservation
 ):
     db, runs, row = await setup()
-    binding = await runs.dispatch(
+    binding = await runs.validate_dispatch(
         project_id="test-project",
         user_id=db.user,
         job_key="production_prepare",
@@ -148,7 +148,7 @@ async def test_verified_claim_supplies_one_original_usage_row_to_real_item_reser
 @pytest.mark.asyncio
 async def test_foreign_usage_claim_never_activates_or_reserves(monkeypatch, tmp_path):
     db, runs, row = await setup()
-    binding = await runs.dispatch(
+    binding = await runs.validate_dispatch(
         project_id="test-project",
         user_id=db.user,
         job_key="production_prepare",

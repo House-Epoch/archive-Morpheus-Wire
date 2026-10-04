@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, UploadFile, Header
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from web.checkpoint_authority import CheckpointCommand
 
 
@@ -21,6 +21,14 @@ class TimelineFrameUpdateRequest(BaseModel):
 
 class TimelineExpandRequest(BaseModel):
     direction: str = "after"
+
+
+class TimelineFrameBatchItem(TimelineFrameUpdateRequest):
+    frameId: str
+
+
+class TimelineFrameBatchRequest(BaseModel):
+    frames: list[TimelineFrameBatchItem] = Field(min_length=1, max_length=100)
 
 
 class TimelineDialogueUpdateRequest(BaseModel):
@@ -137,6 +145,13 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
         command_id: str | None = Header(None, alias="X-Morpheus-Command-Id"),
         authority: str | None = Header(None, alias="X-Morpheus-Edit-Authority")) -> dict[str, Any]:
         result = await publish(project_id, command_id, "frame", {"frameId": frame_id, **req.model_dump(exclude_unset=True)}, authority)
+        return result["value"]
+
+    @router.put("/api/projects/{project_id}/timeline/frames/batch")
+    async def update_project_timeline_frames(project_id: str, req: TimelineFrameBatchRequest,
+        command_id: str | None = Header(None, alias="X-Morpheus-Command-Id"),
+        authority: str | None = Header(None, alias="X-Morpheus-Edit-Authority")) -> list[dict[str, Any]]:
+        result = await publish(project_id, command_id, "frame_batch", req.model_dump(exclude_unset=True), authority)
         return result["value"]
 
     @router.post("/api/projects/{project_id}/timeline/{frame_id}/regenerate")

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useRef } from 'react';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
+import { captureEditObservation, type EditObservation } from '../services/checkpointEdits';
 import { useLongPress } from '../hooks/useLongPress';
 import { X, Image, FileText, Play } from 'lucide-react';
 import type { BeatFrameSet, MediaView, TimelineFrame } from '../types';
@@ -226,11 +227,14 @@ export function MobileTimelineTray() {
     document.querySelector<HTMLElement>(`[data-mobile-frame-id="${CSS.escape(frame.id)}"]`)
       ?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
     if (isObserver || !currentProject || frame.status !== 'complete' || !frame.imageUrl || beatSet.selectedFrameId === frame.id) return;
+    let observation: EditObservation;
+    try { observation = captureEditObservation(currentProject.id); }
+    catch { setSelectedFrameId(previousSelectedId); return; }
     const existing = selectionTimersRef.current.get(beatSet.beatId);
     if (existing !== undefined) window.clearTimeout(existing);
     const timer = window.setTimeout(() => {
       selectionTimersRef.current.delete(beatSet.beatId);
-      void API.timeline.selectHeroFrame(currentProject.id, beatSet.beatId, frame.id)
+      void API.timeline.selectHeroFrame(currentProject.id, beatSet.beatId, frame.id, observation)
         .then(() => API.workspace.get(currentProject.id))
         .then(hydrateWorkspace)
         .catch(() => {

@@ -2,6 +2,7 @@
 // Mirrors the backend surface in web/routes/media_tools.py.
 
 import { bridgeFetch, withBridgeAccessToken } from './bridge';
+import { publishObservedHumanEdit } from './api';
 
 export type MassEditScope =
   | 'all_frames'
@@ -251,9 +252,9 @@ export async function uploadFrameImage(
 ): Promise<FrameMutationResult> {
   const form = new FormData();
   form.append('image', file);
-  return bridgeFetch<FrameMutationResult>(
+  return publishObservedHumanEdit<FrameMutationResult>(projectId, 'upload', { frameId, filename: file.name },
     `/bridge/projects/${encodeURIComponent(projectId)}/frames/${encodeURIComponent(frameId)}/upload`,
-    { method: 'POST', body: form },
+    { method: 'POST', body: form }, file,
   ).then(normalizeFrameMutationResult);
 }
 

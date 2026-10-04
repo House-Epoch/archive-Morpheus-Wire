@@ -89,7 +89,7 @@ async def test_media_dispatch_requires_current_director_run(job_key):
     runs = ProductionRuns(AsyncMock())
     runs.current = AsyncMock(return_value=None)
     with pytest.raises(ProductionRunError, match='director_binding_required'):
-        await runs.dispatch(
+        await runs.validate_dispatch(
             project_id='test-project', user_id=str(uuid4()), job_key=job_key,
             authoring_revision='authoring-v1')
 
@@ -114,7 +114,7 @@ async def test_video_dispatch_requires_complete_frame_selection_before_dispatch(
     })
 
     with pytest.raises(ProductionRunError, match=message):
-        await runs.dispatch(project_id='project', user_id=owner_id,
+        await runs.validate_dispatch(project_id='project', user_id=owner_id,
             job_key='video_generation', authoring_revision='story')
 
     db.rpc.assert_awaited_once_with('morpheuswire_director_moment_snapshot', {
@@ -134,7 +134,7 @@ async def test_video_dispatch_proceeds_after_completed_selected_moments():
     runs.current = AsyncMock(return_value={'run_id': run_id, 'status': 'ready',
         'context': {'authoring_revision': 'story', 'prerequisites': []},
         'context_reference': context_reference, 'version': 3})
-    result = await runs.dispatch(project_id='project', user_id=owner_id,
+    result = await runs.validate_dispatch(project_id='project', user_id=owner_id,
         job_key='video_generation', authoring_revision='story')
     assert result == {'mode': 'ms.director', 'run_id': run_id,
         'context_reference': context_reference, 'context_version': 3, 'operation': 'clips'}
@@ -185,16 +185,16 @@ async def test_budget_is_authorized_without_claiming_missing_owner_outputs_exist
     assert row['context']['refs'] == {}
     assert row['context']['prerequisites'] == [
         'catalog', 'source', 'graph', 'executor_config', 'authoring_authorization']
-    queued = await runs.dispatch(project_id='test-project', user_id=db.user, run_id=row['run_id'],
+    queued = await runs.validate_dispatch(project_id='test-project', user_id=db.user, run_id=row['run_id'],
         job_key='production_prepare', authoring_revision='authoring-v1')
     assert queued['operation'] == 'prepare'
     with pytest.raises(ProductionRunError, match='prerequisites'):
-        await runs.dispatch(project_id='test-project', user_id=db.user, job_key='frame_generation', authoring_revision='authoring-v1')
+        await runs.validate_dispatch(project_id='test-project', user_id=db.user, job_key='frame_generation', authoring_revision='authoring-v1')
     with pytest.raises(ProductionRunError, match='Authored revision changed'):
-        await runs.dispatch(project_id='test-project', user_id=db.user, job_key='production_prepare', authoring_revision='authoring-v2')
+        await runs.validate_dispatch(project_id='test-project', user_id=db.user, job_key='production_prepare', authoring_revision='authoring-v2')
     db.cleanup = [{'id': 'unpaid-stop-cleanup'}]
     with pytest.raises(ProductionRunError, match='still being reconciled'):
-        await runs.dispatch(project_id='test-project', user_id=db.user,
+        await runs.validate_dispatch(project_id='test-project', user_id=db.user,
             job_key='production_prepare', authoring_revision='authoring-v1')
 
 
@@ -224,7 +224,7 @@ async def test_coverage_is_optional_context_and_does_not_allocate_frame_slots():
 @pytest.mark.asyncio
 async def test_claim_rehydrates_storage_then_checks_database_fence_and_usage_identity():
     db, runs, _row = await setup()
-    binding = await runs.dispatch(project_id='test-project', user_id=db.user,
+    binding = await runs.validate_dispatch(project_id='test-project', user_id=db.user,
         job_key='production_prepare', authoring_revision='authoring-v1')
     binding.update(authoring_revision='authoring-v1', job_id=str(uuid4()), fence_token=str(uuid4()),
         fence_version=1, usage_job_id=str(uuid4()))
@@ -239,7 +239,7 @@ async def test_claim_rehydrates_storage_then_checks_database_fence_and_usage_ide
 @pytest.mark.asyncio
 async def test_claim_cannot_reuse_changed_context_or_malformed_usage_id():
     db, runs, _row = await setup()
-    binding = await runs.dispatch(project_id='test-project', user_id=db.user,
+    binding = await runs.validate_dispatch(project_id='test-project', user_id=db.user,
         job_key='production_prepare', authoring_revision='authoring-v1')
     binding.update(authoring_revision='authoring-v1', job_id=str(uuid4()), fence_token=str(uuid4()),
         fence_version=1, usage_job_id='')
@@ -253,7 +253,7 @@ async def test_claim_cannot_reuse_changed_context_or_malformed_usage_id():
 @pytest.mark.asyncio
 async def test_claim_preserves_consent_stamp_while_only_board_revision_advances(monkeypatch):
     db, runs, row = await setup()
-    binding = await runs.dispatch(project_id='test-project', user_id=db.user,
+    binding = await runs.validate_dispatch(project_id='test-project', user_id=db.user,
         job_key='production_prepare', authoring_revision='authoring-v1')
     binding.update(authoring_revision='authoring-v1', job_id=str(uuid4()), fence_token=str(uuid4()),
         fence_version=1, usage_job_id=str(uuid4()))
@@ -290,7 +290,7 @@ async def test_wrong_owner_and_budget_revision_fail_before_run_creation():
 @pytest.mark.asyncio
 async def test_replacement_claim_recovers_only_immutable_cloud_preparation_additions():
     db, runs, row = await setup()
-    binding = await runs.dispatch(project_id='test-project', user_id=db.user,
+    binding = await runs.validate_dispatch(project_id='test-project', user_id=db.user,
         job_key='production_prepare', authoring_revision='authoring-v1')
     binding.update(authoring_revision='authoring-v1', job_id=str(uuid4()), fence_token=str(uuid4()),
         fence_version=2, usage_job_id=str(uuid4()))

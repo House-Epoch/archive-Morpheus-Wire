@@ -102,6 +102,38 @@ def test_valid_route_forwards_exact_observed_authority_and_returns_committed_pro
     assert list(tmp_path.iterdir()) == []
 
 
+def test_frame_timing_batch_forwards_one_immutable_command_and_returns_list(tmp_path):
+    calls = []
+    expected = authority()
+    frames = [{"frameId": "f_one", "duration": 4}, {"frameId": "f_two", "duration": 6}]
+    async def publish(**kwargs):
+        calls.append(kwargs)
+        return {"receipt": {"accepted": True}, "value": [{"id": "f_one", "duration": 4}, {"id": "f_two", "duration": 6}]}
+    c = client(tmp_path, publish)
+    assert c.put("/api/projects/p/timeline/frames/batch", json={"frames": frames}).status_code == 428
+    response = c.put("/api/projects/p/timeline/frames/batch", json={"frames": frames},
+        headers={"X-Morpheus-Command-Id": str(uuid4()), "X-Morpheus-Edit-Authority": json.dumps(expected)})
+    assert response.status_code == 200 and [f["duration"] for f in response.json()] == [4, 6]
+    assert len(calls) == 1 and calls[0]["operation"] == "frame_batch"
+    assert calls[0]["payload"] == {"frames": frames} and calls[0]["expected_authority"] == expected
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_batch_planner_writes_all_timings_in_one_isolated_clone_and_refuses_duplicate_ids(tmp_path):
+    def two_frames(pid, root):
+        return {"timelineFrames": [{"id": "f_one", "duration": 5}, {"id": "f_two", "duration": 5}]}
+    _apply(tmp_path, "p", str(uuid4()), "frame_batch",
+        {"frames": [{"frameId": "f_one", "duration": 4}, {"frameId": "f_two", "duration": 6}]}, None, two_frames)
+    assert json.loads((tmp_path / "video/prompts/f_one_video.json").read_text())["duration"] == 4
+    assert json.loads((tmp_path / "video/prompts/f_two_video.json").read_text())["duration"] == 6
+    prior = (tmp_path / "video/prompts/f_one_video.json").read_bytes()
+    with pytest.raises(HTTPException) as exc:
+        _apply(tmp_path, "p", str(uuid4()), "frame_batch",
+            {"frames": [{"frameId": "f_one", "duration": 9}, {"frameId": "f_one", "duration": 1}]}, None, two_frames)
+    assert exc.value.detail["code"] == "human_edit_frame_batch_invalid"
+    assert (tmp_path / "video/prompts/f_one_video.json").read_bytes() == prior
+
+
 def snapshot(_pid, root):
     overrides_path = root / "logs/ui_timeline_overrides.json"
     overrides = json.loads(overrides_path.read_text()) if overrides_path.exists() else {}
@@ -259,6 +291,47 @@ def test_stale_authority_and_unregistered_paths_fail_before_stage_or_refresh(mon
         asyncio.run(publisher.publish(**request))
     assert exc.value.detail["code"] == "human_edit_observed_authority_stale"
     assert events == [] and store.downloads == 0
+
+
+def test_batch_publishes_once_and_obsolete_replay_refreshes_without_restaging(monkeypatch):
+    import web.checkpoint_edit_publication as module
+    expected, owner, command = authority(), str(uuid4()), str(uuid4())
+    store = Persistence(expected)
+    events, staged = [], {}
+    def two_frames(pid, root):
+        return {"timelineFrames": [{"id": "f_one", "duration": 5}, {"id": "f_two", "duration": 5}]}
+    async def stage(_store, **kwargs):
+        events.append("stage")
+        staged[kwargs["logical_path"]] = json.loads(kwargs["content"])
+        return {"logicalPath": kwargs["logical_path"]}
+    async def publish(_store, **kwargs):
+        events.append("publish")
+        store.published.append(copy.deepcopy(kwargs))
+        store.records = [{"action": "human_edit", "actor_user_id": owner, "evidence": {
+            "revision": kwargs["expected_approval_revision"], "publication": kwargs["expected_publication"],
+            "source_assets": kwargs["expected_source_assets"], "source_context": kwargs["expected_source_context"], "changes": kwargs["changes"]}}]
+        return {"replayed": len(store.published) > 1, "pointersCurrent": len(store.published) == 1}
+    async def refresh(_pid):
+        events.append("refresh")
+        return {"timelineFrames": [{"id": "f_one", "duration": 4}, {"id": "f_two", "duration": 6}]}
+    monkeypatch.setattr(module, "stage_reviewed_asset", stage)
+    monkeypatch.setattr(module, "publish_human_edit", publish)
+    publisher = CheckpointEditPublisher(store, owner,
+        lambda _: {"asset_kind": "fixture", "bucket": "fixture", "content_type": "application/json"}, refresh, two_frames)
+    request = {"project_id": "p", "command_id": command, "operation": "frame_batch", "expected_authority": expected,
+        "payload": {"frames": [{"frameId": "f_one", "duration": 4}, {"frameId": "f_two", "duration": 6}]}}
+    result = asyncio.run(publisher.publish(**request))
+    assert [f["duration"] for f in result["value"]] == [4, 6]
+    assert events.count("publish") == 1 and len(store.published[0]["changes"]) == len(staged)
+    assert staged["video/prompts/f_one_video.json"]["duration"] == 4
+    assert staged["video/prompts/f_two_video.json"]["duration"] == 6
+    before = events.count("stage")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(publisher.publish(**request))
+    assert exc.value.status_code == 409 and exc.value.detail == {"code": "human_edit_replayed_obsolete",
+        "receipt": {"replayed": True, "pointersCurrent": False}}
+    assert events[-2:] == ["publish", "refresh"] and events.count("stage") == before
+    assert store.published[0] == store.published[1]
 
 
 @pytest.mark.parametrize("corrupt", [False, True])

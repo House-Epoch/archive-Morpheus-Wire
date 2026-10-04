@@ -3070,7 +3070,8 @@ _gateway_share_links.register_gateway_share_link_routes(app, _gateway_share_link
 from web.routes.media_tools import register_media_tools_routes as _register_media_tools_routes
 from pipeline.agent.operations.media_tools.sidecar import install_runtime_backend_resolver as _install_media_tools_runtime_backend_resolver
 _install_media_tools_runtime_backend_resolver(ensure_runtime_backend)
-_register_media_tools_routes(app)
+from web.checkpoint_edit_runtime import CheckpointEditRuntime
+_register_media_tools_routes(app, checkpoint_edits=CheckpointEditRuntime(lambda: get_assets_persistence(None)))
 
 
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:

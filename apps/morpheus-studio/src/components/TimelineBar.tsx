@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
+import { captureEditObservation, type EditObservation } from '../services/checkpointEdits';
 import { bridgeService } from '../services';
 import { useWindowSize } from '../hooks/useWindowSize';
 import {
@@ -135,6 +136,7 @@ interface FrameTimingDraft {
 }
 
 interface ResizeState {
+  observation: EditObservation;
   frameId: string;
   side: ResizeSide;
   lastX: number;
@@ -332,7 +334,6 @@ export function TimelineBar() {
     setSelectedFrameId,
     mediaView,
     setMediaView,
-    updateFrameDuration,
     updateFrameImage,
     currentProject,
     hydrateWorkspace,
@@ -1689,23 +1690,20 @@ export function TimelineBar() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeClipFrameId, stepPlayableClip]);
 
-  const persistFrameTimings = useCallback(async (updates: Array<{ frameId: string; timing: FrameTimingDraft }>) => {
+  const persistFrameTimings = useCallback(async (updates: Array<{ frameId: string; timing: FrameTimingDraft }>, observation: EditObservation) => {
     const uniqueUpdates = Array.from(
       new Map(updates.map((update) => [update.frameId, update])).values(),
     );
-    uniqueUpdates.forEach(({ frameId, timing }) => updateFrameDuration(frameId, timing.duration));
     if (!currentProject) {
       return;
     }
     try {
-      await Promise.all(
-        uniqueUpdates.map(({ frameId, timing }) =>
-          API.timeline.updateFrame(currentProject.id, frameId, {
+      await API.timeline.updateFrames(currentProject.id,
+        uniqueUpdates.map(({ frameId, timing }) => ({ frameId,
             duration: timing.duration,
             trimStart: timing.trimStart,
             trimEnd: timing.trimEnd,
-          })),
-      );
+          })), observation);
       const snapshot = await API.workspace.get(currentProject.id);
       hydrateWorkspace(snapshot);
     } catch (error) {
@@ -1713,8 +1711,9 @@ export function TimelineBar() {
       toast.error('Could not save video trim', {
         description: error instanceof Error ? error.message : undefined,
       });
+      try { hydrateWorkspace(await API.workspace.get(currentProject.id)); } catch { /* retain the failure message */ }
     }
-  }, [currentProject, hydrateWorkspace, updateFrameDuration]);
+  }, [currentProject, hydrateWorkspace]);
 
   useEffect(() => {
     if (!resizeState) {
@@ -1771,7 +1770,7 @@ export function TimelineBar() {
         })
         .filter((item): item is { frameId: string; timing: FrameTimingDraft } => Boolean(item));
       if (timingUpdates.length) {
-        void persistFrameTimings(timingUpdates);
+        void persistFrameTimings(timingUpdates, active.observation);
       }
       const nextDrafts = { ...draftTimingsRef.current };
       for (const frameId of segmentFrameIds) {
@@ -1800,7 +1799,15 @@ export function TimelineBar() {
     event.preventDefault();
     event.stopPropagation();
     dismissClipMenu();
+    if (!currentProject || isObserver) return;
+    let observation: EditObservation;
+    try { observation = captureEditObservation(currentProject.id); }
+    catch (error) {
+      toast.error('Could not edit video trim', { description: error instanceof Error ? error.message : undefined });
+      return;
+    }
     setResizeState({
+      observation,
       frameId,
       side,
       lastX: event.clientX,
@@ -2053,13 +2060,19 @@ export function TimelineBar() {
   const persistHeroFrame = useCallback((beatSet: BeatFrameSet, frame: TimelineFrame) => {
     setTimelineSelection(frame.id);
     if (isObserver || !currentProject || beatSet.selectedFrameId === frame.id) return;
+    let observation: EditObservation;
+    try { observation = captureEditObservation(currentProject.id); }
+    catch (error) {
+      toast.error('Could not select timeline frame', { description: error instanceof Error ? error.message : undefined });
+      return;
+    }
     const existing = heroPersistTimersRef.current.get(beatSet.beatId);
     if (existing !== undefined) window.clearTimeout(existing);
     const timer = window.setTimeout(() => {
       heroPersistTimersRef.current.delete(beatSet.beatId);
       void (async () => {
         try {
-          await API.timeline.selectHeroFrame(currentProject.id, beatSet.beatId, frame.id);
+          await API.timeline.selectHeroFrame(currentProject.id, beatSet.beatId, frame.id, observation);
           const snapshot = await API.workspace.get(currentProject.id);
           hydrateWorkspace(snapshot);
           showActionStatus(`Beat ${beatSet.sequence} frame selected`, 2200);

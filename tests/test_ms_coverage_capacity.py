@@ -400,7 +400,7 @@ async def test_publication_and_ready_dispatch_use_same_complete_cloud_plan_bound
         for call in db.select_rows.await_args_list
     )
     config["limits"]["images"]["max_images"] = 32
-    assert (await runs.dispatch(**args))["operation"] == "frames"
+    assert (await runs.validate_dispatch(**args))["operation"] == "frames"
 
 
 def test_chronicle_attach_charges_one_predecessor_and_one_board_not_scene_length():

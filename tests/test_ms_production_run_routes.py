@@ -12,6 +12,13 @@ from fastapi.testclient import TestClient
 from web.routes import production_runs as routes
 
 
+def stage_body(stage='frames', **changes):
+    return {'authoring_revision': 'revision-1', 'expected_version': 2, 'stage': stage, 'authorize': True,
+            'dispatchCommandId': str(uuid4()), 'approvalAuthority': {'command_id': str(uuid4()),
+                'revision': 1, 'required_gate': 'timeline' if stage == 'clips' else 'script',
+                'source_assets': []}, **changes}
+
+
 @pytest.mark.asyncio
 async def test_unavailable_graph_bootstrap_keeps_complete_blocked_response(monkeypatch, tmp_path):
     from web import sidecar_app
@@ -40,11 +47,18 @@ def harness(monkeypatch):
         'revision_stamp': {'budget_revision': 'budget-1'}, 'refs': {}, 'prerequisites': []}}
     persistence = SimpleNamespace(create_media_execution_authorization=AsyncMock(),
         select_rows=AsyncMock(return_value=[]), rpc=AsyncMock(return_value={'moments': [], 'finished': None}))
+    async def dispatch_native(**kwargs):
+        await kwargs['before_admission']()
+        command = kwargs['command_id']
+        return {'commandId': command, 'dispatchCurrent': True, 'replayed': False,
+                'currentJob': {'status': 'queued', 'message': 'Queued: References ready for review.',
+                               'payload': {'native_dispatch_command_id': command}}}
+
     service = SimpleNamespace(client=persistence, cloud=SimpleNamespace(authorize=AsyncMock()),
         budget=SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}, 'plan': {}})),
         current=AsyncMock(return_value=row), get=AsyncMock(return_value=row),
         coverage_capacity=AsyncMock(return_value=None),
-        dispatch=AsyncMock(return_value={'mode': 'ms.director', 'run_id': run_id}),
+        dispatch=AsyncMock(side_effect=dispatch_native), validate_dispatch=AsyncMock(),
         create=AsyncMock(return_value=row), attach=AsyncMock(return_value=row), close=AsyncMock(return_value={**row, 'status': 'closed'}), review=AsyncMock(return_value={'decision': 'approved'}))
     monkeypatch.setattr(routes, 'ProductionRuns', lambda _: service)
     spawn = AsyncMock(return_value={'status': 'queued'})
@@ -60,7 +74,7 @@ def harness(monkeypatch):
 def test_stage_approval_requires_current_context(harness):
     client, service, spawn, run_id, _ = harness
     url = f'/api/projects/test-project/production-runs/{run_id}/stages'
-    body = {'authoring_revision': 'revision-1', 'expected_version': 1, 'stage': 'frames', 'authorize': True}
+    body = stage_body(expected_version=1)
     assert client.post(url, json=body).status_code == 409
     spawn.assert_not_awaited(); service.client.create_media_execution_authorization.assert_not_awaited()
 
@@ -70,17 +84,18 @@ def test_stage_approval_creates_exact_non_deferred_grant_before_queued_claim(har
     monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
-    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages', json={
-        'authoring_revision': 'revision-1', 'expected_version': 2, 'stage': 'frames', 'authorize': True})
+    body = stage_body()
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages', json=body)
     assert response.status_code == 200
     grant = service.client.create_media_execution_authorization.await_args.kwargs
     assert grant['authoring_revision'] == 'revision-1' and grant['defer_authoring_binding'] is False
     assert grant['metadata']['production_run_id'] == run_id
-    assert spawn.await_args.kwargs['production_run_id'] == run_id
+    assert service.dispatch.await_args.kwargs['run_id'] == run_id
+    spawn.assert_not_awaited()
     # Explicit resume authorizes a new wallet key; previously canceled leases
     # remain terminal and cannot be rebound to the replacement attempt.
-    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages', json={
-        'authoring_revision': 'revision-1', 'expected_version': 2, 'stage': 'frames', 'authorize': True})
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages',
+                           json={**body, 'dispatchCommandId': str(uuid4())})
     assert response.status_code == 200
     later = service.client.create_media_execution_authorization.await_args.kwargs
     assert later['authorization_id'] != grant['authorization_id']
@@ -114,8 +129,7 @@ def test_autonomous_recovery_does_not_report_a_legacy_human_gate(harness, monkey
     monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.get_economy_persistence', lambda: service.client)
-    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages', json={
-        'authoring_revision': 'revision-1', 'expected_version': 2, 'stage': 'clips', 'authorize': True})
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages', json=stage_body('clips'))
     assert response.status_code == 200
     assert response.json()['message'] == 'Queued: References ready for review.'
 
@@ -307,8 +321,7 @@ def test_paid_stage_cannot_start_without_wallet_reconciliation(harness, monkeypa
     client, _service, spawn, run_id, _ = harness
     monkeypatch.setattr('pipeline.media.billing.per_item_media_billing_enabled', lambda: True)
     monkeypatch.setattr('core.economy_settlement.economy_enabled', lambda: False)
-    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages', json={
-        'authoring_revision': 'revision-1', 'expected_version': 2, 'stage': 'prepare', 'authorize': True})
+    response = client.post(f'/api/projects/test-project/production-runs/{run_id}/stages', json=stage_body('prepare'))
     assert response.status_code == 409 and 'wallet reconciliation' in response.json()['detail']
     spawn.assert_not_awaited()
 

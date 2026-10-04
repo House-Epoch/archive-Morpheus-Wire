@@ -371,6 +371,7 @@ describe('checkpoint approval authority transport', () => {
       return jsonResponse({ queued: true });
     }));
     const run = {
+      user_id: 'authority-owner',
       run_id: 'run-1',
       version: 4,
       context: { authoring_revision: 'authoring-7' },

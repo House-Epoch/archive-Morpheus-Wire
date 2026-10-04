@@ -133,6 +133,30 @@ obsolete retries. There is no generic REST queue fallback.
 - Run the primary integrator's real website/worker/provider acceptance. This
   isolated lane does not prove production deployment or full website behavior.
 
+## Isolated runtime bindings
+
+Gateway and sidecar now bind `CheckpointEditRuntime` to the authenticated owner,
+SQL-registered edit policies, and strict indexed byte replacement. The paired
+`edit-workspace` response exposes the rendered workspace and its observed SQL
+authority together. Sidecar rejects missing explicit forwarded actors and
+shared-view observers. Gateway uploads also require the existing session write
+lease before reading or publishing file bytes. Unbound provider and paid edit
+routes fail closed before local or provider effects.
+
+Studio captures this paired authority at the edit gesture, including before
+debounced hero selection or resize completion. Each exact edit retains one
+command UUID and original envelope across uncertain responses and page recovery.
+Duration edits publish one frame batch. Definitive stale rejection requires a
+fresh observed workspace; a network error retains the original command.
+
+`ProductionRuns.dispatch` now calls SQL native admission; read-only preview is
+`validate_dispatch`. The HTTP caller supplies approval authority, a stable
+dispatch command UUID, and trusted server origin/build pins. Exact retries use
+the original run/version and journaled server pins, then honor `currentJob.status`.
+An obsolete receipt returns a conflict instead of queuing work. These bindings
+do not install producer registrations or worker terminal hooks, and do not prove
+Storage roles, production deployment, or real provider acceptance.
+
 ## Isolated verification
 
 `tests/postgres/setup_human_publication.py` resets only the explicitly checked

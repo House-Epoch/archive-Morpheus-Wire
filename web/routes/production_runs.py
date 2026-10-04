@@ -74,13 +74,14 @@ def storage_replacement_target(detail: dict, *, failure_kind: str = 'provider_st
 
 
 class StageRequest(StrictRequest):
-    authoring_revision: str = Field(min_length=1)
+    authoring_revision: str = Field(min_length=1, max_length=220)
     expected_version: int = Field(ge=1)
     stage: Literal['prepare', 'frames', 'clips']
     # Numerical run caps are distinct from the item authorization and its
     # revision. Require owner acknowledgment again for each paid stage.
     authorize: Literal[True]
     approvalAuthority: dict[str, Any] | None = None
+    dispatchCommandId: UUID | None = None
 
     @field_validator('approvalAuthority')
     @classmethod
@@ -106,6 +107,7 @@ class ProductionRunRouteDependencies:
     bootstrap: Callable[[str], Awaitable[dict[str, Any]]]
     web_build_revision: Callable[[], str]
     canonical_checkpoint_authority: Callable[[], bool] | None = None
+    native_dispatch_payload: Callable[[], dict[str, Any]] | None = None
 
 
 def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRouter:
@@ -163,8 +165,23 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
             ('automatic_amendment_active_work', 'Finish or stop active project work before changing its production policy.'),
             ('automatic_amendment_context_changed', 'Production context changed; refresh before continuing automatically.'),
             ('automatic_start_active_work', 'Existing project work must finish before this production can start.'),
+            ('approval_authority_busy', 'Checkpoint authority is busy; retry the same dispatch command.'),
+            ('approval_authority_stale', 'Checkpoint authority changed; refresh before continuing production.'),
+            ('approval_asset_drift', 'Reviewed checkpoint assets changed; review them before continuing production.'),
+            ('approval_source_drift', 'Checkpoint source changed; review the current authored output.'),
+            ('approval_dispatch_already_admitted', 'This checkpoint dispatch was already admitted; recover its original command.'),
+            ('native_dispatch_command_identity_conflict', 'This dispatch command has different frozen inputs; recover the original request.'),
+            ('native_dispatch_context_stale', 'Production context changed; refresh before continuing.'),
+            ('native_dispatch_publication_stale', 'Completed authored output changed; review the current checkpoint.'),
+            ('native_dispatch_publication_unregistered', 'This checkpoint producer is not registered for production dispatch.'),
+            ('native_dispatch_active_work', 'Existing project work must finish before this production can start.'),
+            ('native_dispatch_frame_selection_incomplete', 'Complete Frame Director selections before starting video production.'),
+            ('native_dispatch_payload_authority_conflict', 'This dispatch payload differs from its observed authority.'),
+            ('native_dispatch_contract_invalid', 'This dispatch request is missing its original authority.'),
         ):
             if code in database_message:
+                if code.startswith(('native_dispatch_', 'approval_')):
+                    return HTTPException(409, detail={'error': code, 'message': message})
                 return HTTPException(409, message)
         if isinstance(exc, PermissionError):
             return HTTPException(403, 'Project not available to this user')
@@ -423,44 +440,53 @@ def create_production_run_router(deps: ProductionRunRouteDependencies) -> APIRou
     async def stage(project_id: str, run_id: UUID, req: StageRequest) -> dict:
         try:
             runs, actor = service(project_id)
-            if (deps.canonical_checkpoint_authority and deps.canonical_checkpoint_authority()
-                    and req.approvalAuthority is None):
+            if req.approvalAuthority is None or req.dispatchCommandId is None:
                 raise HTTPException(428, detail={
                     'error': 'checkpoint_command_required',
-                    'message': 'Review and approve this checkpoint before continuing production.',
+                    'message': 'Send the observed checkpoint authority and original dispatch command before continuing production.',
                 })
-            row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
-            await current_revision(project_id, req.authoring_revision)
-            if row['version'] != req.expected_version:
-                raise ProductionRunError('Production context changed; refresh before continuing')
             job_key, phase = {'prepare': ('production_prepare', 4), 'frames': ('frame_generation', 5),
                               'clips': ('video_generation', 6)}[req.stage]
-            await runs.dispatch(project_id=project_id, user_id=actor, run_id=str(run_id),
-                job_key=job_key, authoring_revision=req.authoring_revision)
-            from pipeline.media.billing import per_item_media_billing_enabled
-            if not per_item_media_billing_enabled():
-                raise ProductionRunError('Director execution requires per-item billing and usage reconciliation')
-            from core.economy_settlement import economy_enabled, get_economy_persistence
-            if not economy_enabled() or get_economy_persistence() is None:
-                raise ProductionRunError('Director execution requires active wallet reconciliation')
-            if req.stage != 'prepare':
-                # The grant is exact-revision only. An existing deferred legacy
-                # grant cannot authorize this new director path.
-                stage_authorization_id = str(uuid5(NAMESPACE_URL,
-                    f"morpheus:stage-grant:{run_id}:{req.stage}:{req.approvalAuthority['command_id']}")) \
-                    if req.approvalAuthority is not None else str(uuid4())
-                await runs.client.create_media_execution_authorization(
-                    authorization_id=stage_authorization_id,
-                    project_id=project_id, stage=req.stage, authoring_revision=req.authoring_revision,
-                    actor_id=actor, estimated_max_usd=0.0, defer_authoring_binding=False,
-                    idempotency_key=f'ms:{run_id}:{req.stage}:{stage_authorization_id}',
-                    metadata={'mode': 'ms.director', 'production_run_id': str(run_id),
-                              'budget_revision': row['context']['revision_stamp']['budget_revision'],
-                              **({'approval_authority': req.approvalAuthority} if req.approvalAuthority else {})})
-            queued = await deps.spawn_pipeline_phase_job(job_key, phase, expected_authoring_revision=req.authoring_revision,
-                production_run_id=str(run_id), display_name='Production preparation' if req.stage == 'prepare' else None,
-                approval_authority=req.approvalAuthority)
-            return queued
+
+            async def fresh_prerequisites() -> None:
+                # Existing command replay skips these live checks and never
+                # creates a replacement grant after a lost acknowledgement.
+                row = await runs.get(project_id=project_id, user_id=actor, run_id=str(run_id))
+                await current_revision(project_id, req.authoring_revision)
+                if row['version'] != req.expected_version:
+                    raise ProductionRunError('Production context changed; refresh before continuing')
+                await runs.validate_dispatch(project_id=project_id, user_id=actor, run_id=str(run_id),
+                    job_key=job_key, authoring_revision=req.authoring_revision)
+                from pipeline.media.billing import per_item_media_billing_enabled
+                if not per_item_media_billing_enabled():
+                    raise ProductionRunError('Director execution requires per-item billing and usage reconciliation')
+                from core.economy_settlement import economy_enabled, get_economy_persistence
+                if not economy_enabled() or get_economy_persistence() is None:
+                    raise ProductionRunError('Director execution requires active wallet reconciliation')
+                if req.stage != 'prepare':
+                    stage_authorization_id = str(uuid5(NAMESPACE_URL,
+                        f"morpheus:stage-grant:{run_id}:{req.stage}:{req.approvalAuthority['command_id']}:{req.dispatchCommandId}"))
+                    await runs.client.create_media_execution_authorization(
+                        authorization_id=stage_authorization_id,
+                        project_id=project_id, stage=req.stage, authoring_revision=req.authoring_revision,
+                        actor_id=actor, estimated_max_usd=0.0, defer_authoring_binding=False,
+                        idempotency_key=f'ms:{run_id}:{req.stage}:{stage_authorization_id}',
+                        metadata={'mode': 'ms.director', 'production_run_id': str(run_id),
+                                  'budget_revision': row['context']['revision_stamp']['budget_revision'],
+                                  'approval_authority': req.approvalAuthority})
+
+            admission = await runs.dispatch(project_id=project_id, user_id=actor, run_id=str(run_id),
+                job_key=job_key, authoring_revision=req.authoring_revision,
+                command_id=str(req.dispatchCommandId), expected_version=req.expected_version,
+                approval_authority=req.approvalAuthority,
+                payload={'mediaOnly': req.stage == 'frames', 'media_only': req.stage == 'frames',
+                         'skipAuthoringOnce': False, 'skip_authoring_once': False, 'phaseNumbers': [phase]},
+                queue_context=deps.native_dispatch_payload,
+                before_admission=fresh_prerequisites)
+            if not admission['dispatchCurrent']:
+                raise HTTPException(409, detail={'error': 'native_dispatch_obsolete', 'admission': admission})
+            return {**admission, 'status': admission['currentJob']['status'],
+                    'message': admission['currentJob'].get('message')}
         except HTTPException:
             raise
         except Exception as exc:

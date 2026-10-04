@@ -124,6 +124,17 @@ def _apply(root: Path, project_id: str, command_id: str, operation: str,
            snapshot_factory: Callable[[str, Path], dict[str, Any]]) -> str | None:
     """Reuse the actual timeline helpers with an isolated filesystem context."""
     root = path_for_io(root, force=True)
+    if operation == "frame_batch":
+        updates = payload.get("frames")
+        if (not isinstance(updates, list) or not 1 <= len(updates) <= 100
+            or any(not isinstance(item, dict) or not item.get("frameId") for item in updates)
+            or len({item["frameId"] for item in updates}) != len(updates)):
+            fail("human_edit_frame_batch_invalid", 400)
+        for update in updates:
+            _apply(root, project_id, command_id, "frame", update, None, snapshot_factory)
+            from web.workspace_state import invalidate_workspace_snapshot_cache
+            invalidate_workspace_snapshot_cache(root)
+        return None
     snapshot = snapshot_factory(project_id, root)
     overrides = load_timeline_overrides(root)
     context = helpers.TimelineHelperContext(root, _json, lambda pid: snapshot_factory(pid, root))
@@ -345,6 +356,8 @@ class CheckpointEditPublisher:
                         expected_approval_revision=expected["approvalRevision"], expected_publication=publication,
                         expected_source_assets=expected["sourceAssets"], expected_source_context=expected["sourceContext"], changes=changes)
             snapshot = await self.refresh_current(project_id)
+            if receipt.get("replayed") and receipt.get("pointersCurrent") is False:
+                raise HTTPException(409, detail={"code": "human_edit_replayed_obsolete", "receipt": receipt})
             if operation == "hero":
                 value = next((x for x in snapshot.get("beatFrameSets") or [] if x.get("beatId") == payload["beatId"]), None)
             elif operation == "remove":
@@ -355,6 +368,8 @@ class CheckpointEditPublisher:
                 value = [x for x in snapshot.get("timelineFrames") or [] if x.get("id") == subject]
             elif operation == "dialogue":
                 value = _find(snapshot, "dialogueBlocks", payload["dialogueId"])
+            elif operation == "frame_batch":
+                value = [_find(snapshot, "timelineFrames", item["frameId"]) for item in payload["frames"]]
             else:
                 value = _find(snapshot, "timelineFrames", payload["frameId"])
                 if operation == "upload":

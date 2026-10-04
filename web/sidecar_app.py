@@ -191,6 +191,8 @@ from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.skeleton import SkeletonRouteDependencies, create_skeleton_router
 from web.routes.static import mount_static_web
 from web.routes.timeline import TimelineRouteDependencies, create_timeline_router
+from web.checkpoint_edit_runtime import (CheckpointEditRuntime, checkpoint_actor_middleware,
+    explicit_sidecar_actor, project_refresh_lock, serialize_workspace_snapshot)
 from web.routes.transactional_runs import (
     TransactionalRunRouteDependencies,
     create_transactional_run_router,
@@ -909,6 +911,7 @@ ui_route_audit_middleware = create_ui_route_audit_middleware(
     _sidecar_audit_middleware_dependencies()
 )
 app.middleware("http")(ui_route_audit_middleware)
+app.middleware("http")(checkpoint_actor_middleware)
 # Pipeline-run cost rollup: bind the forwarded usage_job id (planted by the
 # worker, forwarded by orchestrator internal-API clients) so media cost rows
 # written during /internal/* generations carry usage_job_id.
@@ -1128,6 +1131,7 @@ def _assert_project(project_id: str) -> Path:
     return project_dir
 
 
+@serialize_workspace_snapshot(_assert_project)
 def _workspace_snapshot(project_id: str, workers: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     project_dir = _assert_project(project_id)
     snapshot = build_workspace_snapshot(project_id, project_dir)
@@ -2602,19 +2606,25 @@ async def _refresh_project_scaffold(
     kwargs: dict[str, Any] = {}
     if hydrate_timeout_seconds is not None:
         kwargs["hydrate_timeout_seconds"] = hydrate_timeout_seconds
-    await _sidecar_scaffold_refresh.refresh_project_scaffold(
-        project_id,
-        state=_scaffold_refresh_state,
-        single_project_dir=SINGLE_PROJECT_DIR,
-        spawn_owner_user_id=_SPAWN_OWNER_USER_ID,
-        projects_root=PROJECTS_ROOT,
-        get_assets_persistence=get_assets_persistence,
-        http_client=http_client,
-        overlay_asset_index_onto_local_graph=_overlay_asset_index_onto_local_graph,
-        ttl_seconds=_SCAFFOLD_REFRESH_TTL_SECONDS,
-        force=force,
-        **kwargs,
-    )
+    async with project_refresh_lock(_assert_project(project_id)):
+        runtime = CheckpointEditRuntime(lambda: get_assets_persistence(supabase_http_client))
+        if await runtime.refresh_registered_cache_locked(project_id=project_id,
+            actor_user_id=str(current_request_user_ctx().get("id") or _SPAWN_OWNER_USER_ID or ""),
+            project_dir=_assert_project(project_id)):
+            return
+        await _sidecar_scaffold_refresh.refresh_project_scaffold(
+            project_id,
+            state=_scaffold_refresh_state,
+            single_project_dir=SINGLE_PROJECT_DIR,
+            spawn_owner_user_id=_SPAWN_OWNER_USER_ID,
+            projects_root=PROJECTS_ROOT,
+            get_assets_persistence=get_assets_persistence,
+            http_client=http_client,
+            overlay_asset_index_onto_local_graph=_overlay_asset_index_onto_local_graph,
+            ttl_seconds=_SCAFFOLD_REFRESH_TTL_SECONDS,
+            force=force,
+            **kwargs,
+        )
 
 
 async def _overlay_asset_index_onto_local_graph(
@@ -4589,7 +4599,7 @@ async def _spawn_pipeline_phase_job(
         if bundle is None:
             raise HTTPException(503, "Production run persistence unavailable")
         try:
-            revision_payload["ms_director"] = await ProductionRuns(bundle.client).dispatch(
+            revision_payload["ms_director"] = await ProductionRuns(bundle.client).validate_dispatch(
                 project_id=project_id, user_id=str(current_request_user_ctx().get("id") or ""),
                 job_key=job_name, authoring_revision=resolved_authoring_revision, run_id=production_run_id)
             if revision_payload["ms_director"] and not _queue_execution_enabled():
@@ -6378,8 +6388,15 @@ async def _production_run_bootstrap(project_id: str) -> dict:
     return await asyncio.to_thread(read)
 
 
+def _native_dispatch_payload() -> dict[str, Any]:
+    from pipeline.production.automatic_policy import cloud_dispatch_revision
+    return {"worker_origin": _resolve_worker_origin(), "dispatch_revision": cloud_dispatch_revision(),
+        "dispatch_revision_pin_released": False}
+
+
 app.include_router(create_production_run_router(ProductionRunRouteDependencies(
     canonical_checkpoint_authority=_queue_execution_enabled,
+    native_dispatch_payload=_native_dispatch_payload,
     web_build_revision=_service_build_revision,
     assert_project=_assert_project,
     current_actor_id=lambda: str(current_request_user_ctx().get("id") or ""),
@@ -6576,11 +6593,25 @@ app.include_router(
 )
 
 
+async def _checkpoint_edit_workspace(project_id: str) -> dict[str, Any]:
+    actor = explicit_sidecar_actor(current_request_user_ctx())
+    runtime = CheckpointEditRuntime(lambda: get_assets_persistence(supabase_http_client))
+    return await runtime.paired_workspace(project_id=project_id, actor_user_id=actor,
+        project_dir=_assert_project(project_id))
+
+
+async def _publish_checkpoint_edit(*, project_id: str, **kwargs) -> dict[str, Any]:
+    actor = explicit_sidecar_actor(current_request_user_ctx())
+    runtime = CheckpointEditRuntime(lambda: get_assets_persistence(supabase_http_client))
+    return await runtime.publish(project_id=project_id, actor_user_id=actor,
+        project_dir=_assert_project(project_id), **kwargs)
+
+
 app.include_router(
     create_frame_review_router(
         FrameReviewRouteDependencies(
             assert_project=_assert_project,
-            assert_edit_authority=_assert_checkpoint_edit_authority,
+            publish_checkpoint_edit=_publish_checkpoint_edit,
             production_output=_production_output,
             production_export=_production_export,
             refresh_project_scaffold=_refresh_project_scaffold,
@@ -6615,7 +6646,8 @@ app.include_router(
     create_timeline_router(
         TimelineRouteDependencies(
             assert_project=_assert_project,
-            assert_edit_authority=_assert_checkpoint_edit_authority,
+            checkpoint_edit_authority=_checkpoint_edit_workspace,
+            publish_checkpoint_edit=_publish_checkpoint_edit,
             production_output=_production_output,
             workspace_snapshot=_workspace_snapshot,
             continue_workflow_gate=_continue_workflow_gate,
