@@ -11,7 +11,8 @@ from tests.test_ms_av_observation import _observation, clip, terminal
 
 
 @pytest.mark.asyncio
-async def test_machine_av_uses_run_authority_and_recovers_original_paid_id(clip):
+@pytest.mark.parametrize('modern', [False, True], ids=['legacy-policy', 'modern-no-review-policy'])
+async def test_machine_av_uses_run_authority_and_recovers_original_paid_id(clip, modern):
     calls = []
     def provider(request):
         calls.append(request.method)
@@ -22,10 +23,14 @@ async def test_machine_av_uses_run_authority_and_recovers_original_paid_id(clip)
     active = True
     async def rows(table, **kwargs):
         if table == 'morpheuswire_production_runs':
-            return [{'status': 'ready', 'context': {'review_policy': 'automatic_clear'}}] if active else []
+            context = ({'format': 'ms.director_runtime/v1', 'mode': 'ms.director'}
+                if modern else {'review_policy': 'automatic_clear'})
+            return [{'status': 'ready', 'context': context}] if active else []
         return await select(table, **kwargs)
+    reservations = []
     async def call(name, payload):
-        if name == service.reservation_rpc:
+        if name in {service.reservation_rpc, 'morpheuswire_reserve_generated_av_observation'}:
+            reservations.append((name, payload))
             return await rpc('morpheuswire_reserve_av_observation', payload)
         return await rpc(name, payload)
     db.select_rows, db.rpc = rows, call
@@ -34,6 +39,15 @@ async def test_machine_av_uses_run_authority_and_recovers_original_paid_id(clip)
         'revision_stamp', 'evidence_reference', 'recorded_at')}
     authority.update(format='ms.production_av_authorization/v1', actor='machine', policy='automatic_clear',
         reviewer_user_id=None, automatic_acceptance=False, request_profile_ids=[AV], evidence_sha256=EVIDENCE_SHA)
+    if modern:
+        authority.pop('policy')
+        authority.pop('reviewer_user_id')
+        authority.update(format='ms.generated_media_av_authorization/v1',
+            director_input_reference={'artifact_id': str(uuid4())},
+            request_reference={'artifact_id': str(uuid4())},
+            media_attempt_id=str(uuid4()), video_decision_id=str(uuid4()),
+            reviewer_user_id=None, lineage_case='historical_paid_recovery',
+            decision_projection_canonical=None)
     ref = await service._put(args['project_id'], args['user_id'], authority, role='manifest')
     usage = db.attempt['usage_job_id']
     del db.attempt
@@ -41,13 +55,19 @@ async def test_machine_av_uses_run_authority_and_recovers_original_paid_id(clip)
     try:
         await service.reserve(project_id=args['project_id'], user_id=args['user_id'], run_id=args['run_id'],
             attempt_id=args['attempt_id'], input_reference=request['input_reference'],
-            approval_reference=ref.reference(), request_profile_id=AV, usage_job_id=usage)
+            approval_reference=ref.reference(), request_profile_id=AV, usage_job_id=usage,
+            **({key: args[key] for key in ('job_id', 'fence_token', 'fence_version')} if modern else {}))
         result = await service.execute(**args)
         assert result['status'] == 'report_with_warnings'  # Paid malformed output stays unaccepted.
         active = False  # Recovery of paid output survives later policy closure.
         replacement = ProductionAVObservation(db, transport=old.transport)
         again = await replacement.execute(**args)
         assert again == result and calls == ['POST'] and len(db.settlements) == 1
+        assert len(reservations) == 1
+        assert reservations[0][0] == ('morpheuswire_reserve_generated_av_observation'
+            if modern else 'morpheuswire_reserve_production_av_observation')
+        if modern:
+            assert reservations[0][1]['p_job_id'] == args['job_id']
         with pytest.raises(AVAuditError, match='no longer active'):
             await replacement._approval(args['project_id'], args['user_id'], args['run_id'], ref.reference(),
                 request['source_reference'], for_submission=True)
@@ -130,7 +150,23 @@ def test_legacy_av_retains_explicit_required_frame_coverage():
 
 
 @pytest.mark.asyncio
-async def test_modern_clip_av_submission_and_cold_recovery_keep_original_attempt(monkeypatch):
+@pytest.mark.parametrize('selected', [[str(i) for i in range(11)], ['same', 'same'], [], [{}]])
+async def test_uninspectable_clip_selection_blocks_before_budget_mutation(selected):
+    from types import SimpleNamespace
+    from pipeline.directing.runtime import DirectorRuntime
+    from pipeline.directing.prompts import DirectorInputError
+    runtime = DirectorRuntime.__new__(DirectorRuntime)
+    runtime.client = SimpleNamespace(rpc=AsyncMock())
+    with pytest.raises(DirectorInputError, match='before rendering'):
+        await runtime._preflight_observer_budget(stage='clips', target='clip', revision={},
+            director_id=str(uuid4()), media_id=str(uuid4()), media_maximum=1,
+            request_reference={}, compiled={'selected_frame_ids': selected})
+    runtime.client.rpc.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('projected', [False, True], ids=['original-decision', 'paid-decision-projection'])
+async def test_modern_clip_av_submission_and_cold_recovery_keep_original_attempt(monkeypatch, projected):
     import json
     from types import SimpleNamespace
     from pipeline.production import autonomous_av
@@ -138,8 +174,14 @@ async def test_modern_clip_av_submission_and_cold_recovery_keep_original_attempt
     original['task_json'] = json.dumps(task)
     request['timing'] = {'target_duration_ms': 5000}
     input_ref, request_ref = {'artifact_id': 'input'}, {'artifact_id': 'request'}
+    projection_ref = {'artifact_id': 'projection'}
+    projection = {'format': 'ms.video_decision_projection/v1', 'run_id': 'same-run',
+                  'source_reference': {'artifact_id': 'original-paid-decision'}}
     published = []
     async def read(reference, role):
+        if reference == projection_ref:
+            assert role == 'manifest'
+            return projection
         return original if reference == input_ref else request
     async def put(value):
         published.append(value)
@@ -148,19 +190,40 @@ async def test_modern_clip_av_submission_and_cold_recovery_keep_original_attempt
     monkeypatch.setattr(autonomous_av, 'prepare_av_inputs', prepare)
     service = SimpleNamespace(reserve=AsyncMock(), execute=AsyncMock(return_value={
         'status': 'quality_report_ready', 'output_reference': {'artifact_id': 'report'}}))
+    media_id, decision_id = str(uuid4()), str(uuid4())
+    async def rows(table, **kwargs):
+        if table == 'morpheuswire_production_attempts':
+            return [dict(id=media_id, target_id='clip-target', status='complete', outcome='delivered',
+                input_manifest=request_ref, revision_stamp={}, actual_micro_usd=42,
+                provider_request_id='original-paid-render')]
+        if table == 'morpheuswire_production_video_decisions':
+            return [dict(id=decision_id, input_reference=input_ref,
+                decision_reference={'projection_reference': projection_ref} if projected else {})]
+        if table == 'morpheuswire_av_commitments':
+            return []
+        raise AssertionError(table)
     runtime = SimpleNamespace(identity={'run_id': '11111111-1111-4111-8111-111111111111',
         'project_id': 'project', 'user_id': 'owner'}, fence={}, av_observer=service,
         context={'plan': {'contract_repair_call_cap': 1}, 'usage_job_id': 'usage'},
         _attempt_exists=AsyncMock(return_value=False), read=AsyncMock(side_effect=read),
         put=AsyncMock(side_effect=put), cloud=object(),
-        runs=SimpleNamespace(budget=SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}}))),
+        client=SimpleNamespace(select_rows=AsyncMock(side_effect=rows)),
+        runs=SimpleNamespace(get=AsyncMock(return_value={'status': 'ready', 'context': {
+            'format': 'ms.director_runtime/v1', 'mode': 'ms.director'}}),
+            budget=SimpleNamespace(snapshot=AsyncMock(return_value={'revision_stamp': {}}))),
         config={'recorded_at': '2026-10-04T00:00:00Z'}, _ensure_postpaid_affordability=AsyncMock())
     args = dict(artifact_reference={'artifact_id': 'paid_clip'}, input_reference=input_ref,
                 request_reference=request_ref)
     result = await autonomous_av.observe_clip(runtime, **args)
     assert prepare.await_args.kwargs['image_references'] == images
     assert published[0]['inspected_image_references'] == images
-    assert published[-1]['policy'] == 'automatic_clear'
+    assert published[-1]['format'] == 'ms.generated_media_av_authorization/v1'
+    assert published[-1]['media_attempt_id'] == media_id
+    assert published[-1]['video_decision_id'] == decision_id
+    assert published[-1]['lineage_case'] == 'historical_paid_recovery'
+    assert published[-1]['decision_projection_canonical'] == (
+        autonomous_av.canonical(projection).decode('utf-8') if projected else None)
+    assert 'policy' not in published[-1] and 'review_policy' not in published[-1]
     assert service.reserve.await_args.kwargs['attempt_id'] == result['attempt_id']
     runtime._attempt_exists.return_value = True
     runtime.read.reset_mock()
@@ -194,6 +257,7 @@ async def test_production_av_requires_exact_machine_policy_when_validating_autho
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('row', [None, {'status': 'closed', 'context': {'review_policy': 'automatic_clear'}},
+    {'status': 'pending_preparation', 'context': {'review_policy': 'automatic_clear'}},
     {'status': 'ready', 'context': {'review_policy': 'approval_required'}},
     {'status': 'ready', 'context': {'review_policy': 'unsupported'}},
     {'status': 'ready', 'context': {}}, {'status': 'ready', 'context': {'review_policy': 'automatic_clear'}}])

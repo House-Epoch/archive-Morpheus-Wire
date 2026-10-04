@@ -59,7 +59,8 @@ class PaidAVObservation:
 
     async def reserve(self, *, project_id: str, user_id: str, run_id: str, attempt_id: str,
                       input_reference: dict, approval_reference: dict, request_profile_id: str,
-                      usage_job_id: str) -> dict:
+                      usage_job_id: str, job_id: str | None = None,
+                      fence_token: str | None = None, fence_version: int | None = None) -> dict:
         spec = profile(request_profile_id)
         snapshot = await self.budget.snapshot(project_id=project_id, user_id=user_id, run_id=run_id)
         existing = await self.client.select_rows('morpheuswire_production_attempts', filters={
@@ -87,7 +88,8 @@ class PaidAVObservation:
         context = await self._read(project_id, user_id, source['context_reference'])
         refs = ([source['source_reference'], *source['image_references']] if request_profile_id == AV
                 else [source['audio_reference']])
-        if len(refs) > (11 if request_profile_id == AV else 1):
+        from pipeline.directing.av_profiles import MAXIMUM_AV_IMAGE_REFERENCES
+        if len(refs) > (1 + MAXIMUM_AV_IMAGE_REFERENCES if request_profile_id == AV else 1):
             raise AVAuditError('All source references must fit the finite profile')
         urls = []
         origin = self.client.settings.url.rstrip('/')
@@ -126,13 +128,21 @@ class PaidAVObservation:
         if len(canonical(request)) > 4_000_000:
             raise AVAuditError('Complete audit request exceeds its durable restore byte bound; no context was truncated')
         artifact = await self._put(project_id, user_id, request, role='manifest')
-        result = await self.client.rpc(self.reservation_rpc, {
+        payload = {
             **self.budget._ids(run_id, user_id, attempt_id),
             'p_target_id': source['source_reference']['artifact_id']+spec['suffix'],
             'p_request_digest': request['request_digest'], 'p_tariff_snapshot': snapshot_tariff,
             'p_revision_stamp': snapshot['revision_stamp'], 'p_input_manifest': artifact.reference(),
             'p_usage_job_id': str(UUID(usage_job_id)), 'p_approval_reference': approval_reference,
-            'p_approval_canonical': canonical(approval).decode()})
+            'p_approval_canonical': canonical(approval).decode()}
+        if approval.get('format') == 'ms.generated_media_av_authorization/v1':
+            payload['p_input_canonical'] = canonical(request).decode()
+        if job_id is not None or fence_token is not None or fence_version is not None:
+            from pipeline.production.tariffs import _integer
+            _integer(fence_version, 'fence version', positive=True)
+            payload.update(p_job_id=str(UUID(job_id)), p_fence_token=str(UUID(fence_token)),
+                p_fence_version=fence_version)
+        result = await self.client.rpc(self.reservation_rpc, payload)
         return {'attempt': result, 'request_reference': artifact.reference()}
 
     async def _restore(self, project_id, user_id, attempt):
@@ -249,11 +259,14 @@ class PaidAVObservation:
                 'diagnostic_reference': diagnostic.reference(), 'automatic_acceptance': False}
         report = report_for(request, response, response_reference)
         artifact = await self._put(project_id, user_id, report)
-        attempt = await self.client.rpc('morpheuswire_settle_av_observation', {
+        settlement = {
             **ids, 'p_actual_micro_usd': cost, 'p_actual_generated_ms': 0, 'p_outcome': 'delivered',
+            'p_job_id': str(UUID(job_id)), 'p_fence_token': str(UUID(fence_token)),
+            'p_fence_version': fence_version,
             'p_artifact_id': artifact.artifact_id, 'p_provider_usage': usage,
             'p_terminal_receipt': {'request_id': response['id'], 'status': 'succeeded',
-                'response_digest': response_reference['sha256'], 'actual_micro_usd': cost, 'actual_generated_ms': 0}})
+                'response_digest': response_reference['sha256'], 'actual_micro_usd': cost, 'actual_generated_ms': 0}}
+        attempt = await self.client.rpc('morpheuswire_settle_av_observation', settlement)
         return self._result(attempt, artifact.reference(), report)
 
     @staticmethod

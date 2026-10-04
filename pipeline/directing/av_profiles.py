@@ -19,6 +19,7 @@ EVIDENCE = json.loads(EVIDENCE_PATH.read_text(encoding='utf-8'))
 EVIDENCE_SHA = digest(EVIDENCE)
 AV = 'gemini31_av_24fps_v1'
 AUDIO = 'whisper_diarization_120s_v1'
+MAXIMUM_AV_IMAGE_REFERENCES = 10
 PROFILES = {
     AV: {'model': 'google/gemini-3.1-pro', 'operation': 'av_observation', 'suffix': ':av_audit',
          'endpoint': '/models/google/gemini-3.1-pro/predictions', 'cancel_after_seconds': 600,
@@ -137,7 +138,7 @@ def validate_request(request: dict, *, for_submission: bool = False) -> dict:
     evidence = request['source_evidence']
     expected_refs = ([request['source_reference'], *evidence['image_references']]
                      if request['request_profile_id'] == AV else [evidence['audio_reference']])
-    if (not isinstance(urls, list) or not 1 <= len(urls) <= (11 if request['request_profile_id'] == AV else 1)
+    if (not isinstance(urls, list) or not 1 <= len(urls) <= (1 + MAXIMUM_AV_IMAGE_REFERENCES if request['request_profile_id'] == AV else 1)
             or [item.get('reference') for item in urls] != expected_refs
             or evidence['source_reference'] != request['source_reference']):
         raise AVAuditError('Audit provider input requires the exact full source and all original references')

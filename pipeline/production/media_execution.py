@@ -564,6 +564,8 @@ class PaidMediaExecution:
             production_usage_job_id = attempt.get('usage_job_id')
             attempt = await self.client.rpc('morpheuswire_settle_media_request', {
                 **ProductionBudget._ids(run_id, user_id, attempt_id), 'p_actual_micro_usd': cost,
+                'p_job_id': str(UUID(job_id)), 'p_fence_token': str(UUID(fence_token)),
+                'p_fence_version': fence_version,
                 'p_actual_generated_ms': observed['generated_ms'], 'p_artifact_id': artifact.artifact_id,
                 'p_terminal_receipt': {'request_id': response['id'], 'status': 'succeeded',
                     'response_digest': raw_response.sha256, 'actual_micro_usd': cost,

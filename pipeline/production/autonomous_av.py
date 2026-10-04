@@ -17,8 +17,23 @@ from pipeline.production.spend_envelope import plan_contract_repair_call_cap
 class ProductionAVObservation(PaidAVObservation):
     reservation_rpc = 'morpheuswire_reserve_production_av_observation'
 
+    async def reserve(self, **kwargs):
+        approval = await self._read(kwargs['project_id'], kwargs['user_id'], kwargs['approval_reference'])
+        if approval.get('format') == 'ms.generated_media_av_authorization/v1':
+            if any(kwargs.get(key) is None for key in ('job_id', 'fence_token', 'fence_version')):
+                raise AVAuditError('Generated audiovisual reservation requires the current worker fence')
+            service = GeneratedMediaAVObservation(self.client, transport=self.transport,
+                namespace=self.cloud.namespace)
+            return await PaidAVObservation.reserve(service, **kwargs)
+        kwargs = {key: value for key, value in kwargs.items()
+                  if key not in {'job_id', 'fence_token', 'fence_version'}}
+        return await super().reserve(**kwargs)
+
     async def _approval(self, project_id, user_id, run_id, reference, source, *, for_submission):
         value = await self._read(project_id, user_id, reference)
+        if value.get('format') == 'ms.generated_media_av_authorization/v1':
+            return await self._generated_approval(project_id, user_id, run_id, value, source,
+                for_submission=for_submission)
         if (value.get('format') != 'ms.production_av_authorization/v1'
                 or value.get('project_id') != project_id or value.get('owner_user_id') != user_id
                 or value.get('run_id') != run_id or value.get('source_reference') != source
@@ -33,11 +48,97 @@ class ProductionAVObservation(PaidAVObservation):
             rows = await self.client.select_rows('morpheuswire_production_runs', filters={
                 'run_id': 'eq.'+run_id, 'project_id': 'eq.'+project_id,
                 'owner_user_id': 'eq.'+user_id, 'limit': '1'})
-            if (len(rows) != 1 or rows[0]['status'] == 'closed'
+            if (len(rows) != 1 or rows[0]['status'] != 'ready'
                     or not isinstance(rows[0].get('context'), dict)
                     or rows[0]['context'].get('review_policy') != 'automatic_clear'):
                 raise AVAuditError('Production authorization is no longer active')
         return value
+
+    async def _generated_approval(self, project_id, user_id, run_id, value, source, *, for_submission):
+        required = {'format', 'project_id', 'owner_user_id', 'run_id', 'source_reference',
+            'director_input_reference', 'request_reference', 'video_decision_id', 'media_attempt_id',
+            'request_profile_ids', 'actor', 'reviewer_user_id', 'lineage_case',
+            'automatic_acceptance', 'evidence_reference',
+            'evidence_sha256', 'revision_stamp', 'recorded_at', 'decision_projection_canonical'}
+        try:
+            UUID(value['media_attempt_id'])
+            UUID(value['video_decision_id'])
+        except (KeyError, ValueError, TypeError, AttributeError) as exc:
+            raise AVAuditError('Exact generated audiovisual authorization required') from exc
+        if (set(value) != required or value['project_id'] != project_id or value['owner_user_id'] != user_id
+                or value['run_id'] != run_id or value['source_reference'] != source
+                or value['request_profile_ids'] != [AV] or value['actor'] != 'machine'
+                or value['reviewer_user_id'] is not None
+                or value['lineage_case'] not in {'committed', 'historical_paid_recovery'}
+                or value['automatic_acceptance'] is not False or value['evidence_sha256'] != EVIDENCE_SHA
+                or not isinstance(value['revision_stamp'], dict)
+                or not isinstance(value['director_input_reference'], dict)
+                or not isinstance(value['request_reference'], dict)
+                or (value['decision_projection_canonical'] is not None
+                    and not isinstance(value['decision_projection_canonical'], str))):
+            raise AVAuditError('Exact generated audiovisual authorization required')
+        if await self._read(project_id, user_id, value['evidence_reference']) != EVIDENCE:
+            raise AVAuditError('Generated audiovisual billing evidence changed')
+        if for_submission:
+            rows = await self.client.select_rows('morpheuswire_production_runs', filters={
+                'run_id': 'eq.'+run_id, 'project_id': 'eq.'+project_id,
+                'owner_user_id': 'eq.'+user_id, 'limit': '1'})
+            if (len(rows) != 1 or rows[0].get('status') != 'ready'
+                    or not isinstance(rows[0].get('context'), dict)
+                    or rows[0]['context'].get('format') != 'ms.director_runtime/v1'
+                    or rows[0]['context'].get('mode') != 'ms.director'
+                    or 'review_policy' in rows[0]['context']):
+                raise AVAuditError('Generated audiovisual authorization is no longer active')
+        return value
+
+
+class GeneratedMediaAVObservation(ProductionAVObservation):
+    reservation_rpc = 'morpheuswire_reserve_generated_av_observation'
+
+
+async def _clip_authorization(runtime, *, snapshot, artifact_reference, input_reference,
+                              request_reference, evidence):
+    """Describe SQL-owned modern lineage, or the explicitly supported legacy policy."""
+    row = await runtime.runs.get(**runtime.identity)
+    context = row.get('context') or {}
+    common = {'project_id': runtime.identity['project_id'], 'owner_user_id': runtime.identity['user_id'],
+        'run_id': runtime.identity['run_id'], 'source_reference': artifact_reference,
+        'director_input_reference': input_reference, 'request_reference': request_reference,
+        'request_profile_ids': [AV], 'actor': 'machine', 'automatic_acceptance': False,
+        'evidence_reference': evidence, 'evidence_sha256': EVIDENCE_SHA,
+        'revision_stamp': snapshot['revision_stamp'], 'recorded_at': runtime.config['recorded_at']}
+    if (context.get('format') == 'ms.director_runtime/v1' and context.get('mode') == 'ms.director'
+            and 'review_policy' not in context):
+        attempts = await runtime.client.select_rows('morpheuswire_production_attempts', filters={
+            'run_id': 'eq.'+runtime.identity['run_id'], 'category': 'eq.video',
+            'artifact_id': 'eq.'+artifact_reference['artifact_id'], 'limit': '2'})
+        if (len(attempts) != 1 or attempts[0].get('status') != 'complete'
+                or attempts[0].get('outcome') != 'delivered'
+                or attempts[0].get('input_manifest') != request_reference
+                or attempts[0].get('revision_stamp') != snapshot['revision_stamp']
+                or attempts[0].get('actual_micro_usd') is None or not attempts[0].get('provider_request_id')):
+            raise AVAuditError('Generated audiovisual authorization requires the exact settled video request')
+        media = attempts[0]
+        decisions = await runtime.client.select_rows('morpheuswire_production_video_decisions', filters={
+            'run_id': 'eq.'+runtime.identity['run_id'], 'clip_id': 'eq.'+media['target_id'], 'limit': '2'})
+        if len(decisions) != 1 or decisions[0].get('input_reference') != input_reference:
+            raise AVAuditError('Generated audiovisual authorization requires the exact selected video decision')
+        projection = (decisions[0].get('decision_reference') or {}).get('projection_reference')
+        projection_canonical = (canonical(await runtime.read(projection, 'manifest')).decode('utf-8')
+            if projection is not None else None)
+        commitments = await runtime.client.select_rows('morpheuswire_av_commitments', filters={
+            'run_id': 'eq.'+runtime.identity['run_id'], 'media_attempt_id': 'eq.'+media['id'], 'limit': '2'})
+        if len(commitments) > 1:
+            raise AVAuditError('Generated audiovisual commitment identity is ambiguous')
+        return {**common, 'format': 'ms.generated_media_av_authorization/v1',
+            'video_decision_id': decisions[0]['id'], 'media_attempt_id': media['id'],
+            'reviewer_user_id': None,
+            'decision_projection_canonical': projection_canonical,
+            'lineage_case': 'committed' if commitments else 'historical_paid_recovery'}
+    if context.get('review_policy') == 'automatic_clear' and row.get('status') == 'ready':
+        return {**common, 'format': 'ms.production_av_authorization/v1',
+            'policy': 'automatic_clear', 'reviewer_user_id': None}
+    raise AVAuditError('Production audiovisual authorization requires a supported current run contract')
 
 
 def _clip_image_references(task: dict, original: dict, request: dict) -> list[dict]:
@@ -137,16 +238,11 @@ async def observe_clip(runtime, *, artifact_reference, input_reference, request_
             source_reference=artifact_reference, context_reference=context_ref, image_references=images)
         snapshot = await runtime.runs.budget.snapshot(**runtime.identity)
         evidence = await runtime.put(EVIDENCE)
-        authorization = await runtime.put({'format': 'ms.production_av_authorization/v1',
-            'project_id': runtime.identity['project_id'], 'owner_user_id': runtime.identity['user_id'],
-            'run_id': runtime.identity['run_id'], 'source_reference': artifact_reference,
-            'director_input_reference': input_reference, 'request_reference': request_reference,
-            'request_profile_ids': [AV], 'actor': 'machine', 'policy': 'automatic_clear',
-            'reviewer_user_id': None, 'automatic_acceptance': False,
-            'evidence_reference': evidence, 'evidence_sha256': EVIDENCE_SHA,
-            'revision_stamp': snapshot['revision_stamp'], 'recorded_at': runtime.config['recorded_at']})
+        authorization = await runtime.put(await _clip_authorization(runtime, snapshot=snapshot,
+            artifact_reference=artifact_reference, input_reference=input_reference,
+            request_reference=request_reference, evidence=evidence))
         await runtime._ensure_postpaid_affordability()
-        await service.reserve(**runtime.identity, attempt_id=attempt_id,
+        await service.reserve(**runtime.identity, **runtime.fence, attempt_id=attempt_id,
             input_reference=inputs['evidence_reference'], approval_reference=authorization,
             request_profile_id=AV, usage_job_id=runtime.context['usage_job_id'])
     result = await service.execute(**runtime.identity, **runtime.fence, attempt_id=attempt_id)

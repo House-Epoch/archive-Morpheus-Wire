@@ -491,36 +491,13 @@ class DirectorRuntime:
                 'pause this run for operator reconciliation')
 
     async def _preflight_observer_budget(self, *, stage: str, target: str, revision: dict,
-                                         media_id: str, media_maximum: int) -> None:
-        """Ask the locked run budget about both the render and required observer.
-
-        Existing paid media passes zero future media cost. The admission RPC
-        checks the claim and observer call capacity before a new provider POST;
-        final reservation and settlement remain the financial authority.
-        """
-        route = director_route(self.config)
-        observer_maximum = route.tariff.reservation_snapshot(route.maximum_quantities())['maximum_micro_usd']
-        av_maximum = 0
-        if stage == 'clips':
-            from pipeline.directing.av_profiles import AV, profile as av_profile, tariff as av_tariff
-            profile = av_profile(AV)
-            av_maximum = av_tariff(AV, revision=self.config['tariff_revision'],
-                recorded_at=self.config['recorded_at']).reservation_snapshot(
-                    profile['maximum_quantities'])['maximum_micro_usd']
-        admitted = await self.client.rpc('morpheuswire_preflight_generated_observation', {
-            'p_run_id': self.identity['run_id'], 'p_owner_user_id': self.identity['user_id'],
-            'p_stage': stage, 'p_target_id': target, 'p_revision_stamp': revision,
-            'p_media_attempt_id': media_id, 'p_observer_attempt_id': self._observer_id(media_id),
-            'p_media_maximum_micro_usd': media_maximum,
-            'p_observer_maximum_micro_usd': observer_maximum,
-            'p_av_maximum_micro_usd': av_maximum,
-            **{'p_' + key: value for key, value in self.fence.items()},
-        })
-        if (not isinstance(admitted, dict) or admitted.get('affordable') is not True
-                or admitted.get('run_id') != self.identity['run_id']
-                or admitted.get('stage') != stage or admitted.get('target_id') != target
-                or admitted.get('revision_stamp') != revision):
-            raise DirectorInputError('Observer budget admission changed or is unavailable')
+                                         media_id: str, media_maximum: int, director_id: str,
+                                         request_reference: dict, compiled: dict) -> None:
+        """Commit mandatory inspection capacity before a new renderer purchase."""
+        from pipeline.production.observer_affordability import ensure_generated_observation_commitment
+        await ensure_generated_observation_commitment(self, stage=stage, target=target,
+            revision=revision, director_id=director_id, media_id=media_id,
+            media_maximum=media_maximum, request_reference=request_reference, compiled=compiled)
 
     async def _observe_generated(self, *, stage: str, target: str, media_id: str,
                                  director_input_reference: dict, artifact_reference: dict,
@@ -697,12 +674,14 @@ class DirectorRuntime:
                 'transport_canary_passed': True, 'capability_revision': self.config['capability_revision'],
                 'tariff_revision': self.config['tariff_revision'], 'schema_sha256': row.get('schema_sha256')}
             for row in self.config['videos']})
+        from pipeline.directing.av_profiles import MAXIMUM_AV_IMAGE_REFERENCES
         task = {'CALL': {'agent_role': 'video_director',
                 'prompt_release': SEMANTICS_RELEASE if (
                     version(self.context) or intent.get('format') == 'morpheus.video_assignment/v1'
                 ) else VIDEO_RELEASE,
                 **version_fields(self.context), 'execution_mode': 'production',
                 'selected_moment_video_contract': 'morpheus.selected_moment_video/v1',
+                'maximum_selected_frame_ids': MAXIMUM_AV_IMAGE_REFERENCES,
                 'decision_id': 'direction_' + self.id(intent['clip_id'], 'decision', revision),
                 'reference_binding_ids': [], 'context_manifest': context_manifest,
                 'available_video_moments': moments},
@@ -713,7 +692,9 @@ class DirectorRuntime:
             'EXECUTION': {'operation_options': options},
             'USER_NOTES': {'production_guidance': {
                 'selected_moment_video_contract': 'morpheus.selected_moment_video/v1',
-                'instruction': ('Chronology is read-only context. Inspect every storyboard label M0001, M0002, and so on, then choose exact generated Morpheus moment decision IDs from available_video_moments. Keep the authored clip count and creative brief. Choose a whole-second duration inside the offered route and remaining run limits, and explain that choice in duration_reason. Choose opening and closing anchors only when the offered renderer capability supports them; otherwise choose its supported generated-frame references. Never rely on required or eligible legacy frame-slot IDs. Default production resolution is 480p. '
+                'instruction': ('Chronology is read-only context. Inspect every storyboard label M0001, M0002, and so on, then choose exact generated Morpheus moment decision IDs from available_video_moments. '
+                    + f'Select at most {MAXIMUM_AV_IMAGE_REFERENCES} moments so the full audiovisual profile can inspect every original image. '
+                    + 'Keep the authored clip count and creative brief. Choose a whole-second duration inside the offered route and remaining run limits, and explain that choice in duration_reason. Choose opening and closing anchors only when the offered renderer capability supports them; otherwise choose its supported generated-frame references. Never rely on required or eligible legacy frame-slot IDs. Default production resolution is 480p. '
                     + (intent.get('brief', '') + ' Preferred duration: ' + str(intent.get('base_design', {}).get('target_duration_ms', 5000)) + ' ms.'
                        if intent.get('format') == 'morpheus.video_assignment/v1' else ''))}},
             'TARGET_CLIP': {'intent': intent, 'intent_sha256': digest(intent), 'pinned_references': None}}
@@ -895,7 +876,8 @@ class DirectorRuntime:
         pricing = tariff(image_settings['tariff'])
         if not exists:
             await self._preflight_observer_budget(stage='frames', target=decision_id,
-                revision=revision, media_id=image_attempt_id,
+                revision=revision, media_id=image_attempt_id, director_id=director_id,
+                request_reference=request_ref, compiled=compiled,
                 media_maximum=pricing.reservation_snapshot({'output_images': 1})['maximum_micro_usd'])
             await self._ensure_postpaid_affordability()
             await self.renderers['frames'].reserve(**self.identity, **self.fence,
@@ -1370,7 +1352,8 @@ class DirectorRuntime:
                 media_pricing = tariff(settings['tariff'])
                 if stage == 'clips' and not media_exists:
                     await self._preflight_observer_budget(stage=stage, target=target,
-                        revision=revision, media_id=media_id,
+                        revision=revision, media_id=media_id, director_id=director_id,
+                        request_reference=request_ref, compiled=compiled,
                         media_maximum=media_pricing.reservation_snapshot(maximum)['maximum_micro_usd'])
                 if media_needs_capacity and director_exists:
                     # Preserve mechanical image look limits before reserving
