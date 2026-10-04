@@ -1,8 +1,9 @@
 """Morpheus-owned durable generated-media facts.
 
 This is the continuity boundary for already-generated cloud media. It carries
-mechanical artifact/provider provenance only; visual quality or observer
-verdicts never decide whether a fact is usable as the next input.
+artifact/provider provenance together with the admitted observer reference.
+Current frame and clip facts can become the next input only after the real
+observer attempt and machine acceptance have been bound to that exact output.
 """
 from __future__ import annotations
 

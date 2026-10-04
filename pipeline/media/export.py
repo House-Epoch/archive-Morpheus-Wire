@@ -272,6 +272,7 @@ async def _export_comic(
     sa.stamp_export(
         "comic", artifact_id=pdf_rel, archive_artifact_id=zip_rel,
         content_hash=_hash(pdf_path), size_bytes=pdf_path.stat().st_size,
+        archive_content_hash=_hash(zip_path), archive_size_bytes=zip_path.stat().st_size,
         page_ids=[page.page_id for page in pages], error="",
     )
     report.rendered.extend([zip_rel, pdf_rel])
@@ -575,10 +576,17 @@ async def run_native_export(
         service = ProductionOutput(get_persistence_client())
         identity = {'project_id': root.name, 'user_id': user_id}
         projection = await service.current(**identity, authoring_revision=revision, previews=False)
-        if projection is not None:
+        scopes = project_scopes_from_config(read_onboarding_config(root))
+        if projection is not None and any(scope in {"film", "short_story", "trailer"} for scope in scopes):
+            if "trailer" in scopes:
+                raise ProductionOutputError(
+                    'Configured trailer export requires a current authored cut-to-clip lane binding'
+                )
             if only_clip_ids is not None and list(only_clip_ids) != [row['id'] for row in projection['clips']]:
                 raise ProductionOutputError('Final director output requires the entire accepted authored clip lane')
             report = NativeExportReport(expected=['export:images','export:storyboard','export:clips','export:film'])
+            if 'comic' in scopes:
+                report.expected.append('export:comic')
             for kind in ('images','storyboard','clips','film'):
                 item_id = 'export:' + kind
                 try:
@@ -588,8 +596,16 @@ async def run_native_export(
                     report.completed.append(item_id)
                 except ProductionOutputError as exc:
                     report.fail(item_id, str(exc))
+            if 'comic' in scopes:
+                sa = open_story_atom_graph(root)
+                if not sa.ready:
+                    report.fail('export:comic', 'current comic authoring graph is unavailable')
+                else:
+                    await _export_comic(sa, report, project_name=str(
+                        read_onboarding_config(root).get('projectName') or root.name).strip(),
+                        expected_authoring_revision=revision)
+                    sa.save_production()
             return report
-        scopes = project_scopes_from_config(read_onboarding_config(root))
         if any(scope in {"film", "short_story", "trailer"} for scope in scopes):
             raise ProductionOutputError(
                 'Current Director output is required for a durable film export'

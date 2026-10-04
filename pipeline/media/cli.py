@@ -85,15 +85,24 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
 
     if args.render == "export":
         from pipeline.media.export import run_native_export
-        return (
-            await run_native_export(
-                args.project_dir,
-                expected_authoring_revision=(
-                    str(args.expected_authoring_revision or "").strip() or None
-                ),
-                only_clip_ids=args.only or None,
-            )
-        ).to_dict()
+        from pipeline.storyatom.live_terminal_bind import verify_native_export_terminal
+
+        expected_revision = str(args.expected_authoring_revision or "").strip() or None
+        report = await run_native_export(
+            args.project_dir,
+            expected_authoring_revision=expected_revision,
+            only_clip_ids=args.only or None,
+        )
+        if not report.failed:
+            try:
+                await verify_native_export_terminal(
+                    args.project_dir, report,
+                    expected_authoring_revision=expected_revision,
+                )
+            except Exception as exc:  # noqa: BLE001 - terminal output is fail-closed
+                report.fail("export:terminal_bind", "terminal_bind_missing_artifacts: "
+                            + f"{type(exc).__name__}: {exc}")
+        return report.to_dict()
 
     # The paid clip executor must never be the thing that discovers Video v2 is
     # unauthored. Production normally reaches here after the worker's dedicated

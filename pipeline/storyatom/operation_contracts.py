@@ -64,7 +64,10 @@ OPERATION_CONTRACTS: dict[str, OperationContract] = {
         operation="frame_generation",
         target_phase=5,
         story_atom_requires=("script_authored",),
-        production_produces=("frames_rendered", "pages_rendered"),
+        # Comic-only projects skip this rung: their panels are authored in
+        # Script, then pages are rendered by video_generation. Mixed projects
+        # still require the frame Director for their film scope.
+        production_produces=("frames_rendered",),
         approval_gate="script",
         render_lane="frames",
     ),
@@ -74,7 +77,10 @@ OPERATION_CONTRACTS: dict[str, OperationContract] = {
         operation="video_generation",
         target_phase=6,
         production_requires=("frames_rendered",),
-        production_produces=("clips_complete",),
+        # The active producer selects the clip Director for film scopes and
+        # the native page renderer for comic-only projects. These outputs are
+        # scope-specific, not two unconditional products of every invocation.
+        production_produces=("clips_complete", "pages_rendered"),
         approval_gate="timeline",
         render_lane="clips",
     ),
