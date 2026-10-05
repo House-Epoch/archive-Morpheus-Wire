@@ -67,7 +67,11 @@ def _receipt_assets(root: Path, receipt: Mapping[str, Any], paths: tuple[str, ..
             body = path_for_io(root / path).read_bytes()
         except OSError as exc:
             raise CheckpointProducerClosed("registered review bytes are unavailable") from exc
-        if not body or row.get("sha256") != hashlib.sha256(body).hexdigest() or row.get("bytes") != len(body):
+        try:
+            expected_bytes = int(row.get("bytes"))
+        except (TypeError, ValueError):
+            expected_bytes = -1
+        if not body or row.get("sha256") != hashlib.sha256(body).hexdigest() or expected_bytes != len(body):
             raise CheckpointProducerClosed("registered review bytes differ from indexed receipt")
     return dict(artifacts)
 
@@ -129,10 +133,14 @@ def _canonical_heads(root: Path, receipt: Mapping[str, Any], *, roles: tuple[str
         except (OSError, ValueError) as exc:
             raise CheckpointProducerClosed(f"canonical {role} bytes are unavailable") from exc
         row = indexed[role]
+        try:
+            expected_bytes = int(row.get("byteSize"))
+        except (TypeError, ValueError):
+            expected_bytes = -1
         if (not body or not isinstance(row, dict) or row.get("logicalPath") != relative
                 or not row.get("assetId") or not row.get("bucket") or not row.get("objectPath")
                 or row.get("sha256") != hashlib.sha256(body).hexdigest()
-                or row.get("byteSize") != len(body)):
+                or expected_bytes != len(body)):
             raise CheckpointProducerClosed(f"canonical {role} head differs from indexed bytes")
         heads.append({"role": role, **row})
     return heads
@@ -147,10 +155,20 @@ def _review_assets(root: Path, receipt: Mapping[str, Any], review_paths: tuple[s
     assets = _receipt_assets(root, receipt, expected)
     for head in heads:
         indexed = assets[head["logicalPath"]]
-        if any(indexed[key] != head[index_key] for key, index_key in (
+        for key, index_key in (
             ("assetId", "assetId"), ("sha256", "sha256"), ("bytes", "byteSize"),
-            ("bucket", "bucket"), ("objectPath", "objectPath"))):
-            raise CheckpointProducerClosed("staged canonical head differs from indexed identity")
+            ("bucket", "bucket"), ("objectPath", "objectPath")
+        ):
+            val1 = indexed.get(key)
+            val2 = head.get(index_key)
+            if key == "bytes":
+                try:
+                    val1 = int(val1)
+                    val2 = int(val2)
+                except (TypeError, ValueError):
+                    pass
+            if val1 != val2:
+                raise CheckpointProducerClosed("staged canonical head differs from indexed identity")
     return assets
 
 
@@ -215,7 +233,8 @@ def pre_assets_evidence(job: Mapping[str, Any], project_dir: Path,
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         raise CheckpointProducerClosed("approved skeleton review identities are unavailable")
     assets = {row["logicalPath"]: {"assetId": row["assetId"], "sha256": row["sha256"],
-              "bytes": row["byteSize"], "bucket": row["bucket"], "objectPath": row["objectPath"]}
+              "bytes": int(row["byteSize"]) if str(row.get("byteSize", "")).isdigit() else row.get("byteSize"),
+              "bucket": row["bucket"], "objectPath": row["objectPath"]}
               for row in rows}
     predecessor_checker = predecessor.get("checker")
     if not isinstance(predecessor_checker, dict):
