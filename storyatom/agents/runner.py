@@ -1058,7 +1058,9 @@ def _write_nodes(
         if "source_quote" in item:
             try:
                 from storyatom.intake.source_anchor import resolve_source_quote
-                if spec.name != "choreography_agent" or item.get("attested") not in {"stated", "implied"}:
+                if spec.name not in {"choreography_agent", "dialogue_agent"}:
+                    raise ValueError("SOURCE_ANCHOR_OWNER: source quote requires a source-backed choreography or dialogue owner")
+                if spec.name == "choreography_agent" and item.get("attested") not in {"stated", "implied"}:
                     raise ValueError("SOURCE_ANCHOR_OWNER: source quote requires a source-backed choreography owner")
                 sandbox = Path(store.path).parent
                 paths = [path for path in (sandbox / "source/grid.json", sandbox / "source/source_grid.json") if path.is_file()]
