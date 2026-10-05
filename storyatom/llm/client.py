@@ -616,7 +616,7 @@ async def chat_json_sol_tier(
     """
     openai_key = (getattr(pool.config, "openai_api", None) or "").strip()
     fallback_timeout = (
-        sol_request_timeout_seconds(pool.config)
+        DEFAULT_REQUEST_TIMEOUT_SECONDS
         if openai_key
         else CHRONO_SINGLE_LANE_TIMEOUT_SECONDS
     )
@@ -759,7 +759,7 @@ class ClientPool:
             # `chat_json_sol_tier`; every other tier keeps the default.
             timeout=(
                 sol_request_timeout_seconds(self.config)
-                if settings.provider in ("openai", "xai")
+                if settings.provider == "openai"
                 else DEFAULT_REQUEST_TIMEOUT_SECONDS
             ),
         )
