@@ -23,10 +23,15 @@ def test_location_agent_refuses_sublocation_without_parent_edge() -> None:
         "cid": "subloc_studio_vocal_booth",
         "edges": [{"to": "loc_studio", "type": "belongs_to"}],
     }
+    nested_subloc = {
+        "cid": "subloc_lu_xian_mei_room",
+        "edges": [{"to": "subloc_qinhuai_lu_xian_pavilion", "type": "belongs_to"}],
+    }
 
     assert _required_node_edge_problem(LOCATION_SPEC, missing)
     assert _required_node_edge_problem(LOCATION_SPEC, ambiguous)
     assert _required_node_edge_problem(LOCATION_SPEC, valid) == ""
+    assert _required_node_edge_problem(LOCATION_SPEC, nested_subloc) == ""
 
 
 def test_location_agent_example_gives_every_sublocation_one_parent_edge() -> None:

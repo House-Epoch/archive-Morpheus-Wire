@@ -36,7 +36,7 @@ Agent: `location_agent`.
 | `account_of` | no | `{expression, first_seen}` for places only in someone's telling -- never a `cast_` id |
 | `object_of` | no | named movable object + coordinate when place is its interior -- never a `prop_` id |
 | `variants[]` | no | permanent base-state changes with non-overlapping `span` |
-| `edges[]` | yes* | **mandatory on every `subloc_`:** exactly one `belongs_to` -> parent `loc_` |
+| `edges[]` | yes* | **mandatory on every `subloc_`:** exactly one `belongs_to` -> parent `loc_` or `subloc_` |
 
 \*Wraps are mandatory when scale/flags require them: settlement/building exteriors use `orbital`; room / open ground use `radial`; entered building with no minted rooms uses both; vehicles use both. Never compass north. Never emit JSON `null`.
 

@@ -1339,16 +1339,19 @@ def _required_node_edge_problem(spec: AgentSpec, item: dict[str, Any]) -> str:
         return ""
     edges = item.get(EDGES_KEY)
     if not isinstance(edges, list):
-        return "requires edges[] with exactly one belongs_to edge to its parent loc_ cid"
+        return "requires edges[] with exactly one belongs_to edge to its parent loc_ or subloc_ cid"
     parents = [
         str(edge.get("to") or "").strip()
         for edge in edges
         if isinstance(edge, dict)
         and str(edge.get("type") or "").strip() == "belongs_to"
-        and str(edge.get("to") or "").strip().startswith("loc_")
+        and (
+            str(edge.get("to") or "").strip().startswith("loc_")
+            or str(edge.get("to") or "").strip().startswith("subloc_")
+        )
     ]
     if len(parents) != 1:
-        return "requires exactly one belongs_to edge to its parent loc_ cid"
+        return "requires exactly one belongs_to edge to its parent loc_ or subloc_ cid"
     return ""
 
 
@@ -1389,7 +1392,7 @@ def _required_wrap_problems(spec: AgentSpec, nodes: Any) -> dict[str, str]:
             if str(edge.get("type") or "").strip() != "belongs_to":
                 continue
             parent = str(edge.get("to") or "").strip()
-            if parent.startswith("loc_") and cid.startswith("subloc_"):
+            if (parent.startswith("loc_") or parent.startswith("subloc_")) and cid.startswith("subloc_"):
                 rooms_for[parent] = True
 
     problems: dict[str, str] = {}

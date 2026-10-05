@@ -614,6 +614,12 @@ async def chat_json_sol_tier(
     effort on ``SOL_FALLBACK_MODEL`` under the ordinary transport retry so a
     transient socket fault on the second provider does not end the wave.
     """
+    openai_key = (getattr(pool.config, "openai_api", None) or "").strip()
+    fallback_timeout = (
+        sol_request_timeout_seconds(pool.config)
+        if openai_key
+        else CHRONO_SINGLE_LANE_TIMEOUT_SECONDS
+    )
     return await _openai_lane_with_xai_fallback(
         pool,
         system,
@@ -624,7 +630,7 @@ async def chat_json_sol_tier(
         openai_retry=replace(retry, attempts=1),
         fallback_model=SOL_FALLBACK_MODEL,
         fallback_effort=reasoning_effort,
-        fallback_timeout=DEFAULT_REQUEST_TIMEOUT_SECONDS,
+        fallback_timeout=fallback_timeout,
         fallback_retry=retry,
         temperature=temperature,
         max_tokens=max_tokens,
@@ -753,7 +759,7 @@ class ClientPool:
             # `chat_json_sol_tier`; every other tier keeps the default.
             timeout=(
                 sol_request_timeout_seconds(self.config)
-                if settings.provider == "openai"
+                if settings.provider in ("openai", "xai")
                 else DEFAULT_REQUEST_TIMEOUT_SECONDS
             ),
         )
