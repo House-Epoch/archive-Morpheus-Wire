@@ -165,7 +165,8 @@ def build(
         images=carried,
         shared_prefix_hash=_hash(segments, SHARED_THROUGH),
         source_grid_digest=digest(grid.to_dict()),
-        source_anchor_contract="storyatom.source_anchor/v1" if agent.name == "choreography_agent" else "",
+        source_anchor_contract=("storyatom.source_anchor/v1"
+                                if agent.name in {"choreography_agent", "dialogue_agent"} else ""),
     )
 
 

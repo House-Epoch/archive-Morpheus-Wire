@@ -565,13 +565,17 @@ class TestOneCallPerTarget(RunnerTestCase):
         def respond(_n, user):
             self.assertIn("r0205", user)
             return answer([
-                {"cid": "dlg_0001", "line": "Short source row 1.", "extent": [1, 1], "mode": "narration"},
-                {"cid": "dlg_0002", "line": "Short source row 205.", "extent": [205, 205], "mode": "narration"},
+                {"cid": "dlg_0001", "line": "Short source row 1.", "source_quote": "Short source row 1.", "mode": "narration"},
+                {"cid": "dlg_0002", "line": "Short source row 205.", "source_quote": "Short source row 205.", "mode": "narration"},
             ], coverage={"last_row_examined": 205, "source_last_row": 205, "silent": []})
         report = self.run_async(self.runner(respond).run_agent(AGENTS["dialogue_agent"]))
         self.assertEqual(self.client.attempts, 1)
         self.assertEqual([call.target for call in report.calls], [None])
         self.assertEqual(report.cid_writes, ["dlg_0001", "dlg_0002"])
+        ask = self.client.asks()[0]
+        self.assertIn("storyatom.source_anchor/v1", ask)
+        self.assertIn("source_quote", ask)
+        self.assertIn("Do not emit extent or source_anchor_receipt", ask)
 
     def test_states_reports_one_unfinished_global_call(self) -> None:
         self.seed_cast("ren", "sett")
@@ -633,7 +637,12 @@ class TestOneCallPerTarget(RunnerTestCase):
     def test_source_extent_owners_receive_the_current_grid_bounds(self) -> None:
         runner = self.runner(lambda n, user: answer([]))
         bounds = f"1 through {len(self.grid.rows)}"
-        for agent in ("dialogue_agent", "choreography_agent", "chrono_agent"):
+        dialogue_ask = runner._ask(AGENTS["dialogue_agent"], None)
+        self.assertIn("source_quote", dialogue_ask)
+        self.assertIn("storyatom.source_anchor/v1", dialogue_ask)
+        self.assertIn("Do not emit extent or source_anchor_receipt", dialogue_ask)
+        self.assertNotIn("source coordinates", dialogue_ask)
+        for agent in ("choreography_agent", "chrono_agent"):
             ask = runner._ask(AGENTS[agent], None)
             self.assertIn(bounds, ask, agent)
             self.assertTrue("illustrative" in ask or "shape example" in ask, agent)
