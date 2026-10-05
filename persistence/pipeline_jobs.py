@@ -88,6 +88,8 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = (
     # Canonical review grant consumed by this attempt. Heartbeats must not
     # drop it or select another grant after withdrawal.
     "approval_authority",
+    "checkpoint_publication_contract",
+    "checkpointPublicationContract",
     "checkpoint_publication_id",
     "correlation_id",
     "correlationId",

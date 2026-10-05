@@ -390,4 +390,37 @@ describe('checkpoint approval authority transport', () => {
       approvalAuthority: admission,
     });
   });
+
+  it('falls back to empty reviewBinding and expected revision when gate evidence is null', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = pathOf(input);
+      if (path.endsWith('/workspace')) {
+        const snap = workspace(15);
+        snap.approvalAuthority = {
+          approvalRevision: 15,
+          gates: {
+            skeleton: { evidence: null },
+          },
+        };
+        return jsonResponse(snap);
+      }
+      if (path.endsWith('/approve')) {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return jsonResponse({ ...workspace(16), approvalCommandReplayed: false });
+      }
+      return jsonResponse({});
+    }));
+
+    await API.workspace.get(PROJECT_ID);
+    await API.workflow.approve(PROJECT_ID, 'skeleton');
+
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({
+      gate: 'skeleton',
+      expectedApprovalRevision: 15,
+      reviewBinding: {},
+    });
+    expect(bodies[0].commandId).toMatch(/^[0-9a-f]{8}-[0-9a-f-]{27}$/i);
+  });
 });

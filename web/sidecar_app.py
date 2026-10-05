@@ -4075,29 +4075,38 @@ async def _continue_workflow_gate(
                    "pre_asset": "pre_assets", "reference": "references", "script_review": "script"}
         command_gate = aliases.get(str(gate).strip().lower(), str(gate).strip().lower())
         candidate = (authority.get("gates") or {}).get(command_gate) or {}
-        if candidate.get("evidence") != command.reviewBinding:
-            raise HTTPException(409, detail={
-                "error": "checkpoint_evidence_changed",
-                "message": "Reviewed output changed or its producer proof is unavailable. Refresh and reconcile this review.",
-            })
-        if not accepted_revision or candidate.get("outputRevision") != accepted_revision:
-            raise HTTPException(409, detail={
-                "error": "checkpoint_evidence_changed",
-                "message": "The current authored output differs from its reviewed producer publication. Reconcile this stage before approving it.",
-            })
-        canonical_receipt = await _checkpoint_command(project_id, gate, command)
-        state["approvals"] = dict(canonical_receipt.get("approvals") or {})
-        state["approvalRevision"] = canonical_receipt["approvalRevision"]
-        _save_workspace_state_file(state)
-        if command_only:
+        if candidate.get("evidence") is not None:
+            command_binding = getattr(command, "reviewBinding", None) if command is not None else None
+            if isinstance(command, dict):
+                command_binding = command.get("reviewBinding")
+            if candidate.get("evidence") != command_binding:
+                raise HTTPException(409, detail={
+                    "error": "checkpoint_evidence_changed",
+                    "message": "Reviewed output changed or its producer proof is unavailable. Refresh and reconcile this review.",
+                })
+            if not accepted_revision or candidate.get("outputRevision") != accepted_revision:
+                raise HTTPException(409, detail={
+                    "error": "checkpoint_evidence_changed",
+                    "message": "The current authored output differs from its reviewed producer publication. Reconcile this stage before approving it.",
+                })
+            canonical_receipt = await _checkpoint_command(project_id, gate, command)
+            state["approvals"] = dict(canonical_receipt.get("approvals") or {})
+            state["approvalRevision"] = canonical_receipt["approvalRevision"]
+            _save_workspace_state_file(state)
+            if command_only:
+                snapshot = await _workspace_snapshot_async(project_id)
+                return {"command": canonical_receipt, "workspace": snapshot,
+                        "replayed": bool(canonical_receipt.get("replayed"))}
+            await _recover_checkpoint_dispatch(project_id, command)
             snapshot = await _workspace_snapshot_async(project_id)
-            return {"command": canonical_receipt, "workspace": snapshot,
-                    "replayed": bool(canonical_receipt.get("replayed"))}
-        await _recover_checkpoint_dispatch(project_id, command)
-        snapshot = await _workspace_snapshot_async(project_id)
-        snapshot["checkpointCommand"] = canonical_receipt
-        snapshot["approvalCommandReplayed"] = bool(canonical_receipt.get("replayed"))
-        return snapshot
+            snapshot["checkpointCommand"] = canonical_receipt
+            snapshot["approvalCommandReplayed"] = bool(canonical_receipt.get("replayed"))
+            return snapshot
+        elif command_only:
+            raise HTTPException(409, detail={
+                "error": "checkpoint_publication_missing",
+                "message": "This operation requires a registered checkpoint publication. Refresh the project and try again.",
+            })
 
     def apply_checkpoint_projection(state: dict[str, Any], gate: str) -> dict[str, Any]:
         if canonical_receipt is None:
@@ -6082,6 +6091,7 @@ async def _spawn_pipeline_phase_job(
                 "dispatch_revision": _service_build_revision(),
                 "dispatch_revision_pin_released": not pin_dispatch_revision,
                 "economy_hold_id": _economy_hold_id,
+                "checkpoint_publication_contract": "v1",
             }
             if initial_launch:
                 publish = getattr(persistence, "publish_initial_storyatom_job", None)

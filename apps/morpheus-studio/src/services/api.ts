@@ -1587,7 +1587,7 @@ async function normalizeComicPageAsync(page: ComicPage): Promise<ComicPage> {
 type ApprovalReviewBinding = Record<string, unknown>;
 interface ReviewedApprovalAuthority {
   approvalRevision: number;
-  gates: Record<string, { evidence: ApprovalReviewBinding }>;
+  gates: Record<string, { evidence?: ApprovalReviewBinding | null }>;
 }
 
 interface ReviewedApprovalContext {
@@ -1700,8 +1700,12 @@ function reviewedApprovalContext(projectId: string, gate: string): ReviewedAppro
   const selected = candidates.map((key) => authority.gates[key]).find((item) =>
     item && item.evidence && typeof item.evidence === 'object',
   );
-  if (!selected) {
-    throw new Error('Refresh this project before approving or requesting changes. This gate has no reviewed evidence binding.');
+  if (!selected || !selected.evidence || typeof selected.evidence !== 'object') {
+    return {
+      gate: String(gate || '').trim().toLowerCase(),
+      expectedApprovalRevision: authority.approvalRevision ?? 0,
+      reviewBinding: {},
+    };
   }
   return {
     gate: String(gate || '').trim().toLowerCase(),
