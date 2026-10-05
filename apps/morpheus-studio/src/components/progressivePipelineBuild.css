@@ -300,6 +300,28 @@
   font-weight: 600;
 }
 
+.progressive-view-world-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #38bdf8;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.25rem 0.65rem;
+  border-radius: 0.35rem;
+  cursor: pointer;
+  margin-left: 0.25rem;
+  transition: all 0.18s ease;
+}
+
+.progressive-view-world-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
 /* Entities Grid */
 .progressive-entities-grid {
   display: grid;

@@ -28,6 +28,7 @@ export interface ProgressivePipelineBuildProps {
   projection?: ProgressiveRunProjection;
   activeStage?: string;
   onSelectEntity?: (entityId: string) => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
 interface MilestonePhase {
@@ -83,6 +84,7 @@ export function ProgressivePipelineBuild({
   projection,
   activeStage: _activeStage,
   onSelectEntity,
+  onNavigateTab,
 }: ProgressivePipelineBuildProps) {
   const [filterType, setFilterType] = useState<'all' | 'cast' | 'location' | 'prop'>('all');
 
@@ -230,6 +232,20 @@ export function ProgressivePipelineBuild({
             >
               Props ({propEntities.length})
             </button>
+            {onNavigateTab ? (
+              <button
+                type="button"
+                className="progressive-view-world-btn"
+                onClick={() => {
+                  if (filterType === 'location') onNavigateTab('locations');
+                  else if (filterType === 'prop') onNavigateTab('props');
+                  else onNavigateTab('cast');
+                }}
+                title="View full dossiers and references in World tab"
+              >
+                Open in World View &rarr;
+              </button>
+            ) : null}
           </div>
         </div>
 

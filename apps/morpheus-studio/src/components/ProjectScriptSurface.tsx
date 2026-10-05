@@ -8,9 +8,17 @@ import { projectExecutionForDisplay } from './workerActivityState';
 import { ProgressivePipelineBuild } from './ProgressivePipelineBuild';
 
 export function ProjectScriptSurface() {
-  const { currentProject, entities, outlineSockets, outlinePackage, scriptsPackage, scriptText, projectDocument, executionState, workers = [] } = useMorpheusStore();
+  const { currentProject, entities, outlineSockets, outlinePackage, scriptsPackage, scriptText, projectDocument, executionState, workers = [], setActiveTab } = useMorpheusStore();
   const authoring = journeyAuthoringProgress(projectExecutionForDisplay(workers, executionState));
   const isWorking = authoring?.working ?? (currentProject?.status === 'generating_assets' || currentProject?.status === 'generating_script');
+
+  const handleSelectEntity = (entityId: string) => {
+    const entity = (entities || []).find((e) => e.id === entityId);
+    if (entity?.type === 'location') setActiveTab('locations');
+    else if (entity?.type === 'prop') setActiveTab('props');
+    else setActiveTab('cast');
+  };
+
   const events = useMemo(() => {
     if (projectDocument?.version === 1 && projectDocument.projectId === currentProject?.id) {
       const names = Object.fromEntries((entities || []).map(entity => [entity.id, entity.name]));
@@ -45,6 +53,8 @@ export function ProjectScriptSurface() {
           currentProject={currentProject}
           entities={entities}
           workers={workers}
+          onSelectEntity={handleSelectEntity}
+          onNavigateTab={(tab) => setActiveTab(tab as any)}
         />
       ) : (
         <div className="project-script-empty" data-testid="project-script-empty">
