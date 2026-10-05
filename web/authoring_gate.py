@@ -4,14 +4,24 @@ from pathlib import Path
 from fastapi import HTTPException
 
 
-def require_authoring_gate(project_dir: Path, gate: str) -> str:
+def require_authoring_gate(
+    project_dir: Path,
+    gate: str,
+    completed_job_revision: str | None = None,
+) -> str:
     from pipeline.storyatom.consumption import resolve_presentation_revision
     from pipeline.storyatom.readiness import inspect_project
     from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
 
     with story_atom_graph_read_scope():
         readiness = inspect_project(project_dir)
-        revision, _, available = resolve_presentation_revision(project_dir)
+        try:
+            revision, _, available = resolve_presentation_revision(
+                project_dir,
+                completed_job_revision=completed_job_revision,
+            )
+        except TypeError:
+            revision, _, available = resolve_presentation_revision(project_dir)
         if not readiness.outline.complete or not available or not revision:
             raise HTTPException(status_code=409, detail={
                 "error": "authoring_incomplete",

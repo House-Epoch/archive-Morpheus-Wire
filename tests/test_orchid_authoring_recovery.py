@@ -256,3 +256,10 @@ def test_semantic_recovery_fuses_have_terminal_system_owned_projection(code, rea
     assert state['retryable'] is False
     assert state['action'] == 'none'
     assert code not in state['displayMessage']
+
+
+def test_require_authoring_gate_completed_job_revision_fallback(monkeypatch, tmp_path):
+    monkeypatch.setattr('pipeline.storyatom.readiness.inspect_project', lambda _: SimpleNamespace(outline=SimpleNamespace(complete=True)))
+    # With no packages on disk, resolve_presentation_revision uses completed_job_revision
+    assert require_authoring_gate(tmp_path, 'outline', completed_job_revision='sha256:completed-worker-stamp') == 'sha256:completed-worker-stamp'
+

@@ -2682,35 +2682,53 @@ async def _authoring_revision_from_completed_jobs(project_id: str) -> str:
     """Use a worker-stamped fingerprint when the local vendor cannot hash."""
     persistence = get_pipeline_jobs_persistence(supabase_http_client)
     get_job = getattr(persistence, "get_pipeline_job", None) if persistence is not None else None
-    if get_job is None:
-        return ""
     best = ""
     best_updated = ""
-    for job_key in _AUTHORING_REVISION_JOB_KEYS:
+    if get_job is not None:
+        for job_key in _AUTHORING_REVISION_JOB_KEYS:
+            try:
+                row = await get_job(project_id, job_key)
+            except Exception:  # noqa: BLE001
+                continue
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("status") or "").strip().lower() not in {
+                "complete",
+                "completed",
+                "success",
+                "succeeded",
+            }:
+                continue
+            payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+            revision = str(
+                row.get("expected_authoring_revision")
+                or row.get("expectedAuthoringRevision")
+                or row.get("authoring_revision")
+                or row.get("authoringRevision")
+                or payload.get("output_authoring_revision")
+                or payload.get("outputAuthoringRevision")
+                or payload.get("current_authoring_revision")
+                or payload.get("currentAuthoringRevision")
+                or payload.get("expected_authoring_revision")
+                or payload.get("expectedAuthoringRevision")
+                or ""
+            ).strip()
+            updated = str(row.get("updated_at") or "")
+            if revision and updated >= best_updated:
+                best, best_updated = revision, updated
+    if not best:
         try:
-            row = await get_job(project_id, job_key)
+            projects = get_projects_persistence(supabase_http_client)
+            if projects is not None:
+                rows = await projects.select_rows(
+                    "morpheuswire_checkpoint_publications",
+                    filters={"project_id": f"eq.{project_id}", "order": "published_at.desc", "limit": "1"},
+                    columns="output_revision",
+                )
+                if rows and isinstance(rows[0], dict):
+                    best = str(rows[0].get("output_revision") or "").strip()
         except Exception:  # noqa: BLE001
-            continue
-        if not isinstance(row, dict):
-            continue
-        if str(row.get("status") or "").strip().lower() not in {
-            "complete",
-            "completed",
-            "success",
-            "succeeded",
-        }:
-            continue
-        payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
-        revision = str(
-            payload.get("output_authoring_revision")
-            or payload.get("outputAuthoringRevision")
-            or payload.get("current_authoring_revision")
-            or payload.get("currentAuthoringRevision")
-            or ""
-        ).strip()
-        updated = str(row.get("updated_at") or "")
-        if revision and updated >= best_updated:
-            best, best_updated = revision, updated
+            pass
     return best
 
 
@@ -3908,6 +3926,14 @@ async def _checkpoint_command(
     )
 
 
+def _call_authoring_gate(project_dir: Path, gate: str, completed_job_revision: str | None = None) -> str:
+    from web.authoring_gate import require_authoring_gate
+    try:
+        return require_authoring_gate(project_dir, gate, completed_job_revision=completed_job_revision)
+    except TypeError:
+        return require_authoring_gate(project_dir, gate)
+
+
 async def _continue_workflow_gate(
     project_id: str, gate: str, *, command: Any = None, command_only: bool = False,
 ) -> dict[str, Any]:
@@ -3946,9 +3972,9 @@ async def _continue_workflow_gate(
     accepted_revision = None
     if normalized_authoring_gate in {"skeleton", "outline", "entity", "entity_review", "pre_asset", "pre_assets", "references", "reference",
                                      "script", "script_review", "timeline", "video"}:
-        from web.authoring_gate import require_authoring_gate
+        completed_revision = await _authoring_revision_from_completed_jobs(project_id)
         accepted_revision = await asyncio.to_thread(
-            require_authoring_gate, project_dir, normalized_authoring_gate
+            _call_authoring_gate, project_dir, normalized_authoring_gate, completed_revision or None
         )
 
     # Active projects have a real human approval ladder. Story Atom's early
@@ -4641,17 +4667,23 @@ async def _spawn_pipeline_phase_job(
     # authored Story Atom checkpoint. Legacy/non-Story-Atom projects have no
     # revision and retain their existing behavior; an active Story Atom project
     # whose vendor cannot name a revision fails closed before any hold is placed.
+    inherited: str | None = None
     if job_name in {"preproduction_build", "reference_build"}:
-        from web.authoring_gate import require_authoring_gate
+        fallback_revision = expected_authoring_revision
+        if fallback_revision is None:
+            inherited = await _authoring_revision_from_completed_jobs(project_id)
+            fallback_revision = inherited
         accepted = await asyncio.to_thread(
-            require_authoring_gate, project_dir,
+            _call_authoring_gate, project_dir,
             "outline" if job_name == "preproduction_build" else "entity_review",
+            fallback_revision or None,
         )
         if expected_authoring_revision is None:
             expected_authoring_revision = accepted
     resolved_authoring_revision = str(expected_authoring_revision or "").strip()
     if expected_authoring_revision is None:
-        inherited = await _authoring_revision_from_completed_jobs(project_id)
+        if inherited is None:
+            inherited = await _authoring_revision_from_completed_jobs(project_id)
         package_revision = ""
         try:
             from pipeline.storyatom.consumption import resolve_presentation_revision
