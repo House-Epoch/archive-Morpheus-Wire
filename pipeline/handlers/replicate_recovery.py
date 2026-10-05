@@ -44,7 +44,7 @@ def choose_existing(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
         return successful[0]
     active = [row for row in rows if row.get("status") in {"starting", "processing"}]
     if len(active) > 1:
-        raise ProviderOutcomeUncertain("Multiple matching live predictions exist")
+        return max(active, key=lambda row: _time(row.get("created_at")))
     if active:
         return active[0]
     expired = [row for row in rows if row.get("status") == "succeeded" and row.get("data_removed")]

@@ -20,7 +20,6 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "approval_frontier_repair_timeout",
     "approval_gate_producer_incomplete",
     "approval_ladder_revoked",
-    "approvals_hydrated_from_db",
     "artifact_complete_manifest_healed",
     "asset_cache_corruption_detected",
     "asset_cache_entry_wiped",
@@ -504,6 +503,15 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "persistence_inline_sync_timeout",
     # Gate-ready notifications (2026-09-04): the approval sync clears the reminder stamps.
     "gate_waiting_clear_failed",
+    "handler_replicate_prediction_reused",
+    "handler_replicate_prediction_cancel_confirmed",
+    "checkpoint_schema_not_ready",
+    "project_create_identity_lookup_failed",
+    "worker_initial_launch_retry_refused",
+    "worker_project_creation_receipt_verification_failed",
+    "worker_atom_outline_terminal_bind_failed",
+    "worker_script_generation_terminal_bind_failed",
+    "worker_initial_launch_shutdown_sync_failed",
 )
 
 KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)
@@ -514,6 +522,7 @@ KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)
 # re-register it above, which is how the catalog stays honest about what the
 # product actually emits today.
 RETIRED_EVENT_NAMES: tuple[str, ...] = (
+    "approvals_hydrated_from_db",
     "sidecar_prelaunch_hold_extend_failed",
     "sync_project_tree_heartbeat_failed",
     "hosted_stage2_transaction_committed",

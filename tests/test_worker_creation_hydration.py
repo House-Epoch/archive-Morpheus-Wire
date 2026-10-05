@@ -261,6 +261,7 @@ async def test_stalled_launch_saves_checkpoint_and_preserves_stall_evidence(auth
         "stderr_task": stderr_task, "pause_applied": False, "payload": dict(job["payload"]),
         "current": job, "owner_user_id": "owner-id", "usage_handle": None, "tracker": None,
         "project_dir": Path("scratch"), "artifact_progress": {"agents": 1}, "ms_claim": False,
+        "registered_checkpoint": False,
         "_hold_if_user_stopped": stopped, "_heartbeat_claimed_job": heartbeat,
         "terminate_process_tree": no_op, "_sync_completed_project_listing": no_op,
     }

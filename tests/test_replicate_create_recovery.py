@@ -246,3 +246,11 @@ async def test_prior_ambiguous_create_blocks_new_post_when_listing_is_empty(setu
 
 def test_input_digest_is_order_independent():
     assert input_digest({"b": 1, "a": 2}) == input_digest({"a": 2, "b": 1})
+
+
+def test_multiple_active_predictions_chooses_latest():
+    earlier = {"id": "pred_1", "status": "processing", "created_at": "2026-10-04T12:00:00Z"}
+    later = {"id": "pred_2", "status": "starting", "created_at": "2026-10-04T12:05:00Z"}
+    chosen = choose_existing([earlier, later])
+    assert chosen is not None
+    assert chosen["id"] == "pred_2"

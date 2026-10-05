@@ -5952,6 +5952,26 @@ class StuckProgressWatchdog:
         return idle_seconds >= self.threshold_seconds, idle_seconds, signature
 
 
+_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
+    # Bearer / api-key headers and query params, plus the provider key shapes
+    # that actually appear in these tails (xAI `xai-`, Replicate `r8_`).
+    re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._\-]{8,}"),
+    re.compile(r"(?i)\b(api[-_]?key|apikey|authorization|token|secret|password)"
+               r"(\s*[:=]\s*|\"\s*:\s*\"?)([A-Za-z0-9._\-]{8,})"),
+    re.compile(r"\bxai-[A-Za-z0-9]{16,}"),
+    re.compile(r"\br8_[A-Za-z0-9]{16,}"),
+    re.compile(r"\bey[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"),
+)
+
+
+def _redact_secrets(text: str) -> str:
+    """Blank credential-shaped substrings so a tail can be persisted safely."""
+    cleaned = str(text or "")
+    for pattern in _SECRET_PATTERNS:
+        cleaned = pattern.sub(lambda m: m.group(0)[: m.start(0) - m.start(0)] + "[REDACTED]", cleaned)
+    return cleaned
+
+
 async def _stream_subprocess_output(
     stream: asyncio.StreamReader | None,
     *,
@@ -5998,17 +6018,21 @@ async def _stream_subprocess_output(
                 # `tail_limit` entries only. Used to fingerprint failure
                 # shapes for the stuck-retry circuit breaker.
                 del tail_buffer[: len(tail_buffer) - tail_limit]
+        extra_fields: dict[str, Any] = {
+            "line_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "line_chars": len(text),
+        }
+        if level >= logging.WARNING or os.getenv("MORPHEUSWIRE_LOG_RAW_OUTPUT") == "1":
+            sanitized = _redact_secrets(text[:1000])
+            extra_fields["line_text"] = sanitized
+            extra_fields["message"] = sanitized
         log_event(
             LOGGER,
             level,
             event,
             project_id=project_id,
             job_key=job_key,
-            # Subprocess output can contain authored text or provider bodies.
-            # Keep exact lines in the bounded in-memory tail for mechanical
-            # classification only; operational logs receive fingerprints.
-            line_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-            line_chars=len(text),
+            **extra_fields,
         )
 
 
@@ -6553,28 +6577,8 @@ def _last_stderr_line_summary(
                 return line[:240]
     return ""
 
-
-_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    # Bearer / api-key headers and query params, plus the provider key shapes
-    # that actually appear in these tails (xAI `xai-`, Replicate `r8_`).
-    re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._\-]{8,}"),
-    re.compile(r"(?i)\b(api[-_]?key|apikey|authorization|token|secret|password)"
-               r"(\s*[:=]\s*|\"\s*:\s*\"?)([A-Za-z0-9._\-]{8,})"),
-    re.compile(r"\bxai-[A-Za-z0-9]{16,}"),
-    re.compile(r"\br8_[A-Za-z0-9]{16,}"),
-    re.compile(r"\bey[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"),
-)
-
 FAILURE_EXCERPT_MAX_LINES = 12
 FAILURE_EXCERPT_MAX_CHARS = 2000
-
-
-def _redact_secrets(text: str) -> str:
-    """Blank credential-shaped substrings so a tail can be persisted safely."""
-    cleaned = str(text or "")
-    for pattern in _SECRET_PATTERNS:
-        cleaned = pattern.sub(lambda m: m.group(0)[: m.start(0) - m.start(0)] + "[REDACTED]", cleaned)
-    return cleaned
 
 
 def _failure_excerpt(
@@ -12476,6 +12480,11 @@ async def _run_claimed_job_body(
             failed_items_summary = _failed_items_summary(progress_state)
             if failed_items_summary:
                 failure_payload["failed_items_summary"] = failed_items_summary
+            failure_detail_snippet = _redact_secrets(
+                "\n".join(line for line in (stderr_tail or [])[-15:] if line.strip())
+            )
+            if failure_detail_snippet:
+                failure_payload["last_error_detail"] = failure_detail_snippet[:4000]
             failure_payload["output_fingerprints"] = {
                 "stderr_line_count": len(stderr_tail),
                 "stdout_line_count": len(stdout_tail),
