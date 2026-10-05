@@ -5,6 +5,7 @@ import { humanizeStoryText } from '../lib/humanizeStoryText';
 import { useMorpheusStore } from '../store';
 import { ProjectEvent } from './ProjectEvent';
 import { projectExecutionForDisplay } from './workerActivityState';
+import { ProgressivePipelineBuild } from './ProgressivePipelineBuild';
 
 export function ProjectScriptSurface() {
   const { currentProject, entities, outlineSockets, outlinePackage, scriptsPackage, scriptText, projectDocument, executionState, workers = [] } = useMorpheusStore();
@@ -39,10 +40,16 @@ export function ProjectScriptSurface() {
         <div className="project-event-list">
           {events.map((event) => <ProjectEvent key={event.id} event={event} entities={entities || []} />)}
         </div>
+      ) : isWorking ? (
+        <ProgressivePipelineBuild
+          currentProject={currentProject}
+          entities={entities}
+          workers={workers}
+        />
       ) : (
         <div className="project-script-empty" data-testid="project-script-empty">
-          <strong>{isWorking ? 'Writing your project' : 'Project details are not here yet'}</strong>
-          <p>{isWorking ? 'The first story moments will appear here as soon as they are written.' : 'Your story and dialogue will build here.'}</p>
+          <strong>Project details are not here yet</strong>
+          <p>Your story and dialogue will build here.</p>
           {scriptText ? <p className="project-script-legacy-note">A legacy script exists and will appear when it can be matched to story moments.</p> : null}
         </div>
       )}

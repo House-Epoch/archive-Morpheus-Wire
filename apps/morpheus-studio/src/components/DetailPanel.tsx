@@ -7,9 +7,9 @@ import { productionMediaLabel } from '../lib/productionMediaStatus';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { OutlineReview } from './OutlineReview';
-import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
 import { OutputTab } from './OutputTab';
 import { ScriptReviewSurface } from './ScriptReviewSurface';
+import { ProgressivePipelineBuild } from './ProgressivePipelineBuild';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
 import {
   Users,
@@ -72,14 +72,6 @@ import {
   REFERENCE_UPLOAD_TAB_IDS,
 } from '../lib/projectTabs';
 
-const TAB_WAIT_TIPS: HeadlineItem[] = [
-  { kind: 'snippet', kicker: 'Shift focus', text: 'Click a story card, then ask Morpheus for that exact change.' },
-  { kind: 'tip', kicker: 'Reference', text: 'Drop your own face, prop, place, or mood image to steer the next pass.' },
-  { kind: 'tip', kicker: 'Tools', text: 'Icons are commands. Hover them when the button looks too mysterious.' },
-  { kind: 'snippet', kicker: 'Script', text: 'Approve the script to start image generation.' },
-  { kind: 'tip', kicker: 'Dialogue', text: 'Lines are tracked per frame, not dumped in one dramatic soup bowl.' },
-];
-
 /** The thumbnail is deliberately a one-line visual cue, not a frame dossier. */
 function frameThumbnailComposition(
   frame: { storyAtom?: Record<string, unknown>; description: string },
@@ -90,20 +82,6 @@ function frameThumbnailComposition(
     ? composition.trim()
     : frame.description;
   return humanizeEntityTags(value, entityNames);
-}
-
-function TabWaitSurface({ message }: { message: string }) {
-  return (
-    <div className="tab-wait-surface">
-      <LoadingScreen
-        compact
-        message={message}
-        headlineItems={TAB_WAIT_TIPS}
-        totalDurationSeconds={52}
-        bottomNote="Writing the first useful version"
-      />
-    </div>
-  );
 }
 
 /**
@@ -299,6 +277,7 @@ export function DetailPanel() {
     scriptsPackage,
     dialogueBlocks,
     currentProject,
+    workers,
     toggleItemSelection,
     isItemSelected,
     selectedItems,
@@ -2046,7 +2025,13 @@ export function DetailPanel() {
           <ScriptReviewSurface
             coverage={<DialogueCoverageNotice report={reports?.dialogueCoverage} />}
             entityNames={entityNames}
-            empty={<TabWaitSurface message="Preparing the script..." />}
+            empty={
+              <ProgressivePipelineBuild
+                currentProject={currentProject}
+                entities={entities}
+                workers={workers}
+              />
+            }
           />
         );
 

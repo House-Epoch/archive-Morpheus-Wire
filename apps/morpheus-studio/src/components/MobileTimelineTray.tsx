@@ -9,6 +9,7 @@ import { X, Image, FileText, Play } from 'lucide-react';
 import type { BeatFrameSet, MediaView, TimelineFrame } from '../types';
 import { MediaImage } from './MediaImage';
 import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
+import { resolveEffectiveBeatFrameSets } from '../lib/beatFrameSets';
 
 function TimelineFrameCard({
   frame,
@@ -189,24 +190,7 @@ export function MobileTimelineTray() {
   }, []);
 
   const resolvedBeatFrameSets = useMemo<BeatFrameSet[]>(() => {
-    if (beatFrameSets.length > 0) return beatFrameSets;
-    const grouped = new Map<string, TimelineFrame[]>();
-    timelineFrames.forEach((frame, index) => {
-      const beatId = frame.beatId || frame.sceneId || `legacy_beat_${Math.floor(index / 6) + 1}`;
-      grouped.set(beatId, [...(grouped.get(beatId) || []), frame]);
-    });
-    return Array.from(grouped.entries()).map(([beatId, frames], index) => ({
-      beatId,
-      sequence: index + 1,
-      sceneId: frames[0]?.sceneId,
-      frameIds: frames.map((frame) => frame.id),
-      frames,
-      selectedFrameId: frames.find((frame) => frame.isHero)?.id || frames[0]?.id || null,
-      expectedFrameCount: frames.length,
-      readyFrameCount: frames.filter((frame) => frame.status === 'complete' && Boolean(frame.imageUrl)).length,
-      boardApproved: true,
-      ready: frames.length > 0 && frames.every((frame) => frame.status === 'complete' && Boolean(frame.imageUrl)),
-    }));
+    return resolveEffectiveBeatFrameSets(beatFrameSets, timelineFrames);
   }, [beatFrameSets, timelineFrames]);
 
   const getDialogueCaptionForFrame = (frame: typeof timelineFrames[0]) =>

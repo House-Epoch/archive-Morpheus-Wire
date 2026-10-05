@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "morpheus-director": {
+      "command": "python",
+      "args": ["-m", "mcp.morpheus_mcp_server"],
+      "env": {
+        "SUPABASE_URL": "https://ecemhjaqlfzbirxwtudc.supabase.co",
+        "SUPABASE_SERVICE_ROLE_KEY": "YOUR_SUPABASE_SERVICE_ROLE_KEY",
+        "MORPHEUS_LLM_DRIVER": "auto"
+      }
+    }
+  }
+}

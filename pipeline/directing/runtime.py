@@ -1735,4 +1735,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    import sys
+    code = main()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)

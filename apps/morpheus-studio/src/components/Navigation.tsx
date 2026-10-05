@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMorpheusStore } from '../store';
 import API, { isPipelineWaitConflict } from '../services/api';
 import { bridgeService } from '../services';
+import { resolveEffectiveBeatFrameSets, areTimelineFramesReady } from '../lib/beatFrameSets';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import { clearStudioProjectLinkFromLocation } from '../lib/studioProjectHistory';
 import {
@@ -414,9 +415,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   // page handoff.
   const isComicProject = currentProject?.projectScopes?.includes('comic')
     || currentProject?.projectScope === 'comic';
+  const effectiveBeatFrameSets = useMemo(
+    () => resolveEffectiveBeatFrameSets(beatFrameSets, timelineFrames),
+    [beatFrameSets, timelineFrames]
+  );
   const finalFramesReady = currentProject?.status !== 'timeline_review'
-    || isComicProject
-    || (beatFrameSets.length > 0 && beatFrameSets.every((beatSet) => beatSet.ready && Boolean(beatSet.selectedFrameId)));
+    || areTimelineFramesReady(beatFrameSets, timelineFrames, isComicProject);
   const continueDisabled = showExportAction
     ? true
     : !showProjectChrome || !currentProject || !continueGate || isContinuing || !finalFramesReady;
@@ -930,7 +934,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                             : continueGate
                               ? finalFramesReady
                                 ? continueTitleForGate(continueGate)
-                                : `Every scene still needs its frames ready — ${beatFrameSets.filter((beatSet) => beatSet.ready).length} of ${beatFrameSets.length} done`
+                                : `Every scene still needs its frames ready — ${effectiveBeatFrameSets.filter((beatSet) => beatSet.ready).length} of ${effectiveBeatFrameSets.length} done`
                               : undefined
                   }
                   onClick={handleProgressButtonClick}

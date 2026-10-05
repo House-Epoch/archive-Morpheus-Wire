@@ -10259,9 +10259,13 @@ async def _run_claimed_job_body(
 
     progress_state = JobProgressState(target_phase=target_phase)
     if ms_claim:
-        progress_state.carry_payload.update({"ms_director": payload["ms_director"],
+        progress_state.carry_payload.update({
+            "ms_director": payload["ms_director"],
             "expected_authoring_revision": expected_authoring_revision,
-            "economy_hold_id": economy_hold_id})
+            "economy_hold_id": economy_hold_id,
+            "native_dispatch_command_id": payload.get("native_dispatch_command_id"),
+            "approval_authority": payload.get("approval_authority"),
+        })
         progress_state.carry_payload["ms_director_usage_job_id"] = str(usage_handle.id)
     if retry_window_carry:
         progress_state.carry_payload.update(retry_window_carry)
@@ -10979,9 +10983,19 @@ async def _run_claimed_job_body(
             if pause_applied:
                 return
             await asyncio.sleep(2)
-
-        await wait_task
-        await asyncio.gather(stdout_task, stderr_task)
+        try:
+            await asyncio.wait_for(asyncio.shield(wait_task), timeout=15.0)
+        except asyncio.TimeoutError:
+            await terminate_process_tree(proc, grace_seconds=2)
+            with suppress(Exception):
+                await wait_task
+        try:
+            await asyncio.wait_for(asyncio.gather(stdout_task, stderr_task), timeout=5.0)
+        except asyncio.TimeoutError:
+            stdout_task.cancel()
+            stderr_task.cancel()
+            with suppress(Exception):
+                await asyncio.gather(stdout_task, stderr_task)
         if pause_applied:
             return
         post_exit_row = await _current_job_row(persistence, project_id, job_key)
