@@ -349,8 +349,10 @@ def reference_evidence(job: Mapping[str, Any], project_dir: Path,
     by_id = {item.identity: item for item in planned}
     if len(by_id) != len(planned) or set(by_id) != {record.identity for record in records}:
         raise CheckpointProducerClosed("reference package planner differs from authored manifest")
+    from media.paths import is_prop_state_grid_path
     paths: list[str] = []
     package_aliases = []
+    seen_paths: dict[str, Any] = {}
     for identity in expected:
         item = by_id[identity]
         alias = sublocation_placeholder_entity_id(item) if recoverable_sublocation_placeholder(item) else identity
@@ -360,17 +362,27 @@ def reference_evidence(job: Mapping[str, Any], project_dir: Path,
         if (not pointer or rel.is_absolute() or ".." in rel.parts or ":" in rel.parts[0]
                 or alias in deferred):
             raise CheckpointProducerClosed("reference package has no exact rendered project path")
-        paths.append(rel.as_posix())
+        posix_path = rel.as_posix()
+        paths.append(posix_path)
         package_aliases.append({"packageId": identity, "artifactId": alias,
-                                "logicalPath": rel.as_posix()})
-    if len(paths) != len(set(paths)):
-        raise CheckpointProducerClosed("reference package artifact path was reused")
+                                "logicalPath": posix_path})
+        if posix_path in seen_paths:
+            prior_item = seen_paths[posix_path]
+            prop_id = str(item.package.get("prop_id") or "")
+            prior_prop_id = str(prior_item.package.get("prop_id") or "")
+            if not (item.kind == "prop_variant" and prior_item.kind == "prop_variant"
+                    and prop_id and prop_id == prior_prop_id
+                    and is_prop_state_grid_path(posix_path, prop_id)):
+                raise CheckpointProducerClosed("reference package artifact path was reused")
+        else:
+            seen_paths[posix_path] = item
+    unique_paths = tuple(dict.fromkeys(paths))
     heads = _canonical_heads(root, receipt, roles=HEAD_ROLES,
                              package_path=registry.manifest.path)
-    assets = _review_assets(root, receipt, tuple(paths), heads)
+    assets = _review_assets(root, receipt, unique_paths, heads)
     result = _base(job, "reference_build", str(receipt["inputAuthoringRevision"]),
                    current, scopes, assets, ["references_complete"], heads)
-    result["checker"]["artifact_paths"] = sorted(paths)
+    result["checker"]["artifact_paths"] = sorted(unique_paths)
     result["checker"]["package_expected_ids"] = list(expected)
     result["checker"]["package_deferred_ids"] = list(deferred)
     result["checker"]["package_artifact_aliases"] = package_aliases

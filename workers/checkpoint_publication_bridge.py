@@ -109,6 +109,7 @@ def _head_paths(project_dir: Path, operation: str) -> dict[str, str]:
 
 def _reference_paths(project_dir: Path) -> tuple[str, ...]:
     """Use the same current package planner that the final checker re-evaluates."""
+    from media.paths import is_prop_state_grid_path
     from pipeline.storyatom.graph_handle import open_story_atom_graph
     from pipeline.storyatom.packages import PackageRegistry, plan_packages
     from pipeline.storyatom.packages.planner import (
@@ -130,6 +131,7 @@ def _reference_paths(project_dir: Path) -> tuple[str, ...]:
     planned = {item.identity: item for item in plan_packages(project_dir, registry, kinds=kinds,
                                                                state=graph.production)}
     paths = []
+    seen_paths: dict[str, Any] = {}
     for identity in status.expected_ids:
         item = planned.get(identity)
         if item is None:
@@ -139,10 +141,21 @@ def _reference_paths(project_dir: Path) -> tuple[str, ...]:
         path = str(row.get("image_artifact_id") or row.get("video_artifact_id") or "")
         if not path:
             raise CheckpointProducerClosed("reference artifact is unavailable")
-        paths.append(path.replace("\\", "/"))
-    if not paths or len(paths) != len(set(paths)):
-        raise CheckpointProducerClosed("reference set is empty or duplicated")
-    return tuple(paths)
+        posix_path = path.replace("\\", "/")
+        paths.append(posix_path)
+        if posix_path in seen_paths:
+            prior_item = seen_paths[posix_path]
+            prop_id = str(item.package.get("prop_id") or "")
+            prior_prop_id = str(prior_item.package.get("prop_id") or "")
+            if not (item.kind == "prop_variant" and prior_item.kind == "prop_variant"
+                    and prop_id and prop_id == prior_prop_id
+                    and is_prop_state_grid_path(posix_path, prop_id)):
+                raise CheckpointProducerClosed("reference package artifact path was reused")
+        else:
+            seen_paths[posix_path] = item
+    if not paths:
+        raise CheckpointProducerClosed("reference set is empty")
+    return tuple(dict.fromkeys(paths))
 
 
 def _materialize_review(project_dir: Path, operation: str) -> tuple[tuple[str, ...], dict | None]:

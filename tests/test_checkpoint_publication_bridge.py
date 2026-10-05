@@ -83,7 +83,7 @@ async def test_outline_bridge_stages_complete_set_and_replays_exact_lost_ack(tmp
     monkeypatch.setattr(bridge, "checkpoint_store_after_child", lambda *_: None)
     monkeypatch.setattr(bridge, "_head_paths", lambda *_: {"graph": paths[1], "store": paths[2]})
     from pipeline.storyatom import adapter
-    monkeypatch.setattr(adapter, "current_authoring_revision", lambda *_: "output")
+    monkeypatch.setattr(adapter, "current_authoring_revision", lambda *a, **kw: "output")
     stages = []
     async def stage(_service, **kwargs):
         stages.append(kwargs)
@@ -160,3 +160,44 @@ async def test_bridge_fails_before_staging_when_fence_is_lost(tmp_path):
         await bridge.publish_registered_checkpoint(object(), job=job,
             project_dir=tmp_path, target_phase=1, payload=job["payload"],
             result={}, heartbeat=heartbeat)
+
+
+def test_reference_paths_permits_shared_prop_state_grid_path(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    project = tmp_path / "project_prop"
+    project.mkdir()
+
+    class FakeGraph:
+        ready = True
+        production = {}
+
+    class FakeStatus:
+        source = "storyatom.packages"
+        ready = True
+        expected_ids = ["pkg_prop_var1", "pkg_prop_var2"]
+
+    item1 = SimpleNamespace(
+        identity="pkg_prop_var1",
+        kind="prop_variant",
+        package={"prop_id": "prop_astrolabe"}
+    )
+    item2 = SimpleNamespace(
+        identity="pkg_prop_var2",
+        kind="prop_variant",
+        package={"prop_id": "prop_astrolabe"}
+    )
+
+    from pipeline.storyatom import graph_handle, adapter, packages, recovery, production_state
+    monkeypatch.setattr(graph_handle, "open_story_atom_graph", lambda _: FakeGraph())
+    monkeypatch.setattr(adapter, "current_authoring_revision", lambda *a, **kw: "rev1")
+    monkeypatch.setattr(packages.PackageRegistry, "load", lambda *a, **kw: SimpleNamespace(manifest=SimpleNamespace(path="manifest.json")))
+    monkeypatch.setattr(recovery, "reference_package_status", lambda _: FakeStatus())
+    monkeypatch.setattr(packages, "plan_packages", lambda *a, **kw: [item1, item2])
+
+    from media.paths import prop_state_grid_path
+    grid_path = prop_state_grid_path("prop_astrolabe", ["inert", "aligned"])
+    monkeypatch.setattr(production_state, "get_artifact", lambda _prod, alias: {"image_artifact_id": grid_path})
+
+    paths = bridge._reference_paths(project)
+    assert len(paths) == 1
+    assert paths[0] == grid_path
