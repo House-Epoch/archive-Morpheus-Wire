@@ -2197,13 +2197,23 @@ class WaveRunner:
             source_rows = len(self.grid.rows)
             return (
                 "Extract all source-reported speech from the whole coordinate-normalized "
-                "source in this single call. Emit dlg_ records in source order with exact "
-                "source coordinates and canonical speaker identities, or explicitly "
+                "source in this single call. Emit dlg_ records in source order with canonical "
+                "speaker identities, or explicitly "
                 "unresolved speakers. Do not invent or rewrite dialogue, decide chronology, "
                 "or author performance. Do not split lines for timing: mechanical spk_ "
-                "segmentation follows extraction. "
-                f"The source grid has exactly {source_rows} rows; cite only original rows "
-                f"from 1 through {source_rows}. Worked example coordinates are illustrative."
+                "segmentation follows extraction. For every record, emit source_quote as a "
+                "nonempty, unique, contiguous verbatim excerpt from SOURCE that contains all "
+                "source material for the delivery and enough surrounding context to locate it "
+                "within one file. If attribution interrupts a quoted line, include that "
+                "attribution in its original position; every word of `line` must remain verbatim "
+                "and in source order within the quote. Preserve "
+                "every word, case and punctuation in source_quote; only line-wrap whitespace "
+                "may differ. Do not emit extent or source_anchor_receipt: runtime derives both "
+                "from the immutable request grid. If a quote repeats, expand its context until "
+                "unique. The runtime still checks line words, their order, and speaker identity. "
+                f"The original source grid has exactly {source_rows} rows; coordinates are "
+                "runtime-owned. This request uses storyatom.source_anchor/v1; follow this "
+                "versioned contract."
             )
         ask_prefix = ""
         freedom_tier = getattr(getattr(self.policy, "freedom", None), "tier", "")

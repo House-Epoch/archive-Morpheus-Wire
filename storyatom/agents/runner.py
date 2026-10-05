@@ -1040,26 +1040,40 @@ def _write_nodes(
             problems.append(f"{spec.name}: duplicate node {cid} in one response; later write refused")
             continue
         seen.add(cid)
-        if spec.name == "choreography_agent" and source_anchor_contract:
+        if source_anchor_contract:
             from storyatom.intake.source_anchor import FORMAT
             if source_anchor_contract != FORMAT:
                 problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_CONTRACT: unsupported request contract; node refused")
                 continue
-            attested = item.get("attested")
-            if not isinstance(attested, str) or attested not in {"stated", "implied", "required", "authored"}:
-                problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_INVALID: valid choreography attestation required; node refused")
-                continue
-            if "source_anchor_receipt" in item or "extent" in item:
-                problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_CONFLICT: runtime source coordinates cannot be authored; node refused")
-                continue
-            if attested in {"stated", "implied"} and "source_quote" not in item:
-                problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_REQUIRED: source-backed journey requires its verbatim source quote; node refused")
+            if spec.name == "dialogue_agent":
+                if "source_anchor_receipt" in item or "extent" in item:
+                    problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_CONFLICT: runtime source coordinates cannot be authored; node refused")
+                    continue
+                if "source_quote" not in item:
+                    problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_REQUIRED: dialogue record requires its verbatim source quote; node refused")
+                    continue
+            elif spec.name == "choreography_agent":
+                attested = item.get("attested")
+                if not isinstance(attested, str) or attested not in {"stated", "implied", "required", "authored"}:
+                    problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_INVALID: valid choreography attestation required; node refused")
+                    continue
+                if "source_anchor_receipt" in item or "extent" in item:
+                    problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_CONFLICT: runtime source coordinates cannot be authored; node refused")
+                    continue
+                if attested in {"stated", "implied"} and "source_quote" not in item:
+                    problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_REQUIRED: source-backed journey requires its verbatim source quote; node refused")
+                    continue
+            else:
+                problems.append(f"{spec.name}: {cid} — SOURCE_ANCHOR_OWNER: this agent does not own source quotes; node refused")
                 continue
         if "source_quote" in item:
             try:
                 from storyatom.intake.source_anchor import resolve_source_quote
-                if spec.name != "choreography_agent" or item.get("attested") not in {"stated", "implied"}:
-                    raise ValueError("SOURCE_ANCHOR_OWNER: source quote requires a source-backed choreography owner")
+                quote_owner = (spec.name == "dialogue_agent" and source_anchor_contract == "storyatom.source_anchor/v1")
+                quote_owner = quote_owner or (spec.name == "choreography_agent" and
+                                               item.get("attested") in {"stated", "implied"})
+                if not quote_owner:
+                    raise ValueError("SOURCE_ANCHOR_OWNER: source quote requires a supported source-backed owner")
                 sandbox = Path(store.path).parent
                 paths = [path for path in (sandbox / "source/grid.json", sandbox / "source/source_grid.json") if path.is_file()]
                 if len(paths) != 1:
