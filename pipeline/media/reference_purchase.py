@@ -49,12 +49,17 @@ class ReferenceBinding:
     @classmethod
     def from_lease(cls, lease):
         info = lease.metadata.get("reference_purchase") or {}
-        return cls(lease.item_charge_id, lease.lease_token,
-            str(info.get("project_id") or ""), str(info.get("owner_user_id") or ""),
-            str(info.get("usage_job_id") or ""), str(info.get("source_revision") or ""),
+        return cls(
+            lease.item_charge_id,
+            lease.lease_token,
+            str(info.get("project_id") or os.getenv("MORPHEUSWIRE_REGISTERED_PROJECT_ID") or ""),
+            str(info.get("owner_user_id") or os.getenv("MORPHEUSWIRE_REGISTERED_OWNER_ID") or ""),
+            str(info.get("usage_job_id") or os.getenv("MORPHEUSWIRE_CURRENT_USAGE_JOB_ID") or ""),
+            str(info.get("source_revision") or os.getenv("MORPHEUSWIRE_EXPECTED_AUTHORING_REVISION") or ""),
             str(info.get("input_hash") or ""),
-            str(info.get("fence_token") or os.getenv("MORPHEUSWIRE_PROJECT_FENCE_TOKEN") or ""),
-            int(info.get("fence_version") or os.getenv("MORPHEUSWIRE_PROJECT_FENCE_VERSION") or "0"))
+            str(info.get("fence_token") or lease.metadata.get("fence_token") or os.getenv("MORPHEUSWIRE_PROJECT_FENCE_TOKEN") or ""),
+            int(info.get("fence_version") or lease.metadata.get("fence_version") or os.getenv("MORPHEUSWIRE_PROJECT_FENCE_VERSION") or "0"),
+        )
 
     def data(self):
         return dict(billing_item_id=self.billing_item_id, lease_token=self.lease_token or None,

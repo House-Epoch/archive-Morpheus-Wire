@@ -2643,3 +2643,42 @@ async def test_a_missing_still_walks_the_reuse_chain_to_the_closest_rendered_one
     continuation = state["artifacts"]["frame_scene_0001_0003"]["sequential_continuation"]
     assert continuation["chain"] == ["frame_scene_0001_0002", "frame_scene_0001_0001"]
     assert continuation["shipped"] == [prior.name]
+
+
+def test_discover_project_handoff_paths_synthesizes_missing_manifest(tmp_path: Path) -> None:
+    from pipeline.storyatom.packages.reader import discover_project_handoff_paths, packages_available
+    from pipeline.storyatom.packages.authority import resolve_package_authority
+
+    project = tmp_path / "project"
+    sandbox = project / "story_atom" / "sw_lg_demo"
+    graph_dir = sandbox / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [
+                    {
+                        "cid": "cast_ren",
+                        "type": "cast",
+                        "fields": {"name": "Ren", "visual_summary": "Cartographer", "gender": "male"},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # Initial state: no packages written yet
+    assert not (graph_dir / "generation_packages.json").exists()
+    
+    # discover_project_handoff_paths auto-synthesizes from project_graph.json
+    paths = discover_project_handoff_paths(project)
+    assert len(paths) >= 1
+    assert (graph_dir / "generation_packages.json").exists()
+    assert packages_available(project) is True
+
+    authority = resolve_package_authority(project, allow_incomplete=True)
+    assert authority.lane == "storyatom_package"
+    assert authority.authoring_revision.startswith("sha256:")
+

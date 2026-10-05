@@ -210,6 +210,65 @@ def discover_handoff_paths(
     return found
 
 
+def _ensure_packages_manifest(sandbox_dir: Path | str, *, scope: str | None = None) -> None:
+    """Compile deterministic package handoff from store.db or project_graph.json if absent."""
+    import sys
+
+    try:
+        import storyatom  # noqa: F401
+    except ImportError:
+        vendor_path = Path(__file__).resolve().parents[3] / "vendors" / "story_atom"
+        if (vendor_path / "storyatom").is_dir() and str(vendor_path) not in sys.path:
+            sys.path.insert(0, str(vendor_path))
+
+    sandbox = Path(sandbox_dir)
+    target_scope = None
+    if scope:
+        try:
+            from storyatom.package.handoff import _ALLOWED_SCOPES
+
+            if scope in _ALLOWED_SCOPES:
+                target_scope = scope
+            else:
+                from pipeline.storyatom.adapter import WIRE_SCOPE_TO_STORYATOM
+
+                mapped = WIRE_SCOPE_TO_STORYATOM.get(str(scope).strip().lower())
+                if mapped in _ALLOWED_SCOPES:
+                    target_scope = mapped
+        except Exception:
+            pass
+
+    db_path = sandbox / "store.db"
+    if path_is_file(db_path):
+        try:
+            from storyatom.package.handoff import write_cast_checkpoint, write_generation_handoff
+            from storyatom.store.db import Store
+
+            store = Store(db_path, sandbox.name)
+            try:
+                write_generation_handoff(store, sandbox, scope=None)
+                write_cast_checkpoint(store, sandbox, scope=None)
+                if target_scope:
+                    write_generation_handoff(store, sandbox, scope=target_scope)
+                    write_cast_checkpoint(store, sandbox, scope=target_scope)
+                return
+            finally:
+                store.close()
+        except Exception:
+            pass
+
+    graph_path = sandbox / "graph" / "project_graph.json"
+    if path_is_file(graph_path):
+        try:
+            from storyatom.package.handoff import write_generation_handoff_from_graph
+
+            write_generation_handoff_from_graph(graph_path, sandbox, scope=None)
+            if target_scope:
+                write_generation_handoff_from_graph(graph_path, sandbox, scope=target_scope)
+        except Exception:
+            pass
+
+
 def discover_project_handoff_paths(
     project_dir: Path | str,
     *,
@@ -218,7 +277,11 @@ def discover_project_handoff_paths(
     sandbox = _find_sandbox(project_dir)
     if sandbox is None:
         return []
-    return discover_handoff_paths(sandbox, scope=scope)
+    paths = discover_handoff_paths(sandbox, scope=scope)
+    if not paths:
+        _ensure_packages_manifest(sandbox, scope=scope)
+        paths = discover_handoff_paths(sandbox, scope=scope)
+    return paths
 
 
 def _find_sandbox(project_dir: Path | str) -> Path | None:

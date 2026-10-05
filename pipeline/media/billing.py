@@ -517,11 +517,17 @@ async def reserve_media_item(
     # token was taken by an attempt that no longer runs (a redeploy killed it
     # mid-render, live 2026-09-02 frame 14/18). That lease is recoverable at
     # once; the 15-minute clock below stays for leases with no token.
-    fence_token = _current_fence_token()
+    fence_token = _current_fence_token() or str(os.getenv("MORPHEUSWIRE_PROJECT_FENCE_TOKEN") or "").strip()
+    fence_version = int(os.getenv("MORPHEUSWIRE_PROJECT_FENCE_VERSION") or 0)
+    usage_job_id = (
+        str(getattr(context, "usage_job_id", "") or "").strip()
+        or str(os.getenv("MORPHEUSWIRE_CURRENT_USAGE_JOB_ID") or "").strip()
+    )
     billing_metadata = {
         "authoring_revision": revision,
         "billing_mode": PER_ITEM_BILLING_MODE,
         **({"fence_token": fence_token} if fence_token else {}),
+        **({"fence_version": fence_version} if fence_version else {}),
         **({"artifact_path": artifact_path} if artifact_path else {}),
         **(
             {"preexisting_artifact_hash": preexisting_artifact_hash}
@@ -532,9 +538,13 @@ async def reserve_media_item(
     }
     if stage == "references":
         billing_metadata["reference_purchase"] = {
-            "project_id": project_id, "owner_user_id": user_id,
-            "usage_job_id": str(getattr(context, "usage_job_id", "") or "").strip(),
-            "source_revision": revision, "input_hash": _digest(input_hash),
+            "project_id": project_id,
+            "owner_user_id": user_id,
+            "usage_job_id": usage_job_id,
+            "source_revision": revision,
+            "input_hash": _digest(input_hash),
+            "fence_token": fence_token,
+            "fence_version": fence_version,
         }
     result = await persistence.reserve_media_item(
         authorization_id=str(authorization.get("id") or ""),
@@ -549,9 +559,7 @@ async def reserve_media_item(
         reserved_credits=reserved_credits,
         tier_id=tier_id,
         api_markup_rate=markup_rate,
-        usage_job_id=(
-            str(getattr(context, "usage_job_id", "") or "").strip() or None
-        ),
+        usage_job_id=usage_job_id or None,
         metadata=billing_metadata,
     )
     reason = str((result or {}).get("reason") or "")
