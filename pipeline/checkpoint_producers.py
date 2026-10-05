@@ -85,12 +85,17 @@ def _scope(root: Path) -> list[str]:
     return scopes
 
 
-def _current_revision(root: Path) -> str:
+def _current_revision(root: Path, *, expected_authoring_revision: str | None = None) -> str:
     from pipeline.storyatom.adapter import current_authoring_revision
     from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
 
     with story_atom_graph_read_scope():
-        revision = str(current_authoring_revision(root) or "").strip()
+        revision = str(
+            current_authoring_revision(
+                root,
+                expected_authoring_revision=expected_authoring_revision,
+            ) or ""
+        ).strip()
     if not revision:
         raise CheckpointProducerClosed("current Story Atom package or Store revision is unavailable")
     return revision
@@ -208,7 +213,10 @@ def outline_evidence(job: Mapping[str, Any], project_dir: Path,
             or receipt.get("ownerUserId") != job.get("owner_user_id")
             or str(launch_intent.get("id") or "") != str((job.get("payload") or {}).get("storyatom_launch_intent_id") or "")):
         raise CheckpointProducerClosed("outline receipt or launch intent differs from producer")
-    output = _current_revision(root)
+    output = _current_revision(
+        root,
+        expected_authoring_revision=str(receipt.get("outputAuthoringRevision") or "").strip() or None,
+    )
     if receipt.get("outputAuthoringRevision") != output or _phase1_skeleton_success_contract_issues(root):
         raise CheckpointProducerClosed("current Stage-1 authored outline is incomplete")
     heads = _canonical_heads(root, receipt, roles=("store", "graph"))
@@ -223,7 +231,8 @@ def pre_assets_evidence(job: Mapping[str, Any], project_dir: Path,
                         predecessor: Mapping[str, Any]) -> dict[str, Any]:
     """A no-output park inherits exactly the approved skeleton review bytes."""
     root = Path(project_dir)
-    current = _current_revision(root)
+    expected = str(job.get("expected_authoring_revision") or predecessor.get("output_revision") or "").strip()
+    current = _current_revision(root, expected_authoring_revision=expected or None)
     if (predecessor.get("gate") != "skeleton" or predecessor.get("project_id") != job.get("project_id")
             or predecessor.get("owner_user_id") != job.get("owner_user_id")
             or predecessor.get("output_revision") != current
@@ -262,7 +271,8 @@ def script_evidence(job: Mapping[str, Any], project_dir: Path,
 
     root = Path(project_dir)
     scopes = _scope(root)
-    current = _current_revision(root)
+    expected = str(job.get("expected_authoring_revision") or receipt.get("outputAuthoringRevision") or "").strip()
+    current = _current_revision(root, expected_authoring_revision=expected or None)
     if (receipt.get("operation") != "script_generation"
             or receipt.get("projectId") != job.get("project_id")
             or receipt.get("ownerUserId") != job.get("owner_user_id")
@@ -304,7 +314,8 @@ def reference_evidence(job: Mapping[str, Any], project_dir: Path,
     from pipeline.storyatom.recovery import reference_package_status
 
     root = Path(project_dir)
-    current = _current_revision(root)
+    expected = str(job.get("expected_authoring_revision") or receipt.get("outputAuthoringRevision") or "").strip()
+    current = _current_revision(root, expected_authoring_revision=expected or None)
     scopes = _scope(root)
     if len(scopes) != 1:
         raise CheckpointProducerClosed("mixed reference scopes need an exact package head per scope")
@@ -381,7 +392,8 @@ async def director_evidence(persistence: Any, *, job: Mapping[str, Any], project
     from pipeline.storyatom.packages import PackageRegistry
 
     root = Path(project_dir)
-    current = _current_revision(root)
+    expected = str(job.get("expected_authoring_revision") or staged_receipt.get("outputAuthoringRevision") or "").strip()
+    current = _current_revision(root, expected_authoring_revision=expected or None)
     operation = "frame_generation" if binding.get("operation") == "frames" else "video_generation"
     if binding.get("operation") not in {"frames", "clips"} or job.get("job_key") != operation:
         raise CheckpointProducerClosed("claimed Director operation differs from producer")

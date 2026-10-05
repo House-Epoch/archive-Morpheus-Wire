@@ -1136,6 +1136,9 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
 def current_authoring_revision(
     project_dir: Path | str,
     engine: StoryAtomEngine | None = None,
+    *,
+    scope: str | None = None,
+    expected_authoring_revision: str | None = None,
 ) -> str:
     """Read the current agent-truth package fingerprint through Store authority.
 
@@ -1144,6 +1147,7 @@ def current_authoring_revision(
     that authoring itself was calculated or deterministic.
     """
     root = Path(project_dir).resolve()
+    expected = str(expected_authoring_revision or "").strip()
     # Packaged bytes are the fence. Never recompute a second hash via
     # ``storyatom revision`` when a handoff (file revision or derived
     # fingerprint) already names the contract. Web-pod CLI hashes drifted
@@ -1156,18 +1160,46 @@ def current_authoring_revision(
         except Exception:
             packaged = ""
         if packaged:
-            return packaged
+            if not expected or packaged == expected:
+                return packaged
     config = read_onboarding_config(root)
     selected = engine or SubprocessStoryAtomEngine()
-    revision = selected.current_authoring_revision(
-        sandbox_root=sandbox_root(root),
-        project_id=storyatom_project_id(root, config),
-        scope=project_scope(root, config),
-    )
-    value = str(revision or "").strip()
-    if not value:
+    pscope = project_scope(root, config) if scope is None else scope
+    sb_root = sandbox_root(root)
+    sa_id = storyatom_project_id(root, config)
+
+    revision = str(
+        selected.current_authoring_revision(
+            sandbox_root=sb_root,
+            project_id=sa_id,
+            scope=pscope,
+        ) or ""
+    ).strip()
+
+    if expected and revision == expected:
+        return revision
+
+    # If an expected revision was specified and does not match the scoped revision,
+    # verify whether the unscoped Store fingerprint matches expected. This reconciles
+    # Stage-1/Outline publications (stamped against the root Store) with downstream
+    # scoped phases (e.g. film/feature-length).
+    if expected and revision != expected and pscope:
+        try:
+            unscoped_revision = str(
+                selected.current_authoring_revision(
+                    sandbox_root=sb_root,
+                    project_id=sa_id,
+                    scope="",
+                ) or ""
+            ).strip()
+            if unscoped_revision == expected:
+                return unscoped_revision
+        except Exception:
+            pass
+
+    if not revision:
         raise StoryAtomRevisionError("Story Atom returned an empty package fingerprint")
-    return value
+    return revision
 
 
 def select_intake_files(project_dir: Path | str, *, checkpoint: Path | None = None) -> list[Path]:

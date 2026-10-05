@@ -569,7 +569,10 @@ async def run_native_export(
         root = Path(project_dir)
         def current_revision():
             with story_atom_graph_read_scope():
-                return current_authoring_revision(root)
+                return current_authoring_revision(
+                    root,
+                    expected_authoring_revision=expected_authoring_revision or None,
+                )
         revision = await asyncio.to_thread(current_revision)
         if not revision or expected_authoring_revision and expected_authoring_revision != revision:
             raise ProductionOutputError('Current authored revision is required for director output')

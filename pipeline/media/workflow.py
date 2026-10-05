@@ -187,7 +187,12 @@ def _require_expected_authoring_revision(
     try:
         from pipeline.storyatom.adapter import current_authoring_revision
 
-        current = str(current_authoring_revision(project_dir) or "").strip()
+        current = str(
+            current_authoring_revision(
+                project_dir,
+                expected_authoring_revision=expected,
+            ) or ""
+        ).strip()
     except Exception as exc:  # noqa: BLE001 - revision authority fails closed
         raise AuthoringRevisionMismatchError(
             "authoring_revision_unavailable: "

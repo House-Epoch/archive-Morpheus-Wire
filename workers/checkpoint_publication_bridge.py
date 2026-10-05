@@ -227,7 +227,13 @@ async def publish_registered_checkpoint(
         raise CheckpointProducerClosed("project fence expired before publication")
     review_paths, projection = _materialize_review(project_dir, operation)
     checkpoint_store_after_child(project_dir)
-    output_revision = str(current_authoring_revision(project_dir) or "")
+    expected_authoring_revision = str(job.get("expected_authoring_revision") or "").strip() or None
+    output_revision = str(
+        current_authoring_revision(
+            project_dir,
+            expected_authoring_revision=expected_authoring_revision,
+        ) or ""
+    )
     source = await persistence.rpc("morpheuswire_human_edit_snapshot",
                                    {"p_project_id": project_id, "p_owner_user_id": owner})
     if not isinstance(source, dict) or not isinstance(source.get("sourceAssets"), list) or not isinstance(source.get("sourceContext"), dict):
@@ -329,7 +335,15 @@ async def publish_registered_checkpoint(
     else:
         evidence = await director_evidence(persistence, job=job, project_dir=project_dir,
             binding=binding, value=result, staged_receipt=receipt)
-    if str(current_authoring_revision(project_dir) or "") != output_revision or not await heartbeat():
+    if (
+        str(
+            current_authoring_revision(
+                project_dir,
+                expected_authoring_revision=output_revision,
+            ) or ""
+        ) != output_revision
+        or not await heartbeat()
+    ):
         raise CheckpointProducerClosed("producer changed or claim expired during staging")
     approval = (job.get("payload") or {}).get("approval_authority") or {}
     consumed_id = approval.get("command_id") if operation != "atom_outline" else None

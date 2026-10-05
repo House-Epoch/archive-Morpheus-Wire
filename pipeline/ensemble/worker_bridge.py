@@ -142,7 +142,12 @@ def _require_expected_authoring_revision(args: argparse.Namespace) -> str:
         return ""
     from pipeline.storyatom.adapter import current_authoring_revision
 
-    current = str(current_authoring_revision(args.project_dir) or "").strip()
+    current = str(
+        current_authoring_revision(
+            args.project_dir,
+            expected_authoring_revision=expected,
+        ) or ""
+    ).strip()
     if current != expected:
         raise ValueError(
             "authoring_revision_mismatch: "

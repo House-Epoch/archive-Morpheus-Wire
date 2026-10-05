@@ -43,11 +43,16 @@ def _digest(value: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _current_revision(project_dir: Path | str) -> str:
+def _current_revision(project_dir: Path | str, *, expected_authoring_revision: str | None = None) -> str:
     try:
         from pipeline.storyatom.adapter import current_authoring_revision
 
-        return str(current_authoring_revision(project_dir) or "").strip()
+        return str(
+            current_authoring_revision(
+                project_dir,
+                expected_authoring_revision=expected_authoring_revision,
+            ) or ""
+        ).strip()
     except Exception:
         return ""
 
@@ -214,7 +219,10 @@ async def create_media_execution_authorization(
         return None
     root = Path(project_dir)
     project_id = root.name
-    revision = str(authoring_revision or "").strip() or _current_revision(root)
+    revision = str(authoring_revision or "").strip() or _current_revision(
+        root,
+        expected_authoring_revision=str(authoring_revision or "").strip() or None,
+    )
     key = str(idempotency_key or "").strip()
     if not key:
         raise MediaItemBillingError("media execution authorization requires idempotency_key")

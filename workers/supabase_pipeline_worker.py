@@ -9420,7 +9420,10 @@ async def _run_claimed_job_body(
             from pipeline.storyatom.adapter import current_authoring_revision
 
             current_authoring_revision_value = str(
-                current_authoring_revision(project_dir) or ""
+                current_authoring_revision(
+                    project_dir,
+                    expected_authoring_revision=expected_authoring_revision,
+                ) or ""
             ).strip()
         except Exception as exc:  # noqa: BLE001 - revision authority is fail-closed
             revision_error = str(exc).strip() or type(exc).__name__
@@ -12451,7 +12454,10 @@ async def _run_claimed_job_body(
                     from pipeline.storyatom.adapter import current_authoring_revision
 
                     current_revision = current_revision or str(
-                        current_authoring_revision(project_dir) or ""
+                        current_authoring_revision(
+                            project_dir,
+                            expected_authoring_revision=expected_authoring_revision,
+                        ) or ""
                     ).strip()
                 failure_payload.update(
                     {

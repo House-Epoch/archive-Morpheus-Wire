@@ -162,7 +162,12 @@ def resolve_package_authority(
             try:
                 from pipeline.storyatom.adapter import current_authoring_revision
 
-                current = str(current_authoring_revision(root) or "").strip()
+                current = str(
+                    current_authoring_revision(
+                        root,
+                        expected_authoring_revision=expected or None,
+                    ) or ""
+                ).strip()
             except Exception:
                 current = ""
         registry = PackageRegistry.load(

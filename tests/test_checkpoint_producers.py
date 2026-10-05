@@ -57,7 +57,7 @@ def with_head_artifacts(review: dict, indexed_heads: dict) -> dict:
 
 
 def patch_revision(monkeypatch):
-    monkeypatch.setattr(producers, "_current_revision", lambda _: "revision-b")
+    monkeypatch.setattr(producers, "_current_revision", lambda *a, **kw: "revision-b")
     monkeypatch.setattr(producers, "_scope", lambda _: ["film"])
 
 
@@ -155,7 +155,7 @@ def test_script_requires_current_stage3_and_exact_creative_output(tmp_path, monk
 def test_script_mixed_scopes_require_each_authored_projection(tmp_path, monkeypatch):
     from pipeline.storyatom import authoring_checkpoint, v15_graph
 
-    monkeypatch.setattr(producers, "_current_revision", lambda _: "revision-b")
+    monkeypatch.setattr(producers, "_current_revision", lambda *a, **kw: "revision-b")
     monkeypatch.setattr(producers, "_scope", lambda _: ["film", "comic"])
     monkeypatch.setattr(v15_graph, "find_sandbox_dir", lambda _: tmp_path)
     monkeypatch.setattr(authoring_checkpoint, "stage3_authorship_complete", lambda _root, _scope: True)

@@ -150,7 +150,12 @@ def _current_comic_page_count(project_dir: Path | str, expected_authoring_revisi
     if not expected:
         raise TerminalBindError("claimed job has no authored revision; reconcile before retry")
     with story_atom_graph_read_scope():
-        current = str(current_authoring_revision(root) or "").strip()
+        current = str(
+            current_authoring_revision(
+                root,
+                expected_authoring_revision=expected,
+            ) or ""
+        ).strip()
     if current != expected:
         raise TerminalBindError("authored revision changed; replan comic pages at the current revision")
     graph = open_story_atom_graph(root)
@@ -219,7 +224,12 @@ async def verify_current_director_terminal(
         raise TerminalBindError("claimed Director media lane has no configured film scope")
     revision = str(expected_authoring_revision or "").strip()
     with story_atom_graph_read_scope():
-        current = str(current_authoring_revision(root) or "").strip()
+        current = str(
+            current_authoring_revision(
+                root,
+                expected_authoring_revision=revision or None,
+            ) or ""
+        ).strip()
     if not revision or current != revision or binding.get("authoring_revision") != revision:
         raise TerminalBindError("Director terminal output differs from current authored revision")
     job_id = str(job.get("id") or "")
@@ -431,7 +441,10 @@ async def verify_native_export_terminal(
     if not scopes or any(scope not in {"film", "short_story", "trailer", "comic"} for scope in scopes):
         raise TerminalBindError("no supported configured export scope")
     with story_atom_graph_read_scope():
-        revision = current_authoring_revision(root)
+        revision = current_authoring_revision(
+            root,
+            expected_authoring_revision=expected_authoring_revision or None,
+        )
     if not revision or (expected_authoring_revision and revision != expected_authoring_revision):
         raise TerminalBindError("export authoring revision is missing or stale")
     director = production_director_enabled() and any(scope != "comic" for scope in scopes)

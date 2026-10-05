@@ -1385,7 +1385,12 @@ def bind_spend_authorization_for_authoring_transition(
         )
     from pipeline.storyatom.adapter import current_authoring_revision
 
-    current = str(current_authoring_revision(project_dir) or "").strip()
+    current = str(
+        current_authoring_revision(
+            project_dir,
+            expected_authoring_revision=after,
+        ) or ""
+    ).strip()
     if current != after:
         raise SpendAuthorizationError(
             "authoring transition output is no longer the current Story Atom revision"
