@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import {
   ArrowRight,
+  ArrowUpDown,
   Clock3,
   ImagePlus,
   Link as LinkIcon,
@@ -10,7 +11,9 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import { HowItWorksModal } from './HowItWorksModal';
 import { ProjectShareModal } from './ProjectShareModal';
@@ -40,6 +43,7 @@ const RECENT_PROJECT_LIMIT = 4;
 const HOME_PROJECT_REFRESH_VISIBLE_MS = 20000;
 const HOME_PROJECT_REFRESH_HIDDEN_MS = 60000;
 const HOME_PROJECT_PAGE_LIMIT = 16;
+export type ProjectSortOption = 'updated' | 'newest' | 'oldest' | 'alphabetical' | 'alphabetical_desc';
 
 function getStoredProjectId(key: string): string | null {
   if (typeof window === 'undefined') {
@@ -167,6 +171,17 @@ export function HomeScreen() {
   const [projectListPage, setProjectListPage] = useState(0);
   const [projectListTotal, setProjectListTotal] = useState(projects.length);
   const [isProjectPageLoading, setIsProjectPageLoading] = useState(false);
+  const [projectSort, setProjectSort] = useState<ProjectSortOption>('updated');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
   const [recentOpenedProjects, setRecentOpenedProjects] = useState<Project[]>([]);
   const [actionError, setActionError] = useState<string | null>(() =>
     consumeSessionValue(HOME_ACTION_ERROR_SESSION_KEY),
@@ -470,7 +485,8 @@ export function HomeScreen() {
           bridgeService.listProjects({
             limit: HOME_PROJECT_PAGE_LIMIT,
             offset: projectListPage * HOME_PROJECT_PAGE_LIMIT,
-            sort: 'updated',
+            sort: projectSort,
+            q: debouncedSearchQuery || undefined,
           }),
           bridgeService.listProjects({
             limit: RECENT_PROJECT_LIMIT + 2,
@@ -552,7 +568,7 @@ export function HomeScreen() {
         window.clearTimeout(refreshTimer);
       }
     };
-  }, [projectListPage]);
+  }, [projectListPage, projectSort, debouncedSearchQuery]);
 
   useEffect(() => {
     const handler = () => openCreateProjectModal();
@@ -839,18 +855,52 @@ export function HomeScreen() {
     }
   };
 
-  const sortedProjects = useMemo(
-    () =>
-      [...displayProjects].sort(
-        // The bridge's default is updated descending. Retain that contract in
-        // the directory instead of silently restoring creation ordering after
-        // the response reaches the client.
+  const sortedProjects = useMemo(() => {
+    const list = [...displayProjects];
+    if (projectSort === 'alphabetical') {
+      return list.sort((left, right) =>
+        projectDisplayName(left).localeCompare(projectDisplayName(right), undefined, { sensitivity: 'base' }),
+      );
+    }
+    if (projectSort === 'alphabetical_desc') {
+      return list.sort((left, right) =>
+        projectDisplayName(right).localeCompare(projectDisplayName(left), undefined, { sensitivity: 'base' }),
+      );
+    }
+    if (projectSort === 'oldest') {
+      return list.sort(
         (left, right) =>
-          projectTime(right.updatedAt) - projectTime(left.updatedAt) ||
-          projectTime(right.createdAt) - projectTime(left.createdAt),
-      ),
-    [displayProjects],
-  );
+          (projectTime(left.createdAt) || projectTime(left.updatedAt)) -
+          (projectTime(right.createdAt) || projectTime(right.updatedAt)),
+      );
+    }
+    if (projectSort === 'newest') {
+      return list.sort(
+        (left, right) =>
+          (projectTime(right.createdAt) || projectTime(right.updatedAt)) -
+          (projectTime(left.createdAt) || projectTime(left.updatedAt)),
+      );
+    }
+    return list.sort(
+      // The bridge's default is updated descending.
+      (left, right) =>
+        projectTime(right.updatedAt) - projectTime(left.updatedAt) ||
+        projectTime(right.createdAt) - projectTime(left.createdAt),
+    );
+  }, [displayProjects, projectSort]);
+
+  const visibleProjects = useMemo(() => {
+    if (!searchQuery.trim()) {
+      return sortedProjects;
+    }
+    const needle = searchQuery.trim().toLowerCase();
+    return sortedProjects.filter(
+      (project) =>
+        projectDisplayName(project).toLowerCase().includes(needle) ||
+        project.id.toLowerCase().includes(needle) ||
+        (project.description && project.description.toLowerCase().includes(needle)),
+    );
+  }, [sortedProjects, searchQuery]);
 
   const featuredProject = useMemo(() => {
     if (!sortedProjects.length && !recentOpenedProjects.length) {
@@ -863,7 +913,6 @@ export function HomeScreen() {
   }, [lastOpenedProjectId, recentOpenedProjects, sortedProjects]);
 
   const totalProjectPages = Math.max(1, Math.ceil(projectListTotal / HOME_PROJECT_PAGE_LIMIT));
-  const visibleProjects = sortedProjects;
   const visibleProjectCount = visibleProjects.length;
   const rangeStart = projectListTotal > 0 && visibleProjectCount > 0
     ? projectListPage * HOME_PROJECT_PAGE_LIMIT + 1
@@ -1327,7 +1376,57 @@ export function HomeScreen() {
             <div>
               <span className="section-kicker">All projects</span>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div className="directory-header-controls">
+              <div className="directory-search-box">
+                <Search size={14} className="directory-search-icon" aria-hidden="true" />
+                <input
+                  type="text"
+                  className="directory-search-input"
+                  placeholder="Search projects..."
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setProjectListPage(0);
+                  }}
+                  data-testid="home-project-search-input"
+                  aria-label="Search projects by name"
+                />
+                {searchQuery ? (
+                  <button
+                    type="button"
+                    className="directory-search-clear"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setProjectListPage(0);
+                    }}
+                    aria-label="Clear search"
+                    data-testid="home-project-search-clear"
+                  >
+                    <X size={13} />
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="directory-sort-wrap">
+                <ArrowUpDown size={14} className="directory-sort-icon" aria-hidden="true" />
+                <select
+                  className="directory-sort-select"
+                  value={projectSort}
+                  onChange={(e) => {
+                    setProjectSort(e.target.value as ProjectSortOption);
+                    setProjectListPage(0);
+                  }}
+                  data-testid="home-project-sort-select"
+                  aria-label="Sort projects"
+                >
+                  <option value="updated">Recently Updated</option>
+                  <option value="newest">Newest to Oldest</option>
+                  <option value="oldest">Oldest to Newest</option>
+                  <option value="alphabetical">Alphabetical (A–Z)</option>
+                  <option value="alphabetical_desc">Alphabetical (Z–A)</option>
+                </select>
+              </div>
+
               {isManageMode && selectedProjectIds.size > 0 ? (
                 <button
                   type="button"
@@ -1407,6 +1506,21 @@ export function HomeScreen() {
                 </nav>
               </div>
             </>
+          ) : searchQuery.trim() ? (
+            <div className="directory-empty-search-state glass-panel">
+              <p>No projects matching &ldquo;{searchQuery}&rdquo;</p>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setSearchQuery('');
+                  setProjectListPage(0);
+                }}
+                data-testid="home-clear-project-search"
+              >
+                Clear search
+              </button>
+            </div>
           ) : featuredProject ? (
             <div className="directory-recent-empty">
               <p>This is your only project so far.</p>

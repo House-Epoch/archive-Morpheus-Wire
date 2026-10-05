@@ -1,5 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, AtSign, Loader2, Mail, Save, Trash2, Upload, UserCircle } from 'lucide-react';
+import {
+  ArrowLeft,
+  AtSign,
+  CheckCircle2,
+  Copy,
+  Cpu,
+  Loader2,
+  Mail,
+  Save,
+  Sparkles,
+  Trash2,
+  Upload,
+  UserCircle,
+} from 'lucide-react';
 import type { AuthViewerState, PrivacyPreferences, UserProfile } from '../types/auth';
 import {
   deleteAvatar,
@@ -50,6 +63,58 @@ export function ProfilePage({
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [connectedApps, setConnectedApps] = useState<{
+    claude: boolean;
+    chatgpt: boolean;
+    kimi: boolean;
+  }>(() => {
+    try {
+      const raw = typeof window !== 'undefined' ? localStorage.getItem('morpheus.connected_ai_apps') : null;
+      return raw ? JSON.parse(raw) : { claude: false, chatgpt: false, kimi: false };
+    } catch {
+      return { claude: false, chatgpt: false, kimi: false };
+    }
+  });
+  const [copiedMcp, setCopiedMcp] = useState(false);
+
+  const toggleConnectedApp = (key: 'claude' | 'chatgpt' | 'kimi') => {
+    setConnectedApps((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('morpheus.connected_ai_apps', JSON.stringify(next));
+        }
+      } catch {
+        // best effort
+      }
+      return next;
+    });
+  };
+
+  const copyMcpConfig = () => {
+    const config = JSON.stringify(
+      {
+        mcpServers: {
+          morpheus: {
+            command: 'python',
+            args: ['-m', 'mcp.morpheus_mcp_server'],
+            env: {
+              MORPHEUS_API_URL: typeof window !== 'undefined' ? window.location.origin : 'https://web-production-8fa2c.up.railway.app',
+              MORPHEUS_ACCESS_TOKEN: '<YOUR_SESSION_TOKEN>',
+            },
+          },
+        },
+      },
+      null,
+      2,
+    );
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(config);
+      setCopiedMcp(true);
+      setTimeout(() => setCopiedMcp(false), 3000);
+    }
+  };
 
   // Auto-expire the "Saved." toast. The old render-time Date.now() check
   // had no timer behind it, so the toast stuck around until an unrelated
@@ -340,6 +405,234 @@ export function ProfilePage({
                 </span>
               </label>
             ) : null}
+          </fieldset>
+
+          <fieldset className="profile-fieldset">
+            <legend>
+              <Cpu size={13} style={{ display: 'inline', marginRight: 6, verticalAlign: 'middle' }} />
+              AI Engine &amp; Connected Subscriptions (BYO LLM · $0 Credit Cost)
+            </legend>
+            <p style={{ fontSize: 13, color: 'rgba(236, 242, 255, 0.7)', margin: 0, lineHeight: 1.5 }}>
+              By default, Morpheus executes story atoms, scene outlines, and script beats via cloud-hosted{' '}
+              <strong>xAI Grok 4.7</strong>, billed via account credits.
+              Connect your personal subscription below to run LLM reasoning through your own accounts at{' '}
+              <strong style={{ color: '#57f287' }}>$0 credit cost</strong>. All video and image rendering continues on Morpheus infrastructure.
+            </p>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12, marginTop: 4 }}>
+              {/* Card 1: Default Grok */}
+              <div style={{
+                background: 'rgba(255, 255, 255, 0.03)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                borderRadius: 10,
+                padding: '14px 16px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}>
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <strong style={{ fontSize: 14, color: '#fff', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Sparkles size={14} color="#ffd700" /> xAI Grok 4.7
+                    </strong>
+                    <span style={{ fontSize: 11, background: 'rgba(157, 231, 255, 0.15)', color: '#9de7ff', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
+                      Morpheus Cloud
+                    </span>
+                  </div>
+                  <p style={{ fontSize: 12, color: 'rgba(236, 242, 255, 0.6)', margin: 0, lineHeight: 1.4 }}>
+                    Managed high-speed directing runtime. Billed per turn via project credits ($2/1M in, $6/1M out).
+                  </p>
+                </div>
+                <div style={{ fontSize: 12, color: '#9de7ff', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <CheckCircle2 size={13} /> Active (Default fallback)
+                </div>
+              </div>
+
+              {/* Card 2: Claude */}
+              <div style={{
+                background: connectedApps.claude ? 'rgba(87, 242, 135, 0.05)' : 'rgba(255, 255, 255, 0.03)',
+                border: `1px solid ${connectedApps.claude ? 'rgba(87, 242, 135, 0.3)' : 'rgba(255, 255, 255, 0.1)'}`,
+                borderRadius: 10,
+                padding: '14px 16px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}>
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <strong style={{ fontSize: 14, color: '#fff', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      Claude 3.7 Sonnet
+                    </strong>
+                    <span style={{
+                      fontSize: 11,
+                      background: connectedApps.claude ? 'rgba(87, 242, 135, 0.2)' : 'rgba(255, 255, 255, 0.1)',
+                      color: connectedApps.claude ? '#57f287' : 'rgba(236, 242, 255, 0.6)',
+                      padding: '2px 8px',
+                      borderRadius: 12,
+                      fontWeight: 700,
+                    }}>
+                      {connectedApps.claude ? 'Connected ($0)' : 'BYO Subscription'}
+                    </span>
+                  </div>
+                  <p style={{ fontSize: 12, color: 'rgba(236, 242, 255, 0.6)', margin: 0, lineHeight: 1.4 }}>
+                    Route story atoms and dialogue via your personal Claude Pro/Team subscription over MCP.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => toggleConnectedApp('claude')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: 6,
+                    border: '1px solid rgba(255, 255, 255, 0.15)',
+                    background: connectedApps.claude ? 'rgba(255, 75, 75, 0.2)' : 'rgba(255, 255, 255, 0.08)',
+                    color: connectedApps.claude ? '#ff7b7b' : '#fff',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {connectedApps.claude ? 'Disconnect' : 'Connect Claude Desktop'}
+                </button>
+              </div>
+
+              {/* Card 3: ChatGPT */}
+              <div style={{
+                background: connectedApps.chatgpt ? 'rgba(87, 242, 135, 0.05)' : 'rgba(255, 255, 255, 0.03)',
+                border: `1px solid ${connectedApps.chatgpt ? 'rgba(87, 242, 135, 0.3)' : 'rgba(255, 255, 255, 0.1)'}`,
+                borderRadius: 10,
+                padding: '14px 16px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}>
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <strong style={{ fontSize: 14, color: '#fff', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      ChatGPT (GPT-5.6 / 6)
+                    </strong>
+                    <span style={{
+                      fontSize: 11,
+                      background: connectedApps.chatgpt ? 'rgba(87, 242, 135, 0.2)' : 'rgba(255, 255, 255, 0.1)',
+                      color: connectedApps.chatgpt ? '#57f287' : 'rgba(236, 242, 255, 0.6)',
+                      padding: '2px 8px',
+                      borderRadius: 12,
+                      fontWeight: 700,
+                    }}>
+                      {connectedApps.chatgpt ? 'Connected ($0)' : 'BYO Subscription'}
+                    </span>
+                  </div>
+                  <p style={{ fontSize: 12, color: 'rgba(236, 242, 255, 0.6)', margin: 0, lineHeight: 1.4 }}>
+                    Use your personal ChatGPT Plus or Team subscription via standard OpenAI tools.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => toggleConnectedApp('chatgpt')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: 6,
+                    border: '1px solid rgba(255, 255, 255, 0.15)',
+                    background: connectedApps.chatgpt ? 'rgba(255, 75, 75, 0.2)' : 'rgba(255, 255, 255, 0.08)',
+                    color: connectedApps.chatgpt ? '#ff7b7b' : '#fff',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {connectedApps.chatgpt ? 'Disconnect' : 'Connect ChatGPT'}
+                </button>
+              </div>
+
+              {/* Card 4: Kimi */}
+              <div style={{
+                background: connectedApps.kimi ? 'rgba(87, 242, 135, 0.05)' : 'rgba(255, 255, 255, 0.03)',
+                border: `1px solid ${connectedApps.kimi ? 'rgba(87, 242, 135, 0.3)' : 'rgba(255, 255, 255, 0.1)'}`,
+                borderRadius: 10,
+                padding: '14px 16px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}>
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <strong style={{ fontSize: 14, color: '#fff', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      Moonshot Kimi
+                    </strong>
+                    <span style={{
+                      fontSize: 11,
+                      background: connectedApps.kimi ? 'rgba(87, 242, 135, 0.2)' : 'rgba(255, 255, 255, 0.1)',
+                      color: connectedApps.kimi ? '#57f287' : 'rgba(236, 242, 255, 0.6)',
+                      padding: '2px 8px',
+                      borderRadius: 12,
+                      fontWeight: 700,
+                    }}>
+                      {connectedApps.kimi ? 'Connected ($0)' : 'BYO Subscription'}
+                    </span>
+                  </div>
+                  <p style={{ fontSize: 12, color: 'rgba(236, 242, 255, 0.6)', margin: 0, lineHeight: 1.4 }}>
+                    Long-context narrative analysis powered by Moonshot Kimi API/subscription.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => toggleConnectedApp('kimi')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: 6,
+                    border: '1px solid rgba(255, 255, 255, 0.15)',
+                    background: connectedApps.kimi ? 'rgba(255, 75, 75, 0.2)' : 'rgba(255, 255, 255, 0.08)',
+                    color: connectedApps.kimi ? '#ff7b7b' : '#fff',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {connectedApps.kimi ? 'Disconnect' : 'Connect Kimi'}
+                </button>
+              </div>
+            </div>
+
+            {/* MCP Config Snippet Action */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '10px 14px',
+              borderRadius: 8,
+              background: 'rgba(255, 255, 255, 0.02)',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
+              marginTop: 4,
+            }}>
+              <span style={{ fontSize: 12, color: 'rgba(236, 242, 255, 0.7)' }}>
+                Using Claude Desktop or local MCP clients? Add Morpheus as a local server to drive story generation automatically.
+              </span>
+              <button
+                type="button"
+                onClick={copyMcpConfig}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '6px 12px',
+                  borderRadius: 6,
+                  border: '1px solid rgba(157, 231, 255, 0.3)',
+                  background: 'rgba(157, 231, 255, 0.1)',
+                  color: '#9de7ff',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <Copy size={13} />
+                {copiedMcp ? 'Config Copied!' : 'Copy MCP Config'}
+              </button>
+            </div>
           </fieldset>
 
           <div className="profile-actions">

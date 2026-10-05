@@ -283,7 +283,8 @@ export const bridgeService = {
   async listProjects(options: {
     limit?: number;
     offset?: number;
-    sort?: 'created' | 'updated' | 'last_opened';
+    sort?: 'created' | 'updated' | 'last_opened' | 'newest' | 'oldest' | 'alphabetical' | 'alphabetical_desc';
+    q?: string;
     signal?: AbortSignal;
   } = {}): Promise<{
     items: Project[];
@@ -294,11 +295,15 @@ export const bridgeService = {
   }> {
     const limit = Math.max(1, Math.min(options.limit ?? 20, 100));
     const offset = Math.max(0, options.offset ?? 0);
-    const qs = new URLSearchParams({
+    const params: Record<string, string> = {
       limit: String(limit),
       offset: String(offset),
       sort: options.sort ?? 'updated',
-    }).toString();
+    };
+    if (options.q && options.q.trim()) {
+      params.q = options.q.trim();
+    }
+    const qs = new URLSearchParams(params).toString();
     const payload = await bridgeFetch<{
       items: BridgeProjectSummary[];
       total: number;

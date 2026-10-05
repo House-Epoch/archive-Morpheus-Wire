@@ -112,6 +112,8 @@ MODEL_COSTS: dict[str, dict[str, Any]] = {
     "xai/grok-imagine-video-extension": {"unit": "second", "usd": 0.05, "use": "Dialogue extension loop"},
     "bytedance/seedance-2.0-fast": {"unit": "second", "usd": 0.022, "use": "Transition clips"},
     "bytedance/seedance-2.5":     {"unit": "second", "usd": 0.1028, "use": "Animation video clips (Replicate, 480p)"},
+    "bytedance/seedance-2.5/image-to-video":     {"unit": "second", "usd": 0.1028, "use": "Animation video clips (Higgsfield, 480p I2V)"},
+    "bytedance/seedance-2.5/reference-to-video": {"unit": "second", "usd": 0.1028, "use": "Reference video clips (Higgsfield, 480p R2V)"},
     "grok-imagine-video-1.5:image-input": {"unit": "image", "usd": 0.01, "use": "Reference image handed to a native video call (billed on top of the seconds)"},
     "vaibhavs10/incredibly-fast-whisper": {"unit": "call", "usd": 0.001, "use": "Dialogue transcription"},
 }

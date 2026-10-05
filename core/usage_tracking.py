@@ -135,6 +135,8 @@ def lookup_pricing_row(provider: str, model: str) -> PricingRow | None:
     model_key = normalize_pricing_model(provider_key, model)
     if not provider_key or not model_key:
         return None
+    if provider_key in {"mcp", "user_subscription", "byo_llm"} or model_key.endswith("-subscription"):
+        return PricingRow(provider_key, model_key, 0.0, 0.0, 0.0, 0.0, per_call_usd=0.0, unit="token")
     row = FALLBACK_PRICING.get((provider_key, model_key))
     if row is not None:
         return row
@@ -263,6 +265,16 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # estimate for the short (<= ~20s) dialogue clips the pipeline transcribes.
     ("replicate", "vaibhavs10/incredibly-fast-whisper"): PricingRow("replicate", "vaibhavs10/incredibly-fast-whisper", per_call_usd=0.001, unit="call"),
     ("openai", "whisper-1"):                   PricingRow("openai", "whisper-1",                   per_call_usd=0.002, unit="call"),
+
+    # ── Higgsfield official API (open.higgsfield.ai Seedance 480p) ─────────
+    ("higgsfield", "bytedance/seedance-2.5/image-to-video"):     PricingRow("higgsfield", "bytedance/seedance-2.5/image-to-video",     per_call_usd=0.1028, unit="second"),
+    ("higgsfield", "bytedance/seedance-2.5/reference-to-video"): PricingRow("higgsfield", "bytedance/seedance-2.5/reference-to-video", per_call_usd=0.1028, unit="second"),
+
+    # ── User-provided Subscriptions via MCP (BYO LLM = $0 platform COGS) ───
+    ("mcp", "chatgpt-subscription"): PricingRow("mcp", "chatgpt-subscription", 0.0, 0.0, 0.0, 0.0, per_call_usd=0.0, unit="token"),
+    ("mcp", "claude-subscription"):  PricingRow("mcp", "claude-subscription",  0.0, 0.0, 0.0, 0.0, per_call_usd=0.0, unit="token"),
+    ("mcp", "grok-subscription"):    PricingRow("mcp", "grok-subscription",    0.0, 0.0, 0.0, 0.0, per_call_usd=0.0, unit="token"),
+    ("mcp", "kimi-subscription"):    PricingRow("mcp", "kimi-subscription",    0.0, 0.0, 0.0, 0.0, per_call_usd=0.0, unit="token"),
 }
 
 

@@ -940,6 +940,39 @@ def test_bridge_list_projects_defaults_to_last_modified_descending(tmp_path: Pat
     assert [project["id"] for project in result["items"]] == ["recent", "old"]
 
 
+def test_bridge_list_projects_search_and_sort(tmp_path: Path) -> None:
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [
+            {"id": "proj-z", "name": "Zebra Project", "status": "draft", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z"},
+            {"id": "proj-a", "name": "Apple Movie", "status": "draft", "created_at": "2026-01-03T00:00:00Z", "updated_at": "2026-01-03T00:00:00Z"},
+            {"id": "proj-m", "name": "Mango Short", "status": "draft", "created_at": "2026-01-02T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z"},
+        ]
+
+    deps = _deps(tmp_path, {}, fetch_user_projects_rows=fetch_user_projects_rows)
+
+    # Test alphabetical sort
+    alpha = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), sort="alphabetical", deps=deps))
+    assert [p["id"] for p in alpha["items"]] == ["proj-a", "proj-m", "proj-z"]
+
+    # Test alphabetical desc sort
+    alpha_desc = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), sort="alphabetical_desc", deps=deps))
+    assert [p["id"] for p in alpha_desc["items"]] == ["proj-z", "proj-m", "proj-a"]
+
+    # Test oldest sort
+    oldest = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), sort="oldest", deps=deps))
+    assert [p["id"] for p in oldest["items"]] == ["proj-z", "proj-m", "proj-a"]
+
+    # Test newest sort
+    newest = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), sort="newest", deps=deps))
+    assert [p["id"] for p in newest["items"]] == ["proj-a", "proj-m", "proj-z"]
+
+    # Test search query filter
+    searched = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), q="zebra", deps=deps))
+    assert [p["id"] for p in searched["items"]] == ["proj-z"]
+    assert searched["total"] == 1
+
+
+
 def test_bridge_list_projects_prefers_row_checkpoint_over_stale_replica(tmp_path: Path) -> None:
     """A web pod whose replica trails the worker must not report the old phase.
 

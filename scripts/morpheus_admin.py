@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import sys
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -492,6 +493,85 @@ async def cmd_storage(args: argparse.Namespace) -> None:
     print("\nStorage verification PASSED!")
 
 
+async def cmd_analytics(args: argparse.Namespace) -> None:
+    """Audit model pricing, provider spend, credit charges, and margin health."""
+    client = get_client()
+
+    print("=" * 70)
+    print(" MORPHEUS WIRE FINANCIAL ANALYTICS & MODEL PRICING DASHBOARD")
+    print("=" * 70)
+
+    # 1. Effective Model Pricing
+    print("\n[1] Active Model Pricing (Effective Rate Card):")
+    pricing_rows = await client.select_rows(
+        "morpheuswire_model_pricing",
+        filters={"order": "provider.asc,model.asc,effective_at.desc"}
+    )
+    latest_pricing: dict[tuple[str, str], dict] = {}
+    for r in pricing_rows:
+        key = (str(r.get("provider") or ""), str(r.get("model") or ""))
+        if key not in latest_pricing:
+            latest_pricing[key] = r
+
+    for (prov, model), r in sorted(latest_pricing.items()):
+        unit = r.get("unit")
+        eff = str(r.get("effective_at") or "")[:10]
+        if unit == "token":
+            in_p = r.get("input_per_1m_usd")
+            out_p = r.get("output_per_1m_usd")
+            print(f"  - {prov:<10} | {model:<38} | in: ${in_p}/1M | out: ${out_p}/1M | {eff}")
+        else:
+            call_p = r.get("per_call_usd")
+            print(f"  - {prov:<10} | {model:<38} | ${call_p}/{unit} | {eff}")
+
+    # 2. Production Attempts & Actual Provider Spend
+    print("\n[2] Production Media & LLM Attempts (Last 50 Runs):")
+    attempts = await client.select_rows(
+        "morpheuswire_production_attempts",
+        filters={"order": "created_at.desc", "limit": "50"}
+    )
+    if not attempts:
+        print("  No production attempts recorded.")
+    else:
+        total_micro_usd = 0
+        by_provider: dict[str, dict] = defaultdict(lambda: {"count": 0, "micro_usd": 0})
+        for a in attempts:
+            tariff = a.get("tariff_snapshot") or {}
+            prov = tariff.get("provider") or "unknown"
+            micro = int(a.get("actual_micro_usd") or 0)
+            total_micro_usd += micro
+            by_provider[prov]["count"] += 1
+            by_provider[prov]["micro_usd"] += micro
+
+        total_usd = total_micro_usd / 1_000_000.0
+        print(f"  Total Recent Attempts: {len(attempts)}")
+        print(f"  Delivered Spend:       ${total_usd:.4f} USD")
+        print("\n  Spend Breakdown by Provider:")
+        for prov, stat in sorted(by_provider.items()):
+            p_usd = stat["micro_usd"] / 1_000_000.0
+            print(f"    • {prov:<12}: {stat['count']:>3} attempts | ${p_usd:>8.4f} USD")
+
+    # 3. Credits & User Projects
+    print("\n[3] User Projects & Credit Activity:")
+    try:
+        projects = await client.select_rows(
+            "user_projects",
+            filters={"limit": "10", "order": "updated_at.desc"}
+        )
+        print(f"  Recent User Projects Sampled: {len(projects)}")
+        for up in projects[:5]:
+            title = up.get("title") or "Untitled"
+            pid = up.get("project_id") or up.get("id") or ""
+            status = up.get("status") or "unknown"
+            gate = up.get("current_gate") or "none"
+            print(f"    • [{pid[:16]}...] {title[:28]:<28} | Status: {status} (Gate: {gate})")
+    except Exception as exc:
+        print(f"  Note: user_projects query notice: {exc}")
+
+    print("\n" + "=" * 70)
+    await client.aclose()
+
+
 async def cmd_project(args: argparse.Namespace) -> None:
     """Deep inspect a specific project: metadata, jobs, assets, and error details."""
     client = get_client()
@@ -671,6 +751,9 @@ Examples:
     # storage
     subparsers.add_parser("storage", help="Test Supabase Storage upload, signed URLs, and download")
 
+    # analytics
+    subparsers.add_parser("analytics", help="Audit model pricing rate cards, provider spend, and credit balances")
+
     args = parser.parse_args()
 
     if args.command == "doctor":
@@ -685,6 +768,8 @@ Examples:
         asyncio.run(cmd_executor(args))
     elif args.command == "storage":
         asyncio.run(cmd_storage(args))
+    elif args.command == "analytics":
+        asyncio.run(cmd_analytics(args))
 
 
 if __name__ == "__main__":

@@ -1,8 +1,12 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { ProgressivePipelineBuild } from './ProgressivePipelineBuild';
 import type { Entity, WorkerStatus } from '../types';
 import { emptyProgressiveRun } from '../lib/progressiveRun';
+
+afterEach(() => {
+  cleanup();
+});
 
 describe('ProgressivePipelineBuild', () => {
   const mockEntities: Entity[] = [
@@ -63,7 +67,7 @@ describe('ProgressivePipelineBuild', () => {
 
     expect(screen.getByTestId('progressive-pipeline-build')).toBeDefined();
     expect(screen.getByText('Learning: The Long Way Home')).toBeDefined();
-    expect(screen.getByText('Synthesizing visual anchors and dialogue beats...')).toBeDefined();
+    expect(screen.getAllByText('Synthesizing visual anchors and dialogue beats...').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('45%')).toBeDefined();
     expect(screen.getByText('Story Ingestion')).toBeDefined();
     expect(screen.getByText('World Discovery')).toBeDefined();

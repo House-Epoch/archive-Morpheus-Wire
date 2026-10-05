@@ -1758,6 +1758,7 @@ async def bridge_list_projects(
     offset: int = 0,
     hydrate: bool = False,
     sort: str = "updated",
+    q: str | None = None,
     project_id: str | None = None,
     deps: GatewayBridgeProjectDependencies,
 ) -> dict[str, Any]:
@@ -1791,6 +1792,15 @@ async def bridge_list_projects(
     if project_id:
         all_rows = [row for row in all_rows if str(row.get("id") or "") == project_id]
 
+    if q and q.strip():
+        needle = q.strip().lower()
+        all_rows = [
+            row for row in all_rows
+            if needle in str(row.get("name") or "").lower()
+            or needle in str(row.get("id") or "").lower()
+            or needle in str(row.get("description") or "").lower()
+        ]
+
     if sort == "last_opened":
         all_rows.sort(
             key=lambda row: (
@@ -1800,10 +1810,34 @@ async def bridge_list_projects(
             ),
             reverse=True,
         )
-    elif sort == "created":
+    elif sort in ("created", "newest"):
         all_rows.sort(
             key=lambda row: (
                 str(row.get("created_at") or ""),
+                str(row.get("updated_at") or ""),
+            ),
+            reverse=True,
+        )
+    elif sort in ("oldest", "created_asc"):
+        all_rows.sort(
+            key=lambda row: (
+                str(row.get("created_at") or ""),
+                str(row.get("updated_at") or ""),
+            ),
+            reverse=False,
+        )
+    elif sort in ("alphabetical", "alpha", "name_asc"):
+        all_rows.sort(
+            key=lambda row: (
+                str(row.get("name") or row.get("id") or "").lower(),
+                str(row.get("updated_at") or ""),
+            ),
+            reverse=False,
+        )
+    elif sort in ("alphabetical_desc", "alpha_desc", "name_desc"):
+        all_rows.sort(
+            key=lambda row: (
+                str(row.get("name") or row.get("id") or "").lower(),
                 str(row.get("updated_at") or ""),
             ),
             reverse=True,
@@ -3176,6 +3210,7 @@ def register_gateway_bridge_project_routes(
         offset: int = 0,
         hydrate: bool = False,
         sort: str = "updated",
+        q: str | None = None,
         project_id: str | None = Query(None, alias="id"),
     ) -> dict[str, Any]:
         return await bridge_list_projects(
@@ -3184,6 +3219,7 @@ def register_gateway_bridge_project_routes(
             offset=offset,
             hydrate=hydrate,
             sort=sort,
+            q=q,
             project_id=project_id,
             deps=deps_factory(),
         )
