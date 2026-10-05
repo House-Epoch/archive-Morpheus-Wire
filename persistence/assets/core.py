@@ -103,6 +103,7 @@ ASSET_SCAFFOLD_KINDS = (
     "graph_artifact",
     "log_artifact",
     "project_file",
+    "review",
 )
 
 # Story Atom writes its whole reasoning trail next to its output: one
@@ -135,6 +136,22 @@ _SCAFFOLD_SKIP_STORY_ATOM_SEGMENTS = ("map", "agents")
 # Both spellings are listed because `_normalize_rel_path` strips the leading dot
 # (`lstrip("./")` drops a character set, not a `./` prefix), so rows registered
 # today carry the undotted name while the producer writes the dotted one.
+_SCAFFOLD_SKIP_MEDIA_SUFFIXES = frozenset({
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".bmp",
+    ".svg",
+    ".mp4",
+    ".mov",
+    ".webm",
+    ".avi",
+    ".zip",
+    ".tar",
+    ".gz",
+})
 _SCAFFOLD_SKIP_ROOT_SEGMENTS = ("morpheus-staging", ".morpheus-staging")
 _LEGACY_NARRATIVE_GRAPH_PATHS = frozenset(
     {"graph/narrative_graph.v5.json", "graph/narrative_graph.json"}
@@ -336,7 +353,8 @@ def is_scaffold_hydrate_path(rel: str) -> bool:
     """Should `rel` be pulled down on a scaffold-only (web read path) hydrate?
 
     Only excludes producer scratch: Story Atom's per-agent and per-node trail,
-    and the staged reference-grid cache. Everything else stays in scope: a
+    the staged reference-grid cache, and bulk media binaries that are loaded
+    via signed URLs from Supabase CDN. Everything else stays in scope: a
     coordination file that silently stopped arriving is a blank tab with nothing
     logged, which is the failure this whole surface already exists to avoid.
     """
@@ -346,6 +364,8 @@ def is_scaffold_hydrate_path(rel: str) -> bool:
     # resume later waves. Web/read replicas never open it and must not pull a
     # potentially large SQLite object on every force-refreshed workspace read.
     if _is_story_atom_store_asset_path(rel):
+        return False
+    if PurePosixPath(rel).suffix.lower() in _SCAFFOLD_SKIP_MEDIA_SUFFIXES:
         return False
     parts = rel.split("/")
     if parts[0] in _SCAFFOLD_SKIP_ROOT_SEGMENTS:

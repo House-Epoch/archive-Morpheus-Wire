@@ -606,6 +606,29 @@ def test_staged_reference_grids_stay_off_the_web_read_path() -> None:
     assert is_scaffold_hydrate_path("source_files/onboarding_config.json") is True
 
 
+def test_review_scaffold_kinds_and_media_exclusion() -> None:
+    from persistence.assets.core import ASSET_SCAFFOLD_KINDS
+
+    assert "review" in ASSET_SCAFFOLD_KINDS
+
+    # Review text and JSON coordination artifacts stay in scope for scaffold hydration
+    assert is_scaffold_hydrate_path("story_atom/test_slug/graph/project_graph.json") is True
+    assert is_scaffold_hydrate_path("creative_output/atom_outline.md") is True
+    assert is_scaffold_hydrate_path("creative_output/outline_skeleton.md") is True
+    assert is_scaffold_hydrate_path("bible/bible_cast.json") is True
+    assert is_scaffold_hydrate_path("bible/bible_locations.json") is True
+    assert is_scaffold_hydrate_path("bible/bible_props.json") is True
+    assert is_scaffold_hydrate_path("bible/bible_summary.json") is True
+
+    # Heavy Store SQLite file and media binaries stay off scaffold hydration
+    assert is_scaffold_hydrate_path("story_atom/test_slug/store.db") is False
+    assert is_scaffold_hydrate_path("cast/variants/cast_ada_state_ready.png") is False
+    assert is_scaffold_hydrate_path("locations/primary/loc_cave.jpg") is False
+    assert is_scaffold_hydrate_path("video/export/final.mp4") is False
+    assert is_scaffold_hydrate_path("comic/pages/page_001.png") is False
+
+
+
 def test_targeted_media_hydrate_downloads_reference_assets(tmp_path: Path) -> None:
     client = _client()
     rows = [

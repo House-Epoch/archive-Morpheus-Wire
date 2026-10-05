@@ -1683,6 +1683,7 @@ _WEB_SCAFFOLD_ASSET_KINDS = (
     "creative_output",
     "graph_artifact",
     "project_file",
+    "review",
 )
 _RUNTIME_IDLE_TTL_SECONDS = max(
     60.0,
