@@ -20,10 +20,12 @@ def service_role() -> str:
 
 def is_web_service_role() -> bool:
     """True for the public web gateway / hosted web containers."""
+    if os.getenv("MORPHEUSWIRE_LOCAL_DEV") == "1":
+        return False
     role = service_role()
     # Worker also pushes to cloud, but may read local project_dir while rendering.
     # "web" and empty/default are cloud-first for serving.
-    return role in {"web", ""} or role not in {"worker", "testbed", "cli"}
+    return role in {"web", ""} or role not in {"worker", "testbed", "cli", "local"}
 
 
 def env_truthy(name: str, *, default: bool = False) -> bool:
@@ -40,6 +42,8 @@ def require_cloud_project_storage() -> bool:
     MORPHEUSWIRE_REQUIRE_CLOUD_STORAGE=1. Explicit 0 disables only when not web
     (workers/tests may opt out).
     """
+    if os.getenv("MORPHEUSWIRE_LOCAL_DEV") == "1":
+        return False
     raw = os.getenv("MORPHEUSWIRE_REQUIRE_CLOUD_STORAGE")
     if raw is not None and raw.strip() != "":
         forced = env_truthy("MORPHEUSWIRE_REQUIRE_CLOUD_STORAGE", default=True)
@@ -55,6 +59,8 @@ def should_force_cloud_scaffold() -> bool:
 
     Default True. Web role always True. Explicit 0 only honored for non-web.
     """
+    if os.getenv("MORPHEUSWIRE_LOCAL_DEV") == "1":
+        return False
     if is_web_service_role():
         return True
     raw = os.getenv("MORPHEUSWIRE_CLOUD_FIRST_SCAFFOLD")

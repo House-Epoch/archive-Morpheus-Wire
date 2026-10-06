@@ -228,6 +228,7 @@ export interface Project {
   projectScopes?: ProjectScope[];
   beatBudget: BeatBudget;
   generationMode: GenerationMode;
+  mediaStyle?: MediaStyle | string;
   progress: number;
   pipelineJob?: ProjectPipelineJobSummary | null;
   coverImageUrl?: string | null;
@@ -235,6 +236,8 @@ export interface Project {
   coverGenerationStatus?: string | null;
   /** How this project stores story. Story Atom is the only story model. */
   storySource?: 'story_atom' | 'empty' | 'unknown' | string;
+  /** Absolute local file system directory when running in local desktop mode. */
+  localPath?: string;
 }
 
 export interface CreativeConcept {

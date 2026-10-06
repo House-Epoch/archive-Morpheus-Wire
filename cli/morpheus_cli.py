@@ -1,0 +1,399 @@
+"""Morpheus Wire CLI — Unified Local Command Line Interface & Agent Spine.
+
+Enables local developers and autonomous agents (via MCP or subcommands)
+to create, author, render, and inspect media projects directly on the file system.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+from pathlib import Path
+
+# Configure utf-8 encoding for standard output on Windows
+if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+# Add repo root to sys.path
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from dotenv import load_dotenv
+load_dotenv(REPO_ROOT / ".env")
+load_dotenv(REPO_ROOT / ".env.local", override=True)
+
+from core.local_project import LocalProject
+from pipeline.local_runner import LocalPipelineRunner, LocalRunnerError
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    """Initialize a new local Morpheus project."""
+    target_dir = Path(args.target_dir).resolve()
+    script_text = ""
+    if args.script:
+        script_path = Path(args.script).resolve()
+        if not script_path.is_file():
+            print(f"Error: Script file not found: {script_path}", file=sys.stderr)
+            return 1
+        script_text = script_path.read_text(encoding="utf-8")
+
+    project = LocalProject.initialize(
+        target_dir=target_dir,
+        name=args.name or target_dir.name,
+        scope=args.scope,
+        media_style=args.style,
+        aspect_ratio=args.aspect_ratio,
+        creative_freedom=args.freedom,
+        source_text=script_text,
+        raw_prompt=args.prompt or "",
+    )
+
+    if args.json:
+        print(json.dumps(project.get_summary(), indent=2))
+    else:
+        print(f"[+] Project initialized at: {project.root}")
+        print(f"    Name:  {project.get_manifest().name}")
+        print(f"    Scope: {project.get_manifest().scope}")
+        print(f"    Style: {project.get_manifest().media_style}")
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    """Display project status and graph statistics."""
+    project_dir = Path(args.project_dir).resolve()
+    project = LocalProject(project_dir)
+    if not project.exists():
+        print(f"Error: No Morpheus project found at {project_dir}", file=sys.stderr)
+        return 1
+
+    summary = project.get_summary()
+    if args.json:
+        print(json.dumps(summary, indent=2))
+        return 0
+
+    print("==================================================")
+    print(f"  [Project] {summary['name']} ({summary['scope']})")
+    print(f"  [Path]    {summary['root']}")
+    print(f"  [Phase]   {summary['current_phase']}")
+    print("--------------------------------------------------")
+    print("  Story Graph:")
+    print(f"    Total Nodes: {summary['story'].get('total_nodes', 0)}")
+    print(f"    Characters:  {summary['story']['characters']}")
+    print(f"    Locations:   {summary['story']['locations']}")
+    print(f"    Dialogues:   {summary['story'].get('dialogues', 0)}")
+    print(f"    Scenes:      {summary['story']['scenes']}")
+    print(f"    Beats:       {summary['story']['beats']}")
+    print("  Media Assets:")
+    print(f"    Frames:     {summary['media']['frames']}")
+    print(f"    Videos:     {summary['media']['videos']}")
+    print("  Phases:")
+    for phase, info in summary["phases"].items():
+        st = info.get("status", "pending")
+        print(f"    * {phase:<10}: {st}")
+    print("==================================================")
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    """Run an authoring or rendering stage against a project."""
+    project_dir = Path(args.project_dir).resolve()
+    try:
+        runner = LocalPipelineRunner(project_dir)
+    except LocalRunnerError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    def on_progress(msg: str, percent: int) -> None:
+        if args.json:
+            print(json.dumps({"event": "progress", "message": msg, "percent": percent}), flush=True)
+        else:
+            print(f"[{percent:>3}%] {msg}", flush=True)
+
+    stage = args.stage.lower()
+    try:
+        if stage == "world":
+            res = runner.run_stage_world(on_progress)
+        elif stage == "scenes":
+            res = runner.run_stage_scenes(on_progress)
+        elif stage == "shots":
+            res = runner.run_stage_shots(on_progress)
+        elif stage == "references":
+            res = asyncio.run(runner.run_render_references(on_progress))
+        elif stage == "frames":
+            res = asyncio.run(runner.run_render_frames(on_progress))
+        elif stage == "video":
+            res = asyncio.run(runner.run_render_video(on_progress))
+        elif stage == "stitch":
+            res = runner.run_stitch_video(progress_callback=on_progress)
+        elif stage == "all":
+            res = asyncio.run(runner.run_full_pipeline(on_progress))
+        else:
+            print(f"Error: Unknown stage '{stage}'", file=sys.stderr)
+            return 1
+
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(" Stage execution completed successfully.")
+        return 0
+    except Exception as exc:
+        print(f"Execution Error: {exc}", file=sys.stderr)
+        return 2
+
+
+def cmd_question(args: argparse.Namespace) -> int:
+    """Run interactive discovery questionnaire for a project."""
+    from dataclasses import asdict
+    from core.questionnaire import QuestionnaireManager
+    project_dir = Path(args.project_dir).resolve()
+    qm = QuestionnaireManager(project_dir)
+    state = qm.load()
+
+    if args.json:
+        print(json.dumps(asdict(state), indent=2))
+        return 0
+
+    print("==================================================")
+    print("   Morpheus Creative Discovery Questionnaire")
+    print("==================================================")
+    
+    premise = input(f"1. What is the story/premise? [{state.premise or 'None'}]: ").strip()
+    if premise:
+        state.premise = premise
+
+    scope = input(f"2. Media format (film, short_story, comic, trailer) [{state.media_scope}]: ").strip()
+    if scope:
+        state.media_scope = scope
+
+    style = input(f"3. Visual style (e.g. live_clear, anime, neo_noir) [{state.visual_style}]: ").strip()
+    if style:
+        state.visual_style = style
+
+    ratio = input(f"4. Aspect ratio (16:9, 9:16, 2.39:1, 4:3) [{state.aspect_ratio}]: ").strip()
+    if ratio:
+        state.aspect_ratio = ratio
+
+    refs = input("5. Any visual reference image paths (comma-separated)? ").strip()
+    if refs:
+        ref_list = [r.strip() for r in refs.split(",") if r.strip()]
+        state.user_references.extend(ref_list)
+
+    qm.save(state)
+    print("\n[+] Questionnaire saved to questionnaire.json")
+    return 0
+
+
+def cmd_answer(args: argparse.Namespace) -> int:
+    """Programmatically submit questionnaire answers for autonomous agents."""
+    from dataclasses import asdict
+    from core.questionnaire import QuestionnaireManager
+    project_dir = Path(args.project_dir).resolve()
+    qm = QuestionnaireManager(project_dir)
+    updated = qm.update_answers(
+        premise=args.premise,
+        media_scope=args.scope,
+        visual_style=args.style,
+        aspect_ratio=args.aspect_ratio,
+        creative_freedom=args.freedom,
+        approved=args.approve if args.approve is not None else None,
+    )
+    if args.json:
+        print(json.dumps(asdict(updated), indent=2))
+    else:
+        print("[+] Questionnaire answers updated successfully.")
+    return 0
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    """Start the Model Context Protocol stdio server."""
+    from mcp.morpheus_mcp_server import MorpheusMCPServer
+    server = MorpheusMCPServer()
+    asyncio.run(server.handler.run_stdio())
+    return 0
+
+
+def cmd_workspace(args: argparse.Namespace) -> int:
+    """Build and output WorkspaceSnapshot JSON for a local project directory."""
+    project_dir = Path(args.project_dir).resolve()
+    from web.workspace_snapshot import build_workspace_snapshot
+    snapshot = build_workspace_snapshot(project_dir.name, project_dir)
+    print(json.dumps(snapshot, default=str))
+    return 0
+
+
+def cmd_config(args: argparse.Namespace) -> int:
+    """Manage local credentials and configuration in ~/.morpheuswire/credentials.json."""
+    from core.credentials import load_credentials, save_credentials, get_credentials_path
+
+    if args.action == "list" or not args.action:
+        creds = load_credentials()
+        safe = {}
+        for k, v in creds.items():
+            if len(v) > 8:
+                safe[k] = f"{v[:4]}...{v[-4:]}"
+            else:
+                safe[k] = "***"
+        if args.json:
+            print(json.dumps(safe, indent=2))
+        else:
+            print(f"Credentials file: {get_credentials_path()}")
+            for k, v in safe.items():
+                print(f"  {k}: {v}")
+        return 0
+
+    if args.action == "get":
+        if not args.key:
+            print("Error: Missing key name", file=sys.stderr)
+            return 1
+        creds = load_credentials()
+        val = creds.get(args.key, "")
+        if args.json:
+            print(json.dumps({args.key: val}))
+        else:
+            print(val)
+        return 0
+
+    if args.action == "set":
+        if not args.key or args.value is None:
+            print("Error: Key and value required for config set", file=sys.stderr)
+            return 1
+        save_credentials({args.key: args.value})
+        if args.json:
+            print(json.dumps({"ok": True, "key": args.key}))
+        else:
+            print(f"Saved {args.key} to {get_credentials_path()}")
+        return 0
+
+    return 0
+
+
+def cmd_auth(args: argparse.Namespace) -> int:
+    """Sync credentials and licenses from Morpheus Wire cloud services."""
+    import urllib.request
+    from core.credentials import save_credentials
+
+    cloud_url = args.url or os.getenv("MORPHEUSWIRE_CLOUD_URL", "http://localhost:8000")
+    token = args.token or os.getenv("MORPHEUSWIRE_CLOUD_TOKEN")
+
+    req_url = f"{cloud_url.rstrip('/')}/api/keys/provision"
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    try:
+        req = urllib.request.Request(req_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            if isinstance(data, dict) and "keys" in data:
+                save_credentials(data["keys"])
+                if args.json:
+                    print(json.dumps({"ok": True, "synced": list(data["keys"].keys())}))
+                else:
+                    print(f"Successfully synced {len(data['keys'])} credentials from cloud service.")
+                return 0
+            else:
+                print(f"Unexpected response format: {data}", file=sys.stderr)
+                return 1
+    except Exception as exc:
+        print(f"Cloud sync error: {exc}", file=sys.stderr)
+        return 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="morpheus",
+        description="Morpheus Wire — Local Creative Pipeline CLI & Agent Interface",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    # Question & Answer
+    p_q = subparsers.add_parser("question", help="Run interactive discovery questionnaire")
+    p_q.add_argument("project_dir", help="Path to project directory")
+    p_q.add_argument("--json", action="store_true", help="Output current questionnaire state as JSON")
+    p_q.set_defaults(func=cmd_question)
+
+    p_ans = subparsers.add_parser("answer", help="Programmatically submit questionnaire answers")
+    p_ans.add_argument("project_dir", help="Path to project directory")
+    p_ans.add_argument("--premise", help="Story premise / narrative intent")
+    p_ans.add_argument("--scope", choices=["film", "short_story", "comic", "trailer"])
+    p_ans.add_argument("--style", help="Visual style preset")
+    p_ans.add_argument("--aspect-ratio", help="e.g. 16:9, 9:16, 2.39:1")
+    p_ans.add_argument("--freedom", choices=["strict", "balanced", "creative"])
+    p_ans.add_argument("--approve", action=argparse.BooleanOptionalAction, default=None)
+    p_ans.add_argument("--json", action="store_true", help="Output result as JSON")
+    p_ans.set_defaults(func=cmd_answer)
+
+    # Init
+    p_init = subparsers.add_parser("init", help="Scaffold a new local project")
+    p_init.add_argument("target_dir", help="Path to project directory")
+    p_init.add_argument("--name", help="Human-readable project title")
+    p_init.add_argument("--scope", default="film", choices=["film", "short_story", "comic", "trailer"])
+    p_init.add_argument("--style", default="live_clear", help="Media visual style preset")
+    p_init.add_argument("--aspect-ratio", default="16:9")
+    p_init.add_argument("--freedom", default="balanced", choices=["strict", "balanced", "creative"])
+    p_init.add_argument("--script", help="Path to source screenplay/script file")
+    p_init.add_argument("--prompt", help="Initial story prompt/pitch")
+    p_init.add_argument("--json", action="store_true", help="Output JSON response")
+    p_init.set_defaults(func=cmd_init)
+
+    # Status
+    p_status = subparsers.add_parser("status", help="Query project status and story statistics")
+    p_status.add_argument("project_dir", help="Path to project directory")
+    p_status.add_argument("--json", action="store_true", help="Output JSON response")
+    p_status.set_defaults(func=cmd_status)
+
+    # Workspace Snapshot
+    p_ws = subparsers.add_parser("workspace", help="Generate full WorkspaceSnapshot JSON")
+    p_ws.add_argument("project_dir", help="Path to project directory")
+    p_ws.set_defaults(func=cmd_workspace)
+
+    # Config
+    p_cfg = subparsers.add_parser("config", help="Manage credentials in ~/.morpheuswire/credentials.json")
+    p_cfg.add_argument("action", nargs="?", default="list", choices=["list", "get", "set"])
+    p_cfg.add_argument("key", nargs="?", help="Setting/key name")
+    p_cfg.add_argument("value", nargs="?", help="Value to set")
+    p_cfg.add_argument("--json", action="store_true", help="Output JSON")
+    p_cfg.set_defaults(func=cmd_config)
+
+    # Auth
+    p_auth = subparsers.add_parser("auth", help="Authenticate and sync keys from Morpheus Cloud")
+    p_auth.add_argument("--url", help="Morpheus cloud service URL")
+    p_auth.add_argument("--token", help="Bearer token for cloud authentication")
+    p_auth.add_argument("--json", action="store_true", help="Output JSON")
+    p_auth.set_defaults(func=cmd_auth)
+
+    # Run
+    p_run = subparsers.add_parser("run", help="Execute an authoring or rendering stage")
+    p_run.add_argument("project_dir", help="Path to project directory")
+    p_run.add_argument(
+        "--stage",
+        required=True,
+        choices=["world", "scenes", "shots", "references", "frames", "video", "stitch", "all"],
+        help="Stage to execute",
+    )
+    p_run.add_argument("--json", action="store_true", help="Stream progress events as JSON lines")
+    p_run.set_defaults(func=cmd_run)
+
+    # MCP Server
+    p_mcp = subparsers.add_parser("mcp", help="Run local Model Context Protocol stdio server")
+    p_mcp.set_defaults(func=cmd_mcp)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

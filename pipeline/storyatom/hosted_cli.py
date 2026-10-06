@@ -1,19 +1,23 @@
-"""The ordinary Story Atom CLI with Morpheus cloud submission persistence."""
+import os
 import runpy
 
-from pipeline.storyatom.submissions import configured_host
-from storyatom.llm.submissions import configure_submission_journal
-
-
 if __name__ == '__main__':
-    # Lazy construction: inspection/intake commands do not need a paid-job fence.
-    host = None
+    # Cloud submission persistence is only required for remote worker queues.
+    # In local development and desktop execution, Story Atom journals directly
+    # into its local SQLite store.db without requiring remote fences or Supabase.
+    is_local = os.getenv("MORPHEUSWIRE_LOCAL_DEV") == "1" or os.getenv("MORPHEUSWIRE_REQUIRE_MEDIA_SPEND_AUTHORIZATION") == "0"
+    if not is_local:
+        from pipeline.storyatom.submissions import configured_host
+        from storyatom.llm.submissions import configure_submission_journal
 
-    def factory(store, identity):
-        global host
-        if host is None:
-            host = configured_host()
-        return host.journal(store, identity)
+        host = None
 
-    configure_submission_journal(factory)
+        def factory(store, identity):
+            global host
+            if host is None:
+                host = configured_host()
+            return host.journal(store, identity)
+
+        configure_submission_journal(factory)
+
     runpy.run_module('storyatom', run_name='__main__')

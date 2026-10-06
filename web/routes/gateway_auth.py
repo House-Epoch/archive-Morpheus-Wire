@@ -393,3 +393,30 @@ def register_gateway_auth_routes(
     @app.get("/auth/bootstrap")
     async def auth_bootstrap_route(request: Request) -> dict[str, Any]:
         return await auth_bootstrap(request, deps=deps_factory())
+
+    @app.get("/api/auth/session")
+    async def api_auth_session_alias_route(request: Request) -> dict[str, Any]:
+        return await auth_bootstrap(request, deps=deps_factory())
+
+    @app.get("/api/keys/provision")
+    @app.post("/api/keys/provision")
+    async def api_keys_provision_route(request: Request) -> dict[str, Any]:
+        deps = deps_factory()
+        token = deps.bearer_token_from_request(request)
+        user = await deps.fetch_supabase_user(token)
+        if not user:
+            user = deps.local_dev_user(request)
+        if not user and deps.auth_enabled():
+            raise HTTPException(status_code=401, detail="Authentication required for API key provisioning")
+
+        keys: dict[str, str] = {}
+        for env_var in ["XAI_API_KEY", "REPLICATE_API_TOKEN", "OPENAI_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY"]:
+            val = os.getenv(env_var)
+            if val:
+                keys[env_var.lower()] = val
+
+        return {
+            "ok": True,
+            "user_id": (user or {}).get("id", "anonymous"),
+            "keys": keys,
+        }

@@ -37,6 +37,53 @@ class MorpheusMCPServer:
         self._register_morpheus_tools()
 
     def _register_morpheus_tools(self) -> None:
+        # Tool: Questionnaire Discovery
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_questionnaire",
+                description="Query or submit creative questionnaire discovery answers for a Morpheus project.",
+                parameters=[
+                    MCPToolParameter(
+                        name="project_path_or_id",
+                        type="string",
+                        description="Project directory path or project ID.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="premise",
+                        type="string",
+                        description="Story premise, pitch, or narrative intent.",
+                        required=False,
+                    ),
+                    MCPToolParameter(
+                        name="media_scope",
+                        type="string",
+                        description="Media format (film, short_story, comic, trailer).",
+                        required=False,
+                    ),
+                    MCPToolParameter(
+                        name="visual_style",
+                        type="string",
+                        description="Visual aesthetic preset (e.g. live_clear, anime, neo_noir).",
+                        required=False,
+                    ),
+                    MCPToolParameter(
+                        name="aspect_ratio",
+                        type="string",
+                        description="Framing ratio (16:9, 9:16, 2.39:1, 4:3).",
+                        required=False,
+                    ),
+                    MCPToolParameter(
+                        name="approved_by_user",
+                        type="boolean",
+                        description="Whether the user has reviewed and approved the plan/proofs to launch production.",
+                        required=False,
+                    ),
+                ],
+                handler=self._tool_questionnaire,
+            )
+        )
+
         # Tool 1: Get Project Context
         self.handler.register_tool(
             MCPToolDefinition(
@@ -46,7 +93,7 @@ class MorpheusMCPServer:
                     MCPToolParameter(
                         name="project_id",
                         type="string",
-                        description="The project ID or slug in Morpheus.",
+                        description="The project ID or directory path in Morpheus.",
                         required=True,
                     ),
                     MCPToolParameter(
@@ -202,9 +249,75 @@ class MorpheusMCPServer:
             )
         )
 
+    def _resolve_local_project(self, project_id_or_path: str) -> Any | None:
+        """Resolve a local project from directory path or project ID."""
+        from pathlib import Path
+        try:
+            from core.local_project import LocalProject
+            p = Path(project_id_or_path).resolve()
+            if p.is_dir() and (p / "project.json").is_file():
+                return LocalProject(p)
+            for base in [Path.cwd(), Path.cwd() / "scratch"]:
+                candidate = (base / project_id_or_path).resolve()
+                if candidate.is_dir() and (candidate / "project.json").is_file():
+                    return LocalProject(candidate)
+        except Exception:
+            pass
+        return None
+
+    async def _tool_questionnaire(self, args: dict[str, Any]) -> dict[str, Any]:
+        project_id = args["project_path_or_id"]
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is None:
+            return {"error": f"Local project not found at: {project_id}"}
+
+        from dataclasses import asdict
+        from core.questionnaire import QuestionnaireManager
+        qm = QuestionnaireManager(local_proj.root)
+
+        has_updates = any(k in args for k in ["premise", "media_scope", "visual_style", "aspect_ratio", "creative_freedom", "approved_by_user"])
+        if has_updates:
+            updated = qm.update_answers(
+                premise=args.get("premise"),
+                media_scope=args.get("media_scope"),
+                visual_style=args.get("visual_style"),
+                aspect_ratio=args.get("aspect_ratio"),
+                creative_freedom=args.get("creative_freedom"),
+                approved=args.get("approved_by_user"),
+            )
+            return {"status": "updated", "questionnaire": asdict(updated)}
+
+        return {"status": "current", "questionnaire": asdict(qm.load())}
+
     async def _tool_get_project_context(self, args: dict[str, Any]) -> dict[str, Any]:
         project_id = args["project_id"]
         include_media = bool(args.get("include_media", False))
+
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is not None:
+            summary = local_proj.get_summary()
+            graph = local_proj.get_story_graph() or {}
+            from dataclasses import asdict
+            from core.questionnaire import QuestionnaireManager
+            qm = QuestionnaireManager(local_proj.root)
+            q_state = asdict(qm.load())
+            return {
+                "status": "local",
+                "project_id": summary["id"],
+                "name": summary["name"],
+                "root": summary["root"],
+                "scope": summary["scope"],
+                "media_style": summary["media_style"],
+                "current_phase": summary["current_phase"],
+                "phases": summary["phases"],
+                "questionnaire": q_state,
+                "story": summary["story"],
+                "media": summary["media"],
+                "cast": graph.get("characters", []),
+                "locations": graph.get("locations", []),
+                "scenes": graph.get("scenes", []),
+                "beats": graph.get("beats", []),
+            }
 
         if not self.supabase_url or not self.supabase_key:
             return {
@@ -300,6 +413,44 @@ class MorpheusMCPServer:
         project_id = args["project_id"]
         stage = args["stage"]
         budget = args.get("budget_override_credits", 0)
+
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is not None:
+            from pipeline.local_runner import LocalPipelineRunner
+            runner = LocalPipelineRunner(local_proj.root)
+            stage_map = {
+                "production_prepare": "world",
+                "reference_generation": "references",
+                "frame_generation": "frames",
+                "video_generation": "video",
+            }
+            target = stage_map.get(stage, stage)
+            try:
+                if target == "world":
+                    res = await asyncio.to_thread(runner.run_stage_world)
+                elif target == "scenes":
+                    res = await asyncio.to_thread(runner.run_stage_scenes)
+                elif target == "shots":
+                    res = await asyncio.to_thread(runner.run_stage_shots)
+                elif target == "references":
+                    res = await runner.run_render_references()
+                elif target == "frames":
+                    res = await runner.run_render_frames()
+                elif target == "video":
+                    res = await runner.run_render_video()
+                elif target == "all":
+                    res = await runner.run_full_pipeline()
+                else:
+                    return {"status": "error", "error": f"Unknown stage: {stage}"}
+                return {
+                    "status": "completed",
+                    "project_id": local_proj.get_manifest().id,
+                    "stage": stage,
+                    "result": res,
+                    "summary": f"Pipeline stage '{stage}' completed successfully for local project '{project_id}'.",
+                }
+            except Exception as exc:
+                return {"status": "failed", "error": str(exc)}
 
         return {
             "status": "dispatched",

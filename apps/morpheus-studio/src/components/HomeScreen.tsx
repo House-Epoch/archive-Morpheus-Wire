@@ -14,7 +14,10 @@ import {
   Search,
   Trash2,
   X,
+  FolderOpen,
+  Sparkles,
 } from 'lucide-react';
+import { ConversationalIntakeModal } from './ConversationalIntakeModal';
 import { HowItWorksModal } from './HowItWorksModal';
 import { ProjectShareModal } from './ProjectShareModal';
 import { HomeNewsStrip } from './HomeNewsStrip';
@@ -145,6 +148,7 @@ function ProjectCoverPlaceholder({ projectName, className = '' }: { projectName:
 export function HomeScreen() {
   const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
+  const [showIntakeModal, setShowIntakeModal] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
 
   // Help-menu trigger lives in Navigation; it dispatches this custom
@@ -226,6 +230,7 @@ export function HomeScreen() {
   // controls stayed live behind them — the very thing the guard exists to
   // stop. Flagged by review after the first ten modals were wired up.
   useOverlayLock('new-project', showNewProjectModal);
+  useOverlayLock('conversational-intake', showIntakeModal);
   useOverlayLock('delete-project', Boolean(deleteTarget));
   useOverlayLock('bulk-delete-projects', showBulkDeleteConfirm);
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
@@ -855,6 +860,79 @@ export function HomeScreen() {
     }
   };
 
+  const handleOpenLocalProject = async () => {
+    if (typeof window === 'undefined' || !window.electronAPI) {
+      toast.error('Local folder selection is available when running in the Morpheus Studio desktop application.');
+      return;
+    }
+    try {
+      const selectedDir = await window.electronAPI.selectDirectory();
+      if (!selectedDir) return;
+
+      const projectData = await window.electronAPI.readProject(selectedDir);
+      let manifest = projectData?.manifest;
+
+      if (!projectData?.exists) {
+        const folderName = selectedDir.split(/[/\\]/).filter(Boolean).pop() || 'Untitled Project';
+        const initResult = await window.electronAPI.initProject({
+          targetDir: selectedDir,
+          name: folderName,
+          scope: 'film',
+          style: 'live_clear',
+        });
+        manifest = initResult?.project || {
+          id: `local_${Date.now()}`,
+          name: folderName,
+          scope: 'film',
+          style: 'live_clear',
+          phase: 'world',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+      }
+
+      const localProject: Project = {
+        id: manifest?.id || `local_${Date.now()}`,
+        name: manifest?.name || 'Local Project',
+        description: manifest?.prompt || '',
+        status: (manifest?.phase === 'completed' ? 'complete' : 'generating_assets') as any,
+        progress: manifest?.progress || 35,
+        creativityLevel: 'balanced' as any,
+        createdAt: new Date(manifest?.created_at || Date.now()),
+        updatedAt: new Date(manifest?.updated_at || Date.now()),
+        projectScope: (manifest?.scope || 'film') as any,
+        projectScopes: [manifest?.scope || 'film'] as any,
+        beatBudget: 15 as any,
+        generationMode: 'balanced' as any,
+        mediaStyle: manifest?.style || 'live_clear',
+        localPath: selectedDir,
+      };
+
+      let snapshot = null;
+      try {
+        snapshot = await window.electronAPI.getWorkspaceSnapshot(selectedDir);
+        if (snapshot?.project) {
+          Object.assign(localProject, snapshot.project);
+          localProject.localPath = selectedDir;
+        }
+      } catch (wsErr) {
+        console.warn('Initial workspace snapshot fetch skipped:', wsErr);
+      }
+
+      setDisplayProjects((prev) => [localProject, ...prev.filter((p) => p.id !== localProject.id)]);
+      rememberProject(localProject);
+      selectProject(localProject);
+      if (snapshot) {
+        useMorpheusStore.getState().hydrateWorkspace(snapshot);
+      }
+      setCurrentView('project');
+      toast.success(`Opened local project: ${localProject.name}`);
+    } catch (err: any) {
+      console.error('Failed to open local project folder:', err);
+      toast.error(`Could not open local project: ${err?.message || err}`);
+    }
+  };
+
   const sortedProjects = useMemo(() => {
     const list = [...displayProjects];
     if (projectSort === 'alphabetical') {
@@ -1361,10 +1439,20 @@ export function HomeScreen() {
             <h2>Start with an idea.</h2>
             <p>Bring a prompt, a script, or a few reference images. Morpheus builds the rest around it.</p>
             <div className="directory-empty-actions">
-              <button type="button" className="btn-accent" onClick={openCreateProjectModal}>
-                <Plus size={15} />
-                Start the first project
+              <button type="button" className="btn-accent" onClick={() => setShowIntakeModal(true)}>
+                <Sparkles size={15} />
+                Start Story Discovery
               </button>
+              <button type="button" className="btn-secondary" onClick={openCreateProjectModal}>
+                <Plus size={15} />
+                Quick project
+              </button>
+              {typeof window !== 'undefined' && window.electronAPI ? (
+                <button type="button" className="btn-secondary" onClick={handleOpenLocalProject}>
+                  <FolderOpen size={15} />
+                  Open local folder
+                </button>
+              ) : null}
             </div>
           </div>
             )}
@@ -1436,6 +1524,28 @@ export function HomeScreen() {
                 >
                   <Trash2 size={14} />
                   Delete selected ({selectedProjectIds.size})
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="btn-accent directory-intake-btn"
+                onClick={() => setShowIntakeModal(true)}
+                title="Conversational AI story intake, character proofing, and project generator"
+                data-testid="home-start-intake-btn"
+              >
+                <Sparkles size={14} />
+                Story Discovery
+              </button>
+              {typeof window !== 'undefined' && window.electronAPI ? (
+                <button
+                  type="button"
+                  className="btn-secondary directory-open-local-btn"
+                  onClick={handleOpenLocalProject}
+                  title="Open a local project folder on your computer"
+                  data-testid="home-open-local-folder-btn"
+                >
+                  <FolderOpen size={14} />
+                  Open Local Folder
                 </button>
               ) : null}
               <button
@@ -1689,6 +1799,16 @@ export function HomeScreen() {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {showIntakeModal ? (
+        <ConversationalIntakeModal
+          onClose={() => setShowIntakeModal(false)}
+          onProjectReady={(project) => {
+            setShowIntakeModal(false);
+            void handleProjectClick(project);
+          }}
+        />
       ) : null}
     </div>
   );

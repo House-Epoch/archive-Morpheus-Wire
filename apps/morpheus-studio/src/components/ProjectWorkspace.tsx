@@ -253,10 +253,12 @@ export function ProjectWorkspace() {
           }, WORKSPACE_ATTEMPT_TIMEOUT_MS);
         });
         try {
-          const snapshot = await Promise.race([
-            API.workspace.get(projectId, requestController.signal),
-            attemptDeadline,
-          ]);
+          const snapshot = (typeof window !== 'undefined' && window.electronAPI && currentProject?.localPath)
+            ? await window.electronAPI.getWorkspaceSnapshot(currentProject.localPath)
+            : await Promise.race([
+                API.workspace.get(projectId, requestController.signal),
+                attemptDeadline,
+              ]);
           if (controller.signal.aborted || !isStillTargetProject()) return;
           const workerState = snapshot.workers || [];
           hydrateWorkspace({ ...snapshot, workers: workerState });
