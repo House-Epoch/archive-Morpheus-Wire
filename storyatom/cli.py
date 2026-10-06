@@ -393,7 +393,7 @@ def cmd_intake(cfg: Config, args: Any) -> int:
     project = None
     if args.project_id:
         candidate = (cfg.sandbox_root.resolve() / str(args.project_id)).resolve()
-        if candidate.is_dir():
+        if candidate.is_dir() and (candidate / P.STATUS).is_file():
             project = SandboxProject.open(cfg.sandbox_root, args.project_id)
             saved = project.read_json(P.STATUS)
             if profile != saved.get('story_profile') and (profile or saved.get('story_profile')):
@@ -402,6 +402,9 @@ def cmd_intake(cfg: Config, args: Any) -> int:
                     or saved.get('expand_prompt') != bool(getattr(args, 'expand_prompt', False))
                     or saved.get('frame_budget') != budget):
                 raise ValueError('Saved semantic-only policy cannot change during re-intake')
+        elif candidate.is_dir():
+            import shutil
+            shutil.rmtree(candidate, ignore_errors=True)
     if project is None:
         project = SandboxProject.create(
             cfg.sandbox_root,
