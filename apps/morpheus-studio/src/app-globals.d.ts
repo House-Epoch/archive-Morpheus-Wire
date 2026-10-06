@@ -12,6 +12,7 @@ interface ElectronAPI {
   runPipelineStage: (projectDir: string, stage: string) => Promise<any>;
   getCredentials: () => Promise<Record<string, string>>;
   saveCredentials: (creds: Record<string, string>) => Promise<{ ok: boolean; path: string }>;
+  listLocalProjects: () => Promise<any[]>;
   onPipelineProgress: (callback: (data: { event: string; message: string; percent: number }) => void) => () => void;
 }
 

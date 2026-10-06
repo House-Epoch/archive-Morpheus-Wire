@@ -46,6 +46,7 @@ const mockProjects: Project[] = [
 vi.mock('../services', () => ({
   bridgeService: {
     isAvailable: () => true,
+    isLocalMode: () => false,
     listProjects: vi.fn().mockImplementation((opts?: { sort?: string; q?: string }) => {
       let filtered = [...mockProjects];
       if (opts?.q) {

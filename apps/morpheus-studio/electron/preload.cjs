@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   runPipelineStage: (projectDir, stage) => ipcRenderer.invoke('pipeline:runStage', { projectDir, stage }),
   getCredentials: () => ipcRenderer.invoke('credentials:load'),
   saveCredentials: (creds) => ipcRenderer.invoke('credentials:save', creds),
+  listLocalProjects: () => ipcRenderer.invoke('project:listLocal'),
   onPipelineProgress: (callback) => {
     const handler = (_event, data) => callback(data);
     ipcRenderer.on('pipeline:progress', handler);

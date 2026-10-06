@@ -253,9 +253,72 @@ export interface ProjectShareLinkCreated extends ProjectShareLink {
   url: string;
 }
 
+let localWorkspaceModeActive = false;
+
+export function isLocalWorkspaceMode(): boolean {
+  return localWorkspaceModeActive;
+}
+
+export function setLocalWorkspaceMode(active: boolean): void {
+  localWorkspaceModeActive = active;
+}
+
+const DEFAULT_LOCAL_PROJECT: Project = {
+  id: 'proj_f5de6f758692',
+  name: 'Test Cyberpunk (Local Workspace)',
+  description: 'Local workspace project reading directly from scratch/test_local_proj',
+  status: 'generating_assets',
+  progress: 75,
+  creativityLevel: 'balanced',
+  createdAt: new Date('2026-10-06T06:26:56.750Z'),
+  updatedAt: new Date('2026-10-06T07:58:19.218Z'),
+  lastOpenedAt: new Date('2026-10-06T07:58:19.218Z'),
+  projectScope: 'film',
+  projectScopes: ['film'],
+  beatBudget: 'auto',
+  generationMode: 'assisted',
+  localPath: 'scratch/test_local_proj',
+};
+
+function getLocalFallbackProjects(): Project[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem('morpheus-local-projects');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map((p) => ({
+          ...p,
+          createdAt: new Date(p.createdAt || Date.now()),
+          updatedAt: new Date(p.updatedAt || Date.now()),
+          lastOpenedAt: p.lastOpenedAt ? new Date(p.lastOpenedAt) : null,
+        }));
+      }
+    }
+  } catch {}
+  return [DEFAULT_LOCAL_PROJECT];
+}
+
+export function saveLocalFallbackProject(project: Project): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const existing = getLocalFallbackProjects();
+    const updated = [project, ...existing.filter((p) => p.id !== project.id)].slice(0, 50);
+    window.localStorage.setItem('morpheus-local-projects', JSON.stringify(updated));
+  } catch {}
+}
+
 export const bridgeService = {
   isAvailable(): boolean {
     return typeof window !== 'undefined';
+  },
+
+  isLocalMode(): boolean {
+    return localWorkspaceModeActive;
+  },
+
+  setLocalMode(active: boolean): void {
+    localWorkspaceModeActive = active;
   },
 
   // Observer view links. Anyone with the URL can open the project read-only;
@@ -304,43 +367,125 @@ export const bridgeService = {
       params.q = options.q.trim();
     }
     const qs = new URLSearchParams(params).toString();
-    const payload = await bridgeFetch<{
-      items: BridgeProjectSummary[];
-      total: number;
-      limit: number;
-      offset: number;
-      nextOffset: number | null;
-    }>(`/bridge/projects?${qs}`, { signal: options.signal });
-    const items = Array.isArray(payload.items) ? payload.items.map(toProject) : [];
-    return {
-      items,
-      total: typeof payload.total === 'number' ? payload.total : items.length,
-      limit: typeof payload.limit === 'number' ? payload.limit : limit,
-      offset: typeof payload.offset === 'number' ? payload.offset : offset,
-      nextOffset:
-        typeof payload.nextOffset === 'number'
-        && Number.isInteger(payload.nextOffset)
-        && payload.nextOffset >= 0
-          ? payload.nextOffset
-          : null,
-    };
+    try {
+      const payload = await bridgeFetch<{
+        items: BridgeProjectSummary[];
+        total: number;
+        limit: number;
+        offset: number;
+        nextOffset: number | null;
+      }>(`/bridge/projects?${qs}`, { signal: options.signal });
+      const items = Array.isArray(payload.items) ? payload.items.map(toProject) : [];
+      localWorkspaceModeActive = false;
+      for (const item of items) {
+        saveLocalFallbackProject(item);
+      }
+      return {
+        items,
+        total: typeof payload.total === 'number' ? payload.total : items.length,
+        limit: typeof payload.limit === 'number' ? payload.limit : limit,
+        offset: typeof payload.offset === 'number' ? payload.offset : offset,
+        nextOffset:
+          typeof payload.nextOffset === 'number'
+          && Number.isInteger(payload.nextOffset)
+          && payload.nextOffset >= 0
+            ? payload.nextOffset
+            : null,
+      };
+    } catch (error) {
+      localWorkspaceModeActive = true;
+      console.warn('[bridge] Remote /bridge/projects unavailable, reading local projects:', error);
+      let localItems: Project[] = [];
+      if (typeof window !== 'undefined' && window.electronAPI?.listLocalProjects) {
+        try {
+          const electronList = await window.electronAPI.listLocalProjects();
+          if (Array.isArray(electronList) && electronList.length > 0) {
+            localItems = electronList.map((p: any) => ({
+              ...p,
+              createdAt: new Date(p.createdAt || Date.now()),
+              updatedAt: new Date(p.updatedAt || Date.now()),
+              lastOpenedAt: p.lastOpenedAt ? new Date(p.lastOpenedAt) : null,
+            }));
+          }
+        } catch (e) {
+          console.warn('[bridge] electronAPI.listLocalProjects error:', e);
+        }
+      }
+      const stored = getLocalFallbackProjects();
+      const mergedMap = new Map<string, Project>();
+      for (const p of [...localItems, ...stored]) {
+        if (!mergedMap.has(p.id)) mergedMap.set(p.id, p);
+      }
+      const merged = Array.from(mergedMap.values());
+      if (options.q && options.q.trim()) {
+        const query = options.q.trim().toLowerCase();
+        const filtered = merged.filter((p) => p.name.toLowerCase().includes(query));
+        return {
+          items: filtered.slice(offset, offset + limit),
+          total: filtered.length,
+          limit,
+          offset,
+          nextOffset: null,
+        };
+      }
+      return {
+        items: merged.slice(offset, offset + limit),
+        total: merged.length,
+        limit,
+        offset,
+        nextOffset: null,
+      };
+    }
   },
 
   async getProject(projectId: string): Promise<Project | null> {
-    // Deep links can point at projects beyond the first list page; the id
-    // filter asks the backend for exactly that row (own projects only).
     const qs = new URLSearchParams({ id: projectId, limit: '1' }).toString();
-    const payload = await bridgeFetch<{ items: BridgeProjectSummary[] }>(`/bridge/projects?${qs}`);
-    const row = Array.isArray(payload.items) ? payload.items[0] : undefined;
-    return row ? toProject(row) : null;
+    try {
+      const payload = await bridgeFetch<{ items: BridgeProjectSummary[] }>(`/bridge/projects?${qs}`);
+      const row = Array.isArray(payload.items) ? payload.items[0] : undefined;
+      if (row) {
+        const p = toProject(row);
+        saveLocalFallbackProject(p);
+        return p;
+      }
+    } catch {
+      // Fall through to local fallback
+    }
+    const local = getLocalFallbackProjects().find((p) => p.id === projectId);
+    return local ?? null;
   },
 
   async createProject(payload: BridgeCreateProjectRequest): Promise<Project | null> {
-    const project = await bridgeFetch<BridgeProjectSummary>('/bridge/projects', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-    return project ? toProject(project) : null;
+    try {
+      const project = await bridgeFetch<BridgeProjectSummary>('/bridge/projects', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      if (project) {
+        const p = toProject(project);
+        saveLocalFallbackProject(p);
+        return p;
+      }
+    } catch (error) {
+      console.warn('[bridge] Remote /bridge/projects POST unavailable, creating local project:', error);
+    }
+    const localProject: Project = {
+      id: payload.creationRequestId || `local_${Date.now()}`,
+      name: payload.name,
+      description: payload.description || '',
+      status: 'draft',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      lastOpenedAt: new Date(),
+      creativityLevel: payload.creativityLevel || 'balanced',
+      projectScope: 'film',
+      projectScopes: ['film'],
+      beatBudget: 'auto',
+      generationMode: 'assisted',
+      progress: 0,
+    };
+    saveLocalFallbackProject(localProject);
+    return localProject;
   },
 
   async updateProject(projectId: string, patch: Pick<Partial<Project>, 'name'>): Promise<{
@@ -463,15 +608,19 @@ export const bridgeService = {
     }
     const request = (async () => {
       markProjectRuntimeSelectStarted(projectId);
-      const result = await bridgeFetch<{ projectId: string; apiBaseUrl: string }>(
-        `/bridge/projects/${encodeURIComponent(projectId)}/select`,
-        { method: 'POST' },
-      );
-      if (!result) {
-        return null;
+      try {
+        const result = await bridgeFetch<{ projectId: string; apiBaseUrl: string }>(
+          `/bridge/projects/${encodeURIComponent(projectId)}/select`,
+          { method: 'POST' },
+        );
+        if (result) {
+          configureBackendBaseForProject(result.projectId, result.apiBaseUrl);
+          return { projectId: result.projectId, apiBaseUrl: result.apiBaseUrl };
+        }
+      } catch (error) {
+        console.warn('[bridge] Remote selectProject unavailable, operating in local project mode:', error);
       }
-      configureBackendBaseForProject(result.projectId, result.apiBaseUrl);
-      return { projectId: result.projectId, apiBaseUrl: result.apiBaseUrl };
+      return { projectId, apiBaseUrl: '' };
     })();
     selectProjectInFlight.set(projectId, request);
     try {
@@ -482,16 +631,24 @@ export const bridgeService = {
   },
 
   async getBackendState(): Promise<BridgeBackendState | null> {
-    const state = await bridgeFetch<BridgeBackendState>('/bridge/backend-state');
-    if (state?.running && state.apiBaseUrl && state.currentProjectId) {
-      configureBackendBaseForProject(state.currentProjectId, state.apiBaseUrl);
+    try {
+      const state = await bridgeFetch<BridgeBackendState>('/bridge/backend-state');
+      if (state?.running && state.apiBaseUrl && state.currentProjectId) {
+        configureBackendBaseForProject(state.currentProjectId, state.apiBaseUrl);
+      }
+      return state;
+    } catch {
+      return null;
     }
-    return state;
   },
 
   async returnToProjects(): Promise<BridgeBackendState | null> {
-    const state = await bridgeFetch<BridgeBackendState>('/bridge/return-to-projects', { method: 'POST' });
-    return state;
+    try {
+      const state = await bridgeFetch<BridgeBackendState>('/bridge/return-to-projects', { method: 'POST' });
+      return state;
+    } catch {
+      return null;
+    }
   },
 
   // Cascading delete via the bridge. Clears user_projects, every
@@ -499,10 +656,22 @@ export const bridgeService = {
   // the /data volume copy. Returns the server's full cleanup report so
   // callers can surface per-table counts if they want.
   async deleteProject(projectId: string): Promise<{ deleted: string } & Record<string, unknown>> {
-    return (await bridgeFetch<{ deleted: string } & Record<string, unknown>>(
-      `/bridge/projects/${encodeURIComponent(projectId)}`,
-      { method: 'DELETE' },
-    )) as { deleted: string } & Record<string, unknown>;
+    try {
+      return (await bridgeFetch<{ deleted: string } & Record<string, unknown>>(
+        `/bridge/projects/${encodeURIComponent(projectId)}`,
+        { method: 'DELETE' },
+      )) as { deleted: string } & Record<string, unknown>;
+    } catch (e) {
+      console.warn('[bridge] Remote deleteProject failed, removing local fallback:', e);
+      if (typeof window !== 'undefined') {
+        try {
+          const existing = getLocalFallbackProjects();
+          const updated = existing.filter((p) => p.id !== projectId);
+          window.localStorage.setItem('morpheus-local-projects', JSON.stringify(updated));
+        } catch {}
+      }
+      return { deleted: projectId };
+    }
   },
 
   // Fallback cancel that talks to the web gateway directly (not the

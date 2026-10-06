@@ -1,10 +1,30 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
 
 const activeProjectDirs = new Map();
+const LOCAL_PROJECTS_REGISTRY = path.join(os.homedir(), '.morpheuswire', 'local_projects.json');
+
+function saveProjectToRegistry(projectDir) {
+  try {
+    const dir = path.dirname(LOCAL_PROJECTS_REGISTRY);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    let existing = [];
+    if (fs.existsSync(LOCAL_PROJECTS_REGISTRY)) {
+      try { existing = JSON.parse(fs.readFileSync(LOCAL_PROJECTS_REGISTRY, 'utf8')); } catch {}
+    }
+    const resolved = path.resolve(projectDir);
+    if (!existing.includes(resolved)) {
+      existing.unshift(resolved);
+      fs.writeFileSync(LOCAL_PROJECTS_REGISTRY, JSON.stringify(existing.slice(0, 50), null, 2), 'utf8');
+    }
+  } catch (err) {
+    console.warn('Failed to save project to registry:', err);
+  }
+}
 
 function registerLocalProjectDir(projectDir, manifestOrSnapshot = null) {
   if (!projectDir) return;
@@ -15,6 +35,7 @@ function registerLocalProjectDir(projectDir, manifestOrSnapshot = null) {
     const id = manifestOrSnapshot.id || manifestOrSnapshot.project?.id;
     if (id) activeProjectDirs.set(id, resolved);
   }
+  saveProjectToRegistry(resolved);
 }
 
 let mainWindow;
@@ -94,6 +115,87 @@ ipcMain.handle('project:read', async (_event, projectDir) => {
   } catch (err) {
     return { exists: false, error: err.message };
   }
+});
+
+ipcMain.handle('project:listLocal', async () => {
+  const found = new Map();
+  const repoRoot = path.resolve(__dirname, '../../..');
+
+  for (const dir of activeProjectDirs.values()) {
+    if (dir && fs.existsSync(dir)) {
+      found.set(path.resolve(dir), path.resolve(dir));
+    }
+  }
+
+  if (fs.existsSync(LOCAL_PROJECTS_REGISTRY)) {
+    try {
+      const list = JSON.parse(fs.readFileSync(LOCAL_PROJECTS_REGISTRY, 'utf8'));
+      if (Array.isArray(list)) {
+        for (const p of list) {
+          if (p && fs.existsSync(p)) found.set(path.resolve(p), path.resolve(p));
+        }
+      }
+    } catch {}
+  }
+
+  const scanDirs = [
+    path.join(repoRoot, 'scratch'),
+    path.join(repoRoot, 'output'),
+    path.join(repoRoot, 'projects'),
+    path.join(repoRoot, 'output', 'parity-instance-a', 'projects'),
+  ];
+  for (const base of scanDirs) {
+    if (fs.existsSync(base)) {
+      try {
+        const entries = fs.readdirSync(base, { withFileTypes: true });
+        for (const ent of entries) {
+          if (ent.isDirectory()) {
+            const candidate = path.join(base, ent.name);
+            if (
+              fs.existsSync(path.join(candidate, 'project.json')) ||
+              fs.existsSync(path.join(candidate, 'project_manifest.json'))
+            ) {
+              found.set(path.resolve(candidate), path.resolve(candidate));
+            }
+          }
+        }
+      } catch {}
+    }
+  }
+
+  const projects = [];
+  for (const projDir of found.values()) {
+    try {
+      const manifestPath = path.join(projDir, 'project.json');
+      const altManifestPath = path.join(projDir, 'project_manifest.json');
+      let data = {};
+      if (fs.existsSync(manifestPath)) {
+        data = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      } else if (fs.existsSync(altManifestPath)) {
+        data = JSON.parse(fs.readFileSync(altManifestPath, 'utf8'));
+      }
+      const dirName = path.basename(projDir);
+      registerLocalProjectDir(projDir, data);
+      projects.push({
+        id: data.id || `local_${dirName}`,
+        name: data.name || dirName,
+        description: data.prompt || data.description || '',
+        status: data.current_phase === 'completed' || data.phase === 'completed' ? 'complete' : 'generating_assets',
+        progress: data.progress || 50,
+        createdAt: data.created_at || new Date().toISOString(),
+        updatedAt: data.updated_at || new Date().toISOString(),
+        lastOpenedAt: data.updated_at || new Date().toISOString(),
+        projectScope: data.scope || 'film',
+        projectScopes: [data.scope || 'film'],
+        mediaStyle: data.media_style || data.style || 'live_clear',
+        creativityLevel: data.creative_freedom || 'balanced',
+        localPath: projDir,
+      });
+    } catch (err) {
+      console.warn('Error reading local project at', projDir, err);
+    }
+  }
+  return projects;
 });
 
 ipcMain.handle('project:workspace', async (_event, projectDir) => {
