@@ -30,10 +30,10 @@ from core.local_project import LocalProject
 from pipeline.storyatom.adapter import (
     SubprocessStoryAtomEngine,
     run_stage1,
-    run_stage3,
-    run_stage4,
-    run_stage_video,
 )
+from pipeline.directing.story_context import extract_story_context, update_reference_paths
+from pipeline.directing.native_frame_director import NativeFrameDirector
+from pipeline.directing.native_video_director import NativeVideoDirector
 
 logger = logging.getLogger("morpheus.local_runner")
 
@@ -81,11 +81,11 @@ class LocalPipelineRunner:
                     os.environ["OPENAI_MODEL"] = "deepseek-chat"
 
     def run_stage_world(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
-        """Execute Stage 1: World building, Cast Roster, Locations (Waves 1 - 3.5)."""
+        """Execute Stage 1: World building, Cast Roster, Locations, Chrono, DLGX (Waves 0.5 - 3.5)."""
         self._ensure_local_spend_bypass()
         self.project.update_phase("world", "running")
         if progress_callback:
-            progress_callback("Running Story Atom Stage 1 (World, Cast, Locations)...", 10)
+            progress_callback("Running Story Atom Stage 1 (World, Cast, Locations, Chrono)...", 10)
 
         engine = SubprocessStoryAtomEngine()
         result = run_stage1(self.project_dir, engine=engine)
@@ -95,83 +95,57 @@ class LocalPipelineRunner:
             self.project.update_phase("world", "failed", error=err)
             raise LocalRunnerError(f"Stage 1 failed: {err}")
 
+        # Extract and cache Wave 3.5 Story Graph context for native directing
+        story_ctx = extract_story_context(self.project_dir)
+
         self.project.update_phase("world", "completed", details={
             "phases": list(result.phases),
+            "events_count": len(story_ctx.events),
+            "characters_count": len(story_ctx.cast),
+            "locations_count": len(story_ctx.locations),
+            "props_count": len(story_ctx.props),
             "completed_at": datetime.now(timezone.utc).isoformat(),
         })
         if progress_callback:
-            progress_callback("World authoring completed successfully.", 30)
+            progress_callback(f"World authoring completed ({len(story_ctx.events)} events, {len(story_ctx.cast)} characters cached).", 30)
 
         return {
             "ok": True,
             "stage": "world",
             "phases": list(result.phases),
+            "events": len(story_ctx.events),
             "summary": self.project.get_summary(),
         }
 
     def run_stage_scenes(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
-        """Execute Stage 3: Scene Cutting, Beats, and Dialogue (Waves 4 - 5)."""
+        """Stage 3 (Story Atom Waves 4-5) is bypassed. Native Frame Director operates directly on Wave 3.5 Chrono and DLGX."""
         self._ensure_local_spend_bypass()
-        self.project.update_phase("scenes", "running")
-        if progress_callback:
-            progress_callback("Running Story Atom Stage 3 (Scenes, Beats, Dialogue)...", 35)
-
-        engine = SubprocessStoryAtomEngine()
-        result = run_stage3(self.project_dir, engine=engine)
-
-        if not result.ok:
-            err = result.stderr_tail or result.stdout_tail or "Stage 3 failed."
-            self.project.update_phase("scenes", "failed", error=err)
-            raise LocalRunnerError(f"Stage 3 failed: {err}")
-
         self.project.update_phase("scenes", "completed", details={
-            "phases": list(result.phases),
+            "bypassed": True,
+            "reason": "Native Frame Director operates directly on Wave 3.5 Chronology and DLGX context",
             "completed_at": datetime.now(timezone.utc).isoformat(),
         })
         if progress_callback:
-            progress_callback("Scene authoring completed successfully.", 55)
-
-        return {
-            "ok": True,
-            "stage": "scenes",
-            "phases": list(result.phases),
-            "summary": self.project.get_summary(),
-        }
+            progress_callback("Stage 3 bypassed (Native Directing handles Wave 3.5 chronology).", 50)
+        return {"ok": True, "stage": "scenes", "bypassed": True}
 
     def run_stage_shots(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
-        """Execute Stage 4: Cinematic Directing, Lenses, Camera Angles (Waves 6 - 8)."""
+        """Stage 4 (Story Atom Waves 6-8) is bypassed. Native Frame Director authors and inspects keyframes natively."""
         self._ensure_local_spend_bypass()
-        self.project.update_phase("shots", "running")
-        if progress_callback:
-            progress_callback("Running Story Atom Stage 4 (Directing, Shots, Lenses)...", 60)
-
-        engine = SubprocessStoryAtomEngine()
-        result = run_stage4(self.project_dir, engine=engine)
-
-        if not result.ok:
-            err = result.stderr_tail or result.stdout_tail or "Stage 4 failed."
-            self.project.update_phase("shots", "failed", error=err)
-            raise LocalRunnerError(f"Stage 4 failed: {err}")
-
         self.project.update_phase("shots", "completed", details={
-            "phases": list(result.phases),
+            "bypassed": True,
+            "reason": "Native Frame Director authors and inspects cinematic keyframes directly",
             "completed_at": datetime.now(timezone.utc).isoformat(),
         })
         if progress_callback:
-            progress_callback("Shot framing completed successfully.", 75)
-
-        return {
-            "ok": True,
-            "stage": "shots",
-            "phases": list(result.phases),
-            "summary": self.project.get_summary(),
-        }
+            progress_callback("Stage 4 bypassed (Native Frame Director authors keyframes natively).", 65)
+        return {"ok": True, "stage": "shots", "bypassed": True}
 
     async def run_render_references(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
-        """Render character turnaround proofs and location style plates."""
+        """Render character turnaround proofs and location style plates from Stage 1 nodes."""
         self._ensure_local_spend_bypass()
         if progress_callback:
-            progress_callback("Generating cast and location visual proofs...", 78)
+            progress_callback("Generating cast and location visual proofs...", 70)
 
         from pipeline.media.reference_workflow import run_reference_generation
         from pipeline.handlers import get_handler
@@ -186,65 +160,53 @@ class LocalPipelineRunner:
             handler=handler,
             require_spend=False,
         )
+
+        # Re-bind newly generated reference plates into story_context.json
+        update_reference_paths(self.project_dir)
+
         rep_dict = report.to_dict()
         if rep_dict.get("failed"):
             logger.warning("Some references failed to render: %s", rep_dict["failed"])
         return rep_dict
 
-    async def run_render_frames(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
-        """Render storyboard keyframes."""
+    async def run_render_frames(
+        self,
+        progress_callback: Optional[Callable[[str, int], None]] = None,
+        force: bool = False,
+    ) -> Dict[str, Any]:
+        """Render storyboard keyframes using Morpheus Native Frame Director with visual inspection loop."""
         self._ensure_local_spend_bypass()
-        self.project.update_phase("media", "running")
+        self.project.update_phase("frames", "running")
         if progress_callback:
-            progress_callback("Rendering storyboard keyframes...", 82)
+            progress_callback("Running Native Frame Director with visual inspection loop...", 75)
 
-        from pipeline.media.workflow import run_image_generation
-        from pipeline.handlers import get_handler
-
-        handler = get_handler(
-            "frame",
-            replicate_token=str(os.getenv("REPLICATE_API_TOKEN") or ""),
-            xai_key=str(os.getenv("XAI_API_KEY") or ""),
-        )
-        report = await run_image_generation(
-            self.project_dir,
-            handler=handler,
-            require_spend=False,
-        )
+        director = NativeFrameDirector(self.project_dir)
+        report = await director.run(progress_callback=progress_callback, force=force)
         rep_dict = report.to_dict()
+
         self.project.update_phase("frames", "completed", details=rep_dict)
         if progress_callback:
-            progress_callback("All storyboard frames rendered successfully.", 88)
+            progress_callback(f"All storyboard frames directed and inspected ({len(report.rendered)} rendered, {len(report.skipped)} cached).", 88)
         return rep_dict
 
-    async def run_render_video(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
-        """Direct and render video clips."""
+    async def run_render_video(
+        self,
+        progress_callback: Optional[Callable[[str, int], None]] = None,
+        force: bool = False,
+    ) -> Dict[str, Any]:
+        """Direct and render video clips using Morpheus Native Video Director with motion inspection loop."""
         self._ensure_local_spend_bypass()
+        self.project.update_phase("video", "running")
         if progress_callback:
-            progress_callback("Directing motion and rendering video clips...", 90)
+            progress_callback("Running Native Video Director with motion inspection loop...", 88)
 
-        # Stage video directing waves 9, 10, 11
-        authored = await asyncio.to_thread(run_stage_video, self.project_dir)
-        if not authored.ok:
-            raise LocalRunnerError(f"Video directing authoring failed: {authored.stderr_tail or authored.stdout_tail}")
-
-        from pipeline.media.workflow import run_clip_generation
-        from pipeline.handlers import get_handler
-
-        handler = get_handler(
-            "video_clip",
-            replicate_token=str(os.getenv("REPLICATE_API_TOKEN") or ""),
-            xai_key=str(os.getenv("XAI_API_KEY") or ""),
-        )
-        report = await run_clip_generation(
-            self.project_dir,
-            handler=handler,
-            require_spend=False,
-        )
+        director = NativeVideoDirector(self.project_dir)
+        report = await director.run(progress_callback=progress_callback, force=force)
         rep_dict = report.to_dict()
-        self.project.update_phase("media", "completed", details=rep_dict)
+
+        self.project.update_phase("video", "completed", details=rep_dict)
         if progress_callback:
-            progress_callback("All media rendering completed.", 100)
+            progress_callback(f"All video clips directed and inspected ({len(report.rendered)} rendered, {len(report.skipped)} cached).", 98)
         return rep_dict
 
     def run_stitch_video(self, output_name: str = "final_film.mp4", progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
@@ -320,22 +282,22 @@ class LocalPipelineRunner:
         return result
 
     async def run_full_pipeline(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
-        """Run the end-to-end pipeline from story authoring through media rendering."""
+        """Run the end-to-end pipeline from story authoring through media rendering and stitching."""
         if progress_callback:
             progress_callback("Starting full local pipeline execution...", 0)
 
-        r1 = self.run_stage_world(progress_callback)
-        r2 = self.run_stage_scenes(progress_callback)
-        r3 = self.run_stage_shots(progress_callback)
+        r_world = self.run_stage_world(progress_callback)
         r_ref = await self.run_render_references(progress_callback)
         r_frames = await self.run_render_frames(progress_callback)
+        r_video = await self.run_render_video(progress_callback)
+        r_stitch = self.run_stitch_video(progress_callback=progress_callback)
 
         return {
             "ok": True,
-            "stage1": r1,
-            "stage2": r2,
-            "stage3": r3,
+            "stage_world": r_world,
             "references": r_ref,
             "frames": r_frames,
+            "video": r_video,
+            "stitch": r_stitch,
             "summary": self.project.get_summary(),
         }

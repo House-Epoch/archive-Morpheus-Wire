@@ -245,6 +245,23 @@ class LocalProject:
         scenes_count = len([n for n in nodes if n.get("cid", "").startswith("scn_") or n.get("cid", "").startswith("scene_")])
         beats_count = len([n for n in nodes if n.get("cid", "").startswith("beat_")])
         dialogue_count = len([n for n in nodes if n.get("cid", "").startswith("dlg_")])
+        events_count = len([n for n in nodes if n.get("cid", "").startswith("chr_")])
+
+        # If story_context.json is present, prefer its authoritative Wave 3.5 counts
+        ctx_file = self.root / "story_context.json"
+        if ctx_file.is_file():
+            try:
+                ctx_data = json.loads(ctx_file.read_text(encoding="utf-8"))
+                if ctx_data.get("cast"):
+                    characters_count = max(characters_count, len(ctx_data["cast"]))
+                if ctx_data.get("locations"):
+                    locations_count = max(locations_count, len(ctx_data["locations"]))
+                if ctx_data.get("props"):
+                    props_count = max(props_count, len(ctx_data["props"]))
+                if ctx_data.get("events"):
+                    events_count = max(events_count, len(ctx_data["events"]))
+            except Exception:
+                pass
 
         frames_found = set(self.frames_dir.rglob("*.png")) | set((self.root / "frames").rglob("*.png")) | set(self.frames_dir.rglob("*.jpg")) | set((self.root / "frames").rglob("*.jpg"))
         videos_found = set(self.video_dir.rglob("*.mp4")) | set((self.root / "video").rglob("*.mp4")) | set((self.root / "clips").rglob("*.mp4"))
@@ -261,12 +278,14 @@ class LocalProject:
             "current_phase": manifest.current_phase,
             "phases": manifest.phases,
             "story": {
-                "has_graph": bool(nodes),
-                "total_nodes": len(nodes),
+                "has_graph": bool(nodes) or ctx_file.is_file(),
+                "total_nodes": len(nodes) or (events_count + characters_count + locations_count + props_count),
                 "characters": characters_count,
                 "locations": locations_count,
+                "props": props_count,
                 "scenes": scenes_count,
                 "beats": beats_count,
+                "events": events_count,
                 "dialogues": dialogue_count,
             },
             "media": {

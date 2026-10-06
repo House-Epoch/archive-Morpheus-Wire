@@ -88,6 +88,8 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"    Total Nodes: {summary['story'].get('total_nodes', 0)}")
     print(f"    Characters:  {summary['story']['characters']}")
     print(f"    Locations:   {summary['story']['locations']}")
+    print(f"    Props:       {summary['story'].get('props', 0)}")
+    print(f"    Events (Chr):{summary['story'].get('events', 0)}")
     print(f"    Dialogues:   {summary['story'].get('dialogues', 0)}")
     print(f"    Scenes:      {summary['story']['scenes']}")
     print(f"    Beats:       {summary['story']['beats']}")

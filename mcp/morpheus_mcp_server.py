@@ -423,6 +423,7 @@ class MorpheusMCPServer:
                 "reference_generation": "references",
                 "frame_generation": "frames",
                 "video_generation": "video",
+                "stitch_video": "stitch",
             }
             target = stage_map.get(stage, stage)
             try:
@@ -438,6 +439,8 @@ class MorpheusMCPServer:
                     res = await runner.run_render_frames()
                 elif target == "video":
                     res = await runner.run_render_video()
+                elif target == "stitch":
+                    res = await asyncio.to_thread(runner.run_stitch_video)
                 elif target == "all":
                     res = await runner.run_full_pipeline()
                 else:
