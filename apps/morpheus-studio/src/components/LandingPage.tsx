@@ -124,7 +124,7 @@ export function LandingPage({
       return 'Forgot your password?';
     }
     if (mode === 'credentials') {
-      return credentialTab === 'sign_up' ? 'Create your account' : 'Welcome back';
+      return credentialTab === 'sign_up' ? 'Create your account' : 'Sign in to Morpheus';
     }
     return 'Sign in';
   }, [credentialTab, isAuthenticatedLanding, mode]);
@@ -142,7 +142,7 @@ export function LandingPage({
     if (mode === 'credentials') {
       return credentialTab === 'sign_up'
         ? 'Pick a password and your studio is ready.'
-        : 'Enter your password to open your studio.';
+        : 'Sign in with your email and password to open your studio.';
     }
     return 'Enter your email to sign in, or to start a new account.';
   }, [credentialTab, isAuthenticatedLanding, mode]);
@@ -317,7 +317,15 @@ export function LandingPage({
                 >
                   <label className="access-field">
                     <span>Email address</span>
-                    <input className="input-field" type="email" value={email} disabled readOnly />
+                    <input
+                      className="input-field"
+                      type="email"
+                      autoComplete="email"
+                      placeholder="you@company.com"
+                      value={email}
+                      onChange={(event) => onEmailChange(event.target.value)}
+                      disabled={busy}
+                    />
                   </label>
                   <label className="access-field">
                     <span>Password</span>
@@ -369,7 +377,7 @@ export function LandingPage({
                     onClick={onReset}
                     disabled={busy}
                   >
-                    Use a different email
+                    Clear
                   </button>
                 </div>
               </div>
@@ -385,7 +393,15 @@ export function LandingPage({
               >
                 <label className="access-field">
                   <span>Email address</span>
-                  <input className="input-field" type="email" value={email} disabled readOnly />
+                  <input
+                    className="input-field"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@company.com"
+                    value={email}
+                    onChange={(event) => onEmailChange(event.target.value)}
+                    disabled={busy}
+                  />
                 </label>
                 <button className="btn-accent access-submit" disabled={busy || !authEnabled} type="submit">
                   {busy ? 'Sending…' : 'Email me a reset link'}

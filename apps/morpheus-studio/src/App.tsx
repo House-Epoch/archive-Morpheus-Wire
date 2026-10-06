@@ -966,7 +966,7 @@ function App() {
 
   const [email, setEmail] = useState('');
   const [lookup, setLookup] = useState<AuthEmailLookup | null>(null);
-  const [accessMode, setAccessMode] = useState<AccessMode>('lookup');
+  const [accessMode, setAccessMode] = useState<AccessMode>('credentials');
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [loadingBootstrap, setLoadingBootstrap] = useState(false);
   // True after a bootstrap fetch rejected. Distinguishes "bootstrap not
@@ -1310,7 +1310,7 @@ function App() {
 
     async function hydrateViewer() {
       try {
-        const payload = await fetchAuthBootstrap(resolvedAccessToken);
+        const payload = await fetchAuthBootstrap(resolvedAccessToken, session?.user?.email, resolvedUserId);
         if (cancelled) {
           return;
         }
@@ -1462,7 +1462,7 @@ function App() {
     setLookup(null);
     setEmail('');
     setStatusMessage(null);
-    setAccessMode('lookup');
+    setAccessMode('credentials');
     clearRecoveryLocation();
     moveToSurface('landing', true);
     if (broadcast) {
@@ -1951,7 +1951,7 @@ function App() {
             onReset={() => {
               setLookup(null);
               setStatusMessage(null);
-              setAccessMode('lookup');
+              setAccessMode('credentials');
               // Leaving the reset flow must also leave /update-password —
               // otherwise a reload re-derives reset mode forever.
               if (isPasswordRecoveryLocation()) {
@@ -2057,7 +2057,7 @@ function App() {
         onReset={() => {
           setLookup(null);
           setStatusMessage(null);
-          setAccessMode('lookup');
+          setAccessMode('credentials');
           // Leaving the reset flow must also leave /update-password —
           // otherwise a reload re-derives reset mode forever.
           if (isPasswordRecoveryLocation()) {

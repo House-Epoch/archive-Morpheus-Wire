@@ -120,6 +120,27 @@ export default defineConfig(({ mode }) => {
       ]),
     ),
   },
+  preview: {
+    host: '0.0.0.0',
+    port: Number(env.STUDIO_PORT || process.env.STUDIO_PORT || 5173),
+    strictPort: true,
+    allowedHosts: [
+      'localhost',
+      '127.0.0.1',
+      'host.docker.internal',
+      '.local',
+    ],
+    proxy: Object.fromEntries(
+      PROXY_PATHS.map((prefix) => [
+        prefix,
+        {
+          target: prefix === '/ws' ? GATEWAY_WS_URL : GATEWAY_URL,
+          changeOrigin: true,
+          ws: prefix === '/ws' || prefix === '/runtime',
+        },
+      ]),
+    ),
+  },
   // Manual chunking so the studio bundle (1.3 MB ungzipped) splits
   // along stable vendor boundaries. Without this Vite Rollup threw
   // every dep into one giant index.js and the home surface couldn't
