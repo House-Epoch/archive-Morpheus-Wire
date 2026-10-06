@@ -1008,6 +1008,7 @@ def _write_nodes(
             problems.extend(f"viewer_agent: {fault}" for fault in faults)
             return [], 0
     wrap_problems = _required_wrap_problems(spec, nodes)
+    dialogue_cursor: tuple[int, int] | None = None
     for index, item in enumerate(nodes):
         if not isinstance(item, dict):
             problems.append(f"{spec.name}: nodes[{index}] is not an object")
@@ -1057,7 +1058,7 @@ def _write_nodes(
                 continue
         if "source_quote" in item:
             try:
-                from storyatom.intake.source_anchor import resolve_source_quote
+                from storyatom.intake.source_anchor import resolve_source_quote, resolve_source_quote_in_order
                 if spec.name not in {"choreography_agent", "dialogue_agent"}:
                     raise ValueError("SOURCE_ANCHOR_OWNER: source quote requires a source-backed choreography or dialogue owner")
                 if spec.name == "choreography_agent" and item.get("attested") not in {"stated", "implied"}:
@@ -1066,8 +1067,18 @@ def _write_nodes(
                 paths = [path for path in (sandbox / "source/grid.json", sandbox / "source/source_grid.json") if path.is_file()]
                 if len(paths) != 1:
                     raise ValueError("SOURCE_ANCHOR_GRID_INVALID: one original source grid is required")
-                item = resolve_source_quote(item, json.loads(paths[0].read_text(encoding="utf-8")),
-                                            expected_grid_digest=expected_source_grid_digest)
+                grid_data = json.loads(paths[0].read_text(encoding="utf-8"))
+                if spec.name == "dialogue_agent":
+                    # `dlg_` records are minted in source order, so a repeated
+                    # short line ("Yes.") resolves to its next occurrence after
+                    # the previous record's anchor instead of being refused.
+                    item, dialogue_cursor = resolve_source_quote_in_order(
+                        item, grid_data, expected_grid_digest=expected_source_grid_digest,
+                        after=dialogue_cursor,
+                    )
+                else:
+                    item = resolve_source_quote(item, grid_data,
+                                                expected_grid_digest=expected_source_grid_digest)
             except (ValueError, KeyError, TypeError, OSError) as exc:
                 problems.append(f"{spec.name}: {cid} — {exc}; node refused")
                 continue
@@ -1284,9 +1295,11 @@ def _dialogue_source_problem(spec: AgentSpec, item: dict[str, Any], *, store: St
             source = " ".join(Grid.from_dict(grid).text_at(span) for span in spans)
             # Attribution may interrupt a quote. Preserve lexical order across
             # those interruptions; never manufacture words absent from the span.
-            source_words = re.findall(r"\w+|[,.;:!?]", source)
+            # Case is not a word: a reported line may capitalise its first word
+            # after dropping "He says", which invents nothing.
+            source_words = re.findall(r"\w+|[,.;:!?]", source.casefold())
             position = 0
-            for word in re.findall(r"\w+|[,.;:!?]", item["line"]):
+            for word in re.findall(r"\w+|[,.;:!?]", item["line"].casefold()):
                 try:
                     position = source_words.index(word, position) + 1
                 except ValueError:

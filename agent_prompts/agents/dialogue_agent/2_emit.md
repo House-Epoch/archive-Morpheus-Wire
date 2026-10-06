@@ -24,7 +24,7 @@ runs afterward. Never invent words, source coordinates, speakers or chronology.
 | `cid` | yes | Unique `dlg_` ordinal in source order |
 | `speaker` | conditional | Exact declared `cast_`, `xtr_` or `crd_`; omit if unresolved |
 | `speaker_gap` | when unresolved | Source expression and `first_seen` row; do not invent a registry identity |
-| `extent` | yes | Narrowest true source coordinate range containing the complete delivery |
+| `source_quote` | yes | Nonempty unique contiguous verbatim excerpt from SOURCE; preserve words, case and punctuation, allowing only line-wrap whitespace differences |
 | `mode` | yes | quoted, indirect, implied, thought, written, sung, or narration |
 | `line` | yes | Verbatim source wording; retained because current speech segmentation and downstream readers require it |
 | `addressee` | source-established only | Exact canonical identities; omit when absent |
@@ -34,8 +34,19 @@ runs afterward. Never invent words, source coordinates, speakers or chronology.
 Do not emit inferred voice_source, distance, tense, access, or overlap commentary.
 Legacy stored fields remain readable; new extraction does not own those judgments.
 `indirect` and `implied` line text is the source report, never invented playable words.
-A quote interrupted by attribution may be joined without changing its words; cite
-all source rows it spans. No JSON null: omit absent optional fields.
+A quote interrupted by attribution may be joined without changing its words.
+
+The source-anchor contract is `storyatom.source_anchor/v1`. The runtime, not
+you, owns `extent` and `source_anchor_receipt`: emit neither field. It resolves
+your unchanged source_quote against the canonical request grid and rejects
+absent quotes. Prefer enough surrounding original words (for example the
+attribution) to make the excerpt unique, within a single source file. When a
+short line genuinely repeats ("Yes."), the runtime anchors it to the next
+occurrence after your previous `dlg_` record, so keep records in source order.
+Never quote a registry, expanded story, role instruction, or worked example as
+original source.
+
+No JSON null: omit absent optional fields.
 
 Envelope: `nodes`, `edges`, `coverage`. Coverage records
 `last_row_examined` equal to `source_last_row` and `silent` source ranges (empty
@@ -50,7 +61,7 @@ when none). A partial extraction is a failed artifact, not a continuation reques
   "nodes": [{
     "cid": "dlg_0001", "speaker": "cast_ren",
     "line": "Wait for me.",
-    "extent": [421, 421],
+    "source_quote": "\"Wait for me.\"",
     "mode": "quoted"
   }],
   "edges": [],

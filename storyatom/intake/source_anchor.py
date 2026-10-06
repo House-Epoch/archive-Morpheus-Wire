@@ -15,8 +15,53 @@ from storyatom.intake.span import Span
 FORMAT = "storyatom.source_anchor/v1"
 
 
-def resolve_source_quote(item: dict, grid_data: dict, *, expected_grid_digest: str) -> dict:
-    """Return a separate canonical node, leaving the provider output untouched."""
+def resolve_source_quote(
+    item: dict,
+    grid_data: dict,
+    *,
+    expected_grid_digest: str,
+    occurrence: int | None = None,
+) -> dict:
+    """Return a separate canonical node, leaving the provider output untouched.
+
+    ``occurrence`` (1-based) selects one of several verbatim matches. It is
+    only accepted when the quote is genuinely repeated, and it is written into
+    the receipt so any later re-resolution of the persisted node reproduces the
+    same anchor. Without it a repeated quote is refused as ambiguous.
+    """
+    return _resolve(item, grid_data, expected_grid_digest=expected_grid_digest,
+                    occurrence=occurrence)[0]
+
+
+def resolve_source_quote_in_order(
+    item: dict,
+    grid_data: dict,
+    *,
+    expected_grid_digest: str,
+    after: tuple[int, int] | None,
+) -> tuple[dict, tuple[int, int]]:
+    """Resolve a quote emitted by a source-ordered owner (e.g. dialogue).
+
+    A unique quote resolves exactly as ``resolve_source_quote`` does. A
+    repeated quote resolves to the first occurrence starting at or after
+    ``after`` -- the start of the owner's previous resolved quote -- because
+    the owner mints its records in source order. If no occurrence lies at or
+    after that point, the quote is still refused as ambiguous. Returns the
+    canonical node and the (row, column) start of the chosen match, which the
+    caller carries forward as the next ``after``.
+    """
+    return _resolve(item, grid_data, expected_grid_digest=expected_grid_digest,
+                    after=after or (0, 0))
+
+
+def _resolve(
+    item: dict,
+    grid_data: dict,
+    *,
+    expected_grid_digest: str,
+    occurrence: int | None = None,
+    after: tuple[int, int] | None = None,
+) -> tuple[dict, tuple[int, int]]:
     pointer = "/nodes/" + item["cid"] + "/source_quote"
     require(isinstance(expected_grid_digest, str) and bool(expected_grid_digest)
             and digest(grid_data) == expected_grid_digest,
@@ -26,6 +71,8 @@ def resolve_source_quote(item: dict, grid_data: dict, *, expected_grid_digest: s
     quote = item.get("source_quote")
     require(isinstance(quote, str) and bool(quote.strip()),
             "SOURCE_ANCHOR_INVALID", pointer, "nonempty verbatim source quote required")
+    require(occurrence is None or (type(occurrence) is int and occurrence >= 1),
+            "SOURCE_ANCHOR_INVALID", pointer, "occurrence must be a positive integer")
     grid = Grid.from_dict(grid_data)
     require(len(grid.files) == len(set(grid.files)), "SOURCE_ANCHOR_GRID_AMBIGUOUS", pointer,
             "duplicate source file names require durable file-instance boundaries before anchoring")
@@ -56,10 +103,29 @@ def resolve_source_quote(item: dict, grid_data: dict, *, expected_grid_digest: s
             if first is not None and last is not None:
                 matches.append((name, Span(first[0], first[1], last[0], last[1])))
     require(bool(matches), "SOURCE_ANCHOR_NOT_FOUND", pointer, "verbatim quote is absent from the original source grid")
-    require(len(matches) == 1, "SOURCE_ANCHOR_AMBIGUOUS", pointer, "quote must occur exactly once within one source file")
-    name, span = matches[0]
+    chosen: int | None = None
+    if len(matches) == 1:
+        require(occurrence is None, "SOURCE_ANCHOR_INVALID", pointer,
+                "occurrence is only meaningful for a repeated quote")
+        chosen = 0
+    elif occurrence is not None:
+        require(occurrence <= len(matches), "SOURCE_ANCHOR_INVALID", pointer,
+                f"occurrence {occurrence} exceeds the {len(matches)} verbatim matches")
+        chosen = occurrence - 1
+    elif after is not None:
+        # Matches are collected file by file, row by row, so list order is
+        # reading order: the first one at/after the cursor is the next line.
+        chosen = next((index for index, (_, span) in enumerate(matches)
+                       if (span.r_from, span.c_from or 0) >= after), None)
+    require(chosen is not None, "SOURCE_ANCHOR_AMBIGUOUS", pointer,
+            "quote must occur exactly once within one source file")
+    name, span = matches[chosen]
     result = deepcopy(item)
     result["extent"] = [span.r_from, span.r_to]
-    result["source_anchor_receipt"] = {"format": FORMAT, "source_grid_digest": expected_grid_digest,
-                                      "source_file": name, "grid_span": span.render()}
-    return result
+    receipt = {"format": FORMAT, "source_grid_digest": expected_grid_digest,
+               "source_file": name, "grid_span": span.render()}
+    if len(matches) > 1:
+        # Persist the disambiguation so `_check_source` re-derives this anchor.
+        receipt["occurrence"] = chosen + 1
+    result["source_anchor_receipt"] = receipt
+    return result, (span.r_from, span.c_from or 0)

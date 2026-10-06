@@ -126,7 +126,8 @@ def _check_source(nodes, source_text, grid_data, *, require_verbatim_text=False)
                         if key not in {'extent', 'source_anchor_receipt'}}
             authored['cid'] = node.cid
             resolved = resolve_source_quote(authored, grid_data,
-                                            expected_grid_digest=receipt.get('source_grid_digest'))
+                                            expected_grid_digest=receipt.get('source_grid_digest'),
+                                            occurrence=receipt.get('occurrence'))
             require(node.fields.get('extent') == resolved['extent'] and receipt == resolved['source_anchor_receipt'],
                     'SOURCE_ANCHOR_CONFLICT', '/nodes/' + node.cid, 'persisted source coordinates differ from quoted evidence')
         extent = node.fields.get('extent')
