@@ -866,7 +866,31 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         action = "retry"
     requires_user_input = payload.get("requires_user_input", payload.get("requiresUserInput"))
     recovery_mode = payload.get("recovery_mode", payload.get("recoveryMode"))
-    if reason_code in {"storyatom_authoring_incomplete", "storyatom_source_extent_invalid", "storyatom_edge_span_invalid", "storyatom_package_incomplete", "storyatom_repair_limit", "storyatom_outcome_unknown", "storyatom_output_capacity", "storyatom_source_authority", "storyatom_checkpoint_policy"} and state == "failed":
+    if (
+        reason_code in {
+            "storyatom_authoring_incomplete",
+            "storyatom_source_extent_invalid",
+            "storyatom_edge_span_invalid",
+            "storyatom_package_incomplete",
+        }
+        and state == "failed"
+        and requires_user_input is not False
+    ):
+        requires_user_input = True
+        recovery_mode = "manual"
+        retryable = True
+        action = "retry"
+        resolution_action = resolution_action or "resume_from_checkpoint"
+    elif (
+        reason_code in {
+            "storyatom_repair_limit",
+            "storyatom_outcome_unknown",
+            "storyatom_output_capacity",
+            "storyatom_source_authority",
+            "storyatom_checkpoint_policy",
+        }
+        and state == "failed"
+    ):
         requires_user_input = False
         recovery_mode = recovery_mode if recovery_mode in {"automatic", "system"} else "system"
     if requires_user_input is False and recovery_mode in {"automatic", "system"}:
@@ -945,7 +969,7 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         "reasonCode": reason_code or None,
         "failureOwner": failure_owner_for_reason(reason_code),
         "requiresUserInput": requires_user_input if isinstance(requires_user_input, bool) else None,
-        "recoveryMode": recovery_mode if recovery_mode in {"automatic", "system"} else None,
+        "recoveryMode": recovery_mode if recovery_mode in {"automatic", "system", "manual"} else None,
         "displayMessage": (
             safe_failure[1]
             if safe_failure is not None

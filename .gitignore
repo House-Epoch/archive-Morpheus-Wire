@@ -113,3 +113,6 @@ media/__pycache__/
 
 # Local dev service logs (bin/dev.bat, bin/local-dev.ps1)
 .dev-logs/
+
+downloaded_store.db
+/scratch/

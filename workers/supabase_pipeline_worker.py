@@ -8722,18 +8722,19 @@ def _authorized_initial_storyatom_launch(job: dict[str, Any]) -> bool:
 def _initial_launch_reconciliation_payload(
     job: dict[str, Any], payload: dict[str, Any], *, reason: str,
 ) -> dict[str, Any]:
-    """Retain the original failure evidence while refusing another invocation."""
+    """Retain the failure evidence while enabling user retry from checkpoint."""
     result = dict(payload)
     result.setdefault("failure_cause", reason)
     result.update({
         "storyatom_launch_intent_id": str((job.get("payload") or {}).get("storyatom_launch_intent_id") or ""),
-        "retryable": False,
-        "requires_user_input": False,
-        "recovery_mode": "system",
-        "repair_classification": "launch_outcome_reconciliation",
-        "resolutionAction": "reconcile_launch_outcome",
-        "launchRecoveryBlocked": {"reason": reason, "invocationAuthorized": True},
+        "retryable": True,
+        "requires_user_input": True,
+        "recovery_mode": "manual",
+        "repair_classification": "resume_from_checkpoint",
+        "resolutionAction": "resume_from_checkpoint",
     })
+    result.pop("launchRecoveryBlocked", None)
+    result.pop("launch_recovery_blocked", None)
     return result
 
 
@@ -12772,7 +12773,8 @@ async def _run_claimed_job_body(
                 failure_payload = _initial_launch_reconciliation_payload(
                     job, failure_payload, reason=failure_cause,
                 )
-                failure_message = _INITIAL_LAUNCH_RECONCILIATION_MESSAGE
+                if not failure_message or failure_message == "This step stopped before it finished.":
+                    failure_message = _INITIAL_LAUNCH_RECONCILIATION_MESSAGE
             repeated_failure_alert = _should_alert_repeated_failure(new_signature, same_count)
             if repeated_failure_alert:
                 failure_payload["repeated_failure_alert"] = {

@@ -218,21 +218,25 @@ export function ProgressButton({
   // only — fillPct (the number we report in copy/aria) stays untouched.
   const fillWidth = fillPct > 0 ? `max(3px, ${fillPct}%)` : '0';
   const hasTransport = state.transport === 'playing' || state.transport === 'paused';
+  const isRetryMode = state.mode === 'retry';
   const isRevisionRetry = Boolean(
-    state.mode === 'retry' &&
+    isRetryMode &&
       revisionRetryRequested,
   );
   const systemRepair = execution?.requiresUserInput === false &&
     (execution.recoveryMode === 'automatic' || execution.recoveryMode === 'system');
-  const isAuthoringRepair = state.mode === 'retry' && execution?.reasonCode === 'storyatom_authoring_incomplete';
+  const isAuthoringRepair = isRetryMode && (
+    execution?.reasonCode === 'storyatom_authoring_incomplete' ||
+    execution?.resolutionAction === 'resume_from_checkpoint'
+  );
   const clickable =
     !disabled &&
-    !systemRepair &&
+    (!systemRepair || isRetryMode) &&
     !isBusy &&
     !uploadLocked &&
     (progressView || (state.mode === 'approve' && canApprove) ||
       (state.mode === 'export' && exportReady) ||
-      state.mode === 'retry' ||
+      isRetryMode ||
       // Frame/video: click toggles pause (while playing) or resume (while paused).
       hasTransport);
 
@@ -242,14 +246,14 @@ export function ProgressButton({
       ? outlineWaitLabel(OUTLINE_WAIT_MINUTES)
       : scriptWaitLabel(scriptWaitMinutes);
   // Sentence-case to match .nav-project-name-pill (no all-caps UI chrome).
-  const baseLabel = systemRepair
+  const baseLabel = (systemRepair && !isRetryMode)
     ? execution?.recoveryMode === 'automatic' ? 'repairing story' : 'story needs repair'
     : uploadLocked
     ? 'uploading'
     : isBusy
       ? state.mode === 'export'
         ? 'exporting'
-        : state.mode === 'retry'
+        : isRetryMode
           ? isRevisionRetry
             ? 'refreshing'
             : 'retrying'
@@ -262,6 +266,8 @@ export function ProgressButton({
         ? 'refresh & retry'
       : isAuthoringRepair
         ? 'resume story'
+      : isRetryMode
+        ? (state.label || 'retry')
       // A revision refresh is supporting work inside the active production
       // phase. Keep the button on that phase (scripting/framing/rendering)
       // instead of making the whole run appear to have changed stages.

@@ -6064,7 +6064,15 @@ async def _spawn_pipeline_phase_job(
                 skipped=sync_result.get("skipped", 0),
             )
 
-            initial_launch = job_name == "atom_outline" and project_id.startswith("project_")
+            initial_launch = (
+                job_name == "atom_outline"
+                and project_id.startswith("project_")
+                and (
+                    existing_persisted is None
+                    or str(existing_persisted.get("status") or "").strip().lower()
+                    not in {"error", "failed"}
+                )
+            )
             launch_request_id = None
             launch_intent = None
             if initial_launch:
@@ -6095,6 +6103,23 @@ async def _spawn_pipeline_phase_job(
                         detail="Supabase did not confirm a durable Story Atom launch intent.",
                     )
                 revision_payload["storyatom_launch_intent_id"] = str(launch_intent["id"])
+            elif job_name == "atom_outline" and project_id.startswith("project_"):
+                existing_intent_id = (
+                    existing_payload.get("storyatom_launch_intent_id")
+                    or (existing_persisted or {}).get("storyatom_launch_intent_id")
+                )
+                if not existing_intent_id and _owner_user_id and callable(getattr(persistence, "create_storyatom_launch_intent", None)):
+                    from persistence.pipeline_jobs import initial_storyatom_launch_request_id
+                    launch_request_id = initial_storyatom_launch_request_id(project_id)
+                    fallback_intent = await persistence.create_storyatom_launch_intent(
+                        project_id=project_id,
+                        owner_user_id=str(_owner_user_id),
+                        launch_request_id=launch_request_id,
+                    )
+                    if isinstance(fallback_intent, dict) and fallback_intent.get("id"):
+                        existing_intent_id = str(fallback_intent["id"])
+                if existing_intent_id:
+                    revision_payload["storyatom_launch_intent_id"] = str(existing_intent_id)
 
             queue_message = f"Queued: {running_message or progress_message}"
             # Pillar 1.3 — stamp the web->worker boundary with the
@@ -6125,6 +6150,20 @@ async def _spawn_pipeline_phase_job(
                 "economy_hold_id": _economy_hold_id,
                 "checkpoint_publication_contract": "v1",
             }
+            queue_payload.pop("launchRecoveryBlocked", None)
+            queue_payload.pop("launch_recovery_blocked", None)
+            queue_payload.pop("failure_cause", None)
+            queue_payload.pop("failureCause", None)
+            queue_payload.pop("dead_lettered", None)
+            drop_keys_on_requeue = retry_payload_drop_keys | frozenset({
+                "launchRecoveryBlocked",
+                "launch_recovery_blocked",
+                "failure_cause",
+                "failureCause",
+                "dead_lettered",
+                "dead_lettered_at",
+                "dead_lettered_by",
+            })
             if initial_launch:
                 publish = getattr(persistence, "publish_initial_storyatom_job", None)
                 if not callable(publish):
@@ -6181,7 +6220,7 @@ async def _spawn_pipeline_phase_job(
                 progress=int(job.get("progress") or 0), message=queue_message,
                 active_phase=int(job.get("activePhase") or active_phase),
                 target_phase=target_phase, cancel_requested=False,
-                payload=queue_payload, payload_drop_keys=retry_payload_drop_keys,
+                payload=queue_payload, payload_drop_keys=drop_keys_on_requeue,
                 worker_name="", attempt_count=0, next_eligible_at=None,
                 expected_authoring_revision=resolved_authoring_revision or None,
                 retry_scope_revision=resolved_retry_revision or None,

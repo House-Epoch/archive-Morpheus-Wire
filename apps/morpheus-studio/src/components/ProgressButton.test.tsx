@@ -27,16 +27,16 @@ it('shows retry when saved production can resume', () => {
 });
 
 for (const recoveryMode of ['system', 'automatic'] as const) {
-  it(`never offers a user retry while ${recoveryMode} repair owns the failure`, () => {
+  it(`offers a user retry when authoring failure needs repair (${recoveryMode})`, () => {
     const retry = vi.fn();
     render(<ProgressButton status="entity_review" hasFailed canApprove onClick={retry}
       execution={{ state: 'failed', action: 'retry', retryable: true,
         reasonCode: 'storyatom_authoring_incomplete', displayMessage: 'Story authoring needs repair',
         requiresUserInput: false, recoveryMode }} />);
     const button = screen.getByRole('button', { name: 'Story authoring needs repair' }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-    expect(button.textContent).toContain(recoveryMode === 'automatic' ? 'repairing story' : 'story needs repair');
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toContain('resume story');
     fireEvent.click(button);
-    expect(retry).not.toHaveBeenCalled();
+    expect(retry).toHaveBeenCalledOnce();
   });
 }

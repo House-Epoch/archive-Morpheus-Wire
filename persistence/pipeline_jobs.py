@@ -243,6 +243,10 @@ _PIPELINE_QUEUED_CLEARED_KEYS = frozenset(
         "dead_lettered_at",
         "dead_lettered_by",
         "prior_failure_cause",
+        "failure_cause",
+        "failureCause",
+        "launchRecoveryBlocked",
+        "launch_recovery_blocked",
     }
 )
 
@@ -932,6 +936,9 @@ class PipelineJobs(GraphSnapshots):
             row["next_eligible_at"] = None
             row["started_at"] = None
             row["completed_at"] = None
+            row["project_fence_token"] = None
+            row["project_fence_version"] = None
+            row["project_fence_expires_at"] = None
         if attempt_count is not None:
             row["attempt_count"] = int(attempt_count)
         if not isinstance(next_eligible_at, _Unset):

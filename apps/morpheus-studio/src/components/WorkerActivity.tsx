@@ -465,7 +465,7 @@ export function WorkerNavStrip() {
           </span>
           {subProgress?.retryable !== false && recovery?.retryable !== false && !systemRepair ? (
             <WorkerRetryButton
-              workerId={primaryWorker?.id ?? null}
+              workerId={primaryWorker?.id ?? primaryWorker?.execution?.jobKey ?? null}
               failureMessage={failureMessage || null}
             />
           ) : null}

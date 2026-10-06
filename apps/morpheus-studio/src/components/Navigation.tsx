@@ -286,6 +286,8 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const retryWorkerId =
     revisionRetryWorkerId ||
     failedWorker?.id ||
+    (shellExecution?.state === 'failed' ? shellExecution.jobKey : null) ||
+    visibleWorkers.find((w) => w.status === 'error' || w.execution?.state === 'failed')?.id ||
     null;
   // Frame stills + film render can be paused while running. Any operation the
   // backend explicitly reports as paused can be resumed from the same control.
