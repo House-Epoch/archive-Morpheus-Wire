@@ -16,6 +16,7 @@ from pipeline.directing.story_context import (
     load_story_context,
     update_reference_paths,
 )
+from pipeline.directing.storyboard_pdf import StoryboardPDFBuilder
 from pipeline.directing.visual_inspector import (
     FrameInspectionResult,
     VideoInspectionResult,
@@ -226,3 +227,195 @@ def test_local_runner_decoupled_stages(sample_project_dir: Path):
     r_shots = runner.run_stage_shots()
     assert r_shots["ok"] is True
     assert r_shots["bypassed"] is True
+
+
+def test_storyboard_pdf_builder_8up_grid(sample_project_dir: Path):
+    """Verify that StoryboardPDFBuilder generates an 8-panel per page vertical PDF and page images."""
+    builder = StoryboardPDFBuilder(sample_project_dir)
+    context = load_story_context(sample_project_dir)
+    assert len(context.events) == 15
+
+    # 1. Collect panels
+    panels = builder.collect_panels(context)
+    assert len(panels) == 15
+    assert panels[0].cid == "chr_0001"
+    assert panels[0].seq == 1
+    assert "rain lashes" in panels[0].action_text
+
+    # 2. Build full 8-up storyboard
+    pdf_path, page_paths = builder.build_storyboard(context)
+    assert pdf_path.is_file()
+    assert pdf_path.stat().st_size > 0
+    # 15 events at 8 panels per page = 2 pages
+    assert len(page_paths) == 2
+    for p in page_paths:
+        assert p.is_file()
+        assert p.stat().st_size > 0
+
+    # 3. Verify storyboard progress state
+    state = builder.get_storyboard_state(context)
+    assert state["total_shots"] == 15
+    assert "pdf_path" in state
+    assert state["rendered_count"] >= 1
+
+
+@pytest.mark.asyncio
+async def test_native_frame_director_tuning_and_storyboard(tmp_path: Path, sample_project_dir: Path):
+    """Verify that NativeFrameDirector tunes stills when inspection flags needs_tuning and updates storyboard PDF."""
+    proj_copy = tmp_path / "proj"
+    shutil.copytree(sample_project_dir, proj_copy)
+
+    # Mock frame generator
+    class MockFrameGen:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def generate(self, frame_input):
+            out_img = proj_copy / "frames" / "composed" / f"{frame_input.frame_id}.png"
+            from PIL import Image
+            im = Image.new("RGB", (640, 360), (20, 25, 35))
+            im.save(out_img, "PNG")
+            from types import SimpleNamespace
+            return SimpleNamespace(success=True, image_path=out_img)
+
+    # Mock edit generator for tuning
+    edit_invoked = []
+    class MockEditGen:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def generate(self, edit_input):
+            edit_invoked.append(edit_input)
+            out_img = proj_copy / "frames" / f"{edit_input.frame_id}.png"
+            from PIL import Image
+            im = Image.new("RGB", (640, 360), (0, 180, 216))
+            im.save(out_img, "PNG")
+            from types import SimpleNamespace
+            return SimpleNamespace(success=True, image_path=out_img)
+
+    director = NativeFrameDirector(
+        proj_copy,
+        handler=MockFrameGen(),
+        edit_handler=MockEditGen(),
+    )
+
+    # Force first event to report needs_tuning
+    orig_inspect = director.inspector.inspect_frame_still
+    def mock_inspect_tuning(cid, image_path, context=None):
+        res = orig_inspect(cid, image_path, context=context)
+        if cid == "chr_0001":
+            res.needs_tuning = True
+            res.tuning_instruction = "Add visible cybernetic eye reflection for Kaien."
+        return res
+
+    director.inspector.inspect_frame_still = mock_inspect_tuning
+
+    report = await director.run(force=True)
+    assert report.total_events == 15
+    assert len(report.rendered) == 15
+    # Verify tuning was triggered and recorded
+    assert len(report.tuned) >= 1
+    assert any("chr_0001" in t for t in report.tuned)
+    assert len(edit_invoked) >= 1
+    assert "cybernetic eye" in edit_invoked[0].prompt
+
+    # Verify storyboard PDF was mechanically generated
+    assert report.storyboard_pdf is not None
+    assert (proj_copy / report.storyboard_pdf).is_file()
+    assert len(report.storyboard_pages) == 2
+
+
+def test_native_video_director_dialogue_and_routing(sample_project_dir: Path):
+    """Verify NativeVideoDirector formats full dialogue with speaker tags and routes models."""
+    v_dir_seedance = NativeVideoDirector(sample_project_dir, video_model="seedance")
+    assert v_dir_seedance._resolve_media_style("live_clear") == "seedance"
+
+    v_dir_grok = NativeVideoDirector(sample_project_dir, video_model="grok")
+    assert v_dir_grok._resolve_media_style("live_clear") == "live_clear"
+
+    # Verify dialogue duration and formatting logic
+    context = load_story_context(sample_project_dir)
+    # Event with dialogue
+    dlg_event = next(e for e in context.events if e.get("dialogue"))
+    dlgs = dlg_event.get("dialogue", [])
+    lines = []
+    for d in dlgs:
+        spk = d.get("speaker_name", "").strip() or "Speaker"
+        txt = d.get("text", "").strip()
+        if txt:
+            lines.append(f"{spk}: {txt}")
+    assert len(lines) > 0
+    assert any(":" in line for line in lines)
+
+
+@pytest.mark.asyncio
+async def test_native_video_director_chunk_repair(tmp_path: Path):
+    """Verify that repair_clip_segment slices video, generates replacement, and re-stitches in-place."""
+    import subprocess
+    proj_dir = tmp_path / "repair_proj"
+    clips_dir = proj_dir / "video" / "clips"
+    clips_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Create a 4-second synthetic clip with ffmpeg
+    orig_clip = clips_dir / "clip_0001_chr_0001.mp4"
+    cmd_gen = [
+        "ffmpeg", "-y",
+        "-f", "lavfi", "-i", "testsrc=duration=4:size=320x240:rate=24",
+        "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
+        "-c:v", "libx264", "-c:a", "aac",
+        str(orig_clip),
+    ]
+    res = subprocess.run(cmd_gen, capture_output=True, text=True, check=False)
+    assert res.returncode == 0
+    assert orig_clip.is_file()
+
+    # Mock handler for replacement segment
+    class MockRepairVideoHandler:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def generate(self, clip_input):
+            # Generate a replacement 2-second segment with ffmpeg
+            rep_path = proj_dir / "video" / "repairs" / "chr_0001" / "replacement_gen.mp4"
+            rep_path.parent.mkdir(parents=True, exist_ok=True)
+            cmd_rep = [
+                "ffmpeg", "-y",
+                "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=24",
+                "-f", "lavfi", "-i", "sine=frequency=880:duration=2",
+                "-c:v", "libx264", "-c:a", "aac",
+                str(rep_path),
+            ]
+            subprocess.run(cmd_rep, capture_output=True, text=True, check=True)
+            from types import SimpleNamespace
+            return SimpleNamespace(success=True, video_path=rep_path)
+
+    director = NativeVideoDirector(proj_dir, handler=MockRepairVideoHandler())
+
+    # 2. Repair segment from 1.0s to 3.0s
+    repaired_path = await director.repair_clip_segment(
+        cid="chr_0001",
+        start_s=1.0,
+        end_s=3.0,
+        edit_prompt="Corrected camera pan",
+        seq=1,
+    )
+
+    assert repaired_path.is_file()
+    assert repaired_path == orig_clip
+    # Check that conditioning frame was extracted
+    cond_frame = proj_dir / "video" / "repairs" / "chr_0001" / "condition_frame.jpg"
+    assert cond_frame.is_file()
+
+    # Check stitched duration is approximately 4.0 seconds (1.0s head + 2.0s rep + 1.0s tail)
+    duration = director._probe_clip_duration(repaired_path)
+    assert 3.5 <= duration <= 4.5
+

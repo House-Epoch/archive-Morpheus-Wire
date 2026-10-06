@@ -31,6 +31,8 @@ class FrameInspectionResult:
     palette: str = ""
     character_positions: str = ""
     continuity_guidance: str = ""
+    needs_tuning: bool = False
+    tuning_instruction: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -192,6 +194,23 @@ class VisualInspector:
                 f"Maintain consistent color temperature, contrast, and subject wardrobe for continuity."
             )
 
+        # Check for tuning need
+        needs_tuning = False
+        tuning_instruction = ""
+        if "TUNING NEEDED:" in observation_text:
+            parts = observation_text.split("TUNING NEEDED:", 1)
+            observation_text = parts[0].strip()
+            tuning_instruction = parts[1].strip().split("\n")[0]
+            needs_tuning = True
+        elif cast_names and any(
+            f"no {name.lower()}" in observation_text.lower()
+            or f"{name.lower()} is missing" in observation_text.lower()
+            or f"without {name.lower()}" in observation_text.lower()
+            for name in cast_names
+        ):
+            needs_tuning = True
+            tuning_instruction = f"Re-anchor and emphasize presence of {', '.join(cast_names)} matching character reference turnaround."
+
         # Build continuity guidance
         continuity_note = observation_text
         if len(continuity_note) > 280:
@@ -202,6 +221,8 @@ class VisualInspector:
             image_path=str(path.relative_to(self.project_dir).as_posix() if path.is_relative_to(self.project_dir) else path),
             observation=observation_text,
             continuity_guidance=continuity_note,
+            needs_tuning=needs_tuning,
+            tuning_instruction=tuning_instruction,
         )
 
         self._save_frame_inspection(result)

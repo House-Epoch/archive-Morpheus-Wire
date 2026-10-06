@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import shutil
+import subprocess
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -49,12 +50,22 @@ class VideoDirectingReport:
 class NativeVideoDirector:
     """Agent loop directing video motion rendering with motion continuity inspection."""
 
-    def __init__(self, project_dir: Path | str, handler: Optional[Any] = None):
+    def __init__(
+        self,
+        project_dir: Path | str,
+        handler: Optional[Any] = None,
+        video_model: str = "auto",
+    ):
         self.project_dir = Path(project_dir).resolve()
         self.clips_dir = self.project_dir / "video" / "clips"
         self.clips_dir.mkdir(parents=True, exist_ok=True)
         self.handler = handler
         self.inspector = VisualInspector(self.project_dir)
+        self.video_model = (
+            video_model
+            if video_model and video_model != "auto"
+            else os.getenv("MORPHEUSWIRE_VIDEO_MODEL", "auto")
+        ).lower().strip()
 
     def _find_frame_still(self, seq: int, cid: str) -> Optional[Path]:
         """Locate the composed keyframe image for this event."""
@@ -117,10 +128,10 @@ class NativeVideoDirector:
         if not dialogue_text.strip():
             return 4  # Standard default clip duration
 
-        # Floor at 3.0 words per second + 1s buffer
+        # Floor at 3.0 words per second + 1.2s buffer
         words = len(dialogue_text.split())
         est = int(max(3.0, (words / 2.6) + 1.2))
-        return min(max(est, 3), 8)
+        return min(max(est, 3), 10)
 
     def _synthesize_motion_prompt(
         self,
@@ -133,7 +144,6 @@ class NativeVideoDirector:
         loc_id = event.get("location_id")
         loc_name = context.locations.get(loc_id, {}).get("name", "scene")
 
-        # Camera movement direction
         camera_moves = [
             "Slow, controlled push-in toward the subject with subtle handheld stabilization.",
             "Subtle tracking dolly following the character's movement with atmospheric depth.",
@@ -148,7 +158,6 @@ class NativeVideoDirector:
             "Environmental motion: realistic physics, subtle atmospheric ambient drift, light reflections shifting realistically on surfaces.",
         ]
 
-        # Motion continuity guidance from preceding clip
         if prior_inspection and prior_inspection.continuity_guidance:
             motion_parts.append(
                 f"Motion continuity from previous shot: {prior_inspection.continuity_guidance} "
@@ -156,6 +165,203 @@ class NativeVideoDirector:
             )
 
         return " ".join(motion_parts)
+
+    def _resolve_media_style(self, context_style: str = "", override: Optional[str] = None) -> str:
+        """Resolve routing media style based on preference or context."""
+        pref = (override or self.video_model or "auto").lower().strip()
+        if pref in ("seedance", "seedance-2.5", "seedance_2.5"):
+            return "seedance"
+        if pref in ("grok", "grok-imagine", "grok-imagine-video-1.5"):
+            return "live_clear"
+        return context_style or "live_clear"
+
+    def _probe_clip_duration(self, video_path: Path) -> float:
+        """Return video duration in seconds via ffprobe."""
+        try:
+            cmd = [
+                "ffprobe",
+                "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+                str(video_path),
+            ]
+            res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            if res.returncode == 0 and res.stdout.strip():
+                return float(res.stdout.strip())
+        except Exception as exc:
+            logger.debug("ffprobe duration check failed for %s: %s", video_path, exc)
+        return 5.0
+
+    async def repair_clip_segment(
+        self,
+        cid: str,
+        start_s: float,
+        end_s: float,
+        edit_prompt: str,
+        seq: Optional[int] = None,
+        model_preference: str = "auto",
+    ) -> Path:
+        """Cut out an error chunk from a video clip, re-render the chunk conditioned on the slice boundary,
+        and re-insert it in-place using Seedance 2.5 or Grok Imagine.
+        """
+        target_clip: Optional[Path] = None
+        if seq is not None:
+            cand = self.clips_dir / f"clip_{seq:04d}_{cid}.mp4"
+            if cand.is_file():
+                target_clip = cand
+        if not target_clip:
+            candidates = [
+                self.clips_dir / f"{cid}.mp4",
+                *sorted(self.clips_dir.glob(f"*{cid}*.mp4")),
+            ]
+            for c in candidates:
+                if c.is_file() and c.stat().st_size > 0:
+                    target_clip = c
+                    break
+
+        if not target_clip or not target_clip.is_file():
+            raise FileNotFoundError(f"Video clip for {cid} not found to repair at {self.clips_dir}")
+
+        total_duration = self._probe_clip_duration(target_clip)
+        repair_dir = self.project_dir / "video" / "repairs" / cid
+        repair_dir.mkdir(parents=True, exist_ok=True)
+
+        start_s = max(0.0, float(start_s))
+        end_s = min(total_duration, float(end_s))
+        if end_s <= start_s:
+            raise ValueError(f"Invalid repair interval: start_s={start_s} must be less than end_s={end_s}")
+
+        repair_duration = max(1, min(10, int(round(end_s - start_s))))
+
+        # 1. Extract head part A (0 .. start_s) if start_s > 0.05
+        part_a = repair_dir / "head_part_a.mp4"
+        has_part_a = False
+        if start_s > 0.05:
+            cmd_a = [
+                "ffmpeg", "-y",
+                "-i", str(target_clip),
+                "-t", str(start_s),
+                "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+                "-c:a", "aac", "-b:a", "128k",
+                str(part_a),
+            ]
+            res_a = subprocess.run(cmd_a, capture_output=True, text=True, check=False)
+            if res_a.returncode == 0 and part_a.is_file() and part_a.stat().st_size > 0:
+                has_part_a = True
+            else:
+                logger.warning("Could not slice head part A: %s", res_a.stderr)
+
+        # 2. Extract conditioning frame at start_s
+        condition_frame = repair_dir / "condition_frame.jpg"
+        frame_seek = max(0.0, start_s - 0.04) if start_s > 0 else 0.0
+        cmd_f = [
+            "ffmpeg", "-y",
+            "-ss", str(frame_seek),
+            "-i", str(target_clip),
+            "-vframes", "1",
+            "-q:v", "2",
+            str(condition_frame),
+        ]
+        subprocess.run(cmd_f, capture_output=True, text=True, check=False)
+
+        # 3. Extract tail part B (end_s .. total_duration) if end_s < total_duration - 0.05
+        part_b = repair_dir / "tail_part_b.mp4"
+        has_part_b = False
+        if end_s < total_duration - 0.05:
+            cmd_b = [
+                "ffmpeg", "-y",
+                "-ss", str(end_s),
+                "-i", str(target_clip),
+                "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+                "-c:a", "aac", "-b:a", "128k",
+                str(part_b),
+            ]
+            res_b = subprocess.run(cmd_b, capture_output=True, text=True, check=False)
+            if res_b.returncode == 0 and part_b.is_file() and part_b.stat().st_size > 0:
+                has_part_b = True
+            else:
+                logger.warning("Could not slice tail part B: %s", res_b.stderr)
+
+        # 4. Generate replacement segment
+        handler = self.handler
+        if handler is None:
+            handler = get_handler(
+                "video_clip",
+                replicate_token=str(os.getenv("REPLICATE_API_TOKEN") or ""),
+                xai_key=str(os.getenv("XAI_API_KEY") or ""),
+            )
+
+        repair_style = self._resolve_media_style(override=model_preference)
+        repair_input = VideoClipInput(
+            frame_id=f"{cid}_rep_{int(start_s)}_{int(end_s)}",
+            dialogue_text="",
+            motion_prompt=edit_prompt,
+            frame_image_path=condition_frame if condition_frame.is_file() else None,
+            suggested_duration=repair_duration,
+            media_style=repair_style,
+            output_dir=self.project_dir,
+        )
+
+        async with handler:
+            rep_out = await handler.generate(repair_input)
+
+        repaired_segment = getattr(rep_out, "video_path", None)
+        if not repaired_segment or not Path(repaired_segment).is_file():
+            raise RuntimeError(f"Video chunk repair generation failed: {getattr(rep_out, 'error', 'unknown error')}")
+
+        repaired_path = Path(repaired_segment).resolve()
+
+        # 5. Re-stitch segments back together
+        segments_to_concat = []
+        if has_part_a:
+            segments_to_concat.append(part_a)
+        segments_to_concat.append(repaired_path)
+        if has_part_b:
+            segments_to_concat.append(part_b)
+
+        temp_stitched = repair_dir / "stitched_repair.mp4"
+        if len(segments_to_concat) == 1:
+            shutil.copyfile(repaired_path, temp_stitched)
+        else:
+            concat_txt = repair_dir / "repair_concat.txt"
+            lines = [f"file '{p.as_posix()}'\n" for p in segments_to_concat]
+            concat_txt.write_text("".join(lines), encoding="utf-8")
+            cmd_stitch = [
+                "ffmpeg", "-y",
+                "-f", "concat",
+                "-safe", "0",
+                "-i", str(concat_txt),
+                "-c:v", "libx264",
+                "-preset", "fast",
+                "-crf", "18",
+                "-pix_fmt", "yuv420p",
+                "-c:a", "aac",
+                "-b:a", "128k",
+                "-movflags", "+faststart",
+                str(temp_stitched),
+            ]
+            stitch_res = subprocess.run(cmd_stitch, capture_output=True, text=True, check=False)
+            if stitch_res.returncode != 0:
+                raise RuntimeError(f"ffmpeg failed to stitch repaired video segments: {stitch_res.stderr}")
+
+        # Overwrite target clip
+        shutil.copyfile(temp_stitched, target_clip)
+        canonical = self.clips_dir / f"clip_{seq:04d}_{cid}.mp4" if seq is not None else None
+        if canonical and canonical != target_clip:
+            shutil.copyfile(temp_stitched, canonical)
+        compat = self.clips_dir / f"{cid}.mp4"
+        if compat != target_clip:
+            shutil.copyfile(temp_stitched, compat)
+
+        # 6. Re-inspect repaired video clip
+        self.inspector.inspect_video_clip(
+            cid=cid,
+            video_path=target_clip,
+            context={"line": f"Repaired segment {start_s}s-{end_s}s", "motion_prompt": edit_prompt},
+        )
+
+        logger.info("Successfully repaired video clip segment for %s (%s-%ss)", cid, start_s, end_s)
+        return target_clip
 
     async def run(
         self,
@@ -236,11 +442,14 @@ class NativeVideoDirector:
                         report.failed.append({"cid": cid, "error": "missing_frame_still"})
                         continue
 
-                    # 2. Resolve dialogue and duration
-                    dialogue_text = ""
-                    dlgs = event.get("dialogue", [])
-                    if dlgs:
-                        dialogue_text = dlgs[0].get("text", "")
+                    # 2. Resolve dialogue with speaker tags and duration
+                    dialogue_lines = []
+                    for d in event.get("dialogue", []):
+                        spk = d.get("speaker_name", "").strip() or "Character"
+                        txt = d.get("text", "").strip()
+                        if txt:
+                            dialogue_lines.append(f"{spk}: {txt}")
+                    dialogue_text = "\n".join(dialogue_lines)
                     duration = self._calculate_duration(dialogue_text)
 
                     # 3. Select reference ingredients
@@ -261,6 +470,7 @@ class NativeVideoDirector:
                             frame_image_path=still_path,
                             reference_images=references,
                             suggested_duration=duration,
+                            media_style=self._resolve_media_style(context.media_style),
                             output_dir=self.project_dir,
                         )
                         output = await handler.generate(clip_input)
@@ -272,8 +482,9 @@ class NativeVideoDirector:
                         produced_path = Path(produced).resolve()
 
                         # Save to canonical and compat locations
-                        shutil.copyfile(produced_path, canonical_target)
-                        if compat_target != canonical_target:
+                        if produced_path != canonical_target:
+                            shutil.copyfile(produced_path, canonical_target)
+                        if compat_target != canonical_target and produced_path != compat_target:
                             shutil.copyfile(produced_path, compat_target)
 
                         rel_path = canonical_target.relative_to(self.project_dir).as_posix()

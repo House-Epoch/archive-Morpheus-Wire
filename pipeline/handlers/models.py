@@ -159,6 +159,9 @@ SEEDANCE_ANIMATION_MEDIA_STYLES = frozenset({
     "2d_animation",
     "claymation",
     "chiaroscuro_3d",
+    "seedance",
+    "seedance-2.5",
+    "seedance_2.5",
 })
 SEEDANCE_VIDEO_MODEL = "bytedance/seedance-2.5"
 
@@ -199,10 +202,11 @@ def assert_comic_page_model(model_used: str, *, page_id: str = "") -> str:
 def video_model_for_media_style(media_style: str) -> str:
     """Choose the clip SKU without changing the authored video intent.
 
-    Seedance is reserved for the animation selections.  Every other style,
-    including illustration-only Western Comic, stays on Grok Imagine.
+    Seedance is reserved for the animation selections and explicit seedance requests.
+    Every other style, including illustration-only Western Comic, stays on Grok Imagine.
     """
-    if str(media_style or "").strip().lower() in SEEDANCE_ANIMATION_MEDIA_STYLES:
+    ms = str(media_style or "").strip().lower()
+    if ms in SEEDANCE_ANIMATION_MEDIA_STYLES or "seedance" in ms:
         return SEEDANCE_VIDEO_MODEL
     return MODEL_ROUTES["video_clip"].primary
 

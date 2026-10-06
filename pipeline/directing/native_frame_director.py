@@ -26,9 +26,10 @@ from pipeline.directing.story_context import (
     _resolve_prop_reference,
     load_story_context,
 )
+from pipeline.directing.storyboard_pdf import StoryboardPDFBuilder
 from pipeline.directing.visual_inspector import FrameInspectionResult, VisualInspector
 from pipeline.handlers import get_handler
-from pipeline.handlers.models import FrameInput
+from pipeline.handlers.models import FrameInput, ImageEditInput
 
 logger = logging.getLogger("morpheus.directing.native_frame_director")
 
@@ -38,8 +39,11 @@ class FrameDirectingReport:
     total_events: int = 0
     rendered: List[str] = field(default_factory=list)
     skipped: List[str] = field(default_factory=list)
+    tuned: List[str] = field(default_factory=list)
     inspections: List[Dict[str, Any]] = field(default_factory=list)
     failed: List[Dict[str, Any]] = field(default_factory=list)
+    storyboard_pdf: Optional[str] = None
+    storyboard_pages: List[str] = field(default_factory=list)
     elapsed_s: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
@@ -47,14 +51,21 @@ class FrameDirectingReport:
 
 
 class NativeFrameDirector:
-    """Agent loop directing keyframe composition with visual continuity inspection."""
+    """Agent loop directing keyframe composition with visual continuity inspection and rolling storyboard PDF."""
 
-    def __init__(self, project_dir: Path | str, handler: Optional[Any] = None):
+    def __init__(
+        self,
+        project_dir: Path | str,
+        handler: Optional[Any] = None,
+        edit_handler: Optional[Any] = None,
+    ):
         self.project_dir = Path(project_dir).resolve()
         self.frames_dir = self.project_dir / "frames" / "composed"
         self.frames_dir.mkdir(parents=True, exist_ok=True)
         self.handler = handler
+        self.edit_handler = edit_handler
         self.inspector = VisualInspector(self.project_dir)
+        self.storyboard_builder = StoryboardPDFBuilder(self.project_dir)
 
     def _select_ingredients(self, event: Dict[str, Any], context: StoryContext) -> List[Path]:
         """Select visual reference ingredients for this event's participants."""
@@ -164,12 +175,56 @@ class NativeFrameDirector:
 
         return " ".join(prompt_parts)
 
+    async def tune_frame_still(
+        self,
+        cid: str,
+        still_path: Path,
+        tuning_instruction: str,
+        references: List[Path],
+    ) -> Optional[Path]:
+        """Perform in-place image editing pass while it's cheaper before video generation."""
+        edit_handler = self.edit_handler
+        if edit_handler is None:
+            try:
+                edit_handler = get_handler(
+                    "image_edit",
+                    replicate_token=str(os.getenv("REPLICATE_API_TOKEN") or ""),
+                    xai_key=str(os.getenv("XAI_API_KEY") or ""),
+                )
+            except Exception as exc:
+                logger.warning("Could not initialize image_edit handler for tuning: %s", exc)
+                return None
+
+        try:
+            prompt = (
+                f"Maintain the overall composition, lighting, camera angle, and environment of image 1. "
+                f"{tuning_instruction}"
+            )
+            # Contract: images[0] is the picture being edited, followed by reference ingredients
+            ordered_images = [still_path] + [r for r in references if r.is_file() and r != still_path]
+
+            edit_input = ImageEditInput(
+                frame_id=f"{cid}_tuned",
+                prompt=prompt,
+                images=ordered_images,
+                output_dir=self.project_dir,
+            )
+
+            async with edit_handler:
+                output = await edit_handler.generate(edit_input)
+                produced = getattr(output, "image_path", None)
+                if produced and Path(produced).is_file():
+                    return Path(produced).resolve()
+        except Exception as exc:
+            logger.warning("Image tuning failed for %s: %s", cid, exc)
+        return None
+
     async def run(
         self,
         progress_callback: Optional[Callable[[str, int], None]] = None,
         force: bool = False,
     ) -> FrameDirectingReport:
-        """Execute the native frame directing loop."""
+        """Execute the native frame directing loop with rolling 8-up storyboard PDF."""
         start_time = time.time()
         context = load_story_context(self.project_dir)
         events = context.events
@@ -179,6 +234,11 @@ class NativeFrameDirector:
         if total == 0:
             logger.warning("No story events found in %s/story_context.json", self.project_dir)
             return report
+
+        # Compile initial storyboard state
+        pdf_path, page_paths = self.storyboard_builder.build_storyboard(context)
+        report.storyboard_pdf = str(pdf_path.relative_to(self.project_dir).as_posix() if pdf_path.is_file() else None)
+        report.storyboard_pages = [str(p.relative_to(self.project_dir).as_posix()) for p in page_paths]
 
         if progress_callback:
             progress_callback(f"Starting Frame Directing loop for {total} chronology events...", 0)
@@ -243,8 +303,11 @@ class NativeFrameDirector:
                             progress_callback(f"Still #{seq} ({cid}) already rendered, continuity cached.", percent)
                         continue
 
+                    # Review living storyboard delta
+                    next_missing = self.storyboard_builder.get_next_missing_shot(context)
+                    delta_desc = f" [Next delta: #{next_missing.seq} {next_missing.cid}]" if next_missing else ""
                     if progress_callback:
-                        progress_callback(f"Directing & generating frame #{seq}/{total} ({cid})...", percent)
+                        progress_callback(f"Directing frame #{seq}/{total} ({cid}){delta_desc}...", percent)
 
                     # 1. Select reference ingredients
                     references = self._select_ingredients(event, context)
@@ -270,14 +333,15 @@ class NativeFrameDirector:
                         produced_path = Path(produced).resolve()
 
                         # Save to canonical and compat locations
-                        shutil.copyfile(produced_path, canonical_target)
-                        if compat_target != canonical_target:
+                        if produced_path != canonical_target:
+                            shutil.copyfile(produced_path, canonical_target)
+                        if compat_target != canonical_target and produced_path != compat_target:
                             shutil.copyfile(produced_path, compat_target)
 
                         rel_path = canonical_target.relative_to(self.project_dir).as_posix()
                         report.rendered.append(rel_path)
 
-                        # 4. Visual Inspection Loop (Observe to guide the next frame)
+                        # 4. Visual Inspection Loop (Observe still & check for tuning)
                         prior_inspection = self.inspector.inspect_frame_still(
                             cid=cid,
                             image_path=canonical_target,
@@ -287,25 +351,69 @@ class NativeFrameDirector:
                                 "cast_names": [context.cast.get(c, {}).get("name", c) for c in event.get("cast_ids", [])],
                             },
                         )
+
+                        # 5. Image-sensitive tuning while it's cheaper
+                        if prior_inspection.needs_tuning and prior_inspection.tuning_instruction:
+                            if progress_callback:
+                                progress_callback(
+                                    f"Frame #{seq} tuning: {prior_inspection.tuning_instruction[:60]}...",
+                                    percent,
+                                )
+                            tuned_path = await self.tune_frame_still(
+                                cid=cid,
+                                still_path=canonical_target,
+                                tuning_instruction=prior_inspection.tuning_instruction,
+                                references=references,
+                            )
+                            if tuned_path and tuned_path.is_file():
+                                if tuned_path != canonical_target:
+                                    shutil.copyfile(tuned_path, canonical_target)
+                                if compat_target != canonical_target and tuned_path != compat_target:
+                                    shutil.copyfile(tuned_path, compat_target)
+                                report.tuned.append(canonical_target.relative_to(self.project_dir).as_posix())
+                                # Re-inspect tuned image to verify and guide next shot
+                                prior_inspection = self.inspector.inspect_frame_still(
+                                    cid=cid,
+                                    image_path=canonical_target,
+                                    context={
+                                        "line": event.get("line", ""),
+                                        "location_name": context.locations.get(event.get("location_id", ""), {}).get("name", ""),
+                                        "cast_names": [context.cast.get(c, {}).get("name", c) for c in event.get("cast_ids", [])],
+                                    },
+                                )
+
                         report.inspections.append(prior_inspection.to_dict())
 
+                        # 6. Mechanically update the living 8-up storyboard PDF
+                        pdf_path, page_paths = self.storyboard_builder.build_storyboard(context)
+                        report.storyboard_pdf = str(pdf_path.relative_to(self.project_dir).as_posix() if pdf_path.is_file() else None)
+                        report.storyboard_pages = [str(p.relative_to(self.project_dir).as_posix()) for p in page_paths]
+
                         if progress_callback:
-                            obs_snippet = prior_inspection.observation[:80] + "..." if len(prior_inspection.observation) > 80 else prior_inspection.observation
-                            progress_callback(f"Frame #{seq} inspected: {obs_snippet}", percent)
+                            obs_snippet = prior_inspection.observation[:70] + "..." if len(prior_inspection.observation) > 70 else prior_inspection.observation
+                            progress_callback(f"Frame #{seq} compiled to storyboard ({obs_snippet})", percent)
 
                     except Exception as exc:
                         logger.error("Failed to render frame for %s: %s", cid, exc)
                         report.failed.append({"cid": cid, "error": str(exc)})
-                        # Even on failure, do not abort: advance so remaining frames can render
                         if progress_callback:
                             progress_callback(f"Frame #{seq} render issue: {exc}", percent)
 
         finally:
             pass
 
+        # Final mechanical storyboard update
+        pdf_path, page_paths = self.storyboard_builder.build_storyboard(context)
+        report.storyboard_pdf = str(pdf_path.relative_to(self.project_dir).as_posix() if pdf_path.is_file() else None)
+        report.storyboard_pages = [str(p.relative_to(self.project_dir).as_posix()) for p in page_paths]
+
         report.elapsed_s = time.time() - start_time
         if progress_callback:
-            progress_callback(f"Completed Frame Directing: {len(report.rendered)} rendered, {len(report.skipped)} skipped.", 100)
+            progress_callback(
+                f"Completed Frame Directing: {len(report.rendered)} rendered, "
+                f"{len(report.tuned)} tuned, {len(report.skipped)} cached.",
+                100,
+            )
 
         # Stamp production state
         self._stamp_production_state(report)
