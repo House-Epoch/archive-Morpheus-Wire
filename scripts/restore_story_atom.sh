@@ -12,7 +12,7 @@ pin_file="/app/vendors/STORY_ATOM_REF"
 story_atom_ref="${STORY_ATOM_REF:-}"
 if [ -z "${story_atom_ref}" ]; then
   if [ -f "${pin_file}" ]; then
-    story_atom_ref="$(tr -d '[:space:]' < "${pin_file}")"
+    story_atom_ref="$(tr -cd '0-9a-fA-F' < "${pin_file}")"
   fi
 fi
 case "${story_atom_ref}" in
