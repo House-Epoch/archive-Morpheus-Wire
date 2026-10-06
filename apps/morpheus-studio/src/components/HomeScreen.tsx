@@ -16,8 +16,10 @@ import {
   X,
   FolderOpen,
   Sparkles,
+  Zap,
 } from 'lucide-react';
 import { ConversationalIntakeModal } from './ConversationalIntakeModal';
+import { LocalAdaptersModal } from './LocalAdaptersModal';
 import { HowItWorksModal } from './HowItWorksModal';
 import { ProjectShareModal } from './ProjectShareModal';
 import { HomeNewsStrip } from './HomeNewsStrip';
@@ -234,6 +236,8 @@ export function HomeScreen() {
   useOverlayLock('conversational-intake', showIntakeModal);
   useOverlayLock('delete-project', Boolean(deleteTarget));
   useOverlayLock('bulk-delete-projects', showBulkDeleteConfirm);
+  const [showAdaptersModal, setShowAdaptersModal] = useState(false);
+  useOverlayLock('local-adapters', showAdaptersModal);
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [uploadingCoverId, setUploadingCoverId] = useState<string | null>(null);
@@ -1384,9 +1388,32 @@ export function HomeScreen() {
                 <strong>Local File Mode Active:</strong> Operating directly from local workspace files. Cloud database connection is not required.
               </span>
             </div>
-            <span style={{ fontFamily: 'monospace', fontSize: '11px', opacity: 0.8 }}>
-              {typeof window !== 'undefined' && window.electronAPI ? 'Desktop IPC' : 'Local Workspace'}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <button
+                type="button"
+                onClick={() => setShowAdaptersModal(true)}
+                style={{
+                  background: 'rgba(56, 189, 248, 0.15)',
+                  border: '1px solid rgba(56, 189, 248, 0.35)',
+                  color: '#38bdf8',
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                }}
+                title="Configure Grok, Codex, Claude, Kimi CLIs and Higgsfield MCP subscription"
+              >
+                <Zap size={13} />
+                <span>Local Adapters ($0 Cost)</span>
+              </button>
+              <span style={{ fontFamily: 'monospace', fontSize: '11px', opacity: 0.8 }}>
+                {typeof window !== 'undefined' && window.electronAPI ? 'Desktop IPC' : 'Local Workspace'}
+              </span>
+            </div>
           </div>
         ) : null}
 
@@ -1880,6 +1907,11 @@ export function HomeScreen() {
           }}
         />
       ) : null}
+
+      <LocalAdaptersModal
+        isOpen={showAdaptersModal}
+        onClose={() => setShowAdaptersModal(false)}
+      />
     </div>
   );
 }

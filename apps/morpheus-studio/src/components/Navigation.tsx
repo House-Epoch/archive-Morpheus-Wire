@@ -18,6 +18,7 @@ import {
   Shield,
   UserCircle,
   Wallet,
+  Zap,
 } from 'lucide-react';
 import { Wordmark } from './MorpheusLogo';
 import { HelpMenu } from './HelpMenu';
@@ -25,6 +26,7 @@ import { CreditsBadge } from './CreditsBadge';
 import { ProjectSpendTracker } from './ProjectSpendTracker';
 import { ProgressButton } from './ProgressButton';
 import { ProductionRunModal } from './ProductionRunModal';
+import { LocalAdaptersModal } from './LocalAdaptersModal';
 import { GateCostEstimate } from './GateCostEstimate';
 import {
   isRetryCurrentRevisionExecution,
@@ -323,6 +325,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   // ref here just for the (inevitable) future need to gate a double-click.
 
   const [continueError, setContinueError] = useState<string | null>(null);
+  const [showAdaptersModal, setShowAdaptersModal] = useState(false);
 
   useEffect(() => {
     const syncTarget = () => {
@@ -1045,6 +1048,19 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     <Settings size={14} />
                     <span>Settings</span>
                   </button>
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      setShowAdaptersModal(true);
+                    }}
+                  >
+                    <Zap size={14} style={{ color: '#38bdf8' }} />
+                    <span>Local Adapters</span>
+                    <em>$0 Cost</em>
+                  </button>
                   {onOpenNewsMore ? (
                     <button
                       type="button"
@@ -1109,6 +1125,17 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
               </div>
             </>
           ) : null}
+
+          <button
+            type="button"
+            className="nav-profile-trigger"
+            onClick={() => setShowAdaptersModal(true)}
+            title="Local Subscriptions & Adapters (Grok, Codex, Claude, Kimi, Higgsfield MCP)"
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            aria-label="Local Adapters"
+          >
+            <Zap size={16} style={{ color: '#38bdf8' }} />
+          </button>
         </div>
         {continueError ? (
           <div
@@ -1126,6 +1153,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
           onClose={() => setReplacementDialog(null)}
           onChanged={() => setDirectorRefresh(value => value + 1)} />
       ) : null}
+
+      <LocalAdaptersModal
+        isOpen={showAdaptersModal}
+        onClose={() => setShowAdaptersModal(false)}
+      />
     </nav>
   );
 }

@@ -11,6 +11,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getCredentials: () => ipcRenderer.invoke('credentials:load'),
   saveCredentials: (creds) => ipcRenderer.invoke('credentials:save', creds),
   listLocalProjects: () => ipcRenderer.invoke('project:listLocal'),
+  getAdaptersStatus: (live = false) => ipcRenderer.invoke('adapters:getStatus', live),
+  setPreferredLLM: (engine) => ipcRenderer.invoke('adapters:setLLM', engine),
+  testLLM: (engine) => ipcRenderer.invoke('adapters:testLLM', engine),
+  configHiggsfieldMCP: (options) => ipcRenderer.invoke('adapters:configMCP', options),
+  testHiggsfieldMCP: () => ipcRenderer.invoke('adapters:testMCP'),
   onPipelineProgress: (callback) => {
     const handler = (_event, data) => callback(data);
     ipcRenderer.on('pipeline:progress', handler);

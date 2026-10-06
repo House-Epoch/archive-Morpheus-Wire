@@ -309,12 +309,174 @@ def cmd_auth(args: argparse.Namespace) -> int:
         return 1
 
 
+def cmd_adapters(args: argparse.Namespace) -> int:
+    """Manage and inspect local CLI subscriptions and Higgsfield MCP settings."""
+    from pipeline.llm.local_cli_adapters import get_local_cli_manager
+    from pipeline.media.higgsfield_mcp_adapter import get_higgsfield_mcp_adapter
+
+    mgr = get_local_cli_manager()
+    mcp = get_higgsfield_mcp_adapter()
+
+    action = getattr(args, "adapter_action", "status")
+
+    if action == "status":
+        live = getattr(args, "live", False)
+        statuses = mgr.get_all_statuses(live_test=live)
+        if live:
+            mcp_conn = mcp.test_connection()
+            statuses["media_mcp_status"] = mcp_conn.to_dict()
+        else:
+            statuses["media_mcp_status"] = {
+                "enabled": mcp.is_enabled(),
+                "transport": mcp.get_transport(),
+                "connected": False,
+                "message": "Run with --live or 'adapters test-mcp' to probe connection",
+            }
+
+        if args.json:
+            print(json.dumps(statuses, indent=2))
+            return 0
+
+        print("==================================================")
+        print("  Morpheus Wire — Local Subscriptions & Adapters")
+        print("==================================================")
+        print(f"  Preferred LLM Engine: {statuses['preferred_engine'].upper()}")
+        print("\n  [LLM Reasoning CLIs ($0 API Cost)]")
+        for key, a in statuses["adapters"].items():
+            status_mark = "✔" if a["authenticated"] else ("!" if a["installed"] else "✘")
+            active_mark = " [ACTIVE]" if a["active"] else ""
+            print(f"    [{status_mark}] {a['display_name']}{active_mark}")
+            print(f"        Path:    {a['path'] or 'Not found'}")
+            print(f"        Status:  {a['message']}")
+            if a.get("latency_ms"):
+                print(f"        Latency: {a['latency_ms']}ms")
+
+        print("\n  [Media Generation — Higgsfield AI MCP]")
+        m_cfg = statuses.get("media_mcp", {})
+        enabled_str = "ENABLED" if m_cfg.get("enabled") else "DISABLED"
+        print(f"    Status:    {enabled_str}")
+        print(f"    Transport: {m_cfg.get('transport', 'stdio')}")
+        if m_cfg.get("transport") == "stdio":
+            print(f"    Command:   {m_cfg.get('command')}")
+        else:
+            print(f"    Endpoint:  {m_cfg.get('endpoint')}")
+        ms = statuses.get("media_mcp_status", {})
+        print(f"    Connected: {'Yes' if ms.get('connected') else 'No'}")
+        if ms.get("message"):
+            print(f"    Message:   {ms.get('message')}")
+        if ms.get("tools"):
+            print(f"    Tools:     {', '.join(ms.get('tools'))}")
+        print("==================================================")
+        return 0
+
+    if action == "set-llm":
+        try:
+            mgr.set_preferred_engine(args.engine)
+            if args.json:
+                print(json.dumps({"ok": True, "preferred_engine": args.engine}))
+            else:
+                print(f"[+] Preferred LLM engine set to: {args.engine}")
+            return 0
+        except Exception as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+
+    if action == "test-llm":
+        engine = args.engine or mgr.get_preferred_engine()
+        if engine == "auto":
+            active = mgr.resolve_adapter()
+            engine = active.name if active else "grok"
+        res = mgr.test_adapter(engine)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Testing {res.get('display_name', engine)}...")
+            print(f"  Result:  {'PASS' if res.get('ok') else 'FAIL'}")
+            print(f"  Message: {res.get('message')}")
+            if res.get("latency_ms"):
+                print(f"  Latency: {res.get('latency_ms')}ms")
+        return 0 if res.get("ok") else 1
+
+    if action == "config-mcp":
+        enabled = None
+        if args.enable:
+            enabled = True
+        elif args.disable:
+            enabled = False
+        new_cfg = mcp.update_config(
+            enabled=enabled,
+            transport=args.transport,
+            command=args.command,
+            endpoint=args.endpoint,
+            image_tool=args.image_tool,
+            video_tool=args.video_tool,
+        )
+        if args.json:
+            print(json.dumps({"ok": True, "config": new_cfg}))
+        else:
+            print("[+] Updated Higgsfield MCP configuration:")
+            for k, v in new_cfg.items():
+                print(f"    {k}: {v}")
+        return 0
+
+    if action == "test-mcp":
+        res = mcp.test_connection()
+        if args.json:
+            print(json.dumps(res.to_dict(), indent=2))
+        else:
+            print("Testing Higgsfield MCP Connection...")
+            print(f"  Connected: {'PASS' if res.connected else 'FAIL'}")
+            print(f"  Message:   {res.message}")
+            if res.latency_ms:
+                print(f"  Latency:   {res.latency_ms}ms")
+            if res.tools:
+                print(f"  Tools ({len(res.tools)}): {', '.join(res.tools)}")
+        return 0 if res.connected else 1
+
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="morpheus",
         description="Morpheus Wire — Local Creative Pipeline CLI & Agent Interface",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    # Adapters Subcommands
+    p_ad = subparsers.add_parser("adapters", help="Manage local subscriptions (Grok, Codex, Claude, Kimi, Higgsfield MCP)")
+    ad_subs = p_ad.add_subparsers(dest="adapter_action", required=False)
+
+    p_ad_status = ad_subs.add_parser("status", help="Show all local adapters status")
+    p_ad_status.add_argument("--live", action="store_true", help="Perform live connectivity probes")
+    p_ad_status.add_argument("--json", action="store_true", help="Output JSON")
+    p_ad_status.set_defaults(func=cmd_adapters)
+
+    p_ad_set = ad_subs.add_parser("set-llm", help="Set preferred local LLM engine")
+    p_ad_set.add_argument("engine", choices=["auto", "grok", "codex", "claude", "kimi"], help="Preferred engine")
+    p_ad_set.add_argument("--json", action="store_true", help="Output JSON")
+    p_ad_set.set_defaults(func=cmd_adapters)
+
+    p_ad_test = ad_subs.add_parser("test-llm", help="Test a local LLM CLI connection")
+    p_ad_test.add_argument("engine", nargs="?", choices=["grok", "codex", "claude", "kimi"], help="Engine to test")
+    p_ad_test.add_argument("--json", action="store_true", help="Output JSON")
+    p_ad_test.set_defaults(func=cmd_adapters)
+
+    p_ad_mcp = ad_subs.add_parser("config-mcp", help="Configure Higgsfield MCP subscription")
+    p_ad_mcp.add_argument("--enable", action="store_true", help="Enable Higgsfield MCP")
+    p_ad_mcp.add_argument("--disable", action="store_true", help="Disable Higgsfield MCP")
+    p_ad_mcp.add_argument("--transport", choices=["stdio", "sse"], help="MCP transport protocol")
+    p_ad_mcp.add_argument("--command", help="Stdio command line")
+    p_ad_mcp.add_argument("--endpoint", help="SSE/HTTP URL endpoint")
+    p_ad_mcp.add_argument("--image-tool", help="Custom image tool name")
+    p_ad_mcp.add_argument("--video-tool", help="Custom video tool name")
+    p_ad_mcp.add_argument("--json", action="store_true", help="Output JSON")
+    p_ad_mcp.set_defaults(func=cmd_adapters)
+
+    p_ad_test_mcp = ad_subs.add_parser("test-mcp", help="Test Higgsfield MCP connection")
+    p_ad_test_mcp.add_argument("--json", action="store_true", help="Output JSON")
+    p_ad_test_mcp.set_defaults(func=cmd_adapters)
+    p_ad.set_defaults(func=cmd_adapters)
 
     # Question & Answer
     p_q = subparsers.add_parser("question", help="Run interactive discovery questionnaire")

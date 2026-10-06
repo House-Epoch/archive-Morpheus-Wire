@@ -331,6 +331,96 @@ ipcMain.handle('credentials:save', async (_event, creds) => {
   return { ok: true, path: CREDENTIALS_FILE };
 });
 
+// Adapters & Local Subscriptions IPC Handlers
+ipcMain.handle('adapters:getStatus', async (_event, live = false) => {
+  const pythonPath = findPython();
+  const repoRoot = path.resolve(__dirname, '../../..');
+  return new Promise((resolve) => {
+    const args = ['-m', 'cli.morpheus_cli', 'adapters', 'status', '--json'];
+    if (live) args.push('--live');
+    const proc = spawn(pythonPath, args, { cwd: repoRoot, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
+    let stdout = '';
+    proc.stdout.on('data', (d) => { stdout += d.toString(); });
+    proc.on('close', (code) => {
+      try {
+        resolve(JSON.parse(stdout));
+      } catch {
+        resolve({ ok: false, error: stdout || `Failed with code ${code}` });
+      }
+    });
+  });
+});
+
+ipcMain.handle('adapters:setLLM', async (_event, engine) => {
+  const pythonPath = findPython();
+  const repoRoot = path.resolve(__dirname, '../../..');
+  return new Promise((resolve) => {
+    const proc = spawn(pythonPath, ['-m', 'cli.morpheus_cli', 'adapters', 'set-llm', engine, '--json'], {
+      cwd: repoRoot,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+    });
+    let stdout = '';
+    proc.stdout.on('data', (d) => { stdout += d.toString(); });
+    proc.on('close', () => {
+      try { resolve(JSON.parse(stdout)); } catch { resolve({ ok: false, raw: stdout }); }
+    });
+  });
+});
+
+ipcMain.handle('adapters:testLLM', async (_event, engine) => {
+  const pythonPath = findPython();
+  const repoRoot = path.resolve(__dirname, '../../..');
+  return new Promise((resolve) => {
+    const proc = spawn(pythonPath, ['-m', 'cli.morpheus_cli', 'adapters', 'test-llm', engine, '--json'], {
+      cwd: repoRoot,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+    });
+    let stdout = '';
+    proc.stdout.on('data', (d) => { stdout += d.toString(); });
+    proc.on('close', () => {
+      try { resolve(JSON.parse(stdout)); } catch { resolve({ ok: false, raw: stdout }); }
+    });
+  });
+});
+
+ipcMain.handle('adapters:configMCP', async (_event, mcpOptions) => {
+  const pythonPath = findPython();
+  const repoRoot = path.resolve(__dirname, '../../..');
+  const args = ['-m', 'cli.morpheus_cli', 'adapters', 'config-mcp', '--json'];
+  if (mcpOptions.enabled === true) args.push('--enable');
+  if (mcpOptions.enabled === false) args.push('--disable');
+  if (mcpOptions.transport) args.push('--transport', mcpOptions.transport);
+  if (mcpOptions.command) args.push('--command', mcpOptions.command);
+  if (mcpOptions.endpoint) args.push('--endpoint', mcpOptions.endpoint);
+  if (mcpOptions.imageTool) args.push('--image-tool', mcpOptions.imageTool);
+  if (mcpOptions.videoTool) args.push('--video-tool', mcpOptions.videoTool);
+
+  return new Promise((resolve) => {
+    const proc = spawn(pythonPath, args, { cwd: repoRoot, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
+    let stdout = '';
+    proc.stdout.on('data', (d) => { stdout += d.toString(); });
+    proc.on('close', () => {
+      try { resolve(JSON.parse(stdout)); } catch { resolve({ ok: false, raw: stdout }); }
+    });
+  });
+});
+
+ipcMain.handle('adapters:testMCP', async () => {
+  const pythonPath = findPython();
+  const repoRoot = path.resolve(__dirname, '../../..');
+  return new Promise((resolve) => {
+    const proc = spawn(pythonPath, ['-m', 'cli.morpheus_cli', 'adapters', 'test-mcp', '--json'], {
+      cwd: repoRoot,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+    });
+    let stdout = '';
+    proc.stdout.on('data', (d) => { stdout += d.toString(); });
+    proc.on('close', () => {
+      try { resolve(JSON.parse(stdout)); } catch { resolve({ ok: false, raw: stdout }); }
+    });
+  });
+});
+
 app.whenReady().then(() => {
   session.defaultSession.webRequest.onBeforeRequest(
     { urls: ['*://*/api/projects/*/file/*', '*://*/api/projects/*/thumbnail/*', '*://*/bridge/projects/*/cover*'] },

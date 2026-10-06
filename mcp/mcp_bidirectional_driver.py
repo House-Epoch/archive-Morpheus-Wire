@@ -62,12 +62,23 @@ class BidirectionalLLMDriver:
         self.anthropic_key = os.environ.get("ANTHROPIC_API_KEY")
         self.openai_key = os.environ.get("OPENAI_API_KEY")
         self.kimi_key = os.environ.get("MOONSHOT_API_KEY") or os.environ.get("KIMI_API_KEY")
+        from pipeline.llm.local_cli_adapters import get_local_cli_manager
+        self.cli_manager = get_local_cli_manager()
 
     def resolve_provider(self) -> str:
         """Determines which provider route to activate."""
         env_pref = os.environ.get("MORPHEUS_LLM_DRIVER", "").lower()
-        if env_pref in {"claude", "chatgpt", "grok", "kimi", "mcp_host"}:
+        if env_pref in {"claude", "chatgpt", "grok", "kimi", "codex", "mcp_host", "local_cli"}:
             return env_pref
+
+        # Check if local CLI subscriptions are preferred or available
+        configured_pref = self.cli_manager.get_preferred_engine()
+        if configured_pref != "auto":
+            return f"local_cli_{configured_pref}"
+
+        active_cli = self.cli_manager.resolve_adapter()
+        if active_cli:
+            return f"local_cli_{active_cli.name}"
 
         if self.preferred_provider != "auto":
             return self.preferred_provider
@@ -89,16 +100,18 @@ class BidirectionalLLMDriver:
         return "grok"
 
     async def execute_reasoning(self, request: ReasoningRequest) -> ReasoningResponse:
-        """Executes a reasoning task, falling back to Grok 4.7 API if external subscription is unavailable."""
+        """Executes a reasoning task, prioritizing local CLI subscriptions before falling back to API."""
         provider = self.resolve_provider()
         logger.info("Executing reasoning task via provider: %s", provider)
 
         try:
-            if provider == "mcp_host" and self.mcp_endpoint:
+            if provider.startswith("local_cli") or provider in {"local_cli", "grok_cli", "codex_cli", "claude_cli", "kimi_cli"}:
+                return await self._execute_local_cli(request, provider)
+            elif provider == "mcp_host" and self.mcp_endpoint:
                 return await self._execute_mcp_host(request)
             elif provider == "claude" and self.anthropic_key:
                 return await self._execute_claude(request)
-            elif provider == "chatgpt" and self.openai_key:
+            elif (provider == "chatgpt" or provider == "codex") and self.openai_key:
                 return await self._execute_chatgpt(request)
             elif provider == "kimi" and self.kimi_key:
                 return await self._execute_kimi(request)
@@ -111,6 +124,35 @@ class BidirectionalLLMDriver:
                 exc,
             )
             return await self._execute_grok(request)
+
+    async def _execute_local_cli(self, request: ReasoningRequest, provider_hint: str) -> ReasoningResponse:
+        """Executes reasoning via host CLI tool (Grok, Codex, Claude, Kimi) at $0 cost."""
+        target_engine = None
+        if provider_hint.startswith("local_cli_"):
+            target_engine = provider_hint[len("local_cli_"):]
+
+        adapter = self.cli_manager.adapters.get(target_engine) if target_engine else self.cli_manager.resolve_adapter()
+        if not adapter:
+            raise RuntimeError(f"No suitable local CLI adapter available for {provider_hint}")
+
+        res = await adapter.execute_reasoning(
+            prompt=request.prompt,
+            system_instruction=request.system_instruction,
+            response_schema=request.response_schema,
+            timeout=60.0,
+        )
+
+        return ReasoningResponse(
+            content=res["content"],
+            parsed_json=res.get("parsed_json"),
+            provider=res.get("provider", adapter.name),
+            model=res.get("model", adapter.name),
+            is_native_subscription=True,
+            tokens_input=res.get("tokens_input", len(request.prompt) // 4),
+            tokens_output=res.get("tokens_output", len(res["content"]) // 4),
+            cost_usd=0.0,
+            cost_route=res.get("cost_route", f"local_cli_{adapter.name}"),
+        )
 
     async def _execute_mcp_host(self, request: ReasoningRequest) -> ReasoningResponse:
         """Invokes the connected host (Claude Desktop / ChatGPT / Grok / Kimi) via MCP endpoint."""

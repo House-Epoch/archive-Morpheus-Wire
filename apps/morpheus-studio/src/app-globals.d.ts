@@ -13,6 +13,18 @@ interface ElectronAPI {
   getCredentials: () => Promise<Record<string, string>>;
   saveCredentials: (creds: Record<string, string>) => Promise<{ ok: boolean; path: string }>;
   listLocalProjects: () => Promise<any[]>;
+  getAdaptersStatus: (live?: boolean) => Promise<any>;
+  setPreferredLLM: (engine: string) => Promise<{ ok: boolean; preferred_engine?: string }>;
+  testLLM: (engine: string) => Promise<{ ok: boolean; message: string; latency_ms?: number; [key: string]: any }>;
+  configHiggsfieldMCP: (options: {
+    enabled?: boolean;
+    transport?: string;
+    command?: string;
+    endpoint?: string;
+    imageTool?: string;
+    videoTool?: string;
+  }) => Promise<{ ok: boolean; config: any }>;
+  testHiggsfieldMCP: () => Promise<{ connected: boolean; message: string; latency_ms?: number; tools?: string[] }>;
   onPipelineProgress: (callback: (data: { event: string; message: string; percent: number }) => void) => () => void;
 }
 

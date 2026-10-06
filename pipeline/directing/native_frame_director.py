@@ -317,20 +317,40 @@ class NativeFrameDirector:
 
                     # 3. Generate Still
                     try:
-                        frame_input = FrameInput(
-                            frame_id=cid,
-                            prompt=prompt,
-                            reference_images=references,
-                            output_dir=self.project_dir,
-                            reference_mode="frame",
-                        )
-                        output = await handler.generate(frame_input)
-                        produced = getattr(output, "image_path", None)
+                        from pipeline.media.higgsfield_mcp_adapter import get_higgsfield_mcp_adapter
+                        mcp_adapter = get_higgsfield_mcp_adapter()
+                        produced_path = None
 
-                        if not produced or not Path(produced).is_file():
-                            raise RuntimeError(f"Frame generator returned no valid image: {getattr(output, 'error', 'unknown error')}")
+                        if mcp_adapter.is_enabled():
+                            try:
+                                if progress_callback:
+                                    progress_callback(f"Rendering frame #{seq}/{total} via Higgsfield MCP subscription...", percent)
+                                await mcp_adapter.generate_frame(
+                                    prompt=prompt,
+                                    aspect_ratio=context.aspect_ratio or "16:9",
+                                    references=references,
+                                    output_path=canonical_target,
+                                )
+                                produced_path = canonical_target
+                            except Exception as mcp_err:
+                                logger.warning("Higgsfield MCP frame generation failed (%s), falling back to handler.", mcp_err)
+                                produced_path = None
 
-                        produced_path = Path(produced).resolve()
+                        if not produced_path:
+                            frame_input = FrameInput(
+                                frame_id=cid,
+                                prompt=prompt,
+                                reference_images=references,
+                                output_dir=self.project_dir,
+                                reference_mode="frame",
+                            )
+                            output = await handler.generate(frame_input)
+                            produced = getattr(output, "image_path", None)
+
+                            if not produced or not Path(produced).is_file():
+                                raise RuntimeError(f"Frame generator returned no valid image: {getattr(output, 'error', 'unknown error')}")
+
+                            produced_path = Path(produced).resolve()
 
                         # Save to canonical and compat locations
                         if produced_path != canonical_target:

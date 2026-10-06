@@ -463,23 +463,45 @@ class NativeVideoDirector:
 
                     # 5. Generate Video Clip
                     try:
-                        clip_input = VideoClipInput(
-                            frame_id=cid,
-                            dialogue_text=dialogue_text,
-                            motion_prompt=motion_prompt,
-                            frame_image_path=still_path,
-                            reference_images=references,
-                            suggested_duration=duration,
-                            media_style=self._resolve_media_style(context.media_style),
-                            output_dir=self.project_dir,
-                        )
-                        output = await handler.generate(clip_input)
-                        produced = getattr(output, "video_path", None)
+                        from pipeline.media.higgsfield_mcp_adapter import get_higgsfield_mcp_adapter
+                        mcp_adapter = get_higgsfield_mcp_adapter()
+                        produced_path = None
 
-                        if not produced or not Path(produced).is_file():
-                            raise RuntimeError(f"Video generator returned no valid clip: {getattr(output, 'error', 'unknown error')}")
+                        if mcp_adapter.is_enabled():
+                            try:
+                                if progress_callback:
+                                    progress_callback(f"Rendering clip #{seq}/{total} via Higgsfield MCP subscription...", percent)
+                                await mcp_adapter.generate_video_clip(
+                                    prompt=motion_prompt,
+                                    frame_image_path=still_path,
+                                    references=references,
+                                    suggested_duration=duration,
+                                    media_style=self._resolve_media_style(context.media_style),
+                                    output_path=canonical_target,
+                                )
+                                produced_path = canonical_target
+                            except Exception as mcp_err:
+                                logger.warning("Higgsfield MCP video generation failed (%s), falling back to handler.", mcp_err)
+                                produced_path = None
 
-                        produced_path = Path(produced).resolve()
+                        if not produced_path:
+                            clip_input = VideoClipInput(
+                                frame_id=cid,
+                                dialogue_text=dialogue_text,
+                                motion_prompt=motion_prompt,
+                                frame_image_path=still_path,
+                                reference_images=references,
+                                suggested_duration=duration,
+                                media_style=self._resolve_media_style(context.media_style),
+                                output_dir=self.project_dir,
+                            )
+                            output = await handler.generate(clip_input)
+                            produced = getattr(output, "video_path", None)
+
+                            if not produced or not Path(produced).is_file():
+                                raise RuntimeError(f"Video generator returned no valid clip: {getattr(output, 'error', 'unknown error')}")
+
+                            produced_path = Path(produced).resolve()
 
                         # Save to canonical and compat locations
                         if produced_path != canonical_target:
