@@ -151,7 +151,7 @@ USER_PROJECT_APPROVAL_COLUMNS = {
     "videoApprovedAt": "video_approved_at",
 }
 USER_PROJECT_SELECT_COLUMNS = (
-    "id,ulid,owner_user_id,owner_email,name,description,status,progress,concept,"
+    "id,ulid,owner_user_id,owner_email,name,metadata_revision,description,status,progress,concept,"
     "manifest_summary,cover_image_url,storage_prefix,current_gate,skeleton_approved_at,"
     "pre_assets_approved_at,references_approved_at,script_approved_at,timeline_approved_at,"
     "video_approved_at,created_at,updated_at,last_opened_at"

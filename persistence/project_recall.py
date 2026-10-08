@@ -13,7 +13,7 @@ import httpx
 from core.project_recall import RecallError, _logical_parts, identifier
 from persistence.assets.core import _storage_safe_object_path
 
-_PROJECT_COLUMNS = "id,owner_user_id,name,status,storage_prefix,created_at,updated_at"
+_PROJECT_COLUMNS = "id,owner_user_id,name,metadata_revision,status,storage_prefix,created_at,updated_at"
 _ASSET_COLUMNS = "id,project_id,logical_path,content_type,checksum_sha256,storage_bucket,storage_object_path,updated_at"
 
 

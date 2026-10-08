@@ -429,8 +429,9 @@ def test_bridge_create_project_retry_reuses_identity_and_complete_scaffold(
     first = asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=deps))
     second = asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=deps))
 
-    assert first == second
-    assert len(calls["upserts"]) == 5
+    assert first["name"] == second["name"] == "Stable"
+    assert second["id"] == project_dir.name
+    assert len(calls["upserts"]) == 3
     assert {entry[0][2] for entry in calls["upserts"]} == {project_dir.name}
     row = calls["durable_project_rows"][project_dir.name]
     assert row["manifest_summary"]["creationContract"]["state"] == "ready"
@@ -745,83 +746,46 @@ def test_project_creation_failure_stays_creating_and_retry_reaches_ready(
     assert len(recovered["manifest_summary"]["creationContract"]["confirmedAssets"]) == 2
 
 
-def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
-    calls: dict[str, Any] = {}
+def test_bridge_update_project_refuses_legacy_name_only_patch_before_replica_or_persistence(tmp_path: Path):
+    from starlette.requests import Request
 
-    class Request:
-        async def json(self) -> dict[str, Any]:
-            return {"name": "Renamed Project", "status": "ignored"}
-
-    class Persistence:
-        async def update_project_listing_fields(self, project_id: str, patch: dict[str, Any]) -> None:
-            calls["project_id"] = project_id
-            calls["patch"] = patch
-
-    async def require_authenticated_user(_request):
-        return {"id": "owner_1"}
-
-    async def resolve_authorized_project_dir(owner_user_id: str, project_id: str):
-        calls["resolved"] = [(owner_user_id, project_id)]
-        return tmp_path / owner_user_id / project_id
-
-    deps = _deps(
-        tmp_path,
-        calls,
-        require_authenticated_user=require_authenticated_user,
-        resolve_authorized_project_dir=resolve_authorized_project_dir,
-        get_projects_persistence=lambda _client: Persistence(),
-    )
-
-    result = asyncio.run(
-        gateway_bridge_projects.bridge_update_project(
-            "project_1",
-            Request(),
-            deps=deps,
-        )
-    )
-
-    assert result == {"updated": "project_1", "patch": {"name": "Renamed Project"}}
-    assert calls == {
-        "resolved": [("owner_1", "project_1")],
-        "project_id": "project_1",
-        "patch": {"name": "Renamed Project"},
-    }
+    calls = {}
+    async def authenticate(_request):
+        return {"id": "c4f6ab08-3252-4d70-aa7e-49d09c2e82cb"}
+    async def receive():
+        return {"type": "http.request", "body": b'{"name":"Legacy rename"}', "more_body": False}
+    def forbidden(_client):
+        raise AssertionError("Legacy rename must not reach persistence")
+    request = Request({"type": "http", "method": "PATCH", "path": "/bridge/projects/project_1",
+                       "headers": [(b"content-type", b"application/json")]}, receive)
+    deps = _deps(tmp_path, calls, require_authenticated_user=authenticate, get_projects_persistence=forbidden)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(gateway_bridge_projects.bridge_update_project("project_1", request, deps=deps))
+    assert error.value.status_code == 428
+    assert error.value.detail["code"] == "project_metadata_precondition_required"
+    assert not calls.get("resolved")
 
 
-def test_bridge_update_project_sanitizes_persistence_failure(tmp_path: Path) -> None:
-    class Request:
-        async def json(self) -> dict[str, Any]:
-            return {"name": "Renamed Project"}
+def test_bridge_update_project_sanitizes_configuration_failure_and_retains_command(tmp_path: Path):
+    from starlette.requests import Request
 
-    class Persistence:
-        async def update_project_listing_fields(self, _project_id: str, _patch: dict[str, Any]) -> None:
-            raise RuntimeError("Traceback /private/owner/project token=super-secret")
-
-    deps = _deps(
-        tmp_path,
-        {},
-        get_projects_persistence=lambda _client: Persistence(),
-    )
-
-    with pytest.raises(HTTPException) as exc_info:
-        asyncio.run(
-            gateway_bridge_projects.bridge_update_project(
-                "project_1",
-                Request(),
-                deps=deps,
-            )
-        )
-
-    assert exc_info.value.status_code == 502
-    assert exc_info.value.detail == {
-        "code": "project_update_failed",
-        "message": "Project changes could not be saved.",
-        "state": "failed",
-        "action": "retry",
-        "retryable": True,
-    }
-    assert "super-secret" not in repr(exc_info.value.detail)
-    assert "/private/owner" not in repr(exc_info.value.detail)
+    async def authenticate(_request):
+        return {"id": "c4f6ab08-3252-4d70-aa7e-49d09c2e82cb"}
+    body = json.dumps({"command_id": "424d6c81-5ec2-4fce-a8b7-ce2c3dfd8185",
+                       "expected_metadata_revision": 0, "name": "Reviewed title"}).encode()
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+    def failed(_client):
+        raise RuntimeError("Traceback /private/owner/project token=super-secret")
+    request = Request({"type": "http", "method": "PATCH", "path": "/bridge/projects/project_1",
+                       "headers": [(b"content-type", b"application/json")]}, receive)
+    deps = _deps(tmp_path, {}, require_authenticated_user=authenticate, get_projects_persistence=failed)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(gateway_bridge_projects.bridge_update_project("project_1", request, deps=deps))
+    assert error.value.status_code == 503
+    assert error.value.detail["code"] == "project_metadata_contract_unavailable"
+    assert error.value.detail["command_id"] == "424d6c81-5ec2-4fce-a8b7-ce2c3dfd8185"
+    assert "super-secret" not in repr(error.value.detail) and "/private/owner" not in repr(error.value.detail)
 
 
 def test_summary_from_row_does_not_fabricate_missing_cover_url(tmp_path: Path) -> None:
@@ -2561,7 +2525,8 @@ def test_bridge_list_projects_id_filter_reaches_beyond_the_first_page(tmp_path: 
         for index in range(1, 31)
     ]
 
-    async def fetch_user_projects_rows(_owner_user_id: str):
+    async def fetch_user_projects_rows(_owner_user_id: str, *, fresh: bool = False):
+        assert fresh is True  # Explicit project recall bypasses the directory cache.
         return [dict(row) for row in rows]
 
     deps = _deps(tmp_path, calls, fetch_user_projects_rows=fetch_user_projects_rows)
@@ -2649,7 +2614,7 @@ def test_bridge_list_projects_builds_disk_summaries_off_the_loop_and_reuses_them
     project_dir = tmp_path / "owner_1" / "project_1"
     project_dir.mkdir(parents=True)
     (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
-    row = {"id": "project_1", "name": "Project One", "status": "ready", "progress": 80, "updated_at": "2026-09-02T00:00:00Z"}
+    row = {"id": "project_1", "name": "Project One", "status": "ready", "progress": 80, "updated_at": "2026-09-02T00:00:00Z", "metadata_revision": 9}
     builds: list[str] = []
     loop_thread = threading.get_ident()
 
@@ -2665,8 +2630,12 @@ def test_bridge_list_projects_builds_disk_summaries_off_the_loop_and_reuses_them
 
     first = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
     second = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
-    assert first["items"][0]["name"] == "From disk"
-    assert second["items"][0]["name"] == "From disk"
+    assert first["items"][0]["name"] == "Project One"
+    assert second["items"][0]["name"] == "Project One"
+    assert first["items"][0]["metadataRevision"] == 9
+    assert second["items"][0]["metadataRevision"] == 9
+    # The cached source summary still builds once off-loop; display metadata
+    # comes from its canonical row on each response.
     # built once, in a worker thread, then served from the cache
     assert builds == ["project_1@True"]
 
@@ -2713,3 +2682,182 @@ def test_bridge_list_projects_falls_back_to_the_row_when_a_disk_summary_is_slow(
     assert item["progress"] == 42
     assert "bridge_list_projects_summary_timeout" in logs
     gateway_bridge_projects._summary_cache.clear()
+
+def _metadata_creation_receipt_fixture(*, legacy=False, state="ready"):
+    from core.ulid import deterministic_ulid
+
+    request_id = "metadata-replay-contract"
+    project_id = "project_" + deterministic_ulid(f"owner_1:{request_id}").lower()
+    payload = gateway_bridge_projects.BridgeCreateProjectRequest(
+        name="Original launch name", creationRequestId=request_id, beatBudget=12, frameBudget=1,
+    )
+    inputs = {
+        "name": "Original launch name", "description": "", "creativityLevel": "balanced",
+        "projectScopes": ["film"], "beatBudget": "12" if legacy else 1,
+        "frameBudget": "1" if legacy else 1, "mediaStyle": "live_clear", "seedFile": None,
+    }
+    fingerprint = hashlib.sha256(json.dumps(
+        inputs, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")).hexdigest()
+    contract = {
+        "version": "morpheus.project_creation/v1", "requestId": request_id,
+        "requestFingerprint": fingerprint, "inputs": inputs, "state": state,
+        "confirmedAssets": [{
+            "logicalPath": rel, "assetId": "confirmed-" + str(index), "bucket": "assets",
+            "objectPath": f"owner_1/{project_id}/{rel}", "sha256": "a" * 64, "byteSize": 2,
+        } for index, rel in enumerate(("project_manifest.json", "source_files/onboarding_config.json"))]
+        if state == "ready" else [],
+    }
+    row = {
+        "id": project_id, "owner_user_id": "owner_1", "name": "Current renamed title",
+        "description": "Current description", "status": "script_review", "progress": 53,
+        "metadata_revision": 7, "concept": {"projectName": "Original launch name", "frameBudget": 72 if legacy else 1},
+        "manifest_summary": {"creationContract": contract},
+    }
+    return payload, row
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_ready_creation_replay_reads_current_name_without_balance_scratch_storage_or_row_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy: bool,
+) -> None:
+    payload, row = _metadata_creation_receipt_fixture(legacy=legacy)
+    before = json.dumps(row, sort_keys=True)
+    calls = {"durable_project_rows": {row["id"]: row}}
+
+    async def unexpected_async(*args, **kwargs):
+        raise AssertionError("Accepted creation replay must not repeat setup or touch balance")
+
+    def unexpected_sync(*args, **kwargs):
+        raise AssertionError("Accepted creation replay must not read scratch or touch storage")
+
+    monkeypatch.setattr(gateway_bridge_projects, "require_project_open_balance", unexpected_async)
+    monkeypatch.setattr(gateway_bridge_projects.asyncio, "create_subprocess_exec", unexpected_async)
+    deps = _deps(tmp_path, calls, build_project_summary_scoped=unexpected_sync,
+                 get_assets_persistence=unexpected_sync, upsert_user_project_row=unexpected_async)
+    first = asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=deps))
+    second = asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=deps))
+    assert first == second
+    assert first["id"] == row["id"]
+    assert first["name"] == "Current renamed title"
+    assert first["status"] == "script_review" and first["progress"] == 53
+    assert not (tmp_path / "owner_1").exists()
+    assert json.dumps(row, sort_keys=True) == before
+    assert not calls.get("description_updates") and not calls.get("writes")
+
+
+@pytest.mark.parametrize("damage", ["owner", "missing_contract", "request_id", "fingerprint", "inputs", "ready_assets"])
+def test_creation_replay_refuses_unverified_identity_without_modifying_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str,
+) -> None:
+    payload, row = _metadata_creation_receipt_fixture()
+    contract = row["manifest_summary"]["creationContract"]
+    if damage == "owner":
+        row["owner_user_id"] = "another-owner"
+    elif damage == "missing_contract":
+        row["manifest_summary"] = {}
+    elif damage == "request_id":
+        contract["requestId"] = "another-request"
+    elif damage == "fingerprint":
+        contract["requestFingerprint"] = "0" * 64
+    elif damage == "inputs":
+        contract["inputs"]["name"] = "Silently changed intake"
+    elif damage == "ready_assets":
+        contract["confirmedAssets"] = []
+    before = json.dumps(row, sort_keys=True)
+    calls = {"durable_project_rows": {row["id"]: row}}
+
+    async def unexpected_balance(*args, **kwargs):
+        raise AssertionError("Unverified identity must be rejected before balance/setup")
+
+    monkeypatch.setattr(gateway_bridge_projects, "require_project_open_balance", unexpected_balance)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=_deps(tmp_path, calls)))
+    assert error.value.status_code == 409
+    assert json.dumps(row, sort_keys=True) == before
+    assert not calls.get("upserts") and not calls.get("writes")
+    assert not (tmp_path / "owner_1").exists()
+
+
+@pytest.mark.parametrize("state", ["creating", "failed"])
+def test_incomplete_creation_retry_retains_launch_name_and_current_display_name_separately(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str,
+) -> None:
+    payload, row = _metadata_creation_receipt_fixture(state=state)
+    original_inputs = json.loads(json.dumps(row["manifest_summary"]["creationContract"]["inputs"]))
+    calls = {"durable_project_rows": {row["id"]: row}}
+    balance_calls = []
+
+    async def allow_balance(*args, **kwargs):
+        balance_calls.append((args, kwargs))
+        return {"allowed": True}
+
+    monkeypatch.setattr(gateway_bridge_projects, "require_project_open_balance", allow_balance)
+    script = tmp_path / "scripts" / "create_project.py"
+    script.parent.mkdir()
+    script.write_text(
+        "import json, os, pathlib, sys\n"
+        "args=sys.argv[1:]; name=args[args.index('--name')+1]\n"
+        "project=pathlib.Path(os.environ['MORPHEUSWIRE_PROJECTS_ROOT'])/args[args.index('--id')+1]\n"
+        "(project/'source_files').mkdir(parents=True)\n"
+        "content=json.dumps({'projectName':name})\n"
+        "(project/'project_manifest.json').write_text(content, encoding='utf-8')\n"
+        "(project/'source_files'/'onboarding_config.json').write_text(content, encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+
+    def launch_summary(owner_id, project_id):
+        manifest = json.loads((tmp_path / owner_id / project_id / "project_manifest.json").read_text(encoding="utf-8"))
+        return {"id": project_id, "name": manifest["projectName"], "description": "", "status": "created", "progress": 0}
+
+    result = asyncio.run(gateway_bridge_projects.bridge_create_project(
+        payload, object(), deps=_deps(tmp_path, calls, build_project_summary_scoped=launch_summary),
+    ))
+    assert result["name"] == "Current renamed title"
+    assert len(balance_calls) == 1
+    assert all(entry[1]["name"] == "Current renamed title" for entry in calls["upserts"])
+    after = calls["durable_project_rows"][row["id"]]
+    assert after["manifest_summary"]["creationContract"]["inputs"] == original_inputs
+    assert after["manifest_summary"]["creationContract"]["state"] == "ready"
+    project_dir = tmp_path / "owner_1" / row["id"]
+    for rel in ("project_manifest.json", "source_files/onboarding_config.json"):
+        assert json.loads((project_dir / rel).read_text(encoding="utf-8"))["projectName"] == "Original launch name"
+
+@pytest.mark.parametrize("field,bad_value", [
+    ("assetId", None), ("assetId", " "), ("bucket", ""), ("objectPath", None),
+    ("objectPath", "bad\x00reference"), ("sha256", "g" * 64), ("sha256", "a" * 63),
+    ("byteSize", -1), ("byteSize", True), ("byteSize", "2"), ("byteSize", 1.5),
+])
+def test_ready_creation_replay_refuses_malformed_required_asset_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str, bad_value: Any,
+) -> None:
+    payload, row = _metadata_creation_receipt_fixture()
+    row["manifest_summary"]["creationContract"]["confirmedAssets"][0][field] = bad_value
+    before = json.dumps(row, sort_keys=True)
+    calls = {"durable_project_rows": {row["id"]: row}}
+
+    async def unexpected_balance(*args, **kwargs):
+        raise AssertionError("Unverified accepted evidence must not re-enter creation")
+
+    monkeypatch.setattr(gateway_bridge_projects, "require_project_open_balance", unexpected_balance)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=_deps(tmp_path, calls)))
+    assert error.value.status_code == 409
+    assert "reconciliation" in str(error.value.detail)
+    assert json.dumps(row, sort_keys=True) == before
+    assert not calls.get("upserts") and not calls.get("writes")
+    assert not (tmp_path / "owner_1").exists()
+
+
+def test_ready_creation_replay_refuses_duplicate_required_asset_receipts(tmp_path: Path):
+    payload, row = _metadata_creation_receipt_fixture()
+    assets = row["manifest_summary"]["creationContract"]["confirmedAssets"]
+    assets.append({**assets[0], "assetId": "competing-receipt"})
+    before = json.dumps(row, sort_keys=True)
+    calls = {"durable_project_rows": {row["id"]: row}}
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(gateway_bridge_projects.bridge_create_project(payload, object(), deps=_deps(tmp_path, calls)))
+    assert error.value.status_code == 409
+    assert "reconciliation" in str(error.value.detail)
+    assert json.dumps(row, sort_keys=True) == before
+    assert not calls.get("upserts") and not calls.get("writes")

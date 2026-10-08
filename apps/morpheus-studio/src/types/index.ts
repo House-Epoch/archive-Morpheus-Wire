@@ -214,6 +214,8 @@ export const MEDIA_STYLES: { id: MediaStyle; name: string; description: string; 
 
 export interface Project {
   id: string;
+  /** Observed shared display-metadata revision; absent means writes are unavailable. */
+  metadataRevision?: number | null;
   ulid?: string | null;
   name: string;
   description: string;

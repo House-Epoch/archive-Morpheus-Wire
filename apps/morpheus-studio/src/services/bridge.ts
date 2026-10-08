@@ -2,6 +2,7 @@ import { assertCloudProjectSurface, isLocalProjectSurfaceError } from './project
 import { fetchWithTimeout, withSupportRef } from '../lib/fetchWithTimeout';
 import { notifySessionLost } from '../lib/sessionLoss';
 import type { Project } from '../types';
+import { isCanonicalProjectName, isMetadataRevision, isServerTimestamp } from '../lib/projectMetadata';
 import {
   configureBackendBaseForProject,
   markProjectRuntimeSelectStarted,
@@ -11,6 +12,9 @@ import type {
   BridgeBackendState,
   BridgeCreateProjectRequest,
   BridgeProjectSummary,
+  ProjectRenameCommand,
+  ProjectRenameResult,
+  ProjectCommandReadResult,
 } from '../types/bridge';
 
 const bridgeBaseUrl = (() => {
@@ -63,6 +67,17 @@ function shouldAttachBridgeAccessToken(pathname: string): boolean {
     /^\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(pathname) ||
     /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(pathname)
   );
+}
+
+export class BridgeRequestError extends Error {
+  readonly status: number;
+  readonly detail: Record<string, unknown> | null;
+  constructor(message: string, status: number, detail: Record<string, unknown> | null) {
+    super(message);
+    this.name = 'BridgeRequestError';
+    this.status = status;
+    this.detail = detail;
+  }
 }
 
 function bridgeFailureMessage(payload: unknown, status: number): string {
@@ -187,8 +202,12 @@ async function bridgeFetchUnchecked<T>(path: string, options: RequestInit = {}, 
       }
     }
     let detail = `HTTP ${response.status}`;
+    let problem: Record<string, unknown> | null = null;
     try {
       const payload = await response.json();
+      if (payload?.detail && typeof payload.detail === 'object' && !Array.isArray(payload.detail)) {
+        problem = payload.detail as Record<string, unknown>;
+      }
       detail = bridgeFailureMessage(payload, response.status);
     } catch (error) {
       if (isLocalProjectSurfaceError(error)) throw error;
@@ -199,7 +218,7 @@ async function bridgeFetchUnchecked<T>(path: string, options: RequestInit = {}, 
         // Ignore secondary parsing failures.
       }
     }
-    throw new Error(withSupportRef(detail, response));
+    throw new BridgeRequestError(withSupportRef(detail, response), response.status, problem);
   }
 
   if (response.status === 204) {
@@ -221,6 +240,7 @@ function toProject(summary: BridgeProjectSummary): Project {
   const lastOpenedAt = summary.lastOpenedAt ? new Date(summary.lastOpenedAt) : null;
   return {
     id: summary.id,
+    ...(isMetadataRevision(summary.metadataRevision) ? { metadataRevision: summary.metadataRevision } : {}),
     name: summary.name,
     description: summary.description,
     status: (summary.status as Project['status']) || 'draft',
@@ -510,17 +530,32 @@ export const bridgeService = {
     return localProject;
   },
 
-  async updateProject(projectId: string, patch: Pick<Partial<Project>, 'name'>): Promise<{
-    updated: string;
-    patch: Record<string, unknown>;
-  }> {
-    return bridgeFetch<{ updated: string; patch: Record<string, unknown> }>(
+  async updateProject(projectId: string, command: ProjectRenameCommand): Promise<ProjectRenameResult> {
+    return bridgeFetch<ProjectRenameResult>(
       `/bridge/projects/${encodeURIComponent(projectId)}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      },
+      { method: 'PATCH', body: JSON.stringify(command) },
+      false, // Explicit recovery retains the same command; no hidden mutation retry.
     );
+  },
+
+  async getProjectCommand(projectId: string, commandId: string): Promise<ProjectCommandReadResult> {
+    return bridgeFetch<ProjectCommandReadResult>(
+      `/bridge/projects/${encodeURIComponent(projectId)}/commands/${encodeURIComponent(commandId)}`,
+    );
+  },
+
+  async getProjectMetadata(projectId: string): Promise<Project | null> {
+    const qs = new URLSearchParams({ id: projectId, limit: '1' }).toString();
+    const payload = await bridgeFetch<{ items: BridgeProjectSummary[] }>(`/bridge/projects?${qs}`);
+    if (!Array.isArray(payload?.items)) throw new Error('The current project metadata could not be verified.');
+    const rows = payload.items.filter(item => item?.id === projectId);
+    if (rows.length === 0) return null;
+    if (rows.length !== 1 || !isMetadataRevision(rows[0].metadataRevision)
+        || !isCanonicalProjectName(rows[0].name) || !isServerTimestamp(rows[0].updatedAt)) {
+      throw new Error('The current project metadata could not be verified.');
+    }
+    // Metadata review must never use getProject's cached/local fallback.
+    return toProject(rows[0]);
   },
 
   async getProjectNotify(projectId: string): Promise<{

@@ -39,6 +39,11 @@ import {
   type ProjectDeleteOutcome,
 } from '../lib/projectDeleteQueue';
 import { useOverlayLock } from '../hooks/useOverlayLock';
+import { isMetadataRevision, mergeProjectMetadata, mergeProjectListMetadata } from '../lib/projectMetadata';
+import {
+  pendingProjectRename, isProjectRenameRunning, renameProject, retryProjectRename, reconcileProjectRename, reviewProjectRename,
+  subscribeProjectRenames, type ObservedProjectMetadata, type PendingProjectRename,
+} from '../services/projectRename';
 
 const HOME_SPLASH_MIN_DURATION_MS = 3500;
 const HOME_SPLASH_SESSION_KEY = 'morpheus-home-splash-seen';
@@ -240,6 +245,10 @@ export function HomeScreen() {
   useOverlayLock('local-adapters', showAdaptersModal);
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [renameSupersedesCommandId, setRenameSupersedesCommandId] = useState<string | undefined>();
+  const renameSubmitting = useRef(new Set<string>());
+  const [, setRenameStateVersion] = useState(0);
+  useEffect(() => subscribeProjectRenames(() => setRenameStateVersion(value => value + 1)), []);
   const [uploadingCoverId, setUploadingCoverId] = useState<string | null>(null);
   const [regeneratingCoverId, setRegeneratingCoverId] = useState<string | null>(null);
   const [coverDragOverId, setCoverDragOverId] = useState<string | null>(null);
@@ -250,43 +259,67 @@ export function HomeScreen() {
 
   const patchListedProject = useCallback((projectId: string, patch: Partial<Project>) => {
     const apply = (list: Project[]) =>
-      list.map((project) => (project.id === projectId ? { ...project, ...patch } : project));
+      list.map((project) => (project.id === projectId && !project.localPath
+        ? mergeProjectMetadata(project, { ...project, ...patch }) : project));
     setDisplayProjects(apply);
     setRecentOpenedProjects(apply);
     useMorpheusStore.setState((state) => ({
       projects: apply(state.projects),
       currentProject:
-        state.currentProject?.id === projectId
-          ? { ...state.currentProject, ...patch }
+        state.currentProject?.id === projectId && !state.currentProject.localPath
+          ? mergeProjectMetadata(state.currentProject, { ...state.currentProject, ...patch })
           : state.currentProject,
     }));
   }, []);
 
-  const handleRenameProject = useCallback(
-    (project: Project) => {
-      if (project.localPath) { toast.error('Local project editing is not available in this build.'); return; }
-      const projectId = project.id;
-      const draft = renameDraft.trim();
-      const previous = project;
-      setRenamingProjectId(null);
-      setRenameDraft('');
-      if (!draft || previous?.name === draft) {
-        return;
+  const applyConfirmedRename = useCallback((metadata: ObservedProjectMetadata) => {
+    patchListedProject(metadata.id, { name: metadata.name, metadataRevision: metadata.metadataRevision,
+      updatedAt: metadata.updatedAt });
+  }, [patchListedProject]);
+
+  const handleRenameProject = useCallback((project: Project) => {
+    if (project.localPath) { toast.error('Local project editing is not available in this build.'); return; }
+    if (renameSubmitting.current.has(project.id)) return;
+    const draft = renameDraft.replace(/^ +| +$/g, '');
+    const supersedesCommandId = renameSupersedesCommandId;
+    setRenameSupersedesCommandId(undefined);
+    setRenamingProjectId(null);
+    setRenameDraft('');
+    if (!draft || project.name === draft) return;
+    renameSubmitting.current.add(project.id);
+    // Keep the observed name until a verified command result arrives. The
+    // saved proposal remains separate and survives uncertain transport outcomes.
+    void Promise.resolve().then(() => renameProject(project, draft, supersedesCommandId)).then(applyConfirmedRename)
+      .catch(error => toast.error('Rename needs attention', {
+        description: error instanceof Error ? error.message : 'Check the saved rename before trying again.',
+      })).finally(() => renameSubmitting.current.delete(project.id));
+  }, [applyConfirmedRename, renameDraft, renameSupersedesCommandId]);
+
+  const handleRenameRecovery = useCallback(async (project: Project) => {
+    if (project.localPath) return;
+    try {
+      const pending = pendingProjectRename(project.id);
+      if (!pending) return;
+      if (pending.phase === 'conflict' || pending.phase === 'rejected') {
+        const reviewed = await reviewProjectRename(project.id);
+        applyConfirmedRename({ id: reviewed.project.id, name: reviewed.project.name,
+          metadataRevision: reviewed.project.metadataRevision!, updatedAt: reviewed.project.updatedAt });
+        setRenameDraft(reviewed.draft);
+        setRenameSupersedesCommandId(reviewed.supersedesCommandId);
+        setRenamingProjectId(project.id);
+        return; // Review never submits or silently rebases the old command.
       }
-      // Optimistic: the namebar updates now. The PATCH is a background job.
-      patchListedProject(projectId, { name: draft });
-      void bridgeService.updateProject(projectId, { name: draft }).catch((err) => {
-        console.error('rename failed:', err);
-        if (previous) {
-          patchListedProject(projectId, { name: previous.name });
-        }
-        toast.error('Could not rename this project', {
-          description: err instanceof Error ? err.message : 'Try again in a moment.',
-        });
+      const metadata = pending.phase === 'retry'
+        ? await retryProjectRename(project.id)
+        : await reconcileProjectRename(project.id);
+      if (metadata) applyConfirmedRename(metadata);
+      else toast.info('No accepted rename was found. Retry will use the saved command.');
+    } catch (error) {
+      toast.error('Rename needs attention', {
+        description: error instanceof Error ? error.message : 'Keep the saved rename for recovery.',
       });
-    },
-    [displayProjects, patchListedProject, recentOpenedProjects, renameDraft],
-  );
+    }
+  }, [applyConfirmedRename]);
 
   const applyCoverResult = useCallback(
     (projectId: string, result: { coverImageUrl?: string | null; coverSummary?: string | null }) => {
@@ -511,7 +544,7 @@ export function HomeScreen() {
         ]);
         if (!cancelled) {
           setIsLocalFileMode(Boolean(bridgeService.isLocalMode?.()));
-          setDisplayProjects(withoutPendingDeletes(page.items));
+          setDisplayProjects(previous => mergeProjectListMetadata(previous, withoutPendingDeletes(page.items)));
           setProjectListTotal(page.total);
           const recentCandidates = withoutPendingDeletes(recentPage.items);
           // Older projects predate the durable last_opened_at column. The
@@ -524,7 +557,7 @@ export function HomeScreen() {
           const recents = explicitlyOpened.length > 0
             ? explicitlyOpened
             : recentCandidates.slice(0, RECENT_PROJECT_LIMIT);
-          setRecentOpenedProjects(recents);
+          setRecentOpenedProjects(previous => mergeProjectListMetadata(previous, recents));
           // Take the headline card from the server's ordering too, not from
           // localStorage. `last_opened_at` is stamped by the select route
           // (mark_opened=True) on EVERY open, however the project was reached;
@@ -1109,6 +1142,11 @@ export function HomeScreen() {
     const isCoverBusy = isUploading || isRegeneratingCover;
     const isDragOver = coverDragOverId === project.id;
     const isRenaming = renamingProjectId === project.id;
+    let pendingRename: PendingProjectRename | null = null;
+    let renameRunning = false;
+    if (!project.localPath) {
+      try { pendingRename = pendingProjectRename(project.id); renameRunning = isProjectRenameRunning(project.id); } catch { /* no authenticated journal scope */ }
+    }
     const isSelected = selectedProjectIds.has(project.id);
     const pipelineAttention = projectPipelineAttention(project);
     return (
@@ -1198,6 +1236,7 @@ export function HomeScreen() {
                 } else if (e.key === 'Escape') {
                   setRenamingProjectId(null);
                   setRenameDraft('');
+                  setRenameSupersedesCommandId(undefined);
                 }
               }}
               onBlur={() => handleRenameProject(project)}
@@ -1206,6 +1245,19 @@ export function HomeScreen() {
             <span className="directory-project-card-title">{projectDisplayName(project)}</span>
           )}
         </div>
+
+        {pendingRename ? (
+          <div role="status" data-testid={`project-rename-pending-${project.id}`}>
+            <span>{pendingRename.phase === 'conflict' ? 'Name changed elsewhere.'
+              : pendingRename.phase === 'rejected' ? 'Rename was not accepted.'
+              : pendingRename.phase === 'retry' ? 'Saved rename is ready to retry.' : 'Rename result needs checking.'}</span>
+            <button type="button" disabled={renameRunning} onClick={() => void handleRenameRecovery(project)}
+              data-testid={`project-rename-recovery-${project.id}`}>
+              {pendingRename.phase === 'conflict' || pendingRename.phase === 'rejected' ? 'Review name'
+                : pendingRename.phase === 'retry' ? 'Retry rename' : 'Check rename'}
+            </button>
+          </div>
+        ) : null}
 
         {/* Manage-mode overlay — appears over each card when manage
             projects is on. Edit, Delete, Share link, Upload/regenerate cover. */}
@@ -1234,8 +1286,10 @@ export function HomeScreen() {
                 // Don't seed the rename input with an id-as-name fallback —
                 // the user should type a real name, not edit "proj_…".
                 setRenameDraft(project.name === project.id ? '' : project.name);
+                setRenameSupersedesCommandId(undefined);
               }}
-              title="Rename project"
+              disabled={Boolean(pendingRename) || !isMetadataRevision(project.metadataRevision)}
+              title={isMetadataRevision(project.metadataRevision) ? 'Rename project' : 'Refresh and review the project before renaming'}
             >
               <Pencil size={14} />
               <span>Edit name</span>

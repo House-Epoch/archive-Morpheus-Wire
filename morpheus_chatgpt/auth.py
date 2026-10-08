@@ -15,6 +15,16 @@ from mcp.server.auth.provider import AccessToken
 from starlette.responses import JSONResponse
 
 from core.project_recall import READ_SCOPE
+from core.project_commands import WRITE_SCOPE
+
+METADATA_WRITES_SETTING = "MORPHEUSWIRE_MCP_METADATA_WRITES_ENABLED"
+
+
+def metadata_writes_from_env() -> bool:
+    value = os.getenv(METADATA_WRITES_SETTING, "false").strip().lower()
+    if value not in {"true", "false"}:
+        raise RuntimeError("MCP metadata writes require explicit true or false configuration")
+    return value == "true"
 
 
 class AuthenticationUnavailable(RuntimeError):
@@ -35,8 +45,11 @@ class OAuthConfiguration:
     jwks_url: str
     client_ids: frozenset[str]
     required_scopes: tuple[str, ...] = (READ_SCOPE,)
+    metadata_writes_enabled: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.metadata_writes_enabled) is not bool:
+            raise ValueError("MCP metadata write configuration must be a boolean")
         for value in (self.issuer, self.resource, self.jwks_url):
             _https_url(value)
         if urlsplit(self.resource).path != "/mcp":
@@ -45,6 +58,10 @@ class OAuthConfiguration:
             raise ValueError("Explicit OAuth client registration is required")
         if not self.required_scopes or any(not s or any(c.isspace() for c in s) for s in self.required_scopes):
             raise ValueError("Explicit OAuth scopes are required")
+
+    @property
+    def supported_scopes(self) -> tuple[str, ...]:
+        return (READ_SCOPE, WRITE_SCOPE) if self.metadata_writes_enabled else (READ_SCOPE,)
 
     @classmethod
     def from_env(cls) -> "OAuthConfiguration":
@@ -58,6 +75,7 @@ class OAuthConfiguration:
             resource=os.environ["MORPHEUSWIRE_MCP_RESOURCE"],
             jwks_url=os.environ["MORPHEUSWIRE_MCP_JWKS_URL"],
             client_ids=frozenset(c.strip() for c in os.environ["MORPHEUSWIRE_MCP_CLIENT_IDS"].split(",") if c.strip()),
+            metadata_writes_enabled=metadata_writes_from_env(),
         )
 
 

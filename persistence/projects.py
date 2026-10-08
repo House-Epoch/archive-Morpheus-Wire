@@ -147,9 +147,13 @@ class Projects(SupabaseClient):
     ) -> dict[str, Any]:
         payload = project_metadata_from_dir(project_dir)
         existing = await self.fetch_project(payload["id"])
-        existing_slug = str((existing or {}).get("slug") or "").strip()
-        if existing_slug:
-            payload["slug"] = existing_slug
+        # Runtime scaffolds capture launch/source context. A later rename is
+        # owned by the shared metadata command, never by this stale manifest.
+        # The database metadata guard must also protect the read/upsert race.
+        if existing is not None:
+            for field in ("name", "slug"):
+                if field in existing:
+                    payload[field] = existing[field]
         try:
             rows = await self.upsert_rows(MORPHEUSWIRE_PROJECTS_TABLE, payload, on_conflict="id")
         except RuntimeError as exc:
@@ -325,6 +329,8 @@ class Projects(SupabaseClient):
         if not project_id_clean:
             raise ValueError("project_id is required")
         patch = dict(fields or {})
+        if {"name", "metadata_revision"}.intersection(patch):
+            raise ValueError("Project name and metadata_revision require the shared metadata command.")
         if not patch:
             return
         patch["updated_at"] = _utc_now()
@@ -347,6 +353,8 @@ class Projects(SupabaseClient):
         if not project_id_clean:
             raise ValueError("project_id is required")
         patch = dict(fields or {})
+        if {"name", "metadata_revision"}.intersection(patch):
+            raise ValueError("Project name and metadata_revision require the shared metadata command.")
         if not patch:
             return
         patch["updated_at"] = _utc_now()

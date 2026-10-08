@@ -1,8 +1,11 @@
 # ChatGPT OAuth and hosted recall contract
 
-Status: implementation decision for an additive authenticated read slice, 2026-10-08.
-Scope: account linking and the existing project/story/media recall services.
-This does not approve project/story persistence replacement or paid execution.
+Status: implemented authenticated recall boundary with a gated metadata extension,
+2026-10-08. Actual deployment and account-linking evidence is recorded in
+`ChatGPT First Migration.md`.
+Scope: account linking, project/story/media recall and separately consented
+project display-name commands. This does not approve story persistence
+replacement, operation execution or spending.
 
 ## Goal and surfaces
 
@@ -38,6 +41,26 @@ The existing external-JWT verifier remains strict and separately configured.
 Hosted issuer mode uses cryptographically random opaque tokens: only SHA-256
 digests are stored, and the active durable grant is checked on each request.
 Opaque tokens are not interpreted as Supabase sessions or forwarded to providers.
+
+## Separately consented metadata capability
+
+The metadata extension defaults off. When enabled, protected-resource discovery
+can advertise `morpheus:write`, and renaming requires both read and explicit write
+consent. That permission covers project display metadata only. Source authoring
+uses a distinct future `morpheus:story:write` permission; operation execution and
+spending also require separately reviewed consent and authority.
+
+An omitted authorization scope still requests read only. New client registration
+capabilities are not user consent. Existing registered clients and grants are not
+upgraded, refresh cannot add scope, and disabling tools preserves existing grants
+for read/refresh/revocation. Real ChatGPT handling of previously registered
+read-only clients remains a separate connection proof.
+
+Each SDK tool descriptor publishes its explicit top-level security schemes and
+native structured result schema. The compatibility mirror remains in `_meta`.
+Scope failures preserve `mcp/www_authenticate` in the tool error for the host's
+supported consent flow. See `Project Metadata Commands.md` for transaction and
+writer-cutover authority.
 
 ## Canonical security records
 

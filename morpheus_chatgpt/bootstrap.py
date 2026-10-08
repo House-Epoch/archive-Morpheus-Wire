@@ -42,6 +42,11 @@ def create_app():
     auth_http = httpx.AsyncClient(timeout=10, limits=limits, follow_redirects=False, trust_env=False)
     assets = Assets(settings, http_client=storage_http)
     repository = SupabaseRecallRepository(assets)
+    command_service = None
+    if config.metadata_writes_enabled:
+        from core.project_commands import ProjectCommandService
+        from persistence.project_commands import SupabaseProjectCommandRepository
+        command_service = ProjectCommandService(SupabaseProjectCommandRepository(assets))
 
     async def close():
         await assets.aclose()
@@ -54,7 +59,7 @@ def create_app():
     else:
         verifier = OAuthTokenVerifier(config, auth_http)
     server = create_server(config, ProjectRecallService(repository, storage_path_encoder=repository.storage_path_encoder),
-                           verifier, close=close)
+                           verifier, close=close, command_service=command_service)
     app = http_app(server, config)
     if mode == "hosted":
         app.routes.extend(oauth_routes(verifier, accounts))

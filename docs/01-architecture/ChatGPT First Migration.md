@@ -1,6 +1,6 @@
 # ChatGPT-first migration: evidence and slice plan
 
-Status: owner-scoped recall and hosted OAuth service deployed; private plugin saved; real ChatGPT account linking pending, 2026-10-08. Project metadata writes, local preservation and source/operation parity follow sequentially. This does not authorize a destructive migration. Earlier receipts below remain historical evidence; the continuation receipt at the end records the newer state.
+Status: owner-scoped recall and hosted OAuth service deployed; private plugin saved; real ChatGPT account linking pending, 2026-10-08. Local identity/surface isolation is committed; project metadata commands are implemented with staged deployment pending. Source/operation parity follows sequentially. This does not authorize a destructive migration. Earlier receipts below remain historical evidence; the latest receipt at the end records the newer state.
 
 ## Verified starting point
 
@@ -236,3 +236,96 @@ sources were preserved in `.artifacts/local-transport-materialized/`, then
 ordinary authorized writes completed without changing permissions or stopping
 the process holding the file. The final source hashes and verification exits
 are recorded in `.artifacts/local-surface-verification.json`.
+
+
+## Project metadata implementation receipt, 2026-10-08
+
+Local surface isolation and identity preservation were committed as
+`8b88c3e6f02a4cd5da2160d5faf2b40354de799f`. The next slice adds the shared
+project-name command, cloud repository, native website route, browser recovery
+client and explicitly gated MCP tools. The detailed authority and staged writer
+contract is in `Project Metadata Commands.md`. No source, approval, execution or
+financial authority is reassigned by this metadata revision.
+
+Accepted renames have immutable owner/UUID request receipts and transactional
+compare-and-swap on `metadata_revision`. Old name-only website requests receive
+428. Delayed listing/source data cannot replace a newer accepted display name.
+The browser preserves the original immutable proposal even after conflict review
+or confirmed completion, separately from pending delivery state. Replacement
+proposals require explicit submission with a new UUID and retained supersession
+evidence; browser site-data deletion remains an unimplemented portable-outbox
+retention boundary.
+
+Verification is recorded separately rather than inferred from a combined total:
+
+- `.artifacts/project-metadata-python-tests.xml`: 195 checks and 20 subtests
+  passed for shared commands, bounded repositories and affected existing code.
+- `.artifacts/project-metadata-web-reconciled-tests.xml`: 84 gateway checks
+  passed after updating the two legacy rename expectations to the new contract.
+  The actual route/authentication and upstream-uncertainty tests also passed in
+  the preceding combined website run.
+- `.artifacts/project-metadata-sql-tests.log`: 26 PostgreSQL cases passed, with
+  one explicit multi-session placeholder left as TODO. It is covered by the
+  separate real PostgreSQL fixture below rather than mislabeled as PGlite proof.
+- `.artifacts/project-metadata-concurrency-normalized-host.log`: six independent
+  PostgreSQL-session cases passed, including actual blocking observations,
+  one-winner CAS, duplicate replay, stale mirror upserts, rollback/retry and
+  foreign-key key-share compatibility.
+- `.artifacts/project-metadata-postgres-restart-proof.json`: all fixture rows
+  and six accepted receipts survived a real server stop/start; historical replay
+  did not change rows. The owned isolated PostgreSQL server is stopped and the
+  database and evidence remain preserved.
+- `.artifacts/metadata-approval-coexistence-tests.log`: ten cases passed using
+  actual existing checkpoint/approval functions and both captured production
+  guard bodies. Supporting jobs/publications are synthetic; this is not a full
+  producer, terminal-publication or financial execution proof.
+- `.artifacts/mcp-descriptor-tests.xml`: 210 SDK, OAuth and recall checks passed,
+  including explicit write consent, unchanged read grants, refresh, revocation,
+  owner checks, stable retry identities and typed errors. Real SDK responses for
+  2025-11-25 and 2026-07-28 retain top-level security schemes, native output
+  schemas, command/error envelopes and SDK server metadata. The compatibility
+  layer uses public middleware only; successful output validation uses native
+  SDK return annotations. No handwritten protocol or private handler is added.
+- `.artifacts/metadata-ui-final-tests.log`: all 243 affected renderer, service
+  and store checks passed in 33 files. The cold React.lazy selection test now
+  waits for module loading inside async act while its cloud lookup remains
+  unresolved; application behavior and authority assertions are unchanged.
+  The suite includes retained rename intent and Home recovery cases.
+  `.artifacts/metadata-release-types.exit` records successful TypeScript
+  compilation.
+
+The service build exporter reads committed Git blobs and the committed Story
+Atom gitlink rather than working-file contents. It checks every exported blob
+and writes a content-hash receipt. The isolated MCP exporter uses the same
+mechanism for its smaller package set. These are build artifacts, not additional
+checkouts. The website UI and job routing use the same explicit build revision.
+
+The private plugin 0.2.0 package is prepared with metadata-command and uncertain
+outcome instructions. It preserves the existing plugin identity, account scope,
+audience, prompts, connection URL and icon. The first saved release's creator
+metadata was reconciled into the owning source; no new plugin is created.
+Publication is still gated on the deployed metadata writer contract.
+
+Production preflight is retained in
+`.artifacts/project-metadata-production-preflight.json`,
+`.artifacts/metadata-live-approval-guards.json`, and
+`.artifacts/metadata-financial-preflight.json`. At capture there were 248
+canonical projects, 396 compatibility rows, no missing canonical mirrors, no
+foreign non-null mirror owners, and 25 display-name differences. Those differences
+are preserved for reconciliation. The 148 compatibility-only rows are not deleted.
+Financial counts and full-row hashes were captured without printing credentials
+or account balances.
+
+| Rollout step | Current evidence |
+| --- | --- |
+| Additive metadata schema/functions | Not applied to production |
+| Compatible website/browser/worker deployment | Not deployed |
+| Canonical/mirror guard activation | Not applied |
+| Hosted MCP write flag and private plugin update | Disabled/pending |
+| Actual ChatGPT read/write consent and calls | Pending a real account link |
+| Paid provider execution | Not performed; bounded budget required |
+
+The existing hosted read/OAuth service remains independently deployed. These
+local test results do not imply that the new metadata columns exist in production
+or that ChatGPT has granted write permission. No metadata migration is applied
+by application startup. The next deployment must follow the documented order.

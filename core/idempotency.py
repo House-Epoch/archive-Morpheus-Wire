@@ -95,6 +95,12 @@ def _is_eligible_scope(scope: dict[str, Any]) -> bool:
     if method not in IDEMPOTENT_METHODS:
         return False
     path = scope.get("path") or ""
+    # Shared metadata commands own replay after verified account/project
+    # authorization. The legacy HTTP cache is user-agnostic and must never
+    # answer these requests before their authorization and receipt checks.
+    parts = path.strip("/").split("/")
+    if method == "PATCH" and len(parts) == 3 and parts[:2] == ["bridge", "projects"] and parts[2]:
+        return False
     return any(path.startswith(prefix) for prefix in IDEMPOTENT_PATH_PREFIXES)
 
 

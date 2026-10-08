@@ -1,11 +1,12 @@
 # Morpheus Wire cloud and local record contract
 
 Status: shared domain contract under staged implementation. The owner-scoped
-recall service and dedicated OAuth security store are implemented. The metadata
-command extension, local outbox, story writes and execution cutover described
-below require their own implementation and proof. This document records the
-migration constraints; it does not approve destructive thinning or imply that
-unimplemented facilities already exist.
+recall service and dedicated OAuth security store are deployed. Local identity
+preservation is implemented. The metadata command extension is implemented with
+separate schema, writer-cutover and MCP exposure gates; its actual rollout is
+recorded in `ChatGPT First Migration.md` and its contract in `Project Metadata Commands.md`. The local outbox, source writes and execution cutover still require
+integration and proof. This document does not approve destructive thinning or
+imply that unimplemented facilities already exist.
 
 ## Operating surfaces and durable records
 
@@ -41,7 +42,7 @@ recovery; do not silently coerce them.
 | Record or fact | Stable identity | Revision or concurrency token | Authorized writer |
 | --- | --- | --- | --- |
 | Project directory and ownership | Existing `user_projects.id` text ID; account UUID | Existing ownership authority; not a listing timestamp | Account/project admission policy |
-| Project display name | Same project ID | Proposed `metadata_revision`, display metadata only | Shared project command transaction |
+| Project display name | Same project ID | `metadata_revision`, display metadata only; separately gated deployment | Shared project command transaction |
 | Metadata command receipt | `(owner_user_id UUID, command_id UUID)` | Immutable schema-1 request digest and applied metadata revision | Canonical metadata command transaction |
 | Story Atom node | Existing project, CID and scope; retain GUID/version/history | Existing Store authoring semantics | Story Atom source commands |
 | Accepted source checkpoint | Existing project and exact Store/graph asset references | Existing `authoring_revision` package fingerprint and exact byte hashes | Reviewed source/checkpoint publication contract |

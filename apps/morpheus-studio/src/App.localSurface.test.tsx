@@ -58,6 +58,8 @@ describe('Studio runtime selection authority', () => {
     mount();
     await waitFor(() => expect(bridgeService.listProjects).toHaveBeenCalledOnce());
     act(() => useMorpheusStore.setState({ currentProject: localProject, currentView: 'project', projects: [localProject] }));
+    // Flush the cold React.lazy module while the cloud lookup remains unresolved.
+    await act(async () => { await vi.dynamicImportSettled(); });
     await screen.findByTestId('workspace');
     await act(async () => { pending.resolve(page); await pending.promise; });
     expect(useMorpheusStore.getState().currentProject).toEqual(localProject);

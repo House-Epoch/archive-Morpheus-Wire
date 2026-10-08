@@ -1,6 +1,8 @@
 import asyncio
 import json
 
+import pytest
+
 from persistence.projects import Projects, MORPHEUSWIRE_PROJECTS_TABLE, USER_PROJECTS_TABLE
 from persistence import SupabasePersistence, SupabaseSettings
 
@@ -116,7 +118,7 @@ def test_update_project_listing_fields_patches_project_and_user_rows():
 
     client._request = fake_request
 
-    asyncio.run(client.update_project_listing_fields("project_123", {"name": "New Name"}))
+    asyncio.run(client.update_project_listing_fields("project_123", {"cover_image_url": "https://fixture.invalid/cover.png"}))
 
     assert [call[1] for call in calls] == [
         f"/rest/v1/{MORPHEUSWIRE_PROJECTS_TABLE}",
@@ -125,7 +127,7 @@ def test_update_project_listing_fields_patches_project_and_user_rows():
     for method, _path, kwargs in calls:
         assert method == "PATCH"
         assert kwargs["params"] == {"id": "eq.project_123"}
-        assert kwargs["json"]["name"] == "New Name"
+        assert kwargs["json"]["cover_image_url"] == "https://fixture.invalid/cover.png"
         assert "updated_at" in kwargs["json"]
 
 
@@ -153,3 +155,50 @@ def test_update_user_project_listing_fields_only_patches_user_row():
     assert kwargs["json"]["status"] == "entity_review"
     assert kwargs["json"]["progress"] == 42
     assert "updated_at" in kwargs["json"]
+
+def test_ensure_project_preserves_current_display_name_slug_and_source_bytes(tmp_path):
+    project_dir = tmp_path / "project_123"
+    (project_dir / "source_files").mkdir(parents=True)
+    manifest = project_dir / "project_manifest.json"
+    onboarding = project_dir / "source_files" / "onboarding_config.json"
+    manifest.write_bytes(b'{"projectName":"Original launch name","slug":"stale-slug","projectId":"sw_lg_project_123"}\n')
+    onboarding.write_bytes(b'{"projectName":"Original launch name","frameBudget":8}\n')
+    before = (manifest.read_bytes(), onboarding.read_bytes())
+    client = _client()
+    captured = []
+
+    async def current_project(project_id):
+        assert project_id == "project_123"
+        return {"id": project_id, "name": "Renamed display title", "slug": "current-stable-slug", "metadata_revision": 7}
+
+    async def upsert(table, payload, *, on_conflict):
+        assert table == MORPHEUSWIRE_PROJECTS_TABLE and on_conflict == "id"
+        captured.append(dict(payload))
+        return [dict(payload)]
+
+    client.fetch_project = current_project
+    client.upsert_rows = upsert
+    result = asyncio.run(client.ensure_project(project_dir))
+    assert result["name"] == "Renamed display title"
+    assert result["slug"] == "current-stable-slug"
+    assert captured[0]["manifest_project_id"] == "sw_lg_project_123"
+    assert captured[0]["metadata"]["frameBudget"] == 8
+    assert "metadata_revision" not in captured[0]
+    assert (manifest.read_bytes(), onboarding.read_bytes()) == before
+
+
+@pytest.mark.parametrize("method", ["update_project_listing_fields", "update_user_project_listing_fields"])
+@pytest.mark.parametrize("forbidden", [{"name": "Rename without a command"}, {"metadata_revision": 8}])
+def test_listing_projection_writers_reject_metadata_commands_before_any_patch(method, forbidden):
+    client = _client()
+    calls = []
+
+    async def request(*args, **kwargs):
+        calls.append((args, kwargs))
+
+    client._request = request
+    patch = {"progress": 42, **forbidden}
+    with pytest.raises(ValueError, match="shared metadata command"):
+        asyncio.run(getattr(client, method)("project_123", patch))
+    assert calls == []
+    assert patch == {"progress": 42, **forbidden}

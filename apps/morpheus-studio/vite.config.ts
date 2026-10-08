@@ -10,7 +10,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // the frontend footer can read it. Falls back to "dev" for local
 // builds that don't have the Railway env set.
 const APP_COMMIT = (
-  process.env.RAILWAY_GIT_COMMIT_SHA
+  process.env.MORPHEUSWIRE_BUILD_REVISION
+  || process.env.RAILWAY_GIT_COMMIT_SHA
   || process.env.GIT_COMMIT_SHA
   || process.env.SOURCE_COMMIT
   || "dev"

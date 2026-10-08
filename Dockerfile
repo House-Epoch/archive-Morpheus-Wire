@@ -8,6 +8,9 @@ FROM node:22-bookworm-slim AS frontend-build
 # falls back to "dev" via the vite config default.
 ARG RAILWAY_GIT_COMMIT_SHA=""
 ENV RAILWAY_GIT_COMMIT_SHA=${RAILWAY_GIT_COMMIT_SHA}
+# CLI artifact deploys use the same explicit revision for UI and job routing.
+ARG MORPHEUSWIRE_BUILD_REVISION=""
+ENV MORPHEUSWIRE_BUILD_REVISION=${MORPHEUSWIRE_BUILD_REVISION}
 
 WORKDIR /app/apps/morpheus-studio
 COPY apps/morpheus-studio/package.json apps/morpheus-studio/package-lock.json ./

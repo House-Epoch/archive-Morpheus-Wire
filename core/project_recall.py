@@ -102,8 +102,13 @@ def _project_summary(row: dict[str, Any]) -> dict[str, Any]:
     revision = row.get('revision')
     if isinstance(revision, bool) or not isinstance(revision, (str, int)):
         revision = None
+    metadata_revision = row.get('metadata_revision')
+    if type(metadata_revision) is not int or not 0 <= metadata_revision <= 9_007_199_254_740_991:
+        metadata_revision = None
     return {
         'project_id': row['id'], 'name': row.get('name'),
+        'metadata_revision': metadata_revision,
+        'metadata_revision_status': 'recorded' if metadata_revision is not None else 'unavailable',
         'listing_status': row.get('status'), 'created_at': row.get('created_at'),
         'updated_at': row.get('updated_at'), 'revision': revision,
         'revision_status': 'recorded' if revision is not None else 'unavailable',

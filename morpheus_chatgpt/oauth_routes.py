@@ -19,6 +19,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route, request_response
 
 from core.project_recall import READ_SCOPE
+from core.project_commands import WRITE_SCOPE
 from morpheus_chatgpt.oauth_provider import (
     HashedClientAuthenticator, MorpheusOAuthProvider, SupabaseAccountAuthority,
 )
@@ -78,10 +79,21 @@ def _issuer_redirect(response: Response, provider: MorpheusOAuthProvider) -> Res
     return response
 
 
-def _consent_html(request_id: str, nonce: str, accounts: SupabaseAccountAuthority) -> str:
+def _consent_html(request_id: str, nonce: str, accounts: SupabaseAccountAuthority,
+                  scopes: list[str] | tuple[str, ...] = (READ_SCOPE,)) -> str:
     # The constructor has already refused any service/secret key here.
     settings = json.dumps({"request": request_id, "authUrl": accounts.url + "/auth/v1",
                            "publicKey": accounts.publishable_key}).replace("<", "\\u003c")
+    write = WRITE_SCOPE in scopes
+    heading = ("Give ChatGPT read access and permission to rename projects" if write
+               else "Give ChatGPT read access to your stories and media")
+    capabilities = ("ChatGPT will be able to list your projects, recall stored Story Atom snapshots, "
+                    "and request private links to your existing media.")
+    if write:
+        capabilities += (" It can also change project display names. "
+                         "This permission does not approve or edit Story Atom source, start operations, "
+                         "generate media, or spend credits.")
+    approve_label = "Connect with project renaming" if write else "Connect read access"
     return """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Connect Morpheus Wire to ChatGPT</title>
@@ -94,14 +106,14 @@ input{background:#20272e;color:inherit}button{cursor:pointer;margin-top:1rem;bac
 #status{min-height:1.5rem}a{color:#d1f7b4}[hidden]{display:none}
 </style></head><body><main>
 <p class="muted">Morpheus Wire · ChatGPT connection</p>
-<h1>Give ChatGPT read access to your stories and media</h1>
-<p>ChatGPT will be able to list your projects, recall stored Story Atom snapshots, and request private links to your existing media.</p>
+<h1>CONSENT_HEADING</h1>
+<p>CONSENT_CAPABILITIES</p>
 <p>Media links expire after five minutes. Anyone holding a link can use it until it expires. This connection lasts up to 30 days and can be removed in ChatGPT.</p>
 <form id="connect">
 <label for="email">Morpheus account email</label><input id="email" type="email" autocomplete="username" required>
 <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
 <div id="mfa" hidden><label for="code">Authenticator code</label><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></div>
-<button id="approve" type="submit">Connect read access</button>
+<button id="approve" type="submit">CONSENT_APPROVE</button>
 </form><button id="deny" class="secondary" type="button">Cancel</button>
 <p id="status" role="status" aria-live="polite"></p>
 <p class="muted">Sign in with your existing Morpheus password. Passwords go directly to Morpheus account authentication and are never stored by this connection. If your account uses another sign-in method, open <a href="https://app.morpheuswire.io" target="_blank" rel="noopener noreferrer">Morpheus account settings</a>.</p>
@@ -154,7 +166,9 @@ $("deny").addEventListener("click",async()=>{
   $("approve").disabled=true; $("deny").disabled=true;
   try{await decide(false);}catch(error){status(error.message);$("approve").disabled=false;$("deny").disabled=false;}
 });
-</script></main></body></html>""".replace("NONCE", escape(nonce, quote=True)).replace("SETTINGS", settings)
+</script></main></body></html>""".replace("NONCE", escape(nonce, quote=True)).replace(
+        "CONSENT_HEADING", escape(heading)).replace("CONSENT_CAPABILITIES", escape(capabilities)).replace(
+        "CONSENT_APPROVE", escape(approve_label)).replace("SETTINGS", settings)
 
 
 def oauth_routes(provider: MorpheusOAuthProvider, accounts: SupabaseAccountAuthority) -> list[Route]:
@@ -163,7 +177,10 @@ def oauth_routes(provider: MorpheusOAuthProvider, accounts: SupabaseAccountAutho
     authorize_handler = AuthorizationHandler(provider)
     token_handler = TokenHandler(provider, authenticator)
     registration_handler = RegistrationHandler(provider, ClientRegistrationOptions(
-        enabled=True, valid_scopes=[READ_SCOPE], default_scopes=[READ_SCOPE],
+        # These are capabilities of newly registered clients, not granted user
+        # permissions. Omitted authorize scope still means read-only consent.
+        # Existing registrations and grants are never rewritten on activation.
+        enabled=True, valid_scopes=list(config.supported_scopes), default_scopes=list(config.supported_scopes),
     ))
 
     async def metadata(_request):
@@ -173,7 +190,7 @@ def oauth_routes(provider: MorpheusOAuthProvider, accounts: SupabaseAccountAutho
             "token_endpoint": config.issuer + "/token",
             "registration_endpoint": config.issuer + "/register",
             "revocation_endpoint": config.issuer + "/revoke",
-            "scopes_supported": [READ_SCOPE],
+            "scopes_supported": list(config.supported_scopes),
             "response_types_supported": ["code"],
             "grant_types_supported": ["authorization_code", "refresh_token"],
             "code_challenge_methods_supported": ["S256"],
@@ -257,9 +274,9 @@ def oauth_routes(provider: MorpheusOAuthProvider, accounts: SupabaseAccountAutho
                 browser = request.cookies.get(_COOKIE, "")
                 if not re.fullmatch(r"[A-Za-z0-9_-]{43}", browser):
                     browser = secrets.token_urlsafe(32)
-                await provider.bind_request(request_id, browser)
+                bound = await provider.bind_request(request_id, browser)
                 nonce = secrets.token_urlsafe(24)
-                response = HTMLResponse(_consent_html(request_id, nonce, accounts), headers={
+                response = HTMLResponse(_consent_html(request_id, nonce, accounts, bound.payload["params"]["scopes"]), headers={
                     **_NO_STORE, "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
                     "X-Content-Type-Options": "nosniff",
                     "Content-Security-Policy": (

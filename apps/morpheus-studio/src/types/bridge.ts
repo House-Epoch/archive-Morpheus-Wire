@@ -2,6 +2,7 @@ import type { ExecutionState } from './index';
 
 export interface BridgeProjectSummary {
   id: string;
+  metadataRevision?: number | null;
   name: string;
   description: string;
   status: string;
@@ -39,6 +40,37 @@ export interface BridgeCreateProjectRequest {
   mediaStyle?: string;
   seedFile?: string;
   creationRequestId: string;
+}
+
+export interface ProjectRenameCommand {
+  command_id: string;
+  expected_metadata_revision: number;
+  name: string;
+}
+
+export interface ProjectRenameReceipt {
+  schema_version: 1;
+  command_id: string;
+  project_id: string;
+  command_type: 'project.rename';
+  request_sha256: string;
+  expected_metadata_revision: number;
+  applied_metadata_revision: number;
+  name: string;
+  committed_at: string;
+}
+
+export interface ProjectRenameResult {
+  envelope_schema_version: 1;
+  replayed: boolean;
+  receipt: ProjectRenameReceipt;
+  current: { project_id: string; name: string; metadata_revision: number; updated_at: string };
+  current_matches_receipt: boolean;
+}
+
+export interface ProjectCommandReadResult {
+  envelope_schema_version: 1;
+  receipt: ProjectRenameReceipt | null;
 }
 
 export interface BridgeBackendState {

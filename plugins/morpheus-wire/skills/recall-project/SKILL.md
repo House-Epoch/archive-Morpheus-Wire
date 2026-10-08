@@ -1,6 +1,6 @@
 ---
 name: recall-project
-description: Recall Morpheus Wire projects, stored Story Atom narrative snapshots, and existing generated media when a user wants project context or wants to view their assets.
+description: Recall Morpheus Wire projects, Story Atom snapshots and existing media, or rename a project display name with explicit consent, observed revisions and recoverable command receipts.
 ---
 
 # Recall a Morpheus project
@@ -47,12 +47,46 @@ Describe observed image or video content only after actually inspecting it.
 A filename, prompt, URL or receipt is not visual evidence. For video, a single
 frame does not establish what happens throughout the clip.
 
+## Rename a project display name
+
+Use this workflow only for the user's requested display-name change and when
+`morpheus_rename_project` is available. A clear user request authorizes the
+specified rename; do not add a redundant confirmation when its project and name
+are unambiguous and the connection has the required permission.
+
+1. Select the exact owned project and call `morpheus_get_project` for its current
+   `metadata_revision`. An unavailable revision cannot be replaced by a
+   timestamp, story revision or guessed zero.
+2. Generate and retain one canonical UUID as `command_id` for the exact project,
+   proposed name and observed revision. Call `morpheus_rename_project` with those
+   fields. Owner identity comes from the connection, never an argument.
+3. If explicit write consent is missing, follow the host's account-linking or
+   additional-consent flow using the tool's authentication challenge. Do not
+   request a token or password in chat, substitute an API key, or assume an
+   existing read grant includes write access.
+4. On success, retain the immutable command receipt. Its accepted name may be
+   historical: use the separate current metadata and `current_matches_receipt`
+   before saying which name is current.
+5. On timeout or unknown outcome, retain every original field and call
+   `morpheus_get_project_command` with the same project and UUID. A confirmed
+   absent receipt permits retrying exactly that request under the same UUID.
+   An outage is not absence. Never mint a fresh UUID to bypass an uncertain
+   response.
+6. A revision conflict requires reviewing the latest metadata against the saved
+   proposal. Preserve the original command. A replacement is a distinct,
+   explicit intent with a new UUID and observed revision; do not silently rebase
+   or overwrite a concurrent accepted rename.
+
+This command changes display metadata only. It does not rename source folders,
+rewrite story text, approve a gate, execute a pipeline or authorize spending.
+
 ## Unsupported actions and recovery
 
-This release has no write, approval, execution or generation tools. When asked
-to create or change a story, prepare the requested draft in conversation and
-state that it has not been saved to Morpheus. Never claim an operation ran, a
-purchase succeeded or a project was repaired without an authoritative receipt.
+Story authoring, approval, operation execution and generation tools are not yet
+available in this release. When asked to create or change a story, prepare the
+requested draft in conversation and state that it has not been saved to Morpheus.
+Never claim an operation ran, a purchase succeeded or a project was repaired
+without an authoritative receipt.
 
 For an expired or rejected connection, use the client's account-linking flow.
 Do not ask for API keys, passwords, session tokens or provider credentials in

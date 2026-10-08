@@ -939,10 +939,13 @@ def summary_from_row(
     if isinstance(cover_image_url, str) and "v=remote" in cover_image_url:
         cover_image_url = None
     manifest_summary = summary if isinstance(summary, dict) else {}
+    from web.routes.project_metadata import observed_metadata_revision
+
     return {
         "id": project_id or row.get("id"),
         "ulid": row.get("ulid"),
         "name": row.get("name") or row.get("id"),
+        "metadataRevision": observed_metadata_revision(row.get("metadata_revision")),
         "description": (
             manifest_summary.get("description")
             or manifest_summary.get("worldDescription")
@@ -1293,6 +1296,39 @@ def _active_story_atom_project(project_dir: Path) -> bool:
 
 
 
+def _verified_creation_asset_receipts(value: Any, required_paths: set[str]) -> bool:
+    """Check accepted required-asset receipt shape without rewriting evidence."""
+    if not isinstance(value, list):
+        return False
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        rel_path = item.get("logicalPath")
+        if not isinstance(rel_path, str) or rel_path not in required_paths:
+            continue
+        if rel_path in seen:
+            return False
+        for field in ("assetId", "bucket", "objectPath"):
+            text = item.get(field)
+            if (not isinstance(text, str) or not text.strip()
+                    or any(ord(char) < 32 or ord(char) == 127 for char in text)):
+                return False
+            try:
+                text.encode("utf-8")
+            except UnicodeEncodeError:
+                return False
+        digest = item.get("sha256")
+        if (not isinstance(digest, str) or len(digest) != 64
+                or any(char not in "0123456789abcdef" for char in digest)):
+            return False
+        byte_size = item.get("byteSize")
+        if type(byte_size) is not int or not 0 <= byte_size <= 9_223_372_036_854_775_807:
+            return False
+        seen.add(rel_path)
+    return seen == required_paths
+
+
 def _mirror_create_retry(message: str) -> HTTPException:
     """502-with-retry used when create-time storage mirror is not durable."""
     return HTTPException(
@@ -1400,11 +1436,12 @@ async def bridge_create_project(
     legacy_creation_fingerprint = hashlib.sha256(
         json.dumps(legacy_creation_inputs, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     ).hexdigest()
+    existing: dict[str, Any] | None = None
     existing_contract: dict[str, Any] = {}
     try:
         existing_rows = await deps.supabase_rest_select(
             "user_projects",
-            {"select": "id,owner_user_id,name,description,status,progress,ulid,created_at,updated_at,last_opened_at,concept,manifest_summary,cover_image_url,current_gate",
+            {"select": "id,owner_user_id,name,metadata_revision,description,status,progress,ulid,created_at,updated_at,last_opened_at,concept,manifest_summary,cover_image_url,current_gate",
              "id": f"eq.{project_id}", "limit": "1"},
         )
     except Exception as exc:
@@ -1415,12 +1452,58 @@ async def bridge_create_project(
         existing = existing_rows[0]
         if str(existing.get("owner_user_id") or "") != owner_user_id:
             raise HTTPException(status_code=409, detail="Project creation identity is already owned by another account.")
-        existing_contract = (existing.get("manifest_summary") or {}).get("creationContract") or {}
-        existing_fingerprint = str(existing_contract.get("requestFingerprint") or "")
-        if existing_fingerprint and existing_fingerprint not in {
-            creation_fingerprint, legacy_creation_fingerprint
-        }:
+        manifest_summary = existing.get("manifest_summary")
+        stored_contract = manifest_summary.get("creationContract") if isinstance(manifest_summary, dict) else None
+        if not isinstance(stored_contract, dict):
+            raise HTTPException(status_code=409, detail="Project creation identity requires reconciliation before retry.")
+        existing_contract = stored_contract
+        stored_inputs = existing_contract.get("inputs")
+        existing_fingerprint = existing_contract.get("requestFingerprint")
+        if (existing.get("id") != project_id
+                or existing_contract.get("version") != "morpheus.project_creation/v1"
+                or existing_contract.get("requestId") != creation_request_id
+                or existing_contract.get("state") not in ("creating", "failed", "ready")
+                or not isinstance(stored_inputs, dict)
+                or not isinstance(existing_fingerprint, str)
+                or hashlib.sha256(json.dumps(stored_inputs, sort_keys=True, separators=(",", ":"),
+                                             ensure_ascii=False).encode("utf-8")).hexdigest() != existing_fingerprint):
+            raise HTTPException(status_code=409, detail="Project creation identity requires reconciliation before retry.")
+        if existing_fingerprint not in {creation_fingerprint, legacy_creation_fingerprint}:
             raise HTTPException(status_code=409, detail="Project creation request ID was already used with different inputs.")
+        # Intake identity is immutable even when the current display name was
+        # subsequently renamed by the metadata command.
+        creation_inputs = dict(stored_inputs)
+
+    listing_name = (
+        existing["name"] if existing is not None and isinstance(existing.get("name"), str)
+        else creation_inputs["name"]
+    )
+
+    confirmed_prior_assets = existing_contract.get("confirmedAssets")
+    required_paths = {"project_manifest.json", "source_files/onboarding_config.json"}
+    if seed_identity:
+        required_paths.add(f"source_files/{seed_identity['name']}")
+    prior_ready = (existing_contract.get("version") == "morpheus.project_creation/v1"
+            and existing_contract.get("requestFingerprint") in {creation_fingerprint, legacy_creation_fingerprint}
+            and existing_contract.get("state") == "ready"
+            and _verified_creation_asset_receipts(confirmed_prior_assets, required_paths))
+    legacy_replay = (
+        existing_contract.get("requestFingerprint") == legacy_creation_fingerprint
+        and legacy_creation_fingerprint != creation_fingerprint
+    )
+    if prior_ready:
+        # Replay is a read of the accepted identity. It must work with a cold
+        # replica and a changed wallet balance, and return the current display
+        # name without reuploading source bytes or replacing any durable row.
+        assert existing is not None
+        return summary_from_row(existing, deps=deps)
+    if legacy_replay:
+        raise HTTPException(
+            status_code=409,
+            detail="Historical project creation requires reconciliation before retry; use a new request ID to create with the current budget contract.",
+        )
+    if existing_contract.get("state") == "ready":
+        raise HTTPException(status_code=409, detail="Project creation receipt requires reconciliation before retry.")
 
     # Doorway check, not a charge: the wallet must SHOW the minimum balance,
     # and keeps every credit of it. Nothing is debited, held, or refunded here,
@@ -1438,47 +1521,14 @@ async def bridge_create_project(
             },
         )
 
-    confirmed_prior_assets = existing_contract.get("confirmedAssets")
-    prior_paths = {
-        str(item.get("logicalPath") or "")
-        for item in confirmed_prior_assets or [] if isinstance(item, dict)
+    creation_contract = {
+        "version": "morpheus.project_creation/v1",
+        "requestId": creation_request_id,
+        "requestFingerprint": creation_fingerprint,
+        "inputs": creation_inputs,
+        "state": "creating",
+        "confirmedAssets": [],
     }
-    required_paths = {"project_manifest.json", "source_files/onboarding_config.json"}
-    if seed_identity:
-        required_paths.add(f"source_files/{seed_identity['name']}")
-    prior_ready = (existing_contract.get("version") == "morpheus.project_creation/v1"
-            and existing_contract.get("requestFingerprint") in {creation_fingerprint, legacy_creation_fingerprint}
-            and existing_contract.get("state") == "ready"
-            and isinstance(confirmed_prior_assets, list)
-            and prior_paths.issuperset(required_paths))
-    legacy_replay = (
-        existing_contract.get("requestFingerprint") == legacy_creation_fingerprint
-        and legacy_creation_fingerprint != creation_fingerprint
-    )
-    if legacy_replay:
-        if not prior_ready:
-            raise HTTPException(
-                status_code=409,
-                detail="Historical project creation requires reconciliation before retry; use a new request ID to create with the current budget contract.",
-            )
-        # The prior receipt describes the old submitted inputs, while its
-        # confirmed bytes may contain the former beat-derived frame budget.
-        # An identical retry reads that ready identity; it must neither stamp
-        # new normalized inputs over old bytes nor recreate missing scratch.
-        return summary_from_row(existing, deps=deps)
-    if prior_ready:
-        # A transport retry after successful creation must not demote a ready
-        # durable project back to creating before it can return its response.
-        creation_contract = dict(existing_contract)
-    else:
-        creation_contract = {
-            "version": "morpheus.project_creation/v1",
-            "requestId": creation_request_id,
-            "requestFingerprint": creation_fingerprint,
-            "inputs": creation_inputs,
-            "state": "creating",
-            "confirmedAssets": [],
-        }
     # Record the authenticated owner and request inputs before creating any
     # local scratch. An interrupted request can then be resumed from this
     # durable, idempotent intent.
@@ -1487,7 +1537,7 @@ async def bridge_create_project(
             owner_user_id,
             owner_email,
             project_id,
-            name=creation_inputs["name"],
+            name=listing_name,
             description=creation_inputs["description"],
             status="creating",
             progress=0,
@@ -1512,7 +1562,7 @@ async def bridge_create_project(
         sys.executable,
         str(deps.create_project_script),
         "--name",
-        payload.name.strip(),
+        creation_inputs["name"],
         "--id",
         project_id,
         "--creative-freedom",
@@ -1589,7 +1639,7 @@ async def bridge_create_project(
     if payload.description.strip():
         deps.update_onboarding_description(project_dir, payload.description)
 
-    summary = deps.build_project_summary_scoped(owner_user_id, project_id)
+    summary = {**deps.build_project_summary_scoped(owner_user_id, project_id), "name": listing_name}
     await deps.upsert_user_project_row(
         owner_user_id,
         owner_email,
@@ -1776,7 +1826,10 @@ async def bridge_list_projects(
 
     try:
         with time_span("project_rows"):
-            all_rows = await deps.fetch_user_projects_rows(owner_user_id)
+            all_rows = (
+                await deps.fetch_user_projects_rows(owner_user_id, fresh=True)
+                if project_id else await deps.fetch_user_projects_rows(owner_user_id)
+            )
     except HTTPException as exc:
         deps.gateway_log(
             logging.WARNING,
@@ -1930,7 +1983,13 @@ async def bridge_list_projects(
         if not project_id:
             continue
         project_dir = deps.user_project_dir(owner_user_id, project_id)
-        summary = disk_summaries.get(project_id) or summary_from_row(row, deps=deps)
+        summary = dict(disk_summaries.get(project_id) or summary_from_row(row, deps=deps))
+        # Display metadata comes from the canonical row. Source manifests and
+        # cached disk summaries retain their original launch context.
+        from web.routes.project_metadata import observed_metadata_revision
+
+        summary["name"] = row.get("name") or row.get("id")
+        summary["metadataRevision"] = observed_metadata_revision(row.get("metadata_revision"))
         # Cloud-first cold pods often have a scaffold dir without
         # reports/project_cover.png, so disk summary returns null cover even
         # when user_projects.cover_image_url is durable. Prefer the row URL
@@ -2058,56 +2117,10 @@ async def bridge_update_project(
     *,
     deps: GatewayBridgeProjectDependencies,
 ) -> dict[str, Any]:
-    """Patch display fields on a project the caller owns."""
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+    """Submit one observed-revision display command without requiring a replica."""
+    from web.routes.project_metadata import rename_project
 
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Body must be JSON")
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Body must be a JSON object")
-
-    allowed = {"name"}
-    patch = {key: value for key, value in body.items() if key in allowed and isinstance(value, str) and value.strip()}
-    if not patch:
-        raise HTTPException(status_code=400, detail=f"No allowed fields in payload (allowed: {sorted(allowed)})")
-
-    persistence = deps.get_projects_persistence(deps.http_client)
-    if persistence is None:
-        raise HTTPException(status_code=503, detail="Supabase persistence not configured")
-
-    try:
-        await persistence.update_project_listing_fields(project_id, patch)
-    except Exception as exc:
-        deps.gateway_log(
-            logging.WARNING,
-            "bridge_project_update_failed",
-            project_id=project_id,
-            owner_user_id=owner_user_id,
-            error_type=type(exc).__name__,
-        )
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "code": "project_update_failed",
-                "message": "Project changes could not be saved.",
-                "state": "failed",
-                "action": "retry",
-                "retryable": True,
-            },
-        ) from None
-
-    deps.gateway_log(
-        logging.INFO,
-        "bridge_project_updated",
-        project_id=project_id,
-        owner_user_id=owner_user_id,
-        patched=list(patch.keys()),
-    )
-    return {"updated": project_id, "patch": patch}
+    return await rename_project(project_id, request, deps=deps)
 
 
 def _as_optional_bool(value: Any) -> bool | None:
@@ -3234,6 +3247,14 @@ def register_gateway_bridge_project_routes(
     @app.patch("/bridge/projects/{project_id}")
     async def bridge_update_project_route(project_id: str, request: Request) -> dict[str, Any]:
         return await bridge_update_project(project_id, request, deps=deps_factory())
+
+    @app.get("/bridge/projects/{project_id}/commands/{command_id}")
+    async def bridge_get_project_command_route(
+        project_id: str, command_id: str, request: Request,
+    ) -> dict[str, Any]:
+        from web.routes.project_metadata import get_project_command
+
+        return await get_project_command(project_id, command_id, request, deps=deps_factory())
 
     @app.get("/bridge/projects/{project_id}/notify")
     async def bridge_get_project_notify_route(project_id: str, request: Request) -> dict[str, Any]:

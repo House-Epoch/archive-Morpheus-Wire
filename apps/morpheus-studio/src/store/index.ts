@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { configureProjectSurfaceReader } from '../services/projectSurface';
+import { mergeProjectMetadata, mergeProjectListMetadata } from '../lib/projectMetadata';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { useShallow } from 'zustand/react/shallow';
 import { SkeletonAPI, precacheWorkspaceMedia } from '../services/api';
@@ -443,7 +444,7 @@ export const useMorpheusStore = create<MorpheusState>()(
 
       // Projects
       projects: [],
-      setProjects: (projects) => set({ projects }),
+      setProjects: (projects) => set(state => ({ projects: mergeProjectListMetadata(state.projects, projects) })),
       currentProject: null,
       userDismissedAutoSelect: false,
       setUserDismissedAutoSelect: (dismissed) => set({ userDismissedAutoSelect: dismissed }),
@@ -482,7 +483,7 @@ export const useMorpheusStore = create<MorpheusState>()(
           const currentProject = project
             ? switchingProject
               ? project
-              : { ...state.currentProject, ...project, creativityLevel }
+              : { ...mergeProjectMetadata(state.currentProject ?? undefined, project), creativityLevel }
             : project;
           return {
             currentProject,
@@ -889,7 +890,7 @@ export const useMorpheusStore = create<MorpheusState>()(
             ? state.projects.map((project) =>
                 project.id === snapshot.project.id
                   && (project.localPath ?? null) === (snapshot.project.localPath ?? null)
-                  ? { ...project, ...snapshot.project }
+                  ? mergeProjectMetadata(project, snapshot.project)
                   : project
               )
             : [snapshot.project, ...state.projects];
@@ -928,8 +929,7 @@ export const useMorpheusStore = create<MorpheusState>()(
             // (`balanced`). A workspace/WS snapshot must not clobber a pick
             // the operator has not submitted yet.
             currentProject: {
-              ...state.currentProject,
-              ...snapshot.project,
+              ...mergeProjectMetadata(state.currentProject ?? undefined, snapshot.project),
               ...(state.currentView === 'onboarding'
                 ? { creativityLevel: state.creativityLevel }
                 : {}),
