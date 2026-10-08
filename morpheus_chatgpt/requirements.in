@@ -1,0 +1,4 @@
+# Install ONLY in the dedicated MCP environment, never the legacy .venv.
+-r ../requirements.txt
+mcp==2.3.0
+PyJWT[crypto]==2.15.1
