@@ -117,7 +117,7 @@ async def test_http_discovery_tools_authorization_and_replay(setup):
 
             tools = (await call('tools/list'))['tools']
             assert {t['name'] for t in tools} == {
-                'morpheus_list_projects', 'morpheus_get_project', 'morpheus_list_assets',
+                'morpheus_connected_account', 'morpheus_list_projects', 'morpheus_get_project', 'morpheus_list_assets',
                 'morpheus_read_story_snapshot', 'morpheus_deliver_media',
             }
             for tool in tools:

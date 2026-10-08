@@ -1,100 +1,114 @@
-# Morpheus Wire: authenticated recall boundary
+# Morpheus Wire: authenticated ChatGPT recall
 
-This additive read-only service uses the official Python MCP SDK 2.3.0 and
-stateless Streamable HTTP. Its entrypoint is `python -m morpheus_chatgpt`.
-It is not the legacy `mcp/` implementation. The single domain service is
-`core.project_recall.ProjectRecallService`; the single cloud adapter is
-`persistence.project_recall.SupabaseRecallRepository`.
+This service uses the official Python MCP SDK 2.3.0 and stateless Streamable HTTP.
+Its entrypoint is `python -m morpheus_chatgpt`.
+It runs independently of Electron and the legacy local `mcp/` implementation.
+The shared read service is `core.project_recall.ProjectRecallService`;
+the cloud adapter reuses the existing Assets storage codec and owner records.
 
-It reads existing `user_projects` and `morpheuswire_project_assets` through the
-established Assets client. Reads never hydrate a workspace, start Electron or
-a sidecar, reconcile writes, launch jobs, or invoke a provider. No second story
-model, asset catalog, or operation lifecycle is introduced.
+## Current capability
 
-## Runtime isolation
+Six tools expose the connected account ID, owned projects, existing asset
+records, hash-verified Story Atom projection excerpts, and five-minute media
+links. Each call authenticates its account and checks project ownership.
+Reads do not hydrate a workspace, advance a pipeline, or invoke a provider.
 
-Do not install the official SDK into the legacy `.venv`: both the SDK and the
-legacy local adapters use the `mcp` import namespace. From this same checkout:
+Story Atom Store remains authored source; graph JSON remains its projection.
+An asset timestamp or project listing status does not establish current source,
+approval or successful execution. Missing revision facts stay unavailable.
 
-```powershell
-python -m venv .artifacts\chatgpt-mcp-venv
-.\.artifacts\chatgpt-mcp-venv\Scripts\python.exe -m pip install -r morpheus_chatgpt/requirements.lock.txt
-.\.artifacts\chatgpt-mcp-venv\Scripts\python.exe -m morpheus_chatgpt
-```
+## OAuth modes
 
-Startup requires the explicit process configuration in `.env.example`; it does
-not load checkout dotenv files. Missing OAuth configuration fails before
-opening persistence. The default listener is loopback. Hosted operation must
-configure its bind address and preserve `/mcp` and OAuth discovery routes.
-`/healthz` is liveness only. Existing website/worker startup is unchanged.
+`MORPHEUSWIRE_MCP_OAUTH_MODE=hosted` enables the dedicated Morpheus issuer.
+It uses existing Supabase account authentication, explicit browser consent,
+DCR with exact ChatGPT callbacks, S256 PKCE, resource-bound opaque tokens,
+durable code consumption, refresh rotation and grant revocation.
 
-## Token contract and release gate
+`external` retains the separately configured strict RS256/ES256 JWT verifier.
+External mode requires its explicit issuer, JWKS URL, resource and client-ID
+allowlist. It never accepts a website session or privileged key as an MCP user.
 
-The configured issuer must mint an RS256/ES256 access token with exact `iss`,
-exact single MCP-resource `aud`, canonical account UUID `sub`, integer `iat`
-and `exp` with a lifetime of at most one hour, an allowlisted `client_id`,
-`role=authenticated`, and space-delimited `scope` including `morpheus:read`.
-JWT discovery URLs are never trusted. Backend service credentials, normal
-website sessions, and development bypasses are not caller identities.
+Hosted settings:
 
-This is an implemented resource-server contract, not completed OAuth linking.
-Public discovery for the existing Supabase project reported OAuth disabled on
-2026-10-08. Supabase documents standard OpenID scopes and a default audience
-of `authenticated`; enabling it alone will not meet this contract. Complete
-an explicit supported issuance/permission adapter, consent and actual ChatGPT
-client/callback registration before release. Never relax resource or project
-checks to make an incompatible issuer appear connected.
+- `MORPHEUSWIRE_MCP_RESOURCE`: the exact HTTPS endpoint ending in /mcp.
+- `MORPHEUSWIRE_MCP_REDIRECT_URIS`: comma-separated exact approved ChatGPT callbacks.
+- `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`: existing account/storage configuration.
+- `SUPABASE_PROJECT_ASSET_BUCKET` and `SUPABASE_PROJECT_EXPORT_BUCKET`: existing bucket names where configured.
+- `MORPHEUSWIRE_MCP_BIND_HOST` and `PORT`: listener configuration.
 
-`python -m morpheus_chatgpt.preflight --issuer <HTTPS_ISSUER> --jwks-url
-<HTTPS_JWKS> --resource <HTTPS_MCP_RESOURCE> --report <NEW_REPORT_PATH>` checks
-bounded public discovery only. Supply the actual URLs on one command line.
-Passing metadata is not proof of user consent or a linked ChatGPT account.
+The consent page supports existing password accounts and verified TOTP factors.
+Accounts with verified MFA must present AAL2. SSO-only, passwordless-only and
+phone-MFA sign-in are not implemented in this first consent UI. Credentials go
+directly to Supabase Auth; session bearers are verified and never persisted by
+Morpheus OAuth. Public browser keys are validated before entering HTML.
 
-## Exposed tools and records
+Access lasts at most ten minutes. Pending consent lasts ten minutes; an
+authorization code lasts two minutes; each grant has a thirty-day absolute
+expiry. Valid-PKCE code reuse or authenticated refresh reuse revokes that grant,
+including tokens returned by a racing winner. An ambiguous lost token response
+can require relinking. It does not permit replaying a paid operation.
 
-- `morpheus_list_projects`: bounded, owner-scoped existing project index.
-- `morpheus_get_project`: existing metadata; unknown source revisions stay null.
-- `morpheus_list_assets`: Story Atom references and allowlisted media IDs/hashes.
-- `morpheus_read_story_snapshot`: explicit asset ID/hash and paged projection.
-- `morpheus_deliver_media`: five-minute link to existing content-addressed media.
+## Private persistence
 
-The service is owner-only. It does not silently infer team/shared grants.
-Story bytes are capped at 32 MiB and SHA-256 verified in full before any excerpt;
-results are capped at 16,000 Unicode codepoints. Changed asset hashes during
-paging or delivery conflict instead of mixing revisions. A projection is not
-an authoring source, approval, or proof of which story revision is current.
+Apply `supabase/migrations/20261008193350_morpheus_oauth_record_boundary.sql`
+before enabling hosted mode. It adds only private security records and two
+service-role-only RPCs. It does not change project, source, asset or finance rows.
 
-The cloud adapter explicitly reuses the existing Assets publisher's path codec,
-including its `objects/<kind>/<sha>` layout and normalized project names. It
-never renames existing media to match a new path assumption. Bucket, namespace,
-expected hash, MIME type, and exact signed URL origin/path are validated.
-Mutable media locators are rejected. Revocation blocks new links, while already
-issued bearer links expire within five minutes. A returned hash is not a claim
-that the MCP server downloaded the image or video bytes.
+The record store atomically checks revisions and required expiration predicates
+using database time after locks. New credentials and prior consumption commit
+together. Private auth records never enter project download or offline sync.
 
-## Verification
+Admission bounds: 16 observed/written records per transaction, 32 KiB payloads,
+128 KiB transaction data, 200 new clients per hour, 40 requests per ten minutes
+per client, 5,000 total clients, 50,000 total requests and 200,000 total records.
+Capacity failures fail closed. Automated pruning is not enabled; preserve
+consumed credentials until their grant's absolute expiry when adding retention.
+
+## Build and deployment
+
+Use the dedicated dependency environment in this same checkout. Never install
+the official SDK into the legacy .venv, which has a competing mcp namespace.
 
 ```powershell
-$env:PYTHONDONTWRITEBYTECODE='1'
-$env:PYTEST_DISABLE_PLUGIN_AUTOLOAD='1'
-.\.artifacts\chatgpt-mcp-venv\Scripts\python.exe -m pytest -p pytest_asyncio.plugin -c services/chatgpt_mcp/pytest.ini --confcutdir=services/chatgpt_mcp services/chatgpt_mcp/tests -q
+.\.artifacts\chatgpt-mcp-venv\Scripts\python.exe -m pytest -q services/chatgpt_mcp/tests tests/test_project_recall.py
+node --test tests/postgres/morpheus-oauth.test.mjs
+.\.artifacts\chatgpt-mcp-venv\Scripts\python.exe scripts/build_chatgpt_mcp_context.py --output .artifacts/chatgpt-mcp-build-<unique-name>
 ```
 
-The default suite blocks external HTTP. It tests fixture JWTs/records, actual
-SDK HTTP calls, the real Assets client against mocked upstreams, ownership and
-hash conflicts, outage handling, storage compatibility and OAuth preflight.
+The builder creates a bounded deployment artifact from staged source in this
+checkout. It includes a content-hash receipt, selected Python packages,
+dependency pins and dedicated Docker/Railway configuration. It excludes local
+projects, provider credentials, environment files, submodules and the legacy MCP package.
+It is a build output, not a second checkout. Deploy that artifact only to the
+separate morpheus-chatgpt-mcp service in the existing Railway project.
 
-Separate operator diagnostics retrieved existing cloud records from two fresh
-processes and verified a signed image's downloaded SHA-256. Those backend-key
-checks are NOT real OAuth linking, new-write persistence, job/purchase replay,
-Electron synchronization, or proof of deployed operation with the computer off.
-No plugin is registered with a placeholder endpoint. No paid generation occurs.
-See `docs/01-architecture/ChatGPT First Migration.md` for the implementation
-receipt and the next acceptance gates.
+Root website/worker startup and configuration stay separate. No automatic
+migration runs at service startup. /healthz is liveness, not proof of storage,
+OAuth consent or a real ChatGPT connection. Railway's documented healthcheck
+host is allowed alongside the configured public host.
+
+## Verification and release outcomes
+
+The isolated suite blocks external HTTP. It exercises the actual SDK HTTP
+handlers, synthetic consent, fresh-process token persistence, wrong-resource
+and cross-owner rejection, duplicates, rotation/reuse, expiration, rollback,
+media references, and profile-tool output. PGlite executes the actual migration
+and its privilege checks; hosted concurrent RPC checks are reported separately.
+
+A deployed healthy endpoint, a saved plugin, a linked ChatGPT account, cloud
+recall, local operation and actual provider execution are distinct results.
+Backend diagnostics and synthetic OAuth sessions do not prove account linking.
+No paid generation is part of these checks.
+
+See `docs/01-architecture/ChatGPT OAuth Contract.md` for authority decisions
+and `docs/01-architecture/ChatGPT First Migration.md` for the broader migration.
 
 ## Official references
 
 - https://developers.openai.com/plugins/build/mcp-server
 - https://developers.openai.com/plugins/build/auth
+- https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization
 - https://supabase.com/docs/guides/auth/oauth-server/oauth-flows
-- https://supabase.com/docs/guides/auth/oauth-server/token-security
+- https://supabase.com/docs/guides/getting-started/api-keys
+- https://docs.railway.com/cli/up
+- https://docs.railway.com/deployments/healthchecks

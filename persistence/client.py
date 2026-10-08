@@ -147,10 +147,12 @@ class SupabaseClient:
         return bool(self.settings.url and self.settings.service_role_key)
 
     def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
-        headers = {
-            "apikey": self.settings.service_role_key,
-            "Authorization": f"Bearer {self.settings.service_role_key}",
-        }
+        key = self.settings.service_role_key
+        headers = {"apikey": key}
+        # Modern Supabase secret keys are gateway API keys, not JWT bearers.
+        # Legacy service-role JWTs still require both headers.
+        if not key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {key}"
         if extra:
             headers.update(extra)
         return headers

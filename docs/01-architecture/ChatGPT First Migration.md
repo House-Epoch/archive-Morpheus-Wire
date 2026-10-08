@@ -1,6 +1,6 @@
 # ChatGPT-first migration: evidence and slice plan
 
-Status: implemented additive read boundary with separate outstanding deployment/linking gates, 2026-10-08. This is not approval of the provisional persistence redesign and does not authorize a destructive migration.
+Status: owner-scoped recall and hosted OAuth service deployed; private plugin saved; real ChatGPT account linking pending, 2026-10-08. Project metadata writes, local preservation and source/operation parity follow sequentially. This does not authorize a destructive migration. Earlier receipts below remain historical evidence; the continuation receipt at the end records the newer state.
 
 ## Verified starting point
 
@@ -27,7 +27,7 @@ Recovery evidence is in `.artifacts/chatgpt-provenance-20261008T161454Z/manifest
 - Story: Story Atom owns `story_atom/<sandbox>/store.db`; `story_atom/<sandbox>/graph/project_graph.json` is a published projection. Existing `persistence/assets/core.py` publishes both. `persistence/graph_snapshots.py` is retired and must not supply current story recall.
 - Assets: `morpheuswire_project_assets` maps existing row IDs/logical paths to Storage bucket, object path, byte size and `checksum_sha256`. The logical-path row can change while the content-addressed generated object remains preserved. Never describe all asset rows or all object keys as immutable.
 - Reads/storage signing: the existing Assets HTTP transport/JSON decoder and `Assets.create_signed_url` (malformed non-list records are rejected instead of inheriting `select_rows` empty-list fallback), and the configured asset/export buckets. No `ensure_project`, hydration, sidecar launch, write reconciliation, dispatch or provider invocation belongs in recall.
-- Authentication: website GoTrue sessions and local development bypasses are not the MCP OAuth boundary. Hosted MCP requires signed issuer/resource-audience tokens, registered client binding and current project ownership on each tool call. The service credential is only the backend's storage credential after authorization, never an alternate way to authenticate a caller.
+- Authentication: website GoTrue sessions and local development bypasses are not the MCP OAuth boundary. Hosted MCP requires issuer/resource-bound credentials, registered client binding and current project ownership on each tool call. The dedicated issuer uses opaque credentials; separately configured external mode verifies strict signed JWTs. The service credential is only the backend's storage credential after authorization, never an alternate way to authenticate a caller.
 - Operations: existing checkpoint commands/publications, source revisions, pipeline jobs, attempt identities and purchase records remain in their present authorities. Future adapters must call those services, not recreate their lifecycle in MCP or sync envelopes.
 
 ## Ordered slices
@@ -105,3 +105,51 @@ financial authorities, production records and existing provider adapters remain
 unchanged by this slice.
 
 Additional scope reference: https://supabase.com/docs/guides/auth/oauth-server/oauth-flows
+
+
+## Continuation receipt, 2026-10-08
+
+The continuation rechecked main at
+`98dfa6b1d624f20fcaf58ec1d25d086d24a3502c`, which already committed the previous
+read boundary. The refreshed read-only provenance capture is
+`.artifacts/morpheus-provenance-continue-20261008T192619Z.json`: 37 worktree
+registrations, branch/submodule observations, detailed dirty-file hashes and
+capture-stability fields. It is not an atomic snapshot and does not repair
+unavailable paths. No external checkout was reset, stashed, merged, deleted or
+pruned. All integration continues in the requested main checkout.
+
+Provider review found the committed Higgsfield handoff source already represented
+in main, with newer settlement fences to preserve. No bulk import is needed.
+The saved local-egress backup still requires narrow extraction; its process
+memory ledger is not a durable financial journal.
+
+The dedicated OAuth issuer uses the official SDK's authorization, registration
+and token handlers, existing Supabase account verification and explicit consent.
+Its additive private security migration is applied. Auth records are outside
+project synchronization. The shared record contract now maps named metadata,
+authoring, approval, asset and operation revisions and their separate writers.
+
+The new Railway service and private plugin are recorded in
+`ChatGPT OAuth Contract.md`. Public authorization/discovery/denial checks passed
+before and after a service restart. Eight independent hosted OAuth-store CAS
+attempts produced one accepted transition and one successor credential pair;
+a fresh process read the same persisted revisions. No real user grant was
+created by these diagnostics.
+
+The runtime regression suite passed 173 checks after resolving the isolated
+Uvicorn dependency. The targeted existing storage-adapter suite passed 28 checks
+after adding modern Supabase secret-key support. PostgreSQL migration checks
+passed nine cases. None of these results substitute for actual ChatGPT linking.
+
+Next slices are concrete:
+
+1. Preserve local project identity on opening and reject initialization of
+   nonempty folders; fix the Electron/CLI path that ignores cloud manifests.
+2. Add bounded project display-name commands with a named metadata revision,
+   immutable request digest/receipt, transactional CAS and old-writer cutover.
+3. Add exact source-package import/export and provider-free Story Atom source
+   commands through a reviewed publication lane. Existing graph-only edits and
+   timeline-only checkpoint helpers are insufficient.
+4. Integrate operation admission/recovery and supported provider routes, then
+   prove cloud/local execution independently. Paid generation remains pending a
+   bounded budget. Website retirement follows replacement workflow parity.

@@ -158,3 +158,31 @@ async def test_upstream_error_is_sanitized_in_result_and_logs(caplog):
         assert "PRIVATE_SECRET_BODY" not in caplog.text
         assert "fixture-only-backend-key" not in caplog.text
         await assets.aclose()
+
+
+@pytest.mark.parametrize("key", ["fixture-legacy-service-jwt", "sb_secret_fixture_backend_only"])
+async def test_key_formats_work_across_record_download_and_delivery_requests(key):
+    requests = []
+    def upstream(request):
+        requests.append(request)
+        assert request.headers["apikey"] == key
+        if key.startswith("sb_secret_"):
+            assert "authorization" not in request.headers
+        else:
+            assert request.headers["authorization"] == "Bearer " + key
+        if request.method == "POST":
+            return httpx.Response(200, json={"signedURL":
+                f"/object/sign/project-assets/{ROW['storage_object_path']}?token=fixture-capability"})
+        if request.url.path.startswith("/rest/"):
+            return httpx.Response(200, json=[])
+        return httpx.Response(200, content=b"fixture image")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as client:
+        settings = SupabaseSettings(url=ORIGIN, service_role_key=key,
+            asset_bucket="project-assets", export_bucket="project-exports", signed_url_ttl_seconds=300)
+        assets = Assets(settings, http_client=client)
+        repo = SupabaseRecallRepository(assets)
+        assert await repo.get_owned_project(OWNER, "project-one") is None
+        assert await repo.read_asset_bytes(ROW, 100) == b"fixture image"
+        assert (await repo.sign_asset(ROW, 300)).startswith(ORIGIN + "/storage/v1/object/sign/")
+        await assets.aclose()
+    assert len(requests) == 3

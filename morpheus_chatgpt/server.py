@@ -18,6 +18,8 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from core.project_recall import READ_SCOPE, ProjectRecallService, RecallError, RecallPrincipal
 from morpheus_chatgpt.auth import OAuthConfiguration, OAuthTokenVerifier, AuthenticationAvailabilityMiddleware
@@ -37,10 +39,17 @@ _READ_ANNOTATIONS = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
 _AUTH_META = {'securitySchemes': [{'type': 'oauth2', 'scopes': [READ_SCOPE]}]}
 
 
+class ConnectedProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(description="Stable Morpheus account ID")
+
+
 def _principal(config: OAuthConfiguration) -> RecallPrincipal:
     token = get_access_token()
     if (token is None or not token.subject or token.expires_at is None
-            or token.resource != config.resource or token.client_id not in config.client_ids
+            or token.resource != config.resource or token.claims.get("iss") != config.issuer
+            or (config.client_ids is not None and token.client_id not in config.client_ids)
+            or (config.client_ids is None and token.claims.get("registered_client") is not True)
             or not set(config.required_scopes).issubset(token.scopes)):
         raise RecallError('authentication_required', 401)
     return RecallPrincipal(token.subject, frozenset(token.scopes), token.expires_at)
@@ -73,6 +82,15 @@ def create_server(config: OAuthConfiguration, service: ProjectRecallService,
         auth=AuthSettings(issuer_url=config.issuer, resource_server_url=config.resource,
                           required_scopes=[READ_SCOPE], validate_token_resource=True),
     )
+
+    @server.tool(title='Connected Morpheus account', annotations=_READ_ANNOTATIONS,
+                 meta={**_AUTH_META, "openai/profile": True})
+    async def morpheus_connected_account() -> ConnectedProfile:
+        """Return the stable ID of the account that approved this connection."""
+        try:
+            return ConnectedProfile(id=_principal(config).require_read())
+        except RecallError as exc:
+            raise ToolError(f'{exc.code} (status {exc.status})') from None
 
     @server.tool(title='Find my Morpheus projects', annotations=_READ_ANNOTATIONS, meta=_AUTH_META)
     async def morpheus_list_projects(limit: int = 50, offset: int = 0) -> dict[str, Any]:
@@ -114,6 +132,7 @@ def http_app(server: MCPServer, config: OAuthConfiguration):
 
 
     app.add_middleware(AuthenticationAvailabilityMiddleware)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[urlsplit(config.resource).hostname, "healthcheck.railway.app"])
 
     async def health(_request):
         return JSONResponse({"service": "morpheus-wire-mcp", "version": "0.1.0", "mode": "read_only"},

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "morpheus-wire",
+  "version": "0.1.0",
+  "description": "Recall owned Morpheus Wire projects, Story Atom snapshots, and existing media through an authenticated cloud connection.",
+  "author": {
+    "name": "Morpheus Wire"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Morpheus Wire",
+        "shortDescription": "Recall stories and media",
+        "longDescription": "Connect your Morpheus Wire account to find your projects, recall selected Story Atom snapshots, and receive private links to existing images, video, and audio. Each request checks your account and project access. This first release provides recall and delivery; it does not edit stories, run operations, or generate media.",
+        "developerName": "Morpheus Wire",
+        "category": "Productivity",
+        "capabilities": [
+          "Interactive"
+        ],
+        "defaultPrompt": [
+          "Find my Morpheus projects and help me choose one to develop.",
+          "Recall a stored story snapshot from my Morpheus project.",
+          "Show me the existing media for my Morpheus project."
+        ],
+        "logo": "./assets/icon.png",
+        "composerIcon": "./assets/icon.png"
+      }
+    }
+  }
+}
