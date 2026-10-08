@@ -87,21 +87,15 @@ def read_text(path: Path, fallback: str = "") -> str:
 
 
 def workspace_state_path(project_dir: Path) -> Path:
-    path = project_dir / "logs" / "ui_workspace_state.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
+    return project_dir / "logs" / "ui_workspace_state.json"
 
 
 def ui_event_log_path(project_dir: Path) -> Path:
-    path = project_dir / "logs" / "pipeline" / "ui_events.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
+    return project_dir / "logs" / "pipeline" / "ui_events.jsonl"
 
 
 def ui_phase_report_path(project_dir: Path) -> Path:
-    path = project_dir / "logs" / "pipeline" / "ui_phase_report.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
+    return project_dir / "logs" / "pipeline" / "ui_phase_report.json"
 
 
 def _workspace_snapshot_cache_key(project_dir: Path) -> str:
@@ -471,6 +465,7 @@ def mark_project_file_change(
 
 def append_ui_event(project_dir: Path, event: dict[str, Any]) -> None:
     path = ui_event_log_path(project_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
     payload = dict(event)
     payload.setdefault("timestamp", datetime.now(timezone.utc).isoformat())
     with path.open("a", encoding="utf-8") as handle:
@@ -495,9 +490,7 @@ def load_ui_events(project_dir: Path) -> list[dict[str, Any]]:
 
 
 def timeline_overrides_path(project_dir: Path) -> Path:
-    path = project_dir / "logs" / "ui_timeline_overrides.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
+    return project_dir / "logs" / "ui_timeline_overrides.json"
 
 
 def load_timeline_overrides(project_dir: Path) -> dict[str, Any]:
@@ -524,6 +517,7 @@ def load_timeline_overrides(project_dir: Path) -> dict[str, Any]:
 
 def save_timeline_overrides(project_dir: Path, overrides: dict[str, Any], *, mark_dirty: bool = True) -> None:
     path = timeline_overrides_path(project_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "hiddenFrameIds": list(overrides.get("hiddenFrameIds") or []),
         "expandedFrames": list(overrides.get("expandedFrames") or []),

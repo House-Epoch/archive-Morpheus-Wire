@@ -153,3 +153,86 @@ Next slices are concrete:
 4. Integrate operation admission/recovery and supported provider routes, then
    prove cloud/local execution independently. Paid generation remains pending a
    bounded budget. Website retirement follows replacement workflow parity.
+
+## Hosted service and local preservation follow-up, 2026-10-08
+
+The hosted recall/OAuth/plugin source is committed on main as
+`e0b68a14cbefe764b6f749e723e6c469a40f373b`. Railway deployment
+`e75eba49-b79a-47b6-ae24-80c59a4d19f6` succeeded from the bounded committed
+build context. The existing website and worker services were not redeployed.
+
+The public boundary report `.artifacts/chatgpt-public-proof-e0b68a14.json`
+passed at 20:40:41 UTC. The separate Windows process observation at 20:40:37 UTC
+found zero process names matching Electron or Morpheus. This proves that the
+hosted health, OAuth discovery, unauthenticated denial and consent validation
+paths operate independently of those local processes. It does not prove a
+complete authenticated story-to-media workflow. No actual user OAuth grant,
+ChatGPT account link or paid provider execution was created by the diagnostic.
+
+Local opening now inspects the existing identity before workspace assembly.
+Cloud manifests retain their canonical ID and legacy alias; local project.json
+IDs remain authoritative even when the directory name differs. Missing,
+malformed or contradictory identity files remain intact for reconciliation.
+Initialization rejects nonempty destinations. Listing is bounded and omits raw
+source contents; opening verifies the assembled workspace ID before registering
+media aliases. Alias collisions and files escaping the selected directory,
+including Windows junction targets, are rejected.
+
+Local recall no longer loads dotenv credentials or imports the local pipeline
+runner. Provider handler modules load only when their public execution exports
+are requested. Path getters do not create logs or state directories during
+reads. The actual CLI reopens both retained manifest formats in fresh processes
+with networking, subprocess execution and credential loading blocked. Tests
+compare every fixture file and directory before and after both reads, including
+saved prose and binary recovery evidence.
+
+Verification receipts:
+
+- `.artifacts/local-preservation-python-tests.xml`: 74 passed and two platform
+  skips, including four fresh CLI processes across the two fixture formats.
+- `.artifacts/local-handler-regression.log`: 11 passed, covering the public
+  handler factory/registry and existing mocked prediction lifecycle behavior.
+- `.artifacts/local-electron-helper-tests.log`: nine passed, including an actual
+  Windows junction escape, bounded process reads and fixed renderer trust.
+- `.artifacts/local-home-tests.log`: ten passed for identity-preserving folder
+  opening, rejected mismatches and retained selection after read failures.
+
+These are focused implementation checks. The CLI fixtures are synthetic existing
+projects, not a demonstrated cloud download or provider run. Electron's real
+renderer/IPC execution, a distributable packaged runtime, local operation
+admission, the durable offline command queue and reconciliation remain separate
+acceptance work. The legacy Electron media redirect still uses webSecurity=false;
+fixed sender/frame/origin checks reduce exposure but are not a completed secure
+custom-protocol migration. File resolution checks also do not claim a fully
+race-free filesystem handle protocol.
+
+The renderer now treats a selected folder as a distinct operating location for
+the same canonical project ID. It does not bind a cloud runtime, open cloud
+project sockets, send chat focus/history requests, poll cloud workers or sign
+local media through the cloud. Shared transport checks run before requests and
+after awaited responses, so nested controls and delayed callbacks cannot bypass
+the surface guard. Account and financial endpoints retain their separate cloud
+authority. These client checks supplement the server's authorization; they are
+not authentication or a substitute for owner checks.
+
+Cloud responses cannot hydrate the same ID at a different local path, and
+background snapshots cannot overwrite a saved card from another location.
+Local media references bypass cached cloud signed URLs and drop inherited
+runtime prefixes and access/share query tokens. Local cards refuse rename,
+cover, share and deletion controls until local command adapters exist. Desktop
+and mobile chat show the implemented local viewing capability explicitly.
+
+The final affected services/store/renderer run recorded 236 passing checks in
+30 files (`.artifacts/local-surface-regression.log`), including 51 new transport
+cases. Five additional chat-surface checks passed
+(`.artifacts/local-chat-surface-tests.log`). TypeScript compilation and Electron
+main-process syntax checks passed. Separate real StudioRuntime tests preserve
+valid explicit cloud links while rejecting late cloud recall after a local
+selection. No website or worker deployment accompanied these local changes.
+
+During integration, Windows denied replacing one open source file. The already
+applied file was verified by hash; before/after copies of the remaining reviewed
+sources were preserved in `.artifacts/local-transport-materialized/`, then
+ordinary authorized writes completed without changing permissions or stopping
+the process holding the file. The final source hashes and verification exits
+are recorded in `.artifacts/local-surface-verification.json`.

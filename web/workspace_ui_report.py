@@ -368,6 +368,7 @@ def build_ui_phase_report(project_id: str, project_dir: Path) -> dict[str, Any]:
 def write_ui_phase_report(project_id: str, project_dir: Path) -> Path:
     report = build_ui_phase_report(project_id, project_dir)
     path = ui_phase_report_path(project_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     invalidate_workspace_snapshot_cache(project_dir)
     return path

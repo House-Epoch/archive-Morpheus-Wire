@@ -126,6 +126,8 @@ export function ProjectWorkspace() {
     setWorkspaceSplit(Math.max(minLeft, Math.min(maxLeft, requested)));
   }, []);
   const projectId = currentProject?.id ?? null;
+  const localPath = currentProject?.localPath ?? null;
+  const projectLocationKey = JSON.stringify([projectId, localPath]);
   const projectStatus = currentProject?.status ?? null;
   const projectScopes = currentProject?.projectScopes ?? null;
   const hasInFlightWorker = workers.some(
@@ -225,7 +227,7 @@ export function ProjectWorkspace() {
       return;
     }
     refreshInFlightRef.current = true;
-    const isInitialLoadForProject = lastLoadedProjectIdRef.current !== projectId;
+    const isInitialLoadForProject = lastLoadedProjectIdRef.current !== projectLocationKey;
     if (isInitialLoadForProject) {
       setLoadState('loading');
       setLoadError(null);
@@ -235,7 +237,10 @@ export function ProjectWorkspace() {
     const maxAttempts = isInitialLoadForProject ? 4 : 1;
     const controller = new AbortController();
     activeControllersRef.current.add(controller);
-    const isStillTargetProject = () => useMorpheusStore.getState().currentProject?.id === projectId;
+    const isStillTargetProject = () => {
+      const selected = useMorpheusStore.getState().currentProject;
+      return selected?.id === projectId && (selected.localPath ?? null) === localPath;
+    };
     let lastError: unknown = null;
 
     try {
@@ -253,16 +258,19 @@ export function ProjectWorkspace() {
           }, WORKSPACE_ATTEMPT_TIMEOUT_MS);
         });
         try {
-          const snapshot = (typeof window !== 'undefined' && window.electronAPI && currentProject?.localPath)
-            ? await window.electronAPI.getWorkspaceSnapshot(currentProject.localPath)
-            : await Promise.race([
-                API.workspace.get(projectId, requestController.signal),
-                attemptDeadline,
-              ]);
+          const request: Promise<WorkspaceSnapshot> = localPath
+            ? (window.electronAPI
+                ? window.electronAPI.getWorkspaceSnapshot(localPath)
+                : Promise.reject(new Error('Open this local project in Electron.')))
+            : API.workspace.get(projectId, requestController.signal);
+          const snapshot: WorkspaceSnapshot = await Promise.race([request, attemptDeadline]);
           if (controller.signal.aborted || !isStillTargetProject()) return;
+          if (!snapshot?.project || snapshot.project.id !== projectId) {
+            throw new Error('Workspace identity does not match the selected project.');
+          }
           const workerState = snapshot.workers || [];
-          hydrateWorkspace({ ...snapshot, workers: workerState });
-          lastLoadedProjectIdRef.current = projectId;
+          hydrateWorkspace({ ...snapshot, project: localPath ? { ...snapshot.project, localPath } : snapshot.project, workers: workerState });
+          lastLoadedProjectIdRef.current = projectLocationKey;
           setLoadState('ready');
           setLoadError(null);
           return;
@@ -306,6 +314,19 @@ export function ProjectWorkspace() {
         setLoadState('error');
         setLoadError(message);
         initialErrorSurfaced = true;
+      }
+
+      // A failed local read never reconciles its state from a cloud listing.
+      if (localPath) {
+        if (isStillTargetProject() && !initialErrorSurfaced) {
+          const message = showFullErrorToast('Could not read local workspace', lastError, {
+            fallback: 'The local project could not be read. Its existing files were preserved.',
+            id: 'workspace-local:' + projectId,
+          });
+          setLoadState('error');
+          setLoadError(message);
+        }
+        return;
       }
 
       let liveProjectFound = false;
@@ -357,7 +378,7 @@ export function ProjectWorkspace() {
       activeControllersRef.current.delete(controller);
       if (!controller.signal.aborted) {
         refreshInFlightRef.current = false;
-        if (refreshPendingRef.current && lastLoadedProjectIdRef.current === projectId && isStillTargetProject()) {
+        if (refreshPendingRef.current && lastLoadedProjectIdRef.current === projectLocationKey && isStillTargetProject()) {
           refreshPendingRef.current = false;
           queueMicrotask(() => void refreshWorkspaceRef.current?.());
         } else {
@@ -365,7 +386,7 @@ export function ProjectWorkspace() {
         }
       }
     }
-  }, [projectId, hydrateWorkspace, updateProjectStatus, updateProjectProgress, selectProject, setCurrentView]);
+  }, [projectId, localPath, projectLocationKey, hydrateWorkspace, updateProjectStatus, updateProjectProgress, selectProject, setCurrentView]);
 
   const refreshWorkspaceRef = useRef<typeof refreshWorkspace | null>(null);
   useEffect(() => {
@@ -380,17 +401,32 @@ export function ProjectWorkspace() {
     setProgressiveRun(emptyProgressiveRun());
 
     void refreshWorkspace();
+    if (localPath) {
+      wsConnectedRef.current = false;
+      return () => {
+        cancelled = true;
+        for (const controller of controllers) controller.abort();
+        controllers.clear();
+        refreshInFlightRef.current = false;
+        refreshPendingRef.current = false;
+        API.ws.disconnect();
+      };
+    }
+    const isSocketTarget = () => {
+      const selected = useMorpheusStore.getState().currentProject;
+      return selected?.id === projectId && !selected.localPath;
+    };
     API.ws.connect(projectId);
     const offWorkspaceUpdate = API.ws.on<WorkspaceSnapshot>('workspace_update', (snapshot) => {
-      if (!cancelled) hydrateWorkspace(snapshot);
+      if (!cancelled && isSocketTarget() && snapshot?.project?.id === projectId) hydrateWorkspace(snapshot);
     });
     const offWorkerSnapshot = API.ws.on<WorkerStatus[]>('worker_snapshot', (workerState) => {
-      if (!cancelled) setWorkers(workerState);
+      if (!cancelled && isSocketTarget()) setWorkers(workerState);
     });
     const offConnected = API.ws.on('connected', () => { wsConnectedRef.current = true; });
     const offDisconnected = API.ws.on('disconnected', () => { wsConnectedRef.current = false; });
     const offProjectUpdate = API.ws.on<{ id?: string; status?: string; progress?: number }>('project_update', (project) => {
-      if (cancelled || !project) return;
+      if (cancelled || !isSocketTarget() || !project || (project.id && project.id !== projectId)) return;
       const id = project.id || projectId;
       if (!id) return;
       if (typeof project.status === 'string' && PROJECT_STATUSES.includes(project.status as ProjectStatus)) {
@@ -399,25 +435,26 @@ export function ProjectWorkspace() {
       if (typeof project.progress === 'number') updateProjectProgress(id, project.progress);
     });
     const offWorkerUpdate = API.ws.on<WorkerStatus>('worker_update', (worker) => {
-      if (!cancelled && worker?.id) updateWorkerStatus(worker.id, worker);
+      if (!cancelled && isSocketTarget() && worker?.id) updateWorkerStatus(worker.id, worker);
     });
     const offWorkerComplete = API.ws.on('worker_complete', () => {
+      if (cancelled || !isSocketTarget()) return;
       // Settlement is authoritative only after the worker completion path.
       // This refresh is a prompt reconciliation hint, not a charge.
       window.dispatchEvent(new Event('morpheus:economy-refresh'));
       window.dispatchEvent(new Event('morpheus:pipeline-refresh'));
     });
     const offEntityImage = API.ws.on<{ entityId: string; imageUrl: string }>('entity_image_generated', (asset) => {
-      if (!cancelled && asset?.entityId && asset.imageUrl) uploadEntityImage(asset.entityId, asset.imageUrl);
-      if (!cancelled) window.dispatchEvent(new Event('morpheus:pipeline-refresh'));
+      if (!cancelled && isSocketTarget() && asset?.entityId && asset.imageUrl) uploadEntityImage(asset.entityId, asset.imageUrl);
+      if (!cancelled && isSocketTarget()) window.dispatchEvent(new Event('morpheus:pipeline-refresh'));
     });
     const offFrameImage = API.ws.on<{ frameId: string; imageUrl: string }>('frame_generated', (asset) => {
-      if (!cancelled && asset?.frameId && asset.imageUrl) updateFrameImage(asset.frameId, asset.imageUrl, asset.imageUrl);
-      if (!cancelled) window.dispatchEvent(new Event('morpheus:pipeline-refresh'));
+      if (!cancelled && isSocketTarget() && asset?.frameId && asset.imageUrl) updateFrameImage(asset.frameId, asset.imageUrl, asset.imageUrl);
+      if (!cancelled && isSocketTarget()) window.dispatchEvent(new Event('morpheus:pipeline-refresh'));
     });
     const offProgressiveEvent = API.ws.on<Record<string, unknown>>('progressive_run_event', (raw) => {
       const event = normalizeProgressiveRunEvent(raw || {});
-      if (!cancelled && event) {
+      if (!cancelled && isSocketTarget() && event) {
         setProgressiveRun((current) => applyProgressiveRunEvent(current, event));
       }
     });
@@ -440,7 +477,7 @@ export function ProjectWorkspace() {
       offProgressiveEvent();
       API.ws.disconnect();
     };
-  }, [projectId, refreshWorkspace, hydrateWorkspace, setWorkers, updateFrameImage, updateProjectProgress, updateProjectStatus, updateWorkerStatus, uploadEntityImage]);
+  }, [projectId, localPath, refreshWorkspace, hydrateWorkspace, setWorkers, updateFrameImage, updateProjectProgress, updateProjectStatus, updateWorkerStatus, uploadEntityImage]);
 
   const refreshIntervalRef = useRef<number>(refreshIntervalMs);
   useEffect(() => {
@@ -484,7 +521,7 @@ export function ProjectWorkspace() {
   }, [projectId, loadState, gateSettling, isActiveGeneration]);
 
   useEffect(() => {
-    if (!projectId) return;
+    if (!projectId || localPath) return;
     let cancelledQc = false;
     let qcInFlight = false;
     const tick = async (finalPass: boolean) => {
@@ -521,7 +558,7 @@ export function ProjectWorkspace() {
       cancelledQc = true;
       window.clearInterval(qcTimer);
     };
-  }, [projectId, hasInFlightWorker, updateFrameQcStatus]);
+  }, [projectId, localPath, hasInFlightWorker, updateFrameQcStatus]);
 
   const leaveToProjectDirectory = () => {
     for (const controller of activeControllersRef.current) controller.abort();
@@ -532,7 +569,7 @@ export function ProjectWorkspace() {
     selectProject(null);
     setCurrentView('home');
     clearStudioProjectLinkFromLocation();
-    if (bridgeService.isAvailable()) {
+    if (!localPath && bridgeService.isAvailable()) {
       void bridgeService.returnToProjects().catch((error) => {
         console.warn('Background returnToProjects failed (non-fatal):', error);
       });

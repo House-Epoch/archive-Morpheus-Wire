@@ -26,12 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from dotenv import load_dotenv
-load_dotenv(REPO_ROOT / ".env")
-load_dotenv(REPO_ROOT / ".env.local", override=True)
-
 from core.local_project import LocalProject
-from pipeline.local_runner import LocalPipelineRunner, LocalRunnerError
 
 
 def cmd_init(args: argparse.Namespace) -> int:
@@ -106,6 +101,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 def cmd_run(args: argparse.Namespace) -> int:
     """Run an authoring or rendering stage against a project."""
+    from pipeline.local_runner import LocalPipelineRunner, LocalRunnerError
     project_dir = Path(args.project_dir).resolve()
     try:
         runner = LocalPipelineRunner(project_dir)
@@ -224,9 +220,26 @@ def cmd_mcp(args: argparse.Namespace) -> int:
 
 def cmd_workspace(args: argparse.Namespace) -> int:
     """Build and output WorkspaceSnapshot JSON for a local project directory."""
-    project_dir = Path(args.project_dir).resolve()
-    from web.workspace_snapshot import build_workspace_snapshot
-    snapshot = build_workspace_snapshot(project_dir.name, project_dir)
+    from core.project_identity import inspect_project_directory
+    inspection = inspect_project_directory(args.project_dir)
+    if inspection["outcome"] != "ok":
+        print("Project identity could not be verified: " + inspection["error"], file=sys.stderr)
+        return 1
+    project_dir = Path(inspection["path"])
+    project_id = inspection["identity"]["projectId"]
+    from contextlib import redirect_stdout
+    # Existing projection helpers may log while importing or reading. Keep the
+    # IPC stdout channel a single JSON document, with diagnostics on stderr.
+    with redirect_stdout(sys.stderr):
+        from web.workspace_snapshot import build_workspace_snapshot
+        snapshot = build_workspace_snapshot(project_id, project_dir)
+    if snapshot.get("_incomplete"):
+        print("The saved workspace could not be assembled. Keep the project intact for recovery.", file=sys.stderr)
+        return 1
+    if not isinstance(snapshot.get("project"), dict) or snapshot["project"].get("id") != project_id:
+        print("Workspace identity does not match the selected project.", file=sys.stderr)
+        return 1
+    snapshot["project"]["name"] = inspection["display"]["name"]
     print(json.dumps(snapshot, default=str))
     return 0
 
@@ -556,6 +569,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.func not in {cmd_workspace, cmd_status}:
+        from dotenv import load_dotenv
+        load_dotenv(REPO_ROOT / ".env")
+        load_dotenv(REPO_ROOT / ".env.local", override=True)
     return args.func(args)
 
 

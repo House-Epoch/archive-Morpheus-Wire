@@ -22,11 +22,14 @@ Usage::
 @AI_STATUS:COMPLETE
 """
 
-from .base import BaseHandler
-from .cast_image import CastImageHandler
-from .frame import FrameHandler
-from .image_edit import ImageEditHandler
-from .location_grid import LocationGridHandler
+from __future__ import annotations
+
+from importlib import import_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .base import BaseHandler
+
 from .models import (
     MODEL_ROUTES,
     PROP_REFERENCE_ASPECT_RATIO,
@@ -50,21 +53,42 @@ from .models import (
     XAIImageOutput,
     is_live_action,
 )
-from .restyle_image import RestyleImageHandler
-from .video_clip import VideoClipHandler
-from .xai_image import XAIImageHandler
 
 # ── Handler Registry ───────────────────────────────────────────────
 
-HANDLER_REGISTRY: dict[str, type[BaseHandler]] = {
-    "cast_image": CastImageHandler,
-    "location_grid": LocationGridHandler,
-    "frame": FrameHandler,
-    "image_edit": ImageEditHandler,
-    "video_clip": VideoClipHandler,
-    "xai_image": XAIImageHandler,
-    "restyle_image": RestyleImageHandler,
+# Reading model contracts or project recovery must not import provider clients,
+# load credentials, or construct execution handlers. Existing public handler
+# exports and the mutable registry remain available on explicit access.
+_HANDLER_EXPORTS = {
+    "BaseHandler": ("base", "BaseHandler"),
+    "CastImageHandler": ("cast_image", "CastImageHandler"),
+    "LocationGridHandler": ("location_grid", "LocationGridHandler"),
+    "FrameHandler": ("frame", "FrameHandler"),
+    "ImageEditHandler": ("image_edit", "ImageEditHandler"),
+    "VideoClipHandler": ("video_clip", "VideoClipHandler"),
+    "XAIImageHandler": ("xai_image", "XAIImageHandler"),
+    "RestyleImageHandler": ("restyle_image", "RestyleImageHandler"),
 }
+_HANDLER_NAMES = {
+    "cast_image": "CastImageHandler", "location_grid": "LocationGridHandler",
+    "frame": "FrameHandler", "image_edit": "ImageEditHandler",
+    "video_clip": "VideoClipHandler", "xai_image": "XAIImageHandler",
+    "restyle_image": "RestyleImageHandler",
+}
+
+
+def __getattr__(name: str):
+    if name in globals():
+        return globals()[name]
+    if name == "HANDLER_REGISTRY":
+        value = {key: __getattr__(export) for key, export in _HANDLER_NAMES.items()}
+    elif name in _HANDLER_EXPORTS:
+        module, export = _HANDLER_EXPORTS[name]
+        value = getattr(import_module(f"{__name__}.{module}"), export)
+    else:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    globals()[name] = value
+    return value
 
 
 def get_handler(
@@ -92,9 +116,10 @@ def get_handler(
     Raises:
         ValueError: If *name* is not a registered handler.
     """
-    cls = HANDLER_REGISTRY.get(name)
+    registry = __getattr__("HANDLER_REGISTRY")
+    cls = registry.get(name)
     if cls is None:
-        available = ", ".join(sorted(HANDLER_REGISTRY))
+        available = ", ".join(sorted(registry))
         raise ValueError(f"Unknown handler '{name}'. Available: {available}")
     return cls(
         replicate_token=replicate_token,

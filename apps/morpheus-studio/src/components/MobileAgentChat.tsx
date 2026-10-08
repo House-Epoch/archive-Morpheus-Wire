@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
+import { LocalWorkspaceNotice } from './LocalWorkspaceNotice';
 import { Check, Film, PanelLeft, Pencil, RefreshCw } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
@@ -16,10 +17,16 @@ const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
 };
 
 function isProjectStillOpen(projectId: string): boolean {
-  return useMorpheusStore.getState().currentProject?.id === projectId;
+  const project = useMorpheusStore.getState().currentProject;
+  return project?.id === projectId && !project.localPath;
 }
 
 export function MobileAgentChat() {
+  const { currentProject } = useMorpheusStore();
+  return currentProject?.localPath ? <LocalWorkspaceNotice /> : <CloudMobileAgentChat />;
+}
+
+function CloudMobileAgentChat() {
   const { 
     messages, 
     addMessage, 

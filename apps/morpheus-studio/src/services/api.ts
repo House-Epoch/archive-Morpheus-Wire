@@ -1,6 +1,7 @@
 // API Service Layer for Morpheus Backend Integration
 // Exposes all I/O paths for backend wiring
 
+import { assertCloudProjectSurface, isLocalProjectSurfaceError } from './projectSurface';
 import { CHAT_FETCH_TIMEOUT_MS, correlationIdOf, fetchWithTimeout } from '../lib/fetchWithTimeout';
 import { clearObservedEdits, observeEditWorkspace, publishObservedEdit, publishNativeStage,
   type EditAuthoritySnapshot, type EditObservation } from './checkpointEdits';
@@ -289,6 +290,7 @@ const SELECT_REBIND_SUPPRESSION_MS = 30_000;
 let desiredProjectRuntimeId: string | null = null;
 
 export function markProjectRuntimeSelectStarted(projectId: string): void {
+  assertCloudProjectSurface();
   if (!projectId) return;
   desiredProjectRuntimeId = projectId;
   selectRecentlyStartedUntil.set(projectId, Date.now() + SELECT_REBIND_SUPPRESSION_MS);
@@ -299,6 +301,7 @@ export function markProjectRuntimeSelectStarted(projectId: string): void {
 }
 
 async function rebindProjectRuntime(projectId: string): Promise<boolean> {
+  const assertStillCloud = assertCloudProjectSurface();
   if (!projectId || (!apiAccessToken && !apiShareToken)) {
     return false;
   }
@@ -326,10 +329,10 @@ async function rebindProjectRuntime(projectId: string): Promise<boolean> {
       // Observer sessions rebind through the public share select endpoint —
       // the share token is the credential; there is no bearer to send.
       const response = apiShareToken
-        ? await fetch(`${bridgeBaseUrl}/share/projects/${encodeURIComponent(apiShareToken)}/select`, {
+        ? await fetchWithTimeout(`${bridgeBaseUrl}/share/projects/${encodeURIComponent(apiShareToken)}/select`, {
             method: 'POST',
           })
-        : await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/select`, {
+        : await fetchWithTimeout(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/select`, {
             method: 'POST',
             headers: {
               Authorization: `Bearer ${apiAccessToken}`,
@@ -340,6 +343,7 @@ async function rebindProjectRuntime(projectId: string): Promise<boolean> {
         return false;
       }
       const payload = (await response.json()) as { apiBaseUrl?: string };
+      assertStillCloud();
       if (!payload.apiBaseUrl) {
         rebindCooldownUntil.set(projectId, Date.now() + REBIND_FAILURE_COOLDOWN_MS);
         return false;
@@ -349,7 +353,8 @@ async function rebindProjectRuntime(projectId: string): Promise<boolean> {
       }
       rebindCooldownUntil.delete(projectId);
       return true;
-    } catch {
+    } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;
       rebindCooldownUntil.set(projectId, Date.now() + REBIND_FAILURE_COOLDOWN_MS);
       return false;
     } finally {
@@ -397,6 +402,7 @@ export function configureBackendBase(apiUrl: string): void {
 }
 
 export function configureBackendBaseForProject(projectId: string, apiUrl: string): boolean {
+  assertCloudProjectSurface();
   if (!projectId || !apiUrl) return false;
   if (desiredProjectRuntimeId && desiredProjectRuntimeId !== projectId) {
     return false;
@@ -444,7 +450,8 @@ export interface SharedProjectPayload {
 // no Supabase session required. Configures the runtime base on success so
 // subsequent API/WS calls target the shared project's runtime.
 export async function openSharedProject(token: string): Promise<SharedProjectPayload> {
-  const response = await fetch(`${bridgeBaseUrl}/share/projects/${encodeURIComponent(token)}/select`, {
+  const assertStillCloud = assertCloudProjectSurface();
+  const response = await fetchWithTimeout(`${bridgeBaseUrl}/share/projects/${encodeURIComponent(token)}/select`, {
     method: 'POST',
   });
   if (!response.ok) {
@@ -455,9 +462,11 @@ export async function openSharedProject(token: string): Promise<SharedProjectPay
     } catch {
       // Keep the status fallback.
     }
+    assertStillCloud();
     throw new Error(detail);
   }
   const payload = (await response.json()) as SharedProjectPayload;
+  assertStillCloud();
   markProjectRuntimeSelectStarted(payload.projectId);
   configureBackendBaseForProject(payload.projectId, payload.apiBaseUrl);
   return payload;
@@ -657,13 +666,14 @@ async function flushMediaSignedUrlBatch(projectId: string): Promise<void> {
   }
 
   try {
+    const assertStillCloud = assertCloudProjectSurface();
     const signedUrlHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
     if (apiAccessToken) {
       signedUrlHeaders.Authorization = `Bearer ${apiAccessToken}`;
     } else if (apiShareToken) {
       signedUrlHeaders['X-Share-Token'] = apiShareToken;
     }
-    const response = await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/media/signed-urls`, {
+    const response = await fetchWithTimeout(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/media/signed-urls`, {
       method: 'POST',
       headers: signedUrlHeaders,
       body: JSON.stringify({
@@ -675,12 +685,13 @@ async function flushMediaSignedUrlBatch(projectId: string): Promise<void> {
       }),
     });
     if (!response.ok) {
-      entries.forEach((entry) => entry.resolve(entry.fallback));
+      entries.forEach((entry) => entry.resolve(normalizeAssetUrl(entry.fallback)));
       return;
     }
     const payload = (await response.json()) as {
       items?: Array<{ index?: number; signedUrl?: string | null; url?: string | null; ttlSeconds?: number; ok?: boolean }>;
     };
+    assertStillCloud();
     const byIndex = new Map<number, NonNullable<typeof payload.items>[number]>();
     for (const item of payload.items ?? []) {
       if (typeof item.index === 'number') byIndex.set(item.index, item);
@@ -694,7 +705,7 @@ async function flushMediaSignedUrlBatch(projectId: string): Promise<void> {
             ? item.url
             : undefined;
       if (!signedUrl) {
-        entry.resolve(entry.fallback);
+        entry.resolve(normalizeAssetUrl(entry.fallback));
         return;
       }
       const ttlSeconds =
@@ -708,7 +719,7 @@ async function flushMediaSignedUrlBatch(projectId: string): Promise<void> {
       entry.resolve(signedUrl);
     });
   } catch {
-    entries.forEach((entry) => entry.resolve(entry.fallback));
+    entries.forEach((entry) => entry.resolve(normalizeAssetUrl(entry.fallback)));
   } finally {
     entries.forEach((entry) => mediaUrlInFlight.delete(entry.cacheKey));
   }
@@ -736,10 +747,40 @@ export async function resolveReportValue(value: unknown): Promise<unknown> {
   return value;
 }
 
+function isLocalProjectSelected(): boolean {
+  try {
+    assertCloudProjectSurface();
+    return false;
+  } catch (error) {
+    if (isLocalProjectSurfaceError(error)) return true;
+    throw error;
+  }
+}
+
+function localMediaReference(url: string | null | undefined): string | undefined {
+  if (!url) return undefined;
+  if (/^(?:data:|blob:)/i.test(url)) return url;
+  try {
+    const parsed = new URL(url, 'https://morpheus.invalid');
+    const pathname = parsed.pathname.replace(/^\/runtime\/[^/]+(?=\/(?:api|bridge)\/projects\/)/, '');
+    if (!/^\/(?:api|bridge)\/projects\//.test(pathname)) return url;
+    parsed.pathname = pathname;
+    parsed.searchParams.delete('access_token');
+    parsed.searchParams.delete('share_token');
+    return /^(?:https?:)?\/\//i.test(url)
+      ? parsed.toString()
+      : parsed.pathname + parsed.search + parsed.hash;
+  } catch {
+    return url;
+  }
+}
+
 async function resolveProjectMediaUrl(
   url: string | null | undefined,
   transform?: MediaTransformOptions,
 ): Promise<string | undefined> {
+  // Local file references bypass cloud signing and every signed-URL cache.
+  if (isLocalProjectSelected()) return localMediaReference(url);
   const normalized = normalizeAssetUrl(url);
   if (!normalized) {
     return undefined;
@@ -933,6 +974,23 @@ function generateIdempotencyKey(): string {
 }
 
 async function fetchApi<T>(
+  endpoint: string,
+  options: ApiRequestInit = {},
+  allowRebind = true,
+  pendingRetries = 2,
+): Promise<T> {
+  const assertStillCloud = assertCloudProjectSurface(endpoint);
+  try {
+    const result = await fetchApiUnchecked<T>(endpoint, options, allowRebind, pendingRetries);
+    assertStillCloud();
+    return result;
+  } catch (error) {
+    assertStillCloud();
+    throw error;
+  }
+}
+
+async function fetchApiUnchecked<T>(
   endpoint: string,
   options: ApiRequestInit = {},
   allowRebind = true,
@@ -1144,6 +1202,22 @@ async function fetchApiBlob(
   options: RequestInit = {},
   allowRebind = true,
 ): Promise<{ blob: Blob; filename?: string }> {
+  const assertStillCloud = assertCloudProjectSurface(endpoint);
+  try {
+    const result = await fetchApiBlobUnchecked(endpoint, options, allowRebind);
+    assertStillCloud();
+    return result;
+  } catch (error) {
+    assertStillCloud();
+    throw error;
+  }
+}
+
+async function fetchApiBlobUnchecked(
+  endpoint: string,
+  options: RequestInit = {},
+  allowRebind = true,
+): Promise<{ blob: Blob; filename?: string }> {
   const endpointProjectId = projectIdFromEndpoint(endpoint);
 
   if (allowRebind && endpointProjectId) {
@@ -1241,6 +1315,7 @@ function normalizeProject(project: Project): Project {
 }
 
 export function normalizeAssetUrl(url: string | null | undefined): string | undefined {
+  if (isLocalProjectSelected()) return localMediaReference(url);
   if (!url) {
     return undefined;
   }
@@ -1801,6 +1876,7 @@ export function resetApprovalAuthorityState(): void {
 }
 
 async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<WorkspaceSnapshot> {
+  const assertStillCloud = assertCloudProjectSurface();
   if (!snapshot || typeof snapshot !== 'object' || !isProjectLike((snapshot as Partial<WorkspaceSnapshot>).project)) {
     throw new Error('Workspace payload is invalid or incomplete. The active runtime may not be selected yet.');
   }
@@ -1853,6 +1929,7 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
     messages: (snapshot.messages || []).map(normalizeAgentMessage),
     reports,
   };
+  assertStillCloud();
   cacheReviewedApprovalAuthority(normalized);
   return normalized;
 }
@@ -1936,6 +2013,7 @@ export const WorkspaceAPI = {
         workspaceGatewayFailures.delete(projectId);
         return snapshot;
       } catch (error) {
+        if (isLocalProjectSurfaceError(error)) throw error;
         clearObservedEdits(projectId);
         if (signal?.aborted) throw error;
         // Reads stay available while edit policy is unavailable; the mutation
@@ -1952,6 +2030,7 @@ export const WorkspaceAPI = {
       workspaceGatewayFailures.delete(projectId);
       return snapshot;
     } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;
       if (signal?.aborted) {
         throw error;
       }
@@ -2332,6 +2411,7 @@ export const ProductionRunsAPI = {
     }),
   approveStage: (projectId: string, run: ProductionRun, stage: 'prepare' | 'frames' | 'clips',
     approvalAuthority?: ProductionApprovalAuthority): Promise<Record<string, unknown>> => {
+    assertCloudProjectSurface();
     if (!approvalAuthority) return Promise.reject(new Error('Review and approve this checkpoint before continuing production.'));
     let owner = run.user_id || '';
     if (!owner && apiAccessToken) {
@@ -2412,6 +2492,7 @@ export const WorkflowAPI = {
    * starts sequential Director production when that runtime is enabled.
    */
   approve: async (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> => {
+    assertCloudProjectSurface();
     // Capture the exact snapshot the user reviewed before any await. In
     // particular, a mode probe or retry never refreshes and silently rebases
     // this click onto newer evidence.
@@ -2527,6 +2608,7 @@ export const WorkflowAPI = {
   // returned snapshot directly. The legacy `changeRequests` list lives
   // at `snapshot.workflow?.changeRequests`.
   requestChanges: async (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video', feedback: string): Promise<WorkspaceSnapshot> => {
+    assertCloudProjectSurface();
     const context = reviewedApprovalContext(projectId, gate);
     const result = await sendApprovalCommand(projectId, 'request_changes', context, feedback, async (body) => {
       const response = await fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/request-changes`, {
@@ -2789,6 +2871,7 @@ export const StoryboardAPI = {
 export function publishObservedHumanEdit<T>(projectId: string, operation: string,
   payload: Record<string, unknown>, endpoint: string, options: ApiRequestInit,
   file?: File, observation?: EditObservation): Promise<T> {
+  assertCloudProjectSurface(endpoint);
   return publishObservedEdit(projectId, operation, payload, headers => {
     const merged = new Headers(options.headers);
     Object.entries(headers).forEach(([key, value]) => merged.set(key, value));
@@ -3406,6 +3489,7 @@ export class WebSocketService {
   private progressiveRunId: string | null = null;
 
   connect(projectId: string): void {
+    assertCloudProjectSurface();
     const projectChanged = this.projectId !== projectId;
     this.clearReconnectTimer();
     this.intentionallyClosed = false;
@@ -3431,6 +3515,19 @@ export class WebSocketService {
   }
 
   private async doConnect(generation: number): Promise<void> {
+    try {
+      await this.doConnectCloud(generation);
+    } catch (error) {
+      if (isLocalProjectSurfaceError(error)) {
+        this.disconnect();
+        return;
+      }
+      throw error;
+    }
+  }
+
+  private async doConnectCloud(generation: number): Promise<void> {
+    const assertStillCloud = assertCloudProjectSurface();
     if (!this.projectId) return;
     // A2 fix: abandon a reconnect that was scheduled against a prior
     // `connect()` / project. The current generation wins.
@@ -3447,6 +3544,7 @@ export class WebSocketService {
       }
     }
     if (generation !== this.connectionGeneration) return;
+    assertStillCloud();
 
     // A2 fix: don't leak a prior socket if one is still attached. The
     // previous disconnect() path nulled `this.ws` but didn't guarantee
@@ -3498,6 +3596,7 @@ export class WebSocketService {
         try { socket.close(); } catch { /* no-op */ }
         return;
       }
+      if (isLocalProjectSelected()) { this.disconnect(); return; }
       console.log('[WebSocket] Connected');
       this.reconnectAttempts = 0;
       this.emit('connected', {});
@@ -3507,6 +3606,7 @@ export class WebSocketService {
       if (generation !== this.connectionGeneration) return;
       void (async () => {
         try {
+          assertStillCloud();
           const message: WebSocketMessage = JSON.parse(event.data);
           if (message.type === 'workspace_update') {
             const seq = typeof message.seq === 'number' ? message.seq : ++this.fallbackWorkspaceSeq;
@@ -3514,6 +3614,7 @@ export class WebSocketService {
             if (generation !== this.connectionGeneration) return;
             if (seq >= this.lastWorkspaceSeq) {
               this.lastWorkspaceSeq = seq;
+              assertStillCloud();
               this.emit(message.type, normalized);
             }
             return;
@@ -3530,6 +3631,7 @@ export class WebSocketService {
               }
               this.progressiveRunSequence = Math.max(this.progressiveRunSequence, sequence);
             }
+            assertStillCloud();
             this.emit(message.type, message);
             return;
           }
@@ -3548,6 +3650,7 @@ export class WebSocketService {
             // together, either is acceptable; we just need to make sure
             // we don't emit into a stale connection.
             if (generation !== this.connectionGeneration) return;
+            assertStillCloud();
             this.emit(message.type, resolved);
             return;
           }
@@ -3557,17 +3660,21 @@ export class WebSocketService {
               url: await resolveProjectMediaUrl(message.data.url),
             };
             if (generation !== this.connectionGeneration) return;
+            assertStillCloud();
             this.emit(message.type, resolved);
             return;
           }
+          assertStillCloud();
           this.emit(message.type, message.data);
         } catch (err) {
+          if (isLocalProjectSurfaceError(err)) return;
           console.error('[WebSocket] Failed to parse message:', err);
         }
       })();
     };
 
     socket.onclose = (event) => {
+      if (isLocalProjectSelected()) return;
       if (generation !== this.connectionGeneration) return;
       console.log('[WebSocket] Disconnected', event.code);
       // Schedule the reconnect BEFORE notifying listeners: emit runs
@@ -3580,6 +3687,7 @@ export class WebSocketService {
     };
 
     socket.onerror = (error) => {
+      if (isLocalProjectSelected()) return;
       if (generation !== this.connectionGeneration) return;
       console.error('[WebSocket] Error:', error);
       this.emit('error', error);

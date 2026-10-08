@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { configureProjectSurfaceReader } from '../services/projectSurface';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { useShallow } from 'zustand/react/shallow';
 import { SkeletonAPI, precacheWorkspaceMedia } from '../services/api';
@@ -877,9 +878,17 @@ export const useMorpheusStore = create<MorpheusState>()(
       hydrateWorkspace: (snapshot) => {
         let shouldPrecache = false;
         set((state) => {
+          // A shared canonical ID does not make cloud and local views interchangeable.
+          // Reject stale responses before they can overwrite either the selected
+          // workspace or its directory card.
+          if (state.currentProject?.id === snapshot.project.id
+              && (state.currentProject.localPath ?? null) !== (snapshot.project.localPath ?? null)) {
+            return state;
+          }
           const projects = state.projects.some((project) => project.id === snapshot.project.id)
             ? state.projects.map((project) =>
                 project.id === snapshot.project.id
+                  && (project.localPath ?? null) === (snapshot.project.localPath ?? null)
                   ? { ...project, ...snapshot.project }
                   : project
               )
@@ -1216,6 +1225,8 @@ export const useMorpheusStore = create<MorpheusState>()(
     }
   )
 );
+
+configureProjectSurfaceReader(() => useMorpheusStore.getState().currentProject);
 
 // Domain-scoped selector hooks. Components should prefer these over
 // useMorpheusStore(s => s.x) to avoid re-renders from unrelated slices.

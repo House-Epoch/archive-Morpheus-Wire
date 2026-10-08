@@ -86,6 +86,14 @@ class LocalProject:
     ) -> LocalProject:
         """Create and scaffold a brand new project directory."""
         target = Path(target_dir).resolve()
+        if target.exists():
+            if not target.is_dir():
+                raise ValueError("The project destination is not a directory.")
+            if any(target.iterdir()):
+                raise ValueError(
+                    "The project destination is not empty. Open the existing "
+                    "project or choose an empty destination."
+                )
         target.mkdir(parents=True, exist_ok=True)
         project = cls(target)
 

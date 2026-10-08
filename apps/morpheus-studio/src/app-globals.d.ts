@@ -2,12 +2,24 @@
 // CONCURRENCY_ROADMAP E3.
 declare const __APP_COMMIT__: string;
 
+type LocalProjectInspection =
+  | {
+      outcome: 'ok';
+      path: string;
+      identity: { projectId: string; legacyProjectId: string | null; format: 'project_manifest' | 'project_json' };
+      display: { name: string };
+      manifestFile: string;
+      manifest: Record<string, unknown>;
+      onboarding: Record<string, unknown> | null;
+    }
+  | { outcome: 'missing' | 'invalid' | 'conflict'; path: string; error: string; file?: string };
+
 interface ElectronAPI {
   isElectron: boolean;
   selectDirectory: () => Promise<string | null>;
   openInExplorer: (path: string) => Promise<boolean>;
-  readProject: (projectDir: string) => Promise<{ exists: boolean; path: string; manifest?: any; error?: string }>;
-  getWorkspaceSnapshot: (projectDir: string) => Promise<any>;
+  readProject: (projectDir: string) => Promise<LocalProjectInspection>;
+  getWorkspaceSnapshot: (projectDir: string) => Promise<import('./types').WorkspaceSnapshot>;
   initProject: (options: { targetDir: string; name?: string; scope?: string; style?: string; prompt?: string }) => Promise<any>;
   runPipelineStage: (projectDir: string, stage: string) => Promise<any>;
   getCredentials: () => Promise<Record<string, string>>;

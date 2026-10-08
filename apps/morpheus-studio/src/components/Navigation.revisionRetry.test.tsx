@@ -617,3 +617,34 @@ describe('Navigation revision recovery precedence', () => {
     expect(button.textContent?.toLowerCase()).not.toContain('try again');
   });
 });
+
+describe('Navigation with a selected local folder', () => {
+  it.each(['timeline_review', 'generating_video', 'complete'] as const)(
+    'shows saved %s state without cloud execution or export controls',
+    async (status) => {
+      vi.mocked(bridgeService.isAvailable).mockReturnValue(true);
+      useMorpheusStore.setState({ currentProject: { ...project, status, localPath: 'C:/fixtures/saved-project' } });
+      render(<Navigation />);
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.queryByTestId('workflow-continue-button')).toBeNull();
+      expect(API.productionRuns.mode).not.toHaveBeenCalled();
+      expect(API.productionRuns.current).not.toHaveBeenCalled();
+      expect(API.productionRuns.get).not.toHaveBeenCalled();
+      expect(API.productionRuns.startFromProject).not.toHaveBeenCalled();
+      expect(API.workers.retry).not.toHaveBeenCalled();
+      expect(API.workflow.approve).not.toHaveBeenCalled();
+    },
+  );
+
+  it('returns from a local folder without changing the cloud runtime selection', async () => {
+    vi.mocked(bridgeService.isAvailable).mockReturnValue(true);
+    const remoteReturn = vi.spyOn(bridgeService, 'returnToProjects').mockResolvedValue({} as never);
+    useMorpheusStore.setState({ currentProject: { ...project, localPath: 'C:/fixtures/saved-project' } });
+    render(<Navigation />);
+    fireEvent.click(screen.getByTitle('Back to your projects'));
+    await waitFor(() => expect(useMorpheusStore.getState().currentView).toBe('home'));
+    expect(remoteReturn).not.toHaveBeenCalled();
+    expect(API.workers.cancelAll).not.toHaveBeenCalled();
+    expect(bridgeService.cancelProjectJobsViaBridge).not.toHaveBeenCalled();
+  });
+});

@@ -7,6 +7,8 @@
 // piled requests behind the stuck one, and nothing ever surfaced an error
 // the user could act on. A bounded request fails loudly instead.
 
+import { assertCloudProjectSurface } from '../services/projectSurface';
+
 export const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
 /** Uploads carry files; give them long enough for a slow link. */
 export const UPLOAD_FETCH_TIMEOUT_MS = 180_000;
@@ -105,6 +107,7 @@ export async function fetchWithTimeout(
   init?: RequestInit,
   timeoutMs: number = defaultTimeoutFor(init),
 ): Promise<Response> {
+  const assertStillCloud = assertCloudProjectSurface(describeUrl(input));
   const controller = new AbortController();
   const callerSignal = init?.signal ?? null;
   let timedOut = false;
@@ -123,8 +126,11 @@ export async function fetchWithTimeout(
   const headers = withCorrelationClaim(init?.headers);
 
   try {
-    return await fetch(input, { ...init, headers, signal: controller.signal });
+    const response = await fetch(input, { ...init, headers, signal: controller.signal });
+    assertStillCloud();
+    return response;
   } catch (error) {
+    assertStillCloud();
     if (timedOut) {
       throw new FetchTimeoutError(describeUrl(input), timeoutMs);
     }

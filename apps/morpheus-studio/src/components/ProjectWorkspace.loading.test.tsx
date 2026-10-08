@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => {
     updatedAt: new Date('2026-08-12T00:00:00Z'),
     lastOpenedAt: null,
     storySource: undefined as string | undefined,
+    localPath: undefined as string | undefined,
   };
   return {
     project,
@@ -26,6 +27,9 @@ const mocks = vi.hoisted(() => {
     showFullErrorToast: vi.fn(),
     hydrateWorkspace: vi.fn(),
     storeAction: vi.fn(),
+    wsConnect: vi.fn(),
+    wsOn: vi.fn(() => vi.fn()),
+    bridgeReturn: vi.fn().mockResolvedValue(null),
   };
 });
 
@@ -65,9 +69,9 @@ vi.mock('../services/api', () => ({
       getEvents: mocks.workerGetEvents,
     },
     ws: {
-      connect: vi.fn(),
+      connect: mocks.wsConnect,
       disconnect: vi.fn(),
-      on: vi.fn(() => vi.fn()),
+      on: mocks.wsOn,
     },
   },
 }));
@@ -76,7 +80,7 @@ vi.mock('../services/bridge', () => ({
   bridgeService: {
     listProjects: mocks.bridgeListProjects,
     isAvailable: () => true,
-    returnToProjects: vi.fn().mockResolvedValue(null),
+    returnToProjects: mocks.bridgeReturn,
   },
 }));
 
@@ -245,5 +249,83 @@ describe('ProjectWorkspace initial hydration', () => {
     expect(screen.getByText("Couldn't open comic test")).toBeTruthy();
     expect(screen.getByText('Request failed with status 504')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+});
+
+describe('ProjectWorkspace local recall isolation', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mocks.project.localPath = 'C:/projects/saved-comic';
+    mocks.workerGetEvents.mockResolvedValue({ supported: false, items: [] });
+    mocks.showFullErrorToast.mockImplementation((_title: string, error: unknown) => error instanceof Error ? error.message : String(error));
+  });
+  afterEach(() => {
+    cleanup();
+    delete window.electronAPI;
+    mocks.project.localPath = undefined;
+    vi.clearAllMocks();
+    vi.useRealTimers();
+  });
+
+  function localReader(value: unknown) {
+    const reader = vi.fn().mockResolvedValue(value);
+    window.electronAPI = { getWorkspaceSnapshot: reader } as unknown as NonNullable<Window['electronAPI']>;
+    return reader;
+  }
+
+  it('hydrates the exact local project without cloud reads or subscriptions', async () => {
+    const snapshot = { project: { ...mocks.project, localPath: undefined }, workers: [] };
+    const reader = localReader(snapshot);
+    render(<ProjectWorkspace />);
+    await act(async () => { await Promise.resolve(); });
+    expect(reader).toHaveBeenCalledWith('C:/projects/saved-comic');
+    expect(mocks.hydrateWorkspace).toHaveBeenCalledWith({
+      ...snapshot, project: { ...snapshot.project, localPath: 'C:/projects/saved-comic' },
+    });
+    expect(mocks.workspaceGet).not.toHaveBeenCalled();
+    expect(mocks.workerGetEvents).not.toHaveBeenCalled();
+    expect(mocks.bridgeListProjects).not.toHaveBeenCalled();
+    expect(mocks.wsConnect).not.toHaveBeenCalled();
+    expect(mocks.wsOn).not.toHaveBeenCalled();
+  });
+
+  it('rejects a wrong local snapshot and offers recovery without cloud fallback', async () => {
+    localReader({ project: { ...mocks.project, id: 'wrong-project' }, workers: [] });
+    render(<ProjectWorkspace />);
+    await act(async () => { await Promise.resolve(); });
+    expect(mocks.hydrateWorkspace).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(mocks.workspaceGet).not.toHaveBeenCalled();
+    expect(mocks.bridgeListProjects).not.toHaveBeenCalled();
+  });
+
+  it('does not hydrate a pending read after the same ID is selected from a different folder', async () => {
+    let resolveRead!: (value: unknown) => void;
+    const reader = localReader(null);
+    reader.mockImplementationOnce(() => new Promise((resolve) => { resolveRead = resolve; }));
+    render(<ProjectWorkspace />);
+    mocks.project.localPath = 'C:/projects/other-copy';
+    await act(async () => { resolveRead({ project: { ...mocks.project, localPath: undefined }, workers: [] }); });
+    expect(mocks.hydrateWorkspace).not.toHaveBeenCalled();
+    expect(mocks.workspaceGet).not.toHaveBeenCalled();
+  });
+
+  it('times out a hanging local reader without opening a cloud runtime', async () => {
+    const reader = localReader(null);
+    reader.mockImplementation(() => new Promise(() => undefined));
+    render(<ProjectWorkspace />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(75_001); });
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(mocks.bridgeListProjects).not.toHaveBeenCalled();
+    expect(mocks.workspaceGet).not.toHaveBeenCalled();
+  });
+
+  it('leaves a local workspace without changing the cloud runtime selection', () => {
+    localReader(new Promise(() => undefined));
+    render(<ProjectWorkspace />);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to projects' }));
+    expect(mocks.storeAction).toHaveBeenCalledWith(null);
+    expect(mocks.storeAction).toHaveBeenCalledWith('home');
+    expect(mocks.bridgeReturn).not.toHaveBeenCalled();
   });
 });

@@ -263,11 +263,11 @@ export function HomeScreen() {
   }, []);
 
   const handleRenameProject = useCallback(
-    (projectId: string) => {
+    (project: Project) => {
+      if (project.localPath) { toast.error('Local project editing is not available in this build.'); return; }
+      const projectId = project.id;
       const draft = renameDraft.trim();
-      const previous =
-        displayProjects.find((project) => project.id === projectId) ??
-        recentOpenedProjects.find((project) => project.id === projectId);
+      const previous = project;
       setRenamingProjectId(null);
       setRenameDraft('');
       if (!draft || previous?.name === draft) {
@@ -301,7 +301,9 @@ export function HomeScreen() {
     [patchListedProject],
   );
 
-  const handleRegenerateCover = useCallback(async (projectId: string) => {
+  const handleRegenerateCover = useCallback(async (project: Project) => {
+    if (project.localPath) { toast.error('Local cover generation is not available in this build.'); return; }
+    const projectId = project.id;
     if (regeneratingCoverId === projectId || uploadingCoverId === projectId) return;
     setActionError(null);
     setRegeneratingCoverId(projectId);
@@ -358,6 +360,7 @@ export function HomeScreen() {
   ]);
 
   const handleShareProject = useCallback((project: Project) => {
+    if (project.localPath) { toast.error('Sharing a local project is not available in this build.'); return; }
     // Opens the share modal: mint/copy/revoke observer view links. The old
     // behaviour (copying a bare /?project=<id> deep link) is gone — that URL
     // only worked for the owner; view links work for anyone.
@@ -365,7 +368,9 @@ export function HomeScreen() {
   }, []);
 
   const handleCoverUpload = useCallback(
-    async (projectId: string, file: File) => {
+    async (project: Project, file: File) => {
+      if (project.localPath) { toast.error('Local cover editing is not available in this build.'); return; }
+      const projectId = project.id;
       if (!file.type.startsWith('image/')) {
         setActionError('Pick an image file for the cover.');
         return;
@@ -687,6 +692,10 @@ export function HomeScreen() {
    * somewhere else entirely.
    */
   const runBackgroundDeletes = (targets: Project[]) => {
+    if (targets.some((project) => project.localPath)) {
+      setActionError('Local project deletion is not available in this build.');
+      return;
+    }
     if (targets.length === 0) {
       return;
     }
@@ -824,7 +833,7 @@ export function HomeScreen() {
       return;
     }
     setActionError(null);
-    if (!bridgeService.isAvailable()) {
+    if (!project.localPath && !bridgeService.isAvailable()) {
       setActionError('Morpheus is not responding right now. Try again in a moment.');
       return;
     }
@@ -847,21 +856,24 @@ export function HomeScreen() {
     // draft card would silently no-op (live-reported regression on
     // Windows: "clicking on a project fails to open").
     const status = String(project.status || '').toLowerCase();
-    if (status === 'onboarding' || status === 'draft') {
+    if (!project.localPath && (status === 'onboarding' || status === 'draft')) {
       setCurrentView('onboarding');
     } else {
       setCurrentView('project');
     }
     try {
-      if (project.localPath && typeof window !== 'undefined' && window.electronAPI?.getWorkspaceSnapshot) {
-        try {
-          const snapshot = await window.electronAPI.getWorkspaceSnapshot(project.localPath);
-          if (snapshot) {
-            useMorpheusStore.getState().hydrateWorkspace(snapshot);
-          }
-        } catch (wsErr) {
-          console.warn('Workspace snapshot fetch skipped:', wsErr);
+      if (project.localPath) {
+        if (!window.electronAPI?.getWorkspaceSnapshot) throw new Error('Open this local project in Electron.');
+        const snapshot = await window.electronAPI.getWorkspaceSnapshot(project.localPath);
+        const selected = useMorpheusStore.getState().currentProject;
+        if (selected?.id !== project.id || selected.localPath !== project.localPath) return;
+        if (!snapshot?.project || snapshot.project.id !== project.id) {
+          throw new Error('Workspace identity does not match the selected project.');
         }
+        useMorpheusStore.getState().hydrateWorkspace({
+          ...snapshot, project: { ...snapshot.project, localPath: project.localPath },
+        });
+        return;
       }
       const selected = await bridgeService.selectProject(project.id);
       if (!selected && !bridgeService.isLocalMode?.()) {
@@ -869,8 +881,10 @@ export function HomeScreen() {
         return;
       }
     } catch (error) {
-      console.warn('Failed to select Morpheus project remotely, continuing in local mode:', error);
-      if (!bridgeService.isLocalMode?.()) {
+      const selected = useMorpheusStore.getState().currentProject;
+      if (selected?.id !== project.id || (selected.localPath ?? null) !== (project.localPath ?? null)) return;
+      console.warn('Failed to open the selected Morpheus project:', error);
+      if (project.localPath || !bridgeService.isLocalMode?.()) {
         restoreHomeWithError(error instanceof Error ? error.message : 'That project would not open. Try again.');
       }
     } finally {
@@ -884,63 +898,34 @@ export function HomeScreen() {
         const selectedDir = await window.electronAPI.selectDirectory();
         if (!selectedDir) return;
 
-        const projectData = await window.electronAPI.readProject(selectedDir);
-        let manifest = projectData?.manifest;
-
-        if (!projectData?.exists) {
-          const folderName = selectedDir.split(/[/\\]/).filter(Boolean).pop() || 'Untitled Project';
-          const initResult = await window.electronAPI.initProject({
-            targetDir: selectedDir,
-            name: folderName,
-            scope: 'film',
-            style: 'live_clear',
-          });
-          manifest = initResult?.project || {
-            id: `local_${Date.now()}`,
-            name: folderName,
-            scope: 'film',
-            style: 'live_clear',
-            phase: 'world',
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          };
+        const inspected = await window.electronAPI.readProject(selectedDir);
+        if (inspected.outcome !== 'ok') {
+          const message = inspected.outcome === 'missing'
+            ? 'That folder does not contain an existing Morpheus project.'
+            : inspected.outcome === 'conflict'
+              ? 'The project identity files disagree. Keep this folder intact for reconciliation.'
+              : 'The project identity could not be read. Keep this folder intact for recovery.';
+          throw new Error(message);
         }
-
+        const snapshot = await window.electronAPI.getWorkspaceSnapshot(inspected.path);
+        if (!snapshot?.project || snapshot.project.id !== inspected.identity.projectId) {
+          throw new Error('Workspace identity does not match the selected project.');
+        }
         const localProject: Project = {
-          id: manifest?.id || `local_${Date.now()}`,
-          name: manifest?.name || 'Local Project',
-          description: manifest?.prompt || '',
-          status: (manifest?.phase === 'completed' ? 'complete' : 'generating_assets') as any,
-          progress: manifest?.progress || 35,
-          creativityLevel: 'balanced' as any,
-          createdAt: new Date(manifest?.created_at || Date.now()),
-          updatedAt: new Date(manifest?.updated_at || Date.now()),
-          projectScope: (manifest?.scope || 'film') as any,
-          projectScopes: [manifest?.scope || 'film'] as any,
-          beatBudget: 15 as any,
-          generationMode: 'balanced' as any,
-          mediaStyle: manifest?.style || 'live_clear',
-          localPath: selectedDir,
+          ...snapshot.project,
+          id: inspected.identity.projectId,
+          name: inspected.display.name,
+          createdAt: new Date(snapshot.project.createdAt),
+          updatedAt: new Date(snapshot.project.updatedAt),
+          lastOpenedAt: snapshot.project.lastOpenedAt ? new Date(snapshot.project.lastOpenedAt) : null,
+          localPath: inspected.path,
         };
-
-        let snapshot = null;
-        try {
-          snapshot = await window.electronAPI.getWorkspaceSnapshot(selectedDir);
-          if (snapshot?.project) {
-            Object.assign(localProject, snapshot.project);
-            localProject.localPath = selectedDir;
-          }
-        } catch (wsErr) {
-          console.warn('Initial workspace snapshot fetch skipped:', wsErr);
-        }
 
         setDisplayProjects((prev) => [localProject, ...prev.filter((p) => p.id !== localProject.id)]);
         saveLocalFallbackProject(localProject);
         rememberProject(localProject);
         selectProject(localProject);
-        if (snapshot) {
-          useMorpheusStore.getState().hydrateWorkspace(snapshot);
-        }
+        useMorpheusStore.getState().hydrateWorkspace({ ...snapshot, project: localProject });
         setCurrentView('project');
         toast.success(`Opened local project: ${localProject.name}`);
         return;
@@ -951,48 +936,7 @@ export function HomeScreen() {
       }
     }
 
-    if (typeof window !== 'undefined' && 'showDirectoryPicker' in window) {
-      try {
-        const dirHandle = await (window as any).showDirectoryPicker();
-        if (!dirHandle) return;
-        const dirName = dirHandle.name || 'Local Folder';
-        let projectJson: any = null;
-        try {
-          const fileHandle = await dirHandle.getFileHandle('project.json');
-          const file = await fileHandle.getFile();
-          const text = await file.text();
-          projectJson = JSON.parse(text);
-        } catch {}
-
-        const localProject: Project = {
-          id: projectJson?.id || `local_${Date.now()}`,
-          name: projectJson?.name || dirName,
-          description: projectJson?.description || 'Loaded from local directory',
-          status: projectJson?.status || 'generating_assets',
-          progress: projectJson?.progress || 50,
-          creativityLevel: projectJson?.creativityLevel || 'balanced',
-          createdAt: new Date(projectJson?.createdAt || Date.now()),
-          updatedAt: new Date(projectJson?.updatedAt || Date.now()),
-          projectScope: projectJson?.projectScope || 'film',
-          projectScopes: [projectJson?.projectScope || 'film'],
-          beatBudget: 'auto',
-          generationMode: 'assisted',
-          localPath: dirName,
-        };
-        setDisplayProjects((prev) => [localProject, ...prev.filter((p) => p.id !== localProject.id)]);
-        saveLocalFallbackProject(localProject);
-        rememberProject(localProject);
-        selectProject(localProject);
-        setCurrentView('project');
-        toast.success(`Opened local directory: ${localProject.name}`);
-        return;
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return;
-        console.warn('Browser directory picker error:', err);
-      }
-    }
-
-    openCreateProjectModal();
+    toast.error('Open local project folders in the Morpheus Electron app.');
   };
 
   const sortedProjects = useMemo(() => {
@@ -1181,7 +1125,7 @@ export function HomeScreen() {
           if (!isManageMode) return;
           e.preventDefault();
           const file = e.dataTransfer.files?.[0];
-          if (file) void handleCoverUpload(project.id, file);
+          if (file) void handleCoverUpload(project, file);
         }}
       >
         <button
@@ -1250,13 +1194,13 @@ export function HomeScreen() {
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  handleRenameProject(project.id);
+                  handleRenameProject(project);
                 } else if (e.key === 'Escape') {
                   setRenamingProjectId(null);
                   setRenameDraft('');
                 }
               }}
-              onBlur={() => handleRenameProject(project.id)}
+              onBlur={() => handleRenameProject(project)}
             />
           ) : (
             <span className="directory-project-card-title">{projectDisplayName(project)}</span>
@@ -1265,7 +1209,7 @@ export function HomeScreen() {
 
         {/* Manage-mode overlay — appears over each card when manage
             projects is on. Edit, Delete, Share link, Upload/regenerate cover. */}
-        {isManageMode ? (
+        {isManageMode && !project.localPath ? (
           <div className="directory-project-card-manage-overlay" data-testid={`project-card-manage-${project.id}`}>
             <label
               className={`directory-project-card-select${isSelected ? ' is-selected' : ''}`}
@@ -1306,7 +1250,7 @@ export function HomeScreen() {
                 style={{ display: 'none' }}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (file) void handleCoverUpload(project.id, file);
+                  if (file) void handleCoverUpload(project, file);
                   e.target.value = '';
                 }}
               />
@@ -1317,7 +1261,7 @@ export function HomeScreen() {
               className="directory-project-card-manage-action"
               onClick={(e) => {
                 e.stopPropagation();
-                void handleRegenerateCover(project.id);
+                void handleRegenerateCover(project);
               }}
               disabled={isCoverBusy}
               title="Regenerate project cover"
@@ -1385,7 +1329,7 @@ export function HomeScreen() {
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span className="status-dot status-active" aria-hidden="true" />
               <span>
-                <strong>Local File Mode Active:</strong> Operating directly from local workspace files. Cloud database connection is not required.
+                <strong>Local File Mode Active:</strong> Showing saved projects available on this device.
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -1405,10 +1349,10 @@ export function HomeScreen() {
                   alignItems: 'center',
                   gap: '5px',
                 }}
-                title="Configure Grok, Codex, Claude, Kimi CLIs and Higgsfield MCP subscription"
+                title="Configure local model and media adapters"
               >
                 <Zap size={13} />
-                <span>Local Adapters ($0 Cost)</span>
+                <span>Local adapters</span>
               </button>
               <span style={{ fontFamily: 'monospace', fontSize: '11px', opacity: 0.8 }}>
                 {typeof window !== 'undefined' && window.electronAPI ? 'Desktop IPC' : 'Local Workspace'}

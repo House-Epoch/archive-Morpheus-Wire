@@ -1,3 +1,4 @@
+import { assertCloudProjectSurface, isLocalProjectSurfaceError } from './projectSurface';
 import { fetchWithTimeout, withSupportRef } from '../lib/fetchWithTimeout';
 import { notifySessionLost } from '../lib/sessionLoss';
 import type { Project } from '../types';
@@ -102,13 +103,26 @@ export function withBridgeAccessToken(url: string | null | undefined): string | 
       parsed.searchParams.set('access_token', bridgeAccessToken);
       return parsed.toString();
     }
-  } catch {
+  } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;
     return url;
   }
   return url;
 }
 
 export async function bridgeFetch<T>(path: string, options: RequestInit = {}, allowRetry = true): Promise<T> {
+  const assertStillCloud = assertCloudProjectSurface(path);
+  try {
+    const result = await bridgeFetchUnchecked<T>(path, options, allowRetry);
+    assertStillCloud();
+    return result;
+  } catch (error) {
+    assertStillCloud();
+    throw error;
+  }
+}
+
+async function bridgeFetchUnchecked<T>(path: string, options: RequestInit = {}, allowRetry = true): Promise<T> {
   const authHeaders: Record<string, string> = bridgeAccessToken
     ? { Authorization: `Bearer ${bridgeAccessToken}` }
     : {};
@@ -176,10 +190,12 @@ export async function bridgeFetch<T>(path: string, options: RequestInit = {}, al
     try {
       const payload = await response.json();
       detail = bridgeFailureMessage(payload, response.status);
-    } catch {
+    } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;
       try {
         detail = (await response.text()) || detail;
-      } catch {
+      } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;
         // Ignore secondary parsing failures.
       }
     }
@@ -295,7 +311,8 @@ function getLocalFallbackProjects(): Project[] {
         }));
       }
     }
-  } catch {}
+  } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;}
   return [DEFAULT_LOCAL_PROJECT];
 }
 
@@ -305,7 +322,8 @@ export function saveLocalFallbackProject(project: Project): void {
     const existing = getLocalFallbackProjects();
     const updated = [project, ...existing.filter((p) => p.id !== project.id)].slice(0, 50);
     window.localStorage.setItem('morpheus-local-projects', JSON.stringify(updated));
-  } catch {}
+  } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;}
 }
 
 export const bridgeService = {
@@ -393,6 +411,7 @@ export const bridgeService = {
             : null,
       };
     } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;
       localWorkspaceModeActive = true;
       console.warn('[bridge] Remote /bridge/projects unavailable, reading local projects:', error);
       let localItems: Project[] = [];
@@ -408,6 +427,7 @@ export const bridgeService = {
             }));
           }
         } catch (e) {
+      if (isLocalProjectSurfaceError(e)) throw e;
           console.warn('[bridge] electronAPI.listLocalProjects error:', e);
         }
       }
@@ -448,7 +468,8 @@ export const bridgeService = {
         saveLocalFallbackProject(p);
         return p;
       }
-    } catch {
+    } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;
       // Fall through to local fallback
     }
     const local = getLocalFallbackProjects().find((p) => p.id === projectId);
@@ -467,6 +488,7 @@ export const bridgeService = {
         return p;
       }
     } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;
       console.warn('[bridge] Remote /bridge/projects POST unavailable, creating local project:', error);
     }
     const localProject: Project = {
@@ -592,6 +614,7 @@ export const bridgeService = {
   },
 
   async selectProject(projectId: string): Promise<{ projectId: string; apiBaseUrl: string } | null> {
+    assertCloudProjectSurface();
     // Coalesce concurrent calls for the same project id. HomeScreen's click
     // handler and App.tsx's bridge-reconciliation effect can both fire
     // selectProject for the same project within one render cycle (the
@@ -618,6 +641,7 @@ export const bridgeService = {
           return { projectId: result.projectId, apiBaseUrl: result.apiBaseUrl };
         }
       } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;
         console.warn('[bridge] Remote selectProject unavailable, operating in local project mode:', error);
       }
       return { projectId, apiBaseUrl: '' };
@@ -637,7 +661,8 @@ export const bridgeService = {
         configureBackendBaseForProject(state.currentProjectId, state.apiBaseUrl);
       }
       return state;
-    } catch {
+    } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;
       return null;
     }
   },
@@ -646,7 +671,8 @@ export const bridgeService = {
     try {
       const state = await bridgeFetch<BridgeBackendState>('/bridge/return-to-projects', { method: 'POST' });
       return state;
-    } catch {
+    } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;
       return null;
     }
   },
@@ -662,13 +688,15 @@ export const bridgeService = {
         { method: 'DELETE' },
       )) as { deleted: string } & Record<string, unknown>;
     } catch (e) {
+      if (isLocalProjectSurfaceError(e)) throw e;
       console.warn('[bridge] Remote deleteProject failed, removing local fallback:', e);
       if (typeof window !== 'undefined') {
         try {
           const existing = getLocalFallbackProjects();
           const updated = existing.filter((p) => p.id !== projectId);
           window.localStorage.setItem('morpheus-local-projects', JSON.stringify(updated));
-        } catch {}
+        } catch (error) {
+      if (isLocalProjectSurfaceError(error)) throw error;}
       }
       return { deleted: projectId };
     }

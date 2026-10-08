@@ -337,8 +337,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     observer.observe(document.body, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [currentProject?.id, currentView]);
+  const isLocalProject = Boolean(currentProject?.localPath);
   const showProjectChrome = currentView === 'project' && Boolean(currentProject);
-  const directorProjectId = showProjectChrome ? currentProject?.id : undefined;
+  const directorProjectId = showProjectChrome && !isLocalProject ? currentProject?.id : undefined;
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -406,7 +407,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     selectedFrame?.videoUrl ||
     timelineFrames.find((frame) => frame.videoUrl)?.videoUrl ||
     null;
-  const showExportAction = showProjectChrome && currentProject?.status === 'complete' && activeTab === 'video';
+  const showExportAction = showProjectChrome && !isLocalProject && currentProject?.status === 'complete' && activeTab === 'video';
   // Home has no project to name, so the centre pill says where you are
   // instead of naming the runtime that serves the page.
   const runtimeLabel = 'Your projects';
@@ -432,7 +433,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   // ProgressButton always shows in project chrome: solid white wave text fills
   // while generating, then flips to APPROVE at stage gates (and produce/export
   // at complete). No more hiding the primary control mid-run.
-  const showProgressButton = showProjectChrome && Boolean(currentProject);
+  const showProgressButton = showProjectChrome && Boolean(currentProject) && !isLocalProject;
   const showCreateAction = currentView === 'home' && !showProjectChrome;
   const continueErrorLabel =
     continueError && continueError.length > 96 ? `${continueError.slice(0, 93)}...` : continueError;
@@ -493,7 +494,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     selectProject(null);
     setCurrentView('home');
     clearStudioProjectLinkFromLocation();
-    if (bridgeService.isAvailable()) {
+    if (!isLocalProject && bridgeService.isAvailable()) {
       void bridgeService.returnToProjects().catch((error) => {
         console.warn('Background returnToProjects failed (non-fatal):', error);
       });
@@ -506,7 +507,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       return;
     }
     setContinueError(null);
-    const shouldNotifyBackend = Boolean(currentProject) || currentView !== 'home';
+    const shouldNotifyBackend = !isLocalProject && (Boolean(currentProject) || currentView !== 'home');
     if (currentProject) {
       selectProject(null);
     }
@@ -529,7 +530,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   }, [currentProject?.id, currentProject?.status]);
 
   const handleContinue = async () => {
-    if (!currentProject || !continueGate) {
+    if (!currentProject || currentProject.localPath || !continueGate) {
       return;
     }
     setContinueError(null);
@@ -584,7 +585,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   };
 
   const handleRetry = async () => {
-    if (!currentProject || !retryWorkerId) {
+    if (!currentProject || currentProject.localPath || !retryWorkerId) {
       return;
     }
     setContinueError(null);
@@ -619,7 +620,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   };
 
   const handleTransportToggle = async () => {
-    if (!currentProject || (!isStagePaused && !isFrameOrVideoStage)) {
+    if (!currentProject || currentProject.localPath || (!isStagePaused && !isFrameOrVideoStage)) {
       return;
     }
     const projectId = currentProject.id;
@@ -716,7 +717,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     : directorReadyAction ? 'Continue production' : null;
 
   const handleProgressButtonClick = () => {
-    if (directorCompleted) return;
+    if (useMorpheusStore.getState().currentProject?.localPath || directorCompleted) return;
     if (directorNeedsInputAction && directorReplacement?.projectId === directorProjectId) {
       setReplacementDialog(directorReplacement);
       return;
@@ -813,11 +814,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
               <ChevronLeft size={18} />
               <span className="nav-back-text">Back</span>
             </button>
-            <ProjectSpendTracker
+            {isLocalProject ? <span role="status">Local project</span> : <ProjectSpendTracker
               projectId={currentProject.id}
               projectName={currentProject.name}
               onClick={() => openBilling('usage')}
-            />
+            />}
           </div>
         ) : null}
       </div>

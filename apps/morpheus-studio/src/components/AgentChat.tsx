@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
+import { LocalWorkspaceNotice } from './LocalWorkspaceNotice';
 import { ChevronDown, Focus, MessageSquarePlus, Pencil, SendHorizontal, Trash2 } from 'lucide-react';
 import type { AgentEditCost, AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
@@ -51,12 +52,13 @@ function formatRelative(timestamp: string | undefined | null): string {
 }
 
 function isProjectStillOpen(projectId: string): boolean {
-  return useMorpheusStore.getState().currentProject?.id === projectId;
+  const project = useMorpheusStore.getState().currentProject;
+  return project?.id === projectId && !project.localPath;
 }
 
 function isConversationStillOpen(projectId: string, conversationId: string | null): boolean {
   const state = useMorpheusStore.getState();
-  if (state.currentProject?.id !== projectId) return false;
+  if (state.currentProject?.id !== projectId || state.currentProject.localPath) return false;
   if (!conversationId) return true;
   return state.currentConversationId === conversationId;
 }
@@ -72,6 +74,11 @@ function focusSummaryForMessage(message: AgentMessage): string {
 }
 
 export function AgentChat() {
+  const { currentProject } = useMorpheusStore();
+  return currentProject?.localPath ? <LocalWorkspaceNotice /> : <CloudAgentChat />;
+}
+
+function CloudAgentChat() {
   const {
     messages,
     addMessage,
