@@ -20,7 +20,6 @@ ROOT_PATHS = (
     "access", "agent_prompts", "alpha_gating", "apps/morpheus-studio", "bin",
     "cli", "core", "legal", "mcp", "media", "observability", "persistence",
     "pipeline", "scripts", "supabase/migrations", "vendors", "web", "workers",
-    "tests/fixtures/prompt-schemas/nano-banana-lite-schema.json",
 )
 REQUIRED = (
     "Dockerfile", "railway.json", "requirements.txt", "bin/start-service.sh",
@@ -118,16 +117,31 @@ def build_context(root: Path, output: Path, revision: str = "HEAD") -> dict:
     vendor_mode, vendor_revision = source_tree[vendor_path]
     if vendor_mode != "160000":
         raise ValueError("Story Atom must remain the pinned submodule")
-    pin = git(root, "show", source + ":vendors/STORY_ATOM_REF").decode().strip()
+    pin_bytes = git(root, "show", source + ":vendors/STORY_ATOM_REF")
+    pin = pin_bytes.decode().strip()
     if pin != vendor_revision:
         raise ValueError("Story Atom pin file and committed gitlink disagree")
     vendor_root = root / vendor_path
     if git(vendor_root, "rev-parse", "--verify", vendor_revision + "^{commit}").decode().strip() != pin:
         raise ValueError("Pinned Story Atom Git object unavailable")
+    missing = set(REQUIRED) - set(source_tree)
+    if missing:
+        raise ValueError("Required committed inputs absent: " + ", ".join(sorted(missing)))
     output.mkdir(parents=True, exist_ok=False)
     records: list[dict] = []
     export(root, source, ROOT_PATHS, output, "", records)
     export(vendor_root, vendor_revision, (), output, vendor_path + "/", records)
+    # The existing restore helper uses this stamp after Git metadata is removed.
+    # Copy the exact committed pin blob so it reuses the verified exported tree.
+    stamp_path = vendor_path + "/.story_atom_ref"
+    with (output / stamp_path).open("xb") as handle:
+        handle.write(pin_bytes)
+    records.append({
+        "path": stamp_path, "source_path": "vendors/STORY_ATOM_REF",
+        "source_revision": source, "git_blob": source_tree["vendors/STORY_ATOM_REF"][1],
+        "mode": "100644", "bytes": len(pin_bytes),
+        "sha256": hashlib.sha256(pin_bytes).hexdigest(),
+    })
     paths = {row["path"] for row in records}
     missing = set(REQUIRED) - paths
     if missing:

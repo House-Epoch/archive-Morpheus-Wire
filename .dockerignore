@@ -58,9 +58,13 @@ venv/
 # Windows drive-letter path accident (scripts writing to a literal "C:/" dir)
 C:/
 
-# Versioned director runtime assets are hash-checked and loaded at execution.
-!agent_prompts/runtime-ms-handoff/
-!agent_prompts/runtime-ms-handoff/**
+# Runtime instructions and versioned releases must survive artifact export.
+!agent_prompts/
+!agent_prompts/**/*.md
+# The exported vendor is reused without cloning after COPY, so preserve its
+# runtime prompt Markdown as well as its Python, SQL and JSON resources.
+!vendors/story_atom/agent_prompts/
+!vendors/story_atom/agent_prompts/**/*.md
 !tests/
 tests/*
 !tests/fixtures/
