@@ -16,7 +16,6 @@ import {
   X,
   FolderOpen,
   Sparkles,
-  Zap,
 } from 'lucide-react';
 import { ConversationalIntakeModal } from './ConversationalIntakeModal';
 import { LocalAdaptersModal } from './LocalAdaptersModal';
@@ -199,7 +198,6 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
   const [actionError, setActionError] = useState<string | null>(() =>
     consumeSessionValue(HOME_ACTION_ERROR_SESSION_KEY),
   );
-  const [isLocalFileMode, setIsLocalFileMode] = useState<boolean>(() => Boolean(bridgeService.isLocalMode?.()));
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
@@ -545,7 +543,6 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
           }),
         ]);
         if (!cancelled) {
-          setIsLocalFileMode(Boolean(bridgeService.isLocalMode?.()));
           setDisplayProjects(previous => mergeProjectListMetadata(previous, withoutPendingDeletes(page.items)));
           setProjectListTotal(page.total);
           const recentCandidates = withoutPendingDeletes(recentPage.items);
@@ -578,7 +575,6 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
       } catch (error) {
         console.warn('Operating in local file mode (remote Morpheus database/gateway not reachable):', error);
         if (!cancelled) {
-          setIsLocalFileMode(true);
           const fallbackList = withoutPendingDeletes(projectsRef.current);
           setDisplayProjects(fallbackList);
           setProjectListTotal(fallbackList.length);
