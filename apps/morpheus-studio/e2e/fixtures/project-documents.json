@@ -28,6 +28,8 @@
         "production": [
           "Frame 1"
         ],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0001",
           "panel_001"
@@ -49,6 +51,8 @@
         "locations": [],
         "props": [],
         "production": [],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0002"
         ],
@@ -63,7 +67,12 @@
         "code": "INVALID_COMPLETE_STATE",
         "sourceId": "chr_0002"
       }
-    ]
+    ],
+    "revision": "58ae731eeae7e01325c8d86e11c0db823e38c81bb6c3b806b3b3bd87bbe40cdb",
+    "commitSequence": 0,
+    "storeRevision": 0,
+    "completedCallCount": 0,
+    "commitReceipt": null
   },
   "completed-film-current": {
     "version": 1,
@@ -94,6 +103,8 @@
         "production": [
           "Frame 1"
         ],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0001",
           "frame_001"
@@ -115,6 +126,8 @@
         "locations": [],
         "props": [],
         "production": [],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0002"
         ],
@@ -129,7 +142,12 @@
         "code": "INVALID_COMPLETE_STATE",
         "sourceId": "chr_0002"
       }
-    ]
+    ],
+    "revision": "2c3ced3706f543834f22ed4d4d9d2b37474b68816b111f6b15a9609e1d6e72db",
+    "commitSequence": 0,
+    "storeRevision": 0,
+    "completedCallCount": 0,
+    "commitReceipt": null
   },
   "completed-film-mixed-event-ids": {
     "version": 1,
@@ -147,6 +165,8 @@
         "production": [
           "Frame 1"
         ],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0001",
           "frame_scene_0001_0001"
@@ -177,6 +197,8 @@
         "production": [
           "Frame 2"
         ],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0002",
           "frame_scene_0001_0002"
@@ -207,6 +229,8 @@
         "production": [
           "Frame 3"
         ],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0003",
           "frame_scene_0001_0003"
@@ -231,6 +255,8 @@
           "Frame 1",
           "Frame 2"
         ],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0004",
           "frame_scene_0002_0001",
@@ -264,6 +290,8 @@
           "Frame 1",
           "Frame 2"
         ],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0005",
           "frame_scene_0003_0001",
@@ -278,7 +306,12 @@
         "dialogueState": "ready"
       }
     ],
-    "diagnostics": []
+    "diagnostics": [],
+    "revision": "6929848bf6a22671a1f1d3b9ec1e7361de36ab933c601e19dfca792d1096bb2c",
+    "commitSequence": 0,
+    "storeRevision": 0,
+    "completedCallCount": 0,
+    "commitReceipt": null
   },
   "completed-video-export": {
     "version": 1,
@@ -309,6 +342,8 @@
         "production": [
           "Frame 1"
         ],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0001",
           "frame_001"
@@ -330,6 +365,8 @@
         "locations": [],
         "props": [],
         "production": [],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0002"
         ],
@@ -344,7 +381,12 @@
         "code": "INVALID_COMPLETE_STATE",
         "sourceId": "chr_0002"
       }
-    ]
+    ],
+    "revision": "58ae731eeae7e01325c8d86e11c0db823e38c81bb6c3b806b3b3bd87bbe40cdb",
+    "commitSequence": 0,
+    "storeRevision": 0,
+    "completedCallCount": 0,
+    "commitReceipt": null
   },
   "legacy-film": {
     "version": 1,
@@ -373,6 +415,8 @@
         "locations": [],
         "props": [],
         "production": [],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0001"
         ],
@@ -391,6 +435,8 @@
         "locations": [],
         "props": [],
         "production": [],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0002"
         ],
@@ -405,7 +451,12 @@
         "code": "INVALID_COMPLETE_STATE",
         "sourceId": "chr_0002"
       }
-    ]
+    ],
+    "revision": "58ae731eeae7e01325c8d86e11c0db823e38c81bb6c3b806b3b3bd87bbe40cdb",
+    "commitSequence": 0,
+    "storeRevision": 0,
+    "completedCallCount": 0,
+    "commitReceipt": null
   },
   "partial-generating-film": {
     "version": 1,
@@ -421,6 +472,8 @@
         "locations": [],
         "props": [],
         "production": [],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0001"
         ],
@@ -439,6 +492,8 @@
         "locations": [],
         "props": [],
         "production": [],
+        "characterVariants": [],
+        "propModes": [],
         "sourceIds": [
           "chr_0002"
         ],
@@ -448,6 +503,11 @@
         "dialogueState": "generating"
       }
     ],
-    "diagnostics": []
+    "diagnostics": [],
+    "revision": "83b70f1a810e7442a967fac47d23c420917621f3e1240ed7aec2667a6e7dd5a9",
+    "commitSequence": 0,
+    "storeRevision": 0,
+    "completedCallCount": 0,
+    "commitReceipt": null
   }
 }

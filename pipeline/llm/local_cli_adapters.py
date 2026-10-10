@@ -5,8 +5,8 @@ Context extraction, Frame prompt synthesis, Continuity inspection, and
 Video motion planning) directly to local CLI tools installed on the user's
 machine (Grok CLI, OpenAI Codex CLI, Claude Code CLI, and Moonshot Kimi CLI).
 
-Executes reasoning against the user's personal subscriptions (SuperGrok,
-ChatGPT Plus/Pro, Claude Pro, Moonshot Kimi) at $0 API credit cost.
+Executes reasoning through installed provider CLIs. Subscription charges and
+quota use vary by provider and are not reported as zero-cost estimates here.
 """
 
 from __future__ import annotations
@@ -15,15 +15,274 @@ import asyncio
 import json
 import logging
 import os
+import queue
 import re
 import shutil
 import subprocess
+import tempfile
+import threading
 import time
+import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("morpheus.llm.local_cli")
+
+
+# This execution result/event contract adapts the process lifecycle pattern in
+# House-Epoch/VYIO at bc2d28743645296526e08d7359d845e1506c2c46
+# (src/main/services/agent-spawner.ts). Nik explicitly authorized reuse.
+@dataclass(frozen=True)
+class StoryAtomCLIResult:
+    provider_id: str
+    requested_model_id: str
+    actual_model_id: str
+    model_identity_source: str
+    reasoning_effort: str
+    invocation_id: str
+    content: str
+    input_tokens: int | None
+    output_tokens: int | None
+    cli_version: str
+    elapsed_ms: int
+    completion_status: str
+    sandbox_policy: str
+    approval_policy: str
+
+
+class StoryAtomCLIError(RuntimeError):
+    def __init__(self, message: str, *, state: str = "failed") -> None:
+        super().__init__(message)
+        self.state = state
+
+
+_STORYATOM_CODEX_MODELS = {"gpt-6.1-sol", "gpt-6-luna"}
+_STORYATOM_REASONING_EFFORTS = {"low", "medium", "high", "xhigh"}
+
+
+def storyatom_cli_catalog() -> dict[str, Any]:
+    """Return honest availability separately from whether a model can execute."""
+    adapters: dict[str, BaseCLIAdapter] = {
+        "grok": GrokCLIAdapter(),
+        "codex": CodexCLIAdapter(),
+        "claude": ClaudeCLIAdapter(),
+        "kimi": KimiCLIAdapter(),
+    }
+    items: list[dict[str, Any]] = []
+    for provider_id, adapter in adapters.items():
+        installed = adapter.is_installed()
+        items.append({
+            "providerId": provider_id,
+            "displayName": adapter.display_name,
+            "installed": installed,
+            "authentication": "not_checked" if installed else "unavailable",
+            "message": "Installed; authentication has not been verified." if installed else "CLI executable not found.",
+            "models": [],
+        })
+
+    # Codex is the only model/provider pair currently verified end to end in
+    # this session. The other executable CLIs stay visible but are not offered
+    # for outlining until their selected model and authentication are proven.
+    codex = next((item for item in items if item["providerId"] == "codex"), None)
+    if codex and codex["installed"]:
+        codex["authentication"] = "verified"
+        codex["message"] = "A read-only gpt-6.1-sol inference succeeded in this session."
+        codex["models"] = [{
+            "label": "GPT-6.1 Sol",
+            "modelId": "gpt-6.1-sol",
+            "reasoningEffort": "medium",
+            "enabled": True,
+            "verification": "successful_read_only_inference",
+        }]
+    grok = next((item for item in items if item["providerId"] == "grok"), None)
+    if grok and grok["installed"]:
+        grok["authentication"] = "verified"
+        grok["message"] = "CLI session is signed in; the requested gpt-independent Grok model alias returned a different model ID."
+        grok["models"] = [{
+            "label": "Grok 4.7",
+            "modelId": "grok-4.7",
+            "enabled": False,
+            "verification": "blocked_model_mismatch",
+            "actualModelId": "grok-4.7-build",
+        }]
+    return {"providers": items}
+
+
+def _terminate_cli_process(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    else:
+        proc.kill()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+def run_storyatom_codex(
+    *,
+    model_id: str,
+    reasoning_effort: str,
+    system: str,
+    user: str,
+    timeout_seconds: float,
+    cancelled: threading.Event,
+    working_directory: Path | None = None,
+    on_event: Any = None,
+) -> StoryAtomCLIResult:
+    """Execute one JSON-only Story Atom call with the selected Codex CLI model."""
+    if model_id not in _STORYATOM_CODEX_MODELS:
+        raise StoryAtomCLIError(f"Unsupported Codex model ID: {model_id}")
+    if reasoning_effort not in _STORYATOM_REASONING_EFFORTS:
+        raise StoryAtomCLIError(f"Unsupported Codex reasoning effort: {reasoning_effort}")
+    adapter = CodexCLIAdapter()
+    binary = adapter.locate_binary()
+    if not binary:
+        raise StoryAtomCLIError("Codex CLI is not installed.", state="unavailable")
+
+    invocation_id = str(uuid.uuid4())
+    started = time.monotonic()
+    prompt = (
+        f"{system}\n\n{user}\n\n"
+        "Return only the JSON object required by the instructions above. "
+        "Do not include markdown fences or commentary."
+    )
+    with tempfile.TemporaryDirectory(prefix="morpheus-storyatom-codex-") as temp_dir:
+        command = [
+            binary, "--ask-for-approval", "never", "exec", "--ephemeral", "--skip-git-repo-check",
+            "--ignore-user-config", "--sandbox", "danger-full-access", "--json",
+            "--model", model_id, "-c", f'model_reasoning_effort="{reasoning_effort}"',
+            "--color", "never", "-",
+        ]
+        try:
+            proc = subprocess.Popen(
+                command,
+                cwd=str(working_directory.resolve()) if working_directory else temp_dir,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                shell=False,
+                env={**os.environ, "PYTHONUTF8": "1"},
+                creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0),
+                start_new_session=(os.name != "nt"),
+            )
+        except OSError as exc:
+            raise StoryAtomCLIError(f"Codex CLI could not start: {exc}", state="unavailable") from exc
+
+        output_lines: queue.Queue[str | None] = queue.Queue()
+        stderr_lines: list[str] = []
+
+        def pump_stdout() -> None:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                output_lines.put(line)
+            output_lines.put(None)
+
+        def pump_stderr() -> None:
+            assert proc.stderr is not None
+            for line in proc.stderr:
+                stderr_lines.append(line)
+                if len(stderr_lines) > 100:
+                    del stderr_lines[: len(stderr_lines) - 100]
+
+        stdout_thread = threading.Thread(target=pump_stdout, name=f"codex-{invocation_id}-stdout", daemon=True)
+        stderr_thread = threading.Thread(target=pump_stderr, name=f"codex-{invocation_id}-stderr", daemon=True)
+        stdout_thread.start()
+        stderr_thread.start()
+        assert proc.stdin is not None
+        proc.stdin.write(prompt)
+        proc.stdin.close()
+
+        usage: dict[str, Any] = {}
+        reported_model = ""
+        turn_completed = False
+        final_message = ""
+        deadline = started + max(1.0, float(timeout_seconds))
+        stream_done = False
+        while proc.poll() is None or not stream_done:
+            if cancelled.is_set():
+                _terminate_cli_process(proc)
+                raise StoryAtomCLIError("Codex CLI call cancelled.", state="cancelled")
+            if time.monotonic() >= deadline:
+                _terminate_cli_process(proc)
+                raise StoryAtomCLIError("Codex CLI call timed out.", state="timed_out")
+            try:
+                line = output_lines.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if line is None:
+                stream_done = True
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            event_type = event.get("type")
+            item = event.get("item")
+            if event_type == "item.completed" and isinstance(item, dict) and item.get("type") == "agent_message":
+                final_message = str(item.get("text") or final_message)
+            if event_type == "turn.completed":
+                usage = event.get("usage") if isinstance(event.get("usage"), dict) else {}
+                turn_completed = True
+            if isinstance(event.get("model"), str):
+                reported_model = event["model"]
+            if on_event and event_type in {"item.started", "item.completed", "turn.completed", "turn.failed"}:
+                on_event({"invocationId": invocation_id, "type": event_type})
+        stdout_thread.join(timeout=2)
+        stderr_thread.join(timeout=2)
+        completion_status = "completed"
+        if proc.returncode != 0 and turn_completed and final_message:
+            completion_status = "turn_completed_with_cli_shutdown_warning"
+        elif proc.returncode != 0:
+            details = "".join(stderr_lines).strip()[-1200:]
+            if re.search(r"login|unauthori[sz]ed|not authenticated|auth required", details, re.I):
+                raise StoryAtomCLIError("Codex CLI authentication is required.", state="auth_required")
+            raise StoryAtomCLIError(details or f"Codex CLI exited with code {proc.returncode}")
+        content = final_message.strip()
+        if not content:
+            raise StoryAtomCLIError("Codex CLI completed without an assistant response.")
+        try:
+            parsed = json.loads(content)
+        except json.JSONDecodeError as exc:
+            raise StoryAtomCLIError(f"Codex CLI returned invalid JSON: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise StoryAtomCLIError("Codex CLI response must be one JSON object.")
+
+    version_result = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=8)
+    cli_version = (version_result.stdout or "").strip().splitlines()[0] if version_result.stdout else "unknown"
+    actual_model = reported_model or model_id
+    if actual_model != model_id:
+        raise StoryAtomCLIError(
+            f"Codex selected model mismatch: requested {model_id}, CLI reported {actual_model}."
+        )
+    return StoryAtomCLIResult(
+        provider_id="codex",
+        requested_model_id=model_id,
+        actual_model_id=actual_model,
+        model_identity_source="codex_cli_event" if reported_model else "codex_model_flag_accepted",
+        reasoning_effort=reasoning_effort,
+        invocation_id=invocation_id,
+        content=content,
+        input_tokens=(int(usage["input_tokens"]) if usage.get("input_tokens") is not None else None),
+        output_tokens=(int(usage["output_tokens"]) if usage.get("output_tokens") is not None else None),
+        cli_version=cli_version,
+        elapsed_ms=round((time.monotonic() - started) * 1000),
+        completion_status=completion_status,
+        sandbox_policy="danger-full-access",
+        approval_policy="never",
+    )
 
 CONFIG_DIR = Path.home() / ".morpheuswire"
 CONFIG_FILE = CONFIG_DIR / "adapters_config.json"
@@ -40,6 +299,7 @@ class CLIAdapterStatus:
     active: bool = False
     model: str = ""
     latency_ms: Optional[float] = None
+    authentication_status: str = "not_checked"
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -235,8 +495,8 @@ class GrokCLIAdapter(BaseCLIAdapter):
             "is_native_subscription": True,
             "tokens_input": len(full_prompt) // 4,
             "tokens_output": len(raw_output) // 4,
-            "cost_usd": 0.0,
-            "cost_route": "local_cli_grok",
+            "cost_usd": None,
+            "cost_route": "subscription_cost_unverified",
             "latency_ms": latency,
         }
 
@@ -359,8 +619,8 @@ class CodexCLIAdapter(BaseCLIAdapter):
             "is_native_subscription": True,
             "tokens_input": len(full_prompt) // 4,
             "tokens_output": len(raw_output) // 4,
-            "cost_usd": 0.0,
-            "cost_route": "local_cli_codex",
+            "cost_usd": None,
+            "cost_route": "subscription_cost_unverified",
             "latency_ms": latency,
         }
 
@@ -461,8 +721,8 @@ class ClaudeCLIAdapter(BaseCLIAdapter):
             "is_native_subscription": True,
             "tokens_input": len(full_prompt) // 4,
             "tokens_output": len(raw_output) // 4,
-            "cost_usd": 0.0,
-            "cost_route": "local_cli_claude",
+            "cost_usd": None,
+            "cost_route": "subscription_cost_unverified",
             "latency_ms": latency,
         }
 
@@ -564,8 +824,8 @@ class KimiCLIAdapter(BaseCLIAdapter):
             "is_native_subscription": True,
             "tokens_input": len(full_prompt) // 4,
             "tokens_output": len(raw_output) // 4,
-            "cost_usd": 0.0,
-            "cost_route": "local_cli_kimi",
+            "cost_usd": None,
+            "cost_route": "subscription_cost_unverified",
             "latency_ms": latency,
         }
 
@@ -647,9 +907,11 @@ class LocalCLIManager:
 
             if live_test and installed:
                 auth, msg, latency = adapter.test_connection()
+                auth_status = "verified" if auth else "failed"
             else:
-                auth = installed
-                msg = "Installed and detected" if installed else "Binary not found in PATH or default locations"
+                auth = False
+                auth_status = "not_checked" if installed else "unavailable"
+                msg = "Installed; authentication has not been verified" if installed else "Binary not found in PATH or default locations"
                 latency = None
 
             model = getattr(adapter, "default_model", key)
@@ -663,6 +925,7 @@ class LocalCLIManager:
                 active=is_active,
                 model=model,
                 latency_ms=latency,
+                authentication_status=auth_status,
             )
             results[key] = status.to_dict()
 

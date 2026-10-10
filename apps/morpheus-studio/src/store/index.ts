@@ -903,6 +903,16 @@ export const useMorpheusStore = create<MorpheusState>()(
             return { projects };
           }
 
+          const currentStoreRevision = state.projectDocument?.projectId === snapshot.project.id
+            ? state.projectDocument.storeRevision ?? state.projectDocument.commitSequence ?? 0 : -1;
+          const incomingStoreRevision = snapshot.projectDocument?.projectId === snapshot.project.id
+            ? snapshot.projectDocument.storeRevision ?? snapshot.projectDocument.commitSequence ?? 0 : -1;
+          if (currentStoreRevision > incomingStoreRevision) {
+            // A slower local read may finish after a newer durable Store read.
+            // Keep the newer accepted graph/UI state and wait for the next poll.
+            return { projects: state.projects };
+          }
+
           shouldPrecache = true;
           const incomingFrameIds = new Set(snapshot.timelineFrames.map((frame) => frame.id));
           const selectedFrameId = state.selectedFrameId && incomingFrameIds.has(state.selectedFrameId)

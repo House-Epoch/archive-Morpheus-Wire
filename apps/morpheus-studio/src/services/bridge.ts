@@ -396,6 +396,24 @@ export const bridgeService = {
   }> {
     const limit = Math.max(1, Math.min(options.limit ?? 20, 100));
     const offset = Math.max(0, options.offset ?? 0);
+    if (localWorkspaceModeActive && typeof window !== 'undefined' && window.electronAPI?.listLocalProjects) {
+      const localList = await window.electronAPI.listLocalProjects();
+      const normalized = Array.isArray(localList) ? localList.map((project: any) => ({
+        ...project,
+        createdAt: new Date(project.createdAt || Date.now()),
+        updatedAt: new Date(project.updatedAt || Date.now()),
+        lastOpenedAt: project.lastOpenedAt ? new Date(project.lastOpenedAt) : null,
+      })) : [];
+      const query = options.q?.trim().toLowerCase();
+      const filtered = query ? normalized.filter((project) => project.name.toLowerCase().includes(query)) : normalized;
+      return {
+        items: filtered.slice(offset, offset + limit),
+        total: filtered.length,
+        limit,
+        offset,
+        nextOffset: offset + limit < filtered.length ? offset + limit : null,
+      };
+    }
     const params: Record<string, string> = {
       limit: String(limit),
       offset: String(offset),

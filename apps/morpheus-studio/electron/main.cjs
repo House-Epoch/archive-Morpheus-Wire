@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
+const { randomUUID } = require('crypto');
 const { pathToFileURL } = require('url');
 const { rendererBoundary } = require('./renderer-boundary.cjs');
 const rendererDevUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
@@ -12,28 +13,46 @@ const { runJsonProcess, verifiedWorkspace, registerVerifiedProject, localMediaFi
 
 const activeProjectDirs = new Map();
 const LOCAL_PROJECTS_REGISTRY = path.join(os.homedir(), '.morpheuswire', 'local_projects.json');
+const LOCAL_WORKSPACE_DATABASE = process.env.MORPHEUS_LOCAL_WORKSPACE_DB ||
+  path.join(os.homedir(), '.morpheuswire', 'local_workspace.sqlite3');
+const repoRoot = path.resolve(__dirname, '../../..');
+const activeOutlineRuns = new Map();
 
-function saveProjectToRegistry(projectDir) {
-  try {
-    const dir = path.dirname(LOCAL_PROJECTS_REGISTRY);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    let existing = [];
-    if (fs.existsSync(LOCAL_PROJECTS_REGISTRY)) {
-      try { existing = JSON.parse(fs.readFileSync(LOCAL_PROJECTS_REGISTRY, 'utf8')); } catch {}
-    }
-    const resolved = path.resolve(projectDir);
-    if (!existing.includes(resolved)) {
-      existing.unshift(resolved);
-      fs.writeFileSync(LOCAL_PROJECTS_REGISTRY, JSON.stringify(existing.slice(0, 50), null, 2), 'utf8');
-    }
-  } catch (err) {
-    console.warn('Failed to save project to registry:', err);
-  }
+async function localRegistryCommand(args) {
+  return runJsonProcess(findPython(), ['-B', '-m', 'core.local_workspace_registry', '--database', LOCAL_WORKSPACE_DATABASE, ...args], { cwd: repoRoot });
 }
 
-function registerLocalProjectDir(inspection) {
-  const resolved = registerVerifiedProject(activeProjectDirs, inspection);
-  saveProjectToRegistry(resolved);
+handleTrusted('outline:getGlobalModelConfig', async () => {
+  return localRegistryCommand(['get-global-model-config']);
+});
+
+handleTrusted('outline:getRunState', async (_event, { projectDir }) => {
+  return localRegistryCommand(['get-outline-run-state', '--project-path', String(projectDir || '')]);
+});
+
+handleTrusted('outline:setGlobalModelConfig', async (event, { expectedRevision, providerId, modelId, reasoningEffort }) => {
+  const saved = await localRegistryCommand(['set-global-model-config', '--provider-id', providerId, '--model-id', modelId, '--reasoning-effort', reasoningEffort,
+    '--expected-revision', String(expectedRevision)]);
+  event.sender.send('outline:globalModelConfigChanged', saved);
+  return saved;
+});
+
+function activateLocalProjectDir(inspection) {
+  return registerVerifiedProject(activeProjectDirs, inspection);
+}
+
+async function recordLocalProjectOpen(inspection) {
+  const resolved = activateLocalProjectDir(inspection);
+  const receipt = await runJsonProcess(findPython(), [
+    '-B', '-m', 'core.local_workspace_registry', '--database', LOCAL_WORKSPACE_DATABASE,
+    'record-open', '--project-path', resolved, '--project-id', inspection.identity.projectId,
+  ], { cwd: repoRoot });
+  const samePath = typeof receipt?.projectPath === 'string' &&
+    path.resolve(receipt.projectPath).toLowerCase() === resolved.toLowerCase();
+  if (!samePath || receipt?.projectId !== inspection.identity.projectId) {
+    throw new Error('Local project open could not be saved to the workspace catalog.');
+  }
+  return receipt;
 }
 
 async function inspectLocalProjects(projectDirs, includeContents = false) {
@@ -79,6 +98,11 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
       contextIsolation: true,
+      // Electron 44.5.1 on Windows does not expose the configured preload in
+      // this local file renderer with sandbox=true. A minimal, dependency-free
+      // CJS probe also failed from a no-space path; sandbox=false restores the
+      // fixed preload. Keep Node integration off and IPC frame validation on.
+      sandbox: false,
       webSecurity: false, // Allows direct loading of local media files
     },
   });
@@ -146,20 +170,36 @@ handleTrusted('project:read', async (_event, projectDir) => {
 
 async function listLocalProjects() {
   const found = new Map();
-  const repoRoot = path.resolve(__dirname, '../../..');
+  const addFound = (dir) => {
+    if (typeof dir !== 'string' || !dir || !fs.existsSync(dir)) return;
+    const resolved = path.resolve(dir);
+    found.set(resolved.toLowerCase(), resolved);
+  };
+  const databaseRoots = await runJsonProcess(findPython(), [
+    '-B', '-m', 'core.local_workspace_registry', '--database', LOCAL_WORKSPACE_DATABASE, 'list',
+  ], { cwd: repoRoot }).catch((error) => {
+    console.warn('Local SQLite project catalog unavailable:', error.message);
+    return [];
+  });
 
-  for (const dir of activeProjectDirs.values()) {
-    if (dir && fs.existsSync(dir)) {
-      found.set(path.resolve(dir), path.resolve(dir));
-    }
+  for (const item of databaseRoots) {
+    const dir = typeof item?.projectPath === 'string' ? item.projectPath : '';
+    addFound(dir);
   }
 
+  for (const dir of activeProjectDirs.values()) {
+    addFound(dir);
+  }
+
+  // Import candidates from the legacy path-only JSON list without changing it.
+  // A successful folder open will commit them to SQLite; this file remains a
+  // recovery source until the user chooses to remove it explicitly.
   if (fs.existsSync(LOCAL_PROJECTS_REGISTRY)) {
     try {
       const list = JSON.parse(fs.readFileSync(LOCAL_PROJECTS_REGISTRY, 'utf8'));
       if (Array.isArray(list)) {
         for (const p of list) {
-          if (p && fs.existsSync(p)) found.set(path.resolve(p), path.resolve(p));
+          addFound(p);
         }
       }
     } catch {}
@@ -182,7 +222,7 @@ async function listLocalProjects() {
               fs.existsSync(path.join(candidate, 'project.json')) ||
               fs.existsSync(path.join(candidate, 'project_manifest.json'))
             ) {
-              found.set(path.resolve(candidate), path.resolve(candidate));
+              addFound(candidate);
             }
           }
         }
@@ -206,7 +246,7 @@ async function listLocalProjects() {
         if (inspection.outcome !== 'ok') return null;
         try {
           const snapshot = await readLocalWorkspace(inspection);
-          registerLocalProjectDir(inspection);
+          activateLocalProjectDir(inspection);
           return snapshot.project;
         } catch (error) {
           console.warn('Local project recall failed:', error.message);
@@ -231,7 +271,7 @@ handleTrusted('project:listLocal', () => {
 handleTrusted('project:workspace', async (_event, projectDir) => {
   const [inspection] = await inspectLocalProjects([projectDir]);
   const snapshot = await readLocalWorkspace(inspection);
-  registerLocalProjectDir(inspection);
+  await recordLocalProjectOpen(inspection);
   return snapshot;
 });
 
@@ -270,7 +310,7 @@ handleTrusted('project:init', async (_event, options) => {
   });
 });
 
-handleTrusted('pipeline:runStage', async (event, { projectDir, stage }) => {
+handleTrusted('pipeline:runStage', async (event, { projectDir, stage, runId, testModelOverride }) => {
   const python = findPython();
   const repoRoot = path.resolve(__dirname, '../../..');
   return new Promise((resolve, reject) => {
@@ -280,8 +320,15 @@ handleTrusted('pipeline:runStage', async (event, { projectDir, stage }) => {
       '--stage', stage,
       '--json'
     ];
+    if (testModelOverride) {
+      args.push('--test-provider', String(testModelOverride.providerId || ''),
+        '--test-model', String(testModelOverride.modelId || ''),
+        '--test-effort', String(testModelOverride.reasoningEffort || ''));
+    }
 
-    const proc = spawn(python, args, { cwd: repoRoot });
+    const outlineRunId = stage === 'world' ? (runId || randomUUID()) : undefined;
+    const proc = spawn(python, args, { cwd: repoRoot, env: { ...process.env, ...(outlineRunId ? { MORPHEUS_LOCAL_RUN_ID: outlineRunId, MORPHEUS_LOCAL_WORKSPACE_DB: LOCAL_WORKSPACE_DATABASE } : {}) } });
+    if (outlineRunId) activeOutlineRuns.set(outlineRunId, proc);
     let stdout = '';
     let stderr = '';
 
@@ -304,6 +351,7 @@ handleTrusted('pipeline:runStage', async (event, { projectDir, stage }) => {
     proc.stderr.on('data', (d) => { stderr += d.toString(); });
 
     proc.on('close', (code) => {
+      if (outlineRunId) activeOutlineRuns.delete(outlineRunId);
       if (code === 0) {
         try {
           resolve(JSON.parse(stdout));
@@ -315,6 +363,19 @@ handleTrusted('pipeline:runStage', async (event, { projectDir, stage }) => {
       }
     });
   });
+});
+
+handleTrusted('outline:cancel', async (_event, { runId }) => {
+  const proc = activeOutlineRuns.get(runId);
+  if (!proc || !proc.pid) return { ok: false, message: 'No active outline run was found.' };
+  if (process.platform === 'win32') {
+    await new Promise((resolve) => {
+      const killer = spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true });
+      killer.on('close', resolve); killer.on('error', resolve);
+    });
+  } else proc.kill('SIGTERM');
+  await localRegistryCommand(['finish-outline-run', '--run-id', runId, '--state', 'cancelled', '--error', 'Cancelled from the local workspace.']).catch(() => null);
+  return { ok: true };
 });
 
 const CREDENTIALS_FILE = path.join(os.homedir(), '.morpheuswire', 'credentials.json');

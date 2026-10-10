@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { journeyAuthoringProgress, journeyProgressLabel } from '../lib/projectJourney';
 import { legacyProjectEvents } from '../lib/legacyProjectEvents';
 import { humanizeStoryText } from '../lib/humanizeStoryText';
@@ -9,8 +9,20 @@ import { ProgressivePipelineBuild } from './ProgressivePipelineBuild';
 
 export function ProjectScriptSurface() {
   const { currentProject, entities, outlineSockets, outlinePackage, scriptsPackage, scriptText, projectDocument, executionState, workers = [], setActiveTab } = useMorpheusStore();
+  const [localOutlineActive, setLocalOutlineActive] = useState(false);
+  useEffect(() => {
+    const onRunState = (event: Event) => {
+      setLocalOutlineActive(Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active));
+    };
+    window.addEventListener('morpheus:local-outline-run-state', onRunState);
+    return () => window.removeEventListener('morpheus:local-outline-run-state', onRunState);
+  }, []);
   const authoring = journeyAuthoringProgress(projectExecutionForDisplay(workers, executionState));
-  const isWorking = authoring?.working ?? (currentProject?.status === 'generating_assets' || currentProject?.status === 'generating_script');
+  const hasFailedOutline = workers.some((worker) => worker.id === 'atom_outline'
+    && (worker.status === 'error' || worker.execution?.state === 'failed'));
+  const isWorking = localOutlineActive || (authoring
+    ? authoring.working
+    : !hasFailedOutline && (currentProject?.status === 'generating_assets' || currentProject?.status === 'generating_script'));
 
   const handleSelectEntity = (entityId: string) => {
     const entity = (entities || []).find((e) => e.id === entityId);
@@ -42,7 +54,18 @@ export function ProjectScriptSurface() {
           <h2>{currentProject?.name || 'Your project'}</h2>
         </div>
         {progress ? <span className={`project-script-progress${isWorking ? ' is-working' : ''}`}>{progress}</span> : null}
+        {projectDocument?.commitReceipt ? (
+          <span data-testid="story-atom-commit-receipt" title={projectDocument.commitReceipt.acceptedArtifact}>
+            Saved call {projectDocument.commitReceipt.sequence} · {projectDocument.commitReceipt.agent} · wave {projectDocument.commitReceipt.wave}
+          </span>
+        ) : null}
       </header>
+
+      {projectDocument?.dialogueExtraction?.needsAttention ? (
+        <div className="project-script-integrity-notice" role="status" data-testid="dialogue-extraction-warning">
+          Dialogue extraction needs attention. The latest extraction did not save dialogue records, so these moments should not be treated as silent.
+        </div>
+      ) : null}
 
       {events.length ? (
         <div className="project-event-list">

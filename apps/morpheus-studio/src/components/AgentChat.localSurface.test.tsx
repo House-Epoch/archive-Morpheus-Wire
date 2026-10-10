@@ -83,7 +83,7 @@ describe.each([
 ] as const)('%s chat on a canonical local project', (_surface, Component) => {
   it('shows the local notice without mounting cloud history, focus synchronization, or actions', async () => {
     render(<Component />);
-    expect(screen.getByTestId('local-workspace-notice').textContent).toContain('Local execution is not available');
+    expect(screen.getByTestId('local-workspace-notice').textContent).toContain('Committed Story Atom outline results appear here');
     expect(screen.queryByRole('textbox')).toBeNull();
     // Exercise the real useChatFocusSync timer window, so a hidden cloud child
     // would be detected even if it had not yet sent its debounced focus write.

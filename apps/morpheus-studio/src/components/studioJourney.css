@@ -247,6 +247,16 @@
   margin-bottom: 4px;
 }
 
+.project-script-integrity-notice {
+  margin: 0 0 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--warning, #f0b44d) 45%, transparent);
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--warning, #f0b44d) 9%, transparent);
+  color: var(--text-primary, inherit);
+  line-height: 1.5;
+}
+
 .project-script-kicker {
   display: block;
   margin-bottom: 5px;

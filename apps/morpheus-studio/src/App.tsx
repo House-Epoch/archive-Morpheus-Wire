@@ -8,6 +8,7 @@ import { Navigation } from './components/Navigation';
 import { HomeScreen } from './components/HomeScreen';
 import { GrainOverlay } from './components/GrainOverlay';
 import { LoadingScreen } from './components/LoadingScreen';
+import { LocalDesktopWorkspace } from './components/LocalDesktopWorkspace';
 
 // Surfaces a typical authed home view doesn't need at first paint
 // are split into async chunks so the home cold-start ships ~200-300 KB
@@ -881,6 +882,12 @@ export function StudioRuntime({
 }
 
 function App() {
+  const isElectron = typeof window !== 'undefined' && window.electronAPI?.isElectron === true;
+  if (isElectron) return <LocalDesktopWorkspace />;
+  return <AuthenticatedApp />;
+}
+
+function AuthenticatedApp() {
   // Observer share link (/?share=<token>): a whole separate, auth-free
   // surface. Captured once on boot — an observer session stays an observer
   // session for the lifetime of the tab.

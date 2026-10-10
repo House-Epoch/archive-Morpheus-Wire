@@ -92,3 +92,18 @@ instructions and operation-specific reviewed contracts take precedence.
 - **ADR-014 Progressive Studio project journey** (2026-09-10). The project
   workspace gets one bounded exception to ADR-005 for owner-directed creative
   navigation. *Standing: active.*
+
+- **ADR-015 One shared source coordinate authority** (affirmed 2026-10-09).
+  Every text input is extracted, normalized and persisted on Story Atom's
+  existing fixed-width source grid. The grid digest identifies the source
+  revision; coordinates use the existing 1-based row/column grammar with
+  inclusive boundaries. Dialogue extraction emits only validated `extent`
+  coordinates, speaker and context. Runtime code resolves those coordinates to
+  exact source text and owns the canonical `dlg_` line, receipt and downstream
+  tag lookup. Model-emitted `source_quote` or `line` must never become canonical
+  DLG text. DLGX remains the separate creative rewrite stage. Do not create a
+  dialogue-only source store or replace this contract through broad rollback.
+  *Standing: active owner invariant.* Story Atom intake/grid and coordinate
+  readers remain the shared owners. Restoration of the dialogue producer and
+  its full The Last Fall acceptance proof are in progress; incomplete provider
+  receipts and accepted per-node writes remain preserved.

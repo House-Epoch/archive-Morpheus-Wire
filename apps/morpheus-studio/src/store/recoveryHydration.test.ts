@@ -65,4 +65,26 @@ describe('workspace recovery hydration', () => {
       current: 'B', expected: 'A', match: false,
     });
   });
+
+  it('rejects out-of-order Store revisions from replacing newer accepted events', () => {
+    const current = { ...project, status: 'generating_assets' } as Project;
+    useMorpheusStore.setState({ currentProject: current, projects: [current] });
+    const snapshot = (storeRevision: number, title: string, status: Project['status']) => ({
+      project: { ...current, status }, creativeConcept: null, skeletonPlan: null, scriptText: '',
+      entities: [{ id: title, name: title, type: 'character' }], storyboardFrames: [], timelineFrames: [],
+      dialogueBlocks: [], workers: [], messages: [],
+      projectDocument: { version: 1, projectId: current.id, revision: title, storeRevision,
+        commitSequence: storeRevision, completedCallCount: 1, commitReceipt: null,
+        events: [{ id: title, sequence: 1, title, dialogue: [], action: [], participants: [], locations: [],
+          props: [], production: [], refining: false, state: 'ready', dialogueState: 'missing', sourceIds: [title], frameIds: [] }], diagnostics: [] },
+    } as unknown as WorkspaceSnapshot);
+
+    useMorpheusStore.getState().hydrateWorkspace(snapshot(20, 'New accepted event', 'generating_assets'));
+    useMorpheusStore.getState().hydrateWorkspace(snapshot(12, 'Old snapshot', 'draft'));
+
+    const state = useMorpheusStore.getState();
+    expect(state.projectDocument?.events[0].title).toBe('New accepted event');
+    expect(state.entities[0]?.name).toBe('New accepted event');
+    expect(state.currentProject?.status).toBe('generating_assets');
+  });
 });

@@ -72,6 +72,38 @@ describe('HomeScreen Local File Mode', () => {
     expect(screen.getAllByText('Local Cyberpunk Workspace').length).toBeGreaterThan(0);
   });
 
+  it('does not request a hosted cover for a local project', async () => {
+    render(<HomeScreen localOnly />);
+    await waitFor(() => expect(bridgeService.listProjects).toHaveBeenCalled());
+    expect(document.querySelector('img[src*="/bridge/projects/"]')).toBeNull();
+  });
+
+  it('keeps the local directory to on-disk project actions', async () => {
+    render(<HomeScreen localOnly />);
+    expect(await screen.findByRole('button', { name: /open local folder/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /create local project/i })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /story discovery/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /quick project/i })).toBeNull();
+  });
+
+  it('creates a verified local project through Electron IPC', async () => {
+    const api = installElectron(inspection, snapshot);
+    render(<HomeScreen localOnly />);
+    fireEvent.click(await screen.findByRole('button', { name: /create local project/i }));
+    fireEvent.change(screen.getByTestId('create-project-name'), { target: { value: 'New local story' } });
+    fireEvent.click(screen.getByRole('button', { name: /choose folder and create/i }));
+
+    await waitFor(() => expect(api.initProject).toHaveBeenCalledWith({
+      targetDir: 'C:/download/real-project', name: 'New local story', scope: 'film', style: 'live_clear',
+    }));
+    expect(api.readProject).toHaveBeenCalledWith('C:/download/real-project');
+    expect(api.getWorkspaceSnapshot).toHaveBeenCalledWith(inspection.path);
+    expect(bridgeService.selectProject).not.toHaveBeenCalled();
+    expect(useMorpheusStore.getState().currentProject).toMatchObject({
+      id: 'existing-canonical', localPath: inspection.path,
+    });
+  });
+
   it('opens verified existing identity without initialization or cloud selection', async () => {
     const api = installElectron(inspection, snapshot);
     render(<HomeScreen />);

@@ -1,6 +1,6 @@
 # ChatGPT-first migration: evidence and slice plan
 
-Status: owner-scoped recall and hosted OAuth service deployed; private plugin saved; real ChatGPT account linking pending, 2026-10-08. Local identity/surface isolation is committed; project metadata commands are implemented with staged deployment pending. Source/operation parity follows sequentially. This does not authorize a destructive migration. Earlier receipts below remain historical evidence; the latest receipt at the end records the newer state.
+Status: owner-scoped recall and hosted OAuth service deployed; private plugin saved; real ChatGPT account linking pending, 2026-10-08. Local identity/surface isolation is committed; project metadata commands are implemented with staged deployment pending. The current desktop milestone is local-first: Electron opens the local studio without website authentication, with a SQLite root catalog and Story Atom's per-project SQLite source; the website gate stays unchanged. No cloud sync is in scope. This milestone precedes hosted linkage and shared writes. This does not authorize a destructive migration. Earlier receipts below remain historical evidence; the latest receipt at the end records the newer state.
 
 ## Verified starting point
 
@@ -32,10 +32,10 @@ Recovery evidence is in `.artifacts/chatgpt-provenance-20261008T161454Z/manifest
 
 ## Ordered slices
 
-1. **Additive read boundary now.** A reusable record-read service returns owned project records, Story Atom source/projection references, bounded verified projection content and short-lived authorized media URLs. Official Python MCP SDK, stateless Streamable HTTP, OAuth protected-resource metadata and strict token verification. No persistent schema changes, writes, paid operations or website retirement.
-2. **Hosted linkage proof.** Reuse existing hosting after environment/route review. Configure an established OAuth authorization server, the actual registered ChatGPT callback, consent, resource-audience issuance and client restrictions. Exercise real linking and media retrieval with Electron closed. A unit-test JWT or website session is not this proof.
-3. **Shared revisioned writes.** Finalize per-record authority and revision mapping, then admit writes through existing Story Atom/checkpoint services with canonical command IDs, request hashes and CAS. Add transactional command receipts/outbox only where existing contracts lack them. Prove conflicts, replay after lost acknowledgments and interrupted recovery before exposure.
-4. **Local parity.** Implement the same read/write contracts over a local project store and durable outbox. Synchronize accepted domain records, not account grants, wallets, credentials, purchase settlement or live executor claims. Cloud creation must not require a local device.
+1. **Local desktop foundation now.** Keep website authentication unchanged. Route Electron directly to local folders, initialize Story Atom's canonical `story_atom/<project-id>/store.db`, and persist only local root/open-history facts in the separate app SQLite catalog. Verify project identity on each open and after process restart. No cloud writes or sync.
+2. **Local source operations.** Add local edits only through existing Story Atom/checkpoint writers; specify revisions, atomicity and recovery before exposing each operation. The local catalog is not a narrative store or a command outbox.
+3. **Hosted linkage proof.** Reuse existing hosting after environment/route review. Configure an established OAuth authorization server, the actual registered ChatGPT callback, consent, resource-audience issuance and client restrictions. Exercise real linking and media retrieval with Electron closed. A unit-test JWT or website session is not this proof.
+4. **Shared revisioned writes and sync.** Finalize per-record authority and revision mapping, then admit writes through existing Story Atom/checkpoint services with canonical command IDs, request hashes and CAS. Add transactional command receipts/outbox only where existing contracts lack them. Define and prove conflict handling, lost-ack replay and interrupted recovery before synchronization.
 5. **Provider execution and surface switch.** Review preserved provider work narrowly, validate supported API/CLI/subscription routes, prove bounded paid execution separately, then switch website controls in stages with preservation, reconciliation and rollback evidence.
 
 ## Read envelope and acceptance
@@ -177,6 +177,29 @@ Initialization rejects nonempty destinations. Listing is bounded and omits raw
 source contents; opening verifies the assembled workspace ID before registering
 media aliases. Alias collisions and files escaping the selected directory,
 including Windows junction targets, are rejected.
+
+Electron access decision (2026-10-09, reaffirmed): the complete local app must
+start and operate without sign-in through narrative work and media output for
+every supported media type. Only after that full local app is built and verified
+will canonical data shapes and contracts be finalized, database migrations be
+created for parity and synchronization, and authentication/user ownership be
+added. No cloud migrations, sync, or authentication work is in scope before
+those gates pass. This is not permission to create a cloud identity or weaken
+hosted authorization or database RLS. The website retains its existing gate.
+The current desktop milestone remains the local Electron lifecycle and Store/UI
+acceptance described below.
+
+Windows launch note (2026-10-09): Electron 44.5.1 with its default renderer
+sandbox did not expose the configured preload in the trusted `file://` main
+frame. The same result held for a one-line, dependency-free CommonJS preload
+from a no-space temporary path; Electron emitted no `preload-error` event. With
+`sandbox: false`, the fixed `electronAPI` wrappers load and the local workspace
+opens without website authentication. The renderer retains `contextIsolation`
+and `nodeIntegration: false`; main-process IPC still validates the exact
+trusted renderer frame. This is a documented local-launch tradeoff, not a
+change to website authentication or hosted authorization. Revisit sandboxing
+when the Windows packaged launch path can prove the preload works under the
+default sandbox.
 
 Local recall no longer loads dotenv credentials or imports the local pipeline
 runner. Provider handler modules load only when their public execution exports

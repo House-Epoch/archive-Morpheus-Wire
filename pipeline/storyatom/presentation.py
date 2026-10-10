@@ -9,8 +9,10 @@ what is already there.
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import re
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -115,6 +117,119 @@ def load_scripts_package(project_dir: Path | str) -> PresentationPacket | None:
     )
 
 
+def authoring_store_projection(project_dir: Path | str, project_id: str) -> dict[str, Any]:
+    """Read the accepted live Store view, including before graph JSON exists."""
+    # The SQLite Store is the authoring authority and exists before its first
+    # derived graph JSON. Do not use find_sandbox_dir here: it intentionally
+    # selects sandboxes with graph projections, which hid live commit receipts
+    # during early waves of a long outline.
+    project_key = str(project_id or '').strip()
+    if not project_key or Path(project_key).name != project_key or project_key in {'.', '..'}:
+        return {'commitSequence': 0, 'storeRevision': 0, 'completedCallCount': 0,
+                'receipt': None, 'nodes': [], 'edges': [], 'hasStore': False,
+                'hasInFlightCall': False, 'hasUnacceptedCall': False,
+                'dialogueExtraction': {'sequence': 0, 'state': 'not_started', 'needsAttention': False}}
+    store_path = Path(project_dir) / 'story_atom' / project_key / 'store.db'
+    if not store_path.is_file():
+        return {'commitSequence': 0, 'storeRevision': 0, 'completedCallCount': 0,
+                'receipt': None, 'nodes': [], 'edges': [], 'hasStore': False,
+                'hasInFlightCall': False, 'hasUnacceptedCall': False,
+                'dialogueExtraction': {'sequence': 0, 'state': 'not_started', 'needsAttention': False}}
+    connection = None
+    try:
+        uri = f"file:{store_path.resolve().as_posix()}?mode=ro"
+        connection = sqlite3.connect(uri, uri=True, timeout=2.0)
+        connection.row_factory = sqlite3.Row
+        exists = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='authoring_calls'"
+        ).fetchone()
+        if not exists:
+            return {'commitSequence': 0, 'storeRevision': 0, 'completedCallCount': 0,
+                    'receipt': None, 'nodes': [], 'edges': [], 'hasStore': False,
+                    'hasInFlightCall': False, 'hasUnacceptedCall': False,
+                    'dialogueExtraction': {'sequence': 0, 'state': 'not_started', 'needsAttention': False}}
+        columns = {row['name'] for row in connection.execute('PRAGMA table_info(authoring_calls)')}
+        active = " AND COALESCE(superseded_by, '') = ''" if 'superseded_by' in columns else ''
+        latest = connection.execute(
+            "SELECT sequence, run, agent, wave, accepted_artifact FROM authoring_calls "
+            "WHERE project=? AND status='complete'" + active + " ORDER BY sequence DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
+        newest = connection.execute(
+            "SELECT sequence, status FROM authoring_calls WHERE project=?" + active + " ORDER BY sequence DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
+        dialogue_call = connection.execute(
+            "SELECT sequence, status FROM authoring_calls WHERE project=? "
+            "AND agent='dialogue_agent'" + active + " ORDER BY sequence DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
+        count = connection.execute(
+            "SELECT COUNT(*) FROM authoring_calls WHERE project=? AND status='complete'" + active,
+            (project_id,),
+        ).fetchone()[0]
+        receipt = ({
+            'sequence': int(latest['sequence']), 'runId': str(latest['run']),
+            'agent': str(latest['agent']), 'wave': str(latest['wave']),
+            'acceptedArtifact': str(latest['accepted_artifact'] or ''),
+        } if latest else None)
+        store_revision = (int(newest['sequence']) * 2 + (0 if newest['status'] == 'started' else 1)) if newest else 0
+        accepted_calls = [(row['run'], row['agent']) for row in connection.execute(
+            "SELECT run, agent FROM authoring_calls WHERE project=? AND status='complete'" + active,
+            (project_id,),
+        )]
+        nodes: list[dict[str, Any]] = []
+        edges: list[dict[str, Any]] = []
+        if accepted_calls:
+            accepted_clause = ' OR '.join('(run=? AND authored_by=?)' for _ in accepted_calls)
+            accepted_params = [value for pair in accepted_calls for value in pair]
+            for row in connection.execute(
+                f"SELECT cid, type, wave, scope, authored_by, run, fields, body "
+                f"FROM nodes WHERE project=? AND is_current=1 AND ({accepted_clause}) ORDER BY cid",
+                (project_id, *accepted_params),
+            ):
+                fields = json.loads(row['fields'] or '{}')
+                if not isinstance(fields, dict):
+                    continue
+                nodes.append({**fields, 'cid': str(row['cid']), 'type': str(row['type']),
+                              'wave': str(row['wave']), 'scope': row['scope'],
+                              'authored_by': str(row['authored_by']), 'run': str(row['run']),
+                              'body': str(row['body'] or '')})
+            for row in connection.execute(
+                f"SELECT from_cid, to_cid, type, evidence, span_from, span_to, authored_by, run "
+                f"FROM edges WHERE project=? AND is_current=1 AND ({accepted_clause}) ORDER BY id",
+                (project_id, *accepted_params),
+            ):
+                edges.append(dict(row))
+        dialogue_extraction = ({'sequence': int(dialogue_call['sequence']),
+                                'state': str(dialogue_call['status']),
+                                'needsAttention': dialogue_call['status'] != 'complete'}
+                               if dialogue_call else {'sequence': 0, 'state': 'not_started',
+                                                      'needsAttention': False})
+        return {'commitSequence': receipt['sequence'] if receipt else 0,
+                'storeRevision': store_revision, 'completedCallCount': int(count),
+                'receipt': receipt, 'nodes': nodes, 'edges': edges, 'hasStore': True,
+                'hasInFlightCall': bool(newest and newest['status'] == 'started'),
+                'hasUnacceptedCall': bool(newest and newest['status'] not in {'started', 'complete'}),
+                'dialogueExtraction': dialogue_extraction}
+    except sqlite3.Error:
+        LOGGER.exception('Story Atom commit receipt could not be read from the local Store')
+        return {'commitSequence': 0, 'storeRevision': 0, 'completedCallCount': 0,
+                'receipt': None, 'nodes': [], 'edges': [], 'hasStore': False,
+                'hasInFlightCall': False, 'hasUnacceptedCall': False,
+                'dialogueExtraction': {'sequence': 0, 'state': 'unknown', 'needsAttention': True}}
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def authoring_commit_receipt(project_dir: Path | str, project_id: str) -> dict[str, Any]:
+    """Read the latest validated Story Atom commit receipt from its Store ledger."""
+    projection = authoring_store_projection(project_dir, project_id)
+    return {key: projection[key] for key in
+            ('commitSequence', 'storeRevision', 'completedCallCount', 'receipt')}
+
+
 def overlay_outline_sockets(
     surface: dict[str, Any],
     packet: PresentationPacket | None,
@@ -205,7 +320,9 @@ def _collect_gaps(payload: dict[str, Any]) -> list[dict[str, Any]]:
 
 def project_document(*, project_id: str, status: str, nodes: list[dict[str, Any]],
                      outline_surface: dict[str, Any], outline_packet: dict | None,
-                     scripts_packet: dict | None, edges: list[dict] | None = None) -> dict[str, Any]:
+                     scripts_packet: dict | None, edges: list[dict] | None = None,
+                     commit_receipt: dict[str, Any] | None = None,
+                     dialogue_extraction: dict[str, Any] | None = None) -> dict[str, Any]:
     """Read-only Project view over existing authored identity and lineage.
 
     IDs remain project-scoped Story Atom IDs. No text/ordinal matching and no
@@ -218,6 +335,7 @@ def project_document(*, project_id: str, status: str, nodes: list[dict[str, Any]
     diagnostics: list[dict] = []
     reported: set[tuple[str, str]] = set()
     active = status in {'generating_assets', 'generating_script'}
+    extraction_needs_attention = bool((dialogue_extraction or {}).get('needsAttention'))
 
     def diagnose(code: str, source: str) -> None:
         if (code, source) not in reported:
@@ -246,6 +364,18 @@ def project_document(*, project_id: str, status: str, nodes: list[dict[str, Any]
         'loc': 'locations', 'subloc': 'locations', 'prop': 'props',
     }
     entity_id = re.compile(r'^(cast|xtr|crd|loc|subloc|prop)_[A-Za-z0-9][A-Za-z0-9_-]*$')
+    variant_owners: dict[str, set[str]] = {}
+    mode_owners: dict[str, set[str]] = {}
+    for edge in edges or []:
+        if _text(edge.get('type')) != 'belongs_to':
+            continue
+        source, dest = _text(edge.get('from_cid')), _text(edge.get('to_cid'))
+        if (source.startswith(('age_', 'state_')) and source in index
+                and dest.startswith('cast_') and dest in index):
+            variant_owners.setdefault(source, set()).add(dest)
+        if (source.startswith('mode_') and source in index
+                and dest.startswith('prop_') and dest in index):
+            mode_owners.setdefault(source, set()).add(dest)
 
     def add_entities(event: dict, value: Any, source: str, *, allow_participants: bool = True) -> None:
         entries = value if isinstance(value, list) else [value]
@@ -263,6 +393,41 @@ def project_document(*, project_id: str, status: str, nodes: list[dict[str, Any]
                 bound_cast = ''
             kind = cid.split('_', 1)[0] if '_' in cid else ''
             declared = _text(item.get('type')) if isinstance(item, dict) and not bound_cast else ''
+            packet_kind = _text(item.get('kind')) if isinstance(item, dict) else ''
+            if kind in {'age', 'state'} and cid in index:
+                owners = variant_owners.get(cid, set())
+                declared_kind = packet_kind or declared
+                explicit_cast = _text((item.get('strings') or {}).get('cast_id')) if isinstance(item, dict) and isinstance(item.get('strings'), dict) else ''
+                if (declared_kind == kind and len(owners) == 1
+                        and (not explicit_cast or explicit_cast in owners)):
+                    # Age/state rows are canonical variant identities, not
+                    # separate participants. Resolve only through the exact
+                    # graph belongs_to edge; malformed or ambiguous links
+                    # still surface as UNKNOWN_ENTITY_REFERENCE below.
+                    owner = next(iter(owners))
+                    strings = item.get('strings') if isinstance(item, dict) and isinstance(item.get('strings'), dict) else {}
+                    node = index.get(cid, {})
+                    label = _text(strings.get('name') or node.get('name') or strings.get('band') or node.get('band') or cid)
+                    row = {'castId': owner, 'variantId': cid, 'variantType': kind, 'label': label}
+                    if row not in event['characterVariants']:
+                        event['characterVariants'].append(row)
+                    if allow_participants:
+                        add_unique(event['participants'], [owner])
+                    continue
+            if kind == 'mode' and cid in index:
+                owners = mode_owners.get(cid, set())
+                if len(owners) == 1:
+                    # A mode is a typed operation on a prop, not a separate
+                    # project entity. The prop projection comes only from the
+                    # canonical graph's exact belongs_to relationship.
+                    prop_id = next(iter(owners))
+                    add_unique(event['props'], [prop_id])
+                    node = index.get(cid, {})
+                    label = _text(node.get('name') or cid)
+                    row = {'propId': prop_id, 'modeId': cid, 'label': label}
+                    if row not in event['propModes']:
+                        event['propModes'].append(row)
+                    continue
             conflicting_type = declared in (entity_buckets.keys() | {'age', 'state'}) and declared != kind
             destination = entity_buckets.get(kind) if entity_id.fullmatch(cid) and not conflicting_type else None
             if destination:
@@ -278,9 +443,10 @@ def project_document(*, project_id: str, status: str, nodes: list[dict[str, Any]
             events[cid] = {'id': cid, 'sequence': 0, 'title': title,
                            'dialogue': [], 'action': [], 'participants': [],
                            'locations': [], 'props': [], 'production': [],
+                           'characterVariants': [], 'propModes': [],
                            'sourceIds': [cid], 'frameIds': [], 'refining': active,
                            'state': 'partial' if active else 'failed' if status == 'failed' else 'ready',
-                           'dialogueState': 'generating' if active else 'missing'}
+                           'dialogueState': ('generating' if active else 'missing')}
         elif title and not events[cid]['title']:
             events[cid]['title'] = title
         return events[cid]
@@ -468,6 +634,10 @@ def project_document(*, project_id: str, status: str, nodes: list[dict[str, Any]
             event['dialogueState'] = 'ready'
         elif node.get('dialogue_state') == 'not_applicable':
             event['dialogueState'] = 'not_applicable'
+        elif extraction_needs_attention:
+            # An incomplete source extractor cannot certify a moment as silent,
+            # even when Chrono's prior accepted record contains dialogue=[].
+            event['dialogueState'] = 'missing'
         elif not active and 'dialogue' in node and node['dialogue'] == []:
             # An explicit empty authored dialogue assignment is a silent
             # moment. An absent field or unresolved pointer is still missing.
@@ -479,7 +649,23 @@ def project_document(*, project_id: str, status: str, nodes: list[dict[str, Any]
         if ordinal[1] and ordinal in sequence_seen:
             diagnose('DUPLICATE_CANONICAL_SEQUENCE', event['id'])
         sequence_seen.add(ordinal)
-    return {'version': 1, 'projectId': project_id, 'events': list(events.values()), 'diagnostics': diagnostics}
+    graph_revision = hashlib.sha256(json.dumps(
+        {'nodes': sorted(nodes, key=lambda row: str(row.get('cid') or '')),
+         'edges': sorted(edges or [], key=lambda row: (str(row.get('from_cid') or ''), str(row.get('type') or ''), str(row.get('to_cid') or '')))},
+        sort_keys=True, ensure_ascii=False, separators=(',', ':'), default=str,
+    ).encode('utf-8')).hexdigest()
+    receipt = dict(commit_receipt or {})
+    result = {
+        'version': 1, 'projectId': project_id, 'events': list(events.values()),
+        'diagnostics': diagnostics, 'revision': graph_revision,
+        'commitSequence': int(receipt.get('commitSequence') or 0),
+        'storeRevision': int(receipt.get('storeRevision') or 0),
+        'completedCallCount': int(receipt.get('completedCallCount') or 0),
+        'commitReceipt': receipt.get('receipt'),
+    }
+    if dialogue_extraction is not None:
+        result['dialogueExtraction'] = dict(dialogue_extraction)
+    return result
 
 
 __all__ = [

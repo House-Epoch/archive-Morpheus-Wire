@@ -1590,6 +1590,8 @@ export interface ProjectDocumentEvent {
   participants: string[];
   locations: string[];
   props: string[];
+  characterVariants?: { castId: string; variantId: string; variantType: 'age' | 'state'; label: string }[];
+  propModes?: { propId: string; modeId: string; label: string }[];
   production: string[];
   refining: boolean;
   state: 'partial' | 'ready' | 'failed';
@@ -1601,6 +1603,12 @@ export interface ProjectDocumentEvent {
 export interface ProjectDocument {
   version: 1;
   projectId: string;
+  revision?: string;
+  commitSequence?: number;
+  storeRevision?: number;
+  completedCallCount?: number;
+  commitReceipt?: { sequence: number; runId: string; agent: string; wave: string; acceptedArtifact: string } | null;
+  dialogueExtraction?: { sequence: number; state: string; needsAttention: boolean };
   events: ProjectDocumentEvent[];
   diagnostics: { code: string; sourceId: string }[];
 }

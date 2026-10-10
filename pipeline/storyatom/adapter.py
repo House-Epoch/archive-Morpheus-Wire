@@ -960,9 +960,11 @@ class StoryAtomEngine(ABC):
 
 
 class SubprocessStoryAtomEngine(StoryAtomEngine):
-    def __init__(self, *, app_dir: Path | None = None, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS) -> None:
+    def __init__(self, *, app_dir: Path | None = None, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS, model_selection: dict[str, Any] | None = None, run_id: str | None = None) -> None:
         self.app_dir = Path(app_dir).resolve() if app_dir is not None else None
         self.timeout_seconds = float(timeout_seconds)
+        self.model_selection = dict(model_selection or {})
+        self.run_id = run_id or ""
 
     def vendor_dir(self) -> Path:
         vendor = vendors_root(self.app_dir) / STORY_SUBMODULE
@@ -995,6 +997,31 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         # Provider calls cannot proceed without Supabase and a current job fence.
         root = Path(__file__).resolve().parents[2]
         env['PYTHONPATH'] = os.pathsep.join([str(root), str(vendor), env.get('PYTHONPATH', '')])
+        gateway = None
+        if phases and self.model_selection:
+            from pipeline.llm.storyatom_cli_gateway import StoryAtomCLIGateway
+            gateway = StoryAtomCLIGateway(
+                provider_id=str(self.model_selection["providerId"]),
+                model_id=str(self.model_selection["modelId"]),
+                reasoning_effort=str(self.model_selection["reasoningEffort"]),
+                run_id=self.run_id,
+                config_revision=int(self.model_selection.get("configRevision", 0)),
+                selection_source=str(self.model_selection.get("selectionSource", "global_config")),
+                configured_selection=self.model_selection.get("configuredSelection"),
+                working_directory=str(Path(sandbox_root).resolve().parent),
+            ).start()
+            env["STORYATOM_LOCAL_CLI_PROVIDER"] = str(self.model_selection["providerId"])
+            env["STORYATOM_LOCAL_CLI_MODEL"] = str(self.model_selection["modelId"])
+            env["STORYATOM_LOCAL_CLI_REASONING_EFFORT"] = str(self.model_selection["reasoningEffort"])
+            env["STORYATOM_LOCAL_CLI_BASE_URL"] = gateway.base_url
+            env["STORYATOM_LOCAL_CLI_TOKEN"] = gateway.token
+            # Route every Story Atom tier to the loopback adapter and remove
+            # provider keys so a missing or failed CLI can never fall through.
+            for key in ("XAI_API_KEY", "DEEPSEEK_API", "DEEPSEEK_API_KEY", "OPENAI_API", "OPENAI_API_KEY"):
+                env.pop(key, None)
+            for key in ("XAI_BASE_URL", "DEEPSEEK_BASE_URL", "OPENAI_BASE_URL"):
+                env[key] = gateway.base_url
+            env["XAI_API_KEY"] = env["DEEPSEEK_API"] = env["OPENAI_API"] = gateway.token
         command = [sys.executable, "-m", "pipeline.storyatom.hosted_cli", *[str(item) for item in args]]
         logger.info(
             "storyatom subprocess: %s (cwd=%s, sandbox env key STORYATOM_SANDBOX_ROOT, provider keys forwarded by name: XAI_API_KEY=%s DEEPSEEK_API=%s)",
@@ -1041,6 +1068,9 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
                 project_id=project_id,
             )
             returncode = 124
+        finally:
+            if gateway is not None:
+                gateway.close()
         return StoryAtomRunResult(
             ok=returncode == 0, returncode=returncode, phases=tuple(phases),
             sandbox_dir=sandbox / project_id, project_id=project_id,

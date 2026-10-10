@@ -18,6 +18,8 @@ export interface ProjectEventModel {
   participants: string[];
   locations: string[];
   props: string[];
+  characterVariants?: { castId: string; variantId: string; variantType: 'age' | 'state'; label: string }[];
+  propModes?: { propId: string; modeId: string; label: string }[];
   production: string[];
   refining: boolean;
   dialogueState?: 'missing' | 'generating' | 'ready' | 'not_applicable';
@@ -75,17 +77,39 @@ export function ProjectEvent({ event, entities }: { event: ProjectEventModel; en
             </div>
           );
         }) : (
-            <p className="project-event-writing">{event.dialogueState === 'missing' ? 'No dialogue is available for this moment.' : 'No dialogue in this moment.'}</p>
+            <p className="project-event-writing">{event.dialogueState === 'missing' ? 'Dialogue not verified.' : 'No dialogue in this moment.'}</p>
         )}
       </div>
 
-      {(event.action.length || event.participants.length || event.locations.length || event.props.length || event.production.length) ? (
+      {(event.action.length || event.participants.length || event.locations.length || event.props.length || event.characterVariants?.length || event.propModes?.length || event.production.length) ? (
         <CollapsibleDetails>
           <dl className="project-event-details-grid">
             <EntityRow label="Characters" values={event.participants} entities={entities} />
+            {event.characterVariants?.length ? (
+              <div className="project-event-detail-row" data-testid="project-event-variants">
+                <dt>Character variants</dt>
+                <dd>{event.characterVariants.map((variant) => (
+                  <span key={`${variant.castId}:${variant.variantId}`} data-variant-id={variant.variantId}>
+                    <EntityLabel label={variant.castId} entities={entities} />
+                    <span className="project-event-separator"> · </span>
+                    <span>{variant.variantType === 'age' ? 'Age' : 'State'}: {variant.label}</span>
+                  </span>
+                ))}</dd>
+              </div>
+            ) : null}
             <EntityRow label="Locations" values={event.locations} entities={entities} />
             <EntityRow label="Props" values={event.props} entities={entities} />
           </dl>
+          {event.propModes?.length ? (
+            <section className="project-event-detail-block" data-testid="project-event-prop-modes">
+              <h4>Prop modes</h4>
+              {event.propModes.map((mode) => (
+                <p key={`${mode.propId}:${mode.modeId}`} data-mode-id={mode.modeId}>
+                  <EntityLabel label={mode.propId} entities={entities} /> · {mode.label}
+                </p>
+              ))}
+            </section>
+          ) : null}
           {event.action.length ? (
             <section className="project-event-detail-block">
               <h4>What happens</h4>

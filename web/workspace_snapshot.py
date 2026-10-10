@@ -440,17 +440,28 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             else None,
         )
         pipeline_blocked = derive_pipeline_blocked(manifest, artifact_progress)
-        from pipeline.storyatom.presentation import project_document
+        from pipeline.storyatom.presentation import authoring_store_projection, project_document
         from pipeline.storyatom.graph_handle import open_story_atom_graph
 
         document = None
         try:
             document_graph = open_story_atom_graph(project_dir)
+            store_view = authoring_store_projection(project_dir, project_id)
+            use_live_store = bool(
+                store_view.get('hasStore') and
+                (not document_graph.ready or store_view.get('hasInFlightCall')
+                 or store_view.get('hasUnacceptedCall'))
+            )
+            projected_nodes = store_view['nodes'] if use_live_store else document_graph.nodes('')
+            projected_edges = store_view['edges'] if use_live_store else document_graph.graph.get('edges') or []
+            receipt = {key: store_view[key] for key in
+                       ('commitSequence', 'storeRevision', 'completedCallCount', 'receipt')}
             document = project_document(
                 project_id=project_id, status=str(project.get('status') or ''),
-                nodes=document_graph.nodes(''), outline_surface=outline_sockets,
+                nodes=projected_nodes, outline_surface=outline_sockets,
                 outline_packet=outline_package, scripts_packet=scripts_package,
-                edges=document_graph.graph.get('edges') or [],
+                edges=projected_edges, commit_receipt=receipt,
+                dialogue_extraction=store_view.get('dialogueExtraction'),
             )
         except Exception:  # An additive projection must not blank legacy workspaces.
             logger.exception("PROJECT_DOCUMENT_PROJECTION_FAILED project_id=%s", project_id)

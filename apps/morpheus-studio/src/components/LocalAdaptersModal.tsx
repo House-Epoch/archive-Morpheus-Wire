@@ -62,6 +62,8 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
   const [testingEngine, setTestingEngine] = useState<string | null>(null);
   const [testingMCP, setTestingMCP] = useState(false);
   const [status, setStatus] = useState<AdaptersStatus | null>(null);
+  const [globalModel, setGlobalModel] = useState<any>(null);
+  const [modelChoice, setModelChoice] = useState({ modelId: 'gpt-6.1-sol', reasoningEffort: 'medium' });
 
   // Form states for MCP
   const [mcpEnabled, setMcpEnabled] = useState(false);
@@ -100,6 +102,10 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
   useEffect(() => {
     if (isOpen) {
       void fetchStatus(false);
+      void window.electronAPI?.getGlobalModelConfig().then((config) => {
+        setGlobalModel(config);
+        if (config) setModelChoice({ modelId: config.modelId, reasoningEffort: config.reasoningEffort });
+      }).catch((error) => toast.error(String(error)));
     }
   }, [isOpen]);
 
@@ -174,6 +180,19 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
   };
 
   const preferredEngine = status?.preferred_engine || 'auto';
+  const saveGlobalModel = async () => {
+    if (!window.electronAPI) return;
+    setIsSaving(true);
+    try {
+      const saved = await window.electronAPI.setGlobalModelConfig({
+        expectedRevision: globalModel?.configRevision ?? 0,
+        providerId: 'codex', ...modelChoice,
+      });
+      setGlobalModel(saved);
+      toast.success('Global Story Atom model saved. Active runs keep their frozen model.');
+    } catch (error) { toast.error(error instanceof Error ? error.message : String(error)); }
+    finally { setIsSaving(false); }
+  };
 
   return (
     <div className="modal-backdrop" style={{ zIndex: 1100 }}>
@@ -208,11 +227,11 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Zap size={20} style={{ color: '#38bdf8' }} />
               <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: '#f8fafc' }}>
-                Local Subscriptions & Adapters
+                Local Provider Configuration
               </h2>
             </div>
             <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#94a3b8' }}>
-              Drive reasoning and media generation with $0 API credit cost using your local subscriptions.
+              Choose the global provider and model used by new local Story Atom outline runs. Each run keeps its saved model identity.
             </p>
           </div>
           <button
@@ -258,7 +277,7 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
             }}
           >
             <Terminal size={15} />
-            LLM Reasoning CLIs ($0 Cost)
+            LLM Reasoning
           </button>
           <button
             onClick={() => setActiveTab('mcp')}
@@ -309,8 +328,28 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
                   color: '#bae6fd',
                 }}
               >
-                <strong>Zero API Cost:</strong> Morpheus executes prompt engineering, script analysis, and frame
-                direction through the CLI sessions already authenticated in your local terminal.
+                <strong>Story Atom model for new runs</strong><br />
+                {globalModel ? `Configured globally: ${globalModel.providerId} · ${globalModel.modelId} · ${globalModel.reasoningEffort} (revision ${globalModel.configRevision}). CLI permissions: ${globalModel.sandboxPolicy}, approvals ${globalModel.approvalPolicy}.` : 'No global Story Atom model is configured yet.'}
+                <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span>New outline model</span>
+                    <select
+                      aria-label="Global Story Atom model"
+                      value={modelChoice.modelId}
+                      onChange={(event) => setModelChoice(event.target.value === 'gpt-6-luna'
+                        ? { modelId: 'gpt-6-luna', reasoningEffort: 'low' }
+                        : { modelId: 'gpt-6.1-sol', reasoningEffort: 'medium' })}
+                      style={{ padding: '7px 9px', borderRadius: 7, background: '#111827', color: '#e2e8f0', border: '1px solid rgba(255,255,255,.18)' }}
+                    >
+                      <option value="gpt-6.1-sol">Codex · GPT-6.1 Sol · Medium</option>
+                      <option value="gpt-6-luna">Codex · GPT-6 Luna · Low</option>
+                    </select>
+                  </label>
+                  <button type="button" onClick={() => void saveGlobalModel()} disabled={isSaving} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid rgba(56,189,248,.35)', background: 'rgba(56,189,248,.12)', color: '#dff4ff', cursor: 'pointer' }}>
+                    {isSaving ? 'Saving…' : 'Save global model'}
+                  </button>
+                  <span>This is one app-wide choice. Each run keeps its own frozen model revision.</span>
+                </div>
               </div>
 
               {/* Mode auto cascade option */}
@@ -345,7 +384,7 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
                     </span>
                   </div>
                   <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#94a3b8' }}>
-                    Automatically routes to active authenticated CLI (Grok / Codex / Claude / Kimi) with zero configuration.
+                      Legacy provider preference for other local reasoning features.
                   </p>
                 </div>
                 <input

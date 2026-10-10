@@ -1060,7 +1060,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   >
                     <Zap size={14} style={{ color: '#38bdf8' }} />
                     <span>Local Adapters</span>
-                    <em>$0 Cost</em>
+                    <em>Provider settings</em>
                   </button>
                   {onOpenNewsMore ? (
                     <button

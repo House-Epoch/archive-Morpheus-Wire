@@ -26049,3 +26049,25 @@ button.outline-section-item {
     display: none;
   }
 }
+.local-outline-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 18px;
+  border-bottom: 1px solid rgba(255,255,255,.08);
+  background: rgba(9, 14, 22, .96);
+  color: #e8eef8;
+}
+.local-outline-panel p { margin: 4px 0; color: #9eacc0; }
+.local-outline-panel small { color: #8492a5; }
+.local-outline-controls { display: flex; align-items: center; gap: 10px; }
+.local-outline-controls button {
+  border: 1px solid rgba(130, 195, 255, .3);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: rgba(75, 138, 205, .15);
+  color: #dcecff;
+  cursor: pointer;
+}
+.local-outline-controls button:disabled { opacity: .45; cursor: not-allowed; }

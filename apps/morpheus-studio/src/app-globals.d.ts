@@ -21,7 +21,12 @@ interface ElectronAPI {
   readProject: (projectDir: string) => Promise<LocalProjectInspection>;
   getWorkspaceSnapshot: (projectDir: string) => Promise<import('./types').WorkspaceSnapshot>;
   initProject: (options: { targetDir: string; name?: string; scope?: string; style?: string; prompt?: string }) => Promise<any>;
-  runPipelineStage: (projectDir: string, stage: string) => Promise<any>;
+  runPipelineStage: (projectDir: string, stage: string, runId?: string, testModelOverride?: { providerId: string; modelId: string; reasoningEffort: string }) => Promise<any>;
+  getGlobalModelConfig: () => Promise<any>;
+  getOutlineRunState: (projectDir: string) => Promise<any>;
+  setGlobalModelConfig: (selection: { expectedRevision: number; providerId: string; modelId: string; reasoningEffort: string }) => Promise<any>;
+  onGlobalModelConfigChanged: (callback: (config: any) => void) => () => void;
+  cancelOutlineRun: (runId: string) => Promise<any>;
   getCredentials: () => Promise<Record<string, string>>;
   saveCredentials: (creds: Record<string, string>) => Promise<{ ok: boolean; path: string }>;
   listLocalProjects: () => Promise<any[]>;

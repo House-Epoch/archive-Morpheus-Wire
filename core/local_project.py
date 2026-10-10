@@ -7,7 +7,7 @@ Every project directory contains:
 - source/source_script.txt: Ingested script, novel excerpt, or prompt text.
 - references/: User-supplied or agent-uploaded visual references.
 - ingredients/: Generated character proofs, location designs, and style plates.
-- storyatom/: Story Atom workspace (store.db SQLite and authored graph).
+- story_atom/<project-id>/: Story Atom source store.db (SQLite) and projections.
 - media/: Local generated frames, audio, and video clips.
 """
 
@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -55,6 +56,18 @@ class ProjectManifest:
     meta: Dict[str, Any] = field(default_factory=dict)
 
 
+def _story_atom_store_type():
+    """Load the repository-pinned Story Atom store without installing it."""
+    vendor = Path(__file__).resolve().parents[1] / "vendors" / "story_atom"
+    if not (vendor / "storyatom" / "store" / "db.py").is_file():
+        raise RuntimeError("The pinned Story Atom SQLite store is unavailable.")
+    vendor_path = str(vendor)
+    if vendor_path not in sys.path:
+        sys.path.insert(0, vendor_path)
+    from storyatom.store.db import Store
+    return Store
+
+
 class LocalProject:
     """Represents a self-contained local Morpheus project directory."""
 
@@ -65,7 +78,7 @@ class LocalProject:
         self.source_dir = self.root / "source"
         self.references_dir = self.root / "references"
         self.ingredients_dir = self.root / "ingredients"
-        self.storyatom_dir = self.root / "storyatom"
+        self.storyatom_dir = self.root / "story_atom"
         self.media_dir = self.root / "media"
         self.frames_dir = self.media_dir / "frames"
         self.video_dir = self.media_dir / "video"
@@ -85,6 +98,7 @@ class LocalProject:
         meta: Optional[Dict[str, Any]] = None,
     ) -> LocalProject:
         """Create and scaffold a brand new project directory."""
+        store_type = _story_atom_store_type()
         target = Path(target_dir).resolve()
         if target.exists():
             if not target.is_dir():
@@ -160,6 +174,12 @@ class LocalProject:
             "sourceFiles": source_rel_files,
         }
         project.config_path.write_text(json.dumps(onboarding, indent=2), encoding="utf-8")
+
+        # Story Atom owns authored narrative data. Initialize its canonical
+        # SQLite store now; never create a second story database or treat the
+        # graph projection as writable source.
+        with store_type.open(project.storyatom_dir / proj_id, proj_id):
+            pass
 
         return project
 

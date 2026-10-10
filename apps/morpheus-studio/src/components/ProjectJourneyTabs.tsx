@@ -1,4 +1,5 @@
 import { BookOpen, Download, FileText, Globe2, LayoutGrid, Play } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import { projectExecutionForDisplay } from './workerActivityState';
 import type { TabType } from '../types';
@@ -33,6 +34,7 @@ export function ProjectJourneyTabs({
   compact?: boolean;
   showExport?: boolean;
 }) {
+  const [localOutlineActive, setLocalOutlineActive] = useState(false);
   const {
     entities = [],
     storyboardFrames = [],
@@ -42,8 +44,17 @@ export function ProjectJourneyTabs({
     executionState,
     workers = [],
     reports,
+    projectDocument,
     setIsExportWizardOpen,
   } = useMorpheusStore();
+
+  useEffect(() => {
+    const onRunState = (event: Event) => {
+      setLocalOutlineActive(Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active));
+    };
+    window.addEventListener('morpheus:local-outline-run-state', onRunState);
+    return () => window.removeEventListener('morpheus:local-outline-run-state', onRunState);
+  }, []);
 
   const counts = {
     characters: entities.filter((entity) => entity.type === 'cast').length,
@@ -64,15 +75,18 @@ export function ProjectJourneyTabs({
       : undefined;
   const activeSection = journeySectionForTab(activeTab);
   const authoring = journeyAuthoringProgress(projectExecutionForDisplay(workers, executionState));
-  const workingSection = authoring ? 'project' : journeyWorkingSection(currentProject?.status, journeyScopes);
-  const progressLabel = authoring?.label ?? journeyProgressLabel(currentProject?.status, journeyScopes);
+  const dialogueNeedsAttention = Boolean(projectDocument?.dialogueExtraction?.needsAttention);
+  const workingSection = authoring || localOutlineActive || dialogueNeedsAttention
+    ? 'project' : journeyWorkingSection(currentProject?.status, journeyScopes);
+  const progressLabel = localOutlineActive ? 'Writing outline'
+    : authoring?.label ?? (dialogueNeedsAttention ? 'Story needs repair' : journeyProgressLabel(currentProject?.status, journeyScopes));
   // Film export remains owned by the existing Video workspace. Comic output has
   // no Video destination, so Pages exposes the same export wizard only after a
   // real comic deliverable exists.
   const pageExportReady = activeSection === 'pages' && Boolean(reports?.comicPagesZip || reports?.comicPdf);
   // One client-facing World cue replaces three glowing mechanical entity tabs.
   // This is the optional moment to add reference images before generation.
-  const worldNeedsAttention = !authoring && currentProject?.status === 'entity_review' && worldCount > 0;
+  const worldNeedsAttention = !authoring && !localOutlineActive && currentProject?.status === 'entity_review' && worldCount > 0;
 
   return (
     <nav
@@ -84,8 +98,8 @@ export function ProjectJourneyTabs({
         {journeySectionsForScopes(journeyScopes).map((section) => {
           const Icon = ICONS[section.id];
           const active = activeSection === section.id;
-          const showProgress = workingSection === section.id && (authoring || currentProject?.status !== 'complete');
-          const working = showProgress && (authoring?.working ?? true);
+          const showProgress = workingSection === section.id && (authoring || localOutlineActive || currentProject?.status !== 'complete');
+          const working = showProgress && (authoring?.working ?? (!dialogueNeedsAttention || localOutlineActive));
           const attention = section.id === 'world' && worldNeedsAttention;
           const available = journeySectionAvailable(section.id, {
             status: currentProject?.status,

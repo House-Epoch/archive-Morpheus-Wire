@@ -7,7 +7,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readProject: (projectDir) => ipcRenderer.invoke('project:read', projectDir),
   getWorkspaceSnapshot: (projectDir) => ipcRenderer.invoke('project:workspace', projectDir),
   initProject: (options) => ipcRenderer.invoke('project:init', options),
-  runPipelineStage: (projectDir, stage) => ipcRenderer.invoke('pipeline:runStage', { projectDir, stage }),
+  runPipelineStage: (projectDir, stage, runId, testModelOverride) => ipcRenderer.invoke('pipeline:runStage', { projectDir, stage, runId, testModelOverride }),
+  getGlobalModelConfig: () => ipcRenderer.invoke('outline:getGlobalModelConfig'),
+  getOutlineRunState: (projectDir) => ipcRenderer.invoke('outline:getRunState', { projectDir }),
+  setGlobalModelConfig: (selection) => ipcRenderer.invoke('outline:setGlobalModelConfig', selection),
+  onGlobalModelConfigChanged: (callback) => {
+    const handler = (_event, data) => callback(data);
+    ipcRenderer.on('outline:globalModelConfigChanged', handler);
+    return () => ipcRenderer.removeListener('outline:globalModelConfigChanged', handler);
+  },
+  cancelOutlineRun: (runId) => ipcRenderer.invoke('outline:cancel', { runId }),
   getCredentials: () => ipcRenderer.invoke('credentials:load'),
   saveCredentials: (creds) => ipcRenderer.invoke('credentials:save', creds),
   listLocalProjects: () => ipcRenderer.invoke('project:listLocal'),

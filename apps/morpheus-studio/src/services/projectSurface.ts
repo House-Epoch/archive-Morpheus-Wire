@@ -14,10 +14,16 @@ export interface ProjectSurfaceSelection {
 export type ProjectSurfaceReader = () => ProjectSurfaceSelection | null | undefined;
 
 let readProjectSurface: ProjectSurfaceReader = () => null;
+let localOnlySurface = false;
 
 /** Register after store creation; this module never imports the store or API. */
 export function configureProjectSurfaceReader(reader: ProjectSurfaceReader): void {
   readProjectSurface = reader;
+}
+
+/** Mark the renderer as an explicitly local-only desktop surface. */
+export function setLocalOnlyProjectSurface(active: boolean): void {
+  localOnlySurface = active;
 }
 
 export class LocalProjectSurfaceError extends Error {
@@ -68,7 +74,7 @@ export function assertCloudProjectSurface(endpoint?: string): () => void {
   if (!isProjectEndpoint(endpoint)) return () => undefined;
 
   const assertStillCloud = () => {
-    if (readProjectSurface()?.localPath) throw new LocalProjectSurfaceError();
+    if (localOnlySurface || readProjectSurface()?.localPath) throw new LocalProjectSurfaceError();
   };
   assertStillCloud();
   return assertStillCloud;

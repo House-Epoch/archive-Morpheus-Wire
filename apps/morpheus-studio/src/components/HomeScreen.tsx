@@ -26,7 +26,7 @@ import { HomeNewsStrip } from './HomeNewsStrip';
 import { LoadingScreen } from './LoadingScreen';
 import { MediaImage } from './MediaImage';
 import { bridgeService } from '../services';
-import { withBridgeAccessToken, saveLocalFallbackProject } from '../services/bridge';
+import { withBridgeAccessToken } from '../services/bridge';
 import type { Project } from '../types';
 import { statusLabelForScopes } from '../lib/pipelineDisplay';
 import { projectDisplayName } from '../lib/projectDisplay';
@@ -152,7 +152,8 @@ function ProjectCoverPlaceholder({ projectName, className = '' }: { projectName:
   );
 }
 
-export function HomeScreen() {
+export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) {
+  const localMode = localOnly || bridgeService.isLocalMode();
   const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showIntakeModal, setShowIntakeModal] = useState(false);
@@ -653,6 +654,51 @@ export function HomeScreen() {
       return;
     }
     setIsCreatingProject(true);
+    if (localMode) {
+      try {
+        const electron = window.electronAPI;
+        if (!electron?.selectDirectory || !electron.initProject || !electron.readProject || !electron.getWorkspaceSnapshot) {
+          throw new Error('Local project creation is unavailable in this desktop build.');
+        }
+        const targetDir = await electron.selectDirectory();
+        if (!targetDir) return;
+        await electron.initProject({ targetDir, name: newProjectName.trim(), scope: 'film', style: 'live_clear' });
+        const inspection = await electron.readProject(targetDir);
+        if (inspection?.outcome !== 'ok') {
+          throw new Error('The new local project identity could not be verified. Keep the folder intact for recovery.');
+        }
+        const snapshot = await electron.getWorkspaceSnapshot(inspection.path);
+        if (!snapshot?.project || snapshot.project.id !== inspection.identity.projectId) {
+          throw new Error('The local workspace identity does not match the created project.');
+        }
+        const project: Project = {
+          ...snapshot.project,
+          id: inspection.identity.projectId,
+          name: inspection.display.name,
+          createdAt: new Date(snapshot.project.createdAt),
+          updatedAt: new Date(snapshot.project.updatedAt),
+          lastOpenedAt: snapshot.project.lastOpenedAt ? new Date(snapshot.project.lastOpenedAt) : null,
+          localPath: inspection.path,
+        };
+        rememberProject(project);
+        setProjectListPage(0);
+        setProjectListTotal((total) => Math.max(1, total + 1));
+        setDisplayProjects((previous) => [project, ...previous.filter((item) => item.id !== project.id)]);
+        useMorpheusStore.getState().selectProject(project);
+        useMorpheusStore.getState().hydrateWorkspace({ ...snapshot, project });
+        setCurrentView('project');
+        setShowNewProjectModal(false);
+        setNewProjectName('');
+        toast.success(`Created local project: ${project.name}`);
+        return;
+      } catch (error) {
+        console.error('Failed to create local Morpheus project:', error);
+        setActionError(error instanceof Error ? error.message : 'Could not create the local project.');
+        return;
+      } finally {
+        setIsCreatingProject(false);
+      }
+    }
     if (!createRequestIdRef.current) {
       createRequestIdRef.current = crypto.randomUUID();
     }
@@ -940,27 +986,7 @@ export function HomeScreen() {
               : 'The project identity could not be read. Keep this folder intact for recovery.';
           throw new Error(message);
         }
-        const snapshot = await window.electronAPI.getWorkspaceSnapshot(inspected.path);
-        if (!snapshot?.project || snapshot.project.id !== inspected.identity.projectId) {
-          throw new Error('Workspace identity does not match the selected project.');
-        }
-        const localProject: Project = {
-          ...snapshot.project,
-          id: inspected.identity.projectId,
-          name: inspected.display.name,
-          createdAt: new Date(snapshot.project.createdAt),
-          updatedAt: new Date(snapshot.project.updatedAt),
-          lastOpenedAt: snapshot.project.lastOpenedAt ? new Date(snapshot.project.lastOpenedAt) : null,
-          localPath: inspected.path,
-        };
-
-        setDisplayProjects((prev) => [localProject, ...prev.filter((p) => p.id !== localProject.id)]);
-        saveLocalFallbackProject(localProject);
-        rememberProject(localProject);
-        selectProject(localProject);
-        useMorpheusStore.getState().hydrateWorkspace({ ...snapshot, project: localProject });
-        setCurrentView('project');
-        toast.success(`Opened local project: ${localProject.name}`);
+        await openInspectedLocalProject(inspected);
         return;
       } catch (err: any) {
         console.error('Failed to open local project folder:', err);
@@ -970,6 +996,31 @@ export function HomeScreen() {
     }
 
     toast.error('Open local project folders in the Morpheus Electron app.');
+  };
+
+  const openInspectedLocalProject = async (inspected: Extract<LocalProjectInspection, { outcome: 'ok' }>) => {
+    const electron = window.electronAPI;
+    if (!electron?.getWorkspaceSnapshot) throw new Error('Local workspace access is unavailable.');
+    const snapshot = await electron.getWorkspaceSnapshot(inspected.path);
+    if (!snapshot?.project || snapshot.project.id !== inspected.identity.projectId) {
+      throw new Error('Workspace identity does not match the selected project.');
+    }
+    const localProject: Project = {
+      ...snapshot.project,
+      id: inspected.identity.projectId,
+      name: inspected.display.name,
+      createdAt: new Date(snapshot.project.createdAt),
+      updatedAt: new Date(snapshot.project.updatedAt),
+      lastOpenedAt: snapshot.project.lastOpenedAt ? new Date(snapshot.project.lastOpenedAt) : null,
+      localPath: inspected.path,
+    };
+
+    setDisplayProjects((prev) => [localProject, ...prev.filter((p) => p.id !== localProject.id)]);
+    rememberProject(localProject);
+    selectProject(localProject);
+    useMorpheusStore.getState().hydrateWorkspace({ ...snapshot, project: localProject });
+    setCurrentView('project');
+    toast.success(`Opened local project: ${localProject.name}`);
   };
 
   const sortedProjects = useMemo(() => {
@@ -1072,9 +1123,12 @@ export function HomeScreen() {
   }, [projectListPage, totalProjectPages]);
 
   const coverForProject = (project: Project) => {
-    const primary =
-      withBridgeAccessToken(project.coverImageUrl) ||
-      withBridgeAccessToken(recoverableProjectCoverUrl(project));
+    const primary = project.localPath
+      ? (project.coverImageUrl && /^(file:|data:image\/|blob:)/i.test(project.coverImageUrl)
+        ? project.coverImageUrl
+        : null)
+      : withBridgeAccessToken(project.coverImageUrl) ||
+        withBridgeAccessToken(recoverableProjectCoverUrl(project));
     const bust = coverCacheBusters[project.id];
     if (!primary) return null;
     return bust ? `${primary}${primary.includes('?') ? '&' : '?'}coverUpload=${bust}` : primary;
@@ -1462,7 +1516,7 @@ export function HomeScreen() {
                   <Clock3 size={13} />
                   Updated {formatDate(featuredProject.updatedAt)}
                 </span>
-                <span>{featuredProject.progress}% ready</span>
+                <span>{featuredProject.localPath && ['draft', 'onboarding'].includes(String(featuredProject.status)) && featuredProject.progress <= 2 ? 'Outline not started' : `${featuredProject.progress}% ready`}</span>
                 <span>{featuredProject.creativityLevel}</span>
                 {featuredPipelineAttention ? (
                   <span className={`directory-feature-health is-${featuredPipelineAttention.tone}`}>
@@ -1506,7 +1560,7 @@ export function HomeScreen() {
                         onClick={() => void handleProjectClick(p)}
                         disabled={Boolean(openingProjectId) && openingProjectId !== p.id}
                         title={[
-                          `${statusLabelForScopes(p.status, p.projectScopes)} · ${p.progress}%`,
+                          p.localPath && ['draft', 'onboarding'].includes(String(p.status)) && p.progress <= 2 ? 'Outline not started' : `${statusLabelForScopes(p.status, p.projectScopes)} · ${p.progress}%`,
                           pipelineAttention ? `${pipelineAttention.label}: ${pipelineAttention.detail}` : '',
                         ].filter(Boolean).join(' · ')}
                       >
@@ -1516,7 +1570,7 @@ export function HomeScreen() {
                         />
                         <span className="directory-recent-list-name">{projectDisplayName(p)}</span>
                         <span className={`directory-recent-list-meta${pipelineAttention ? ` is-${pipelineAttention.tone}` : ''}`}>
-                          {pipelineAttention?.label ?? `${p.progress}%`}
+                          {pipelineAttention?.label ?? (p.localPath && ['draft', 'onboarding'].includes(String(p.status)) && p.progress <= 2 ? 'Outline not started' : `${p.progress}%`)}
                         </span>
                       </button>
                     </li>
@@ -1533,17 +1587,21 @@ export function HomeScreen() {
             ) : (
               <div className="directory-empty-state glass-panel">
             <span className="workspace-empty-kicker">Nothing here yet</span>
-            <h2>Start with an idea.</h2>
-            <p>Bring a prompt, a script, or a few reference images. Morpheus builds the rest around it.</p>
+            <h2>{localMode ? 'Open a project from this computer.' : 'Start with an idea.'}</h2>
+            <p>{localMode ? 'Your local project folders stay on this computer.' : 'Bring a prompt, a script, or a few reference images. Morpheus builds the rest around it.'}</p>
             <div className="directory-empty-actions">
-              <button type="button" className="btn-accent" onClick={() => setShowIntakeModal(true)}>
-                <Sparkles size={15} />
-                Start Story Discovery
-              </button>
-              <button type="button" className="btn-secondary" onClick={openCreateProjectModal}>
-                <Plus size={15} />
-                Quick project
-              </button>
+              {!localMode ? (
+                <>
+                  <button type="button" className="btn-accent" onClick={() => setShowIntakeModal(true)}>
+                    <Sparkles size={15} />
+                    Start Story Discovery
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={openCreateProjectModal}>
+                    <Plus size={15} />
+                    Quick project
+                  </button>
+                </>
+              ) : null}
               <button type="button" className="btn-secondary" onClick={handleOpenLocalProject}>
                 <FolderOpen size={15} />
                 Open local folder
@@ -1552,7 +1610,7 @@ export function HomeScreen() {
           </div>
             )}
 
-            <HomeNewsStrip />
+            {!localMode ? <HomeNewsStrip /> : null}
 
             <section className={`directory-recent-section glass-panel${isManageMode ? ' is-managing' : ''}`}>
           <div className="directory-section-header">
@@ -1560,6 +1618,17 @@ export function HomeScreen() {
               <span className="section-kicker">All projects</span>
             </div>
             <div className="directory-header-controls">
+              {localMode ? (
+                <button
+                  type="button"
+                  className="btn-accent"
+                  onClick={openCreateProjectModal}
+                  data-testid="home-create-local-project-btn"
+                >
+                  <Plus size={14} />
+                  Create Local Project
+                </button>
+              ) : null}
               <div className="directory-search-box">
                 <Search size={14} className="directory-search-icon" aria-hidden="true" />
                 <input
@@ -1610,7 +1679,7 @@ export function HomeScreen() {
                 </select>
               </div>
 
-              {isManageMode && selectedProjectIds.size > 0 ? (
+              {!localMode && isManageMode && selectedProjectIds.size > 0 ? (
                 <button
                   type="button"
                   className="btn-danger directory-bulk-delete-btn"
@@ -1621,7 +1690,7 @@ export function HomeScreen() {
                   Delete selected ({selectedProjectIds.size})
                 </button>
               ) : null}
-              <button
+              {!localMode ? <button
                 type="button"
                 className="btn-accent directory-intake-btn"
                 onClick={() => setShowIntakeModal(true)}
@@ -1630,8 +1699,8 @@ export function HomeScreen() {
               >
                 <Sparkles size={14} />
                 Story Discovery
-              </button>
-              {typeof window !== 'undefined' && window.electronAPI ? (
+              </button> : null}
+              {localOnly || (typeof window !== 'undefined' && window.electronAPI) ? (
                 <button
                   type="button"
                   className="btn-secondary directory-open-local-btn"
@@ -1761,9 +1830,11 @@ export function HomeScreen() {
             }}
           >
             <div className="modal-header">
-              <h3 className="modal-title">New project</h3>
+              <h3 className="modal-title">{localMode ? 'New local project' : 'New project'}</h3>
               <p className="modal-subtitle">
-                Name the dream first. You will add the idea, script, and reference images next.
+                {localMode
+                  ? 'Choose a folder on this computer. The project and its workspace catalog stay local.'
+                  : 'Name the dream first. You will add the idea, script, and reference images next.'}
               </p>
             </div>
 
@@ -1788,7 +1859,9 @@ export function HomeScreen() {
                 autoFocus
               />
               <p className="field-hint">
-                Morpheus Wire will create the summary after it reads your prompt, script, or reference pack.
+                {localMode
+                  ? 'Morpheus creates a project folder and local Story Atom database.'
+                  : 'Morpheus Wire will create the summary after it reads your prompt, script, or reference pack.'}
               </p>
             </div>
 
@@ -1817,7 +1890,7 @@ export function HomeScreen() {
                     <span>Creating…</span>
                   </>
                 ) : (
-                  'Create project'
+                  localMode ? 'Choose folder and create' : 'Create project'
                 )}
               </button>
             </div>

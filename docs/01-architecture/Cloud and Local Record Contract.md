@@ -24,6 +24,28 @@ source references; downloading it is optional. A local installation can retain
 its working source, records and queued proposals without becoming an authority
 for cloud account grants, payments or another executor's claims.
 
+The complete local app must open and operate without sign-in, through narrative
+work and media output for every supported media type. This local-first sequence
+is a product requirement, not a temporary bypass or cloud identity: cloud
+project, account, payment, sharing and hosted execution operations retain their
+existing authenticated services. The website keeps its existing account gate.
+The order is: finish and verify the full local app; establish canonical data
+shapes and record contracts; implement database migrations for parity and
+synchronization; then add authentication and user ownership. No cloud migration,
+synchronization, or authentication work is in scope before those gates pass.
+
+Local desktop ownership is deliberately split. The app's SQLite catalog owns
+verified project root paths and local open timestamps/counts only. A successful
+workspace open records an atomic, revision-incrementing catalog update; a path
+already bound to a different stable project ID is rejected. The project folder
+remains authoritative for identity and metadata. Story Atom owns authored
+narrative state in `story_atom/<project-id>/store.db`; graph JSON is a derived
+projection. Media and other project files stay in the project folder and use
+their existing logical references. Catalog discovery re-reads and verifies
+folder identity and workspace state, including after a process restart. This
+catalog is not an outbox, narrative database, cloud cache, or sync log. No local
+to-cloud synchronization is implemented in this phase.
+
 Story Atom remains the sole narrative model. Its
 `story_atom/<sandbox>/store.db` is authored source; the graph JSON is a
 projection. Preserve the pinned model's CID, scope, GUID, version, history and
@@ -206,3 +228,50 @@ Tool availability follows the installed server's declared tools and scopes.
 The OAuth security migration does not authorize domain writes. Hosted
 deployment, private plugin save, actual ChatGPT account linking, local operation
 and provider execution remain separate reported outcomes.
+
+The local Electron Story Atom provider/model choice is global configuration,
+not project state. SQLite owns one revisioned configuration record, and each
+outline run freezes its provider, model, effort and configuration revision
+before execution. A later Settings change applies only to a later run. Story
+Atom's store remains authoritative for narrative output and provider-call
+receipts.
+
+## Source dialogue completeness
+
+Source dialogue extraction is a required part of the local narrative milestone.
+All source text enters through the shared Story Atom intake: raw bytes and their
+hashes are retained, extractors produce plain text, `normalize` reflows it to
+the fixed-width `storyatom.grid/v1.5`, and `source/grid.json` plus `grid.txt`
+persist the addressable source. The grid digest is the source revision supplied
+to agent context and carried by source-coordinate receipts. DOCX paragraph
+boundaries become newlines; row wrapping can introduce line breaks and consume
+the wrap space. Coordinates address this normalized grid, not offsets in the
+binary DOCX.
+
+`dialogue_agent` at wave 2.5 owns source selection, speaker/context and order,
+but its strict extraction output is coordinate-only: existing `extent` syntax
+uses 1-based row/column coordinates with inclusive endpoints. The Story Atom
+runtime verifies the grid revision, file boundary and exact character bounds,
+then mechanically slices the grid and owns the `dlg_` `line` and resolution
+receipt. Model-emitted `source_quote` or reproduced `line` is not canonical DLG
+text. `chrono_agent` later places speech tags (`spk_`) on authored events. The
+graph package and Project reader consume `dlg_`, `spk_`, and `dlgx_` records.
+`dlgx_` remains a separate creative rewording stage; strict mode skips it
+without skipping source `dlg_` extraction.
+
+The Inter/Knotted Episode One source roundtrip is verified: the DOCX body
+extraction matches its separately hashed text copy, and fresh normalization
+reproduces the persisted 1,413-row grid. Its current intake manifest hashes the
+extracted text; the original DOCX hash and paragraph extraction rules are in
+`output/interknotted-episode-01-sample/source_files/source_evidence.json`.
+The prior dialogue attempts returned empty source coverage, so a source-aware
+empty-output guard was added. A later coordinate-only response proposed 463
+unique nodes. Its actual runtime receipt refused 380 node writes (311 spans
+addressed grid padding, 68 were rejected by the obsolete row-only lexical
+recheck, and one had an invalid addressee) and wrote 83; two additional null
+addressee diagnostics kept the wave incomplete. Replay through the repaired
+coordinate-boundary validator rejects further model-selected spans that begin
+outside or stop inside a direct quote. The run remains incomplete and no
+dependent wave ran. Keep all receipts and per-node writes; do not report
+narrative acceptance until a fresh bounded extraction, downstream placement,
+Store reopen and local Project display prove the same source revision end to end.

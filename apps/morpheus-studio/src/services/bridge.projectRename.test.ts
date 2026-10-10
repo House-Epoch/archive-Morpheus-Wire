@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { bridgeService, BridgeRequestError, saveLocalFallbackProject, setBridgeAccessToken } from './bridge';
-import { configureProjectSurfaceReader } from './projectSurface';
+import { configureProjectSurfaceReader, setLocalOnlyProjectSurface } from './projectSurface';
 import type { ProjectRenameCommand } from '../types/bridge';
 import type { Project } from '../types';
 
@@ -16,13 +16,30 @@ function json(body: unknown, status = 200) {
 beforeEach(() => {
   localStorage.clear();
   configureProjectSurfaceReader(() => null);
+  setLocalOnlyProjectSurface(false);
   setBridgeAccessToken('fixture-user-session');
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
 });
-afterEach(() => { setBridgeAccessToken(null); vi.unstubAllGlobals(); });
+afterEach(() => { setBridgeAccessToken(null); setLocalOnlyProjectSurface(false); bridgeService.setLocalMode(false); vi.unstubAllGlobals(); });
 
 describe('actual bridge metadata transports', () => {
+  it('lists only local Electron projects without sending a cloud request in local-only mode', async () => {
+    const listLocalProjects = vi.fn().mockResolvedValue([
+      { id: 'disk-project', name: 'Disk Project', createdAt: '2026-10-08T00:00:00Z', updatedAt: '2026-10-09T00:00:00Z' },
+    ]);
+    window.electronAPI = { isElectron: true, listLocalProjects } as unknown as NonNullable<Window['electronAPI']>;
+    bridgeService.setLocalMode(true);
+    setLocalOnlyProjectSurface(true);
+
+    const page = await bridgeService.listProjects({ limit: 10 });
+
+    expect(page.items.map(project => project.id)).toEqual(['disk-project']);
+    expect(listLocalProjects).toHaveBeenCalledOnce();
+    expect(fetchMock).not.toHaveBeenCalled();
+    delete window.electronAPI;
+  });
+
   it('sends the stable command envelope and preserves the shared response', async () => {
     const response = { envelope_schema_version: 1, replayed: true, fixture: 'server envelope' };
     fetchMock.mockResolvedValue(json(response));

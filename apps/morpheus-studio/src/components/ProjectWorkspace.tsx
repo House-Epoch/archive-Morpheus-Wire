@@ -21,6 +21,7 @@ import { ProgressiveRunActivity } from './ProgressiveRunActivity';
 import type { ProjectStatus, TimelineFrame, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
 import { DEFAULT_POLLING_STRATEGY, type PollingAction } from '../hooks/useAdaptivePolling';
+import { LocalOutlinePanel } from './LocalOutlinePanel';
 
 type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
 
@@ -113,6 +114,7 @@ export function ProjectWorkspace() {
   const { isMobile } = useWindowSize();
   const [workspaceSplit, setWorkspaceSplit] = useState(64);
   const [progressiveRun, setProgressiveRun] = useState<ProgressiveRunProjection>(emptyProgressiveRun);
+  const [localOutlineActive, setLocalOutlineActive] = useState(false);
   const workspaceResizeActive = useRef(false);
 
   const resizeWorkspaceFromPointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
@@ -140,7 +142,7 @@ export function ProjectWorkspace() {
   const isActiveGeneration = hasInFlightWorker || (isGeneratingStatus && !hasErrorWorker);
   const gateSettling = isGeneratingStatus && !hasInFlightWorker && !hasErrorWorker;
   const pollingAction = derivePollingAction(projectStatus, hasInFlightWorker, hasErrorWorker);
-  const refreshIntervalMs = DEFAULT_POLLING_STRATEGY[pollingAction] ?? (
+  const refreshIntervalMs = localPath && localOutlineActive ? 900 : DEFAULT_POLLING_STRATEGY[pollingAction] ?? (
     isActiveGeneration ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS
   );
 
@@ -394,6 +396,25 @@ export function ProjectWorkspace() {
   }, [refreshWorkspace]);
 
   useEffect(() => {
+    if (!localPath) {
+      setLocalOutlineActive(false);
+      return;
+    }
+    const onRunState = (event: Event) => {
+      const detail = (event as CustomEvent<{ active?: boolean }>).detail;
+      setLocalOutlineActive(Boolean(detail?.active));
+      if (detail?.active) void refreshWorkspaceRef.current?.();
+    };
+    const onAcceptedChange = () => void refreshWorkspaceRef.current?.();
+    window.addEventListener('morpheus:local-outline-run-state', onRunState);
+    window.addEventListener('morpheus:local-outline-accepted-change', onAcceptedChange);
+    return () => {
+      window.removeEventListener('morpheus:local-outline-run-state', onRunState);
+      window.removeEventListener('morpheus:local-outline-accepted-change', onAcceptedChange);
+    };
+  }, [localPath]);
+
+  useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
     const controllers = activeControllersRef.current;
@@ -518,7 +539,7 @@ export function ProjectWorkspace() {
       cancelledPoll = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [projectId, loadState, gateSettling, isActiveGeneration]);
+  }, [projectId, loadState, gateSettling, isActiveGeneration, localOutlineActive, refreshIntervalMs]);
 
   useEffect(() => {
     if (!projectId || localPath) return;
@@ -638,6 +659,7 @@ export function ProjectWorkspace() {
 
   return (
     <div className="project-workspace-shell" data-testid="project-workspace-shell">
+      {localPath && <LocalOutlinePanel projectDir={localPath} />}
       <div className={`project-workspace ${isTimelineCollapsed ? 'timeline-collapsed' : ''}`.trim()} data-testid="project-workspace">
         <div className="workspace-progressive-status">
           <ProgressiveRunActivity projection={progressiveRun} />

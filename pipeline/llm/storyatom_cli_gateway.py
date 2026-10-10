@@ -1,0 +1,205 @@
+"""Explicit local HTTP transport from Story Atom to one selected provider CLI.
+
+Story Atom keeps its normal wave prompts, JSON parser, authoring receipts, Store
+writer, package pass and readiness gates. This loopback endpoint only adapts the
+existing OpenAI-compatible transport to a selected local CLI process.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import secrets
+import threading
+import time
+import uuid
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+from pipeline.llm.local_cli_adapters import StoryAtomCLIError, run_storyatom_codex
+
+logger = logging.getLogger("morpheus.llm.storyatom_cli_gateway")
+MAX_BODY_BYTES = 16 * 1024 * 1024
+
+
+class StoryAtomCLIGateway:
+    def __init__(
+        self,
+        *,
+        provider_id: str,
+        model_id: str,
+        reasoning_effort: str,
+        run_id: str,
+        config_revision: int = 0,
+        selection_source: str = "global_config",
+        configured_selection: dict[str, str] | None = None,
+        working_directory: str = "",
+        call_timeout_seconds: float = 540.0,
+    ) -> None:
+        self.provider_id = provider_id
+        self.model_id = model_id
+        self.reasoning_effort = reasoning_effort
+        self.run_id = run_id
+        self.config_revision = int(config_revision)
+        self.selection_source = selection_source
+        self.configured_selection = dict(configured_selection or {})
+        self.working_directory = working_directory
+        self.call_timeout_seconds = call_timeout_seconds
+        self.token = secrets.token_urlsafe(32)
+        self._server: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+
+    @property
+    def base_url(self) -> str:
+        if self._server is None:
+            raise RuntimeError("Story Atom CLI gateway has not started")
+        host, port = self._server.server_address
+        return f"http://{host}:{port}/v1"
+
+    def start(self) -> "StoryAtomCLIGateway":
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            server_version = "MorpheusStoryAtomCLIGateway/1"
+
+            def log_message(self, fmt: str, *args: Any) -> None:
+                logger.info("storyatom_cli_gateway " + fmt, *args)
+
+            def _send(self, status: int, payload: dict[str, Any]) -> None:
+                encoded = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(encoded)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                try:
+                    self.wfile.write(encoded)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            def do_POST(self) -> None:
+                if self.path != "/v1/chat/completions":
+                    self._send(404, {"error": {"message": "Unknown local CLI route."}})
+                    return
+                if self.headers.get("Authorization") != f"Bearer {owner.token}":
+                    self._send(401, {"error": {"message": "Local CLI gateway token rejected."}})
+                    return
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    size = 0
+                if size <= 0 or size > MAX_BODY_BYTES:
+                    self._send(413, {"error": {"message": "Request body is empty or exceeds the local CLI limit."}})
+                    return
+                try:
+                    request = json.loads(self.rfile.read(size))
+                except Exception:
+                    self._send(400, {"error": {"message": "Request body is invalid JSON."}})
+                    return
+                messages = request.get("messages")
+                if not isinstance(messages, list):
+                    self._send(400, {"error": {"message": "Messages must be an array."}})
+                    return
+                system = "\n\n".join(
+                    str(message.get("content") or "") for message in messages
+                    if isinstance(message, dict) and message.get("role") == "system"
+                )
+                user_parts: list[str] = []
+                for message in messages:
+                    if not isinstance(message, dict) or message.get("role") != "user":
+                        continue
+                    content = message.get("content") or ""
+                    if isinstance(content, list):
+                        if any(part.get("type") != "text" for part in content if isinstance(part, dict)):
+                            self._send(422, {"error": {"message": "This selected CLI adapter does not support image input."}})
+                            return
+                        user_parts.extend(str(part.get("text") or "") for part in content if isinstance(part, dict))
+                    else:
+                        user_parts.append(str(content))
+                call_id = str(uuid.uuid4())
+                created = int(time.time())
+                logger.info(
+                    "provider_call_started run_id=%s invocation_id=%s provider_id=%s model_id=%s stage=story_atom_outline",
+                    owner.run_id, call_id, owner.provider_id, owner.model_id,
+                )
+                try:
+                    if owner.provider_id != "codex":
+                        raise StoryAtomCLIError(f"Story Atom CLI provider {owner.provider_id!r} is not enabled.", state="unavailable")
+                    result = run_storyatom_codex(
+                        model_id=owner.model_id,
+                        reasoning_effort=str(request.get("reasoning_effort") or owner.reasoning_effort),
+                        system=system,
+                        user="\n\n".join(user_parts),
+                        timeout_seconds=owner.call_timeout_seconds,
+                        cancelled=threading.Event(),
+                        working_directory=Path(owner.working_directory) if owner.working_directory else None,
+                    )
+                    try:
+                        json.loads(result.content)
+                    except json.JSONDecodeError as exc:
+                        raise StoryAtomCLIError(f"Selected CLI returned invalid JSON: {exc}") from exc
+                    usage = {
+                        "prompt_tokens": result.input_tokens,
+                        "completion_tokens": result.output_tokens,
+                        "total_tokens": (result.input_tokens or 0) + (result.output_tokens or 0),
+                        "storyatom_cli": {
+                            "run_id": owner.run_id,
+                            "config_revision": owner.config_revision,
+                            "selection_source": owner.selection_source,
+                            "configured_selection": owner.configured_selection,
+                            "invocation_id": result.invocation_id,
+                            "provider_id": result.provider_id,
+                            "requested_model_id": result.requested_model_id,
+                            "actual_model_id": result.actual_model_id,
+                            "model_identity_source": result.model_identity_source,
+                            "selected_reasoning_effort": owner.reasoning_effort,
+                            "actual_reasoning_effort": str(request.get("reasoning_effort") or owner.reasoning_effort),
+                            "cli_version": result.cli_version,
+                            "elapsed_ms": result.elapsed_ms,
+                            "completion_status": result.completion_status,
+                            "sandbox_policy": result.sandbox_policy,
+                            "approval_policy": result.approval_policy,
+                            "cost_status": "subscription_quota_cost_not_available_from_cli",
+                        },
+                    }
+                    self._send(200, {
+                        "id": f"chatcmpl-{result.invocation_id}",
+                        "object": "chat.completion",
+                        "created": created,
+                        "model": result.actual_model_id,
+                        "choices": [{
+                            "index": 0,
+                            "message": {"role": "assistant", "content": result.content},
+                            "finish_reason": "stop",
+                        }],
+                        "usage": usage,
+                    })
+                except StoryAtomCLIError as exc:
+                    code = {"auth_required": 401, "unavailable": 503, "cancelled": 499, "timed_out": 504}.get(exc.state, 422)
+                    self._send(code, {"error": {"message": str(exc), "state": exc.state, "run_id": owner.run_id, "invocation_id": call_id}})
+                except Exception as exc:  # noqa: BLE001 - preserve a typed local failure
+                    logger.exception("storyatom_cli_gateway_call_failed run_id=%s invocation_id=%s", owner.run_id, call_id)
+                    self._send(502, {"error": {"message": f"Selected CLI call failed: {type(exc).__name__}", "run_id": owner.run_id, "invocation_id": call_id}})
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server.daemon_threads = True
+        self._thread = threading.Thread(target=self._server.serve_forever, name="storyatom-cli-gateway", daemon=True)
+        self._thread.start()
+        return self
+
+    def close(self) -> None:
+        server = self._server
+        self._server = None
+        if server is None:
+            return
+        server.shutdown()
+        server.server_close()
+        if self._thread:
+            self._thread.join(timeout=3)
+
+    def __enter__(self) -> "StoryAtomCLIGateway":
+        return self.start()
+
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
+        self.close()

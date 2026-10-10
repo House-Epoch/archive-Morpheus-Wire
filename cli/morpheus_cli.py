@@ -103,8 +103,14 @@ def cmd_run(args: argparse.Namespace) -> int:
     """Run an authoring or rendering stage against a project."""
     from pipeline.local_runner import LocalPipelineRunner, LocalRunnerError
     project_dir = Path(args.project_dir).resolve()
+    override_values = (args.test_provider, args.test_model, args.test_effort)
+    if any(override_values) and not all(override_values):
+        print("All three ephemeral test model fields are required together.", file=sys.stderr)
+        return 2
+    model_override = ({"providerId": args.test_provider, "modelId": args.test_model,
+                       "reasoningEffort": args.test_effort} if all(override_values) else None)
     try:
-        runner = LocalPipelineRunner(project_dir)
+        runner = LocalPipelineRunner(project_dir, outline_model_override=model_override)
     except LocalRunnerError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -557,6 +563,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Stage to execute",
     )
     p_run.add_argument("--json", action="store_true", help="Stream progress events as JSON lines")
+    p_run.add_argument("--test-provider", help="Ephemeral Story Atom provider override for a bounded validation run")
+    p_run.add_argument("--test-model", help="Exact provider model ID for an ephemeral validation run")
+    p_run.add_argument("--test-effort", help="Provider effort for an ephemeral validation run")
     p_run.set_defaults(func=cmd_run)
 
     # MCP Server

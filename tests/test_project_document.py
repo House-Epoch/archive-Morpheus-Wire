@@ -2,7 +2,11 @@
 import copy
 import json
 import pytest
-from pipeline.storyatom.presentation import project_document
+from pipeline.storyatom.presentation import (
+    authoring_commit_receipt,
+    authoring_store_projection,
+    project_document,
+)
 
 
 def fixture(status='complete', comic=False):
@@ -103,6 +107,66 @@ def test_serialized_browser_fixtures_match_server_projection():
     browser = json.loads((root / 'apps/morpheus-studio/e2e/fixtures/project-documents.json').read_text())
     for path in (root / 'tests/fixtures/project_document').glob('*.json'):
         assert project_document(**json.loads(path.read_text())) == browser[path.stem]
+
+
+def test_authoring_commit_receipt_reads_store_before_graph_projection_exists(tmp_path):
+    import sqlite3
+
+    project_id = 'proj_live_receipt'
+    store = tmp_path / 'story_atom' / project_id / 'store.db'
+    store.parent.mkdir(parents=True)
+    with sqlite3.connect(store) as db:
+        db.execute('''CREATE TABLE authoring_calls (
+            sequence INTEGER PRIMARY KEY, project TEXT, run TEXT, agent TEXT,
+            wave TEXT, status TEXT, accepted_artifact TEXT, superseded_by TEXT
+        )''')
+        db.executemany('INSERT INTO authoring_calls VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+            (1, project_id, 'run-live', 'synopsis_agent', '1', 'complete', 'artifact-1', ''),
+            (2, project_id, 'run-live', 'cast_agent', '2', 'started', '', ''),
+        ])
+        db.execute('''CREATE TABLE nodes (
+            cid TEXT, type TEXT, wave TEXT, scope TEXT, authored_by TEXT, run TEXT,
+            fields TEXT, body TEXT, project TEXT, is_current INTEGER
+        )''')
+        db.execute('''CREATE TABLE edges (
+            from_cid TEXT, to_cid TEXT, type TEXT, evidence TEXT, span_from INTEGER,
+            span_to INTEGER, authored_by TEXT, run TEXT, project TEXT, is_current INTEGER, id INTEGER
+        )''')
+        db.executemany('INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+            ('chr_accepted', 'chronicle', '3', None, 'synopsis_agent', 'run-live',
+             json.dumps({'line': 'Committed moment.'}), '', project_id, 1),
+            ('cast_pending', 'cast', '2', None, 'cast_agent', 'run-live',
+             json.dumps({'name': 'Unaccepted character.'}), '', project_id, 1),
+        ])
+        db.executemany('INSERT INTO edges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+            ('chr_accepted', 'cast_accepted', 'cites', 'accepted source', None, None,
+             'synopsis_agent', 'run-live', project_id, 1, 1),
+            ('chr_pending', 'cast_pending', 'cites', 'unaccepted source', None, None,
+             'cast_agent', 'run-live', project_id, 1, 2),
+        ])
+
+    result = authoring_commit_receipt(tmp_path, project_id)
+    assert result == {
+        'commitSequence': 1,
+        'storeRevision': 4,
+        'completedCallCount': 1,
+        'receipt': {
+            'sequence': 1, 'runId': 'run-live', 'agent': 'synopsis_agent',
+            'wave': '1', 'acceptedArtifact': 'artifact-1',
+        },
+    }
+    live = authoring_store_projection(tmp_path, project_id)
+    assert live['hasStore'] and live['hasInFlightCall']
+    assert [node['cid'] for node in live['nodes']] == ['chr_accepted']
+    assert [edge['from_cid'] for edge in live['edges']] == ['chr_accepted']
+
+
+def test_unaccepted_dialogue_extraction_never_projects_events_as_silent():
+    data = fixture()
+    data['dialogue_extraction'] = {'sequence': 23, 'state': 'incomplete', 'needsAttention': True}
+    result = project_document(**data)
+    assert result['dialogueExtraction']['state'] == 'incomplete'
+    assert all(event['dialogueState'] == 'missing' for event in result['events'] if not event['dialogue'])
 
 
 def test_sanitized_actual_persisted_film_resolves_five_events_from_seven_pictures():
@@ -210,3 +274,44 @@ def test_legacy_packet_fallback_accepts_only_canonical_ids_and_explicit_cast_bin
     assert any(d['code'] == 'UNKNOWN_ENTITY_REFERENCE' and
                d['sourceId'] == 'chr_0001:bodies:cast_bad' for d in result['diagnostics'])
     assert 'Invented Name' not in event['participants']
+
+
+def test_outline_variants_resolve_only_through_exact_graph_ownership_edges():
+    data = fixture()
+    data['nodes'].extend([
+        {'cid': 'cast_mei'},
+        {'cid': 'age_mei_adult'},
+        {'cid': 'state_mei_running'},
+    ])
+    data['edges'] = [
+        {'from_cid': 'age_mei_adult', 'to_cid': 'cast_mei', 'type': 'belongs_to'},
+        {'from_cid': 'state_mei_running', 'to_cid': 'cast_mei', 'type': 'belongs_to'},
+    ]
+    data['outline_packet'] = {'events': [{
+        'cid': 'chr_0001',
+        'bodies': [
+            {'cid': 'age_mei_adult', 'kind': 'age'},
+            {'cid': 'state_mei_running', 'kind': 'state',
+             'strings': {'cast_id': 'cast_mei'}},
+        ],
+    }]}
+    result = project_document(**data)
+    assert result['events'][0]['participants'] == ['cast_mei']
+    assert not any(d['code'] == 'UNKNOWN_ENTITY_REFERENCE' for d in result['diagnostics'])
+
+
+def test_outline_variant_identity_or_owner_mismatch_stays_diagnostic():
+    data = fixture()
+    data['nodes'].extend([{'cid': 'cast_mei'}, {'cid': 'age_mei_adult'}])
+    data['edges'] = [
+        {'from_cid': 'age_mei_adult', 'to_cid': 'cast_mei', 'type': 'belongs_to'},
+    ]
+    data['outline_packet'] = {'events': [{
+        'cid': 'chr_0001',
+        'bodies': [{'cid': 'age_mei_adult', 'kind': 'state'}],
+    }]}
+    result = project_document(**data)
+    assert result['events'][0]['participants'] == []
+    assert any(d['code'] == 'UNKNOWN_ENTITY_REFERENCE'
+               and d['sourceId'] == 'chr_0001:bodies:age_mei_adult'
+               for d in result['diagnostics'])

@@ -13,6 +13,7 @@ import logging
 import os
 import subprocess
 import sys
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
@@ -46,11 +47,12 @@ class LocalRunnerError(Exception):
 class LocalPipelineRunner:
     """Synchronous & async execution engine for local project directories."""
 
-    def __init__(self, project_dir: Path | str):
+    def __init__(self, project_dir: Path | str, *, outline_model_override: dict[str, str] | None = None):
         self.project = LocalProject(project_dir)
         if not self.project.exists():
             raise LocalRunnerError(f"Target directory {project_dir} is not an initialized Morpheus project.")
         self.project_dir = self.project.root
+        self.outline_model_override = dict(outline_model_override or {})
 
     def _ensure_local_spend_bypass(self) -> None:
         """In local mode, do not gate pipeline execution on remote Supabase balance checks."""
@@ -83,15 +85,42 @@ class LocalPipelineRunner:
     def run_stage_world(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
         """Execute Stage 1: World building, Cast Roster, Locations, Chrono, DLGX (Waves 0.5 - 3.5)."""
         self._ensure_local_spend_bypass()
+        model_selection = None
+        run_id = os.environ.get("MORPHEUS_LOCAL_RUN_ID") or str(uuid.uuid4())
+        registry_database = Path(os.environ.get("MORPHEUS_LOCAL_WORKSPACE_DB") or (Path.home() / ".morpheuswire" / "local_workspace.sqlite3"))
+        from core.local_workspace_registry import begin_outline_run, finish_outline_run
+        project_id = self.project.get_manifest().id
+        frozen = begin_outline_run(
+            registry_database, self.project_dir, project_id, run_id,
+            selection_override=self.outline_model_override or None,
+        )
+        model_selection = {
+            "providerId": frozen["providerId"],
+            "modelId": frozen["modelId"],
+            "reasoningEffort": frozen["reasoningEffort"],
+            "configRevision": frozen["configRevision"],
+            "sandboxPolicy": frozen["sandboxPolicy"],
+            "approvalPolicy": frozen["approvalPolicy"],
+            "selectionSource": frozen["selectionSource"],
+            "configuredSelection": frozen["configuredSelection"],
+        }
+
         self.project.update_phase("world", "running")
         if progress_callback:
             progress_callback("Running Story Atom Stage 1 (World, Cast, Locations, Chrono)...", 10)
 
-        engine = SubprocessStoryAtomEngine()
-        result = run_stage1(self.project_dir, engine=engine)
+        engine = SubprocessStoryAtomEngine(model_selection=model_selection, run_id=run_id)
+        try:
+            result = run_stage1(self.project_dir, engine=engine)
+        except BaseException as exc:
+            state = "cancelled" if isinstance(exc, KeyboardInterrupt) else "failed"
+            finish_outline_run(registry_database, run_id, state, str(exc))
+            raise
 
         if not result.ok:
             err = result.stderr_tail or result.stdout_tail or "Stage 1 failed."
+            state = "timed_out" if "STORYATOM_SUBPROCESS_TIMEOUT" in err else "failed"
+            finish_outline_run(registry_database, run_id, state, err)
             self.project.update_phase("world", "failed", error=err)
             raise LocalRunnerError(f"Stage 1 failed: {err}")
 
@@ -106,6 +135,7 @@ class LocalPipelineRunner:
             "props_count": len(story_ctx.props),
             "completed_at": datetime.now(timezone.utc).isoformat(),
         })
+        finish_outline_run(registry_database, run_id, "succeeded")
         if progress_callback:
             progress_callback(f"World authoring completed ({len(story_ctx.events)} events, {len(story_ctx.cast)} characters cached).", 30)
 

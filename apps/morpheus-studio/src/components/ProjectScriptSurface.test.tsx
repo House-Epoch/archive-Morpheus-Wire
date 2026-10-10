@@ -60,7 +60,7 @@ describe('ProjectScriptSurface', () => {
     const { container } = render(<><ProjectJourneyTabs activeTab="outline" onChange={() => {}} /><ProjectScriptSurface /></>);
     expect(screen.getAllByText('Story needs repair')).toHaveLength(2);
     expect(screen.getByText('The pavilion stands silent.')).toBeTruthy();
-    expect(screen.getByText('No dialogue is available for this moment.')).toBeTruthy();
+    expect(screen.getByText('Dialogue not verified.')).toBeTruthy();
     expect(screen.queryByText('Creating')).toBeNull();
     expect(screen.queryByText('Refining')).toBeNull();
     expect(container.querySelector('.is-working')).toBeNull();
@@ -106,6 +106,16 @@ describe('ProjectScriptSurface', () => {
     expect(screen.getByTestId('project-event').getAttribute('data-chr-event')).toBe('chr_0001');
   });
 
+  it('warns when the latest source dialogue extraction is incomplete', () => {
+    const document = documents['completed-film-mixed-event-ids'] as ProjectDocument;
+    useMorpheusStore.setState({ currentProject: { id: document.projectId, status: 'skeleton_review' } as Project,
+      projectDocument: { ...document, dialogueExtraction: { sequence: 23, state: 'incomplete', needsAttention: true },
+        events: document.events.map((event) => ({ ...event, dialogueState: event.dialogue.length ? event.dialogueState : 'missing' })) } });
+    render(<ProjectScriptSurface />);
+    expect(screen.getByTestId('dialogue-extraction-warning').textContent).toContain('should not be treated as silent');
+    expect(screen.getAllByText('Dialogue not verified.').length).toBeGreaterThan(0);
+  });
+
   it('enriches the same chr_ event instead of replacing it with a separate script screen', () => {
     useMorpheusStore.setState({
       outlineSockets: {
@@ -145,6 +155,34 @@ describe('ProjectScriptSurface', () => {
 
 
 describe('canonical Project document', () => {
+  it('shows canonical age/state variants and prop modes alongside committed events', () => {
+    const document: ProjectDocument = {
+      version: 1,
+      projectId: 'variants',
+      revision: 'test-revision', commitSequence: 12, storeRevision: 25, completedCallCount: 2,
+      commitReceipt: { sequence: 12, runId: 'run-1', agent: 'cast_agent', wave: '2', acceptedArtifact: 'sha256:accepted' },
+      diagnostics: [],
+      events: [{
+        id: 'chr_0001', sequence: 1, title: 'Mei operates the radio.',
+        dialogue: [], action: [], participants: ['cast_mei'], locations: [], props: ['prop_radio'],
+        characterVariants: [
+          { castId: 'cast_mei', variantId: 'age_mei_adult', variantType: 'age', label: 'Adult' },
+          { castId: 'cast_mei', variantId: 'state_mei_running', variantType: 'state', label: 'Signal discovery' },
+        ],
+        propModes: [{ propId: 'prop_radio', modeId: 'mode_radio_receiving', label: 'Receiving' }],
+        production: [], refining: false, state: 'ready', dialogueState: 'not_applicable',
+        sourceIds: ['chr_0001'], frameIds: [],
+      }],
+    };
+    useMorpheusStore.setState({ currentProject: { id: 'variants', status: 'generating_assets' } as Project,
+      projectDocument: document });
+    render(<ProjectScriptSurface />);
+    expect(screen.getByTestId('project-event-variants').textContent).toContain('Age: Adult');
+    expect(screen.getByTestId('project-event-variants').textContent).toContain('State: Signal discovery');
+    expect(screen.getByTestId('project-event-prop-modes').textContent).toContain('Receiving');
+    expect(screen.getByTestId('story-atom-commit-receipt').textContent).toContain('Saved call 12 · cast_agent · wave 2');
+  });
+
   it('renders five authored moments for seven pictures without duplicating dialogue', () => {
     const document = documents['completed-film-mixed-event-ids'] as ProjectDocument;
     useMorpheusStore.setState({ currentProject: { id: document.projectId, status: 'complete' } as Project,
