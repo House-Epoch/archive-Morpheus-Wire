@@ -527,6 +527,12 @@ def _load_packaged_graph_files(sandbox_dir: Path | str) -> dict[str, Any] | None
     graph_dir = path_for_io(Path(sandbox_dir) / "graph", force=True)
     candidates = [graph_dir / "project_graph.json"]
     candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
+    sb = Path(sandbox_dir)
+    for parent_lvl in [sb.parent, sb.parents[1] if len(sb.parents) > 1 else None]:
+        if parent_lvl is not None:
+            cg = parent_lvl / "graph" / "project_graph.json"
+            if cg not in candidates:
+                candidates.append(cg)
     fallback: dict[str, Any] | None = None
     fallback_score = -1
     selected: dict[str, Any] | None = None

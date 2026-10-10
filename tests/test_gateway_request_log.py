@@ -19,21 +19,26 @@ def _request_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord
     return [record for record in caplog.records if getattr(record, "event", None) == "gateway_request"]
 
 
+@web_gateway.app.get("/test/request-log")
+async def _test_request_log_endpoint():
+    return {"ok": True}
+
+
 async def test_auth_config_request_is_logged_with_route_status_and_timing(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     transport = httpx.ASGITransport(app=web_gateway.app)
     with caplog.at_level(logging.INFO):
         async with httpx.AsyncClient(transport=transport, base_url="http://gateway.test") as client:
-            response = await client.get("/auth/config", headers={"x-correlation-id": "client-claim"})
+            response = await client.get("/test/request-log", headers={"x-correlation-id": "client-claim"})
 
     assert response.status_code == 200
     records = _request_records(caplog)
     assert len(records) == 1
     fields = getattr(records[0], "fields", {})
     assert fields["method"] == "GET"
-    assert fields["route"] == "/auth/config"
-    assert fields["path"] == "/auth/config"
+    assert fields["route"] == "/{full_path:path}"
+    assert fields["path"] == "/test/request-log"
     assert fields["status_code"] == 200
     assert isinstance(fields["duration_ms"], float)
     assert fields["duration_ms"] >= 0.0

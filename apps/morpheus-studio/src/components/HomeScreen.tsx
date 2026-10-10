@@ -657,12 +657,21 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
     if (localMode) {
       try {
         const electron = window.electronAPI;
-        if (!electron?.selectDirectory || !electron.initProject || !electron.readProject || !electron.getWorkspaceSnapshot) {
+        if (!electron?.initProject || !electron.readProject || !electron.getWorkspaceSnapshot) {
           throw new Error('Local project creation is unavailable in this desktop build.');
         }
-        const targetDir = await electron.selectDirectory();
-        if (!targetDir) return;
-        await electron.initProject({ targetDir, name: newProjectName.trim(), scope: 'film', style: 'live_clear' });
+        let targetDir: string | null = null;
+        const initResult = await electron.initProject({ name: newProjectName.trim(), scope: 'film', style: 'live_clear' });
+        targetDir = initResult?.targetDir || initResult?.root || null;
+        if (!targetDir && electron.selectDirectory) {
+          targetDir = await electron.selectDirectory();
+          if (targetDir) {
+            await electron.initProject({ targetDir, name: newProjectName.trim(), scope: 'film', style: 'live_clear' });
+          }
+        }
+        if (!targetDir) {
+          throw new Error(initResult?.error || 'Failed to determine local project directory.');
+        }
         const inspection = await electron.readProject(targetDir);
         if (inspection?.outcome !== 'ok') {
           throw new Error('The new local project identity could not be verified. Keep the folder intact for recovery.');
@@ -1590,18 +1599,16 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
             <h2>{localMode ? 'Open a project from this computer.' : 'Start with an idea.'}</h2>
             <p>{localMode ? 'Your local project folders stay on this computer.' : 'Bring a prompt, a script, or a few reference images. Morpheus builds the rest around it.'}</p>
             <div className="directory-empty-actions">
-              {!localMode ? (
-                <>
-                  <button type="button" className="btn-accent" onClick={() => setShowIntakeModal(true)}>
-                    <Sparkles size={15} />
-                    Start Story Discovery
-                  </button>
-                  <button type="button" className="btn-secondary" onClick={openCreateProjectModal}>
-                    <Plus size={15} />
-                    Quick project
-                  </button>
-                </>
+              {!localOnly ? (
+                <button type="button" className="btn-accent" onClick={() => setShowIntakeModal(true)}>
+                  <Sparkles size={15} />
+                  Start Story Discovery
+                </button>
               ) : null}
+              <button type="button" className="btn-secondary" onClick={openCreateProjectModal}>
+                <Plus size={15} />
+                New Project
+              </button>
               <button type="button" className="btn-secondary" onClick={handleOpenLocalProject}>
                 <FolderOpen size={15} />
                 Open local folder
@@ -1690,16 +1697,28 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
                   Delete selected ({selectedProjectIds.size})
                 </button>
               ) : null}
-              {!localMode ? <button
+              {!localOnly ? (
+                <button
+                  type="button"
+                  className="btn-accent directory-intake-btn"
+                  onClick={() => setShowIntakeModal(true)}
+                  title="Conversational AI story intake, character proofing, and project generator"
+                  data-testid="home-start-intake-btn"
+                >
+                  <Sparkles size={14} />
+                  Story Discovery
+                </button>
+              ) : null}
+              <button
                 type="button"
-                className="btn-accent directory-intake-btn"
-                onClick={() => setShowIntakeModal(true)}
-                title="Conversational AI story intake, character proofing, and project generator"
-                data-testid="home-start-intake-btn"
+                className="btn-secondary"
+                onClick={openCreateProjectModal}
+                title="Create a new local project"
+                data-testid="home-create-project-btn"
               >
-                <Sparkles size={14} />
-                Story Discovery
-              </button> : null}
+                <Plus size={14} />
+                New Project
+              </button>
               {localOnly || (typeof window !== 'undefined' && window.electronAPI) ? (
                 <button
                   type="button"

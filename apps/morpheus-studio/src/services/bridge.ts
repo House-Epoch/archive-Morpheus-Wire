@@ -667,6 +667,9 @@ export const bridgeService = {
   },
 
   async selectProject(projectId: string): Promise<{ projectId: string; apiBaseUrl: string } | null> {
+    if (localWorkspaceModeActive) {
+      return { projectId, apiBaseUrl: '' };
+    }
     assertCloudProjectSurface();
     // Coalesce concurrent calls for the same project id. HomeScreen's click
     // handler and App.tsx's bridge-reconciliation effect can both fire

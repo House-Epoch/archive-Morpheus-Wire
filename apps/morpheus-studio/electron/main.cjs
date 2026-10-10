@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -6,7 +6,25 @@ const { spawn } = require('child_process');
 const { randomUUID } = require('crypto');
 const { pathToFileURL } = require('url');
 const { rendererBoundary } = require('./renderer-boundary.cjs');
-const rendererDevUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
+
+const SETTINGS_FILE = process.env.MORPHEUS_SETTINGS_FILE || path.join(os.homedir(), '.morpheuswire', 'settings.json');
+
+function loadLocalSettings() {
+  if (fs.existsSync(SETTINGS_FILE)) {
+    try {
+      return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    } catch {}
+  }
+  return {
+    servers: { vitePort: 5173, sidecarPort: 8002, pythonPath: 'auto' },
+    electron: { windowWidth: 1440, windowHeight: 920, devTools: false },
+    llm: { providerId: 'agy', modelId: 'gemini-3.8-flash', reasoningEffort: 'high' }
+  };
+}
+
+const currentSettings = loadLocalSettings();
+const configuredVitePort = currentSettings?.servers?.vitePort || 5173;
+const rendererDevUrl = process.env.VITE_DEV_SERVER_URL || `http://localhost:${configuredVitePort}`;
 const rendererDistHtml = path.join(__dirname, '../dist/index.html');
 const trustedRenderer = rendererBoundary({ devUrl: rendererDevUrl, distHtml: rendererDistHtml });
 const { runJsonProcess, verifiedWorkspace, registerVerifiedProject, localMediaFile } = require('./local-projects.cjs');
@@ -80,6 +98,10 @@ async function readLocalWorkspace(inspection) {
 let mainWindow;
 
 function findPython() {
+  const currentSettings = loadLocalSettings();
+  if (currentSettings?.servers?.pythonPath && currentSettings.servers.pythonPath !== 'auto' && fs.existsSync(currentSettings.servers.pythonPath)) {
+    return currentSettings.servers.pythonPath;
+  }
   const repoRoot = path.resolve(__dirname, '../../..');
   const venvPython = path.join(repoRoot, '.venv', 'Scripts', 'python.exe');
   if (fs.existsSync(venvPython)) return venvPython;
@@ -117,7 +139,7 @@ function createWindow() {
     if (event.isMainFrame && !trustedRenderer.allowedUrl(event.url)) event.preventDefault();
   });
 
-  if (process.env.NODE_ENV === 'production' && fs.existsSync(distHtml)) {
+  if ((process.env.NODE_ENV === 'production' || app.isPackaged) && fs.existsSync(distHtml)) {
     mainWindow.loadFile(distHtml);
   } else {
     mainWindow.loadURL(devUrl).catch(() => {
@@ -275,18 +297,23 @@ handleTrusted('project:workspace', async (_event, projectDir) => {
   return snapshot;
 });
 
-handleTrusted('project:init', async (_event, options) => {
+handleTrusted('project:init', async (_event, options = {}) => {
   const python = findPython();
   const repoRoot = path.resolve(__dirname, '../../..');
   return new Promise((resolve, reject) => {
     const args = [
       '-m', 'cli.morpheus_cli',
-      'init', options.targetDir,
+      'init',
+    ];
+    if (options.targetDir && options.targetDir !== 'undefined' && options.targetDir !== 'null') {
+      args.push(options.targetDir);
+    }
+    args.push(
       '--name', options.name || 'Untitled',
       '--scope', options.scope || 'film',
       '--style', options.style || 'live_clear',
       '--json'
-    ];
+    );
     if (options.prompt) args.push('--prompt', options.prompt);
 
     const proc = spawn(python, args, { cwd: repoRoot });
@@ -299,7 +326,9 @@ handleTrusted('project:init', async (_event, options) => {
     proc.on('close', (code) => {
       if (code === 0) {
         try {
-          resolve(JSON.parse(stdout));
+          const parsed = JSON.parse(stdout);
+          const targetDir = parsed.root || parsed.targetDir || options.targetDir;
+          resolve({ ok: true, targetDir, ...parsed });
         } catch {
           resolve({ ok: true, raw: stdout });
         }
@@ -491,7 +520,154 @@ handleTrusted('adapters:testMCP', async () => {
   });
 });
 
+// File Settings & Server Relaunch Handlers
+handleTrusted('settings:get', async () => {
+  return runJsonProcess(findPython(), ['-m', 'cli.morpheus_cli', 'settings', 'get', '--json'], { cwd: repoRoot });
+});
+
+handleTrusted('settings:save', async (_event, newSettings) => {
+  const dir = path.dirname(SETTINGS_FILE);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(newSettings, null, 2), 'utf8');
+  return { ok: true, path: SETTINGS_FILE };
+});
+
+handleTrusted('settings:openFile', async () => {
+  if (!fs.existsSync(SETTINGS_FILE)) {
+    await runJsonProcess(findPython(), ['-m', 'cli.morpheus_cli', 'settings', 'get', '--json'], { cwd: repoRoot }).catch(() => null);
+  }
+  if (fs.existsSync(SETTINGS_FILE)) {
+    shell.showItemInFolder(SETTINGS_FILE);
+    return { ok: true, path: SETTINGS_FILE };
+  }
+  return { ok: false, error: 'Settings file could not be found.' };
+});
+
+handleTrusted('servers:relaunch', async () => {
+  const relaunchScript = path.join(repoRoot, 'bin', 'relaunch-servers.ps1');
+  return new Promise((resolve) => {
+    const proc = spawn('powershell.exe', [
+      '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+      '-File', relaunchScript, '-OnlyServers', '-Json', '-Quiet'
+    ], { cwd: repoRoot });
+    let stdout = '';
+    let stderr = '';
+    proc.stdout.on('data', d => { stdout += d.toString(); });
+    proc.stderr.on('data', d => { stderr += d.toString(); });
+    proc.on('close', (code) => {
+      let parsed = { ok: code === 0 };
+      try { parsed = JSON.parse(stdout); } catch {}
+      if (mainWindow && parsed.ok) {
+        setTimeout(() => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.reload();
+          }
+        }, 1000);
+      }
+      resolve(parsed);
+    });
+  });
+});
+
+handleTrusted('app:restart', async () => {
+  app.relaunch();
+  app.exit(0);
+});
+
+handleTrusted('servers:getStatus', async () => {
+  const s = loadLocalSettings();
+  const vPort = s?.servers?.vitePort || 5173;
+  const sPort = s?.servers?.sidecarPort || 8002;
+  const sEnabled = Boolean(s?.servers?.sidecarEnabled);
+
+  let viteUp = false;
+  try {
+    const res = await fetch(`http://localhost:${vPort}/`, { method: 'HEAD', signal: AbortSignal.timeout(1200) });
+    viteUp = res.status < 500;
+  } catch {}
+
+  let sidecarUp = false;
+  if (sEnabled) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${sPort}/health`, { method: 'GET', signal: AbortSignal.timeout(1200) });
+      sidecarUp = res.status < 500;
+    } catch {}
+  }
+
+  return {
+    vite: { port: vPort, up: viteUp, url: `http://localhost:${vPort}` },
+    sidecar: { port: sPort, enabled: sEnabled, up: sidecarUp, url: `http://127.0.0.1:${sPort}` },
+    settingsPath: SETTINGS_FILE
+  };
+});
+
+function buildAppMenu() {
+  const template = [
+    {
+      label: 'File',
+      submenu: [
+        {
+          label: 'Open Settings File...',
+          click: () => {
+            if (fs.existsSync(SETTINGS_FILE)) shell.showItemInFolder(SETTINGS_FILE);
+          }
+        },
+        { type: 'separator' },
+        { role: 'quit' }
+      ]
+    },
+    {
+      label: 'Servers',
+      submenu: [
+        {
+          label: 'Relaunch Local Servers',
+          accelerator: 'CmdOrCtrl+Shift+S',
+          click: async () => {
+            const relaunchScript = path.join(repoRoot, 'bin', 'relaunch-servers.ps1');
+            const proc = spawn('powershell.exe', [
+              '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+              '-File', relaunchScript, '-OnlyServers', '-Quiet'
+            ], { cwd: repoRoot });
+            proc.on('close', (code) => {
+              if (code === 0 && mainWindow) {
+                setTimeout(() => mainWindow?.webContents.reload(), 1000);
+              }
+            });
+          }
+        },
+        {
+          label: 'Restart Application',
+          accelerator: 'CmdOrCtrl+Shift+R',
+          click: () => {
+            app.relaunch();
+            app.exit(0);
+          }
+        },
+        {
+          label: 'Reload View',
+          accelerator: 'CmdOrCtrl+R',
+          click: () => mainWindow?.webContents.reload()
+        }
+      ]
+    },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' }
+      ]
+    }
+  ];
+  return Menu.buildFromTemplate(template);
+}
+
 app.whenReady().then(() => {
+  Menu.setApplicationMenu(buildAppMenu());
   session.defaultSession.webRequest.onBeforeRequest(
     { urls: ['*://*/api/projects/*/file/*', '*://*/api/projects/*/thumbnail/*', '*://*/bridge/projects/*/cover*'] },
     (details, callback) => {

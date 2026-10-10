@@ -63,7 +63,7 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
   const [testingMCP, setTestingMCP] = useState(false);
   const [status, setStatus] = useState<AdaptersStatus | null>(null);
   const [globalModel, setGlobalModel] = useState<any>(null);
-  const [modelChoice, setModelChoice] = useState({ modelId: 'gpt-6.1-sol', reasoningEffort: 'medium' });
+  const [modelChoice, setModelChoice] = useState({ providerId: 'agy', modelId: 'gemini-3.8-flash', reasoningEffort: 'high' });
 
   // Form states for MCP
   const [mcpEnabled, setMcpEnabled] = useState(false);
@@ -104,7 +104,13 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
       void fetchStatus(false);
       void window.electronAPI?.getGlobalModelConfig().then((config) => {
         setGlobalModel(config);
-        if (config) setModelChoice({ modelId: config.modelId, reasoningEffort: config.reasoningEffort });
+        if (config) {
+          setModelChoice({
+            providerId: config.providerId || 'agy',
+            modelId: config.modelId || 'gemini-3.8-flash',
+            reasoningEffort: config.reasoningEffort || 'high',
+          });
+        }
       }).catch((error) => toast.error(String(error)));
     }
   }, [isOpen]);
@@ -186,7 +192,9 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
     try {
       const saved = await window.electronAPI.setGlobalModelConfig({
         expectedRevision: globalModel?.configRevision ?? 0,
-        providerId: 'codex', ...modelChoice,
+        providerId: modelChoice.providerId,
+        modelId: modelChoice.modelId,
+        reasoningEffort: modelChoice.reasoningEffort,
       });
       setGlobalModel(saved);
       toast.success('Global Story Atom model saved. Active runs keep their frozen model.');
@@ -335,14 +343,22 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
                     <span>New outline model</span>
                     <select
                       aria-label="Global Story Atom model"
-                      value={modelChoice.modelId}
-                      onChange={(event) => setModelChoice(event.target.value === 'gpt-6-luna'
-                        ? { modelId: 'gpt-6-luna', reasoningEffort: 'low' }
-                        : { modelId: 'gpt-6.1-sol', reasoningEffort: 'medium' })}
+                      value={`${modelChoice.providerId}:${modelChoice.modelId}:${modelChoice.reasoningEffort}`}
+                      onChange={(event) => {
+                        const [p, m, e] = event.target.value.split(':');
+                        setModelChoice({ providerId: p, modelId: m, reasoningEffort: e });
+                      }}
                       style={{ padding: '7px 9px', borderRadius: 7, background: '#111827', color: '#e2e8f0', border: '1px solid rgba(255,255,255,.18)' }}
                     >
-                      <option value="gpt-6.1-sol">Codex · GPT-6.1 Sol · Medium</option>
-                      <option value="gpt-6-luna">Codex · GPT-6 Luna · Low</option>
+                      <option value="agy:gemini-3.8-flash:high">Gemini 3.8 (antigrav cli) · High (Recommended)</option>
+                      <option value="agy:gemini-3.8-flash:medium">Gemini 3.8 (antigrav cli) · Medium</option>
+                      <option value="agy:gemini-3.8-flash:low">Gemini 3.8 (antigrav cli) · Low</option>
+                      <option value="agy:flash:high">Antigravity CLI · Gemini 2.5 Flash · High</option>
+                      <option value="agy:flash:medium">Antigravity CLI · Gemini 2.5 Flash · Medium</option>
+                      <option value="agy:pro:high">Antigravity CLI · Gemini 2.5 Pro · High</option>
+                      <option value="agy:pro:medium">Antigravity CLI · Gemini 2.5 Pro · Medium</option>
+                      <option value="codex:gpt-6.1-sol:medium">Codex · GPT-6.1 Sol · Medium</option>
+                      <option value="codex:gpt-6-luna:low">Codex · GPT-6 Luna · Low</option>
                     </select>
                   </label>
                   <button type="button" onClick={() => void saveGlobalModel()} disabled={isSaving} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid rgba(56,189,248,.35)', background: 'rgba(56,189,248,.12)', color: '#dff4ff', cursor: 'pointer' }}>

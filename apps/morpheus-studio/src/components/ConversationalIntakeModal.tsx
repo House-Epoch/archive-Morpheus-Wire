@@ -117,30 +117,29 @@ export function ConversationalIntakeModal({ onClose, onProjectReady }: Conversat
     }
 
     let targetDir = state.targetDir;
-    if (!targetDir) {
-      const selected = await window.electronAPI.selectDirectory();
-      if (!selected) {
-        toast.error('Please pick a folder to save your project.');
-        return;
-      }
-      targetDir = selected;
-      setState((prev) => ({ ...prev, targetDir: selected }));
-    }
+    const folderName = targetDir
+      ? targetDir.split(/[/\\]/).filter(Boolean).pop() || 'Untitled Project'
+      : (state.premise.trim().split(/\s+/).slice(0, 4).join(' ') || 'Story Project');
 
     setIsProcessing(true);
     setProgressMsg('Scaffolding local project and authoring story world...');
     setProgressPct(15);
 
     try {
-      // 1. Initialize project
-      const folderName = targetDir.split(/[/\\]/).filter(Boolean).pop() || 'Untitled Project';
-      await window.electronAPI.initProject({
-        targetDir,
+      // 1. Initialize project deterministically in projects/
+      const initResult = await window.electronAPI.initProject({
+        targetDir: targetDir || undefined,
         name: folderName,
         scope: state.scope,
         style: state.style,
         prompt: state.premise,
       });
+
+      targetDir = initResult?.targetDir || initResult?.root || targetDir;
+      if (!targetDir) {
+        throw new Error(initResult?.error || 'Failed to initialize project directory.');
+      }
+      setState((prev) => ({ ...prev, targetDir }));
 
       // Listen for progress events
       const cleanup = window.electronAPI.onPipelineProgress((data) => {
@@ -411,13 +410,13 @@ export function ConversationalIntakeModal({ onClose, onProjectReady }: Conversat
                 <div className="truncate pr-3">
                   <span className="text-xs text-zinc-500 block">Local Project Folder:</span>
                   <span className="text-xs font-mono text-zinc-300 truncate">
-                    {state.targetDir || 'No directory selected (will prompt on launch)'}
+                    {state.targetDir || 'Auto (stored in projects/<project_name>)'}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={handleSelectFolder}
-                  className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-white flex items-center gap-1.5 transition-colors shrink-0"
+                  className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-zinc-300 hover:text-white flex items-center gap-1.5 transition-colors shrink-0"
                 >
                   <FolderOpen size={13} />
                   Change

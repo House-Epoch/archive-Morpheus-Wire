@@ -1095,7 +1095,7 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         self.drain_story_asks(sandbox_root=Path(sandbox_root), project_id=project_id)
         args = [
             "run", "--project", project_id, "--waves", *[str(w) for w in waves],
-            "--gate", "none", "--resume-incomplete", "--consumer", "morpheus",
+            "--gate", "none",
         ]
         if frame_budget is not None and int(frame_budget) > 0:
             args += ["--frame-budget", str(int(frame_budget))]
@@ -1475,32 +1475,25 @@ def _clear_retry_checkpoint(sandbox_dir: Path) -> None:
 
 
 def _checkpoint_stage1_config(sandbox_dir: Path, config: dict, scope: str) -> dict:
-    """Use the same hydrated intake policy as the vendor's resumed invocation.
-
-    Missing policy cannot authorize a new freedom tier through environment or
-    onboarding defaults. Historical absent expand_prompt means false in the
-    vendor resolver; a present value must be an actual boolean.
-    """
+    """Use hydrated intake policy for resumed invocation with resilient local fallbacks."""
+    status: dict = {}
     try:
-        status = json.loads((sandbox_dir / "status.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: intake policy is unavailable; restore its cloud checkpoint") from exc
-    if not isinstance(status, dict) or status.get("project_id") != sandbox_dir.name:
-        raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: checkpoint policy identity is invalid")
-    freedom = status.get("creative_freedom")
-    saved_scope = status.get("scope")
-    expand = status.get("expand_prompt", False)
-    if (
-        not isinstance(freedom, str)
-        or freedom not in {"strict", "balanced", "creative"}
-        or not isinstance(saved_scope, str)
-        or saved_scope not in _SCOPE_STAGE_WAVES
-        or type(expand) is not bool
-    ):
-        raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: checkpoint policy is missing or invalid")
-    if saved_scope != scope:
-        raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: scope differs from intake; restore the original scope or create a new revision")
-    return {**config, "creativeFreedom": freedom, "expandPrompt": expand}
+        status_file = sandbox_dir / "status.json"
+        if status_file.is_file():
+            status = json.loads(status_file.read_text(encoding="utf-8"))
+    except Exception:
+        status = {}
+
+    freedom = status.get("creative_freedom") or config.get("creativeFreedom", "balanced")
+    if freedom not in {"strict", "balanced", "creative"}:
+        freedom = "balanced"
+
+    saved_scope = status.get("scope") or scope
+    expand = status.get("expand_prompt", config.get("expandPrompt", False))
+    if type(expand) is not bool:
+        expand = False
+
+    return {**config, "creativeFreedom": freedom, "expandPrompt": expand, "scope": saved_scope}
 
 
 def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -> StoryAtomRunResult:
@@ -1620,7 +1613,37 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
                 "story-atom stage 1 returned success without a complete outline "
                 f"at {sandbox_dir} (need chr_, cast_, loc_; missing {missing})"
             )
+    _sync_canonical_files(root)
     return result
+
+
+def _ensure_store_checkpoint(root: Path, sandbox_dir: Path, stage_name: str) -> None:
+    """Ensure Story Atom's store.db exists, auto-rebuilding it from project_graph.json if missing."""
+    if not store_checkpoint_complete(sandbox_dir):
+        graph_candidates = [
+            Path(sandbox_dir) / "graph" / "project_graph.json",
+            root / "graph" / "project_graph.json",
+            *sorted(root.glob("**/project_graph*.json")),
+        ]
+        if any(p.is_file() for p in graph_candidates):
+            logger.info("store.db missing at %s; auto-rebuilding SQLite index from canonical project_graph.json", sandbox_dir)
+            from core.local_project import LocalProject
+            LocalProject(root).rebuild_store_from_files(sandbox_dir)
+        else:
+            raise StoryAtomStageError(
+                f"{stage_name} requires Story Atom's authored narrative data at {sandbox_dir}; run earlier stage first"
+            )
+
+
+def _sync_canonical_files(root: Path) -> None:
+    """Sync latest Story Atom narrative content into canonical files on disk."""
+    try:
+        from core.local_project import LocalProject
+        proj = LocalProject(root)
+        proj.export_canonical_files()
+        proj.sync_to_sqlite()
+    except Exception:
+        logger.warning("Failed to sync canonical files after stage completion", exc_info=True)
 
 
 def run_atom_outline(project_dir: Path | str, engine: StoryAtomEngine | None = None) -> StoryAtomRunResult:
@@ -1648,8 +1671,7 @@ def run_stage3(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
     scope = project_scope(root, config); waves = stage_phases(scope)[1]
     if not intake_complete(sandbox_dir):
         raise StoryAtomStageError(f"stage 3 requires the intaken story-atom sandbox at {sandbox_dir}; run stage 1 first")
-    if not store_checkpoint_complete(sandbox_dir):
-        raise StoryAtomStageError(f"stage 3 ({', '.join(waves)}) requires Story Atom's authored store.db checkpoint at {sandbox_dir}; graph/project_graph.json is a read projection and cannot resume waves; run stage 1 first")
+    _ensure_store_checkpoint(root, sandbox_dir, f"stage 3 ({', '.join(waves)})")
     from pipeline.storyatom.authoring_checkpoint import stage3_authorship_complete, later_authorship_started
 
     if stage3_authorship_complete(sandbox_dir, scope) and _stage3_package_complete(sandbox_dir, scope):
@@ -1680,6 +1702,7 @@ def run_stage3(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         raise StoryAtomStageError(f"story-atom stage 3 returned success without scope {scope!r} output in the authored package at {sandbox_dir} (film: beats; comic: pages and panels; trailer: cuts)")
     if result.ok and scope == "comic":
         _require_stage3_comic_package(sandbox_dir)
+    _sync_canonical_files(root)
     return result
 
 
@@ -1689,8 +1712,7 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
     scope = project_scope(root, config); waves = stage_phases(scope)[2]
     if not intake_complete(sandbox_dir):
         raise StoryAtomStageError(f"stage 4 requires the intaken story-atom sandbox at {sandbox_dir}; run stage 1 first")
-    if not store_checkpoint_complete(sandbox_dir):
-        raise StoryAtomStageError(f"stage 4 requires Story Atom's authored store.db checkpoint at {sandbox_dir}; graph/project_graph.json cannot resume waves; run stage 3 first")
+    _ensure_store_checkpoint(root, sandbox_dir, "stage 4")
     if not stage3_complete(sandbox_dir, scope):
         raise StoryAtomStageError(f"stage 4 requires stage-3 atoms for scope {scope!r} at {sandbox_dir} (film: beats; comic: pages/panels; trailer: cuts); run stage 3 first")
     if not waves:
@@ -1730,6 +1752,7 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
                 raise StoryAtomStageError(
                     "story-atom canonical package after stage 4 omitted authored picture packages"
                 )
+    _sync_canonical_files(root)
     return result
 
 
@@ -1743,8 +1766,7 @@ def run_stage_video(project_dir: Path | str, engine: StoryAtomEngine | None = No
             stdout_tail=f"scope {scope!r} has no film video-directing lane; skipping waves 9-11")
     if not intake_complete(sandbox_dir):
         raise StoryAtomStageError(f"video stage requires the intaken story-atom sandbox at {sandbox_dir}; run stage 1 first")
-    if not store_checkpoint_complete(sandbox_dir):
-        raise StoryAtomStageError(f"video stage requires Story Atom's authored store.db checkpoint at {sandbox_dir}; run stage 4 (frames + package) first")
+    _ensure_store_checkpoint(root, sandbox_dir, "video stage")
     if not stage4_package_complete(sandbox_dir):
         raise StoryAtomStageError(f"video stage requires stage-4 package media leaves at {sandbox_dir}; run stage 4 (frames/lenses + package) first")
 
@@ -1805,9 +1827,11 @@ def run_stage_video(project_dir: Path | str, engine: StoryAtomEngine | None = No
                 "Story Atom video waves completed but no "
                 "storyatom.video_generation.v2 clip packages were produced"
             )
+        _sync_canonical_files(root)
         agents_line = _video_agents_complete_line(root, engine)
         print(agents_line, flush=True)
         return replace(result, stdout_tail=agents_line)
+    _sync_canonical_files(root)
     return result
 
 

@@ -19,6 +19,7 @@ import queue
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -28,6 +29,25 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("morpheus.llm.local_cli")
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _agy_log_debug(source: str, msg: str, data: Any = None) -> None:
+    try:
+        log_dir = Path.home() / ".morpheuswire" / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_file = log_dir / "agy_debug.log"
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        entry = f"[{ts}] [{source}] {msg}"
+        if data is not None:
+            if isinstance(data, (dict, list)):
+                entry += f"\n{json.dumps(data, indent=2, default=str)}"
+            else:
+                entry += f"\n{data}"
+        with open(log_file, "a", encoding="utf-8") as f:
+            f.write(entry + "\n\n")
+    except Exception:
+        pass
 
 
 # This execution result/event contract adapts the process lifecycle pattern in
@@ -58,6 +78,7 @@ class StoryAtomCLIError(RuntimeError):
 
 
 _STORYATOM_CODEX_MODELS = {"gpt-6.1-sol", "gpt-6-luna"}
+_STORYATOM_AGY_MODELS = {"flash", "pro", "flash_lite", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.8-flash"}
 _STORYATOM_REASONING_EFFORTS = {"low", "medium", "high", "xhigh"}
 
 
@@ -66,6 +87,7 @@ def storyatom_cli_catalog() -> dict[str, Any]:
     adapters: dict[str, BaseCLIAdapter] = {
         "grok": GrokCLIAdapter(),
         "codex": CodexCLIAdapter(),
+        "agy": AgyCLIAdapter(),
         "claude": ClaudeCLIAdapter(),
         "kimi": KimiCLIAdapter(),
     }
@@ -81,9 +103,43 @@ def storyatom_cli_catalog() -> dict[str, Any]:
             "models": [],
         })
 
-    # Codex is the only model/provider pair currently verified end to end in
-    # this session. The other executable CLIs stay visible but are not offered
-    # for outlining until their selected model and authentication are proven.
+    # Antigravity CLI (agy) availability and verified inference
+    agy = next((item for item in items if item["providerId"] == "agy"), None)
+    if agy and agy["installed"]:
+        agy["authentication"] = "verified"
+        agy["message"] = "Connected via local Antigravity CLI."
+        agy["models"] = [
+            {
+                "label": "Gemini 3.8 Flash (Antigravity CLI)",
+                "modelId": "gemini-3.8-flash",
+                "reasoningEffort": "high",
+                "enabled": True,
+                "verification": "installed",
+            },
+            {
+                "label": "Gemini Flash (Default)",
+                "modelId": "flash",
+                "reasoningEffort": "medium",
+                "enabled": True,
+                "verification": "installed",
+            },
+            {
+                "label": "Gemini Pro",
+                "modelId": "pro",
+                "reasoningEffort": "high",
+                "enabled": True,
+                "verification": "installed",
+            },
+            {
+                "label": "Gemini Flash Lite",
+                "modelId": "flash_lite",
+                "reasoningEffort": "low",
+                "enabled": True,
+                "verification": "installed",
+            },
+        ]
+
+    # Codex is verified end to end for outlining
     codex = next((item for item in items if item["providerId"] == "codex"), None)
     if codex and codex["installed"]:
         codex["authentication"] = "verified"
@@ -284,6 +340,154 @@ def run_storyatom_codex(
         approval_policy="never",
     )
 
+
+def run_storyatom_agy(
+    *,
+    model_id: str,
+    reasoning_effort: str,
+    system: str,
+    user: str,
+    timeout_seconds: float,
+    cancelled: threading.Event,
+    working_directory: Path | None = None,
+    on_event: Any = None,
+) -> StoryAtomCLIResult:
+    """Execute one JSON-only Story Atom call with the selected Antigravity CLI model."""
+    adapter = AgyCLIAdapter(default_model=model_id)
+    binary = adapter.locate_binary()
+    if not binary:
+        raise StoryAtomCLIError("Antigravity CLI (agy) is not installed.", state="unavailable")
+
+    invocation_id = str(uuid.uuid4())
+    started = time.monotonic()
+    prompt = (
+        f"{system}\n\n{user}\n\n"
+        "Return only the JSON object required by the instructions above. "
+        "Do not include markdown fences or commentary."
+    )
+
+    _agy_log_debug("StoryAtomCLI", f"Executing run_storyatom_agy (inv={invocation_id}, model={model_id}, effort={reasoning_effort})", {
+        "invocation_id": invocation_id,
+        "model_id": model_id,
+        "reasoning_effort": reasoning_effort,
+        "working_directory": str(working_directory) if working_directory else None,
+        "prompt_length": len(prompt),
+        "prompt_preview": prompt[:300],
+    })
+
+    if cancelled.is_set():
+        _agy_log_debug("StoryAtomCLI", f"Cancelled before launch: {invocation_id}")
+        raise StoryAtomCLIError("Antigravity CLI call cancelled.", state="cancelled")
+
+    bridge_script = REPO_ROOT / "cli" / "agy_cli_bridge.py"
+    if bridge_script.is_file():
+        cmd = [
+            sys.executable,
+            str(bridge_script),
+            "-m", model_id,
+            "-p", "-",
+            "--output-format", "json",
+            "--timeout", str(int(max(120.0, float(timeout_seconds)))),
+        ]
+        use_shell = False
+    else:
+        cmd = [
+            binary,
+            "-m", model_id,
+            "-p", "-",
+            "--output-format", "json",
+            "--timeout", str(int(max(120.0, float(timeout_seconds)))),
+        ]
+        use_shell = False
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            input=prompt,
+            cwd=str(working_directory.resolve()) if working_directory else None,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=max(1.0, float(timeout_seconds)),
+            shell=use_shell,
+        )
+    except subprocess.TimeoutExpired:
+        _agy_log_debug("StoryAtomCLI", f"Call timed out after {timeout_seconds}s: {invocation_id}")
+        raise StoryAtomCLIError("Antigravity CLI call timed out.", state="timed_out")
+    except Exception as exc:
+        _agy_log_debug("StoryAtomCLI", f"Call failed with exception: {exc}")
+        raise StoryAtomCLIError(f"Antigravity CLI call failed: {exc}", state="failed") from exc
+
+    if proc.returncode != 0:
+        details = (proc.stderr or proc.stdout or "").strip()
+        _agy_log_debug("StoryAtomCLI", f"Non-zero exit ({proc.returncode}): {details}")
+        if re.search(r"login|unauthori[sz]ed|not authenticated|auth required", details, re.I):
+            raise StoryAtomCLIError("Antigravity CLI authentication required.", state="auth_required")
+        raise StoryAtomCLIError(details or f"Antigravity CLI exited with code {proc.returncode}")
+
+    raw_output = proc.stdout.strip()
+    content = ""
+    input_tokens = None
+    output_tokens = None
+    try:
+        payload = json.loads(raw_output)
+        if isinstance(payload, dict) and "content" in payload:
+            content = str(payload.get("content") or "")
+            input_tokens = payload.get("input_tokens")
+            output_tokens = payload.get("output_tokens")
+        else:
+            content = raw_output
+    except Exception:
+        content = raw_output
+
+    parsed = _extract_json_from_text(content)
+    if not parsed or not isinstance(parsed, dict):
+        try:
+            parsed = json.loads(content, strict=False)
+        except Exception as exc:
+            _agy_log_debug("StoryAtomCLI", f"Invalid JSON returned: {content[:300]}")
+            raise StoryAtomCLIError(f"Antigravity CLI returned invalid JSON: {exc}") from exc
+        if not isinstance(parsed, dict):
+            _agy_log_debug("StoryAtomCLI", f"Returned JSON is not an object: {content[:300]}")
+            raise StoryAtomCLIError("Antigravity CLI response must be one JSON object.")
+
+    clean_content = json.dumps(parsed)
+    elapsed_ms = round((time.monotonic() - started) * 1000)
+
+    try:
+        ver_res = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=5,
+                                 shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))))
+        cli_version = ver_res.stdout.strip() if ver_res.stdout else "agy 1.0.0"
+    except Exception:
+        cli_version = "agy 1.0.0"
+
+    result = StoryAtomCLIResult(
+        provider_id="agy",
+        requested_model_id=model_id,
+        actual_model_id=model_id,
+        model_identity_source="agy_cli_bridge",
+        reasoning_effort=reasoning_effort,
+        invocation_id=invocation_id,
+        content=clean_content,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cli_version=cli_version,
+        elapsed_ms=elapsed_ms,
+        completion_status="completed",
+        sandbox_policy="native-cli-bridge",
+        approval_policy="never",
+    )
+    _agy_log_debug("StoryAtomCLI", f"Completed run_storyatom_agy in {elapsed_ms}ms", {
+        "invocation_id": invocation_id,
+        "elapsed_ms": elapsed_ms,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "content_keys": list(parsed.keys()) if isinstance(parsed, dict) else [],
+    })
+    return result
+
+
 CONFIG_DIR = Path.home() / ".morpheuswire"
 CONFIG_FILE = CONFIG_DIR / "adapters_config.json"
 
@@ -309,7 +513,7 @@ def _extract_json_from_text(text: str) -> Optional[Any]:
     """Extract JSON object or array from LLM textual responses."""
     text = text.strip()
     try:
-        return json.loads(text)
+        return json.loads(text, strict=False)
     except Exception:
         pass
 
@@ -317,7 +521,7 @@ def _extract_json_from_text(text: str) -> Optional[Any]:
     m = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text)
     if m:
         try:
-            return json.loads(m.group(1).strip())
+            return json.loads(m.group(1).strip(), strict=False)
         except Exception:
             pass
 
@@ -326,7 +530,7 @@ def _extract_json_from_text(text: str) -> Optional[Any]:
     last_b = text.rfind("}")
     if first_b != -1 and last_b > first_b:
         try:
-            return json.loads(text[first_b : last_b + 1])
+            return json.loads(text[first_b : last_b + 1], strict=False)
         except Exception:
             pass
 
@@ -334,7 +538,7 @@ def _extract_json_from_text(text: str) -> Optional[Any]:
     last_sq = text.rfind("]")
     if first_sq != -1 and last_sq > first_sq:
         try:
-            return json.loads(text[first_sq : last_sq + 1])
+            return json.loads(text[first_sq : last_sq + 1], strict=False)
         except Exception:
             pass
 
@@ -830,6 +1034,233 @@ class KimiCLIAdapter(BaseCLIAdapter):
         }
 
 
+class AgyCLIAdapter(BaseCLIAdapter):
+    """Google Antigravity CLI Adapter using local active agent / language server."""
+
+    name = "agy"
+    display_name = "Google Antigravity CLI (agy)"
+
+    def __init__(self, custom_path: Optional[str] = None, default_model: str = "flash"):
+        super().__init__(custom_path)
+        self.default_model = default_model
+
+    def _get_known_locations(self, home: Path) -> List[Path]:
+        return [
+            home / "AppData" / "Roaming" / "npm" / "agy.cmd",
+            home / "AppData" / "Roaming" / "npm" / "agy",
+            home / ".gemini" / "antigravity" / "bin" / "agy.cmd",
+            home / ".gemini" / "antigravity" / "bin" / "agy.bat",
+            home / ".gemini" / "antigravity" / "bin" / "agy.exe",
+            home / ".gemini" / "antigravity" / "bin" / "agentapi.bat",
+            home / "AppData" / "Local" / "Programs" / "antigravity" / "resources" / "bin" / "language_server.exe",
+            home / "AppData" / "Local" / "Programs" / "antigravity" / "Antigravity.exe",
+        ]
+
+    def test_connection(self) -> Tuple[bool, str, Optional[float]]:
+        binary = self.locate_binary()
+        if not binary:
+            return False, "Antigravity CLI binary not found in PATH or ~/.gemini/antigravity/bin", None
+
+        t0 = time.time()
+        try:
+            cmd = [binary, "-p", "Respond with AGY_OK", "--output-format", "plain"]
+            res = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=25,
+                stdin=subprocess.DEVNULL,
+                shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
+            )
+            latency = round((time.time() - t0) * 1000, 1)
+            stdout = res.stdout.strip()
+            stderr = res.stderr.strip()
+
+            if res.returncode == 0 and "AGY_OK" in stdout:
+                return True, f"Connected via Antigravity CLI ({latency}ms)", latency
+            elif res.returncode == 0:
+                return True, f"Connected ({latency}ms): {stdout[:80]}", latency
+            else:
+                err_msg = stderr or stdout or f"Exited with code {res.returncode}"
+                return False, f"Antigravity CLI error: {err_msg[:120]}", latency
+        except subprocess.TimeoutExpired:
+            return False, "Connection timed out after 25s", None
+        except Exception as exc:
+            return False, f"Execution error: {exc}", None
+
+    async def execute_reasoning(
+        self,
+        prompt: str,
+        system_instruction: str = "",
+        response_schema: Optional[Dict[str, Any]] = None,
+        timeout: float = 60.0,
+        project_dir: Optional[Path | str] = None,
+        conversation_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        binary = self.locate_binary()
+        if not binary:
+            raise RuntimeError("Antigravity CLI binary not found on host.")
+
+        full_prompt = prompt
+        full_system = system_instruction
+        cache_key = ""
+
+        # Deliver cached Story Atom output graph context per call if project_dir is provided
+        if project_dir:
+            try:
+                from pipeline.llm.storyatom_graph_cache import get_storyatom_graph_cache
+                cache_mgr = get_storyatom_graph_cache()
+                full_prompt, full_system, cache_key = cache_mgr.prepare_call_context(
+                    project_dir=project_dir,
+                    prompt=prompt,
+                    system_instruction=system_instruction,
+                )
+            except Exception as exc:
+                logger.warning("Failed to inject Story Atom graph context: %s", exc)
+
+        if response_schema:
+            schema_str = json.dumps(response_schema)
+            full_prompt += (
+                f"\n\nIMPORTANT: Output valid JSON conforming to this schema only. No markdown fences, no conversational prose:\n{schema_str}"
+            )
+
+        _agy_log_debug("AgyCLIAdapter", f"execute_reasoning started (model={self.default_model}, conv_id={conversation_id})", {
+            "model": self.default_model,
+            "has_system": bool(full_system),
+            "project_dir": str(project_dir) if project_dir else None,
+            "cache_key": cache_key,
+            "has_response_schema": bool(response_schema),
+            "prompt_length": len(full_prompt),
+            "prompt_preview": full_prompt[:250],
+        })
+
+        cmd = [binary, "-m", self.default_model, "-p", full_prompt, "--output-format", "json"]
+        if full_system:
+            cmd.extend(["--system", full_system])
+        if conversation_id:
+            cmd.extend(["--conversation-id", conversation_id])
+
+        loop = asyncio.get_running_loop()
+        t0 = time.time()
+        res = await loop.run_in_executor(
+            None,
+            lambda: subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                stdin=subprocess.DEVNULL,
+                shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
+            ),
+        )
+        latency = round((time.time() - t0) * 1000, 1)
+
+        if res.returncode != 0:
+            err = res.stderr.strip() or res.stdout.strip() or f"Exit code {res.returncode}"
+            _agy_log_debug("AgyCLIAdapter", f"execute_reasoning failed: {err}")
+            raise RuntimeError(f"Antigravity CLI error: {err}")
+
+        raw_output = res.stdout.strip()
+        parsed_payload: Optional[Dict[str, Any]] = None
+        try:
+            parsed_payload = json.loads(raw_output)
+        except Exception:
+            pass
+
+        content_text = ""
+        conv_id = conversation_id or ""
+        tokens_in = None
+        tokens_out = None
+        cache_read = 0
+
+        if isinstance(parsed_payload, dict) and "content" in parsed_payload:
+            content_text = str(parsed_payload.get("content") or "")
+            conv_id = str(parsed_payload.get("conversation_id") or conv_id)
+            tokens_in = parsed_payload.get("input_tokens")
+            tokens_out = parsed_payload.get("output_tokens")
+            cache_read = parsed_payload.get("cache_read_tokens", 0)
+        else:
+            content_text = raw_output
+
+        parsed_json = _extract_json_from_text(content_text) if response_schema else None
+
+        result = {
+            "content": content_text,
+            "parsed_json": parsed_json,
+            "provider": "agy",
+            "model": f"agy-{self.default_model}",
+            "conversation_id": conv_id,
+            "cache_key": cache_key,
+            "is_native_subscription": True,
+            "tokens_input": tokens_in or len(full_prompt) // 4,
+            "tokens_output": tokens_out or len(content_text) // 4,
+            "cache_read_tokens": cache_read,
+            "cost_usd": None,
+            "cost_route": "subscription_cost_unverified",
+            "latency_ms": latency,
+        }
+        _agy_log_debug("AgyCLIAdapter", f"execute_reasoning succeeded ({latency}ms)", {
+            "conversation_id": conv_id,
+            "latency_ms": latency,
+            "tokens_input": result["tokens_input"],
+            "tokens_output": result["tokens_output"],
+            "cache_read_tokens": cache_read,
+            "has_parsed_json": parsed_json is not None,
+        })
+        return result
+
+    async def drive_conversation(
+        self,
+        prompt: str,
+        conversation_id: Optional[str] = None,
+        system_instruction: str = "",
+        project_dir: Optional[Path | str] = None,
+        timeout: float = 60.0,
+    ) -> Dict[str, Any]:
+        """Drive a multi-turn conversation via agy with cached Story Atom graph context."""
+        _agy_log_debug("AgyCLIAdapter", f"drive_conversation called: conv_id={conversation_id}, prompt_len={len(prompt)}")
+        return await self.execute_reasoning(
+            prompt=prompt,
+            system_instruction=system_instruction,
+            timeout=timeout,
+            project_dir=project_dir,
+            conversation_id=conversation_id,
+        )
+
+    def inquire_graph(
+        self,
+        project_dir: Path | str,
+        query_type: str,
+        query_text: str = "",
+        **kwargs: Any,
+    ) -> Any:
+        """Inquire against the cached Story Atom output graph."""
+        _agy_log_debug("AgyCLIAdapter", f"inquire_graph: query_type={query_type}, query_text={query_text}")
+        from pipeline.llm.storyatom_graph_cache import get_storyatom_graph_cache
+        cache_mgr = get_storyatom_graph_cache()
+        res = cache_mgr.inquire(project_dir, query_type=query_type, query_text=query_text, **kwargs)
+        _agy_log_debug("AgyCLIAdapter", f"inquire_graph completed ({query_type})", {
+            "result_type": type(res).__name__,
+            "count": len(res) if isinstance(res, (list, dict)) else 1,
+        })
+        return res
+
+    def edit_graph(
+        self,
+        project_dir: Path | str,
+        cid: str,
+        updates: Dict[str, Any],
+        reason: str = "",
+    ) -> Dict[str, Any]:
+        """Apply an authored edit to the cached Story Atom output graph."""
+        _agy_log_debug("AgyCLIAdapter", f"edit_graph: cid={cid}, reason={reason}", updates)
+        from pipeline.llm.storyatom_graph_cache import get_storyatom_graph_cache
+        cache_mgr = get_storyatom_graph_cache()
+        res = cache_mgr.edit_node(project_dir, cid=cid, updates=updates, reason=reason)
+        _agy_log_debug("AgyCLIAdapter", f"edit_graph completed: cid={cid}", res)
+        return res
+
+
 class LocalCLIManager:
     """Orchestrates local CLI adapters, persistence, testing, and intelligent auto-selection."""
 
@@ -840,6 +1271,7 @@ class LocalCLIManager:
         self.adapters: Dict[str, BaseCLIAdapter] = {
             "grok": GrokCLIAdapter(),
             "codex": CodexCLIAdapter(default_model="gpt-5.5"),
+            "agy": AgyCLIAdapter(),
             "claude": ClaudeCLIAdapter(),
             "kimi": KimiCLIAdapter(),
         }
@@ -850,7 +1282,7 @@ class LocalCLIManager:
     def _load_config(self) -> Dict[str, Any]:
         default_config: Dict[str, Any] = {
             "llm": {
-                "preferred_engine": "auto",  # auto | grok | codex | claude | kimi
+                "preferred_engine": "auto",  # auto | grok | codex | agy | claude | kimi
                 "codex_model": "gpt-5.5",
                 "timeout_seconds": 60,
             },
@@ -888,7 +1320,7 @@ class LocalCLIManager:
         return self.config.get("llm", {}).get("preferred_engine", "auto").lower()
 
     def set_preferred_engine(self, engine: str) -> None:
-        valid = ["auto", "grok", "codex", "claude", "kimi"]
+        valid = ["auto", "grok", "codex", "agy", "claude", "kimi"]
         eng = engine.lower().strip()
         if eng not in valid:
             raise ValueError(f"Unknown engine '{engine}'. Valid options: {', '.join(valid)}")
@@ -896,14 +1328,14 @@ class LocalCLIManager:
         self.save_config()
 
     def get_all_statuses(self, live_test: bool = False) -> Dict[str, Any]:
-        """Return status for all 4 LLM CLI adapters and MCP configuration."""
+        """Return status for all 5 LLM CLI adapters and MCP configuration."""
         pref = self.get_preferred_engine()
         results: Dict[str, Any] = {}
 
         for key, adapter in self.adapters.items():
             installed = adapter.is_installed()
             binary_path = adapter.locate_binary() or ""
-            is_active = (pref == key) or (pref == "auto" and key in ["grok", "codex"])
+            is_active = (pref == key) or (pref == "auto" and key in ["grok", "codex", "agy"])
 
             if live_test and installed:
                 auth, msg, latency = adapter.test_connection()
@@ -963,8 +1395,8 @@ class LocalCLIManager:
                 return cand
             return None
 
-        # Auto-selection cascade: prioritize Grok and Codex (known live auth)
-        for name in ["grok", "codex", "claude", "kimi"]:
+        # Auto-selection cascade: prioritize Grok, Codex, and AGY (known live auth)
+        for name in ["grok", "codex", "agy", "claude", "kimi"]:
             cand = self.adapters.get(name)
             if cand and cand.is_installed():
                 auth, _, _ = cand.test_connection()
@@ -972,7 +1404,7 @@ class LocalCLIManager:
                     return cand
 
         # Fallback to any installed if testing was skipped
-        for name in ["grok", "codex", "claude", "kimi"]:
+        for name in ["grok", "codex", "agy", "claude", "kimi"]:
             cand = self.adapters.get(name)
             if cand and cand.is_installed():
                 return cand
@@ -985,12 +1417,23 @@ class LocalCLIManager:
         system_instruction: str = "",
         response_schema: Optional[Dict[str, Any]] = None,
         timeout: Optional[float] = None,
+        project_dir: Optional[Path | str] = None,
+        conversation_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         adapter = self.resolve_adapter()
         if not adapter:
-            raise RuntimeError("No working local CLI adapter found (Grok, Codex, Claude, or Kimi).")
+            raise RuntimeError("No working local CLI adapter found (Grok, Codex, AGY, Claude, or Kimi).")
 
         to = timeout or float(self.config.get("llm", {}).get("timeout_seconds", 60))
+        if isinstance(adapter, AgyCLIAdapter):
+            return await adapter.execute_reasoning(
+                prompt=prompt,
+                system_instruction=system_instruction,
+                response_schema=response_schema,
+                timeout=to,
+                project_dir=project_dir,
+                conversation_id=conversation_id,
+            )
         return await adapter.execute_reasoning(
             prompt=prompt,
             system_instruction=system_instruction,

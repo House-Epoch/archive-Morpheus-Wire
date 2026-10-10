@@ -369,10 +369,10 @@ REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
 ENABLE_MANIFEST_QUEUE = os.getenv("MORPHEUSWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
 LOCAL_PIPELINE_EXECUTION = str(
-    os.getenv("MORPHEUSWIRE_LOCAL_PIPELINE_EXECUTION") or ""
+    os.getenv("MORPHEUSWIRE_LOCAL_PIPELINE_EXECUTION", "1") or "1"
 ).strip().lower() in {"1", "true", "yes", "on"}
 LOCAL_PIPELINE_SYNC_TO_SUPABASE = str(
-    os.getenv("MORPHEUSWIRE_LOCAL_PIPELINE_SYNC_TO_SUPABASE") or ""
+    os.getenv("MORPHEUSWIRE_LOCAL_PIPELINE_SYNC_TO_SUPABASE", "0") or "0"
 ).strip().lower() in {"1", "true", "yes", "on"}
 QUEUE_EXECUTION_MODE_LABEL = "local_subprocess" if LOCAL_PIPELINE_EXECUTION else "queue"
 _PROJECT_WORKERS_READ_TIMEOUT_SECONDS = max(

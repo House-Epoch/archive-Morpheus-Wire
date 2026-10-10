@@ -1,5 +1,8 @@
 import path from "path"
 import { fileURLToPath } from "node:url"
+import { spawn } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vitest/config"
 import { loadEnv } from "vite"
@@ -30,7 +33,6 @@ const APP_COMMIT = (
 // it would send every route to the gateway and the dev server would stop
 // serving the app at all.
 const PROXY_PATHS = [
-  '/auth',
   '/bridge',
   '/runtime',
   '/api',
@@ -42,9 +44,210 @@ const PROXY_PATHS = [
   '/ops',
   '/diagnostics',
   '/metrics',
-  '/share',
   '/version',
 ];
+
+function findPython() {
+  const repoRoot = path.resolve(__dirname, '../..');
+  const venvPython = path.join(repoRoot, '.venv', 'Scripts', 'python.exe');
+  if (fs.existsSync(venvPython)) return venvPython;
+  return 'python';
+}
+
+function runPythonJson(args: string[], cwd?: string): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const repoRoot = path.resolve(__dirname, '../..');
+    const python = findPython();
+    const proc = spawn(python, args, { cwd: cwd || repoRoot, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' } });
+    let stdout = '';
+    let stderr = '';
+    proc.stdout.on('data', (d: Buffer | string) => { stdout += d.toString(); });
+    proc.stderr.on('data', (d: Buffer | string) => { stderr += d.toString(); });
+    proc.on('close', (code: number | null) => {
+      try {
+        resolve(JSON.parse(stdout));
+      } catch {
+        if (code === 0) resolve({ ok: true, raw: stdout });
+        else reject(new Error(stderr || stdout || `Exited with code ${code}`));
+      }
+    });
+  });
+}
+
+function localWorkspacePlugin() {
+  const repoRoot = path.resolve(__dirname, '../..');
+  const LOCAL_WORKSPACE_DB = process.env.MORPHEUS_LOCAL_WORKSPACE_DB || path.join(os.homedir(), '.morpheuswire', 'local_workspace.sqlite3');
+
+  async function handleLocalIpc(channel: string, args: any = {}): Promise<any> {
+    if (channel === 'adapters:getStatus') {
+      return runPythonJson(['-m', 'cli.morpheus_cli', 'adapters', 'status', '--json']);
+    }
+    if (channel === 'adapters:testLLM') {
+      const eng = args.engine || args[0] || 'agy';
+      return runPythonJson(['-m', 'cli.morpheus_cli', 'adapters', 'test-llm', eng, '--json']);
+    }
+    if (channel === 'adapters:setLLM') {
+      const eng = args.engine || args[0] || 'auto';
+      return runPythonJson(['-m', 'cli.morpheus_cli', 'adapters', 'set-llm', eng, '--json']);
+    }
+    if (channel === 'outline:getGlobalModelConfig') {
+      return runPythonJson(['-B', '-m', 'core.local_workspace_registry', '--database', LOCAL_WORKSPACE_DB, 'get-global-model-config']);
+    }
+    if (channel === 'outline:setGlobalModelConfig') {
+      const p = args;
+      return runPythonJson(['-B', '-m', 'core.local_workspace_registry', '--database', LOCAL_WORKSPACE_DB, 'set-global-model-config',
+        '--provider-id', p.providerId, '--model-id', p.modelId, '--reasoning-effort', p.reasoningEffort, '--expected-revision', String(p.expectedRevision ?? 0)]);
+    }
+    if (channel === 'outline:getRunState') {
+      return runPythonJson(['-B', '-m', 'core.local_workspace_registry', '--database', LOCAL_WORKSPACE_DB, 'get-outline-run-state', '--project-path', String(args.projectDir || '')]);
+    }
+    if (channel === 'project:listLocal') {
+      const dbList = await runPythonJson(['-B', '-m', 'core.local_workspace_registry', '--database', LOCAL_WORKSPACE_DB, 'list']).catch(() => []);
+      const projects = [];
+      const found = new Set();
+      if (Array.isArray(dbList)) {
+        for (const item of dbList) {
+          if (item?.projectPath && fs.existsSync(item.projectPath)) {
+            found.add(path.resolve(item.projectPath).toLowerCase());
+            try {
+              const insp = await runPythonJson(['-B', '-m', 'core.project_identity', '--batch', '--', item.projectPath]);
+              if (insp?.items?.[0]?.outcome === 'ok') {
+                const snap = await runPythonJson(['-B', '-m', 'cli.morpheus_cli', 'workspace', item.projectPath]);
+                if (snap?.project) projects.push(snap.project);
+              }
+            } catch {}
+          }
+        }
+      }
+      const scanDirs = [
+        path.join(repoRoot, 'projects'),
+        path.join(repoRoot, 'scratch'),
+        path.join(repoRoot, 'output'),
+      ];
+      for (const base of scanDirs) {
+        if (fs.existsSync(base)) {
+          try {
+            const entries = fs.readdirSync(base, { withFileTypes: true });
+            for (const ent of entries) {
+              if (ent.isDirectory()) {
+                const candidate = path.join(base, ent.name);
+                const resolved = path.resolve(candidate).toLowerCase();
+                if (!found.has(resolved) && (fs.existsSync(path.join(candidate, 'project.json')) || fs.existsSync(path.join(candidate, 'project_manifest.json')))) {
+                  found.add(resolved);
+                  try {
+                    const snap = await runPythonJson(['-B', '-m', 'cli.morpheus_cli', 'workspace', candidate]);
+                    if (snap?.project) projects.push(snap.project);
+                  } catch {}
+                }
+              }
+            }
+          } catch {}
+        }
+      }
+      return projects;
+    }
+    if (channel === 'project:read') {
+      const pDir = args.projectDir || args[0];
+      const res = await runPythonJson(['-B', '-m', 'core.project_identity', '--batch', '--', pDir]);
+      return res?.items?.[0] || { outcome: 'error', message: 'Failed to inspect identity' };
+    }
+    if (channel === 'project:workspace') {
+      const pDir = args.projectDir || args[0];
+      return runPythonJson(['-B', '-m', 'cli.morpheus_cli', 'workspace', pDir]);
+    }
+    if (channel === 'project:init') {
+      const initArgs = ['-m', 'cli.morpheus_cli', 'init'];
+      if (args?.targetDir && args.targetDir !== 'undefined' && args.targetDir !== 'null') {
+        initArgs.push(args.targetDir);
+      }
+      initArgs.push(
+        '--name', args?.name || 'Untitled',
+        '--scope', args?.scope || 'film',
+        '--style', args?.style || 'live_clear',
+        '--json'
+      );
+      if (args?.prompt) initArgs.push('--prompt', args.prompt);
+      const res = await runPythonJson(initArgs);
+      if (res && (res.root || res.targetDir)) {
+        return { ok: true, targetDir: res.root || res.targetDir, ...res };
+      }
+      return res;
+    }
+    if (channel === 'pipeline:runStage') {
+      const pArgs = ['-m', 'cli.morpheus_cli', 'run', args.projectDir, '--stage', args.stage, '--json'];
+      return runPythonJson(pArgs);
+    }
+    if (channel === 'settings:get') {
+      return runPythonJson(['-m', 'cli.morpheus_cli', 'settings', 'get', '--json']);
+    }
+    if (channel === 'settings:save') {
+      const sFile = process.env.MORPHEUS_SETTINGS_FILE || path.join(os.homedir(), '.morpheuswire', 'settings.json');
+      fs.mkdirSync(path.dirname(sFile), { recursive: true });
+      fs.writeFileSync(sFile, JSON.stringify(args, null, 2), 'utf8');
+      return { ok: true, path: sFile };
+    }
+    if (channel === 'settings:openFile') {
+      const sFile = process.env.MORPHEUS_SETTINGS_FILE || path.join(os.homedir(), '.morpheuswire', 'settings.json');
+      if (process.platform === 'win32') {
+        spawn('explorer.exe', ['/select,', sFile]);
+      }
+      return { ok: true, path: sFile };
+    }
+    if (channel === 'servers:relaunch') {
+      const relaunchScript = path.join(repoRoot, 'bin', 'relaunch-servers.ps1');
+      setTimeout(() => {
+        try {
+          spawn('powershell.exe', [
+            '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+            '-File', relaunchScript, '-OnlyServers', '-Quiet'
+          ], { cwd: repoRoot, detached: true, stdio: 'ignore' }).unref();
+        } catch (e) {
+          console.error('Failed to trigger background relaunch:', e);
+        }
+      }, 350);
+      return { ok: true, relaunching: true };
+    }
+    if (channel === 'servers:getStatus') {
+      const sFile = process.env.MORPHEUS_SETTINGS_FILE || path.join(os.homedir(), '.morpheuswire', 'settings.json');
+      return {
+        vite: { port: 5173, up: true, url: 'http://localhost:5173' },
+        sidecar: { port: 8002, enabled: false, up: false, url: 'http://127.0.0.1:8002' },
+        settingsPath: sFile
+      };
+    }
+    return { ok: false, error: `Unknown channel ${channel}` };
+  }
+
+  return {
+    name: 'local-workspace-plugin',
+    configureServer(server: any) {
+      server.middlewares.use('/api/client-errors', (_req: any, res: any) => {
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ ok: true, local: true }));
+      });
+      server.middlewares.use('/local-dev-ipc', async (req: any, res: any) => {
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          return res.end('Method Not Allowed');
+        }
+        let body = '';
+        req.on('data', (chunk: Buffer | string) => { body += chunk; });
+        req.on('end', async () => {
+          try {
+            const payload = JSON.parse(body || '{}');
+            const result = await handleLocalIpc(payload.channel, payload.args);
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify(result));
+          } catch (err: any) {
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: String(err?.message || err) }));
+          }
+        });
+      });
+    },
+  };
+}
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -77,7 +280,7 @@ export default defineConfig(({ mode }) => {
 
   return {
   base: process.env.MORPHEUS_VITE_BASE ?? '/',
-  plugins: [react()],
+  plugins: [react(), localWorkspacePlugin()],
   define: {
     __APP_COMMIT__: JSON.stringify(APP_COMMIT),
     // Log deep-link template used by WorkerOverlay CID badges (Task 3.2).
@@ -163,17 +366,13 @@ export default defineConfig(({ mode }) => {
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('react-joyride') || id.includes('react-floater') || id.includes('@gilbarbara'))
             return 'vendor-tour';
-          if (id.includes('@supabase')) return 'vendor-supabase';
           if (id.includes('@radix-ui')) return 'vendor-radix';
           if (id.includes('framer-motion') || id.includes('motion-dom') || id.includes('motion-utils'))
             return 'vendor-motion';
           if (id.includes('lucide-react')) return 'vendor-icons';
           if (id.includes('zustand') || id.includes('immer')) return 'vendor-state';
-          // Charts and Stripe are only needed by lazily loaded surfaces
-          // (billing, admin console); keep them out of the shared vendor
-          // chunk that every visitor downloads before sign-in (audit F-1).
+          // Charts are only needed by lazily loaded analytics/reporting surfaces.
           if (id.includes('recharts') || id.includes('/d3-') || id.includes('victory-vendor')) return 'vendor-charts';
-          if (id.includes('@stripe')) return 'vendor-stripe';
           return 'vendor';
         },
       },

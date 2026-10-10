@@ -85,7 +85,7 @@ async def test_bidirectional_driver_local_cli_routing():
         "cost_route": "local_cli_grok",
     })
 
-    with patch.dict(driver.cli_manager.adapters, {"grok": mock_adapter}), patch.object(driver.cli_manager, "resolve_adapter", return_value=mock_adapter):
+    with patch.dict(driver.cli_manager.adapters, {"grok": mock_adapter}), patch.object(driver.cli_manager, "resolve_adapter", return_value=mock_adapter), patch.object(driver.cli_manager, "get_preferred_engine", return_value="auto"):
         req = ReasoningRequest(prompt="Generate a title and rating", response_schema={"type": "object"})
         resp = await driver.execute_reasoning(req)
 

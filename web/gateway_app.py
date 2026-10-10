@@ -2353,25 +2353,27 @@ except Exception as _idempotency_exc:  # pragma: no cover - defensive import gua
 # CORS so its routes inherit the same headers policy the rest of the
 # gateway uses. Import is lazy-safe — the router module only imports from
 # web_gateway inside its helpers, so this is a one-way dependency.
-try:
-    from web.admin_console_api import admin_router as _admin_console_admin_router
-    from web.admin_console_api import router as _admin_console_router
+if auth_enabled():
+    try:
+        from web.admin_console_api import admin_router as _admin_console_admin_router
+        from web.admin_console_api import router as _admin_console_router
 
-    app.include_router(_admin_console_router)
-    app.include_router(_admin_console_admin_router)
-except Exception as _tc_exc:  # pragma: no cover - defensive import guard
-    logging.getLogger("gateway").warning(
-        "admin_console_router_import_failed: %s", _tc_exc
-    )
+        app.include_router(_admin_console_router)
+        app.include_router(_admin_console_admin_router)
+    except Exception as _tc_exc:  # pragma: no cover - defensive import guard
+        logging.getLogger("gateway").warning(
+            "admin_console_router_import_failed: %s", _tc_exc
+        )
 
 # Economy API router (credit balance, tiers, packs, transactions, estimates).
-try:
-    from web.economy_api import router as _economy_router
-    app.include_router(_economy_router)
-except Exception as _econ_exc:  # pragma: no cover - defensive import guard
-    logging.getLogger("gateway").warning(
-        "economy_router_import_failed: %s", _econ_exc
-    )
+if auth_enabled():
+    try:
+        from web.economy_api import router as _economy_router
+        app.include_router(_economy_router)
+    except Exception as _econ_exc:  # pragma: no cover - defensive import guard
+        logging.getLogger("gateway").warning(
+            "economy_router_import_failed: %s", _econ_exc
+        )
 
 # RFC 7807 Problem Details — consistent error response format across all
 # endpoints. Handles HTTPException, RequestValidationError, and unhandled
@@ -3054,20 +3056,22 @@ def _alpha_feedback_dependencies() -> _alpha_feedback_routes.AlphaFeedbackRouteD
     )
 
 
-_alpha_feedback_routes.register_alpha_feedback_routes(app, _alpha_feedback_dependencies)
-_alpha_access_routes.register_alpha_access_routes(app, _alpha_access_dependencies)
-_gateway_auth.register_gateway_auth_routes(app, _gateway_auth_dependencies)
-_gateway_profile.register_gateway_profile_routes(app, _gateway_profile_dependencies)
+if auth_enabled():
+    _alpha_feedback_routes.register_alpha_feedback_routes(app, _alpha_feedback_dependencies)
+    _alpha_access_routes.register_alpha_access_routes(app, _alpha_access_dependencies)
+    _gateway_auth.register_gateway_auth_routes(app, _gateway_auth_dependencies)
+    _gateway_profile.register_gateway_profile_routes(app, _gateway_profile_dependencies)
+    _gateway_public.register_gateway_public_routes(app, _gateway_public_dependencies)
+    _gateway_privacy.register_privacy_routes(app, _gateway_privacy_dependencies)
+    _gateway_share_links.register_gateway_share_link_routes(app, _gateway_share_link_dependencies)
+
 _gateway_diagnostics.register_diagnostics_routes(app)
-_gateway_public.register_gateway_public_routes(app, _gateway_public_dependencies)
 _gateway_bridge_state.register_gateway_bridge_state_routes(app, _gateway_bridge_state_dependencies)
 _gateway_bridge_leases.register_gateway_bridge_lease_routes(app, _gateway_bridge_lease_dependencies)
 _gateway_bridge_jobs.register_gateway_bridge_job_routes(app, _gateway_bridge_job_dependencies)
 _gateway_bridge_covers.register_gateway_bridge_cover_routes(app, _gateway_bridge_cover_dependencies)
 _gateway_bridge_media.register_gateway_bridge_media_routes(app, _gateway_bridge_media_dependencies)
 _gateway_bridge_projects.register_gateway_bridge_project_routes(app, _gateway_bridge_project_dependencies)
-_gateway_privacy.register_privacy_routes(app, _gateway_privacy_dependencies)
-_gateway_share_links.register_gateway_share_link_routes(app, _gateway_share_link_dependencies)
 from web.routes.media_tools import register_media_tools_routes as _register_media_tools_routes
 from pipeline.agent.operations.media_tools.sidecar import install_runtime_backend_resolver as _install_media_tools_runtime_backend_resolver
 _install_media_tools_runtime_backend_resolver(ensure_runtime_backend)

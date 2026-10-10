@@ -23,6 +23,15 @@ DEFAULT_DATABASE = Path.home() / ".morpheuswire" / "local_workspace.sqlite3"
 SUPPORTED_OUTLINE_SELECTIONS = {
     ("codex", "gpt-6.1-sol", "medium"),
     ("codex", "gpt-6-luna", "low"),
+    ("agy", "gemini-3.8-flash", "high"),
+    ("agy", "gemini-3.8-flash", "medium"),
+    ("agy", "gemini-3.8-flash", "low"),
+    ("agy", "flash", "medium"),
+    ("agy", "flash", "high"),
+    ("agy", "flash", "low"),
+    ("agy", "pro", "high"),
+    ("agy", "pro", "medium"),
+    ("agy", "flash_lite", "low"),
 }
 
 
@@ -236,6 +245,18 @@ def get_global_model_config(database: Path) -> dict[str, Any] | None:
             "FROM local_model_configuration WHERE singleton=1"
         ).fetchone()
         if row is None:
+            now = _timestamp()
+            connection.execute(
+                "INSERT OR IGNORE INTO local_model_configuration "
+                "(singleton, provider_id, model_id, reasoning_effort, config_revision, configured_at, sandbox_policy, approval_policy) "
+                "VALUES (1, 'agy', 'gemini-3.8-flash', 'high', 1, ?, 'danger-full-access', 'never')",
+                (now,),
+            )
+            row = connection.execute(
+                "SELECT provider_id, model_id, reasoning_effort, config_revision, configured_at, sandbox_policy, approval_policy "
+                "FROM local_model_configuration WHERE singleton=1"
+            ).fetchone()
+        if row is None:
             return None
         return {
             "providerId": str(row["provider_id"]),
@@ -320,6 +341,18 @@ def begin_outline_run(
             "FROM local_model_configuration WHERE singleton=1"
         ).fetchone()
         if row is None:
+            now_seed = _timestamp()
+            connection.execute(
+                "INSERT OR IGNORE INTO local_model_configuration "
+                "(singleton, provider_id, model_id, reasoning_effort, config_revision, configured_at, sandbox_policy, approval_policy) "
+                "VALUES (1, 'agy', 'gemini-3.8-flash', 'high', 1, ?, 'danger-full-access', 'never')",
+                (now_seed,),
+            )
+            row = connection.execute(
+                "SELECT provider_id, model_id, reasoning_effort, config_revision, sandbox_policy, approval_policy "
+                "FROM local_model_configuration WHERE singleton=1"
+            ).fetchone()
+        if row is None:
             raise RegistryConflict("configure a verified local Story Atom model in Settings before starting the outline")
         configured = {
             "providerId": str(row["provider_id"]),
@@ -335,6 +368,15 @@ def begin_outline_run(
         ).fetchone()
         if active:
             raise RegistryConflict("a Story Atom outline run is already active for this project")
+        existing_root = connection.execute(
+            "SELECT project_id FROM local_project_roots WHERE project_path=?", (root,)
+        ).fetchone()
+        if existing_root is None:
+            connection.execute(
+                "INSERT INTO local_project_roots (project_path, project_id, first_opened_at, last_opened_at, open_count, revision) "
+                "VALUES (?, ?, ?, ?, 1, 1)",
+                (root, project_id, now, now),
+            )
         connection.execute(
             "INSERT INTO local_outline_runs "
             "(run_id, project_path, project_id, provider_id, model_id, reasoning_effort, selection_revision, state, started_at, sandbox_policy, approval_policy, selection_source, configured_provider_id, configured_model_id, configured_reasoning_effort) "

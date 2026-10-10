@@ -12,7 +12,7 @@
 // which sign-out scope the Studio uses. They are pure so the policy is
 // testable without mounting the app.
 
-import type { AuthChangeEvent } from '@supabase/supabase-js';
+export type AuthChangeEvent = 'SIGNED_IN' | 'SIGNED_OUT' | 'USER_UPDATED' | 'USER_DELETED' | 'PASSWORD_RECOVERY' | 'TOKEN_REFRESHED' | 'INITIAL_SESSION' | string;
 
 export type SessionLossReason = 'signed_out_elsewhere' | 'refresh_failed';
 

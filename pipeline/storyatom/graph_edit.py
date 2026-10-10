@@ -148,6 +148,14 @@ def apply_graph_edit(
         tmp.unlink(missing_ok=True)
         raise GraphEditError(f"could not write {path}: {exc}") from exc
 
+    try:
+        from core.local_project import LocalProject
+        lp = LocalProject(project_dir)
+        lp.export_canonical_files()
+        lp.rebuild_all_indexes()
+    except Exception:
+        LOGGER.warning("Could not sync canonical files and rebuild indexes after graph edit", exc_info=True)
+
     LOGGER.info(
         "story_graph_edited path=%s backup=%s actor=%s reason=%s cids=%s",
         path,

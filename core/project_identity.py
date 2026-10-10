@@ -415,39 +415,47 @@ def inspect_project_directory(
             alias = _identifier(
                 cloud.get("projectId"), file=_CLOUD_MANIFEST
             )
-            if not alias.startswith(_SCAFFOLD_PREFIX):
+            if alias.startswith(_SCAFFOLD_PREFIX):
+                # Strip precisely one proven scaffold prefix.
+                project_id = _identifier(
+                    alias[len(_SCAFFOLD_PREFIX):],
+                    file=_CLOUD_MANIFEST,
+                )
+                if root.name != project_id:
+                    raise _InspectionProblem(
+                        "project_directory_identity_conflict",
+                        file=_CLOUD_MANIFEST,
+                        outcome="conflict",
+                    )
+                if local_id is not None and local_id != project_id:
+                    raise _InspectionProblem(
+                        "project_manifest_identity_conflict",
+                        file=_LOCAL_MANIFEST,
+                        outcome="conflict",
+                    )
+
+                manifest = cloud
+                manifest_file = _CLOUD_MANIFEST
+                format_name = "project_manifest"
+                expected_onboarding_id = alias
+                name = _display_name(
+                    cloud.get("projectName"),
+                    (onboarding or {}).get("projectName"),
+                    project_id,
+                )
+            elif local is not None and local_id == alias:
+                project_id = local_id
+                alias = None
+                manifest = local
+                manifest_file = _LOCAL_MANIFEST
+                format_name = "project_json"
+                expected_onboarding_id = project_id
+                name = _display_name(local.get("name"), cloud.get("projectName"), project_id)
+            else:
                 raise _InspectionProblem(
                     "project_manifest_identity_unsupported",
                     file=_CLOUD_MANIFEST,
                 )
-
-            # Strip precisely one proven scaffold prefix.
-            project_id = _identifier(
-                alias[len(_SCAFFOLD_PREFIX):],
-                file=_CLOUD_MANIFEST,
-            )
-            if root.name != project_id:
-                raise _InspectionProblem(
-                    "project_directory_identity_conflict",
-                    file=_CLOUD_MANIFEST,
-                    outcome="conflict",
-                )
-            if local_id is not None and local_id != project_id:
-                raise _InspectionProblem(
-                    "project_manifest_identity_conflict",
-                    file=_LOCAL_MANIFEST,
-                    outcome="conflict",
-                )
-
-            manifest = cloud
-            manifest_file = _CLOUD_MANIFEST
-            format_name = "project_manifest"
-            expected_onboarding_id = alias
-            name = _display_name(
-                cloud.get("projectName"),
-                (onboarding or {}).get("projectName"),
-                project_id,
-            )
         else:
             assert local is not None and local_id is not None
             project_id = local_id

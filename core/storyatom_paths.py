@@ -37,6 +37,12 @@ def find_story_atom_sandbox(project_dir: Path | str) -> Path | None:
                     newest = max(newest, path_stat(path).st_mtime)
             except OSError:
                 continue
+        store_path = child / "store.db"
+        try:
+            if path_is_file(store_path):
+                newest = max(newest, path_stat(store_path).st_mtime)
+        except OSError:
+            pass
         try:
             graph_is_dir = path_is_dir(graph)
         except OSError:
@@ -70,6 +76,9 @@ def find_story_atom_sandbox(project_dir: Path | str) -> Path | None:
         if modified > 0:
             candidates.append((modified, child))
     if not candidates:
+        dir_children = [c for c in children if path_is_dir(c)]
+        if dir_children:
+            return dir_children[-1]
         return None
     return max(candidates, key=lambda candidate: candidate[0])[1]
 
@@ -81,12 +90,18 @@ def resolve_story_atom_graph_path(project_dir: Path | str) -> Path | None:
     readable non-empty project graph.  This mirrors the historical selection
     rule while making it available to lower layers without an upward import.
     """
+    candidates: list[Path] = []
     sandbox = find_story_atom_sandbox(project_dir)
-    if sandbox is None:
-        return None
-    graph_dir = sandbox / "graph"
-    candidates = [graph_dir / "project_graph.json"]
-    candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
+    if sandbox is not None:
+        graph_dir = sandbox / "graph"
+        candidates.append(graph_dir / "project_graph.json")
+        candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
+
+    # Canonical project root graph
+    canonical_graph = Path(project_dir) / "graph" / "project_graph.json"
+    if canonical_graph not in candidates:
+        candidates.append(canonical_graph)
+
     fallback: Path | None = None
     for path in candidates:
         if not path_is_file(path):

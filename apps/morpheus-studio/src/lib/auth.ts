@@ -1,4 +1,5 @@
-import { createClient, type AuthChangeEvent, type SupabaseClient } from '@supabase/supabase-js';
+export type SupabaseClient = any;
+export type AuthChangeEvent = string;
 import type {
   AuthBootstrapPayload,
   AuthEmailLookup,
@@ -7,8 +8,6 @@ import type {
   PrivacyPreferences,
 } from '../types/auth';
 
-let cachedConfigKey = '';
-let cachedClient: SupabaseClient | null = null;
 
 // Auth-gate requests block the full-screen loader (App.tsx flips
 // loadingConfig / loadingBootstrap around them). A bare fetch() has no
@@ -313,21 +312,22 @@ export async function recordImprovementPreference(
   }
 }
 
-export function createBrowserSupabaseClient(config: AuthRuntimeConfig): SupabaseClient {
-  const cacheKey = `${config.supabaseUrl}::${config.supabaseAnonKey}`;
-  if (cachedClient && cachedConfigKey === cacheKey) {
-    return cachedClient;
-  }
-
-  cachedConfigKey = cacheKey;
-  cachedClient = createClient(config.supabaseUrl, config.supabaseAnonKey, {
+export function createBrowserSupabaseClient(_config?: AuthRuntimeConfig): SupabaseClient {
+  return {
     auth: {
-      autoRefreshToken: true,
-      detectSessionInUrl: true,
-      persistSession: true,
+      refreshSession: async () => ({ data: { session: null }, error: null }),
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
+      getSession: async () => ({ data: { session: null }, error: null }),
+      signOut: async () => ({ error: null }),
     },
-  });
-  return cachedClient;
+    channel: () => ({
+      on: () => ({ subscribe: () => {} }),
+      subscribe: () => {},
+    }),
+    realtime: {
+      setAuth: async () => {},
+    },
+  };
 }
 
 export function isPasswordRecoveryEvent(event: AuthChangeEvent) {

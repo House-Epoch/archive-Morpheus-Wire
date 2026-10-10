@@ -17,7 +17,12 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from pipeline.llm.local_cli_adapters import StoryAtomCLIError, run_storyatom_codex
+from pipeline.llm.local_cli_adapters import (
+    StoryAtomCLIError,
+    _agy_log_debug,
+    run_storyatom_agy,
+    run_storyatom_codex,
+)
 
 logger = logging.getLogger("morpheus.llm.storyatom_cli_gateway")
 MAX_BODY_BYTES = 16 * 1024 * 1024
@@ -123,20 +128,43 @@ class StoryAtomCLIGateway:
                     "provider_call_started run_id=%s invocation_id=%s provider_id=%s model_id=%s stage=story_atom_outline",
                     owner.run_id, call_id, owner.provider_id, owner.model_id,
                 )
+                _agy_log_debug("StoryAtomCLIGateway", f"Gateway received chat request (run_id={owner.run_id}, call_id={call_id})", {
+                    "provider_id": owner.provider_id,
+                    "model_id": owner.model_id,
+                    "reasoning_effort": owner.reasoning_effort,
+                    "user_parts_count": len(user_parts),
+                    "user_text_len": sum(len(p) for p in user_parts),
+                })
                 try:
-                    if owner.provider_id != "codex":
+                    if owner.provider_id == "codex":
+                        result = run_storyatom_codex(
+                            model_id=owner.model_id,
+                            reasoning_effort=str(request.get("reasoning_effort") or owner.reasoning_effort),
+                            system=system,
+                            user="\n\n".join(user_parts),
+                            timeout_seconds=owner.call_timeout_seconds,
+                            cancelled=threading.Event(),
+                            working_directory=Path(owner.working_directory) if owner.working_directory else None,
+                        )
+                    elif owner.provider_id in ("agy", "antigravity"):
+                        result = run_storyatom_agy(
+                            model_id=owner.model_id,
+                            reasoning_effort=str(request.get("reasoning_effort") or owner.reasoning_effort),
+                            system=system,
+                            user="\n\n".join(user_parts),
+                            timeout_seconds=owner.call_timeout_seconds,
+                            cancelled=threading.Event(),
+                            working_directory=Path(owner.working_directory) if owner.working_directory else None,
+                        )
+                    else:
                         raise StoryAtomCLIError(f"Story Atom CLI provider {owner.provider_id!r} is not enabled.", state="unavailable")
-                    result = run_storyatom_codex(
-                        model_id=owner.model_id,
-                        reasoning_effort=str(request.get("reasoning_effort") or owner.reasoning_effort),
-                        system=system,
-                        user="\n\n".join(user_parts),
-                        timeout_seconds=owner.call_timeout_seconds,
-                        cancelled=threading.Event(),
-                        working_directory=Path(owner.working_directory) if owner.working_directory else None,
-                    )
+                    _agy_log_debug("StoryAtomCLIGateway", f"Gateway provider call succeeded (call_id={call_id})", {
+                        "elapsed_ms": result.elapsed_ms,
+                        "invocation_id": result.invocation_id,
+                        "content_preview": result.content[:200],
+                    })
                     try:
-                        json.loads(result.content)
+                        json.loads(result.content, strict=False)
                     except json.JSONDecodeError as exc:
                         raise StoryAtomCLIError(f"Selected CLI returned invalid JSON: {exc}") from exc
                     usage = {
@@ -178,6 +206,8 @@ class StoryAtomCLIGateway:
                 except StoryAtomCLIError as exc:
                     code = {"auth_required": 401, "unavailable": 503, "cancelled": 499, "timed_out": 504}.get(exc.state, 422)
                     self._send(code, {"error": {"message": str(exc), "state": exc.state, "run_id": owner.run_id, "invocation_id": call_id}})
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    logger.warning("storyatom_cli_gateway client disconnected before response could be sent run_id=%s invocation_id=%s", owner.run_id, call_id)
                 except Exception as exc:  # noqa: BLE001 - preserve a typed local failure
                     logger.exception("storyatom_cli_gateway_call_failed run_id=%s invocation_id=%s", owner.run_id, call_id)
                     self._send(502, {"error": {"message": f"Selected CLI call failed: {type(exc).__name__}", "run_id": owner.run_id, "invocation_id": call_id}})

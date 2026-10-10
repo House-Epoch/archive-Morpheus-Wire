@@ -31,7 +31,10 @@ from core.local_project import LocalProject
 
 def cmd_init(args: argparse.Namespace) -> int:
     """Initialize a new local Morpheus project."""
-    target_dir = Path(args.target_dir).resolve()
+    target_dir = None
+    if args.target_dir and str(args.target_dir).strip().lower() not in ("none", "null", "undefined", "auto", ""):
+        target_dir = Path(args.target_dir).resolve()
+
     script_text = ""
     if args.script:
         script_path = Path(args.script).resolve()
@@ -42,7 +45,7 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     project = LocalProject.initialize(
         target_dir=target_dir,
-        name=args.name or target_dir.name,
+        name=args.name or (target_dir.name if target_dir else "Untitled Project"),
         scope=args.scope,
         media_style=args.style,
         aspect_ratio=args.aspect_ratio,
@@ -52,7 +55,9 @@ def cmd_init(args: argparse.Namespace) -> int:
     )
 
     if args.json:
-        print(json.dumps(project.get_summary(), indent=2))
+        summary = project.get_summary()
+        summary["ok"] = True
+        print(json.dumps(summary, indent=2))
     else:
         print(f"[+] Project initialized at: {project.root}")
         print(f"    Name:  {project.get_manifest().name}")
@@ -96,6 +101,29 @@ def cmd_status(args: argparse.Namespace) -> int:
         st = info.get("status", "pending")
         print(f"    * {phase:<10}: {st}")
     print("==================================================")
+    return 0
+
+
+def cmd_rebuild(args: argparse.Namespace) -> int:
+    """Rebuild SQLite indexes (store.db and project.sqlite3) from canonical project files."""
+    project_dir = Path(args.project_dir).resolve()
+    project = LocalProject(project_dir)
+    if not project.exists():
+        print(f"Error: No Morpheus project found at {project_dir}", file=sys.stderr)
+        return 1
+
+    result = project.rebuild_all_indexes()
+    if args.json:
+        print(json.dumps({"ok": True, **result}, indent=2))
+    else:
+        print(f"[+] Rebuilt SQLite indexes from canonical project files for: {project.root}")
+        print(f"    store.db:         {result['store_db']}")
+        print(f"    project.sqlite3:  {result['project_sqlite3']}")
+        summary = result["summary"]
+        print(f"    Story Nodes:      {summary['story']['total_nodes']}")
+        print(f"    Characters:       {summary['story']['characters']}")
+        print(f"    Locations:        {summary['story']['locations']}")
+        print(f"    Props:            {summary['story']['props']}")
     return 0
 
 
@@ -296,6 +324,50 @@ def cmd_config(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_settings(args: argparse.Namespace) -> int:
+    """Manage local file settings in ~/.morpheuswire/settings.json."""
+    from core.local_settings import load_settings, save_settings, get_settings_path, get_nested_setting, set_nested_setting
+
+    action = getattr(args, "action", "get") or "get"
+    if action == "path":
+        p = str(get_settings_path())
+        if getattr(args, "json", False):
+            print(json.dumps({"path": p}))
+        else:
+            print(p)
+        return 0
+
+    if action == "get":
+        key = getattr(args, "key", None)
+        if key:
+            val = get_nested_setting(key)
+            if getattr(args, "json", False):
+                print(json.dumps({key: val}))
+            else:
+                print(val if val is not None else "")
+        else:
+            s = load_settings()
+            print(json.dumps(s, indent=2))
+        return 0
+
+    if action == "set":
+        key = getattr(args, "key", None)
+        val = getattr(args, "value", None)
+        if not key or val is None:
+            print("Error: key and value required for settings set", file=sys.stderr)
+            return 1
+        updated = set_nested_setting(key, val)
+        saved_val = get_nested_setting(key, updated)
+        if getattr(args, "json", False):
+            print(json.dumps({"ok": True, "key": key, "value": saved_val, "settings": updated}))
+        else:
+            print(f"Updated {key} = {saved_val}")
+        return 0
+
+    return 0
+
+
+
 def cmd_auth(args: argparse.Namespace) -> int:
     """Sync credentials and licenses from Morpheus Wire cloud services."""
     import urllib.request
@@ -472,12 +544,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_ad_status.set_defaults(func=cmd_adapters)
 
     p_ad_set = ad_subs.add_parser("set-llm", help="Set preferred local LLM engine")
-    p_ad_set.add_argument("engine", choices=["auto", "grok", "codex", "claude", "kimi"], help="Preferred engine")
+    p_ad_set.add_argument("engine", choices=["auto", "grok", "codex", "agy", "claude", "kimi"], help="Preferred engine")
     p_ad_set.add_argument("--json", action="store_true", help="Output JSON")
     p_ad_set.set_defaults(func=cmd_adapters)
 
     p_ad_test = ad_subs.add_parser("test-llm", help="Test a local LLM CLI connection")
-    p_ad_test.add_argument("engine", nargs="?", choices=["grok", "codex", "claude", "kimi"], help="Engine to test")
+    p_ad_test.add_argument("engine", nargs="?", choices=["grok", "codex", "agy", "claude", "kimi"], help="Engine to test")
     p_ad_test.add_argument("--json", action="store_true", help="Output JSON")
     p_ad_test.set_defaults(func=cmd_adapters)
 
@@ -516,7 +588,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # Init
     p_init = subparsers.add_parser("init", help="Scaffold a new local project")
-    p_init.add_argument("target_dir", help="Path to project directory")
+    p_init.add_argument("target_dir", nargs="?", default=None, help="Path to project directory (optional; defaults to projects/<slug>)")
     p_init.add_argument("--name", help="Human-readable project title")
     p_init.add_argument("--scope", default="film", choices=["film", "short_story", "comic", "trailer"])
     p_init.add_argument("--style", default="live_clear", help="Media visual style preset")
@@ -532,6 +604,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_status.add_argument("project_dir", help="Path to project directory")
     p_status.add_argument("--json", action="store_true", help="Output JSON response")
     p_status.set_defaults(func=cmd_status)
+
+    # Rebuild
+    p_rebuild = subparsers.add_parser("rebuild", help="Rebuild SQLite indexes from canonical project files")
+    p_rebuild.add_argument("project_dir", help="Path to project directory")
+    p_rebuild.add_argument("--json", action="store_true", help="Output JSON response")
+    p_rebuild.set_defaults(func=cmd_rebuild)
 
     # Workspace Snapshot
     p_ws = subparsers.add_parser("workspace", help="Generate full WorkspaceSnapshot JSON")
@@ -571,6 +649,14 @@ def build_parser() -> argparse.ArgumentParser:
     # MCP Server
     p_mcp = subparsers.add_parser("mcp", help="Run local Model Context Protocol stdio server")
     p_mcp.set_defaults(func=cmd_mcp)
+
+    # Settings (Local file settings in ~/.morpheuswire/settings.json)
+    p_set = subparsers.add_parser("settings", help="Manage file-based settings in ~/.morpheuswire/settings.json")
+    p_set.add_argument("action", nargs="?", default="get", choices=["get", "set", "path"])
+    p_set.add_argument("key", nargs="?", help="Dot-notation key (e.g. servers.vitePort, llm.providerId)")
+    p_set.add_argument("value", nargs="?", help="Value to set")
+    p_set.add_argument("--json", action="store_true", help="Output JSON response")
+    p_set.set_defaults(func=cmd_settings)
 
     return parser
 

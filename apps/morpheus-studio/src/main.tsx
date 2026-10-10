@@ -48,10 +48,63 @@ if (typeof window !== 'undefined') {
   });
 }
 
-// The package-smoke studio is a CI fixture; only a local surface may mount
-// it (audit F-7: on production anyone could open it with ?package-smoke=1).
-const isLocalSurface = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/i.test(window.location.hostname);
+const isLocalSurface = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/i.test(window.location.hostname);
 const packageSmoke = isLocalSurface && new URL(window.location.href).searchParams.get('package-smoke') === '1';
+
+// When running in a web browser without Electron, route local operations
+// directly to the local dev server so the entire app operates locally with zero cloud.
+if (typeof window !== 'undefined' && !(window as any).electronAPI) {
+  const invokeLocal = async (channel: string, args: any = {}) => {
+    try {
+      const res = await fetch('/local-dev-ipc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel, args }),
+      });
+      return await res.json();
+    } catch (err) {
+      console.error(`Local IPC call failed [${channel}]:`, err);
+      return { ok: false, error: String(err) };
+    }
+  };
+
+  (window as any).electronAPI = {
+    isElectron: true,
+    selectDirectory: async () => {
+      const p = window.prompt(
+        'Enter path to local project folder to open (e.g. projects/local_gemini_test):',
+        'projects/local_gemini_test'
+      );
+      return p ? p.trim() : null;
+    },
+    openInExplorer: (path: string) => invokeLocal('shell:openInExplorer', { path }),
+    readProject: (dir: string) => invokeLocal('project:read', { projectDir: dir }),
+    getWorkspaceSnapshot: (dir: string) => invokeLocal('project:workspace', { projectDir: dir }),
+    initProject: (options: any) => invokeLocal('project:init', options),
+    runPipelineStage: (dir: string, stage: string, runId: string, testModelOverride: any) =>
+      invokeLocal('pipeline:runStage', { projectDir: dir, stage, runId, testModelOverride }),
+    getGlobalModelConfig: () => invokeLocal('outline:getGlobalModelConfig'),
+    getOutlineRunState: (dir: string) => invokeLocal('outline:getRunState', { projectDir: dir }),
+    setGlobalModelConfig: (selection: any) => invokeLocal('outline:setGlobalModelConfig', selection),
+    onGlobalModelConfigChanged: () => () => {},
+    cancelOutlineRun: (runId: string) => invokeLocal('outline:cancel', { runId }),
+    getCredentials: () => invokeLocal('credentials:load'),
+    saveCredentials: (creds: any) => invokeLocal('credentials:save', creds),
+    listLocalProjects: () => invokeLocal('project:listLocal'),
+    getAdaptersStatus: (live = false) => invokeLocal('adapters:getStatus', { live }),
+    setPreferredLLM: (engine: string) => invokeLocal('adapters:setLLM', { engine }),
+    testLLM: (engine: string) => invokeLocal('adapters:testLLM', { engine }),
+    configHiggsfieldMCP: (options: any) => invokeLocal('adapters:configMCP', options),
+    testHiggsfieldMCP: () => invokeLocal('adapters:testMCP'),
+    onPipelineProgress: () => () => {},
+    getSettings: () => invokeLocal('settings:get'),
+    saveSettings: (settings: any) => invokeLocal('settings:save', settings),
+    openSettingsFile: () => invokeLocal('settings:openFile'),
+    relaunchServers: () => invokeLocal('servers:relaunch'),
+    restartApp: () => invokeLocal('app:restart'),
+    getServerStatus: () => invokeLocal('servers:getStatus'),
+  };
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

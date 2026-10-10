@@ -21,6 +21,7 @@
     "build": "npm run build:web",
     "build:web": "tsc -b && vite build --configLoader runner",
     "build:electron": "node scripts/build-electron.mjs",
+    "build:exe": "npm run build:electron && npx electron-builder --win nsis",
     "lint": "eslint .",
     "test": "vitest run src --configLoader runner",
     "preview": "vite preview --configLoader runner",
@@ -30,9 +31,6 @@
     "test:e2e:report": "playwright show-report"
   },
   "dependencies": {
-    "@stripe/react-stripe-js": "^3.10.0",
-    "@stripe/stripe-js": "^5.10.0",
-    "@supabase/supabase-js": "^2.57.4",
     "lucide-react": "^0.562.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -65,5 +63,29 @@
     "typescript-eslint": "^8.46.4",
     "vite": "^7.2.4",
     "vitest": "^3.2.4"
+  },
+  "build": {
+    "appId": "io.morpheuswire.studio",
+    "productName": "Morpheus Studio",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "public/favicon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   }
 }

@@ -20,7 +20,7 @@ interface ElectronAPI {
   openInExplorer: (path: string) => Promise<boolean>;
   readProject: (projectDir: string) => Promise<LocalProjectInspection>;
   getWorkspaceSnapshot: (projectDir: string) => Promise<import('./types').WorkspaceSnapshot>;
-  initProject: (options: { targetDir: string; name?: string; scope?: string; style?: string; prompt?: string }) => Promise<any>;
+  initProject: (options: { targetDir?: string; name?: string; scope?: string; style?: string; prompt?: string }) => Promise<any>;
   runPipelineStage: (projectDir: string, stage: string, runId?: string, testModelOverride?: { providerId: string; modelId: string; reasoningEffort: string }) => Promise<any>;
   getGlobalModelConfig: () => Promise<any>;
   getOutlineRunState: (projectDir: string) => Promise<any>;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { SupabaseClient } from '@supabase/supabase-js';
+export type SupabaseClient = any;
 
 export type StaffStreamStatus = 'connecting' | 'live' | 'fallback' | 'off';
 
@@ -22,7 +22,7 @@ export function useStaffPipelineStream(
       return;
     }
     let active = true;
-    let channel: ReturnType<SupabaseClient['channel']> | null = null;
+    let channel: any = null;
     const invalidate = () => {
       if (timerRef.current != null) window.clearTimeout(timerRef.current);
       timerRef.current = window.setTimeout(() => callbackRef.current(), 250);
@@ -36,7 +36,7 @@ export function useStaffPipelineStream(
           .on('broadcast', { event: 'pipeline_job_changed' }, invalidate)
           .on('broadcast', { event: 'pipeline_event_created' }, invalidate)
           .on('broadcast', { event: 'pipeline_outbox_published' }, invalidate)
-          .subscribe((next) => {
+          .subscribe((next: any) => {
             if (next === 'SUBSCRIBED') setStatus('live');
             else if (next === 'CHANNEL_ERROR' || next === 'TIMED_OUT' || next === 'CLOSED') {
               setStatus('fallback');

@@ -80,6 +80,8 @@ class StoryContext:
     media_style: str
     aspect_ratio: str
     synopsis: str = ""
+    logline: str = ""
+    premise: str = ""
     aesthetic: str = ""
     themes: str = ""
     cast: Dict[str, Dict[str, Any]] = field(default_factory=dict)
@@ -99,6 +101,8 @@ class StoryContext:
             media_style=data.get("media_style", "live_clear"),
             aspect_ratio=data.get("aspect_ratio", "16:9"),
             synopsis=data.get("synopsis", ""),
+            logline=data.get("logline", ""),
+            premise=data.get("premise", ""),
             aesthetic=data.get("aesthetic", ""),
             themes=data.get("themes", ""),
             cast=data.get("cast", {}),
@@ -221,8 +225,19 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
     prop_map: Dict[str, Dict[str, Any]] = {}
     events_list: List[Dict[str, Any]] = []
     synopsis_text = ""
+    logline_text = ""
+    premise_text = ""
     aesthetic_text = ""
     themes_text = ""
+
+    if (root / "story_context.json").is_file():
+        try:
+            existing_ctx = json.loads((root / "story_context.json").read_text(encoding="utf-8"))
+            logline_text = existing_ctx.get("logline", "")
+            premise_text = existing_ctx.get("premise", "")
+            synopsis_text = existing_ctx.get("synopsis", "")
+        except Exception:
+            pass
 
     from pipeline.storyatom.graph_handle import StoryAtomGraph
 
@@ -231,7 +246,10 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
 
         # Synopsis / Aesthetics
         for s in sa.nodes("syn_"):
-            synopsis_text = s.get("text") or s.get("body") or s.get("line") or synopsis_text
+            f = s.get("fields") if isinstance(s.get("fields"), dict) else {}
+            logline_text = f.get("logline") or s.get("logline") or logline_text
+            premise_text = f.get("premise") or s.get("premise") or premise_text
+            synopsis_text = f.get("synopsis") or s.get("synopsis") or s.get("text") or s.get("body") or s.get("line") or synopsis_text
         for a in sa.nodes("aes_"):
             aesthetic_text = a.get("text") or a.get("body") or a.get("line") or aesthetic_text
         for t in sa.nodes("thm_"):
@@ -335,6 +353,8 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
         media_style=media_style,
         aspect_ratio=aspect_ratio,
         synopsis=synopsis_text,
+        logline=logline_text,
+        premise=premise_text,
         aesthetic=aesthetic_text,
         themes=themes_text,
         cast=cast_map,

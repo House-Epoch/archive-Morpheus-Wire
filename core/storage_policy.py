@@ -14,7 +14,7 @@ def service_role() -> str:
     return str(
         os.getenv("MORPHEUSWIRE_SERVICE_ROLE")
         or os.getenv("SCREENWIRE_SERVICE_ROLE")
-        or "web"
+        or "local"
     ).strip().lower()
 
 

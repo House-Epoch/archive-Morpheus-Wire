@@ -30,4 +30,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('pipeline:progress', handler);
     return () => ipcRenderer.removeListener('pipeline:progress', handler);
   },
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
+  openSettingsFile: () => ipcRenderer.invoke('settings:openFile'),
+  relaunchServers: () => ipcRenderer.invoke('servers:relaunch'),
+  restartApp: () => ipcRenderer.invoke('app:restart'),
+  getServerStatus: () => ipcRenderer.invoke('servers:getStatus'),
 });

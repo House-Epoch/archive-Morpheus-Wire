@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { SupabaseClient } from '@supabase/supabase-js';
+type SupabaseClient = any;
 import { OperationsHub } from './OperationsHub';
 import { SystemHealthHub } from './SystemHealthHub';
 

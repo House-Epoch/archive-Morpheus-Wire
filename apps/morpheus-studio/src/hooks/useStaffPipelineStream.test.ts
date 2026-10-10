@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
-import type { SupabaseClient } from '@supabase/supabase-js';
+type SupabaseClient = any;
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useStaffPipelineStream } from './useStaffPipelineStream';

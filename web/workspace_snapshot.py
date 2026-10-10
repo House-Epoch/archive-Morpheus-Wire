@@ -287,6 +287,20 @@ def _build_dialogue_coverage(project_dir: Path) -> dict[str, Any] | None:
 
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
     try:
+        # Under file-first contract: check if derived SQLite indexes need self-healing from canonical files
+        try:
+            from core.local_project import LocalProject
+            lp = LocalProject(project_dir)
+            store_candidates = list((project_dir / "story_atom").glob("*/store.db")) if (project_dir / "story_atom").is_dir() else []
+            sqlite_missing = not lp.db_path.is_file()
+            store_missing = not store_candidates or not store_candidates[0].is_file()
+            has_canonical = (lp.graph_dir / "project_graph.json").is_file() or (lp.story_dir / "cast.json").is_file()
+            if (sqlite_missing or store_missing) and has_canonical:
+                logger.info("Self-healing derived SQLite indexes from canonical project files for %s", project_id)
+                lp.rebuild_all_indexes()
+        except Exception:
+            logger.warning("Auto-rebuilding derived indexes failed for %s", project_id, exc_info=True)
+
         manifest = load_json(project_dir / "project_manifest.json", {})
         onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
         completion_state = phase_completion_state(project_dir, manifest)
