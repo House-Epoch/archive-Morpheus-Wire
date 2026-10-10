@@ -646,6 +646,11 @@ export function ProjectWorkspace() {
   }
 
   if (isMobile) {
+    if (localPath) return <div className="project-workspace-mobile local-project-workspace-mobile" data-testid="project-workspace-mobile">
+      <LocalOutlinePanel projectDir={localPath} />
+      <LocalAuthoringPanel key={localPath} projectDir={localPath} />
+      <MobileDetailView />
+    </div>;
     return (
       <div className="project-workspace-mobile" data-testid="project-workspace-mobile">
         {mobileView === 'chat' ? <MobileAgentChat /> : <MobileDetailView />}

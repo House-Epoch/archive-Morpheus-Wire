@@ -1,0 +1,108 @@
+"""Project-local equivalent of package/revision/spend durable state."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from core.file_lock import advisory_path_lock
+
+
+class LocalMediaStateError(RuntimeError):
+    pass
+
+
+def agreed_video_duration_seconds(project_root: Path) -> float:
+    """Return the persisted project duration agreement, never a credit cap."""
+    try:
+        context = json.loads((project_root / "project.json").read_text(encoding="utf-8")).get("meta", {}).get("conversation_context", {})
+    except (OSError, ValueError, AttributeError):
+        context = {}
+    raw = context.get("agreed_duration_seconds") if isinstance(context, dict) else None
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise LocalMediaStateError(
+            "A persisted project video-duration agreement is required before media submission."
+        ) from exc
+    hard_ceiling = str(os.getenv("MORPHEUSWIRE_LOCAL_MEDIA_DURATION_LIMIT_SECONDS") or "").strip()
+    if hard_ceiling:
+        try:
+            value = min(value, float(hard_ceiling))
+        except ValueError as exc:
+            raise LocalMediaStateError("The optional local media duration ceiling is invalid.") from exc
+    if value <= 0:
+        raise LocalMediaStateError("The project video-duration agreement must be positive.")
+    return value
+
+
+class LocalMediaLedger:
+    def __init__(self, project_dir: Path | str):
+        self.root = Path(project_dir).resolve()
+        self.path = self.root / "morpheus_media_ledger.json"
+        self.lock = self.root / "morpheus_media_ledger.lock"
+
+    def _load(self) -> dict[str, Any]:
+        if not self.path.is_file():
+            return {"format": "morpheus.local_media_ledger/v1", "revision": 0, "handoff_sha256": "", "items": {}, "reservations": {}}
+        try:
+            value = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise LocalMediaStateError("Local media ledger is unreadable; refusing media work.") from exc
+        if not isinstance(value, dict) or value.get("format") != "morpheus.local_media_ledger/v1":
+            raise LocalMediaStateError("Local media ledger has an invalid contract.")
+        return value
+
+    def _save(self, value: dict[str, Any]) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def bind_handoff(self, handoff_sha256: str) -> dict[str, Any]:
+        with advisory_path_lock(self.lock, timeout_seconds=0):
+            state = self._load()
+            if state.get("handoff_sha256") and state["handoff_sha256"] != handoff_sha256:
+                raise LocalMediaStateError("Local media ledger is bound to a different CHR revision.")
+            state["handoff_sha256"] = handoff_sha256
+            state["revision"] = int(state.get("revision", 0)) + 1
+            self._save(state)
+            return state
+
+    def reserve(self, item_id: str, *, handoff_sha256: str, quote: float, cap: float | None = None) -> dict[str, Any]:
+        with advisory_path_lock(self.lock, timeout_seconds=0):
+            state = self._load()
+            if state.get("handoff_sha256") != handoff_sha256:
+                raise LocalMediaStateError("Media reservation rejected for stale CHR handoff.")
+            item = state["items"].get(item_id)
+            if item and item.get("status") == "completed":
+                return item
+            if item and item.get("status") == "reserved":
+                raise LocalMediaStateError(f"Media item already reserved: {item_id}")
+            item = {"item_id": item_id, "quote": float(quote), "status": "reserved", "handoff_sha256": handoff_sha256}
+            state["items"][item_id] = item
+            self._save(state)
+            return item
+
+    def current_handoff(self) -> str:
+        with advisory_path_lock(self.lock, timeout_seconds=0):
+            return str(self._load().get("handoff_sha256") or "")
+
+    def checkpoint(self, item_id: str, *, artifact: Path, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+        with advisory_path_lock(self.lock, timeout_seconds=0):
+            state = self._load()
+            item = state["items"].get(item_id)
+            if not item or item.get("status") not in {"reserved", "completed"}:
+                raise LocalMediaStateError(f"Artifact checkpoint has no reservation: {item_id}")
+        if not artifact.is_file() or artifact.stat().st_size <= 0:
+            raise LocalMediaStateError(f"Cannot checkpoint missing or empty artifact: {item_id}")
+        digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+        with advisory_path_lock(self.lock, timeout_seconds=0):
+            state = self._load()
+            item = state["items"].get(item_id)
+            item.update({"status": "completed", "artifact": str(artifact.relative_to(self.root).as_posix()), "artifact_sha256": digest, "metadata": metadata or {}})
+            self._save(state)
+            return item
+

@@ -367,8 +367,13 @@ class NativeVideoDirector:
         self,
         progress_callback: Optional[Callable[[str, int], None]] = None,
         force: bool = False,
+        operation: str = "generate_dialogue_video",
+        tool_call_reason: str = "Frame Director completed a durable still; generate video.",
     ) -> VideoDirectingReport:
         """Execute the native video directing loop."""
+        if operation != "generate_dialogue_video":
+            raise ValueError(f"Unsupported Video Director operation: {operation}")
+        logger.info("Video Director tool call: %s", tool_call_reason)
         start_time = time.time()
         context = load_story_context(self.project_dir)
         events = context.events

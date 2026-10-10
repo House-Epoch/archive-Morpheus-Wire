@@ -67,6 +67,12 @@ function localWorkspacePlugin() {
 
   async function handleLocalIpc(channel: string, args: any = {}): Promise<any> {
     if (channel === 'adapters:higgsfieldStatus') return higgsfieldAuth.status(args.live === true);
+    if (channel === 'adapters:higgsfieldAccount') return runPythonJson(['-B', '-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-account', '--json'], undefined, 30000);
+    if (channel === 'adapters:higgsfieldCost') {
+      const route = args.route === 'base_image_edit' ? ['gpt_image_2_5', '--variant', 'flare', '--image-references', 'projects/local_cli_verification_20261010/cast/composites/cast_mira_ref.png'] : args.route === 'video' ? ['seedance_2_5', '--resolution', '480p', '--bitrate_mode', 'standard', '--duration', '5', '--image-references', 'projects/local_cli_verification_20261010/cast/composites/cast_mira_ref.png', '--mode', 'omni_reference'] : ['text2image_soul_v2'];
+      return runPythonJson(['-B', '-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-cost', ...route, '--prompt', 'reference image or five second clip', '--json'], undefined, 30000);
+    }
+    if (channel === 'adapters:higgsfieldRoutes') return runPythonJson(['-B', '-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-routes', '--json'], undefined, 30000);
     if (channel === 'adapters:higgsfieldLogin') return higgsfieldAuth.start();
     if (channel === 'adapters:higgsfieldCancel') return higgsfieldAuth.cancel(args.sessionId);
     if (channel === 'adapters:getStatus') {

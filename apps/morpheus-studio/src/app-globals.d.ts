@@ -21,7 +21,7 @@ interface ElectronAPI {
   readProject: (projectDir: string) => Promise<LocalProjectInspection>;
   getWorkspaceSnapshot: (projectDir: string) => Promise<import('./types').WorkspaceSnapshot>;
   initProject: (options: { targetDir?: string; name?: string; scope?: string; style?: string; prompt?: string }) => Promise<any>;
-  runPipelineStage: (projectDir: string, stage: string, runId?: string, testModelOverride?: { providerId: string; modelId: string; reasoningEffort: string }) => Promise<any>;
+  runPipelineStage: (projectDir: string, stage: string, runId?: string, testModelOverride?: { providerId: string; modelId: string; reasoningEffort: string }, mediaAuthorized?: boolean) => Promise<any>;
   getGlobalModelConfig: () => Promise<any>;
   getOutlineRunState: (projectDir: string) => Promise<any>;
   getLocalRunState: (projectDir: string) => Promise<{ project_id: string; phases: Record<string, {status: string; updated_at?: string | null; error?: string | null; details?: {run_id?: string}}>; active_run: {run_id: string; stage: string} | null }>;
@@ -44,6 +44,9 @@ interface ElectronAPI {
   }) => Promise<{ ok: boolean; config: any }>;
   testHiggsfieldMCP: () => Promise<{ connected: boolean; message: string; latency_ms?: number; tools?: string[] }>;
   getHiggsfieldCLIStatus: (live?: boolean) => Promise<HiggsfieldCLIStatus>;
+  getHiggsfieldAccount: () => Promise<{ credits: number; subscription_plan_type?: string | null }>;
+  getHiggsfieldCost: (route?: string) => Promise<{ model: string; credits: number; approximate: boolean }>;
+  getHiggsfieldRoutes: () => Promise<Record<string, any>>;
   authorizeHiggsfieldCLI: () => Promise<HiggsfieldLoginStatus>;
   cancelHiggsfieldCLILogin: (sessionId: string) => Promise<HiggsfieldLoginStatus>;
   onPipelineProgress: (callback: (data: { event: string; message: string; percent: number }) => void) => () => void;

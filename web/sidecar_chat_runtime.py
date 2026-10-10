@@ -326,7 +326,7 @@ class SidecarChatRuntime:
 
         def _run() -> MorpheusResult:
             with _agent_lock(project_root):
-                return agent.run(
+                result = agent.run(
                     content,
                     system_prompt=system_prompt,
                     mode=mode_normalized,
@@ -334,6 +334,8 @@ class SidecarChatRuntime:
                     max_tool_turns=16,
                     conversation_history=conversation_history or [],
                 )
+                result.project_context_updates = agent.extract_project_context(content, conversation_history)
+                return result
 
         return run_agent_with_usage_job(
             project_id=project_root.name,

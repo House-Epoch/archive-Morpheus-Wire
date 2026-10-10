@@ -17,7 +17,7 @@ from pipeline.llm.local_cli_adapters import (
     run_storyatom_agy,
     storyatom_cli_catalog,
 )
-from pipeline.llm.storyatom_cli_gateway import StoryAtomCLIGateway
+from pipeline.llm.storyatom_cli_gateway import StoryAtomCLIGateway, _emit_schema_for_call
 from pipeline.llm.storyatom_graph_cache import StoryAtomGraphCacheManager
 
 
@@ -61,9 +61,12 @@ def test_local_cli_manager_resolves_agy():
 
 def test_run_storyatom_agy_success():
     mock_payload = {
-        "content": json.dumps({"title": "Test Universe", "status": "ok"}),
-        "input_tokens": 120,
-        "output_tokens": 45,
+        "event": "result",
+        "result": {
+            "status": "SUCCESS",
+            "response": json.dumps({"title": "Test Universe", "status": "ok"}),
+            "usage": {"input_tokens": 120, "output_tokens": 45},
+        },
     }
     with patch("subprocess.run") as mock_run:
         mock_proc = MagicMock()
@@ -83,12 +86,51 @@ def test_run_storyatom_agy_success():
 
         assert isinstance(result, StoryAtomCLIResult)
         assert result.provider_id == "agy"
-        assert result.actual_model_id == "gemini-3.8-flash"
+        assert result.actual_model_id == "gemini-3.8-flash-high"
         assert result.reasoning_effort == "high"
         parsed = json.loads(result.content)
         assert parsed["title"] == "Test Universe"
         assert result.input_tokens == 120
         assert result.output_tokens == 45
+
+
+def test_run_storyatom_agy_flash_alias_omits_unsupported_effort_flag():
+    mock_payload = {
+        "event": "result",
+        "result": {
+            "status": "SUCCESS",
+            "response": json.dumps({"title": "Flash Universe", "status": "ok"}),
+            "usage": {"input_tokens": 10, "output_tokens": 5},
+        },
+    }
+    with patch("subprocess.run") as mock_run:
+        mock_proc = MagicMock()
+        mock_proc.returncode = 0
+        mock_proc.stdout = json.dumps(mock_payload)
+        mock_proc.stderr = ""
+        mock_run.return_value = mock_proc
+
+        run_storyatom_agy(
+            model_id="flash",
+            reasoning_effort="high",
+            system="system",
+            user="user",
+            timeout_seconds=10.0,
+            cancelled=threading.Event(),
+        )
+
+        command = mock_run.call_args_list[0].args[0]
+        assert command[command.index("--model") + 1] == "gemini-3.8-flash-high"
+        assert "--effort" not in command
+
+
+def test_storyatom_location_schema_requires_sublocation_parent_edge():
+    schema = _emit_schema_for_call(
+        "LOCATION AGENT emits `loc_` and `subloc_` nodes with `belongs_to` edges."
+    )
+    node = schema["properties"]["nodes"]["items"]
+    assert node["properties"]["edges"]["minItems"] == 1
+    assert node["allOf"][0]["then"]["required"] == ["edges"]
 
 
 def test_run_storyatom_agy_requires_auth():

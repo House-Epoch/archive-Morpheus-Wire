@@ -52,6 +52,7 @@ class ChatRouteDependencies:
     new_conversation_id: Callable[[], str]
     conversation_path: Callable[[str], Path]
     save_conversations_index: Callable[[list[dict[str, Any]]], None]
+    update_project_context: Callable[[Path, dict[str, Any]], dict[str, Any]] | None = None
 
 
 # Background chat turns.
@@ -152,6 +153,9 @@ def create_chat_router(deps: ChatRouteDependencies) -> APIRouter:
                 req.mode,
                 conversation_history=history,
             )
+            context_updates = getattr(response_text, "project_context_updates", {})
+            if deps.update_project_context is not None and isinstance(context_updates, dict) and context_updates:
+                deps.update_project_context(project_dir, context_updates)
         except Exception as chat_exc:  # noqa: BLE001 - legacy API returns recovery payload
             deps.logger.exception("morpheus_chat_failed project=%s error=%s", project_id, chat_exc)
             raise

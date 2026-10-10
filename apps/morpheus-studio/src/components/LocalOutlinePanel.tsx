@@ -100,6 +100,45 @@ export function LocalOutlinePanel({ projectDir }: { projectDir: string }) {
     <section className="local-outline-panel" aria-label="Local Story Atom outline">
       <div><strong>Story Atom outline</strong><p>{message}</p></div>
       <div className="local-outline-controls">
+        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#94a3b8' }}>
+          <span>Adapter:</span>
+          <select
+            data-testid="local-outline-model-dropdown"
+            aria-label="Story Atom Model Adapter"
+            value={config ? `${config.providerId}:${config.modelId}:${config.reasoningEffort}` : 'agy:gemini-3.8-flash:high'}
+            onChange={async (e) => {
+              const [p, m, r] = e.target.value.split(':');
+              try {
+                const updated = await window.electronAPI?.setGlobalModelConfig({
+                  expectedRevision: config?.configRevision ?? 0,
+                  providerId: p,
+                  modelId: m,
+                  reasoningEffort: r,
+                });
+                if (updated) setConfig(updated);
+              } catch (err) {
+                setMessage(err instanceof Error ? err.message : String(err));
+              }
+            }}
+            disabled={busy}
+            style={{
+              padding: '4px 8px',
+              borderRadius: '6px',
+              background: '#0f172a',
+              color: '#bae6fd',
+              border: '1px solid rgba(56, 189, 248, 0.35)',
+              fontSize: '11px',
+              fontWeight: 500,
+              cursor: busy ? 'not-allowed' : 'pointer',
+            }}
+          >
+            <option value="agy:gemini-3.8-flash:high">Gemini 3.8 Flash · High (Recommended)</option>
+            <option value="agy:gemini-3.8-flash:medium">Gemini 3.8 Flash · Medium</option>
+            <option value="agy:gemini-3.8-flash:low">Gemini 3.8 Flash · Low</option>
+            <option value="codex:gpt-6.1-sol:medium">Codex · GPT-6.1 Sol · Medium</option>
+            <option value="codex:gpt-6-luna:low">Codex · GPT-6 Luna · Low</option>
+          </select>
+        </label>
         <span data-testid="local-outline-global-model">{config ? `Next run · ${modelLabel(config)}` : 'Choose a model in Local Adapters'}</span>
         {busy && activeSelection ? <span data-testid="local-outline-active-model">Running · {modelLabel(activeSelection)}</span> : null}
         {!busy ? <button type="button" onClick={run} disabled={!config || runBusyRef.current}>{lastRun?.state === 'succeeded' ? 'Run outline again' : 'Run outline'}</button> : <button type="button" onClick={cancel} disabled={!runId}>Cancel outline</button>}

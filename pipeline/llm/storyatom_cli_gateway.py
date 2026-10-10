@@ -55,6 +55,30 @@ def _emit_schema_for_call(user: str) -> dict[str, Any]:
                 "patches": {"type": "array", "items": {"type": "object"}},
                 "has_more": {"type": "boolean"}}}
     schema = copy.deepcopy(STORYATOM_EMIT_SCHEMA)
+    # The location contract makes the parent edge load-bearing for every
+    # sublocation. Keep the provider from returning a structurally incomplete
+    # node that the Story Atom writer must refuse after paid inference. The
+    # exact parent cid remains semantic validator work; this boundary enforces
+    # the presence and shape of the required edge field.
+    if "LOCATION AGENT" in user and "subloc_" in user and "belongs_to" in user:
+        node_schema = schema["properties"]["nodes"]["items"]
+        node_schema["properties"]["edges"] = {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+                "type": "object",
+                "required": ["to", "type"],
+                "properties": {
+                    "to": {"type": "string", "pattern": "^loc_"},
+                    "type": {"const": "belongs_to"},
+                },
+                "additionalProperties": True,
+            },
+        }
+        node_schema["allOf"] = [{
+            "if": {"properties": {"cid": {"pattern": "^subloc_"}}},
+            "then": {"required": ["edges"]},
+        }]
     anchor = re.search(r"\*\*What is yours\.\*\* You mint in ([^\n]+?) and nowhere else\.", user)
     if anchor:
         namespaces = re.findall(r"`([a-z][a-z0-9_]*_)`", anchor.group(1))

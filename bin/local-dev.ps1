@@ -62,12 +62,19 @@ if (-not (Test-Path -LiteralPath $storyAtomInit)) {
     }
 }
 
-if ([string]::IsNullOrWhiteSpace($env:SUPABASE_URL) -or [string]::IsNullOrWhiteSpace($env:SUPABASE_SERVICE_ROLE_KEY)) {
-    throw 'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be configured in .env or .env.local.'
+# The Electron/Vite studio is local-only: it uses local project files and the
+# SQLite workspace catalog and must start without cloud credentials. The other
+# modes are the legacy hosted gateway/worker stack and retain their own
+# provider requirements until that stack is retired separately.
+if ($Mode -ne 'studio' -and
+    ([string]::IsNullOrWhiteSpace($env:SUPABASE_URL) -or
+     [string]::IsNullOrWhiteSpace($env:SUPABASE_SERVICE_ROLE_KEY))) {
+    throw 'Cloud gateway/worker modes require SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY; use -Mode studio for the local Electron/Vite app.'
 }
 
-# Local deployment-parity defaults. Durable application state remains in Supabase.
-# Placement only: loopback ports, scratch dirs, worker origin local-dev.
+# Local launcher defaults for the legacy gateway/worker modes. The Electron
+# studio's durable state is local project files plus the SQLite workspace
+# catalog; these environment defaults do not participate in studio mode.
 # Do not set MORPHEUSWIRE_LOCAL_DEV — it no longer changes workflow, and leftover
 # copies in .env.local must not be treated as a second architecture.
 $env:MORPHEUSWIRE_DOTENV_LOADED = '1'

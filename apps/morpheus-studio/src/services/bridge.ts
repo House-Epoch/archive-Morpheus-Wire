@@ -171,6 +171,9 @@ async function bridgeFetchUnchecked<T>(path: string, options: RequestInit = {}, 
     // expiry polls /bridge/projects forever returning 401 until the
     // user manually reloads (the 95% 401 rate observed on 2026‑04‑23).
     if (allowRetry && response.status === 401) {
+      if (userLockedLocalMode || localWorkspaceModeActive) {
+        throw new BridgeRequestError(withSupportRef('Local workspace request unauthorized', response), response.status, null);
+      }
       const fresh = await refreshApiAccessToken();
       if (!fresh) notifySessionLost('refresh_failed');
       if (fresh) {
@@ -290,13 +293,15 @@ export interface ProjectShareLinkCreated extends ProjectShareLink {
 }
 
 let localWorkspaceModeActive = false;
+let userLockedLocalMode = false;
 
 export function isLocalWorkspaceMode(): boolean {
-  return localWorkspaceModeActive;
+  return localWorkspaceModeActive || userLockedLocalMode;
 }
 
 export function setLocalWorkspaceMode(active: boolean): void {
   localWorkspaceModeActive = active;
+  userLockedLocalMode = active;
 }
 
 function getLocalFallbackProjects(): Project[] {
@@ -335,11 +340,12 @@ export const bridgeService = {
   },
 
   isLocalMode(): boolean {
-    return localWorkspaceModeActive;
+    return localWorkspaceModeActive || userLockedLocalMode;
   },
 
   setLocalMode(active: boolean): void {
     localWorkspaceModeActive = active;
+    userLockedLocalMode = active;
   },
 
   // Observer view links. Anyone with the URL can open the project read-only;
@@ -419,7 +425,9 @@ export const bridgeService = {
         nextOffset: number | null;
       }>(`/bridge/projects?${qs}`, { signal: options.signal });
       const items = Array.isArray(payload.items) ? payload.items.map(toProject) : [];
-      localWorkspaceModeActive = false;
+      if (!userLockedLocalMode) {
+        localWorkspaceModeActive = false;
+      }
       for (const item of items) {
         saveLocalFallbackProject(item);
       }

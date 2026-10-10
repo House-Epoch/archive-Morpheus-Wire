@@ -7485,7 +7485,7 @@ button.nav-project-spend:hover {
 .directory-feature-card-portrait > .media-image-wrapper {
   width: 100%;
   height: auto;
-  aspect-ratio: 3 / 4;
+  aspect-ratio: 2 / 3;
 }
 
 .directory-feature-portrait-image {
@@ -26049,6 +26049,10 @@ button.outline-section-item {
     display: none;
   }
 }
+.local-desktop-shell .main-content { padding-top: 16px; }
+.local-desktop-shell .entity-grid-cast {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 280px));
+}
 .local-outline-panel {
   display: flex;
   align-items: center;
@@ -26075,4 +26079,9 @@ button.outline-section-item {
 @media (max-width: 768px) {
   .local-outline-panel { flex-direction: column; align-items: stretch; }
   .local-desktop-header { flex-wrap: wrap; gap: 8px; }
+  .local-project-workspace-mobile { height: auto; overflow: visible; }
+  .local-project-workspace-mobile > .local-outline-panel { flex-shrink: 0; }
+  .local-project-workspace-mobile > .mobile-view { min-height: 600px; flex-shrink: 0; }
+  .local-project-workspace-mobile .world-switcher-track { max-width: 100%; flex-wrap: wrap; }
+  .local-project-workspace-mobile .world-switcher-tab { padding: 5px 6px; gap: 4px; }
 }

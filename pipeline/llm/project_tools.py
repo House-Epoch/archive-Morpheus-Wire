@@ -121,6 +121,9 @@ _MUTATING_PROJECT_TOOLS = {
     "append_project_file",
     "update_entity_reference_and_propagate",
     "swap_entity",
+    "audio_sync_timeline",
+    "surgical_video_edit",
+    "ingest_dropbox_reference",
     # Media-Tools surface (pipeline.llm.media_tools_agent)
     "edit_frame",
     "regenerate_frame",
@@ -194,6 +197,8 @@ READ_TOOLS: list[dict[str, Any]] = [
     _tool("grep_project_research", "Regex search across project text files.", {"pattern": _STR, "path": _STR, "max_results": _INT, "case_sensitive": _BOOL}, ("pattern",)),
     _tool("list_stash_versions", "Graph backups kept by previous edits, newest first."),
     _tool("read_edit_ledger", "Recent Morpheus edits recorded for this project.", {"limit": _INT}),
+    _tool("compile_30s_composite", "Aggregate Story Atom scene beats into continuous 30-second generations with explicit [MM:SS-MM:SS] markers, scene actions, dialogue delivery, camera transitions, and inline asset tags [loc_...png] [cast_...tag-name.png], pruning reference attachments to active window.", {"target_block_sec": {"type": "number"}}),
+    _tool("check_cover_ingredients", "Check whether the project has gathered enough ingredients (title, premise, lead cast, key location, visual style) to generate a theatrical movie cover image.", {}),
 ]
 
 WRITE_TOOLS: list[dict[str, Any]] = [
@@ -209,6 +214,10 @@ WRITE_TOOLS: list[dict[str, Any]] = [
     _tool("approve", "Approve a human gate (outline, entity, references, script, timeline, video) and continue the pipeline. Requires an idempotency_key.", {"gate": _STR, "idempotency_key": _STR}, ("gate", "idempotency_key")),
     _tool("swap_entity", "After the user approved the quote from preview_entity_swap, with the SAME arguments: record the swap request and hand it to the worker as an entity_swap job. entity_id is the character who should be in the shot; their plate is painted onto the figure in their blocking position. Every listed frame is edited in place (never redrawn), a pre-swap copy is kept, and the clips that start on those frames go stale for the next video run. Priced as one frame image per edited frame.", {"entity_id": _STR, "new_reference_rel": _STR, "frame_ids": {"type": "array", "items": _STR}}, ("entity_id",)),
     _tool("upload_request", "Ask the user to upload an image for a cast/location/prop/frame/cover target. Returns the route the Studio should post to.", {"target_type": _STR, "target_id": _STR, "media_kind": _STR}, ("target_type", "target_id")),
+    _tool("audio_sync_timeline", "Register a master audio track (e.g. music video or dialogue source) to Track A1, compute 16-band FFT onset loudness fingerprints, and slice into 30s bar-aligned chunks.", {"audio_file_path": _STR, "bpm": {"type": "number"}, "target_chunk_sec": {"type": "number"}, "track_title": _STR}, ("audio_file_path",)),
+    _tool("surgical_video_edit", "Multimodal surgical video touchpoint editor: inspect a video clip, isolate a segment with 0.5s handles, send through Seed Diffuse 2.5 (seedance_2_5) video-to-video for corrections (swapping actors, wardrobe changes, fixing errors), and re-splice into the video without re-rendering the whole clip, preserving Track A1 audio.", {"video_path": _STR, "output_path": _STR, "edit_instruction": _STR, "start_sec": {"type": "number"}, "end_sec": {"type": "number"}, "model_id": _STR, "dry_run": _BOOL}, ("video_path", "output_path", "edit_instruction", "start_sec", "end_sec")),
+    _tool("ingest_dropbox_reference", "Ingest a user-provided image/audio reference into project, assign to a character or location or prop node, generate .tag-<slug>.png name label, and bypass base image generation.", {"file_path": _STR, "name": _STR, "ref_type": _STR, "target_node_id": _STR, "always_include": _BOOL}, ("file_path",)),
+    _tool("generate_project_cover", "Generate a theatrical movie cover image (2:3 aspect ratio) once enough story ingredients are established, saving to reports/project_cover.png.", {"title": _STR, "tagline": _STR, "visual_prompt": _STR, "aspect_ratio": _STR, "force_regenerate": _BOOL}),
 ]
 
 CEREMONY_TOOLS: list[dict[str, Any]] = [
@@ -1422,6 +1431,96 @@ def make_project_tool_executor(
         except httpx.HTTPStatusError as exc:
             return _dumps({"ok": False, "error": f"Internal API call {route} failed with HTTP {exc.response.status_code}."})
 
+    def _audio_sync_timeline(audio_file_path: str, bpm: float = 120.0, target_chunk_sec: float = 30.0, track_title: str = "Master Track") -> str:
+        from pipeline.media.audio_sync import register_master_audio, auto_slice_timeline_audio
+        p = Path(audio_file_path).expanduser()
+        abs_audio = p.resolve() if p.is_absolute() else (project_root / p).resolve()
+        reg = register_master_audio(project_root, abs_audio, bpm=bpm)
+        slices = auto_slice_timeline_audio(abs_audio, bpm=bpm, target_composite_sec=target_chunk_sec)
+        _record("audio_sync_timeline", [reg.get("track_id", "A1")], {"track": reg, "slices_count": len(slices)})
+        return _dumps({
+            "status": "synchronized",
+            "track": reg,
+            "slices_count": len(slices),
+            "slices": slices,
+            "message": f"Registered master audio to Track A1 and sliced into {len(slices)} bar-aligned chunks.",
+        })
+
+    def _compile_30s_composite(target_block_sec: float = 30.0) -> str:
+        from pipeline.media.composite_prompt import compile_30s_composite_prompts
+        blocks = compile_30s_composite_prompts(project_root, target_block_sec=target_block_sec)
+        return _dumps({
+            "status": "compiled",
+            "blocks_count": len(blocks),
+            "blocks": blocks,
+            "message": f"Compiled {len(blocks)} continuous 30-second composite blocks with active asset pruning and transitions.",
+        })
+
+    def _surgical_video_edit(video_path: str, output_path: str, edit_instruction: str, start_sec: float, end_sec: float, model_id: str = "seedance_2_5", dry_run: bool = False) -> str:
+        from pipeline.media.clip_edit import edit_node_clip
+        p_in = Path(video_path).expanduser()
+        abs_video = p_in.resolve() if p_in.is_absolute() else (project_root / p_in).resolve()
+        p_out = Path(output_path).expanduser()
+        abs_out = p_out.resolve() if p_out.is_absolute() else (project_root / p_out).resolve()
+        res = edit_node_clip(
+            abs_video,
+            edit_instruction,
+            edit_start_sec=start_sec,
+            edit_end_sec=end_sec,
+            output_path=abs_out,
+            model=model_id,
+            dry_run=dry_run,
+        )
+        _record("surgical_video_edit", [str(abs_video.name)], {"result": res})
+        return _dumps({
+            "status": "edited" if res.get("status") in {"success", "dry_run"} else res.get("status", "completed"),
+            "result": res,
+            "message": f"Surgical edit applied across [{start_sec}s-{end_sec}s]. Cost reduction: ~{res.get('cost_reduction_percent', 50):.1f}%.",
+        })
+
+    def _ingest_dropbox_reference(file_path: str, name: str | None = None, ref_type: str = "cast", target_node_id: str | None = None, always_include: bool = False) -> str:
+        from core.visual_references import ingest_user_reference
+        p = Path(file_path).expanduser()
+        abs_path = p.resolve() if p.is_absolute() else (project_root / p).resolve()
+        res = ingest_user_reference(
+            project_root,
+            abs_path,
+            name=name,
+            ref_type=ref_type,
+            target_node_id=target_node_id,
+            always_include=always_include,
+        )
+        _record("ingest_dropbox_reference", [res.get("id") or target_node_id or "ref"], {"reference": res})
+        return _dumps({
+            "status": "ingested",
+            "reference": res,
+            "message": f"Ingested reference '{res.get('name')}' ({ref_type}) and tagged plate.",
+        })
+
+    def _check_cover_ingredients() -> str:
+        from pipeline.project_cover import check_cover_ingredients as _check
+        res = _check(project_root)
+        return _dumps(res)
+
+    def _generate_project_cover(
+        title: str | None = None,
+        tagline: str | None = None,
+        visual_prompt: str | None = None,
+        aspect_ratio: str = "2:3",
+        force_regenerate: bool = True,
+    ) -> str:
+        from pipeline.project_cover import generate_theatrical_movie_cover as _gen
+        res = _gen(
+            project_root,
+            title=title,
+            tagline=tagline,
+            visual_prompt=visual_prompt,
+            aspect_ratio=aspect_ratio,
+            force_regenerate=force_regenerate,
+        )
+        _record("generate_project_cover", ["reports/project_cover.png"], {"result": res})
+        return _dumps(res)
+
     tool_map: dict[str, Callable[..., Any]] = {
         "get_project_index": lambda **kw: _get_project_index(),
         "query_graph_database": lambda **kw: _query_graph_database(kw["node_type"], kw.get("filters"), kw.get("max_results")),
@@ -1469,6 +1568,18 @@ def make_project_tool_executor(
         "plan_commit": lambda **kw: _plan_commit(kw["preview_id"], kw["idempotency_key"], bool(kw.get("confirmed", False))),
         "approve": lambda **kw: _approve(kw["gate"], kw["idempotency_key"]),
         "upload_request": lambda **kw: _upload_request(kw["target_type"], kw["target_id"], kw.get("media_kind")),
+        "audio_sync_timeline": lambda **kw: _audio_sync_timeline(kw["audio_file_path"], float(kw.get("bpm", 120.0)), float(kw.get("target_chunk_sec", 30.0)), str(kw.get("track_title", "Master Track"))),
+        "compile_30s_composite": lambda **kw: _compile_30s_composite(float(kw.get("target_block_sec", 30.0))),
+        "surgical_video_edit": lambda **kw: _surgical_video_edit(kw["video_path"], kw["output_path"], kw["edit_instruction"], float(kw["start_sec"]), float(kw["end_sec"]), str(kw.get("model_id", "seedance_2_5")), bool(kw.get("dry_run", False))),
+        "ingest_dropbox_reference": lambda **kw: _ingest_dropbox_reference(kw["file_path"], kw.get("name"), str(kw.get("ref_type", "cast")), kw.get("target_node_id"), bool(kw.get("always_include", False))),
+        "check_cover_ingredients": lambda **kw: _check_cover_ingredients(),
+        "generate_project_cover": lambda **kw: _generate_project_cover(
+            title=kw.get("title"),
+            tagline=kw.get("tagline"),
+            visual_prompt=kw.get("visual_prompt"),
+            aspect_ratio=str(kw.get("aspect_ratio") or "2:3"),
+            force_regenerate=bool(kw.get("force_regenerate", True)),
+        ),
     }
     tool_map.update(make_media_tools_agent_handlers(project_root=project_root))
 

@@ -98,6 +98,12 @@ VERIFY: After a write, read the node back (`get_graph_node`) and report the
 `receipt`. After a media job, report the job id and what the Studio will
 show; if you can look at the result, look (`review_picture`).
 
+THEATRICAL MOVIE COVER:
+The project cover is treated as a theatrical movie cover (2:3 aspect ratio poster).
+- Use `check_cover_ingredients` to check if there are enough ingredients: Title/Project Name, Premise/Logline, Lead Cast profile, Key Location/Setting atmosphere, and Visual Style.
+- Once you feel you have gathered enough ingredients (or when the user requests a cover/poster), generate the movie cover using `generate_project_cover`.
+- The cover is saved as `reports/project_cover.png` and presented in the project directory as the movie poster.
+
 Only call tools you were actually offered this turn. Calling one you were
 not offered is refused and costs the user a turn.
 

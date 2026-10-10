@@ -382,11 +382,22 @@ def run_storyatom_agy(
     # The installed CLI owns authentication and model execution. Stream one
     # user turn through stdin, avoiding Windows command-line length limits and
     # the legacy agentapi bridge's separate language-server credentials.
-    cli_model = f"{model_id}-{reasoning_effort}" if model_id == "gemini-3.8-flash" else model_id
-    cmd = [binary, "--model", cli_model, "--effort", reasoning_effort,
-           "--sandbox", "--disable-slash-commands", "--input-format", "stream-json",
+    # The installed CLI accepts explicit Gemini model/effort identities, not
+    # Morpheus's short catalog aliases. Encode the requested effort in the
+    # model identity and omit the separate flag for these aliases.
+    if model_id in {"flash", "gemini-3.8-flash"}:
+        cli_model = f"gemini-3.8-flash-{reasoning_effort}"
+    else:
+        cli_model = model_id
+    cmd = [binary, "--model", cli_model]
+    # The installed Antigravity CLI rejects --effort for its short `flash`
+    # alias. Do not claim an effort setting the CLI cannot accept; the model
+    # selection remains explicit and the provider owns its default effort.
+    if model_id not in {"flash", "gemini-3.8-flash"}:
+        cmd.extend(["--effort", reasoning_effort])
+    cmd.extend(["--sandbox", "--disable-slash-commands", "--input-format", "stream-json",
            "--output-format", "stream-json", "--print-timeout", f"{max(1, int(timeout_seconds))}s",
-           "-p", ""]
+           "-p", ""])
     if response_schema is not None:
         cmd.extend(["--json-schema", json.dumps(response_schema)])
     input_message = json.dumps({"event": "user", "message": {"role": "user",

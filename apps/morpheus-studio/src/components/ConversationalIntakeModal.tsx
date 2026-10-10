@@ -27,6 +27,7 @@ interface ConversationalIntakeModalProps {
 }
 
 interface IntakeState {
+  projectName: string;
   premise: string;
   scope: ProjectScope;
   style: MediaStyle;
@@ -62,6 +63,7 @@ export function ConversationalIntakeModal({ onClose, onProjectReady }: Conversat
   const [progressPct, setProgressPct] = useState<number>(0);
 
   const [state, setState] = useState<IntakeState>({
+    projectName: '',
     premise: '',
     scope: 'film',
     style: 'live_clear',
@@ -104,10 +106,62 @@ export function ConversationalIntakeModal({ onClose, onProjectReady }: Conversat
     }
   };
 
+  const handleStartProject = async () => {
+    if (!state.projectName.trim()) {
+      toast.error('Please enter a project name first.');
+      return;
+    }
+    if (typeof window === 'undefined' || !window.electronAPI) {
+      toast.error('Local project creation requires the Morpheus Studio desktop app.');
+      return;
+    }
+    setIsProcessing(true);
+    try {
+      const initResult = await window.electronAPI.initProject({
+        targetDir: state.targetDir || undefined,
+        name: state.projectName.trim(),
+        scope: state.scope,
+        style: state.style,
+        prompt: state.premise,
+      });
+      const targetDir = initResult?.targetDir || initResult?.root || state.targetDir;
+      if (!targetDir) throw new Error(initResult?.error || 'Failed to initialize project directory.');
+      const snapshot = await window.electronAPI.getWorkspaceSnapshot(targetDir);
+      const manifest = snapshot?.project || { id: `local_${Date.now()}`, name: state.projectName.trim() };
+      const localProject: Project = {
+        id: manifest.id,
+        name: manifest.name,
+        description: state.premise || `Project: ${state.projectName.trim()}`,
+        status: 'init' as any,
+        progress: 0,
+        creativityLevel: 'balanced' as any,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        projectScope: state.scope,
+        projectScopes: [state.scope],
+        beatBudget: 15 as any,
+        generationMode: 'balanced' as any,
+        mediaStyle: state.style,
+        localPath: targetDir,
+      };
+      setProjects([localProject, ...projects.filter((p) => p.id !== localProject.id)]);
+      selectProject(localProject);
+      useMorpheusStore.getState().hydrateWorkspace(snapshot);
+      setCurrentView('project');
+      onProjectReady?.(localProject);
+      onClose();
+      toast.success('Project created. Continue in Morpheus chat to define the story and output.');
+    } catch (err: any) {
+      toast.error(`Project creation error: ${err?.message || err}`);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   // Launch Stage: Scaffold -> World -> References (Generate Proofs)
   const handleGenerateProofs = async () => {
-    if (!state.premise.trim()) {
-      toast.error('Please describe your premise or story first.');
+    if (!state.projectName.trim()) {
+      toast.error('Please enter a project name first.');
       return;
     }
 
@@ -119,7 +173,7 @@ export function ConversationalIntakeModal({ onClose, onProjectReady }: Conversat
     let targetDir = state.targetDir;
     const folderName = targetDir
       ? targetDir.split(/[/\\]/).filter(Boolean).pop() || 'Untitled Project'
-      : (state.premise.trim().split(/\s+/).slice(0, 4).join(' ') || 'Story Project');
+      : state.projectName.trim();
 
     setIsProcessing(true);
     setProgressMsg('Scaffolding local project and authoring story world...');
@@ -209,7 +263,7 @@ export function ConversationalIntakeModal({ onClose, onProjectReady }: Conversat
       const localProject: Project = {
         id: manifest.id,
         name: manifest.name,
-        description: state.premise,
+        description: state.premise || `Project: ${state.projectName}`,
         status: 'timeline_review' as any,
         progress: 85,
         creativityLevel: 'balanced' as any,
@@ -263,21 +317,31 @@ export function ConversationalIntakeModal({ onClose, onProjectReady }: Conversat
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* Step 1: Premise */}
+          {/* Step 1: Name-first project intake */}
           {step === 1 && (
             <div className="space-y-4 animate-in fade-in">
               <div className="space-y-1">
                 <span className="text-xs font-semibold uppercase tracking-wider text-amber-400">Step 1 of 4</span>
-                <h3 className="text-lg font-medium text-white">What do you want to create?</h3>
+                <h3 className="text-lg font-medium text-white">Start with a project name</h3>
                 <p className="text-sm text-zinc-400">
-                  Tell me the story premise, pitch, or concept you want to bring to life.
+                  Name the project now. Scope, style, and output can be refined conversationally after it opens.
                 </p>
               </div>
+
+              <input
+                aria-label="Project name"
+                value={state.projectName}
+                onChange={(e) => setState((prev) => ({ ...prev, projectName: e.target.value }))}
+                placeholder="e.g. The Orchid and the Florist"
+                className="w-full rounded-xl bg-black/40 border border-white/10 p-3.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400/60 focus:ring-1 focus:ring-amber-400/60 transition-all"
+              />
+
+              <label className="text-xs font-medium text-zinc-300 block">Initial context <span className="text-zinc-500">(optional)</span></label>
 
               <textarea
                 value={state.premise}
                 onChange={(e) => setState((prev) => ({ ...prev, premise: e.target.value }))}
-                placeholder="e.g. Two neon detectives track a rogue android through rain-slicked alleyways in 2088..."
+                placeholder="Add a premise or source note, or leave this for the project conversation."
                 rows={4}
                 className="w-full rounded-xl bg-black/40 border border-white/10 p-3.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400/60 focus:ring-1 focus:ring-amber-400/60 transition-all resize-none"
               />
@@ -516,10 +580,20 @@ export function ConversationalIntakeModal({ onClose, onProjectReady }: Conversat
           ) : <div />}
 
           <div className="flex items-center gap-2">
-            {step < 4 && (
+            {step === 1 ? (
               <button
                 type="button"
-                disabled={step === 1 && !state.premise.trim()}
+                disabled={!state.projectName.trim() || isProcessing}
+                onClick={handleStartProject}
+                className="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-black text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-md"
+              >
+                {isProcessing ? <Loader2 size={14} className="animate-spin" /> : <ArrowRight size={14} />}
+                Start project
+              </button>
+            ) : step < 4 && (
+              <button
+                type="button"
+                disabled={step === 1 && !state.projectName.trim()}
                 onClick={() => setStep((s) => s + 1)}
                 className="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-black text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-md"
               >

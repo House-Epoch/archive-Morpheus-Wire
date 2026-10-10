@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readProject: (projectDir) => ipcRenderer.invoke('project:read', projectDir),
   getWorkspaceSnapshot: (projectDir) => ipcRenderer.invoke('project:workspace', projectDir),
   initProject: (options) => ipcRenderer.invoke('project:init', options),
-  runPipelineStage: (projectDir, stage, runId, testModelOverride) => ipcRenderer.invoke('pipeline:runStage', { projectDir, stage, runId, testModelOverride }),
+  runPipelineStage: (projectDir, stage, runId, testModelOverride, mediaAuthorized = false) => ipcRenderer.invoke('pipeline:runStage', { projectDir, stage, runId, testModelOverride, mediaAuthorized }),
   getGlobalModelConfig: () => ipcRenderer.invoke('outline:getGlobalModelConfig'),
   getOutlineRunState: (projectDir) => ipcRenderer.invoke('outline:getRunState', { projectDir }),
   getLocalRunState: (projectDir) => ipcRenderer.invoke('pipeline:getRunState', projectDir),
@@ -27,6 +27,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   configHiggsfieldMCP: (options) => ipcRenderer.invoke('adapters:configMCP', options),
   testHiggsfieldMCP: () => ipcRenderer.invoke('adapters:testMCP'),
   getHiggsfieldCLIStatus: (live = false) => ipcRenderer.invoke('adapters:higgsfieldStatus', live),
+  getHiggsfieldAccount: () => ipcRenderer.invoke('adapters:higgsfieldAccount'),
+  getHiggsfieldCost: (route = 'initial_image') => ipcRenderer.invoke('adapters:higgsfieldCost', route),
+  getHiggsfieldRoutes: () => ipcRenderer.invoke('adapters:higgsfieldRoutes'),
   authorizeHiggsfieldCLI: () => ipcRenderer.invoke('adapters:higgsfieldLogin'),
   cancelHiggsfieldCLILogin: (sessionId) => ipcRenderer.invoke('adapters:higgsfieldCancel', sessionId),
   onPipelineProgress: (callback) => {

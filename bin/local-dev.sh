@@ -349,10 +349,9 @@ trap cleanup EXIT INT TERM
 
 ensure_data_dir
 activate_venv
-# `studio` mode runs only the Vite dev server, which talks to a gateway
-# the dev points at via VITE_API_URL (defaulted above). It does not call
-# Supabase directly, so skip the require_supabase_env_for_mode gate that
-# the Python roles need.
+# `studio` mode runs only the local Vite/Electron surface. It uses local IPC,
+# project files, and SQLite; it does not call Supabase or require cloud env.
+# The remaining modes are the legacy hosted gateway/worker stack.
 if [[ "${MODE}" != "studio" ]]; then
   require_supabase_env_for_mode
 fi

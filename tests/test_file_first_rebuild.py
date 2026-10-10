@@ -15,6 +15,27 @@ import pytest
 from core.local_project import LocalProject
 
 
+def test_optional_conversation_context_round_trips_without_graph_mutation(tmp_path: Path) -> None:
+    project = LocalProject.initialize(tmp_path / "context-project", name="Context Project")
+
+    saved = project.update_project_context(
+        intent="A quiet botanical mystery",
+        desired_output="comic",
+        media_style="ink wash",
+        aspect_ratio="4:3",
+        supplied_materials=["dialogue.mp3"],
+        open_notes="Ask about audio role",
+        unknown_value=None,
+    )
+
+    reopened = LocalProject(project.root)
+    assert reopened.get_project_context() == saved
+    assert saved["desired_output"] == "comic"
+    assert "unknown_value" not in saved
+    config = json.loads((project.root / "source_files" / "onboarding_config.json").read_text(encoding="utf-8"))
+    assert config["conversationContext"] == saved
+
+
 def test_file_first_canonical_export_and_rebuild(tmp_path: Path):
     proj_dir = tmp_path / "test_file_first_proj"
     project = LocalProject.initialize(
@@ -231,7 +252,14 @@ def test_deletion_test_opens_with_full_content_after_both_sqlite_deleted(tmp_pat
     source_proj = Path(__file__).resolve().parents[1] / "projects" / "local_gemini_test_2"
     assert source_proj.is_dir()
     proj_dir = tmp_path / "gemini_test_copy"
-    shutil.copytree(source_proj, proj_dir)
+    # SQLite WAL/SHM files are transient open-connection state. They can be
+    # listed between copytree's scan and copy on Windows, so never carry them
+    # into a deterministic fixture copy.
+    shutil.copytree(
+        source_proj,
+        proj_dir,
+        ignore=shutil.ignore_patterns("*.db-wal", "*.db-shm", "-wal", "-shm"),
+    )
 
     project = LocalProject(proj_dir)
     manifest = project.get_manifest()
@@ -296,7 +324,11 @@ def test_cli_workspace_end_to_end_rebuild_after_sqlite_deleted(tmp_path: Path):
     source_proj = Path(__file__).resolve().parents[1] / "projects" / "local_gemini_test_2"
     assert source_proj.is_dir()
     proj_dir = tmp_path / "cli_workspace_test_copy"
-    shutil.copytree(source_proj, proj_dir)
+    shutil.copytree(
+        source_proj,
+        proj_dir,
+        ignore=shutil.ignore_patterns("*.db-wal", "*.db-shm", "-wal", "-shm"),
+    )
 
     project = LocalProject(proj_dir)
     manifest = project.get_manifest()

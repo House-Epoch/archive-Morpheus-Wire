@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pipeline.llm.operation_plan import plan_output_operations
+
 
 @dataclass(frozen=True)
 class ChatContextDependencies:
@@ -114,6 +116,7 @@ def focus_summary(
 
 def stage_context_summary(deps: ChatContextDependencies) -> str:
     manifest = deps.load_json(deps.project_dir / "project_manifest.json", {})
+    onboarding = deps.load_json(deps.project_dir / "source_files" / "onboarding_config.json", {})
     state = deps.workspace_state()
     manifest_status = str(manifest.get("status") or "").strip()
     try:
@@ -132,6 +135,28 @@ def stage_context_summary(deps: ChatContextDependencies) -> str:
         if derived_progress is not None:
             status_line = f"Current project pipeline status: {derived_status} ({derived_progress}% complete)."
     lines = ["", "", status_line]
+    approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
+    conversation_context = onboarding.get("conversationContext") if isinstance(onboarding, dict) else None
+    if isinstance(conversation_context, dict) and conversation_context:
+        lines.append("Project context learned in conversation:")
+        for key, value in conversation_context.items():
+            if isinstance(value, (str, int, float)) and str(value).strip():
+                lines.append(f"- {key}: {value}")
+            elif isinstance(value, list) and value:
+                lines.append(f"- {key}: {', '.join(str(item) for item in value)}")
+        bible_ready = bool(phases.get("phase_1", {}).get("status") in {"complete", "completed", "approved"}) if isinstance(phases.get("phase_1"), dict) else False
+        references_ready = bool(
+            phases.get("phase_4", {}).get("status") in {"complete", "completed", "approved"}
+            or approvals.get("referencesApprovedAt")
+        ) if isinstance(phases.get("phase_4"), dict) else bool(approvals.get("referencesApprovedAt"))
+        operation_plan = plan_output_operations(
+            project_context=conversation_context,
+            bible_ready=bible_ready,
+            references_ready=references_ready,
+        )
+        lines.append(f"Agent operation readiness: {operation_plan.get('status')}.")
+        if operation_plan.get("operations"):
+            lines.append("Available operation sequence: " + ", ".join(operation_plan["operations"]) + ".")
     for phase_num in range(8):
         phase = phases.get(f"phase_{phase_num}") if isinstance(phases, dict) else None
         if not isinstance(phase, dict):
@@ -141,7 +166,6 @@ def stage_context_summary(deps: ChatContextDependencies) -> str:
             continue
         lines.append(f"Phase {phase_num} ({PHASE_NAMES.get(phase_num, 'Unknown')}): {phase_status}.")
 
-    approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
     approval_labels = {
         "skeletonApprovedAt": "Creative outline",
         "preAssetsApprovedAt": "Entities",

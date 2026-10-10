@@ -1443,43 +1443,6 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
       ) : null}
 
       <section className={`project-directory ${shouldShowHomeLoading ? 'is-obscured' : 'is-ready'}`.trim()}>
-        {isLocalFileMode ? (
-          <div className="local-mode-alert" data-testid="local-mode-indicator">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span className="status-dot status-active" aria-hidden="true" />
-              <span>
-                <strong>Local File Mode Active:</strong> Showing saved projects available on this device.
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <button
-                type="button"
-                onClick={() => setShowAdaptersModal(true)}
-                style={{
-                  background: 'rgba(56, 189, 248, 0.15)',
-                  border: '1px solid rgba(56, 189, 248, 0.35)',
-                  color: '#38bdf8',
-                  padding: '4px 10px',
-                  borderRadius: '6px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                }}
-                title="Configure local model and media adapters"
-              >
-                <Zap size={13} />
-                <span>Local adapters</span>
-              </button>
-              <span style={{ fontFamily: 'monospace', fontSize: '11px', opacity: 0.8 }}>
-                Local workspace
-              </span>
-            </div>
-          </div>
-        ) : null}
-
         {actionError ? (
           <div className="inline-alert" data-testid="home-action-error">
             {actionError}

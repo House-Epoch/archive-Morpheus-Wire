@@ -359,10 +359,12 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
     wave_end = run["command"].index("--gate")
     assert run["command"][7:wave_end] == list(STAGE1_WAVES)
     assert run["command"][wave_end : wave_end + 2] == ["--gate", "none"]
-    consumer_index = run["command"].index("--consumer")
-    assert run["command"][consumer_index : consumer_index + 2] == ["--consumer", "morpheus"]
+    scope_index = run["command"].index("--scope")
+    assert run["command"][scope_index : scope_index + 2] == ["--scope", "feature-length"]
     assert package["command"][:4] == [sys.executable, "-m", "pipeline.storyatom.hosted_cli", "package"]
     assert package["command"][4:6] == ["--project", "blue_door_001"]
+    package_scope = package["command"].index("--scope")
+    assert package["command"][package_scope : package_scope + 2] == ["--scope", "feature-length"]
 
     for call in recorder.calls:
         env = call["env"]
@@ -416,6 +418,29 @@ def test_run_stage1_skips_intake_when_source_grid_exists(
     assert [call["command"][3] for call in recorder.calls] == ["run", "package"]
 
 
+def test_run_stage1_forwards_selected_scope_over_stale_checkpoint_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path, scope="trailer")
+    grid = sandbox_root(project) / "blue_door_001" / "source" / "grid.json"
+    grid.parent.mkdir(parents=True)
+    grid.write_text("{}", encoding="utf-8")
+    (grid.parent.parent / "status.json").write_text(json.dumps({
+        "project_id": "blue_door_001", "creative_freedom": "balanced",
+        "scope": "full-feature", "expand_prompt": False,
+    }), encoding="utf-8")
+    recorder = _RunRecorder()
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+
+    result = run_stage1(project, SubprocessStoryAtomEngine())
+
+    assert result.ok is True
+    run = next(call["command"] for call in recorder.calls if call["command"][3] == "run")
+    package = next(call["command"] for call in recorder.calls if call["command"][3] == "package")
+    assert run[run.index("--scope") + 1] == "trailer"
+    assert package[package.index("--scope") + 1] == "trailer"
+
+
 def test_wrap_bags_unpaid_detects_location_refuse() -> None:
     result = StoryAtomRunResult(
         ok=False,
@@ -454,7 +479,7 @@ def test_run_stage1_requests_wrap_authoring_after_unpaid_bags(tmp_path: Path) ->
         def intake(self, **kwargs):
             raise AssertionError("intake should be skipped")
 
-        def run_waves(self, *, sandbox_root, project_id, waves, frame_budget=None):
+        def run_waves(self, *, sandbox_root, project_id, waves, frame_budget=None, scope=None):
             calls.append(tuple(str(wave) for wave in waves))
             sandbox_dir = Path(sandbox_root) / project_id
             if len(calls) == 1:
@@ -478,7 +503,7 @@ def test_run_stage1_requests_wrap_authoring_after_unpaid_bags(tmp_path: Path) ->
                 project_id=project_id,
             )
 
-        def package(self, *, sandbox_root, project_id):
+        def package(self, *, sandbox_root, project_id, scope=None):
             return StoryAtomRunResult(
                 ok=True,
                 returncode=0,
@@ -820,6 +845,25 @@ def test_stdout_and_stderr_tails_are_capped(tmp_path: Path, monkeypatch: pytest.
     )
     assert len(result.stdout_tail) == 4000
     assert result.stdout_tail.endswith("TAIL")
+
+
+def test_run_waves_passes_the_project_scope_to_story_atom_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[dict] = []
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", lambda command, **kwargs: (
+        calls.append({"command": list(command), **kwargs}) or (0, "ok", "")
+    ))
+
+    SubprocessStoryAtomEngine().run_waves(
+        sandbox_root=tmp_path / "sandbox", project_id="project-a",
+        waves=("3", "3.5"), scope="trailer",
+    )
+
+    command = calls[0]["command"]
+    assert command[3:]
+    assert command[command.index("--scope") + 1] == "trailer"
+    assert command[command.index("--waves") + 1:command.index("--gate")] == ["3", "3.5"]
 
 
 def test_package_wiki_harvests_pdf_into_reports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

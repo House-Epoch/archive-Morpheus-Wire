@@ -6938,6 +6938,9 @@ app.include_router(
             new_conversation_id=_new_conversation_id,
             conversation_path=_conversation_path,
             save_conversations_index=_save_conversations_index,
+            update_project_context=lambda project_dir, values: __import__(
+                "core.local_project", fromlist=["LocalProject"]
+            ).LocalProject(project_dir).update_project_context(**values),
         )
     )
 )

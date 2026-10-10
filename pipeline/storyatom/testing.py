@@ -230,6 +230,7 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
         project_id: str,
         waves: Sequence[str],
         frame_budget: int | None = None,
+        scope: str | None = None,
     ) -> StoryAtomRunResult:
         sandbox_dir = Path(sandbox_root).resolve() / project_id
         # Pending Morpheus story edits land in the store before any wave
@@ -382,7 +383,7 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
         graph_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         return self._result(sandbox_dir, project_id, phases=("apply",), ok=True)
 
-    def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
+    def package(self, *, sandbox_root: Path, project_id: str, scope: str | None = None) -> StoryAtomRunResult:
         sandbox_dir = Path(sandbox_root).resolve() / project_id
         graph_dir = sandbox_dir / "graph"
         nodes: list[dict[str, str]] = []

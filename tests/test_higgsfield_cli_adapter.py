@@ -1,0 +1,132 @@
+import json
+import os
+import subprocess
+from pathlib import Path
+
+from pipeline.handlers.models import CastImageInput, LocationGridInput, VideoClipInput
+from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
+from pipeline.local_media_state import LocalMediaLedger
+
+
+def _fake_cli(tmp_path: Path, result: Path) -> tuple[HiggsfieldCLIAdapter, Path]:
+    os.environ["MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED"] = "1"
+    os.environ["MORPHEUSWIRE_LOCAL_MEDIA_DURATION_LIMIT_SECONDS"] = "15"
+    (tmp_path / "project.json").write_text(json.dumps({"meta": {"conversation_context": {"agreed_duration_seconds": 15}}}), encoding="utf-8")
+    LocalMediaLedger(tmp_path).bind_handoff("h1")
+    log = tmp_path / "args.json"
+    adapter = HiggsfieldCLIAdapter()
+    adapter.locate_binary = lambda: "fake-higgsfield"
+    def run(_binary, args, timeout=20):
+        log.write_text(json.dumps(args), encoding="utf-8")
+        if args == ["version"]:
+            return subprocess.CompletedProcess(args=[_binary, *args], returncode=0, stdout="higgsfield 1.1.26\n", stderr="")
+        if args[:2] == ["model", "get"]:
+            return subprocess.CompletedProcess(args=[_binary, *args], returncode=0,
+                stdout=json.dumps({"params": [{"name": "aspect_ratio", "enum": ["1:1", "9:16", "3:4", "2:3", "16:9"]}]}), stderr="")
+        if args[:2] == ["generate", "cost"]:
+            return subprocess.CompletedProcess(args=[_binary, *args], returncode=0, stdout=json.dumps({"credits": 0.12}), stderr="")
+        return subprocess.CompletedProcess(
+            args=[_binary, *args], returncode=0,
+            stdout=json.dumps([{"id": "job_123", "result_url": result.as_uri()}]),
+            stderr="",
+        )
+    adapter._run = run
+    return adapter, log
+
+
+def test_cli_cast_route_builds_documented_command_and_persists_result(tmp_path):
+    source = tmp_path / "provider.png"
+    source.write_bytes(b"provider-image")
+    adapter, log = _fake_cli(tmp_path, source)
+    destination = tmp_path / "cast" / "cast_1.png"
+
+    output = __import__("asyncio").run(adapter.generate(CastImageInput(
+        cast_id="cast_1", prompt="live_clear person", media_style="live_clear",
+        output_dir=tmp_path, output_path=destination,
+    )))
+
+    assert output.success is True
+    assert output.image_path == destination
+    assert destination.read_bytes() == b"provider-image"
+    args = json.loads(log.read_text(encoding="utf-8"))
+    assert args[:6] == ["generate", "create", "text2image_soul_v2", "--prompt", "live_clear person", "--aspect_ratio"]
+    assert args[6:] == ["9:16", "--wait", "--json"]
+
+
+def test_cli_location_route_maps_result_to_canonical_location_output(tmp_path):
+    source = tmp_path / "provider.png"
+    source.write_bytes(b"grid-image")
+    adapter, log = _fake_cli(tmp_path, source)
+
+    output = __import__("asyncio").run(adapter.generate(LocationGridInput(
+        location_id="loc_1", prompt="a precise location", output_dir=tmp_path,
+    )))
+
+    assert output.success is True
+    assert output.image_path == tmp_path / "locations" / "loc_1_grid.png"
+    assert output.image_path.read_bytes() == b"grid-image"
+    assert json.loads(log.read_text(encoding="utf-8"))[0:4] == [
+        "generate", "create", "text2image_soul_v2", "--prompt",
+    ]
+
+
+def test_cli_account_and_cost_are_read_only_and_parse_credit_values(tmp_path):
+    adapter = HiggsfieldCLIAdapter()
+    adapter.locate_binary = lambda: "fake-higgsfield"
+    calls = []
+    def run(binary, args, timeout=20):
+        calls.append(args)
+        if args == ["version"]:
+            return subprocess.CompletedProcess([binary, *args], 0, "higgsfield 1.1.26\n", "")
+        payload = {"credits": 2999.88, "subscription_plan_type": "ultra"} if args[0:2] == ["account", "status"] else {"credits": 0.12}
+        return subprocess.CompletedProcess([binary, *args], 0, json.dumps(payload), "")
+    adapter._run = run
+
+    assert adapter.account_status() == {"credits": 2999.88, "subscription_plan_type": "ultra"}
+    assert adapter.estimate_cost(model="text2image_soul_v2", prompt="reference") == {
+        "model": "text2image_soul_v2", "credits": 0.12, "approximate": False,
+    }
+    assert calls == [
+        ["version"],
+        ["account", "status", "--json"],
+        ["version"],
+        ["generate", "cost", "text2image_soul_v2", "--prompt", "reference", "--json"],
+    ]
+
+
+def test_cli_video_route_preserves_dialogue_and_persists_mp4(tmp_path):
+    source = tmp_path / "provider.mp4"
+    source.write_bytes(b"provider-video")
+    frame = tmp_path / "frame.png"
+    frame.write_bytes(b"frame")
+    adapter, log = _fake_cli(tmp_path, source)
+    output = __import__("asyncio").run(adapter.generate(VideoClipInput(
+        frame_id="frame_1", dialogue_text='Mara: "Keep this until morning."',
+        motion_prompt="A slow push-in, natural performance", frame_image_path=frame,
+        output_dir=tmp_path, suggested_duration=5,
+    )))
+    assert output.success is True
+    assert output.video_path == tmp_path / "video" / "clips" / "frame_1.mp4"
+    assert output.video_path.read_bytes() == b"provider-video"
+    args = json.loads(log.read_text(encoding="utf-8"))
+    assert args[:4] == ["generate", "create", "seedance_2_5", "--prompt"]
+    assert "Mara" in args[4]
+    assert "--resolution" in args and "480p" in args
+    assert "--bitrate_mode" in args and "standard" in args
+    assert "--mode" in args and "omni_reference" in args
+
+
+def test_cli_generation_refuses_before_spawn_without_authorization(tmp_path, monkeypatch):
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_MEDIA_DURATION_LIMIT_SECONDS", raising=False)
+    adapter = HiggsfieldCLIAdapter()
+    calls = []
+    adapter._run = lambda *args, **kwargs: calls.append(args)  # type: ignore[method-assign]
+    source = tmp_path / "provider.png"; source.write_bytes(b"provider")
+    destination = tmp_path / "cast" / "composites" / "cast.png"
+    with __import__("pytest").raises(RuntimeError, match="authorization"):
+        __import__("asyncio").run(adapter.generate(CastImageInput(
+            cast_id="cast", prompt="person", media_style="live_clear", output_dir=tmp_path,
+            output_path=destination,
+        )))
+    assert calls == []

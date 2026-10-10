@@ -355,9 +355,9 @@ export function MobileDetailView() {
     <div className="mobile-view mobile-journey-view" data-testid="mobile-detail-view">
       <header className="mobile-view-header">
         <h2 className="mobile-view-title">{currentProject ? projectDisplayName(currentProject) : 'Your project'}</h2>
-        <button type="button" className="mobile-view-switch" data-testid="mobile-detail-open-chat" onClick={() => setMobileView('chat')}>
+        {!currentProject?.localPath && <button type="button" className="mobile-view-switch" data-testid="mobile-detail-open-chat" onClick={() => setMobileView('chat')}>
           <MessageSquare size={16} /><span>Chat</span>
-        </button>
+        </button>}
       </header>
 
       <ProjectJourneyTabs activeTab={activeTabState} onChange={setActiveTabState} compact />

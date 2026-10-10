@@ -18,6 +18,7 @@ export const SESSION_LOST_EVENT = 'morpheus:session-lost';
 
 export function notifySessionLost(reason: SessionLossReason): void {
   if (typeof window === 'undefined') return;
+  if ((window as any).electronAPI) return;
   window.dispatchEvent(new CustomEvent<{ reason: SessionLossReason }>(SESSION_LOST_EVENT, { detail: { reason } }));
 }
 

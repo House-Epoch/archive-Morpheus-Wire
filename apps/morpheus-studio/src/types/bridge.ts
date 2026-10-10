@@ -1,4 +1,4 @@
-import type { ExecutionState } from './index';
+import type { ExecutionState, ProjectScope } from './index';
 
 export interface BridgeProjectSummary {
   id: string;
@@ -10,8 +10,8 @@ export interface BridgeProjectSummary {
   updatedAt: string;
   lastOpenedAt?: string | null;
   creativityLevel: 'strict' | 'balanced' | 'creative';
-  projectScope?: 'film' | 'short_story' | 'comic' | 'trailer';
-  projectScopes?: ('film' | 'short_story' | 'comic' | 'trailer')[];
+  projectScope?: ProjectScope;
+  projectScopes?: ProjectScope[];
   beatBudget?: 'auto' | number;
   generationMode: 'guided' | 'assisted' | 'open';
   progress: number;
@@ -34,8 +34,8 @@ export interface BridgeCreateProjectRequest {
   description?: string;
   creativityLevel?: 'strict' | 'balanced' | 'creative';
   // Legacy single-scope mirror; projectScopes wins on the backend when present.
-  projectScope?: 'film' | 'short_story' | 'comic' | 'trailer';
-  projectScopes?: ('film' | 'short_story' | 'comic' | 'trailer')[];
+  projectScope?: ProjectScope;
+  projectScopes?: ProjectScope[];
   beatBudget?: 'auto' | number;
   mediaStyle?: string;
   seedFile?: string;

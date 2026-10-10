@@ -97,7 +97,7 @@ def _package_kinds(project: Path) -> set[str]:
 
 
 class _Stage1FailingEngine(FixtureStoryAtomEngine):
-    def run_waves(self, *, sandbox_root, project_id, waves, frame_budget=None):
+    def run_waves(self, *, sandbox_root, project_id, waves, frame_budget=None, scope=None):
         if set(waves) >= set(STAGE1_PHASES):
             sandbox_dir = Path(sandbox_root).resolve() / project_id
             return self._result(
@@ -108,11 +108,12 @@ class _Stage1FailingEngine(FixtureStoryAtomEngine):
             project_id=project_id,
             waves=waves,
             frame_budget=frame_budget,
+            scope=scope,
         )
 
 
 class _Stage3FailingEngine(FixtureStoryAtomEngine):
-    def run_waves(self, *, sandbox_root, project_id, waves, frame_budget=None):
+    def run_waves(self, *, sandbox_root, project_id, waves, frame_budget=None, scope=None):
         if set(waves) >= set(STAGE3_PHASES):
             sandbox_dir = Path(sandbox_root).resolve() / project_id
             return self._result(
@@ -123,18 +124,19 @@ class _Stage3FailingEngine(FixtureStoryAtomEngine):
             project_id=project_id,
             waves=waves,
             frame_budget=frame_budget,
+            scope=scope,
         )
 
 
 class _WikiFailingEngine(FixtureStoryAtomEngine):
-    def package(self, *, sandbox_root, project_id):
+    def package(self, *, sandbox_root, project_id, scope=None):
         calls = getattr(self, "_package_calls", 0) + 1
         object.__setattr__(self, "_package_calls", calls)
         # Stage 1 now harvests packages so the outline can complete. Fail the
         # later canonical package/wiki step that phase 3 still requires.
         if calls > 1:
             raise StoryAtomError("package exploded")
-        return super().package(sandbox_root=sandbox_root, project_id=project_id)
+        return super().package(sandbox_root=sandbox_root, project_id=project_id, scope=scope)
 
 
 # ---------------------------------------------------------------------------

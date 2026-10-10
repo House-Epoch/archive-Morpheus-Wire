@@ -223,8 +223,13 @@ class NativeFrameDirector:
         self,
         progress_callback: Optional[Callable[[str, int], None]] = None,
         force: bool = False,
+        operation: str = "generate_cinematic_frame",
+        tool_call_reason: str = "CHR is complete; generate the first cinematic still before video.",
     ) -> FrameDirectingReport:
         """Execute the native frame directing loop with rolling 8-up storyboard PDF."""
+        if operation != "generate_cinematic_frame":
+            raise ValueError(f"Unsupported Frame Director operation: {operation}")
+        logger.info("Frame Director tool call: %s", tool_call_reason)
         start_time = time.time()
         context = load_story_context(self.project_dir)
         events = context.events

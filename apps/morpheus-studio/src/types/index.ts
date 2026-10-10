@@ -19,7 +19,7 @@ export type ProjectStatus =
 
 export type CreativityLevel = 'strict' | 'balanced' | 'creative';
 
-export type ProjectScope = 'film' | 'short_story' | 'comic' | 'trailer';
+export type ProjectScope = 'film' | 'short_story' | 'comic' | 'trailer' | 'music_video' | 'agnostic';
 
 export type BeatBudget = 'auto' | number;
 

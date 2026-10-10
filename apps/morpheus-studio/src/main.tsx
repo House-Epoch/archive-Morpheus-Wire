@@ -83,8 +83,8 @@ if (typeof window !== 'undefined' && !(window as any).electronAPI) {
     readProject: (dir: string) => invokeLocal('project:read', { projectDir: dir }),
     getWorkspaceSnapshot: (dir: string) => invokeLocal('project:workspace', { projectDir: dir }),
     initProject: (options: any) => invokeLocal('project:init', options),
-    runPipelineStage: (dir: string, stage: string, runId: string, testModelOverride: any) =>
-      invokeLocal('pipeline:runStage', { projectDir: dir, stage, runId, testModelOverride }),
+    runPipelineStage: (dir: string, stage: string, runId: string, testModelOverride: any, mediaAuthorized = false) =>
+      invokeLocal('pipeline:runStage', { projectDir: dir, stage, runId, testModelOverride, mediaAuthorized }),
     getGlobalModelConfig: () => invokeLocal('outline:getGlobalModelConfig'),
     getOutlineRunState: (dir: string) => invokeLocal('outline:getRunState', { projectDir: dir }),
     getLocalRunState: (dir: string) => invokeLocal('pipeline:getRunState', { projectDir: dir }),
@@ -100,6 +100,9 @@ if (typeof window !== 'undefined' && !(window as any).electronAPI) {
     configHiggsfieldMCP: (options: any) => invokeLocal('adapters:configMCP', options),
     testHiggsfieldMCP: () => invokeLocal('adapters:testMCP'),
     getHiggsfieldCLIStatus: (live = false) => invokeLocal('adapters:higgsfieldStatus', { live }),
+    getHiggsfieldAccount: () => invokeLocal('adapters:higgsfieldAccount'),
+    getHiggsfieldCost: (route = 'initial_image') => invokeLocal('adapters:higgsfieldCost', { route }),
+    getHiggsfieldRoutes: () => invokeLocal('adapters:higgsfieldRoutes'),
     authorizeHiggsfieldCLI: () => invokeLocal('adapters:higgsfieldLogin'),
     cancelHiggsfieldCLILogin: (sessionId: string) => invokeLocal('adapters:higgsfieldCancel', { sessionId }),
     onPipelineProgress: () => () => {},

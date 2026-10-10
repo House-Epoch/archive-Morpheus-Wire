@@ -44,7 +44,7 @@ class ProjectManifest:
     slug: str
     created_at: str
     updated_at: str
-    scope: str = "film"  # film, short_story, comic, trailer
+    scope: str = "agnostic"  # agnostic, film, short_story, comic, trailer, music_video
     media_style: str = "live_clear"
     aspect_ratio: str = "16:9"
     creative_freedom: str = "balanced"
@@ -101,7 +101,7 @@ class LocalProject:
         cls,
         target_dir: Path | str | None = None,
         name: str = "Untitled Project",
-        scope: str = "film",
+        scope: str = "agnostic",
         media_style: str = "live_clear",
         aspect_ratio: str = "16:9",
         creative_freedom: str = "balanced",
@@ -119,7 +119,9 @@ class LocalProject:
             else:
                 projects_root = Path(__file__).resolve().parents[1] / "projects"
             projects_root.mkdir(parents=True, exist_ok=True)
-            target = (projects_root / f"{slugify(name)}_{new_ulid()[:8].lower()}").resolve()
+            # The ULID prefix is time-only and collides for rapid creations.
+            # Use its random suffix while preserving the readable folder shape.
+            target = (projects_root / f"{slugify(name)}_{new_ulid()[-8:].lower()}").resolve()
         else:
             target = Path(target_dir).resolve()
 
@@ -243,7 +245,7 @@ class LocalProject:
             slug=data.get("slug", "untitled"),
             created_at=data.get("created_at", ""),
             updated_at=data.get("updated_at", ""),
-            scope=data.get("scope", "film"),
+            scope=data.get("scope", "agnostic"),
             media_style=data.get("media_style", "live_clear"),
             aspect_ratio=data.get("aspect_ratio", "16:9"),
             creative_freedom=data.get("creative_freedom", "balanced"),
@@ -252,6 +254,11 @@ class LocalProject:
             meta=data.get("meta", {}),
         )
 
+    @property
+    def manifest(self) -> ProjectManifest:
+        """Convenience property for get_manifest()."""
+        return self.get_manifest()
+
     def save_manifest(self, manifest: ProjectManifest) -> None:
         """Persist the project manifest to disk."""
         manifest.updated_at = datetime.now(timezone.utc).isoformat()
@@ -259,6 +266,52 @@ class LocalProject:
         temp_path = self.manifest_path.with_suffix(".tmp")
         temp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
         temp_path.replace(self.manifest_path)
+
+    def update_scope(self, new_scope: str) -> None:
+        """Dynamically update scope across project files and store."""
+        clean = str(new_scope or "").strip().lower()
+        if not clean:
+            return
+        manifest = self.get_manifest()
+        manifest.scope = clean
+        self.save_manifest(manifest)
+
+        # Update onboarding config
+        if self.config_path.is_file():
+            try:
+                cfg = json.loads(self.config_path.read_text(encoding="utf-8"))
+                cfg["projectScope"] = clean
+                cfg["scope"] = clean
+                self.config_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+
+        # Update cloud manifest
+        if self.cloud_manifest_path.is_file():
+            try:
+                cm = json.loads(self.cloud_manifest_path.read_text(encoding="utf-8"))
+                cm["scope"] = clean
+                self.cloud_manifest_path.write_text(json.dumps(cm, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+
+        # Update store.db project_info
+        try:
+            with sqlite3.connect(self.store_db_path) as conn:
+                conn.execute("INSERT OR REPLACE INTO project_info (key, value) VALUES ('scope', ?)", (clean,))
+                conn.commit()
+        except Exception:
+            pass
+
+        # Update production_state.json
+        try:
+            from pipeline.storyatom.production_state import load_production_state, save_production_state
+
+            st = load_production_state(self.root)
+            st["scope"] = clean
+            save_production_state(self.root, st)
+        except Exception:
+            pass
 
     def update_phase(self, phase_name: str, status: str, error: Optional[str] = None, details: Optional[Dict[str, Any]] = None) -> None:
         """Update phase status in manifest."""
@@ -281,6 +334,44 @@ class LocalProject:
         if prompt_file.is_file():
             return prompt_file.read_text(encoding="utf-8")
         return ""
+
+    def get_project_context(self) -> Dict[str, Any]:
+        """Return optional conversational context without altering Story Atom entities."""
+        manifest = self.get_manifest()
+        context = manifest.meta.get("conversation_context", {}) if isinstance(manifest.meta, dict) else {}
+        return dict(context) if isinstance(context, dict) else {}
+
+    def update_project_context(self, **values: Any) -> Dict[str, Any]:
+        """Persist optional chat-derived values with unknown fields preserved.
+
+        These values are project context only. Story Atom remains the authority for
+        graph entities, including CHR, dialogue, and DLGX records.
+        """
+        manifest = self.get_manifest()
+        meta = dict(manifest.meta) if isinstance(manifest.meta, dict) else {}
+        context = dict(meta.get("conversation_context", {})) if isinstance(meta.get("conversation_context", {}), dict) else {}
+        for key, value in values.items():
+            if value is None:
+                continue
+            if isinstance(value, str):
+                value = value.strip()
+                if not value:
+                    continue
+            context[key] = value
+        meta["conversation_context"] = context
+        manifest.meta = meta
+        self.save_manifest(manifest)
+
+        if self.config_path.is_file():
+            try:
+                config = json.loads(self.config_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                config = {}
+        else:
+            config = {}
+        config["conversationContext"] = context
+        self.config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
+        return dict(context)
 
     def list_references(self) -> Dict[str, List[str]]:
         """List user visual references categorized by type."""

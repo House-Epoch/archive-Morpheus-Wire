@@ -16,6 +16,7 @@ class FakeMorpheusResult:
     attachments: list[dict[str, Any]]
     approval_plan: dict[str, Any] | None = None
     settlement: dict[str, Any] | None = None
+    project_context_updates: dict[str, Any] = None  # type: ignore[assignment]
 
     def __len__(self) -> int:
         return len(self.text)
@@ -39,6 +40,8 @@ def _client_for(
     histories: dict[str, list[dict[str, Any]]] | None = None,
     calls: list[tuple[str, Any]] | None = None,
     fail_chat: bool = False,
+    context_updates: list[dict[str, Any]] | None = None,
+    extracted_context: dict[str, Any] | None = None,
 ) -> TestClient:
     index = conversations if conversations is not None else [{"id": "conv-1", "title": "New conversation", "updated_at": "1"}]
     history_map = histories if histories is not None else {"conv-1": []}
@@ -48,6 +51,11 @@ def _client_for(
     def record(name: str, payload: Any = None) -> None:
         if calls is not None:
             calls.append((name, payload))
+
+    def update_project_context(_project_dir: Path, values: dict[str, Any]) -> dict[str, Any]:
+        if context_updates is not None:
+            context_updates.append(dict(values))
+        return dict(values)
 
     def resolve_conversation_id(conversation_id: str | None) -> str:
         return conversation_id or "conv-1"
@@ -67,6 +75,7 @@ def _client_for(
             text="Agent reply",
             attachments=[{"type": "frame", "id": "f_001"}],
             approval_plan={"summary": "approve"},
+            project_context_updates=extracted_context or {},
         )
 
     async def sync_changed_chat_coordination_files(_project_dir: Path, before: dict[str, Any]) -> None:
@@ -111,6 +120,7 @@ def _client_for(
                 new_conversation_id=lambda: "conv-new",
                 conversation_path=conversation_path,
                 save_conversations_index=lambda next_index: index[:] == next_index or index.clear() or index.extend(next_index),
+                update_project_context=update_project_context,
             )
         )
     )
@@ -154,6 +164,33 @@ def test_chat_failure_returns_503_and_still_syncs_coordination(tmp_path: Path) -
     assert response.status_code == 503
     assert response.json()["error"] == "Agent failed"
     assert ("sync_coordination", {"sig": 1}) in calls
+
+
+def test_chat_persists_explicit_context_labels_and_ignores_unlabelled_text(tmp_path: Path) -> None:
+    updates: list[dict[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        context_updates=updates,
+        extracted_context={
+            "intent": "quiet mystery",
+            "desired_output": "comic",
+            "media_style": "ink wash",
+            "open_notes": "Clarification needed: What role should the MP3 have?",
+        },
+    )
+
+    response = client.post(
+        "/api/projects/project-a/chat",
+        json={"content": "I want a quiet mystery comic in ink wash; the MP3 is still ambiguous."},
+    )
+
+    assert response.status_code == 200
+    assert updates == [{
+        "intent": "quiet mystery",
+        "desired_output": "comic",
+        "media_style": "ink wash",
+        "open_notes": "Clarification needed: What role should the MP3 have?",
+    }]
 
 
 def test_chat_conversation_crud_routes(tmp_path: Path) -> None:

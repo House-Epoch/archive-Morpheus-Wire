@@ -901,14 +901,14 @@ class StoryAtomEngine(ABC):
         pass
 
     @abstractmethod
-    def run_waves(self, *, sandbox_root: Path, project_id: str, waves: Sequence[str], frame_budget: int | None = None) -> StoryAtomRunResult:
+    def run_waves(self, *, sandbox_root: Path, project_id: str, waves: Sequence[str], frame_budget: int | None = None, scope: str | None = None) -> StoryAtomRunResult:
         pass
 
-    def run_phases(self, *, sandbox_root: Path, project_id: str, phases: Sequence[str], frame_budget: int | None = None) -> StoryAtomRunResult:
-        return self.run_waves(sandbox_root=sandbox_root, project_id=project_id, waves=phases, frame_budget=frame_budget)
+    def run_phases(self, *, sandbox_root: Path, project_id: str, phases: Sequence[str], frame_budget: int | None = None, scope: str | None = None) -> StoryAtomRunResult:
+        return self.run_waves(sandbox_root=sandbox_root, project_id=project_id, waves=phases, frame_budget=frame_budget, scope=scope)
 
     @abstractmethod
-    def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
+    def package(self, *, sandbox_root: Path, project_id: str, scope: str | None = None) -> StoryAtomRunResult:
         pass
 
     def apply_patchset(
@@ -1022,6 +1022,8 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             for key in ("XAI_BASE_URL", "DEEPSEEK_BASE_URL", "OPENAI_BASE_URL"):
                 env[key] = gateway.base_url
             env["XAI_API_KEY"] = env["DEEPSEEK_API"] = env["OPENAI_API"] = gateway.token
+        env["MORPHEUSWIRE_STORYATOM_PROVIDER_ID"] = str(self.model_selection.get("providerId") or "")
+        env["MORPHEUSWIRE_STORYATOM_MODEL_ID"] = str(self.model_selection.get("modelId") or "")
         command = [sys.executable, "-m", "pipeline.storyatom.hosted_cli", *[str(item) for item in args]]
         logger.info(
             "storyatom subprocess: %s (cwd=%s, sandbox env key STORYATOM_SANDBOX_ROOT, provider keys forwarded by name: XAI_API_KEY=%s DEEPSEEK_API=%s)",
@@ -1089,7 +1091,7 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             args += ["--expand-prompt"]
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id)
 
-    def run_waves(self, *, sandbox_root: Path, project_id: str, waves: Sequence[str], frame_budget: int | None = None) -> StoryAtomRunResult:
+    def run_waves(self, *, sandbox_root: Path, project_id: str, waves: Sequence[str], frame_budget: int | None = None, scope: str | None = None) -> StoryAtomRunResult:
         # Pending Morpheus story edits go into the store first, so this wave
         # builds from the user's version of the story (ADR-010).
         self.drain_story_asks(sandbox_root=Path(sandbox_root), project_id=project_id)
@@ -1097,6 +1099,8 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             "run", "--project", project_id, "--waves", *[str(w) for w in waves],
             "--gate", "none",
         ]
+        if scope:
+            args += ["--scope", str(scope)]
         if frame_budget is not None and int(frame_budget) > 0:
             args += ["--frame-budget", str(int(frame_budget))]
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id, phases=waves)
@@ -1112,8 +1116,11 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         args = ["apply", "--project", project_id, "--patchset", str(ask_id), "--by", str(approved_by or "morpheus")]
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id, phases=("apply",))
 
-    def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
-        result = self._invoke(["package", "--project", project_id], sandbox_root=sandbox_root, project_id=project_id, phases=("package",))
+    def package(self, *, sandbox_root: Path, project_id: str, scope: str | None = None) -> StoryAtomRunResult:
+        args = ["package", "--project", project_id]
+        if scope:
+            args += ["--scope", str(scope)]
+        result = self._invoke(args, sandbox_root=sandbox_root, project_id=project_id, phases=("package",))
         wiki = result.sandbox_dir / "wiki" / "project_wiki.pdf"
         if result.ok and wiki.is_file():
             result = replace(result, wiki_pdf=wiki)
@@ -1552,6 +1559,21 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             freedom=map_creative_freedom(str(config.get("creativeFreedom") or "")))
         or _checkpointed_waves(sandbox_dir, wave_plan)
     )
+    # A local per-call ledger can authorize a narrower suffix even when an old
+    # vendor store has no authoring_calls table. It never authorizes a suffix
+    # across missing or indeterminate call states.
+    try:
+        from pipeline.storyatom.authoring_ledger import safe_wave_suffix
+        ledger_suffix = safe_wave_suffix(
+            sandbox_dir,
+            tuple(str(wave) for wave in wave_plan),
+            scope=scope,
+            run=getattr(engine, "run_id", None),
+        )
+        if ledger_suffix:
+            waves = ledger_suffix
+    except Exception:
+        logger.warning("storyatom_ledger_frontier_unavailable sandbox=%s", sandbox_dir, exc_info=True)
     _write_execution_frontier(
         sandbox_dir,
         project_id=project_id,
@@ -1564,7 +1586,13 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         ",".join(waves),
         waves != tuple(str(wave) for wave in wave_plan),
     )
-    result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=budget)
+    result = engine.run_waves(
+        sandbox_root=sandbox,
+        project_id=project_id,
+        waves=waves,
+        frame_budget=budget,
+        scope=scope,
+    )
     if not result.ok and wrap_bags_unpaid(result):
         # Location_agent declared places and the write layer refused them.
         # Ask Story Atom again from wave 2 so it can author the owed interiors
@@ -1579,6 +1607,7 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             project_id=project_id,
             waves=recovery_waves,
             frame_budget=budget,
+            scope=scope,
         )
     if result.ok:
         if not _outline_artifacts_present(sandbox_dir):
@@ -1588,7 +1617,7 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             )
         _clear_retry_checkpoint(sandbox_dir)
         try:
-            export = engine.package(sandbox_root=sandbox, project_id=project_id)
+            export = engine.package(sandbox_root=sandbox, project_id=project_id, scope=scope)
         except StoryAtomError as exc:
             raise StoryAtomStageError(
                 f"story-atom stage 1 succeeded but graph package failed at {sandbox_dir}: {exc}"
@@ -1631,7 +1660,7 @@ def _ensure_store_checkpoint(root: Path, sandbox_dir: Path, stage_name: str) -> 
             LocalProject(root).rebuild_store_from_files(sandbox_dir)
         else:
             raise StoryAtomStageError(
-                f"{stage_name} requires Story Atom's authored narrative data at {sandbox_dir}; run earlier stage first"
+                    f"{stage_name} requires Story Atom's authored narrative data and store.db checkpoint at {sandbox_dir}; run earlier stage first"
             )
 
 
@@ -1684,10 +1713,10 @@ def run_stage3(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         result = StoryAtomRunResult(ok=True, returncode=0, phases=(), sandbox_dir=sandbox_dir,
             project_id=project_id, stdout_tail='Recovered complete stage-three authorship; packaging only')
     else:
-        result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config))
+        result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config), scope=scope)
     if result.ok:
         try:
-            export = engine.package(sandbox_root=sandbox, project_id=project_id)
+            export = engine.package(sandbox_root=sandbox, project_id=project_id, scope=scope)
         except StoryAtomError as exc:
             raise StoryAtomStageError(f"story-atom canonical package after stage 3 raised: {exc}") from exc
         if not export.ok:
@@ -1727,7 +1756,7 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         logger.info(
             "storyatom stage 4 authored pictures but handoff is incomplete; repackaging without rerunning waves"
         )
-        export = engine.package(sandbox_root=sandbox, project_id=project_id)
+        export = engine.package(sandbox_root=sandbox, project_id=project_id, scope=scope)
         if not export.ok or not _stage4_handoff_complete(sandbox_dir, scope):
             raise StoryAtomStageError(
                 "story-atom stage 4 repackaging did not produce every executable picture package: "
@@ -1737,12 +1766,12 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
     from pipeline.storyatom.authoring_checkpoint import frame_authorship_complete
     if '6' in waves and frame_authorship_complete(sandbox_dir, scope):
         waves = tuple(wave for wave in waves if wave != '6')
-    result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config))
+    result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config), scope=scope)
     if result.ok and has_unfinished_authorship(sandbox_dir, scope):
         raise StoryAtomStageError('Picture authoring returned success with unfinished authoring calls')
     if result.ok:
         try:
-            export = engine.package(sandbox_root=sandbox, project_id=project_id)
+            export = engine.package(sandbox_root=sandbox, project_id=project_id, scope=scope)
         except StoryAtomError as exc:
             logger.warning("storyatom graph export after stage 4 raised: %s", exc)
         else:
@@ -1809,13 +1838,13 @@ def run_stage_video(project_dir: Path | str, engine: StoryAtomEngine | None = No
             stdout_tail=f"{reason}; skipped waves 9-11 so clip production can run",
         )
 
-    result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config))
+    result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config), scope=scope)
     # Package exactly once after all three semantic layers. This makes first run
     # and retry see the same self-contained v2 contract before Morpheus chooses
     # an execution lane.
     if result.ok:
         try:
-            export = engine.package(sandbox_root=sandbox, project_id=project_id)
+            export = engine.package(sandbox_root=sandbox, project_id=project_id, scope=scope)
             if not export.ok:
                 raise StoryAtomStageError("story-atom canonical package after video v2 failed: " + (export.stderr_tail or export.stdout_tail or "no vendor detail"))
         except StoryAtomStageError:
@@ -1838,7 +1867,7 @@ def run_stage_video(project_dir: Path | str, engine: StoryAtomEngine | None = No
 def package_wiki(project_dir: Path | str, engine: StoryAtomEngine | None = None) -> StoryAtomRunResult:
     root = Path(project_dir).resolve(); engine = engine or SubprocessStoryAtomEngine(); config = read_onboarding_config(root)
     project_id = storyatom_project_id(root, config)
-    result = engine.package(sandbox_root=sandbox_root(root), project_id=project_id)
+    result = engine.package(sandbox_root=sandbox_root(root), project_id=project_id, scope=project_scope(root, config))
     if not result.ok or result.wiki_pdf is None or not Path(result.wiki_pdf).is_file():
         return replace(result, wiki_pdf=None)
     slug = project_wiki_slug(str(config.get("projectName") or root.name))

@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import uuid
+import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
@@ -26,10 +27,9 @@ from core.local_project import LocalProject
 from pipeline.storyatom.adapter import (
     SubprocessStoryAtomEngine,
     run_stage1,
-    run_stage3,
-    run_stage4,
 )
-from pipeline.directing.story_context import extract_story_context
+from pipeline.directing.story_context import extract_story_context, load_story_context
+from pipeline.local_media_state import LocalMediaLedger
 
 logger = logging.getLogger("morpheus.local_runner")
 
@@ -42,12 +42,24 @@ class LocalRunnerError(Exception):
 class LocalPipelineRunner:
     """Synchronous & async execution engine for local project directories."""
 
-    def __init__(self, project_dir: Path | str, *, outline_model_override: dict[str, str] | None = None):
+    def __init__(self, project_dir: Path | str, *, outline_model_override: dict[str, str] | None = None,
+                 frame_director: Any | None = None, video_director: Any | None = None,
+                 media_authorized: bool = False, reference_director: Any | None = None):
         self.project = LocalProject(project_dir)
         if not self.project.exists():
             raise LocalRunnerError(f"Target directory {project_dir} is not an initialized Morpheus project.")
         self.project_dir = self.project.root
         self.outline_model_override = dict(outline_model_override or {})
+        if media_authorized:
+            os.environ["MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED"] = "1"
+        if frame_director is None and video_director is None and reference_director is None and media_authorized:
+            from pipeline.media.higgsfield_local_directors import create_higgsfield_directors
+            directors = create_higgsfield_directors(self.project_dir)
+            reference_director = directors["references"]
+            frame_director, video_director = directors["frame"], directors["video"]
+        self.reference_director = reference_director
+        self.frame_director = frame_director
+        self.video_director = video_director
 
     def _prepare_local_execution(self) -> None:
         """Select local persistence without granting media spending authority."""
@@ -63,6 +75,86 @@ class LocalPipelineRunner:
             "Local media submission is unavailable: Higgsfield account sign-in "
             "does not authorize paid generation. No provider job was submitted."
         )
+
+    def _persist_director_handoff(self) -> Dict[str, Any]:
+        """Persist the read-only CHR handoff consumed by Morpheus directors.
+
+        Story Atom owns the source graph through Wave 3.5. This file is a local
+        receipt, not a second narrative authority: it records the exact context
+        digest and chronology order supplied to downstream directors.
+        """
+        # Keep one immutable in-process context for the ordered Frame -> Video
+        # sequence; the persisted digest remains the restart boundary.
+        context = getattr(self, "_director_context", None)
+        if context is None:
+            context = load_story_context(self.project_dir)
+            self._director_context = context
+        if not context.events:
+            raise LocalRunnerError("Story Atom outline/CHR handoff is empty; no Morpheus director run is authorized.")
+        source_path = self.project_dir / "story_context.json"
+        source_value = json.loads(source_path.read_text(encoding="utf-8")) if source_path.is_file() else context.to_dict()
+        context_bytes = json.dumps(source_value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        import hashlib
+        receipt = {
+            "format": "morpheus.local_director_handoff/v1",
+            "project_id": context.project_id,
+            "source": "story_atom.wave_3_5_chr",
+            "authority": "morpheus.directors_only",
+            "context_path": "story_context.json",
+            "context_sha256": hashlib.sha256(context_bytes).hexdigest(),
+            "chronology_ids": [str(event.get("cid") or "") for event in context.events],
+            "chronology_sequences": [int(event.get("seq") or index) for index, event in enumerate(context.events, 1)],
+            "frame_director": {"status": "ready", "provider": "unconfigured_local_media"},
+            "video_director": {"status": "blocked_until_frames", "provider": "unconfigured_local_media"},
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        LocalMediaLedger(self.project_dir).bind_handoff(receipt["context_sha256"])
+        self._handoff_context_sha256 = receipt["context_sha256"]
+        target = self.project_dir / "morpheus_director_handoff.json"
+        temporary = target.with_suffix(".tmp")
+        temporary.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(target)
+        return {"handoff_path": str(target), "handoff": receipt}
+
+    def _verify_handoff_current(self) -> Dict[str, Any]:
+        target = self.project_dir / "morpheus_director_handoff.json"
+        if not target.is_file():
+            raise LocalRunnerError("Missing CHR handoff receipt; refusing downstream media dispatch.")
+        try:
+            receipt = json.loads(target.read_text(encoding="utf-8"))
+            source_path = self.project_dir / "story_context.json"
+            source_value = json.loads(source_path.read_text(encoding="utf-8"))
+            raw = json.dumps(source_value, sort_keys=True, separators=(",", ":")).encode()
+            current = hashlib.sha256(raw).hexdigest()
+        except (OSError, ValueError) as exc:
+            raise LocalRunnerError("CHR handoff receipt or context is unreadable; refusing downstream media dispatch.") from exc
+        expected = getattr(self, "_handoff_context_sha256", current)
+        if receipt.get("context_sha256") != expected or (not hasattr(self, "_handoff_context_sha256") and current != expected):
+            raise LocalRunnerError("CHR handoff is stale: Story Atom context changed after the handoff checkpoint.")
+        if receipt.get("source") != "story_atom.wave_3_5_chr":
+            raise LocalRunnerError("CHR handoff has an invalid Story Atom source boundary.")
+        return receipt
+
+    def _persist_director_execution(self, stage: str, status: str, **details: Any) -> Dict[str, Any]:
+        """Append a diagnosable local receipt for an ordered director dispatch."""
+        target = self.project_dir / "morpheus_director_execution.json"
+        current: Dict[str, Any] = {"format": "morpheus.local_director_execution/v1", "stages": {}}
+        if target.is_file():
+            try:
+                loaded = json.loads(target.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    current.update(loaded)
+            except (OSError, ValueError):
+                pass
+        current.setdefault("stages", {})[stage] = {
+            "status": status,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            **details,
+        }
+        temporary = target.with_suffix(".tmp")
+        temporary.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(target)
+        return current["stages"][stage]
 
     def run_stage_world(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
         """Execute Stage 1: World building, Cast Roster, Locations, Chrono, DLGX (Waves 0.5 - 3.5)."""
@@ -175,30 +267,124 @@ class LocalPipelineRunner:
         return {"ok": True, "stage": stage, **details, "summary": self.project.get_summary()}
 
     def run_stage_scenes(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
-        return self._run_authoring_stage("scenes", run_stage3, "world", progress_callback)
+        self._prepare_local_execution()
+        if self.project.get_manifest().phases.get("world", {}).get("status") != "completed":
+            raise LocalRunnerError("Morpheus scene handoff requires completed Story Atom outline/CHR authoring first.")
+        details = self._persist_director_handoff()
+        details.update({
+            "bypassed": True,
+            "reason": "Story Atom stops at Wave 3.5 CHR; Morpheus owns downstream scene/frame direction.",
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+        })
+        self.project.update_phase("scenes", "handoff_ready", details=details)
+        if progress_callback:
+            progress_callback("Story Atom CHR handed off to Morpheus directors; native scene waves skipped.", 50)
+        return {"ok": True, "stage": "scenes", **details, "summary": self.project.get_summary()}
 
     def run_stage_shots(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
-        return self._run_authoring_stage("shots", run_stage4, "scenes", progress_callback)
+        self._prepare_local_execution()
+        if self.project.get_manifest().phases.get("scenes", {}).get("status") != "handoff_ready":
+            raise LocalRunnerError("Morpheus frame handoff requires the Story Atom CHR handoff checkpoint first.")
+        details = {"handoff_path": str(self.project_dir / "morpheus_director_handoff.json"),
+                   "handoff": self._verify_handoff_current()}
+        details.update({
+            "bypassed": True,
+            "reason": "Morpheus Frame Director owns frame planning; Story Atom waves 6-8 are never run.",
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+        })
+        self.project.update_phase("shots", "handoff_ready", details=details)
+        if progress_callback:
+            progress_callback("Morpheus Frame Director checkpoint ready; Story Atom shot waves skipped.", 65)
+        return {"ok": True, "stage": "shots", **details, "summary": self.project.get_summary()}
 
     async def run_render_references(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
-        """Refuse submission until local spending authority is explicit."""
-        self._require_local_media_authorization()
+        """Generate Story Atom references before Frame Director dispatch."""
+        self._prepare_local_execution()
+        if self.reference_director is None:
+            self._require_local_media_authorization()
+        if self.project.get_manifest().phases.get("world", {}).get("status") != "completed":
+            raise LocalRunnerError("Reference generation requires completed Story Atom authoring.")
+        result = await self.reference_director.run(progress_callback=progress_callback)
+        self.project.update_phase("media", "references_completed", details={"references": result})
+        return {"ok": True, "stage": "references", **result}
 
     async def run_render_frames(
         self,
         progress_callback: Optional[Callable[[str, int], None]] = None,
         force: bool = False,
     ) -> Dict[str, Any]:
-        """Refuse unapproved media generation without provider fallback."""
-        self._require_local_media_authorization()
+        """Run Morpheus Frame Director after CHR, or record a truthful block."""
+        self._prepare_local_execution()
+        if self.project.get_manifest().phases.get("shots", {}).get("status") != "handoff_ready":
+            raise LocalRunnerError("Frame Director requires the Morpheus CHR handoff checkpoint first.")
+        self._verify_handoff_current()
+        handoff = {"handoff_path": str(self.project_dir / "morpheus_director_handoff.json"),
+                   "handoff": self._verify_handoff_current()}
+        if self.frame_director is None:
+            receipt = self._persist_director_execution(
+                "frame_director", "blocked",
+                reason="No local non-paid frame provider is configured; no provider job was submitted.",
+                handoff_path=handoff["handoff_path"],
+            )
+            self.project.update_phase("media", "blocked", details={"frame_director": receipt})
+            raise LocalRunnerError("Frame Director unavailable: no local non-paid media provider is configured. No provider job was submitted.")
+        frame_operation = "generate_cinematic_frame"
+        frame_reason = "CHR is complete; generate the first cinematic still from Story Context and authored dialogue before video."
+        report = await self.frame_director.run(
+            progress_callback=progress_callback, force=force,
+            operation=frame_operation, tool_call_reason=frame_reason,
+        )
+        result = report.to_dict() if hasattr(report, "to_dict") else dict(report)
+        receipt = self._persist_director_execution(
+            "frame_director", "completed", handoff_path=handoff["handoff_path"], result=result,
+            operation=frame_operation,
+            tool_call_reason=frame_reason,
+        )
+        self.project.update_phase("media", "frames_completed", details={"frame_director": receipt})
+        return {"ok": True, "stage": "frames", "director": "frame", "receipt": receipt}
 
     async def run_render_video(
         self,
         progress_callback: Optional[Callable[[str, int], None]] = None,
         force: bool = False,
     ) -> Dict[str, Any]:
-        """Refuse unapproved media generation without provider fallback."""
-        self._require_local_media_authorization()
+        """Run Morpheus Video Director after accepted Frame Director output."""
+        self._prepare_local_execution()
+        self._verify_handoff_current()
+        execution_path = self.project_dir / "morpheus_director_execution.json"
+        if not execution_path.is_file():
+            raise LocalRunnerError("Video Director requires a completed Frame Director dispatch first.")
+        try:
+            execution = json.loads(execution_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise LocalRunnerError("Video Director receipt is unreadable; refusing an unordered dispatch.") from exc
+        frame_receipt = (execution.get("stages") or {}).get("frame_director") or {}
+        if frame_receipt.get("status") != "completed":
+            raise LocalRunnerError("Video Director requires completed Frame Director output; no provider job was submitted.")
+        handoff = {"handoff_path": str(self.project_dir / "morpheus_director_handoff.json"),
+                   "handoff": self._verify_handoff_current()}
+        if self.video_director is None:
+            receipt = self._persist_director_execution(
+                "video_director", "blocked",
+                reason="No local non-paid video provider is configured; no provider job was submitted.",
+                handoff_path=handoff["handoff_path"], prior_stage="frame_director",
+            )
+            self.project.update_phase("media", "blocked", details={"video_director": receipt})
+            raise LocalRunnerError("Video Director unavailable: no local non-paid media provider is configured. No provider job was submitted.")
+        video_operation = "generate_dialogue_video"
+        video_reason = "Frame Director completed a durable still; use it as the grounded start image for the Video Director."
+        report = await self.video_director.run(
+            progress_callback=progress_callback, force=force,
+            operation=video_operation, tool_call_reason=video_reason,
+        )
+        result = report.to_dict() if hasattr(report, "to_dict") else dict(report)
+        receipt = self._persist_director_execution(
+            "video_director", "completed", handoff_path=handoff["handoff_path"], prior_stage="frame_director", result=result,
+            operation=video_operation,
+            tool_call_reason=video_reason,
+        )
+        self.project.update_phase("media", "video_completed", details={"video_director": receipt})
+        return {"ok": True, "stage": "video", "director": "video", "receipt": receipt}
 
     def run_stitch_video(self, output_name: str = "final_film.mp4", progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
         """Stitch all rendered clips in the project into a single deliverable MP4."""
@@ -273,5 +459,14 @@ class LocalPipelineRunner:
         return result
 
     async def run_full_pipeline(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
-        """Refuse a combined run before any unapproved media side effect."""
-        self._require_local_media_authorization()
+        """Run the ordered local Story Atom -> references -> directors sequence."""
+        if self.reference_director is None or self.frame_director is None or self.video_director is None:
+            self._require_local_media_authorization()
+        if self.project.get_manifest().phases.get("world", {}).get("status") != "completed":
+            self.run_stage_world(progress_callback)
+        self.run_stage_scenes(progress_callback)
+        self.run_stage_shots(progress_callback)
+        references = await self.run_render_references(progress_callback)
+        frames = await self.run_render_frames(progress_callback)
+        video = await self.run_render_video(progress_callback)
+        return {"ok": True, "stage": "all", "references": references, "frames": frames, "video": video}

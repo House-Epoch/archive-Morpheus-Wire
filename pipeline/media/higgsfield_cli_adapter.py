@@ -11,10 +11,49 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import time
 from typing import Any
+from urllib.parse import unquote, urlparse
+from urllib.request import urlopen
+
+from pipeline.handlers.models import (
+    CastImageInput,
+    CastImageOutput,
+    LocationGridInput,
+    LocationGridOutput,
+    FrameInput,
+    FrameOutput,
+    VideoClipInput,
+    VideoClipOutput,
+)
+from pipeline.media.higgsfield_ratios import select_reference_ratio
+from pipeline.local_media_state import LocalMediaLedger, LocalMediaStateError, agreed_video_duration_seconds
 
 
 class HiggsfieldCLIAdapter:
+    """Paid Higgsfield transport through the official CLI only.
+
+    The CLI owns authentication and billing. This adapter only translates the
+    Morpheus typed image contracts to the documented CLI job contract and
+    persists the returned ``result_url`` into the caller's canonical path.
+    """
+
+    cast_model = "gpt_image_2_5"  # ChatGPT Image 2.5 Flare
+    cast_model_fallback = "nano_banana_2.1"
+    comic_model = "chatgpt_sunburst"
+    prop_model = "z_image"
+    location_model = "text2image_soul_v2"
+    video_model = "seedance_2_5"
+    video_model_fallback = "grok_imagine"
+    video_resolution = "480p"
+    video_bitrate = "standard"
+
+    async def __aenter__(self) -> "HiggsfieldCLIAdapter":
+        return self
+
+    async def __aexit__(self, *_: Any) -> None:
+        return None
+
     def locate_binary(self) -> str | None:
         # Never use `hf`: it commonly resolves to Hugging Face on this machine.
         candidate = shutil.which("higgsfield")
@@ -27,6 +66,22 @@ class HiggsfieldCLIAdapter:
             # are involved in OAuth cancellation.
             path = path.parent / "node_modules" / "@higgsfield" / "cli" / "vendor" / "hf.exe"
         return str(path.resolve()) if path.is_file() else None
+
+    def authorize_browser(self) -> dict[str, Any]:
+        """Launch browser OAuth authorization via Higgsfield CLI to connect personal subscription credits."""
+        binary = self.locate_binary()
+        if not binary:
+            return {"success": False, "message": "Higgsfield CLI executable not found."}
+        try:
+            # Non-blocking browser spawn
+            subprocess.Popen([binary, "login", "--browser"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            return {
+                "success": True,
+                "status": "browser_launched",
+                "message": "Opened Higgsfield authorization page in default web browser. Log in to connect your personal subscription credits.",
+            }
+        except Exception as e:
+            return {"success": False, "message": f"Failed to launch browser login: {e}"}
 
     @staticmethod
     def _run(binary: str, args: list[str], timeout: int = 20) -> subprocess.CompletedProcess:
@@ -95,3 +150,210 @@ class HiggsfieldCLIAdapter:
             return json.loads(response.stdout)
         except ValueError:
             raise RuntimeError("Higgsfield model catalog returned invalid JSON.") from None
+
+    def account_status(self) -> dict[str, Any]:
+        status = self.status()
+        if not status["installed"]:
+            raise RuntimeError(status["message"])
+        response = self._run(status["path"], ["account", "status", "--json"])
+        if response.returncode:
+            raise RuntimeError("Higgsfield account status failed (CLI exit %s)." % response.returncode)
+        payload = json.loads(response.stdout)
+        if not isinstance(payload, dict) or not isinstance(payload.get("credits"), (int, float)):
+            raise RuntimeError("Higgsfield account status returned no reliable credit balance.")
+        return {"credits": float(payload["credits"]), "subscription_plan_type": payload.get("subscription_plan_type")}
+
+    def estimate_cost(self, *, model: str, prompt: str, extra_args: list[str] | None = None) -> dict[str, Any]:
+        status = self.status()
+        if not status["installed"]:
+            raise RuntimeError(status["message"])
+        response = self._run(status["path"], ["generate", "cost", model, "--prompt", prompt, *(extra_args or []), "--json"])
+        if response.returncode:
+            raise RuntimeError("Higgsfield cost estimate failed (CLI exit %s)." % response.returncode)
+        payload = json.loads(response.stdout)
+        if not isinstance(payload, dict) or not isinstance(payload.get("credits"), (int, float)):
+            raise RuntimeError("Higgsfield cost estimate returned no reliable credit value.")
+        return {"model": model, "credits": float(payload["credits"]), "approximate": False}
+
+    def model_capabilities(self, model: str) -> dict[str, Any]:
+        status = self.status()
+        if not status["installed"]:
+            raise RuntimeError(status["message"])
+        response = self._run(status["path"], ["model", "get", model, "--json"])
+        if response.returncode:
+            raise RuntimeError(f"Higgsfield model capability lookup failed (CLI exit {response.returncode}).")
+        payload = json.loads(response.stdout)
+        if not isinstance(payload, dict):
+            raise RuntimeError("Higgsfield model capability lookup returned invalid JSON.")
+        return payload
+
+    def _supported_ratios(self, model: str) -> list[str]:
+        payload = self.model_capabilities(model)
+        for param in payload.get("params", []):
+            if isinstance(param, dict) and param.get("name") == "aspect_ratio":
+                values = param.get("enum")
+                if isinstance(values, list) and all(isinstance(v, str) for v in values):
+                    return values
+        raise RuntimeError(f"Higgsfield model {model} exposes no aspect_ratio capability.")
+
+    @staticmethod
+    def _result_url(payload: Any) -> str:
+        if isinstance(payload, list):
+            if len(payload) != 1:
+                raise RuntimeError("Higgsfield CLI returned an unexpected job batch.")
+            payload = payload[0]
+        if not isinstance(payload, dict):
+            raise RuntimeError("Higgsfield CLI returned a non-object job response.")
+        value = payload.get("result_url")
+        if not isinstance(value, str) or not value.strip():
+            raise RuntimeError("Higgsfield CLI job completed without result_url.")
+        return value.strip()
+
+    @staticmethod
+    def _persist_result(result_url: str, destination: Path) -> Path:
+        parsed = urlparse(result_url)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_name(f".{destination.name}.higgsfield-download")
+        if parsed.scheme == "file":
+            raw_path = unquote(parsed.path)
+            if os.name == "nt" and raw_path.startswith("/") and len(raw_path) > 2 and raw_path[2] == ":":
+                raw_path = raw_path[1:]
+            source = Path(raw_path)
+            if os.name == "nt" and parsed.netloc:
+                source = Path(f"\\\\{parsed.netloc}{unquote(parsed.path)}")
+            if not source.is_file():
+                raise RuntimeError("Higgsfield result_url file does not exist.")
+            temporary.write_bytes(source.read_bytes())
+        else:
+            with urlopen(result_url, timeout=120) as response, temporary.open("wb") as stream:
+                stream.write(response.read())
+        temporary.replace(destination)
+        return destination
+
+    def _create_image_job(self, *, model: str, prompt: str, references: list[Path], extra_args: list[str] | None = None) -> dict[str, Any]:
+        binary = self.locate_binary()
+        if not binary:
+            raise RuntimeError("Official Higgsfield CLI is not installed.")
+        args = ["generate", "create", model, "--prompt", prompt, *(extra_args or []), "--wait", "--json"]
+        for reference in references:
+            args.extend(["--image-references", str(reference)])
+        started = time.monotonic()
+        response = self._run(binary, args, timeout=1800)
+        if response.returncode:
+            raise RuntimeError(f"Higgsfield CLI generation failed (exit {response.returncode}).")
+        try:
+            payload = json.loads(response.stdout)
+        except ValueError as exc:
+            raise RuntimeError("Higgsfield CLI generation returned invalid JSON.") from exc
+        result_url = self._result_url(payload)
+        normalized = payload[0] if isinstance(payload, list) else payload
+        normalized["_elapsed_s"] = time.monotonic() - started
+        normalized["_result_url"] = result_url
+        return normalized
+
+    def _prepare_submission(self, *, model: str, prompt: str, extra_args: list[str], destination: Path, job_key: str, duration_seconds: float | None = None) -> tuple[LocalMediaLedger, float]:
+        if os.getenv("MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED") != "1":
+            raise LocalMediaStateError("Explicit local media authorization is required before Higgsfield submission.")
+        project_root = next((parent for parent in [destination.parent, *destination.parents] if (parent / "project.json").is_file()), None)
+        if project_root is None:
+            raise LocalMediaStateError("Project manifest is missing before Higgsfield submission.")
+        if duration_seconds is not None and duration_seconds > agreed_video_duration_seconds(project_root):
+            raise LocalMediaStateError("Requested video duration exceeds the project agreement; user scope expansion is required.")
+        ledger = LocalMediaLedger(project_root)
+        handoff = ledger.current_handoff()
+        if not handoff:
+            raise LocalMediaStateError("A current CHR-bound local media ledger is required before Higgsfield submission.")
+        quote = self.estimate_cost(model=model, prompt=prompt, extra_args=extra_args)["credits"]
+        ledger.reserve(job_key, handoff_sha256=handoff, quote=quote)
+        return ledger, float(quote)
+
+    @staticmethod
+    def _complete_submission(ledger: LocalMediaLedger, job_key: str, artifact: Path, quote: float, metadata: dict[str, Any]) -> None:
+        ledger.checkpoint(job_key, artifact=artifact, metadata={"quoted_credits": quote, **metadata})
+
+    async def generate(self, inp: Any) -> CastImageOutput | LocationGridOutput:
+        if isinstance(inp, (CastImageInput, LocationGridInput, FrameInput, VideoClipInput)) and os.getenv("MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED") != "1":
+            raise LocalMediaStateError("Explicit local media authorization is required before Higgsfield submission.")
+        if isinstance(inp, CastImageInput):
+            destination = inp.output_path or (inp.output_dir / "cast" / "composites" / f"{inp.cast_id}_ref.png")
+            references = [inp.base_image] if inp.base_image else []
+            model = "gpt_image_2_5" if inp.base_image else os.getenv("MORPHEUS_HIGGSFIELD_CAST_MODEL", self.cast_model)
+            ratio = select_reference_ratio("cast", self._supported_ratios(model))["selected"]
+            extra = ["--aspect_ratio", str(inp.aspect_ratio or ratio)]
+            if inp.base_image:
+                extra.insert(0, "flare")
+                extra.insert(0, "--variant")
+            ledger, quote = self._prepare_submission(model=model, prompt=inp.prompt, extra_args=extra, destination=destination, job_key=f"cast:{inp.cast_id}:{destination.name}")
+            try:
+                payload = self._create_image_job(model=model, prompt=inp.prompt, references=references, extra_args=extra)
+                path = self._persist_result(payload["_result_url"], destination)
+                self._complete_submission(ledger, f"cast:{inp.cast_id}:{destination.name}", path, quote, {"kind": "cast", "model": model})
+            except Exception as exc:
+                ledger.fail(job_key=f"cast:{inp.cast_id}:{destination.name}", error=str(exc))
+                raise
+            return CastImageOutput(success=True, model_used=self.cast_model, elapsed_s=payload["_elapsed_s"], cast_id=inp.cast_id, image_path=path)
+        if isinstance(inp, LocationGridInput):
+            destination = inp.output_dir / "locations" / f"{inp.location_id}_grid.png"
+            references = [inp.base_image] if inp.base_image else []
+            ratio = select_reference_ratio("location", self._supported_ratios(os.getenv("MORPHEUS_HIGGSFIELD_LOCATION_MODEL", self.location_model)))["selected"]
+            model = os.getenv("MORPHEUS_HIGGSFIELD_LOCATION_MODEL", self.location_model)
+            extra = ["--aspect_ratio", str(ratio)]
+            ledger, quote = self._prepare_submission(model=model, prompt=inp.prompt, extra_args=extra, destination=destination, job_key=f"location:{inp.location_id}:{destination.name}")
+            try:
+                payload = self._create_image_job(model=model, prompt=inp.prompt, references=references, extra_args=extra)
+                path = self._persist_result(payload["_result_url"], destination)
+                self._complete_submission(ledger, f"location:{inp.location_id}:{destination.name}", path, quote, {"kind": "location", "model": model})
+            except Exception as exc:
+                ledger.fail(job_key=f"location:{inp.location_id}:{destination.name}", error=str(exc)); raise
+            return LocationGridOutput(success=True, model_used=self.location_model, elapsed_s=payload["_elapsed_s"], location_id=inp.location_id, image_path=path)
+        if isinstance(inp, FrameInput):
+            destination = inp.output_dir / "frames" / "composed" / f"{inp.frame_id}.png"
+            ratio = select_reference_ratio("location", self._supported_ratios("gpt_image_2_5"))["selected"]
+            extra = ["--variant", "flare", "--aspect_ratio", str(ratio)]
+            ledger, quote = self._prepare_submission(model="gpt_image_2_5", prompt=inp.prompt, extra_args=extra, destination=destination, job_key=f"frame:{inp.frame_id}:{destination.name}")
+            try:
+                payload = self._create_image_job(model="gpt_image_2_5", prompt=inp.prompt, references=inp.reference_images, extra_args=extra)
+                path = self._persist_result(payload["_result_url"], destination)
+                self._complete_submission(ledger, f"frame:{inp.frame_id}:{destination.name}", path, quote, {"kind": "frame", "model": "gpt_image_2_5"})
+            except Exception as exc:
+                ledger.fail(job_key=f"frame:{inp.frame_id}:{destination.name}", error=str(exc)); raise
+            return FrameOutput(success=True, model_used="gpt_image_2_5", elapsed_s=payload["_elapsed_s"], frame_id=inp.frame_id, image_path=path,
+                resolution="1K", refs_used=[str(p) for p in inp.reference_images])
+        if isinstance(inp, VideoClipInput):
+            if not inp.frame_image_path or not inp.frame_image_path.is_file():
+                raise ValueError("Higgsfield video requires the accepted Frame Director image.")
+            destination = inp.output_dir / "video" / "clips" / f"{inp.frame_id}.mp4"
+            args = ["--resolution", "480p", "--bitrate_mode", "standard", "--duration", str(inp.suggested_duration),
+                    "--mode", "omni_reference", "--image-references", str(inp.frame_image_path)]
+            prompt = inp.motion_prompt.strip()
+            if inp.dialogue_text.strip():
+                prompt = f"{prompt}\nSpoken dialogue: {inp.dialogue_text.strip()}"
+            model = os.getenv("MORPHEUS_HIGGSFIELD_VIDEO_MODEL", "seedance_2_5")
+            ledger, quote = self._prepare_submission(model=model, prompt=prompt, extra_args=args, destination=destination, job_key=f"video:{inp.frame_id}:{destination.name}", duration_seconds=inp.suggested_duration)
+            try:
+                payload = self._create_video_job(model=model, prompt=prompt, extra_args=args)
+                path = self._persist_result(payload["_result_url"], destination)
+                self._complete_submission(ledger, f"video:{inp.frame_id}:{destination.name}", path, quote, {"kind": "video", "model": model})
+            except Exception as exc:
+                ledger.fail(job_key=f"video:{inp.frame_id}:{destination.name}", error=str(exc)); raise
+            return VideoClipOutput(success=True, model_used="seedance_2_5", elapsed_s=payload["_elapsed_s"], frame_id=inp.frame_id,
+                video_path=path, duration=inp.suggested_duration, resolution="480p", provider_url=payload["_result_url"])
+        raise TypeError(f"Higgsfield CLI adapter does not support {type(inp).__name__}.")
+
+    def _create_video_job(self, *, model: str, prompt: str, extra_args: list[str]) -> dict[str, Any]:
+        binary = self.locate_binary()
+        if not binary:
+            raise RuntimeError("Official Higgsfield CLI is not installed.")
+        started = time.monotonic()
+        response = self._run(binary, ["generate", "create", model, "--prompt", prompt, *extra_args, "--wait", "--json"], timeout=1800)
+        if response.returncode:
+            raise RuntimeError(f"Higgsfield CLI video generation failed (exit {response.returncode}).")
+        try:
+            payload = json.loads(response.stdout)
+        except ValueError as exc:
+            raise RuntimeError("Higgsfield CLI video generation returned invalid JSON.") from exc
+        result_url = self._result_url(payload)
+        normalized = payload[0] if isinstance(payload, list) else payload
+        normalized["_elapsed_s"] = time.monotonic() - started
+        normalized["_result_url"] = result_url
+        return normalized

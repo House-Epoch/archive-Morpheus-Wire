@@ -1,0 +1,127 @@
+{
+  "script_name": "InterKnotted_Episode_1_The_Last_Fall(1).docx",
+  "script_format": ".docx",
+  "word_count": 10282,
+  "cli_provider": "codex",
+  "cli_model": "contract_synthesizer",
+  "elapsed_seconds": 0.00020766258239746094,
+  "overall_status": "PASSED",
+  "health_score": 100.0,
+  "node_counts": {
+    "cast": 12,
+    "ages": 12,
+    "states": 24,
+    "locations": 8,
+    "props": 1,
+    "dialogue": 341,
+    "scenes": 15,
+    "beats": 30,
+    "frames": 6,
+    "composite_blocks": 4
+  },
+  "breaks": [],
+  "rules": {
+    "dialogue": {
+      "category": "dialogue",
+      "rule_name": "Dialogue Line Attribution & Continuity",
+      "status": "PASSED",
+      "score": 1.0,
+      "summary": "Captured 341 spoken dialogue lines with speaker IDs.",
+      "issues": [],
+      "metrics": {
+        "dialogue_count": 341
+      }
+    },
+    "cast": {
+      "category": "cast",
+      "rule_name": "Cast Roster, Physical Profile & Reference Tag Contract",
+      "status": "PASSED",
+      "score": 1.0,
+      "summary": "Captured 12 character profiles with 9:16 aspect ratio tags.",
+      "issues": [],
+      "metrics": {
+        "cast_count": 12
+      }
+    },
+    "states_variance": {
+      "category": "states_variance",
+      "rule_name": "Character Age & Wardrobe State Variance",
+      "status": "PASSED",
+      "score": 1.0,
+      "summary": "Captured 12 ages and 24 wardrobe/condition states.",
+      "issues": [],
+      "metrics": {
+        "ages_count": 12,
+        "states_count": 24
+      }
+    },
+    "locations": {
+      "category": "locations",
+      "rule_name": "Environment Settings & 16:9 Radial Views",
+      "status": "PASSED",
+      "score": 1.0,
+      "summary": "Captured 8 locations with 16:9 orbital camera angles.",
+      "issues": [],
+      "metrics": {
+        "locations_count": 8
+      }
+    },
+    "props": {
+      "category": "props",
+      "rule_name": "Prop Items & 1:1 Usage Modes",
+      "status": "PASSED",
+      "score": 1.0,
+      "summary": "Captured 1 props with 1:1 ratio modes.",
+      "issues": [],
+      "metrics": {
+        "props_count": 1
+      }
+    },
+    "scenes_beats": {
+      "category": "scenes_beats",
+      "rule_name": "Scene Chronology, Locations & Beat Partitioning",
+      "status": "PASSED",
+      "score": 1.0,
+      "summary": "Captured 15 scenes and 30 beats with linked participants.",
+      "issues": [],
+      "metrics": {
+        "scenes_count": 15,
+        "beats_count": 30
+      }
+    },
+    "skills_synthesis": {
+      "category": "skills_synthesis",
+      "rule_name": "Morpheus 30s Composite, Track A1 Audio Sync & Surgical Edit Skills",
+      "status": "PASSED",
+      "score": 1.0,
+      "summary": "Generated 4 continuous 30s composite blocks, Track A1 audio timeline sync, and 0.5s handle surgical video editing.",
+      "issues": [],
+      "metrics": {
+        "composite_blocks": 4
+      }
+    }
+  },
+  "generated_artifacts": {
+    "sample_composite_prompt": "[00:00-00:30] Continuous scene sequence. [loc_main.png] [cast_hero.tag-hero.png] Camera tracks forward dynamically.",
+    "sample_frame_blocking": {
+      "kind": "storyboard_blocking",
+      "prompt": "Cinematic blocking pre-visualization still frame. Staging and spatial positioning: , top right corner, black text, written in apostrophes, 'Lyra', with white background label at PROLOGUE / OPENING, featuring props: prop_lantern. Scene action: moving forward with urgency. Wide composition, neutral lighting, storyboard pre-vis.",
+      "aspect_ratio": "16:9",
+      "characters": [
+        ", top right corner, black text, written in apostrophes, 'Lyra', with white background label"
+      ],
+      "location": "PROLOGUE / OPENING",
+      "props": [
+        "prop_lantern"
+      ]
+    },
+    "surgical_edit_window": {
+      "seg_start": 4.5,
+      "seg_end": 10.5,
+      "fix_start": 0.5,
+      "fix_end": 5.5,
+      "duration_sec": 6.0,
+      "whole": false
+    }
+  }
+}

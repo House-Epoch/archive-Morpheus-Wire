@@ -64,12 +64,12 @@ describe('HomeScreen Local File Mode', () => {
     vi.clearAllMocks();
   });
 
-  it('renders the local list without a database error', async () => {
+  it('renders the local list without a database error or redundant local mode banner', async () => {
     render(<HomeScreen />);
-    await waitFor(() => expect(screen.getByTestId('local-mode-indicator')).toBeTruthy());
-    expect(screen.getByText(/Local File Mode Active/i)).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText('Local Cyberpunk Workspace').length).toBeGreaterThan(0));
+    expect(screen.queryByTestId('local-mode-indicator')).toBeNull();
+    expect(screen.queryByText(/Local File Mode Active/i)).toBeNull();
     expect(screen.queryByTestId('home-action-error')).toBeNull();
-    expect(screen.getAllByText('Local Cyberpunk Workspace').length).toBeGreaterThan(0);
   });
 
   it('does not request a hosted cover for a local project', async () => {
@@ -91,11 +91,11 @@ describe('HomeScreen Local File Mode', () => {
     render(<HomeScreen localOnly />);
     fireEvent.click(await screen.findByRole('button', { name: /create local project/i }));
     fireEvent.change(screen.getByTestId('create-project-name'), { target: { value: 'New local story' } });
-    fireEvent.click(screen.getByRole('button', { name: /choose folder and create/i }));
+    fireEvent.click(screen.getByTestId('create-project-submit'));
 
-    await waitFor(() => expect(api.initProject).toHaveBeenCalledWith({
+    await waitFor(() => expect(api.initProject).toHaveBeenCalledWith(expect.objectContaining({
       targetDir: 'C:/download/real-project', name: 'New local story', scope: 'film', style: 'live_clear',
-    }));
+    })));
     expect(api.readProject).toHaveBeenCalledWith('C:/download/real-project');
     expect(api.getWorkspaceSnapshot).toHaveBeenCalledWith(inspection.path);
     expect(bridgeService.selectProject).not.toHaveBeenCalled();

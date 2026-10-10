@@ -10,6 +10,13 @@ export function HiggsfieldAuthorization() {
   const [login, setLogin] = useState<HiggsfieldLoginStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [credits, setCredits] = useState<number | null>(null);
+  const [estimate, setEstimate] = useState<number | null>(null);
+  const [estimateModel, setEstimateModel] = useState<string | null>(null);
+  const [estimateRoute, setEstimateRoute] = useState<string | null>(null);
+  const [financeState, setFinanceState] = useState<'unchecked' | 'ready' | 'unavailable'>('unchecked');
+  const [selectedRoute, setSelectedRoute] = useState('initial_image');
+  const [routes, setRoutes] = useState<Record<string, any>>({});
   const awaiting = login?.state === 'awaiting_browser';
 
   async function readStatus(live: boolean) {
@@ -18,6 +25,26 @@ export function HiggsfieldAuthorization() {
     const next = await api.getHiggsfieldCLIStatus(live);
     if (typeof next.installed !== 'boolean') throw new Error('Invalid CLI status');
     setStatus(next); setLogin(next.login ?? null); setError('');
+    if (live && next.authenticated) {
+      try {
+        const [account, cost, routeMap] = await Promise.all([
+          api.getHiggsfieldAccount(), api.getHiggsfieldCost(selectedRoute), api.getHiggsfieldRoutes(),
+        ]);
+        if (!Number.isFinite(account.credits) || !Number.isFinite(cost.credits)) throw new Error('Invalid credit response');
+        setCredits(account.credits); setEstimate(cost.credits); setRoutes(routeMap); setFinanceState('ready');
+      } catch { setFinanceState('unavailable'); }
+    }
+  }
+  async function readEstimate(route: string) {
+    try {
+      const api = window.electronAPI;
+      if (!api?.getHiggsfieldCost) throw new Error('Local CLI bridge unavailable');
+      const result = await api.getHiggsfieldCost(route);
+      if (!Number.isFinite(result.credits)) throw new Error('Invalid estimate');
+      setEstimate(result.credits); setEstimateModel(result.model); setEstimateRoute(route); setFinanceState('ready');
+    } catch {
+      setEstimate(null); setEstimateModel(null); setEstimateRoute(null); setFinanceState('unavailable');
+    }
   }
   useEffect(() => {
     let mounted = true;
@@ -47,6 +74,10 @@ export function HiggsfieldAuthorization() {
     }
   }, [login?.state, login?.session_id]);
 
+  useEffect(() => {
+    if (status?.authenticated) void readEstimate(selectedRoute);
+  }, [selectedRoute]);
+
   async function act(action: 'login' | 'check' | 'cancel') {
     if (!window.electronAPI) return;
     setBusy(true); setError('');
@@ -74,6 +105,18 @@ export function HiggsfieldAuthorization() {
       style={{ fontSize: '12px', lineHeight: '1.6', color: '#cbd5e1' }}>
       {awaiting ? login.message : status?.message || 'Checking local CLI availability…'}
       {login && !awaiting && <p style={{ margin: '6px 0' }}>{login.message}</p>}
+      {financeState === 'ready' && <p style={{ margin: '6px 0' }}>
+        <label>Estimate route: <select value={selectedRoute} onChange={event => { setEstimate(null); setEstimateModel(null); setEstimateRoute(null); setFinanceState('unchecked'); setSelectedRoute(event.target.value); }} style={{ marginLeft: 6, background: '#111827', color: '#e2e8f0' }}>
+          <option value="initial_image">New image — Soul 2 → Z Image</option>
+          <option value="base_image_edit">Existing base — GPT Image 2.5 Flair → Nano Banana 2 Lite</option>
+          <option value="video">Video — Seedance 2.5 480p standard → Grok Video 1.5</option>
+        </select></label><br />
+        Available credits: <strong>{credits?.toFixed(2)}</strong>. {estimateRoute === selectedRoute && estimate !== null ? <>Informational estimate for <strong>{estimateModel}</strong>: <strong>{estimate.toFixed(2)} credits</strong>.</> : <>Checking the selected route estimate…</>}
+        {routes[selectedRoute]?.params?.resolution && <> Resolution: <strong>{routes[selectedRoute].params.resolution}</strong>.</>}
+        {routes[selectedRoute]?.params?.bitrate_mode && <> Bitrate: <strong>{routes[selectedRoute].params.bitrate_mode}</strong>.</>}
+        <br /><span style={{ color: '#94a3b8' }}>Checked from the official CLI; estimate is for the displayed model and fixed reference prompt and does not submit a job.</span>
+      </p>}
+      {financeState === 'unavailable' && <p style={{ margin: '6px 0', color: '#fca5a5' }}>Credit balance or cost estimate is unavailable from the official CLI.</p>}
     </div>
     {error && <p role="alert" style={{ fontSize: '12px', color: '#fca5a5' }}>{error}</p>}
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '12px' }}>
@@ -90,7 +133,7 @@ export function HiggsfieldAuthorization() {
     <p style={{ margin: '12px 0 0', fontSize: '11px', color: '#94a3b8', lineHeight: '1.6' }}>
       Sign-in uses the official CLI and your browser. Credentials stay with the CLI.
       This check does not generate media, enable MCP, or authorize spending.
-      Paid media submission remains a separate pipeline authorization.
+      Credits and estimates are informational only. Paid media submission is authorized by the project's agreed duration and scope; exceeding that agreement requires a new user decision.
     </p>
   </section>;
 }

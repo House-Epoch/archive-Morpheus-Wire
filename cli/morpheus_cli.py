@@ -156,7 +156,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     model_override = ({"providerId": args.test_provider, "modelId": args.test_model,
                        "reasoningEffort": args.test_effort} if all(override_values) else None)
     try:
-        runner = LocalPipelineRunner(project_dir, outline_model_override=model_override)
+        runner = LocalPipelineRunner(project_dir, outline_model_override=model_override,
+                                     media_authorized=bool(args.authorize_media))
     except LocalRunnerError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -472,6 +473,27 @@ def cmd_adapters(args: argparse.Namespace) -> int:
         print(json.dumps(status) if args.json else status["message"])
         return 0
 
+    if action == "higgsfield-account":
+        from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
+        result = HiggsfieldCLIAdapter().account_status()
+        print(json.dumps(result) if args.json else f"Credits: {result['credits']}")
+        return 0
+
+    if action == "higgsfield-cost":
+        from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
+        extra_args = []
+        for flag, value in (("--variant", args.variant), ("--resolution", args.resolution), ("--bitrate_mode", args.bitrate_mode), ("--duration", args.duration), ("--image-references", args.image_references), ("--mode", args.mode)):
+            if value is not None:
+                extra_args.extend([flag, str(value)])
+        result = HiggsfieldCLIAdapter().estimate_cost(model=args.model, prompt=args.prompt, extra_args=extra_args)
+        print(json.dumps(result) if args.json else f"Estimated credits: {result['credits']}")
+        return 0
+
+    if action == "higgsfield-routes":
+        from pipeline.media.higgsfield_routes import HIGGSFIELD_MEDIA_ROUTES
+        print(json.dumps(HIGGSFIELD_MEDIA_ROUTES) if args.json else json.dumps(HIGGSFIELD_MEDIA_ROUTES, indent=2))
+        return 0
+
     if action == "status":
         live = getattr(args, "live", False)
         statuses = mgr.get_all_statuses(live_test=live)
@@ -634,6 +656,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_ad_higgs.add_argument("--live", action="store_true", help="Read-only account connection check; no generation")
     p_ad_higgs.add_argument("--json", action="store_true", help="Output safe status JSON")
     p_ad_higgs.set_defaults(func=cmd_adapters)
+    p_ad_account = ad_subs.add_parser("higgsfield-account", help="Read official Higgsfield credit balance")
+    p_ad_account.add_argument("--json", action="store_true", help="Output JSON")
+    p_ad_account.set_defaults(func=cmd_adapters)
+    p_ad_cost = ad_subs.add_parser("higgsfield-cost", help="Read official Higgsfield generation estimate")
+    p_ad_cost.add_argument("model")
+    p_ad_cost.add_argument("--prompt", required=True)
+    p_ad_cost.add_argument("--variant")
+    p_ad_cost.add_argument("--resolution")
+    p_ad_cost.add_argument("--bitrate_mode")
+    p_ad_cost.add_argument("--duration", type=int)
+    p_ad_cost.add_argument("--image-references")
+    p_ad_cost.add_argument("--mode")
+    p_ad_cost.add_argument("--json", action="store_true", help="Output JSON")
+    p_ad_cost.set_defaults(func=cmd_adapters)
+    p_ad_routes = ad_subs.add_parser("higgsfield-routes", help="Read Higgsfield-only media route mapping")
+    p_ad_routes.add_argument("--json", action="store_true", help="Output JSON")
+    p_ad_routes.set_defaults(func=cmd_adapters)
     p_ad.set_defaults(func=cmd_adapters)
 
     # Question & Answer
@@ -713,6 +752,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--test-provider", help="Ephemeral Story Atom provider override for a bounded validation run")
     p_run.add_argument("--test-model", help="Exact provider model ID for an ephemeral validation run")
     p_run.add_argument("--test-effort", help="Provider effort for an ephemeral validation run")
+    p_run.add_argument("--authorize-media", action="store_true",
+                       help="Explicitly authorize the configured paid media directors for this run")
     p_run.set_defaults(func=cmd_run)
 
     p_state = subparsers.add_parser("local-run-state", help="Read saved local stages or finalize an interrupted run")

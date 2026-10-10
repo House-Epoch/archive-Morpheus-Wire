@@ -54,6 +54,9 @@ const higgsfieldAuth = createHiggsfieldAuth(live => runJsonProcess(findPython(),
   ['-B', '-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-status', '--json', ...(live ? ['--live'] : [])],
   { cwd: repoRoot, timeoutMs: 30000 }));
 handleTrusted('adapters:higgsfieldStatus', (_event, live = false) => higgsfieldAuth.status(live === true));
+handleTrusted('adapters:higgsfieldAccount', () => runPythonJson(['-B', '-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-account', '--json']));
+handleTrusted('adapters:higgsfieldCost', (_event, route = 'initial_image') => runPythonJson(['-B', '-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-cost', route === 'base_image_edit' ? 'gpt_image_2_5' : route === 'video' ? 'seedance_2_5' : 'text2image_soul_v2', '--prompt', route === 'video' ? 'five second clip' : 'reference image', ...(route === 'base_image_edit' ? ['--variant', 'flare'] : route === 'video' ? ['--resolution', '480p', '--bitrate_mode', 'standard', '--duration', '5'] : []), '--json']));
+handleTrusted('adapters:higgsfieldRoutes', () => runPythonJson(['-B', '-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-routes', '--json']));
 handleTrusted('adapters:higgsfieldLogin', () => higgsfieldAuth.start());
 handleTrusted('adapters:higgsfieldCancel', (_event, sessionId) => higgsfieldAuth.cancel(sessionId));
 app.on('before-quit', () => higgsfieldAuth.dispose());
@@ -334,8 +337,8 @@ handleTrusted('project:init', async (_event, options = {}) => {
   return { ...result, targetDir: result.root };
 });
 
-handleTrusted('pipeline:runStage', async (event, { projectDir, stage, runId, testModelOverride }) => {
-  return localPipeline.run({ projectDir, stage, runId, testModelOverride },
+handleTrusted('pipeline:runStage', async (event, { projectDir, stage, runId, testModelOverride, mediaAuthorized }) => {
+  return localPipeline.run({ projectDir, stage, runId, testModelOverride, mediaAuthorized },
     progress => event.sender.send('pipeline:progress', progress));
 });
 

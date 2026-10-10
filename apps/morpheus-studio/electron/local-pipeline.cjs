@@ -24,7 +24,7 @@ function createLocalPipeline({ python, cwd, database, verifyProject, finishCance
     const entry = [...active.entries()].find(([, item]) => item.projectDir === inspection.path);
     return { ...saved, active_run: entry ? { run_id: entry[0], stage: entry[1].stage } : null };
   }
-  async function run({ projectDir, stage, runId, testModelOverride }, onProgress = () => {}) {
+  async function run({ projectDir, stage, runId, testModelOverride, mediaAuthorized = false }, onProgress = () => {}) {
     const stages = new Set(['world', 'scenes', 'shots', 'references', 'frames', 'video', 'stitch', 'all']);
     if (!stages.has(stage)) throw new Error('Choose a supported local pipeline stage.');
     const inspection = await verifyProject(projectDir);
@@ -36,6 +36,7 @@ function createLocalPipeline({ python, cwd, database, verifyProject, finishCance
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new Error('Invalid local run identifier.');
     if (active.has(id)) throw new Error('This local run identifier is already active.');
     const args = ['-B', '-m', 'cli.morpheus_cli', 'run', inspection.path, '--stage', stage, '--json'];
+    if (mediaAuthorized === true) args.push('--authorize-media');
     if (testModelOverride) args.push('--test-provider', String(testModelOverride.providerId || ''),
       '--test-model', String(testModelOverride.modelId || ''), '--test-effort', String(testModelOverride.reasoningEffort || ''));
     return new Promise((resolve, reject) => {

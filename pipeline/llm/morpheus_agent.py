@@ -126,6 +126,7 @@ class MorpheusResult:
     intent: str = "chat"
     action: str | None = None  # "pending", "executed", "declined", "reinstructed", "error"
     settlement: dict[str, Any] | None = None
+    project_context_updates: dict[str, Any] = field(default_factory=dict)
 
 
 from pipeline.llm.morpheus_dossier import (  # noqa: E402 - shared quote/identification mechanics
@@ -468,6 +469,56 @@ OPERATIONAL:
         },
         "required": ["intent", "reasoning", "execute_task"],
     }
+
+    PROJECT_CONTEXT_SCHEMA: dict[str, Any] = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "updates": {"type": "object", "additionalProperties": {"type": "string"}},
+            "open_notes": {"type": "array", "items": {"type": "string"}},
+            "clarification_needed": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["updates", "open_notes", "clarification_needed"],
+    }
+
+    def extract_project_context(self, content: str, conversation_history: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """Extract only explicit project context; never author Story Atom graph fields."""
+        prompt = (
+            "Extract project-level context from this Morpheus user turn. Use only values clearly stated "
+            "by the user or already confirmed in the supplied conversation. Do not infer CHR, dialogue, "
+            "DLGX, cast, locations, props, chronology, or any Story Atom graph entity. Supported update "
+            "keys are intent, scope, media_style, desired_output, format, aspect_ratio, supplied_materials, "
+            "agreed_duration_seconds, and agreed_scope. Only record a duration or scope when the user explicitly agrees to it. "
+            "Put ambiguity or unresolved material interpretation in clarification_needed or open_notes. "
+            "Preserve source/material references as notes; do not invent values.\n\n"
+            f"Conversation context:\n{json.dumps((conversation_history or [])[-8:], ensure_ascii=False)}\n\n"
+            f"Current user turn:\n{content}"
+        )
+        try:
+            with activate_usage_context(tier="conversate", handler="morpheus_project_context"):
+                data = self.client.generate_json(
+                    schema=self.PROJECT_CONTEXT_SCHEMA,
+                    prompt=prompt,
+                    system_prompt=self.PERSONALITY_PROMPT,
+                    model=self.CONVERSATE_MODEL,
+                    task_hint="morpheus-project-context",
+                    schema_name="morpheus_project_context",
+                )
+        except Exception as exc:  # context extraction must never lose the chat turn
+            LOGGER.warning("morpheus_project_context_extraction_failed error=%s", exc)
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        updates = data.get("updates") if isinstance(data.get("updates"), dict) else {}
+        safe = {str(k): str(v).strip() for k, v in updates.items() if str(k) in {
+            "intent", "scope", "media_style", "desired_output", "format", "aspect_ratio", "supplied_materials",
+            "agreed_duration_seconds", "agreed_scope"
+        } and str(v).strip()}
+        notes = [str(v).strip() for v in (data.get("open_notes") or []) if str(v).strip()]
+        questions = [str(v).strip() for v in (data.get("clarification_needed") or []) if str(v).strip()]
+        if notes or questions:
+            safe["open_notes"] = "\n".join([*notes, *[f"Clarification needed: {q}" for q in questions]])
+        return safe
 
     def __init__(
         self,

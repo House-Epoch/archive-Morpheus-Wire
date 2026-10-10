@@ -13,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { HiggsfieldAuthorization } from './HiggsfieldAuthorization';
 
 interface LocalSettingsModalProps {
   isOpen: boolean;
@@ -325,6 +326,22 @@ export const LocalSettingsModal: React.FC<LocalSettingsModalProps> = ({ isOpen, 
                     </div>
                   </div>
                 </div>
+              </div>
+
+              {/* Higgsfield Media Provider & Account */}
+              <div
+                style={{
+                  backgroundColor: '#1e293b80',
+                  border: '1px solid #334155',
+                  borderRadius: '10px',
+                  padding: '16px',
+                }}
+              >
+                <div style={{ fontWeight: 600, fontSize: '14px', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Zap size={16} style={{ color: '#38bdf8' }} />
+                  <span>Higgsfield Media Provider</span>
+                </div>
+                <HiggsfieldAuthorization />
               </div>
 
               {/* Server Ports & Config */}

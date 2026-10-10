@@ -106,9 +106,11 @@ if errorlevel 1 (
   for /f "delims=" %%v in ('python --version 2^>^&1') do echo [dev]  ok  %%v
 )
 
-if not exist "%REPO%\.env.local" (
+if /i "%CMD%"=="studio" (
+  echo [dev]  ok  studio mode uses local files and SQLite; cloud env is not required
+) else if not exist "%REPO%\.env.local" (
   if not exist "%REPO%\.env" (
-    echo [dev] FAIL no .env.local or .env - copy .env.example and fill SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY
+    echo [dev] FAIL no .env.local or .env for the legacy cloud gateway/worker modes
     set "FAIL=1"
   ) else ( echo [dev]  ok  .env )
 ) else ( echo [dev]  ok  .env.local )
