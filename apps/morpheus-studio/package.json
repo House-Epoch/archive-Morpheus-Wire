@@ -79,7 +79,13 @@
       "target": [
         "nsis"
       ],
-      "icon": "public/favicon.ico"
+      "icon": "electron/assets/icon.ico"
+    },
+    "mac": {
+      "icon": "electron/assets/icon.png"
+    },
+    "linux": {
+      "icon": "electron/assets/icon.png"
     },
     "nsis": {
       "oneClick": false,

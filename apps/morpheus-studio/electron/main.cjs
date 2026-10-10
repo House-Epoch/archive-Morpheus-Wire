@@ -7,6 +7,7 @@ const { pathToFileURL } = require('url');
 const { rendererBoundary } = require('./renderer-boundary.cjs');
 const { createHiggsfieldAuth } = require('./higgsfield-auth.cjs');
 const { createLocalPipeline } = require('./local-pipeline.cjs');
+const { resolveAppIcon } = require('./app-icon.cjs');
 
 const SETTINGS_FILE = process.env.MORPHEUS_SETTINGS_FILE || path.join(os.homedir(), '.morpheuswire', 'settings.json');
 
@@ -135,6 +136,7 @@ function findPython() {
 }
 
 function createWindow() {
+  const appIconPath = resolveAppIcon();
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 920,
@@ -142,6 +144,7 @@ function createWindow() {
     minHeight: 700,
     title: 'Morpheus Studio',
     backgroundColor: '#090a0f',
+    ...(appIconPath ? { icon: appIconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
@@ -154,6 +157,12 @@ function createWindow() {
       webSecurity: false, // Allows direct loading of local media files
     },
   });
+
+  if (appIconPath && typeof mainWindow.setIcon === 'function') {
+    try {
+      mainWindow.setIcon(appIconPath);
+    } catch {}
+  }
 
   const devUrl = rendererDevUrl;
   const distHtml = rendererDistHtml;
@@ -606,6 +615,9 @@ function buildAppMenu() {
 }
 
 app.whenReady().then(() => {
+  if (process.platform === 'win32') {
+    app.setAppUserModelId('io.morpheuswire.studio');
+  }
   Menu.setApplicationMenu(buildAppMenu());
   session.defaultSession.webRequest.onBeforeRequest(
     { urls: ['*://*/api/projects/*/file/*', '*://*/api/projects/*/thumbnail/*', '*://*/bridge/projects/*/cover*'] },
