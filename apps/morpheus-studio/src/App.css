@@ -26060,8 +26060,9 @@ button.outline-section-item {
   color: #e8eef8;
 }
 .local-outline-panel p { margin: 4px 0; color: #9eacc0; }
+.local-outline-panel > div { min-width: 0; overflow-wrap: anywhere; }
 .local-outline-panel small { color: #8492a5; }
-.local-outline-controls { display: flex; align-items: center; gap: 10px; }
+.local-outline-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .local-outline-controls button {
   border: 1px solid rgba(130, 195, 255, .3);
   border-radius: 8px;
@@ -26071,3 +26072,7 @@ button.outline-section-item {
   cursor: pointer;
 }
 .local-outline-controls button:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 768px) {
+  .local-outline-panel { flex-direction: column; align-items: stretch; }
+  .local-desktop-header { flex-wrap: wrap; gap: 8px; }
+}

@@ -7,11 +7,12 @@ import {
   RefreshCw,
   Zap,
   Film,
-  Server,
   Terminal,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { HiggsfieldAuthorization } from './HiggsfieldAuthorization';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 interface CLIAdapterItem {
   name: string;
@@ -19,6 +20,7 @@ interface CLIAdapterItem {
   installed: boolean;
   path: string;
   authenticated: boolean;
+  authentication_status?: string;
   message: string;
   active: boolean;
   model: string;
@@ -56,22 +58,14 @@ interface LocalAdaptersModalProps {
 }
 
 export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, onClose }) => {
+  useOverlayLock('local-providers', isOpen);
   const [activeTab, setActiveTab] = useState<'llm' | 'mcp'>('llm');
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [testingEngine, setTestingEngine] = useState<string | null>(null);
-  const [testingMCP, setTestingMCP] = useState(false);
   const [status, setStatus] = useState<AdaptersStatus | null>(null);
   const [globalModel, setGlobalModel] = useState<any>(null);
   const [modelChoice, setModelChoice] = useState({ providerId: 'agy', modelId: 'gemini-3.8-flash', reasoningEffort: 'high' });
-
-  // Form states for MCP
-  const [mcpEnabled, setMcpEnabled] = useState(false);
-  const [mcpTransport, setMcpTransport] = useState<'stdio' | 'sse'>('stdio');
-  const [mcpCommand, setMcpCommand] = useState('npx -y @higgsfield/mcp-server');
-  const [mcpEndpoint, setMcpEndpoint] = useState('http://localhost:3001/sse');
-  const [mcpImageTool, setMcpImageTool] = useState('generate_image');
-  const [mcpVideoTool, setMcpVideoTool] = useState('generate_video');
 
   const fetchStatus = async (live: boolean = false) => {
     if (typeof window === 'undefined' || !window.electronAPI?.getAdaptersStatus) {
@@ -82,14 +76,7 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
       const data = await window.electronAPI.getAdaptersStatus(live);
       if (data && data.adapters) {
         setStatus(data);
-        if (data.media_mcp) {
-          setMcpEnabled(Boolean(data.media_mcp.enabled));
-          setMcpTransport(data.media_mcp.transport || 'stdio');
-          setMcpCommand(data.media_mcp.command || 'npx -y @higgsfield/mcp-server');
-          setMcpEndpoint(data.media_mcp.endpoint || 'http://localhost:3001/sse');
-          setMcpImageTool(data.media_mcp.image_tool || 'generate_image');
-          setMcpVideoTool(data.media_mcp.video_tool || 'generate_video');
-        }
+
       }
     } catch (err: any) {
       console.error('Failed to load adapters status:', err);
@@ -146,45 +133,6 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
     }
   };
 
-  const handleSaveMCP = async () => {
-    if (!window.electronAPI?.configHiggsfieldMCP) return;
-    setIsSaving(true);
-    try {
-      await window.electronAPI.configHiggsfieldMCP({
-        enabled: mcpEnabled,
-        transport: mcpTransport,
-        command: mcpCommand,
-        endpoint: mcpEndpoint,
-        imageTool: mcpImageTool,
-        videoTool: mcpVideoTool,
-      });
-      toast.success('Higgsfield MCP configuration saved!');
-      void fetchStatus(false);
-    } catch (err: any) {
-      toast.error(`Failed to save MCP configuration: ${err.message || err}`);
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleTestMCP = async () => {
-    if (!window.electronAPI?.testHiggsfieldMCP) return;
-    setTestingMCP(true);
-    try {
-      const res = await window.electronAPI.testHiggsfieldMCP();
-      if (res.connected) {
-        toast.success(`Higgsfield MCP Connected! (${res.latency_ms}ms, ${res.tools?.length || 0} tools found)`);
-      } else {
-        toast.error(`Higgsfield MCP probe: ${res.message || 'Connection failed'}`);
-      }
-      void fetchStatus(true);
-    } catch (err: any) {
-      toast.error(`MCP test error: ${err.message || err}`);
-    } finally {
-      setTestingMCP(false);
-    }
-  };
-
   const preferredEngine = status?.preferred_engine || 'auto';
   const saveGlobalModel = async () => {
     if (!window.electronAPI) return;
@@ -203,10 +151,12 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
   };
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 1100 }}>
+    <div className="modal-overlay" style={{ zIndex: 1100 }}>
       <div
         className="modal-content"
+        role="dialog" aria-modal="true" aria-label="Local Provider Configuration"
         style={{
+          padding: 0,
           maxWidth: '780px',
           width: '94%',
           maxHeight: '88vh',
@@ -304,20 +254,7 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
             }}
           >
             <Film size={15} />
-            Higgsfield Media MCP
-            {mcpEnabled ? (
-              <span
-                style={{
-                  fontSize: '10px',
-                  backgroundColor: 'rgba(34, 197, 94, 0.2)',
-                  color: '#4ade80',
-                  padding: '2px 6px',
-                  borderRadius: '10px',
-                }}
-              >
-                Enabled
-              </span>
-            ) : null}
+            Higgsfield Media
           </button>
         </div>
 
@@ -337,7 +274,7 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
                 }}
               >
                 <strong>Story Atom model for new runs</strong><br />
-                {globalModel ? `Configured globally: ${globalModel.providerId} · ${globalModel.modelId} · ${globalModel.reasoningEffort} (revision ${globalModel.configRevision}). CLI permissions: ${globalModel.sandboxPolicy}, approvals ${globalModel.approvalPolicy}.` : 'No global Story Atom model is configured yet.'}
+                {globalModel ? `Configured globally: ${globalModel.providerId} · ${globalModel.modelId} · ${globalModel.reasoningEffort} (revision ${globalModel.configRevision}). Antigravity uses the native CLI sandbox and denies unapproved tools; Codex uses the saved CLI policy.` : 'No global Story Atom model is configured yet.'}
                 <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span>New outline model</span>
@@ -353,10 +290,6 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
                       <option value="agy:gemini-3.8-flash:high">Gemini 3.8 (antigrav cli) · High (Recommended)</option>
                       <option value="agy:gemini-3.8-flash:medium">Gemini 3.8 (antigrav cli) · Medium</option>
                       <option value="agy:gemini-3.8-flash:low">Gemini 3.8 (antigrav cli) · Low</option>
-                      <option value="agy:flash:high">Antigravity CLI · Gemini 2.5 Flash · High</option>
-                      <option value="agy:flash:medium">Antigravity CLI · Gemini 2.5 Flash · Medium</option>
-                      <option value="agy:pro:high">Antigravity CLI · Gemini 2.5 Pro · High</option>
-                      <option value="agy:pro:medium">Antigravity CLI · Gemini 2.5 Pro · Medium</option>
                       <option value="codex:gpt-6.1-sol:medium">Codex · GPT-6.1 Sol · Medium</option>
                       <option value="codex:gpt-6-luna:low">Codex · GPT-6 Luna · Low</option>
                     </select>
@@ -462,7 +395,7 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
                                 </>
                               ) : (
                                 <>
-                                  <AlertCircle size={12} /> Needs Login
+                                  <AlertCircle size={12} /> {adapter.authentication_status === 'not_checked' ? 'Not checked' : 'Needs attention'}
                                 </>
                               )}
                             </span>
@@ -523,222 +456,12 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
                 })}
             </div>
           ) : (
-            /* Media MCP Tab */
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              <div
-                style={{
-                  padding: '12px 16px',
-                  backgroundColor: 'rgba(244, 63, 94, 0.08)',
-                  border: '1px solid rgba(244, 63, 94, 0.2)',
-                  borderRadius: '10px',
-                  fontSize: '12px',
-                  lineHeight: '1.5',
-                  color: '#fecdd3',
-                }}
-              >
-                <strong>Higgsfield Model Context Protocol (MCP):</strong> Renders cinematic frames and Seedance 2.5
-                video clips via your active Higgsfield subscription instead of paid Replicate/Cloud APIs.
-              </div>
-
-              {/* Enable toggle */}
-              <div
-                style={{
-                  padding: '14px 18px',
-                  borderRadius: '12px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.03)',
-                  border: '1px solid rgba(255, 255, 255, 0.08)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: '14px', color: '#f8fafc' }}>
-                    Enable Higgsfield AI MCP Subscription
-                  </div>
-                  <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '2px' }}>
-                    Route NativeFrameDirector and NativeVideoDirector directly to your MCP server.
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={mcpEnabled}
-                  onChange={(e) => setMcpEnabled(e.target.checked)}
-                  style={{ width: '18px', height: '18px', cursor: 'pointer' }}
-                />
-              </div>
-
-              {/* Transport selection */}
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>
-                  Transport Protocol
-                </label>
-                <div style={{ display: 'flex', gap: '12px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setMcpTransport('stdio')}
-                    style={{
-                      flex: 1,
-                      padding: '10px',
-                      borderRadius: '8px',
-                      border: mcpTransport === 'stdio' ? '1px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.1)',
-                      backgroundColor: mcpTransport === 'stdio' ? 'rgba(56, 189, 248, 0.1)' : 'rgba(255, 255, 255, 0.02)',
-                      color: mcpTransport === 'stdio' ? '#38bdf8' : '#94a3b8',
-                      cursor: 'pointer',
-                      fontSize: '13px',
-                      fontWeight: 500,
-                    }}
-                  >
-                    Standard I/O (Command Subprocess)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMcpTransport('sse')}
-                    style={{
-                      flex: 1,
-                      padding: '10px',
-                      borderRadius: '8px',
-                      border: mcpTransport === 'sse' ? '1px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.1)',
-                      backgroundColor: mcpTransport === 'sse' ? 'rgba(56, 189, 248, 0.1)' : 'rgba(255, 255, 255, 0.02)',
-                      color: mcpTransport === 'sse' ? '#38bdf8' : '#94a3b8',
-                      cursor: 'pointer',
-                      fontSize: '13px',
-                      fontWeight: 500,
-                    }}
-                  >
-                    SSE / HTTP (Local or Remote Endpoint)
-                  </button>
-                </div>
-              </div>
-
-              {/* Dynamic input for transport */}
-              {mcpTransport === 'stdio' ? (
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>
-                    Server Command Line
-                  </label>
-                  <input
-                    type="text"
-                    value={mcpCommand}
-                    onChange={(e) => setMcpCommand(e.target.value)}
-                    placeholder="npx -y @higgsfield/mcp-server or python -m higgsfield_mcp"
-                    style={{
-                      width: '100%',
-                      padding: '10px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      backgroundColor: 'rgba(0, 0, 0, 0.3)',
-                      color: '#f8fafc',
-                      fontSize: '13px',
-                      fontFamily: 'monospace',
-                    }}
-                  />
-                  <span style={{ fontSize: '11px', color: '#64748b', marginTop: '4px', display: 'block' }}>
-                    Spawns as child process and exchanges JSON-RPC 2.0 messages over standard I/O.
-                  </span>
-                </div>
-              ) : (
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>
-                    Server-Sent Events / HTTP Endpoint
-                  </label>
-                  <input
-                    type="text"
-                    value={mcpEndpoint}
-                    onChange={(e) => setMcpEndpoint(e.target.value)}
-                    placeholder="http://localhost:3001/sse"
-                    style={{
-                      width: '100%',
-                      padding: '10px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      backgroundColor: 'rgba(0, 0, 0, 0.3)',
-                      color: '#f8fafc',
-                      fontSize: '13px',
-                      fontFamily: 'monospace',
-                    }}
-                  />
-                  <span style={{ fontSize: '11px', color: '#64748b', marginTop: '4px', display: 'block' }}>
-                    Connects to your local or tunneled Higgsfield MCP SSE endpoint.
-                  </span>
-                </div>
-              )}
-
-              {/* Tool Aliases */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, marginBottom: '4px' }}>
-                    Frame Tool Name
-                  </label>
-                  <input
-                    type="text"
-                    value={mcpImageTool}
-                    onChange={(e) => setMcpImageTool(e.target.value)}
-                    placeholder="generate_image"
-                    style={{
-                      width: '100%',
-                      padding: '8px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid rgba(255, 255, 255, 0.12)',
-                      backgroundColor: 'rgba(0, 0, 0, 0.3)',
-                      color: '#f8fafc',
-                      fontSize: '12px',
-                      fontFamily: 'monospace',
-                    }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, marginBottom: '4px' }}>
-                    Video Tool Name
-                  </label>
-                  <input
-                    type="text"
-                    value={mcpVideoTool}
-                    onChange={(e) => setMcpVideoTool(e.target.value)}
-                    placeholder="generate_video"
-                    style={{
-                      width: '100%',
-                      padding: '8px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid rgba(255, 255, 255, 0.12)',
-                      backgroundColor: 'rgba(0, 0, 0, 0.3)',
-                      color: '#f8fafc',
-                      fontSize: '12px',
-                      fontFamily: 'monospace',
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* Probe / Connection Info */}
-              {status?.media_mcp_status ? (
-                <div
-                  style={{
-                    padding: '12px',
-                    borderRadius: '8px',
-                    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-                    border: '1px solid rgba(255, 255, 255, 0.08)',
-                    fontSize: '12px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                    {status.media_mcp_status.connected ? (
-                      <CheckCircle2 size={14} style={{ color: '#4ade80' }} />
-                    ) : (
-                      <AlertCircle size={14} style={{ color: '#facc15' }} />
-                    )}
-                    <span style={{ fontWeight: 600 }}>
-                      {status.media_mcp_status.connected ? 'Server Responding' : 'Probe Status'}
-                    </span>
-                  </div>
-                  <div style={{ color: '#94a3b8' }}>{status.media_mcp_status.message}</div>
-                  {status.media_mcp_status.tools && status.media_mcp_status.tools.length > 0 ? (
-                    <div style={{ marginTop: '6px', color: '#38bdf8', fontSize: '11px' }}>
-                      Discovered Tools: {status.media_mcp_status.tools.join(', ')}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
+              <HiggsfieldAuthorization />
+              <p style={{ fontSize: '12px', color: '#94a3b8', lineHeight: 1.6 }}>
+                Local media generation is unavailable. The official CLI can authorize your account;
+                this app does not yet have a verified CLI submission and recovery transport.
+              </p>
             </div>
           )}
         </div>
@@ -776,54 +499,10 @@ export const LocalAdaptersModal: React.FC<LocalAdaptersModalProps> = ({ isOpen, 
                 {isLoading ? <Loader2 size={13} className="btn-spinner" /> : <RefreshCw size={13} />}
                 Live Check All
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void handleTestMCP()}
-                disabled={testingMCP}
-                style={{
-                  padding: '8px 14px',
-                  fontSize: '12px',
-                  background: 'rgba(255, 255, 255, 0.06)',
-                  border: '1px solid rgba(255, 255, 255, 0.15)',
-                  borderRadius: '8px',
-                  color: '#cbd5e1',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                {testingMCP ? <Loader2 size={13} className="btn-spinner" /> : <Server size={13} />}
-                Test MCP Connection
-              </button>
-            )}
+            ) : null}
           </div>
 
           <div style={{ display: 'flex', gap: '10px' }}>
-            {activeTab === 'mcp' ? (
-              <button
-                type="button"
-                onClick={() => void handleSaveMCP()}
-                disabled={isSaving}
-                style={{
-                  padding: '8px 18px',
-                  fontSize: '13px',
-                  fontWeight: 500,
-                  background: '#38bdf8',
-                  border: 'none',
-                  borderRadius: '8px',
-                  color: '#090a0f',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                {isSaving ? <Loader2 size={13} className="btn-spinner" /> : null}
-                Save MCP Config
-              </button>
-            ) : null}
             <button
               type="button"
               onClick={onClose}

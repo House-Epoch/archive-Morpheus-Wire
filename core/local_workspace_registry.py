@@ -418,7 +418,7 @@ def finish_outline_run(database: Path, run_id: str, state: str, error: str = "")
         connection.execute("BEGIN IMMEDIATE")
         connection.execute(
             "UPDATE local_outline_runs SET state=?, finished_at=?, error=? WHERE run_id=? AND state='running'",
-            (state, now, (error or "")[:2000], run_id),
+            (state, now, (error or "")[-2000:], run_id),
         )
         if connection.execute("SELECT changes()").fetchone()[0] != 1:
             existing = connection.execute(
@@ -427,7 +427,7 @@ def finish_outline_run(database: Path, run_id: str, state: str, error: str = "")
             if existing is None or existing["state"] != state:
                 raise RegistryConflict("outline run is already terminal or no longer current")
         connection.execute("COMMIT")
-        return {"runId": run_id, "state": state, "finishedAt": now, "error": (error or "")[:2000]}
+        return {"runId": run_id, "state": state, "finishedAt": now, "error": (error or "")[-2000:]}
     except Exception:
         if connection.in_transaction:
             connection.execute("ROLLBACK")
@@ -445,7 +445,7 @@ def get_outline_run_state(database: Path, project_path: str | Path) -> dict[str,
     try:
         row = connection.execute(
             "SELECT run_id, project_id, provider_id, model_id, reasoning_effort, state, "
-            "started_at, finished_at, selection_source, configured_provider_id, "
+            "started_at, finished_at, error, selection_source, configured_provider_id, "
             "configured_model_id, configured_reasoning_effort "
             "FROM local_outline_runs WHERE project_path=? ORDER BY started_at DESC LIMIT 1",
             (root,),
@@ -457,6 +457,7 @@ def get_outline_run_state(database: Path, project_path: str | Path) -> dict[str,
             "providerId": str(row["provider_id"]), "modelId": str(row["model_id"]),
             "reasoningEffort": str(row["reasoning_effort"]), "state": str(row["state"]),
             "startedAt": str(row["started_at"]), "finishedAt": row["finished_at"],
+            "error": str(row["error"] or ""),
             "selectionSource": str(row["selection_source"]),
             "configuredSelection": {
                 "providerId": str(row["configured_provider_id"]),

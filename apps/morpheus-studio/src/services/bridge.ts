@@ -299,23 +299,6 @@ export function setLocalWorkspaceMode(active: boolean): void {
   localWorkspaceModeActive = active;
 }
 
-const DEFAULT_LOCAL_PROJECT: Project = {
-  id: 'proj_f5de6f758692',
-  name: 'Test Cyberpunk (Local Workspace)',
-  description: 'Local workspace project reading directly from scratch/test_local_proj',
-  status: 'generating_assets',
-  progress: 75,
-  creativityLevel: 'balanced',
-  createdAt: new Date('2026-10-06T06:26:56.750Z'),
-  updatedAt: new Date('2026-10-06T07:58:19.218Z'),
-  lastOpenedAt: new Date('2026-10-06T07:58:19.218Z'),
-  projectScope: 'film',
-  projectScopes: ['film'],
-  beatBudget: 'auto',
-  generationMode: 'assisted',
-  localPath: 'scratch/test_local_proj',
-};
-
 function getLocalFallbackProjects(): Project[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -333,7 +316,7 @@ function getLocalFallbackProjects(): Project[] {
     }
   } catch (error) {
       if (isLocalProjectSurfaceError(error)) throw error;}
-  return [DEFAULT_LOCAL_PROJECT];
+  return [];
 }
 
 export function saveLocalFallbackProject(project: Project): void {
@@ -396,14 +379,18 @@ export const bridgeService = {
   }> {
     const limit = Math.max(1, Math.min(options.limit ?? 20, 100));
     const offset = Math.max(0, options.offset ?? 0);
+    if (localWorkspaceModeActive && (typeof window === 'undefined' || !window.electronAPI?.listLocalProjects)) {
+      throw new Error('The local project catalog connection is unavailable.');
+    }
     if (localWorkspaceModeActive && typeof window !== 'undefined' && window.electronAPI?.listLocalProjects) {
       const localList = await window.electronAPI.listLocalProjects();
-      const normalized = Array.isArray(localList) ? localList.map((project: any) => ({
+      if (!Array.isArray(localList)) throw new Error('The local project catalog returned invalid data.');
+      const normalized = localList.map((project: any) => ({
         ...project,
         createdAt: new Date(project.createdAt || Date.now()),
         updatedAt: new Date(project.updatedAt || Date.now()),
         lastOpenedAt: project.lastOpenedAt ? new Date(project.lastOpenedAt) : null,
-      })) : [];
+      }));
       const query = options.q?.trim().toLowerCase();
       const filtered = query ? normalized.filter((project) => project.name.toLowerCase().includes(query)) : normalized;
       return {

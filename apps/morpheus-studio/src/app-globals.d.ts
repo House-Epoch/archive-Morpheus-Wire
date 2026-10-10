@@ -24,6 +24,7 @@ interface ElectronAPI {
   runPipelineStage: (projectDir: string, stage: string, runId?: string, testModelOverride?: { providerId: string; modelId: string; reasoningEffort: string }) => Promise<any>;
   getGlobalModelConfig: () => Promise<any>;
   getOutlineRunState: (projectDir: string) => Promise<any>;
+  getLocalRunState: (projectDir: string) => Promise<{ project_id: string; phases: Record<string, {status: string; updated_at?: string | null; error?: string | null; details?: {run_id?: string}}>; active_run: {run_id: string; stage: string} | null }>;
   setGlobalModelConfig: (selection: { expectedRevision: number; providerId: string; modelId: string; reasoningEffort: string }) => Promise<any>;
   onGlobalModelConfigChanged: (callback: (config: any) => void) => () => void;
   cancelOutlineRun: (runId: string) => Promise<any>;
@@ -42,7 +43,29 @@ interface ElectronAPI {
     videoTool?: string;
   }) => Promise<{ ok: boolean; config: any }>;
   testHiggsfieldMCP: () => Promise<{ connected: boolean; message: string; latency_ms?: number; tools?: string[] }>;
+  getHiggsfieldCLIStatus: (live?: boolean) => Promise<HiggsfieldCLIStatus>;
+  authorizeHiggsfieldCLI: () => Promise<HiggsfieldLoginStatus>;
+  cancelHiggsfieldCLILogin: (sessionId: string) => Promise<HiggsfieldLoginStatus>;
   onPipelineProgress: (callback: (data: { event: string; message: string; percent: number }) => void) => () => void;
+}
+
+interface HiggsfieldLoginStatus {
+  session_id?: string;
+  state: 'missing' | 'unsupported' | 'unchecked' | 'probe_failed' | 'awaiting_browser' | 'completed' | 'failed' | 'cancelled' | 'timed_out';
+  message: string;
+  exit_code?: number | null;
+}
+
+interface HiggsfieldCLIStatus {
+  installed: boolean;
+  authenticated: boolean | null;
+  state: 'missing' | 'unsupported' | 'unchecked' | 'authenticated' | 'workspace_required' | 'connection_failed' | 'auth_required' | 'probe_failed' | 'timed_out';
+  message: string;
+  version: string | null;
+  paid_generation_verified: false;
+  request_id?: string;
+  checked_at?: string;
+  login?: HiggsfieldLoginStatus | null;
 }
 
 interface Window {

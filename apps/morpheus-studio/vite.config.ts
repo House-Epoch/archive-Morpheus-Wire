@@ -3,11 +3,16 @@ import { fileURLToPath } from "node:url"
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
+import { createRequire } from "node:module"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vitest/config"
 import { loadEnv } from "vite"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const { createHiggsfieldAuth } = require('./electron/higgsfield-auth.cjs');
+const { createLocalPipeline } = require('./electron/local-pipeline.cjs');
+const { runJsonProcess, verifiedWorkspace } = require('./electron/local-projects.cjs');
 
 // CONCURRENCY_ROADMAP E3 — stamp the build commit into the bundle so
 // the frontend footer can read it. Falls back to "dev" for local
@@ -40,33 +45,32 @@ function findPython() {
   return 'python';
 }
 
-function runPythonJson(args: string[], cwd?: string): Promise<any> {
-  return new Promise((resolve, reject) => {
-    const repoRoot = path.resolve(__dirname, '../..');
-    const python = findPython();
-    const proc = spawn(python, args, { cwd: cwd || repoRoot, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' } });
-    let stdout = '';
-    let stderr = '';
-    proc.stdout.on('data', (d: Buffer | string) => { stdout += d.toString(); });
-    proc.stderr.on('data', (d: Buffer | string) => { stderr += d.toString(); });
-    proc.on('close', (code: number | null) => {
-      try {
-        resolve(JSON.parse(stdout));
-      } catch {
-        if (code === 0) resolve({ ok: true, raw: stdout });
-        else reject(new Error(stderr || stdout || `Exited with code ${code}`));
-      }
-    });
-  });
+function runPythonJson(args: string[], cwd?: string, timeoutMs = 30000, input?: string): Promise<any> {
+  const repoRoot = path.resolve(__dirname, '../..');
+  return runJsonProcess(findPython(), args, { cwd: cwd || repoRoot, timeoutMs,
+    maxStdoutBytes: 48 * 1024 * 1024, input });
 }
 
 function localWorkspacePlugin() {
   const repoRoot = path.resolve(__dirname, '../..');
   const LOCAL_WORKSPACE_DB = process.env.MORPHEUS_LOCAL_WORKSPACE_DB || path.join(os.homedir(), '.morpheuswire', 'local_workspace.sqlite3');
+  const higgsfieldAuth = createHiggsfieldAuth((live: boolean) => runPythonJson(
+    ['-B', '-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-status', '--json', ...(live ? ['--live'] : [])]));
+  const localPipeline = createLocalPipeline({ python: findPython, cwd: repoRoot, database: LOCAL_WORKSPACE_DB,
+    verifyProject: async (projectDir: string) => {
+      const result = await runPythonJson(['-B', '-m', 'core.project_identity', '--batch', '--identity-only', '--', projectDir]);
+      return result.items?.[0];
+    },
+    finishCancelled: (runId: string) => runPythonJson(['-B', '-m', 'core.local_workspace_registry', '--database', LOCAL_WORKSPACE_DB,
+      'finish-outline-run', '--run-id', runId, '--state', 'cancelled', '--error', 'Cancelled from the local workspace.']),
+  });
 
   async function handleLocalIpc(channel: string, args: any = {}): Promise<any> {
+    if (channel === 'adapters:higgsfieldStatus') return higgsfieldAuth.status(args.live === true);
+    if (channel === 'adapters:higgsfieldLogin') return higgsfieldAuth.start();
+    if (channel === 'adapters:higgsfieldCancel') return higgsfieldAuth.cancel(args.sessionId);
     if (channel === 'adapters:getStatus') {
-      return runPythonJson(['-m', 'cli.morpheus_cli', 'adapters', 'status', '--json']);
+      return runPythonJson(['-m', 'cli.morpheus_cli', 'adapters', 'status', '--json', ...(args.live === true ? ['--live'] : [])], undefined, args.live === true ? 180000 : 30000);
     }
     if (channel === 'adapters:testLLM') {
       const eng = args.engine || args[0] || 'agy';
@@ -99,7 +103,7 @@ function localWorkspacePlugin() {
               const insp = await runPythonJson(['-B', '-m', 'core.project_identity', '--batch', '--', item.projectPath]);
               if (insp?.items?.[0]?.outcome === 'ok') {
                 const snap = await runPythonJson(['-B', '-m', 'cli.morpheus_cli', 'workspace', item.projectPath]);
-                if (snap?.project) projects.push(snap.project);
+                projects.push(verifiedWorkspace(insp.items[0], snap).project);
               }
             } catch {}
           }
@@ -121,8 +125,10 @@ function localWorkspacePlugin() {
                 if (!found.has(resolved) && (fs.existsSync(path.join(candidate, 'project.json')) || fs.existsSync(path.join(candidate, 'project_manifest.json')))) {
                   found.add(resolved);
                   try {
+                    const insp = await runPythonJson(['-B', '-m', 'core.project_identity', '--batch', '--', candidate]);
+                    if (insp?.items?.[0]?.outcome !== 'ok') continue;
                     const snap = await runPythonJson(['-B', '-m', 'cli.morpheus_cli', 'workspace', candidate]);
-                    if (snap?.project) projects.push(snap.project);
+                    projects.push(verifiedWorkspace(insp.items[0], snap).project);
                   } catch {}
                 }
               }
@@ -135,11 +141,16 @@ function localWorkspacePlugin() {
     if (channel === 'project:read') {
       const pDir = args.projectDir || args[0];
       const res = await runPythonJson(['-B', '-m', 'core.project_identity', '--batch', '--', pDir]);
-      return res?.items?.[0] || { outcome: 'error', message: 'Failed to inspect identity' };
+      const inspection = res?.items?.[0];
+      if (inspection?.outcome === 'ok') await runPythonJson(['-B', '-m', 'core.local_workspace_registry', '--database', LOCAL_WORKSPACE_DB,
+        'record-open', '--project-path', inspection.path, '--project-id', inspection.identity.projectId]);
+      return inspection || { outcome: 'error', message: 'Failed to inspect identity' };
     }
     if (channel === 'project:workspace') {
       const pDir = args.projectDir || args[0];
-      return runPythonJson(['-B', '-m', 'cli.morpheus_cli', 'workspace', pDir]);
+      const inspected = await runPythonJson(['-B', '-m', 'core.project_identity', '--batch', '--identity-only', '--', pDir]);
+      const snapshot = await runPythonJson(['-B', '-m', 'cli.morpheus_cli', 'workspace', pDir]);
+      return verifiedWorkspace(inspected.items?.[0], snapshot);
     }
     if (channel === 'project:init') {
       const initArgs = ['-m', 'cli.morpheus_cli', 'init'];
@@ -152,17 +163,18 @@ function localWorkspacePlugin() {
         '--style', args?.style || 'live_clear',
         '--json'
       );
-      if (args?.prompt) initArgs.push('--prompt', args.prompt);
-      const res = await runPythonJson(initArgs);
+      if (args?.prompt) initArgs.push('--prompt-stdin');
+      const res = await runPythonJson(initArgs, undefined, 30000, args?.prompt);
       if (res && (res.root || res.targetDir)) {
         return { ok: true, targetDir: res.root || res.targetDir, ...res };
       }
       return res;
     }
     if (channel === 'pipeline:runStage') {
-      const pArgs = ['-m', 'cli.morpheus_cli', 'run', args.projectDir, '--stage', args.stage, '--json'];
-      return runPythonJson(pArgs);
+      return localPipeline.run(args);
     }
+    if (channel === 'pipeline:getRunState') return localPipeline.state(args.projectDir);
+    if (channel === 'outline:cancel') return localPipeline.cancel(args.runId);
     if (channel === 'settings:get') {
       return runPythonJson(['-m', 'cli.morpheus_cli', 'settings', 'get', '--json']);
     }
@@ -207,6 +219,7 @@ function localWorkspacePlugin() {
   return {
     name: 'local-workspace-plugin',
     configureServer(server: any) {
+      server.httpServer?.once('close', () => higgsfieldAuth.dispose());
       server.middlewares.use('/api/client-errors', (_req: any, res: any) => {
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ ok: true, local: true }));
@@ -221,6 +234,18 @@ function localWorkspacePlugin() {
         req.on('end', async () => {
           try {
             const payload = JSON.parse(body || '{}');
+            if (String(payload.channel).startsWith('adapters:higgsfield') ||
+                ['pipeline:runStage', 'outline:cancel'].includes(payload.channel)) {
+              // Account control is available only to this machine's Studio
+              // origin; the dev server can also be exposed to a LAN.
+              const remote = req.socket.remoteAddress;
+              const local = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+              const origin = req.headers.origin;
+              if (!local || !origin || origin !== `http://${req.headers.host}`) {
+                res.statusCode = 403;
+                return res.end(JSON.stringify({ error: 'Open Studio on localhost to manage the Higgsfield CLI account.' }));
+              }
+            }
             const result = await handleLocalIpc(payload.channel, payload.args);
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify(result));

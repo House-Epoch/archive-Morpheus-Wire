@@ -37,6 +37,19 @@ def test_initializer_still_creates_new_or_empty_destinations(tmp_path, preexisti
     assert result["identity"]["projectId"] == project.get_manifest().id
     assert result["onboarding"]["projectId"] == result["identity"]["projectId"]
 
+def test_initializer_auto_uses_configured_projects_root_and_readable_ulid_suffix(tmp_path, monkeypatch):
+    settings_file = tmp_path / "settings.json"
+    configured_root = tmp_path / "configured-projects"
+    settings_file.write_text(json.dumps({"workspace": {"defaultProjectsDir": str(configured_root)}}), encoding="utf-8")
+    monkeypatch.setenv("MORPHEUS_SETTINGS_FILE", str(settings_file))
+
+    project = LocalProject.initialize(name="A New Story")
+
+    assert project.root.parent == configured_root.resolve()
+    assert project.root.name.startswith("a_new_story_")
+    assert len(project.root.name.rsplit("_", 1)[-1]) == 8
+    assert project.manifest_path.is_file()
+
 def test_initializer_rejects_file_destination(tmp_path):
     target = tmp_path / "retained.txt"
     target.write_bytes(b"keep")

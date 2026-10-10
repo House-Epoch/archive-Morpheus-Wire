@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   runPipelineStage: (projectDir, stage, runId, testModelOverride) => ipcRenderer.invoke('pipeline:runStage', { projectDir, stage, runId, testModelOverride }),
   getGlobalModelConfig: () => ipcRenderer.invoke('outline:getGlobalModelConfig'),
   getOutlineRunState: (projectDir) => ipcRenderer.invoke('outline:getRunState', { projectDir }),
+  getLocalRunState: (projectDir) => ipcRenderer.invoke('pipeline:getRunState', projectDir),
   setGlobalModelConfig: (selection) => ipcRenderer.invoke('outline:setGlobalModelConfig', selection),
   onGlobalModelConfigChanged: (callback) => {
     const handler = (_event, data) => callback(data);
@@ -25,6 +26,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   testLLM: (engine) => ipcRenderer.invoke('adapters:testLLM', engine),
   configHiggsfieldMCP: (options) => ipcRenderer.invoke('adapters:configMCP', options),
   testHiggsfieldMCP: () => ipcRenderer.invoke('adapters:testMCP'),
+  getHiggsfieldCLIStatus: (live = false) => ipcRenderer.invoke('adapters:higgsfieldStatus', live),
+  authorizeHiggsfieldCLI: () => ipcRenderer.invoke('adapters:higgsfieldLogin'),
+  cancelHiggsfieldCLILogin: (sessionId) => ipcRenderer.invoke('adapters:higgsfieldCancel', sessionId),
   onPipelineProgress: (callback) => {
     const handler = (_event, data) => callback(data);
     ipcRenderer.on('pipeline:progress', handler);

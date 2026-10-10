@@ -25,6 +25,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from core.local_settings import load_settings
+from core.ulid import new_ulid
+
 
 def slugify(text: str) -> str:
     """Convert text to a safe filename/directory slug with underscores."""
@@ -110,10 +113,13 @@ class LocalProject:
         store_type = _story_atom_store_type()
 
         if target_dir is None or not str(target_dir).strip() or str(target_dir).lower() == "auto":
-            repo_root = Path(__file__).resolve().parents[1]
-            projects_root = repo_root / "projects"
+            configured_root = load_settings().get("workspace", {}).get("defaultProjectsDir", "")
+            if isinstance(configured_root, str) and configured_root.strip():
+                projects_root = Path(configured_root).expanduser().resolve()
+            else:
+                projects_root = Path(__file__).resolve().parents[1] / "projects"
             projects_root.mkdir(parents=True, exist_ok=True)
-            target = (projects_root / slugify(name)).resolve()
+            target = (projects_root / f"{slugify(name)}_{new_ulid()[:8].lower()}").resolve()
         else:
             target = Path(target_dir).resolve()
 

@@ -8,10 +8,9 @@ if vendor.is_dir() and str(vendor) not in sys.path:
     sys.path.insert(0, str(vendor))
 
 if __name__ == '__main__':
-    # Cloud submission persistence is only required for remote worker queues.
-    # In local development and desktop execution, Story Atom journals directly
-    # into its local SQLite store.db without requiring remote fences or Supabase.
-    is_local = os.getenv("MORPHEUSWIRE_LOCAL_DEV") == "1" or os.getenv("MORPHEUSWIRE_REQUIRE_MEDIA_SPEND_AUTHORIZATION") == "0"
+    # The explicit desktop/CLI entrypoint uses Story Atom's local SQLite
+    # journal. A spending flag is never a persistence-mode switch.
+    is_local = os.getenv("MORPHEUSWIRE_LOCAL_PIPELINE_EXECUTION") == "1"
     if not is_local:
         from pipeline.storyatom.submissions import configured_host
         from storyatom.llm.submissions import configure_submission_journal

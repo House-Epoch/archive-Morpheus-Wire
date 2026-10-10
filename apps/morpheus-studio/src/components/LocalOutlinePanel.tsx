@@ -15,6 +15,7 @@ type OutlineRun = {
   modelId: string;
   reasoningEffort: string;
   state: string;
+  error?: string;
   selectionSource?: string;
 };
 
@@ -50,7 +51,8 @@ export function LocalOutlinePanel({ projectDir }: { projectDir: string }) {
         setActiveSelection(null);
         setBusy(false);
         if (latest.state === 'succeeded') setMessage('Outline completed and saved by Story Atom');
-        else if (latest.state === 'failed') setMessage('The latest outline run needs attention');
+        else if (latest.state === 'failed' || latest.state === 'timed_out') setMessage(latest.error || 'The latest outline run needs attention');
+        else if (latest.state === 'cancelled') setMessage('Outline cancelled. Saved authoring remains in the project.');
       }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not read the local outline run.');
@@ -76,7 +78,8 @@ export function LocalOutlinePanel({ projectDir }: { projectDir: string }) {
     window.dispatchEvent(new CustomEvent('morpheus:local-outline-run-state', { detail: { active: true, runId: id, modelSelection: selection } }));
     try {
       const result = await window.electronAPI.runPipelineStage(projectDir, 'world', id);
-      setMessage(result?.ok ? 'Outline completed and saved by Story Atom' : 'Outline run ended without a completed result');
+      setMessage(result?.cancelled ? 'Outline cancelled. Saved authoring remains in the project.'
+        : result?.ok ? 'Outline completed and saved by Story Atom' : 'Outline run ended without a completed result');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'The outline run failed.'); }
     finally {
       runBusyRef.current = false;
@@ -87,8 +90,10 @@ export function LocalOutlinePanel({ projectDir }: { projectDir: string }) {
   };
   const cancel = async () => {
     if (!runId) return;
-    await window.electronAPI?.cancelOutlineRun(runId);
-    setMessage('Cancelling outline…');
+    try {
+      const result = await window.electronAPI?.cancelOutlineRun(runId);
+      setMessage(result?.ok ? 'Cancelling outline…' : result?.message || 'The outline process is not active yet. Retry cancellation.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Outline cancellation failed.'); }
   };
 
   return (

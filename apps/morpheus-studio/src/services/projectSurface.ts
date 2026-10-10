@@ -4,7 +4,7 @@
  * This is UI context, not project identity, ownership, or server authorization.
  * A local folder can have the same canonical ID as its cloud record. While that
  * folder is selected, project requests must not silently use the cloud runtime.
- * Account and financial endpoints keep their separate cloud authority.
+ * The explicit local-only renderer refuses cloud requests on every endpoint.
  */
 export interface ProjectSurfaceSelection {
   id: string;
@@ -30,7 +30,7 @@ export class LocalProjectSurfaceError extends Error {
   readonly code = 'local_project_surface_unavailable';
 
   constructor() {
-    super('Local execution is not available yet.');
+    super('This action has no supported local implementation. Use the local project and provider controls.');
     this.name = 'LocalProjectSurfaceError';
   }
 }
@@ -71,7 +71,7 @@ function isProjectEndpoint(endpoint: string | undefined): boolean {
  * after the user selects a local folder with the exact same canonical ID.
  */
 export function assertCloudProjectSurface(endpoint?: string): () => void {
-  if (!isProjectEndpoint(endpoint)) return () => undefined;
+  if (!isProjectEndpoint(endpoint) && !localOnlySurface) return () => undefined;
 
   const assertStillCloud = () => {
     if (localOnlySurface || readProjectSurface()?.localPath) throw new LocalProjectSurfaceError();

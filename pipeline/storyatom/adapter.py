@@ -993,8 +993,8 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             alias = str(env.get("DEEPSEEK_API_KEY") or env.get("DEEPSEEK_API_TOKEN") or "").strip()
             if alias:
                 env["DEEPSEEK_API"] = alias
-        # The same host journal is required on loopback and deployed workers.
-        # Provider calls cannot proceed without Supabase and a current job fence.
+        # The explicit local entrypoint selects the local SQLite submission
+        # journal; hosted workers retain their fenced host journal.
         root = Path(__file__).resolve().parents[2]
         env['PYTHONPATH'] = os.pathsep.join([str(root), str(vendor), env.get('PYTHONPATH', '')])
         gateway = None

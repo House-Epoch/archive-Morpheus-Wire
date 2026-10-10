@@ -41,6 +41,10 @@ export function LocalDesktopWorkspace() {
           <span className="local-desktop-label">Local projects on this computer</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {currentView === 'project' && <button type="button" className="btn btn-ghost" onClick={() => {
+            const state = useMorpheusStore.getState();
+            state.selectProject(null); state.setCurrentView('home');
+          }}>Projects</button>}
           <button
             type="button"
             onClick={() => setShowSettingsModal(true)}
@@ -82,7 +86,7 @@ export function LocalDesktopWorkspace() {
             title="Configure local model and media adapters"
           >
             <Zap size={14} />
-            <span>Local Providers / Gemini 3.8</span>
+            <span>Local Providers</span>
           </button>
         </div>
       </header>

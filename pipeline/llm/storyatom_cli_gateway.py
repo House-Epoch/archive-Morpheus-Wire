@@ -8,7 +8,9 @@ existing OpenAI-compatible transport to a selected local CLI process.
 from __future__ import annotations
 
 import json
+import copy
 import logging
+import re
 import secrets
 import threading
 import time
@@ -26,6 +28,41 @@ from pipeline.llm.local_cli_adapters import (
 
 logger = logging.getLogger("morpheus.llm.storyatom_cli_gateway")
 MAX_BODY_BYTES = 16 * 1024 * 1024
+# Story Atom's shared emit mandate: nodes are identified by cid; creative
+# fields remain unrestricted and are validated by the owning agent contract.
+STORYATOM_EMIT_SCHEMA = {
+    "type": "object", "required": ["nodes", "edges", "has_more"],
+    # Agents may publish contract-specific coverage/dangling metadata.
+    "additionalProperties": True,
+    "properties": {
+        "nodes": {"type": "array", "items": {"type": "object", "required": ["cid"],
+            "properties": {"cid": {"type": "string"}}, "additionalProperties": True}},
+        "edges": {"type": "array", "items": {"type": "object"}},
+        "has_more": {"type": "boolean"},
+    },
+}
+
+
+def _emit_schema_for_call(user: str) -> dict[str, Any]:
+    """Carry the producer's published namespace into native schema mode.
+
+    Story Atom derives this role anchor from its canonical agent contract.
+    Do not rewrite identifiers or supply any authored node content.
+    """
+    if "**What is yours.** You mint nothing and you have no prefix. You patch" in user:
+        return {"type": "object", "required": ["patches", "has_more"],
+            "additionalProperties": True, "properties": {
+                "patches": {"type": "array", "items": {"type": "object"}},
+                "has_more": {"type": "boolean"}}}
+    schema = copy.deepcopy(STORYATOM_EMIT_SCHEMA)
+    anchor = re.search(r"\*\*What is yours\.\*\* You mint in ([^\n]+?) and nowhere else\.", user)
+    if anchor:
+        namespaces = re.findall(r"`([a-z][a-z0-9_]*_)`", anchor.group(1))
+        if namespaces:
+            schema["properties"]["nodes"]["items"]["properties"]["cid"]["pattern"] = (
+                "^(?:" + "|".join(re.escape(value) for value in namespaces) + ")"
+            )
+    return schema
 
 
 class StoryAtomCLIGateway:
@@ -155,13 +192,14 @@ class StoryAtomCLIGateway:
                             timeout_seconds=owner.call_timeout_seconds,
                             cancelled=threading.Event(),
                             working_directory=Path(owner.working_directory) if owner.working_directory else None,
+                            response_schema=_emit_schema_for_call("\n\n".join(user_parts)),
                         )
                     else:
                         raise StoryAtomCLIError(f"Story Atom CLI provider {owner.provider_id!r} is not enabled.", state="unavailable")
                     _agy_log_debug("StoryAtomCLIGateway", f"Gateway provider call succeeded (call_id={call_id})", {
                         "elapsed_ms": result.elapsed_ms,
                         "invocation_id": result.invocation_id,
-                        "content_preview": result.content[:200],
+                        "content_length": len(result.content),
                     })
                     try:
                         json.loads(result.content, strict=False)

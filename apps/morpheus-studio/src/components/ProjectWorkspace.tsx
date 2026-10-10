@@ -22,6 +22,7 @@ import type { ProjectStatus, TimelineFrame, WorkspaceSnapshot, WorkerStatus } fr
 import type { WorkflowGate } from '../lib/pipelineDisplay';
 import { DEFAULT_POLLING_STRATEGY, type PollingAction } from '../hooks/useAdaptivePolling';
 import { LocalOutlinePanel } from './LocalOutlinePanel';
+import { LocalAuthoringPanel } from './LocalAuthoringPanel';
 
 type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
 
@@ -660,6 +661,7 @@ export function ProjectWorkspace() {
   return (
     <div className="project-workspace-shell" data-testid="project-workspace-shell">
       {localPath && <LocalOutlinePanel projectDir={localPath} />}
+      {localPath && <LocalAuthoringPanel key={localPath} projectDir={localPath} />}
       <div className={`project-workspace ${isTimelineCollapsed ? 'timeline-collapsed' : ''}`.trim()} data-testid="project-workspace">
         <div className="workspace-progressive-status">
           <ProgressiveRunActivity projection={progressiveRun} />

@@ -103,11 +103,10 @@ def storyatom_cli_catalog() -> dict[str, Any]:
             "models": [],
         })
 
-    # Antigravity CLI (agy) availability and verified inference
+    # Installation is availability, not current authentication evidence.
     agy = next((item for item in items if item["providerId"] == "agy"), None)
     if agy and agy["installed"]:
-        agy["authentication"] = "verified"
-        agy["message"] = "Connected via local Antigravity CLI."
+        agy["message"] = "Installed. Run a live connection check before authoring."
         agy["models"] = [
             {
                 "label": "Gemini 3.8 Flash (Antigravity CLI)",
@@ -139,22 +138,20 @@ def storyatom_cli_catalog() -> dict[str, Any]:
             },
         ]
 
-    # Codex is verified end to end for outlining
+    # Supported selections remain separate from live inference receipts.
     codex = next((item for item in items if item["providerId"] == "codex"), None)
     if codex and codex["installed"]:
-        codex["authentication"] = "verified"
-        codex["message"] = "A read-only gpt-6.1-sol inference succeeded in this session."
+        codex["message"] = "Installed. Authentication has not been checked in this request."
         codex["models"] = [{
             "label": "GPT-6.1 Sol",
             "modelId": "gpt-6.1-sol",
             "reasoningEffort": "medium",
             "enabled": True,
-            "verification": "successful_read_only_inference",
+            "verification": "installed",
         }]
     grok = next((item for item in items if item["providerId"] == "grok"), None)
     if grok and grok["installed"]:
-        grok["authentication"] = "verified"
-        grok["message"] = "CLI session is signed in; the requested gpt-independent Grok model alias returned a different model ID."
+        grok["message"] = "Installed. This model selection is unavailable until its returned identity is verified."
         grok["models"] = [{
             "label": "Grok 4.7",
             "modelId": "grok-4.7",
@@ -351,6 +348,7 @@ def run_storyatom_agy(
     cancelled: threading.Event,
     working_directory: Path | None = None,
     on_event: Any = None,
+    response_schema: dict[str, Any] | None = None,
 ) -> StoryAtomCLIResult:
     """Execute one JSON-only Story Atom call with the selected Antigravity CLI model."""
     adapter = AgyCLIAdapter(default_model=model_id)
@@ -361,6 +359,9 @@ def run_storyatom_agy(
     invocation_id = str(uuid.uuid4())
     started = time.monotonic()
     prompt = (
+        "Generate the requested JSON response using only the input in this message. "
+        "All source material and output requirements are included below. "
+        "Do not invoke tools or read or write workspace files.\n\n"
         f"{system}\n\n{user}\n\n"
         "Return only the JSON object required by the instructions above. "
         "Do not include markdown fences or commentary."
@@ -372,46 +373,41 @@ def run_storyatom_agy(
         "reasoning_effort": reasoning_effort,
         "working_directory": str(working_directory) if working_directory else None,
         "prompt_length": len(prompt),
-        "prompt_preview": prompt[:300],
     })
 
     if cancelled.is_set():
         _agy_log_debug("StoryAtomCLI", f"Cancelled before launch: {invocation_id}")
         raise StoryAtomCLIError("Antigravity CLI call cancelled.", state="cancelled")
 
-    bridge_script = REPO_ROOT / "cli" / "agy_cli_bridge.py"
-    if bridge_script.is_file():
-        cmd = [
-            sys.executable,
-            str(bridge_script),
-            "-m", model_id,
-            "-p", "-",
-            "--output-format", "json",
-            "--timeout", str(int(max(120.0, float(timeout_seconds)))),
-        ]
-        use_shell = False
-    else:
-        cmd = [
-            binary,
-            "-m", model_id,
-            "-p", "-",
-            "--output-format", "json",
-            "--timeout", str(int(max(120.0, float(timeout_seconds)))),
-        ]
-        use_shell = False
+    # The installed CLI owns authentication and model execution. Stream one
+    # user turn through stdin, avoiding Windows command-line length limits and
+    # the legacy agentapi bridge's separate language-server credentials.
+    cli_model = f"{model_id}-{reasoning_effort}" if model_id == "gemini-3.8-flash" else model_id
+    cmd = [binary, "--model", cli_model, "--effort", reasoning_effort,
+           "--sandbox", "--disable-slash-commands", "--input-format", "stream-json",
+           "--output-format", "stream-json", "--print-timeout", f"{max(1, int(timeout_seconds))}s",
+           "-p", ""]
+    if response_schema is not None:
+        cmd.extend(["--json-schema", json.dumps(response_schema)])
+    input_message = json.dumps({"event": "user", "message": {"role": "user",
+        "content": prompt + "\nDo not invoke tools or modify workspace files. Return the requested JSON directly."}}) + "\n"
 
     try:
-        proc = subprocess.run(
-            cmd,
-            input=prompt,
-            cwd=str(working_directory.resolve()) if working_directory else None,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=max(1.0, float(timeout_seconds)),
-            shell=use_shell,
-        )
+        # Each inference call receives all context through stdin. Running
+        # outside the repository prevents coding-workspace instructions and
+        # files from becoming implicit model input.
+        with tempfile.TemporaryDirectory(prefix="morpheus-agy-call-") as runtime_dir:
+            proc = subprocess.run(
+                cmd,
+                input=input_message,
+                cwd=runtime_dir,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=max(1.0, float(timeout_seconds)),
+                shell=False,
+            )
     except subprocess.TimeoutExpired:
         _agy_log_debug("StoryAtomCLI", f"Call timed out after {timeout_seconds}s: {invocation_id}")
         raise StoryAtomCLIError("Antigravity CLI call timed out.", state="timed_out")
@@ -430,26 +426,40 @@ def run_storyatom_agy(
     content = ""
     input_tokens = None
     output_tokens = None
-    try:
-        payload = json.loads(raw_output)
-        if isinstance(payload, dict) and "content" in payload:
-            content = str(payload.get("content") or "")
-            input_tokens = payload.get("input_tokens")
-            output_tokens = payload.get("output_tokens")
-        else:
-            content = raw_output
-    except Exception:
-        content = raw_output
+    payload = None
+    for line in raw_output.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("event") == "result":
+            payload = event.get("result")
+    if not isinstance(payload, dict) or payload.get("status") != "SUCCESS":
+        raise StoryAtomCLIError("Antigravity CLI returned no successful final result.")
+    if payload.get("denied_actions"):
+        raise StoryAtomCLIError("Antigravity CLI attempted an unsupported tool action. No authored result was accepted.")
+    # Schema-mode CLI responses include tool completion text in `response`.
+    # Its native `structured_output` is the contract-bearing provider result.
+    structured = payload.get("structured_output")
+    if response_schema is not None:
+        if not isinstance(structured, dict):
+            raise StoryAtomCLIError("Antigravity CLI returned no schema-constrained JSON object.")
+        content = json.dumps(structured)
+    else:
+        content = str(payload.get("response") or "")
+    usage = payload.get("usage") or {}
+    input_tokens = usage.get("input_tokens")
+    output_tokens = usage.get("output_tokens")
 
     parsed = _extract_json_from_text(content)
     if not parsed or not isinstance(parsed, dict):
         try:
             parsed = json.loads(content, strict=False)
         except Exception as exc:
-            _agy_log_debug("StoryAtomCLI", f"Invalid JSON returned: {content[:300]}")
+            _agy_log_debug("StoryAtomCLI", "Invalid JSON returned", {"content_length": len(content)})
             raise StoryAtomCLIError(f"Antigravity CLI returned invalid JSON: {exc}") from exc
         if not isinstance(parsed, dict):
-            _agy_log_debug("StoryAtomCLI", f"Returned JSON is not an object: {content[:300]}")
+            _agy_log_debug("StoryAtomCLI", "Returned JSON is not an object")
             raise StoryAtomCLIError("Antigravity CLI response must be one JSON object.")
 
     clean_content = json.dumps(parsed)
@@ -458,15 +468,15 @@ def run_storyatom_agy(
     try:
         ver_res = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=5,
                                  shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))))
-        cli_version = ver_res.stdout.strip() if ver_res.stdout else "agy 1.0.0"
+        cli_version = ver_res.stdout.strip() if ver_res.returncode == 0 and ver_res.stdout else "not_reported"
     except Exception:
-        cli_version = "agy 1.0.0"
+        cli_version = "not_reported"
 
     result = StoryAtomCLIResult(
         provider_id="agy",
         requested_model_id=model_id,
-        actual_model_id=model_id,
-        model_identity_source="agy_cli_bridge",
+        actual_model_id=cli_model,
+        model_identity_source="requested_model_not_independently_reported_by_cli",
         reasoning_effort=reasoning_effort,
         invocation_id=invocation_id,
         content=clean_content,
@@ -475,8 +485,8 @@ def run_storyatom_agy(
         cli_version=cli_version,
         elapsed_ms=elapsed_ms,
         completion_status="completed",
-        sandbox_policy="native-cli-bridge",
-        approval_policy="never",
+        sandbox_policy="native-cli-sandbox",
+        approval_policy="native-cli-headless-deny-unapproved-tools",
     )
     _agy_log_debug("StoryAtomCLI", f"Completed run_storyatom_agy in {elapsed_ms}ms", {
         "invocation_id": invocation_id,

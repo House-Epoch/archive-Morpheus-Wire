@@ -61,15 +61,17 @@ if (typeof window !== 'undefined' && !(window as any).electronAPI) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ channel, args }),
       });
-      return await res.json();
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error || `Local operation failed (HTTP ${res.status}).`);
+      return payload;
     } catch (err) {
       console.error(`Local IPC call failed [${channel}]:`, err);
-      return { ok: false, error: String(err) };
+      throw err;
     }
   };
 
   (window as any).electronAPI = {
-    isElectron: true,
+    isElectron: false,
     selectDirectory: async () => {
       const p = window.prompt(
         'Enter path to local project folder to open (e.g. projects/local_gemini_test):',
@@ -85,6 +87,7 @@ if (typeof window !== 'undefined' && !(window as any).electronAPI) {
       invokeLocal('pipeline:runStage', { projectDir: dir, stage, runId, testModelOverride }),
     getGlobalModelConfig: () => invokeLocal('outline:getGlobalModelConfig'),
     getOutlineRunState: (dir: string) => invokeLocal('outline:getRunState', { projectDir: dir }),
+    getLocalRunState: (dir: string) => invokeLocal('pipeline:getRunState', { projectDir: dir }),
     setGlobalModelConfig: (selection: any) => invokeLocal('outline:setGlobalModelConfig', selection),
     onGlobalModelConfigChanged: () => () => {},
     cancelOutlineRun: (runId: string) => invokeLocal('outline:cancel', { runId }),
@@ -96,6 +99,9 @@ if (typeof window !== 'undefined' && !(window as any).electronAPI) {
     testLLM: (engine: string) => invokeLocal('adapters:testLLM', { engine }),
     configHiggsfieldMCP: (options: any) => invokeLocal('adapters:configMCP', options),
     testHiggsfieldMCP: () => invokeLocal('adapters:testMCP'),
+    getHiggsfieldCLIStatus: (live = false) => invokeLocal('adapters:higgsfieldStatus', { live }),
+    authorizeHiggsfieldCLI: () => invokeLocal('adapters:higgsfieldLogin'),
+    cancelHiggsfieldCLILogin: (sessionId: string) => invokeLocal('adapters:higgsfieldCancel', { sessionId }),
     onPipelineProgress: () => () => {},
     getSettings: () => invokeLocal('settings:get'),
     saveSettings: (settings: any) => invokeLocal('settings:save', settings),

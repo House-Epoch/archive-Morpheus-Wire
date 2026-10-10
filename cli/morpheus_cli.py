@@ -36,6 +36,12 @@ def cmd_init(args: argparse.Namespace) -> int:
         target_dir = Path(args.target_dir).resolve()
 
     script_text = ""
+    prompt = args.prompt or ""
+    if getattr(args, "prompt_stdin", False):
+        prompt = sys.stdin.read(1024 * 1024 + 1)
+        if len(prompt.encode("utf-8")) > 1024 * 1024:
+            print("Story source exceeds the 1 MiB local input limit.", file=sys.stderr)
+            return 2
     if args.script:
         script_path = Path(args.script).resolve()
         if not script_path.is_file():
@@ -51,7 +57,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         aspect_ratio=args.aspect_ratio,
         creative_freedom=args.freedom,
         source_text=script_text,
-        raw_prompt=args.prompt or "",
+        raw_prompt=prompt,
     )
 
     if args.json:
@@ -127,6 +133,18 @@ def cmd_rebuild(args: argparse.Namespace) -> int:
     return 0
 
 
+def _local_failure_message(error: object) -> str:
+    text = str(error).strip()
+    cause = text.splitlines()[-1] if text else type(error).__name__
+    if '{"error"' in cause:
+        try:
+            detail = json.loads(cause[cause.index('{"error"'):])["error"]
+            cause = str(detail["message"])
+        except (ValueError, KeyError, TypeError):
+            pass
+    return cause[-1000:]
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     """Run an authoring or rendering stage against a project."""
     from pipeline.local_runner import LocalPipelineRunner, LocalRunnerError
@@ -151,34 +169,72 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     stage = args.stage.lower()
     try:
-        if stage == "world":
-            res = runner.run_stage_world(on_progress)
-        elif stage == "scenes":
-            res = runner.run_stage_scenes(on_progress)
-        elif stage == "shots":
-            res = runner.run_stage_shots(on_progress)
-        elif stage == "references":
-            res = asyncio.run(runner.run_render_references(on_progress))
-        elif stage == "frames":
-            res = asyncio.run(runner.run_render_frames(on_progress))
-        elif stage == "video":
-            res = asyncio.run(runner.run_render_video(on_progress))
-        elif stage == "stitch":
-            res = runner.run_stitch_video(progress_callback=on_progress)
-        elif stage == "all":
-            res = asyncio.run(runner.run_full_pipeline(on_progress))
-        else:
-            print(f"Error: Unknown stage '{stage}'", file=sys.stderr)
-            return 1
-
+        from core.file_lock import advisory_path_lock
+        with advisory_path_lock(project_dir / "local_pipeline", timeout_seconds=0):
+            if stage == "world":
+                res = runner.run_stage_world(on_progress)
+            elif stage == "scenes":
+                res = runner.run_stage_scenes(on_progress)
+            elif stage == "shots":
+                res = runner.run_stage_shots(on_progress)
+            elif stage == "references":
+                res = asyncio.run(runner.run_render_references(on_progress))
+            elif stage == "frames":
+                res = asyncio.run(runner.run_render_frames(on_progress))
+            elif stage == "video":
+                res = asyncio.run(runner.run_render_video(on_progress))
+            elif stage == "stitch":
+                res = runner.run_stitch_video(progress_callback=on_progress)
+            elif stage == "all":
+                res = asyncio.run(runner.run_full_pipeline(on_progress))
+            else:
+                print(f"Error: Unknown stage '{stage}'", file=sys.stderr)
+                return 1
         if args.json:
-            print(json.dumps(res, indent=2))
+            print(json.dumps({"ok": True, **res}))
         else:
             print(" Stage execution completed successfully.")
         return 0
     except Exception as exc:
-        print(f"Execution Error: {exc}", file=sys.stderr)
+        if args.json:
+            print(json.dumps({"ok": False, "stage": stage, "error": _local_failure_message(exc)}))
+        else:
+            print(f"Execution Error: {exc}", file=sys.stderr)
         return 2
+
+
+def cmd_local_run_state(args: argparse.Namespace) -> int:
+    """Read durable phase state or finalize a stopped, matching local run."""
+    from core.file_lock import advisory_path_lock
+    project = LocalProject(Path(args.project_dir).resolve())
+    if not project.exists():
+        raise ValueError("Open an initialized local project first.")
+    if args.run_id:
+        with advisory_path_lock(project.root / "local_pipeline", timeout_seconds=5):
+            manifest = project.get_manifest()
+            for stage, phase in manifest.phases.items():
+                if phase.get("status") == "running" and phase.get("details", {}).get("run_id") == args.run_id:
+                    project.update_phase(stage, args.outcome,
+                        error="Local process stopped before completion. Existing authored data was preserved.",
+                        details=phase.get("details"))
+                    if stage == "world":
+                        from core.local_workspace_registry import finish_outline_run
+                        database = Path(os.environ.get("MORPHEUS_LOCAL_WORKSPACE_DB") or
+                            (Path.home() / ".morpheuswire" / "local_workspace.sqlite3"))
+                        finish_outline_run(database, args.run_id, args.outcome, "Local process stopped before completion.")
+            # The registry may have committed before the manifest write failed.
+            # Finalize only this project's matching run after acquiring its lock.
+            from core.local_workspace_registry import get_outline_run_state, finish_outline_run
+            database = Path(os.environ.get("MORPHEUS_LOCAL_WORKSPACE_DB") or
+                (Path.home() / ".morpheuswire" / "local_workspace.sqlite3"))
+            outline = get_outline_run_state(database, project.root)
+            if outline and outline.get("runId") == args.run_id and outline.get("state") == "running":
+                finish_outline_run(database, args.run_id, args.outcome, "Local process stopped before completion.")
+    manifest = project.get_manifest()
+    phases = {name: {**value, "error": _local_failure_message(value["error"]) if value.get("error") else None}
+              for name, value in manifest.phases.items()}
+    print(json.dumps({"project_id": manifest.id, "phases": phases}))
+    return 0
 
 
 def cmd_question(args: argparse.Namespace) -> int:
@@ -410,6 +466,12 @@ def cmd_adapters(args: argparse.Namespace) -> int:
 
     action = getattr(args, "adapter_action", "status")
 
+    if action == "higgsfield-status":
+        from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
+        status = HiggsfieldCLIAdapter().status(live=args.live)
+        print(json.dumps(status) if args.json else status["message"])
+        return 0
+
     if action == "status":
         live = getattr(args, "live", False)
         statuses = mgr.get_all_statuses(live_test=live)
@@ -567,6 +629,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ad_test_mcp = ad_subs.add_parser("test-mcp", help="Test Higgsfield MCP connection")
     p_ad_test_mcp.add_argument("--json", action="store_true", help="Output JSON")
     p_ad_test_mcp.set_defaults(func=cmd_adapters)
+
+    p_ad_higgs = ad_subs.add_parser("higgsfield-status", help="Inspect official Higgsfield CLI without exposing account data")
+    p_ad_higgs.add_argument("--live", action="store_true", help="Read-only account connection check; no generation")
+    p_ad_higgs.add_argument("--json", action="store_true", help="Output safe status JSON")
+    p_ad_higgs.set_defaults(func=cmd_adapters)
     p_ad.set_defaults(func=cmd_adapters)
 
     # Question & Answer
@@ -595,7 +662,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--aspect-ratio", default="16:9")
     p_init.add_argument("--freedom", default="balanced", choices=["strict", "balanced", "creative"])
     p_init.add_argument("--script", help="Path to source screenplay/script file")
-    p_init.add_argument("--prompt", help="Initial story prompt/pitch")
+    p_prompt = p_init.add_mutually_exclusive_group()
+    p_prompt.add_argument("--prompt", help="Initial story prompt/pitch")
+    p_prompt.add_argument("--prompt-stdin", action="store_true", help="Read up to 1 MiB of story source from stdin")
     p_init.add_argument("--json", action="store_true", help="Output JSON response")
     p_init.set_defaults(func=cmd_init)
 
@@ -646,6 +715,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--test-effort", help="Provider effort for an ephemeral validation run")
     p_run.set_defaults(func=cmd_run)
 
+    p_state = subparsers.add_parser("local-run-state", help="Read saved local stages or finalize an interrupted run")
+    p_state.add_argument("project_dir")
+    p_state.add_argument("--run-id", help="Only finalize a matching running phase after its process stops")
+    p_state.add_argument("--outcome", choices=["cancelled", "failed"], default="failed")
+    p_state.set_defaults(func=cmd_local_run_state)
+
     # MCP Server
     p_mcp = subparsers.add_parser("mcp", help="Run local Model Context Protocol stdio server")
     p_mcp.set_defaults(func=cmd_mcp)
@@ -664,7 +739,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.func not in {cmd_workspace, cmd_status}:
+    # The local runner has an explicit SQLite/filesystem configuration. Do not
+    # load hosted credentials or cloud endpoints into its provider subprocesses.
+    if args.func not in {cmd_init, cmd_rebuild, cmd_workspace, cmd_status, cmd_run, cmd_local_run_state}:
         from dotenv import load_dotenv
         load_dotenv(REPO_ROOT / ".env")
         load_dotenv(REPO_ROOT / ".env.local", override=True)

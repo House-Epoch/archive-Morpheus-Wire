@@ -167,6 +167,7 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
     return () => window.removeEventListener('morpheus:show-how-it-works', handler);
   }, []);
   const [newProjectName, setNewProjectName] = useState('');
+  const [newProjectSource, setNewProjectSource] = useState('');
   const createRequestIdRef = useRef<string | null>(null);
   // Seeded from the persisted store list, which still holds anything the
   // background queue is currently deleting — a directory reopened mid-sweep
@@ -661,12 +662,12 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
           throw new Error('Local project creation is unavailable in this desktop build.');
         }
         let targetDir: string | null = null;
-        const initResult = await electron.initProject({ name: newProjectName.trim(), scope: 'film', style: 'live_clear' });
+        const initResult = await electron.initProject({ name: newProjectName.trim(), scope: 'film', style: 'live_clear', prompt: newProjectSource.trim() });
         targetDir = initResult?.targetDir || initResult?.root || null;
         if (!targetDir && electron.selectDirectory) {
           targetDir = await electron.selectDirectory();
           if (targetDir) {
-            await electron.initProject({ targetDir, name: newProjectName.trim(), scope: 'film', style: 'live_clear' });
+            await electron.initProject({ targetDir, name: newProjectName.trim(), scope: 'film', style: 'live_clear', prompt: newProjectSource.trim() });
           }
         }
         if (!targetDir) {
@@ -697,6 +698,7 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
         useMorpheusStore.getState().hydrateWorkspace({ ...snapshot, project });
         setCurrentView('project');
         setShowNewProjectModal(false);
+        setNewProjectSource('');
         setNewProjectName('');
         toast.success(`Created local project: ${project.name}`);
         return;
@@ -1472,7 +1474,7 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
                 <span>Local adapters</span>
               </button>
               <span style={{ fontFamily: 'monospace', fontSize: '11px', opacity: 0.8 }}>
-                {typeof window !== 'undefined' && window.electronAPI ? 'Desktop IPC' : 'Local Workspace'}
+                Local workspace
               </span>
             </div>
           </div>
@@ -1852,7 +1854,7 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
               <h3 className="modal-title">{localMode ? 'New local project' : 'New project'}</h3>
               <p className="modal-subtitle">
                 {localMode
-                  ? 'Choose a folder on this computer. The project and its workspace catalog stay local.'
+                  ? 'Create a project on this computer. The project and its workspace catalog stay local.'
                   : 'Name the dream first. You will add the idea, script, and reference images next.'}
               </p>
             </div>
@@ -1884,6 +1886,14 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
               </p>
             </div>
 
+            {localMode ? <div className="modal-form-group">
+              <label className="field-label" htmlFor="create-project-source">Story premise or script</label>
+              <textarea id="create-project-source" className="input-field" data-testid="create-project-source"
+                rows={5} value={newProjectSource} onChange={(event) => setNewProjectSource(event.target.value)}
+                placeholder="Paste the source Story Atom should use for local authoring." />
+              <p className="field-hint">Saved in the project folder. Add source before running the outline.</p>
+            </div> : null}
+
             <div className="modal-actions">
               <button
                 type="button"
@@ -1909,7 +1919,7 @@ export function HomeScreen({ localOnly = false }: { localOnly?: boolean } = {}) 
                     <span>Creating…</span>
                   </>
                 ) : (
-                  localMode ? 'Choose folder and create' : 'Create project'
+                  'Create project'
                 )}
               </button>
             </div>

@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 
 function runJsonProcess(python, args, options = {}) {
   const { cwd, spawnProcess = spawn, timeoutMs = 30000,
-    maxStdoutBytes = 16 * 1024 * 1024, maxStderrBytes = 64 * 1024 } = options;
+    maxStdoutBytes = 16 * 1024 * 1024, maxStderrBytes = 64 * 1024, input } = options;
   return new Promise((resolve, reject) => {
     let process;
     let timer;
@@ -30,6 +30,10 @@ function runJsonProcess(python, args, options = {}) {
       });
       timer = setTimeout(() => stop('Local project read timed out.'), timeoutMs);
       process.on('error', () => finish(new Error('The local Python runtime could not start.')));
+      if (input !== undefined) {
+        process.stdin.on('error', () => stop('Local project input could not be sent.'));
+        process.stdin.end(input, 'utf8');
+      }
       process.stdout.on('data', data => {
         stdoutBytes += data.length;
         if (stdoutBytes > maxStdoutBytes) return stop('Local project response exceeded the read limit.');

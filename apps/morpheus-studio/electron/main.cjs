@@ -3,9 +3,10 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
-const { randomUUID } = require('crypto');
 const { pathToFileURL } = require('url');
 const { rendererBoundary } = require('./renderer-boundary.cjs');
+const { createHiggsfieldAuth } = require('./higgsfield-auth.cjs');
+const { createLocalPipeline } = require('./local-pipeline.cjs');
 
 const SETTINGS_FILE = process.env.MORPHEUS_SETTINGS_FILE || path.join(os.homedir(), '.morpheuswire', 'settings.json');
 
@@ -22,6 +23,13 @@ function loadLocalSettings() {
   };
 }
 
+function configuredProjectsRoot(settings = currentSettings) {
+  const configured = settings?.workspace?.defaultProjectsDir;
+  if (typeof configured !== 'string' || !configured.trim()) return null;
+  const resolved = path.resolve(configured.trim());
+  return resolved;
+}
+
 const currentSettings = loadLocalSettings();
 const configuredVitePort = currentSettings?.servers?.vitePort || 5173;
 const rendererDevUrl = process.env.VITE_DEV_SERVER_URL || `http://localhost:${configuredVitePort}`;
@@ -34,7 +42,21 @@ const LOCAL_PROJECTS_REGISTRY = path.join(os.homedir(), '.morpheuswire', 'local_
 const LOCAL_WORKSPACE_DATABASE = process.env.MORPHEUS_LOCAL_WORKSPACE_DB ||
   path.join(os.homedir(), '.morpheuswire', 'local_workspace.sqlite3');
 const repoRoot = path.resolve(__dirname, '../../..');
-const activeOutlineRuns = new Map();
+const localPipeline = createLocalPipeline({ python: findPython, cwd: repoRoot, database: LOCAL_WORKSPACE_DATABASE,
+  verifyProject: async projectDir => {
+    const [inspection] = await inspectLocalProjects([projectDir]);
+    if (inspection?.outcome === 'ok') await recordLocalProjectOpen(inspection);
+    return inspection;
+  },
+  finishCancelled: runId => localRegistryCommand(['finish-outline-run', '--run-id', runId, '--state', 'cancelled', '--error', 'Cancelled from the local workspace.']),
+});
+const higgsfieldAuth = createHiggsfieldAuth(live => runJsonProcess(findPython(),
+  ['-B', '-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-status', '--json', ...(live ? ['--live'] : [])],
+  { cwd: repoRoot, timeoutMs: 30000 }));
+handleTrusted('adapters:higgsfieldStatus', (_event, live = false) => higgsfieldAuth.status(live === true));
+handleTrusted('adapters:higgsfieldLogin', () => higgsfieldAuth.start());
+handleTrusted('adapters:higgsfieldCancel', (_event, sessionId) => higgsfieldAuth.cancel(sessionId));
+app.on('before-quit', () => higgsfieldAuth.dispose());
 
 async function localRegistryCommand(args) {
   return runJsonProcess(findPython(), ['-B', '-m', 'core.local_workspace_registry', '--database', LOCAL_WORKSPACE_DATABASE, ...args], { cwd: repoRoot });
@@ -47,6 +69,7 @@ handleTrusted('outline:getGlobalModelConfig', async () => {
 handleTrusted('outline:getRunState', async (_event, { projectDir }) => {
   return localRegistryCommand(['get-outline-run-state', '--project-path', String(projectDir || '')]);
 });
+handleTrusted('pipeline:getRunState', (_event, projectDir) => localPipeline.state(projectDir));
 
 handleTrusted('outline:setGlobalModelConfig', async (event, { expectedRevision, providerId, modelId, reasoningEffort }) => {
   const saved = await localRegistryCommand(['set-global-model-config', '--provider-id', providerId, '--model-id', modelId, '--reasoning-effort', reasoningEffort,
@@ -228,12 +251,13 @@ async function listLocalProjects() {
   }
 
   const scanDirs = [
+    configuredProjectsRoot(),
     path.join(repoRoot, 'scratch'),
     path.join(repoRoot, 'output'),
     path.join(repoRoot, 'projects'),
     path.join(repoRoot, 'output', 'parity-instance-a', 'projects'),
   ];
-  for (const base of scanDirs) {
+  for (const base of scanDirs.filter(Boolean)) {
     if (fs.existsSync(base)) {
       try {
         const entries = fs.readdirSync(base, { withFileTypes: true });
@@ -298,113 +322,25 @@ handleTrusted('project:workspace', async (_event, projectDir) => {
 });
 
 handleTrusted('project:init', async (_event, options = {}) => {
-  const python = findPython();
-  const repoRoot = path.resolve(__dirname, '../../..');
-  return new Promise((resolve, reject) => {
-    const args = [
-      '-m', 'cli.morpheus_cli',
-      'init',
-    ];
-    if (options.targetDir && options.targetDir !== 'undefined' && options.targetDir !== 'null') {
-      args.push(options.targetDir);
-    }
-    args.push(
-      '--name', options.name || 'Untitled',
-      '--scope', options.scope || 'film',
-      '--style', options.style || 'live_clear',
-      '--json'
-    );
-    if (options.prompt) args.push('--prompt', options.prompt);
-
-    const proc = spawn(python, args, { cwd: repoRoot });
-    let stdout = '';
-    let stderr = '';
-
-    proc.stdout.on('data', (d) => { stdout += d.toString(); });
-    proc.stderr.on('data', (d) => { stderr += d.toString(); });
-
-    proc.on('close', (code) => {
-      if (code === 0) {
-        try {
-          const parsed = JSON.parse(stdout);
-          const targetDir = parsed.root || parsed.targetDir || options.targetDir;
-          resolve({ ok: true, targetDir, ...parsed });
-        } catch {
-          resolve({ ok: true, raw: stdout });
-        }
-      } else {
-        reject(new Error(stderr || `Process exited with code ${code}`));
-      }
-    });
-  });
+  const args = ['-B', '-m', 'cli.morpheus_cli', 'init'];
+  const explicitTarget = options.targetDir && options.targetDir !== 'undefined' && options.targetDir !== 'null';
+  if (explicitTarget) args.push(options.targetDir);
+  else args.push('auto');
+  args.push('--name', options.name || 'Untitled', '--scope', options.scope || 'film',
+    '--style', options.style || 'live_clear', '--json');
+  if (options.prompt) args.push('--prompt-stdin');
+  const result = await runJsonProcess(findPython(), args, { cwd: repoRoot, input: options.prompt });
+  if (!result?.ok || typeof result.root !== 'string') throw new Error('Project creation returned no valid local folder.');
+  return { ...result, targetDir: result.root };
 });
 
 handleTrusted('pipeline:runStage', async (event, { projectDir, stage, runId, testModelOverride }) => {
-  const python = findPython();
-  const repoRoot = path.resolve(__dirname, '../../..');
-  return new Promise((resolve, reject) => {
-    const args = [
-      '-m', 'cli.morpheus_cli',
-      'run', projectDir,
-      '--stage', stage,
-      '--json'
-    ];
-    if (testModelOverride) {
-      args.push('--test-provider', String(testModelOverride.providerId || ''),
-        '--test-model', String(testModelOverride.modelId || ''),
-        '--test-effort', String(testModelOverride.reasoningEffort || ''));
-    }
-
-    const outlineRunId = stage === 'world' ? (runId || randomUUID()) : undefined;
-    const proc = spawn(python, args, { cwd: repoRoot, env: { ...process.env, ...(outlineRunId ? { MORPHEUS_LOCAL_RUN_ID: outlineRunId, MORPHEUS_LOCAL_WORKSPACE_DB: LOCAL_WORKSPACE_DATABASE } : {}) } });
-    if (outlineRunId) activeOutlineRuns.set(outlineRunId, proc);
-    let stdout = '';
-    let stderr = '';
-
-    proc.stdout.on('data', (chunk) => {
-      const text = chunk.toString();
-      stdout += text;
-      const lines = text.split('\n');
-      for (const line of lines) {
-        if (line.trim().startsWith('{')) {
-          try {
-            const parsed = JSON.parse(line.trim());
-            if (parsed.event === 'progress') {
-              event.sender.send('pipeline:progress', parsed);
-            }
-          } catch {}
-        }
-      }
-    });
-
-    proc.stderr.on('data', (d) => { stderr += d.toString(); });
-
-    proc.on('close', (code) => {
-      if (outlineRunId) activeOutlineRuns.delete(outlineRunId);
-      if (code === 0) {
-        try {
-          resolve(JSON.parse(stdout));
-        } catch {
-          resolve({ ok: true, raw: stdout });
-        }
-      } else {
-        reject(new Error(stderr || `Stage ${stage} failed with code ${code}`));
-      }
-    });
-  });
+  return localPipeline.run({ projectDir, stage, runId, testModelOverride },
+    progress => event.sender.send('pipeline:progress', progress));
 });
 
 handleTrusted('outline:cancel', async (_event, { runId }) => {
-  const proc = activeOutlineRuns.get(runId);
-  if (!proc || !proc.pid) return { ok: false, message: 'No active outline run was found.' };
-  if (process.platform === 'win32') {
-    await new Promise((resolve) => {
-      const killer = spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true });
-      killer.on('close', resolve); killer.on('error', resolve);
-    });
-  } else proc.kill('SIGTERM');
-  await localRegistryCommand(['finish-outline-run', '--run-id', runId, '--state', 'cancelled', '--error', 'Cancelled from the local workspace.']).catch(() => null);
-  return { ok: true };
+  return localPipeline.cancel(runId);
 });
 
 const CREDENTIALS_FILE = path.join(os.homedir(), '.morpheuswire', 'credentials.json');
