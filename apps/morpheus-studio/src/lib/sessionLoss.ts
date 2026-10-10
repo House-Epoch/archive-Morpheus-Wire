@@ -1,14 +1,7 @@
 // Session-loss policy for the Studio shell.
 //
-// On 2026-09-04 a signed-in owner opened a project and, eleven seconds later,
-// was looking at the marketing landing page: Supabase emitted SIGNED_OUT
-// mid-session (another client on the same account had signed out with the
-// global scope), `App.tsx` nulled the session, and the only render left for
-// "no session" was the landing page. Nothing said "you were signed out".
-// (docs/05-reports/2026-09-04 Production Audit.md, A-1 / S-1.)
-//
 // These helpers decide, from plain values, whether the shell should show an
-// explicit "You were signed out" state instead of the landing page, and
+// explicit "You were signed out" state instead of the default page, and
 // which sign-out scope the Studio uses. They are pure so the policy is
 // testable without mounting the app.
 
@@ -65,11 +58,8 @@ export function classifySessionLoss(input: SessionLossInput): SessionLossReason 
 }
 
 /**
- * The scope every Studio sign-out uses. supabase-js defaults to `global`,
- * which revokes every session of the user on every device — so a smoke test
- * or a second browser signing out logged the owner out everywhere. `local`
- * ends only this browser's session; the cross-tab broadcast in `App.tsx`
- * keeps sibling tabs coherent.
+ * The scope Studio sign-out uses. `local`
+ * ends only this browser's session.
  */
 export const STUDIO_SIGN_OUT_SCOPE = 'local' as const;
 
@@ -83,8 +73,7 @@ export async function signOutThisBrowser(client: SignOutCapableClient | null | u
   try {
     await client.auth.signOut({ scope: STUDIO_SIGN_OUT_SCOPE });
   } catch {
-    // The local session is cleared by supabase-js even when the network
-    // call fails; there is nothing more to do here.
+    // The local session is cleared even when the network call fails.
   }
 }
 

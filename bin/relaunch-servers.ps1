@@ -11,9 +11,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $env:MORPHEUSWIRE_LOCAL_DEV = "1"
-$env:MORPHEUSWIRE_LOCAL_DEV_AUTH = "1"
 $env:MORPHEUSWIRE_SERVICE_ROLE = "local"
-$env:MORPHEUSWIRE_ALLOW_UNCONFIGURED_SUPABASE = "1"
 $env:MORPHEUSWIRE_LOCAL_PIPELINE_EXECUTION = "1"
 $repo = Split-Path -Parent $PSScriptRoot
 $studioDir = Join-Path $repo 'apps\morpheus-studio'

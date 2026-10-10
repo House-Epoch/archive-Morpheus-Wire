@@ -7,7 +7,6 @@ import {
   type MediaStyleQuote,
   type MediaStyleState,
 } from '../services/api';
-import { getEconomyBalance } from '../lib/economyApi';
 import { MEDIA_STYLES, type CreativeConcept } from '../types';
 
 /**
@@ -192,10 +191,7 @@ export function OnboardingSummary({ projectId, projectDetails }: OnboardingSumma
       try {
         const quote = await MediaStyleAPI.quote(projectId, styleId);
         if (quote.mode === 'restyle') {
-          // Only a paid change asks. A free swap or a branch restore is
-          // reversible at no cost, so a dialog would be ceremony.
-          const [wallet] = await Promise.all([getEconomyBalance()]);
-          setBalance(wallet ? wallet.credits : null);
+          setBalance(null);
           setPending(quote);
           return;
         }

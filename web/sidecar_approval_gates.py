@@ -165,6 +165,8 @@ class CheckpointStateSyncError(RuntimeError):
 
 
 def _unconfigured_supabase_allowed() -> bool:
+    if os.getenv("MORPHEUSWIRE_LOCAL_DEV") == "1":
+        return True
     return str(os.getenv("MORPHEUSWIRE_ALLOW_UNCONFIGURED_SUPABASE") or "").strip().lower() in {
         "1",
         "true",

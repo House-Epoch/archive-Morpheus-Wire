@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('./components/Navigation', () => ({ Navigation: () => null }));
 vi.mock('./components/HomeScreen', () => ({ HomeScreen: () => <div data-testid="directory" /> }));
 vi.mock('./components/ProjectWorkspace', () => ({ ProjectWorkspace: () => <div data-testid="workspace" /> }));
 vi.mock('./components/OnboardingWizard', () => ({ OnboardingWizard: () => <div data-testid="onboarding" /> }));
@@ -10,7 +9,7 @@ import { StudioRuntime } from './App';
 import { bridgeService } from './services';
 import { useMorpheusStore } from './store';
 import type { Project } from './types';
-import type { AuthViewerState } from './types/auth';
+type AuthViewerState = { allowed: boolean; email?: string; role?: string };
 
 const BASE_STATE = useMorpheusStore.getState();
 const ID = 'project_shared_copy';
@@ -26,8 +25,7 @@ function deferred<T>() {
 }
 const page = { items: [project], total: 1, limit: 16, offset: 0, nextOffset: null };
 function mount() {
-  return render(<StudioRuntime viewer={viewer} profile={null} onOpenAdminConsole={() => {}}
-    onOpenLanding={() => {}} onOpenNewsMore={() => {}} onOpenProfile={() => {}} onSignOut={() => {}} />);
+  return render(<StudioRuntime viewer={viewer} />);
 }
 beforeEach(() => {
   localStorage.clear(); sessionStorage.clear();

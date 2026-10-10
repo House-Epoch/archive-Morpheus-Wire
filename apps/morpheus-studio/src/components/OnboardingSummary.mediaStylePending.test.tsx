@@ -21,10 +21,6 @@ vi.mock('../services/api', () => ({
   WorkersAPI: { getStatus: mocks.workersGet },
 }));
 
-vi.mock('../lib/economyApi', () => ({
-  getEconomyBalance: mocks.balanceGet,
-}));
-
 import { OnboardingSummary } from './OnboardingSummary';
 
 afterEach(cleanup);
@@ -36,7 +32,6 @@ beforeEach(() => {
     projectScopes: ['film'],
     frameBudget: 4,
   });
-  mocks.balanceGet.mockResolvedValue({ credits: 100 });
 });
 
 function styleState(mediaStyle: string) {
@@ -152,14 +147,13 @@ describe('OnboardingSummary queued media-style mutation', () => {
     ).toBe(false);
   });
 
-  it('uses the combined still and clip total for the affordability decision', async () => {
+  it('allows restyle in local mode without credit hold blocking', async () => {
     mocks.styleGet.mockResolvedValue({
       ...styleState('live_clear'),
       renderedStills: 20,
       renderedClips: 2,
       changeIsFree: false,
     });
-    mocks.balanceGet.mockResolvedValue({ credits: 5 });
     mocks.styleQuote.mockResolvedValue({
       mediaStyle: 'new_digital_anime',
       mediaStylePrefix: 'anime',
@@ -184,10 +178,9 @@ describe('OnboardingSummary queued media-style mutation', () => {
     await screen.findByTestId('restyle-total-credits');
     expect(screen.getByTestId('restyle-total-credits').textContent).toContain('11 CR');
     expect(screen.getByTestId('restyle-required-hold').textContent).toContain('12 CR');
-    expect(screen.getByRole('alert').textContent).toContain('7 short');
-    expect(
-      (screen.getByRole('button', { name: 'Restyle' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    expect(mocks.styleSet).not.toHaveBeenCalled();
+    const restyleBtn = screen.getByRole('button', { name: 'Restyle' }) as HTMLButtonElement;
+    expect(restyleBtn.disabled).toBe(false);
+    fireEvent.click(restyleBtn);
+    expect(mocks.styleSet).toHaveBeenCalledWith('project-1', 'new_digital_anime');
   });
 });

@@ -61,14 +61,19 @@ function intentText(item: ProjectRenameIntent): string {
     ...(item.supersedes_command_id ? { supersedes_command_id: item.supersedes_command_id } : {}) });
 }
 
+function getStorage(): Storage {
+  return typeof window !== 'undefined' && window.localStorage ? window.localStorage : localStorage;
+}
+
 function freezeIntent(item: ProjectRenameIntent): void {
   const recordKey = intentKey(item.owner_id, item.project_id, item.command.command_id);
   const text = intentText(item);
   try {
-    const existing = localStorage.getItem(recordKey);
+    const storage = getStorage();
+    const existing = storage.getItem(recordKey);
     if (existing !== null && existing !== text) throw new Error('immutable_intent_conflict');
-    if (existing === null) localStorage.setItem(recordKey, text);
-    if (localStorage.getItem(recordKey) !== text) throw new Error('intent_not_retained');
+    if (existing === null) storage.setItem(recordKey, text);
+    if (storage.getItem(recordKey) !== text) throw new Error('intent_not_retained');
   } catch {
     throw new ProjectRenameError('The rename could not be saved for recovery. Keep its original proposal before retrying.');
   }
@@ -80,7 +85,7 @@ export function retainedProjectRenameIntent(projectId: string, commandId: string
   assertOwner(ownerId);
   try {
     if (!uuid.test(commandId)) throw new Error();
-    const raw = localStorage.getItem(intentKey(ownerId, projectId, commandId));
+    const raw = getStorage().getItem(intentKey(ownerId, projectId, commandId));
     if (raw === null) return null;
     if (raw.length > 16_384) throw new Error();
     const item = JSON.parse(raw) as ProjectRenameIntent;
@@ -126,12 +131,13 @@ function readPending(ownerId: string, projectId: string): PendingProjectRename |
     // initial read, but they can never replace each other's unknown intent.
     const prefix = key(ownerId, projectId) + ':';
     const keys: string[] = [];
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const candidate = localStorage.key(index);
+    const storage = getStorage();
+    for (let index = 0; index < storage.length; index += 1) {
+      const candidate = storage.key(index);
       if (candidate?.startsWith(prefix)) keys.push(candidate);
     }
     recordKey = keys.sort()[0];
-    raw = recordKey ? localStorage.getItem(recordKey) : null;
+    raw = recordKey ? storage.getItem(recordKey) : null;
   } catch { throw new ProjectRenameError('Browser storage is unavailable. The rename has not been sent.'); }
   if (raw === null) return null;
   try {
@@ -157,15 +163,16 @@ function savePending(item: PendingProjectRename): void {
   const recordKey = key(item.owner_id, item.project_id) + ':' + item.command.command_id;
   const text = JSON.stringify(item);
   try {
-    localStorage.setItem(recordKey, text);
-    if (localStorage.getItem(recordKey) !== text) throw new Error();
+    const storage = getStorage();
+    storage.setItem(recordKey, text);
+    if (storage.getItem(recordKey) !== text) throw new Error();
   } catch { throw new ProjectRenameError('The rename could not be saved for recovery. Check browser storage before retrying.'); }
   notify();
 }
 
 function clearPending(item: PendingProjectRename): void {
   freezeIntent(item); // Also retain pending records created by an older browser build.
-  try { localStorage.removeItem(key(item.owner_id, item.project_id) + ':' + item.command.command_id); }
+  try { getStorage().removeItem(key(item.owner_id, item.project_id) + ':' + item.command.command_id); }
   catch { throw new ProjectRenameError('The rename was confirmed, but recovery data could not be cleared. Check its receipt again.'); }
   notify();
 }

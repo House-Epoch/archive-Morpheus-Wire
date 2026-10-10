@@ -318,6 +318,18 @@ async def require_authenticated_user(
     if isinstance(cached, dict) and cached.get("id"):
         return cached
 
+    # In local/offline mode (auth not enabled), there is no authentication.
+    # Return immediately without requiring tokens or synthetic authorization doors.
+    if not deps.auth_enabled():
+        unauthed = {"id": "local", "email": "local@localhost", "role": "admin", "app_metadata": {}, "user_metadata": {}}
+        state = getattr(request, "state", None)
+        if state is not None:
+            try:
+                state.auth_user = unauthed
+            except AttributeError:
+                pass
+        return unauthed
+
     # Checked before the Supabase round trip: when the local door is open there
     # is no token to exchange, and calling GoTrue anyway would just add latency
     # and log noise to every local request.

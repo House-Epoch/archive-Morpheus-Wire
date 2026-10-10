@@ -8,7 +8,11 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { LocalDesktopWorkspace } from './components/LocalDesktopWorkspace';
 import { bridgeService } from './services';
 import type { Project } from './types';
-import type { AuthViewerState, UserProfile } from './types/auth';
+export interface LocalViewerState {
+  allowed?: boolean;
+  email?: string;
+  role?: string;
+}
 import {
   clearStudioProjectLinkFromLocation,
   planStudioProjectHistoryEntry,
@@ -73,15 +77,9 @@ const OnboardingWizard = lazy(() =>
 );
 
 export function StudioRuntime({
-  viewer = { allowed: true, email: '', role: 'user' } as unknown as AuthViewerState,
+  viewer = { allowed: true, email: '', role: 'user' },
 }: {
-  viewer?: AuthViewerState;
-  profile?: UserProfile | null;
-  onOpenAdminConsole?(): void;
-  onOpenLanding?(): void;
-  onOpenNewsMore?(): void;
-  onOpenProfile?(): void;
-  onSignOut?(): void;
+  viewer?: LocalViewerState;
 }) {
   const {
     currentView,

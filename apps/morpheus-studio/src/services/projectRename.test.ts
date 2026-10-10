@@ -24,6 +24,15 @@ const project = { id: ID, name: 'Observed title', metadataRevision: 7,
 let commands: typeof import('./projectRename');
 let BridgeRequestError: typeof import('./bridge').BridgeRequestError;
 
+function getStorageKeys(): string[] {
+  const keys: string[] = [];
+  for (let i = 0; i < window.localStorage.length; i++) {
+    const k = window.localStorage.key(i);
+    if (k) keys.push(k);
+  }
+  return keys;
+}
+
 function result(command: ProjectRenameCommand): ProjectRenameResult {
   return { envelope_schema_version: 1, replayed: false, current_matches_receipt: true,
     receipt: { schema_version: 1, command_id: command.command_id, project_id: ID,
@@ -91,7 +100,7 @@ describe('observed revision and durable command identity', () => {
   );
 
   it('refuses before HTTP if it cannot preserve the command for recovery', async () => {
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('quota'); });
+    vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => { throw new DOMException('quota'); });
     await expect(Promise.resolve().then(() => commands.renameProject(project, 'New title'))).rejects.toThrow('recovery');
     expect(transport.updateProject).not.toHaveBeenCalled();
   });
@@ -168,14 +177,14 @@ describe('uncertain outcomes, restart and reconciliation', () => {
     const other = { ...first, command: { ...first.command,
       command_id: '091b5f5b-de8e-46f4-8d11-cad0431db88a', name: 'Other tab proposal' } };
     const prefix = 'morpheus:project-rename:v1:' + state.owner + ':' + encodeURIComponent(ID) + ':';
-    localStorage.setItem(prefix + other.command.command_id, JSON.stringify(other));
-    expect(Object.keys(localStorage).filter(key => key.startsWith(prefix))).toHaveLength(2);
+    window.localStorage.setItem(prefix + other.command.command_id, JSON.stringify(other));
+    expect(getStorageKeys().filter(key => key.startsWith(prefix))).toHaveLength(2);
     const selected = commands.pendingProjectRename(ID)!;
     const remaining = selected.command.command_id === first.command.command_id ? other : first;
     transport.getProjectCommand.mockResolvedValue({ envelope_schema_version: 1, receipt: result(selected.command).receipt });
     transport.getProjectMetadata.mockResolvedValue({ ...project, name: 'Later name', metadataRevision: 9 });
     await commands.reconcileProjectRename(ID);
-    expect(Object.keys(localStorage).filter(key => key.startsWith(prefix))).toHaveLength(1);
+    expect(getStorageKeys().filter(key => key.startsWith(prefix))).toHaveLength(1);
     expect(commands.retainedProjectRenameIntent(ID, selected.command.command_id)?.command).toEqual(selected.command);
     expect(commands.pendingProjectRename(ID)?.command).toEqual(remaining.command);
     expect(transport.updateProject).toHaveBeenCalledTimes(1);

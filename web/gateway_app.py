@@ -331,6 +331,8 @@ ALLOW_UNCONFIGURED_SUPABASE_ENV = "MORPHEUSWIRE_ALLOW_UNCONFIGURED_SUPABASE"
 
 
 def allow_unconfigured_supabase() -> bool:
+    if os.getenv("MORPHEUSWIRE_LOCAL_DEV") == "1":
+        return True
     return os.getenv(ALLOW_UNCONFIGURED_SUPABASE_ENV, "").strip().lower() in {
         "1",
         "true",
@@ -363,6 +365,8 @@ BridgeCreateProjectRequest = _gateway_bridge_projects.BridgeCreateProjectRequest
 
 
 def auth_enabled() -> bool:
+    if os.getenv("MORPHEUSWIRE_LOCAL_DEV") == "1":
+        return False
     return bool(SUPABASE_URL and SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY)
 
 

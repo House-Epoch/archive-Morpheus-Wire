@@ -20,30 +20,16 @@ const APP_COMMIT = (
   || "dev"
 ).slice(0, 12);
 
-// Every top-level segment the gateway serves, so a local browser sees the same
-// surface as app.morpheuswire.io. Derived by diffing this list against the
-// gateway's own /openapi.json (171 paths) rather than by guessing: the earlier
-// list carried `/healthz` and `/readyz` but not `/health` and `/ready`, and
-// omitted `/version`, so the studio footer read "v dev" locally and any
-// unproxied call silently received index.html instead of JSON — a 200 with the
-// wrong body, which is the worst shape of failure to debug.
-//
-// DELIBERATELY ABSENT: the gateway's `/{full_path}` SPA catch-all. In production
-// it serves the bundled index.html; locally that job belongs to Vite. Proxying
-// it would send every route to the gateway and the dev server would stop
-// serving the app at all.
+// Top-level paths proxied to the local backend.
 const PROXY_PATHS = [
   '/bridge',
   '/runtime',
   '/api',
-  '/ws',
   '/health',
   '/healthz',
   '/ready',
   '/readyz',
-  '/ops',
   '/diagnostics',
-  '/metrics',
   '/version',
 ];
 
@@ -260,22 +246,10 @@ export default defineConfig(({ mode }) => {
   // (proxy config, not client code).
   const env = loadEnv(mode, __dirname, '');
 
-  // Backend gateway used by the Vite dev server proxy. In production the
-  // gateway serves both the bundled HTML and the API under one origin, so
-  // relative `fetch('/auth/config')` calls "just work". Locally the Vite dev
-  // server is on :5173 while the gateway is on :3000 (per .env.local
-  // PORT=3000, which web_gateway.py reads via os.getenv("PORT", "8000")), so
-  // any relative API path needs proxying — otherwise the frontend gets
-  // index.html back for its API calls.
-  //
-  // Set VITE_API_URL in apps/morpheus-studio/.env.local to point the proxy at
-  // a deployed gateway instead, which lets you run local frontend code
-  // against real data without standing up a backend. That is a live backend:
-  // anything you click that renders, spends.
-  //
+  // Local backend server used by the Vite dev server proxy.
   // IPv4 literal so the Node proxy doesn't follow Windows' IPv6 (::1)
-  // resolution while the FastAPI gateway only binds 0.0.0.0.
-  const GATEWAY_URL = env.VITE_API_URL || 'http://127.0.0.1:3000';
+  // resolution while the local backend binds 0.0.0.0.
+  const GATEWAY_URL = env.VITE_API_URL || 'http://127.0.0.1:8002';
   const GATEWAY_WS_URL = GATEWAY_URL.replace(/^http/i, 'ws');
 
   return {
@@ -283,12 +257,8 @@ export default defineConfig(({ mode }) => {
   plugins: [react(), localWorkspacePlugin()],
   define: {
     __APP_COMMIT__: JSON.stringify(APP_COMMIT),
-    // Log deep-link template used by WorkerOverlay CID badges (Task 3.2).
-    // {cid} is substituted client-side with the correlation_id.
-    // Default points at internal Grafana Explore; override in Railway env.
     __LOG_DEEPLINK_TEMPLATE__: JSON.stringify(
-      process.env.MORPHEUSWIRE_LOG_DEEPLINK_TEMPLATE ||
-      'https://grafana.internal/explore?cid={cid}'
+      process.env.MORPHEUSWIRE_LOG_DEEPLINK_TEMPLATE || ''
     ),
   },
   resolve: {
@@ -345,23 +315,12 @@ export default defineConfig(({ mode }) => {
       ]),
     ),
   },
-  // Manual chunking so the studio bundle (1.3 MB ungzipped) splits
-  // along stable vendor boundaries. Without this Vite Rollup threw
-  // every dep into one giant index.js and the home surface couldn't
-  // paint until the whole tour overlay + supabase auth + radix
-  // primitives had downloaded. Per-vendor chunks let the browser
-  // parallelize fetches and cache vendors independently of app code
-  // so a one-line studio change doesn't bust the React-19 cache.
+  // Manual chunking so the studio bundle splits along stable vendor boundaries.
+  // Per-vendor chunks let the browser parallelize fetches and cache vendors independently.
   build: {
     chunkSizeWarningLimit: 700,
     rollupOptions: {
       output: {
-        // Pull large vendor families into named chunks so the browser
-        // can parallel-fetch and cache them independently of app code.
-        // React core stays in the catchall `vendor` chunk because
-        // splitting it into its own chunk causes a circular import
-        // with vendor-supabase / vendor-tour, which Rollup warns about
-        // and which costs us the HTTP/2 stream parallelism we wanted.
         manualChunks: (id) => {
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('react-joyride') || id.includes('react-floater') || id.includes('@gilbarbara'))
@@ -371,8 +330,6 @@ export default defineConfig(({ mode }) => {
             return 'vendor-motion';
           if (id.includes('lucide-react')) return 'vendor-icons';
           if (id.includes('zustand') || id.includes('immer')) return 'vendor-state';
-          // Charts are only needed by lazily loaded analytics/reporting surfaces.
-          if (id.includes('recharts') || id.includes('/d3-') || id.includes('victory-vendor')) return 'vendor-charts';
           return 'vendor';
         },
       },

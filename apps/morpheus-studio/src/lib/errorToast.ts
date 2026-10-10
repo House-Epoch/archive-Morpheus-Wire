@@ -1,8 +1,6 @@
-import { getClientBuild, getClientUserId } from './clientIdentity';
 import { toast } from 'sonner';
 
 const FULL_ERROR_TOAST_DURATION_MS = 15_000;
-const ERROR_REPORT_MESSAGE_LIMIT = 8_000;
 
 async function copyTextToClipboard(text: string): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -30,30 +28,12 @@ async function copyTextToClipboard(text: string): Promise<void> {
 }
 
 async function reportToastErrorToAdminConsole(
-  title: string,
-  description: string,
-  metadata: Record<string, unknown> = {},
+  _title: string,
+  _description: string,
+  _metadata: Record<string, unknown> = {},
 ): Promise<void> {
-  const baseUrl = import.meta.env.VITE_API_URL || '';
-  const response = await fetch(`${baseUrl}/api/client-errors`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      error_message: `${title}\n\n${description}`.slice(0, ERROR_REPORT_MESSAGE_LIMIT),
-      url: typeof window !== 'undefined' ? window.location.href : undefined,
-      user_id: getClientUserId(),
-      metadata: {
-        build: getClientBuild(),
-        source: 'full_error_toast',
-        title,
-        fullMessage: description,
-        ...metadata,
-      },
-    }),
-  });
-  if (!response.ok) {
-    throw new Error(`Admin Console report failed with HTTP ${response.status}`);
-  }
+  // Remote Admin Console error reporting is disabled in local-first desktop mode.
+  return;
 }
 
 export function errorMessageFromUnknown(error: unknown, fallback = 'Unknown error'): string {

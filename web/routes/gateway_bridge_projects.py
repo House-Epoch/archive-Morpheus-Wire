@@ -2622,7 +2622,7 @@ async def cancel_and_drain_project_jobs(
 ) -> dict[str, Any]:
     """Set cancel_requested on queued/running jobs and wait for running jobs to exit."""
     if not deps.auth_enabled():
-        raise HTTPException(status_code=503, detail="auth_not_configured")
+        return {"cancelled": 0, "timed_out": False, "remaining": 0}
 
     try:
         queued_rows = await deps.supabase_rest_write(

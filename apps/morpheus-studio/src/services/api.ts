@@ -472,17 +472,12 @@ export async function openSharedProject(token: string): Promise<SharedProjectPay
   return payload;
 }
 
-// Token-refresh bridge. App.tsx installs a handler that calls
-// `supabaseClient.auth.refreshSession()` and returns the next access
+// Token-refresh bridge. App installs a handler that returns the next access
 // token (or null if refresh failed / the user is signed out). fetchApi
-// and bridgeFetch use it to recover from a one-shot 401 —
-// previously every 401 surfaced as a user-visible error and triggered
-// the tab to poll forever on a stale token, producing the 95% 401 rate
-// observed on /bridge/* during the 2026‑04‑23 incident.
+// and bridgeFetch use it to recover from a one-shot 401.
 type AuthRefreshHandler = () => Promise<string | null>;
 let authRefreshHandler: AuthRefreshHandler | null = null;
-// Dedupe concurrent refresh requests so 10 in-flight 401s trigger one
-// Supabase refresh round-trip instead of ten.
+// Dedupe concurrent refresh requests so in-flight 401s do not duplicate refresh calls.
 let authRefreshInFlight: Promise<string | null> | null = null;
 
 export function setAuthRefreshHandler(handler: AuthRefreshHandler | null): void {
