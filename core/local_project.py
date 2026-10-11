@@ -116,6 +116,9 @@ class LocalProject:
             configured_root = load_settings().get("workspace", {}).get("defaultProjectsDir", "")
             if isinstance(configured_root, str) and configured_root.strip():
                 projects_root = Path(configured_root).expanduser().resolve()
+            elif os.environ.get("MORPHEUS_PROJECTS_DIR", "").strip():
+                # The installed studio points this at a writable folder (Documents).
+                projects_root = Path(os.environ["MORPHEUS_PROJECTS_DIR"]).expanduser().resolve()
             else:
                 projects_root = Path(__file__).resolve().parents[1] / "projects"
             projects_root.mkdir(parents=True, exist_ok=True)
@@ -1078,8 +1081,7 @@ class LocalProject:
             pass
 
     def get_summary(self) -> Dict[str, Any]:
-        """Return a complete diagnostic and state summary of this project."""
-        self.sync_to_sqlite()
+        """Return a complete diagnostic and state summary of this project. Read-only."""
         manifest = self.get_manifest()
         graph = self.get_story_graph() or {}
         nodes = graph.get("nodes", [])

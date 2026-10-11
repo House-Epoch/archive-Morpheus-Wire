@@ -1,0 +1,65 @@
+import { useEffect, useState } from 'react';
+import { Download, LogIn, RefreshCw } from 'lucide-react';
+
+type Recipes = Awaited<ReturnType<ElectronAPI['cliSetupRecipes']>>;
+let recipesCache: Promise<Recipes> | null = null;
+function loadRecipes(): Promise<Recipes> {
+  if (!recipesCache) recipesCache = window.electronAPI?.cliSetupRecipes?.().catch(() => ({} as Recipes)) ?? Promise.resolve({} as Recipes);
+  return recipesCache;
+}
+
+/**
+ * One click: install (or update) the CLI with its vendor's own command, then
+ * start its browser sign-in. Runs in a terminal window the person can see.
+ */
+export function CliSetupButton({ id, installed, onDone, compact = false }: {
+  id: string;
+  installed: boolean;
+  onDone?: () => void;
+  compact?: boolean;
+}) {
+  const [recipes, setRecipes] = useState<Recipes | null>(null);
+  const [running, setRunning] = useState<null | 'install' | 'update' | 'login'>(null);
+  const [result, setResult] = useState<string | null>(null);
+  useEffect(() => { void loadRecipes().then(setRecipes); }, []);
+  const recipe = recipes?.[id];
+  if (!recipe || !window.electronAPI?.runCliSetup) return null;
+
+  const run = async (step: 'install' | 'update' | 'login') => {
+    setRunning(step);
+    setResult(null);
+    try {
+      const outcome = await window.electronAPI!.runCliSetup(id, step);
+      setResult(outcome.timedOut ? 'Still running in the terminal window.' : outcome.ok ? 'Done — rechecking.' : 'The terminal reported a problem. Check that window.');
+    } catch (error) {
+      setResult(error instanceof Error ? error.message : String(error));
+    } finally {
+      setRunning(null);
+      onDone?.();
+    }
+  };
+
+  const primary: { step: 'install' | 'update'; label: string; icon: typeof Download } | null = installed
+    ? (recipe.canUpdate ? { step: 'update', label: 'Update & sign in', icon: RefreshCw } : null)
+    : (recipe.canInstall ? { step: 'install', label: 'Install & sign in', icon: Download } : null);
+
+  return (
+    <span className={`studio-setup${compact ? ' is-compact' : ''}`} data-testid={`cli-setup-${id}`}>
+      {running ? (
+        <span className="studio-setup-running" role="status"><span className="studio-spinner is-sm" aria-hidden="true" />Finish in the terminal window…</span>
+      ) : (
+        <>
+          {primary ? (
+            <button type="button" className="studio-btn-primary" onClick={() => void run(primary.step)}>
+              <primary.icon size={14} aria-hidden="true" />{primary.label}
+            </button>
+          ) : !installed ? <span className="studio-faint studio-setup-note">Install it from its vendor, then Rescan</span> : null}
+          {installed && recipe.canLogin ? (
+            <button type="button" className="studio-btn-ghost" onClick={() => void run('login')}><LogIn size={14} aria-hidden="true" />Sign in</button>
+          ) : null}
+        </>
+      )}
+      {result ? <small className="studio-setup-result" role="status">{result}</small> : null}
+    </span>
+  );
+}

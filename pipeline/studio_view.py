@@ -1,0 +1,221 @@
+"""What the studio's showcase shows, read straight from a local project's files.
+
+The director chat drives the pipeline; this is the read side: the brief, the
+world with its reference images, every story moment with its frame and clip,
+the audio tracks and the final cut. URLs point at the project's own files and
+are served from verified project folders only.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from pipeline.directing.cut import read_cut
+from pipeline.directing.event_location import event_location_ids
+from pipeline.directing.story_context import StoryContext, load_story_context
+from pipeline.directing.story_text import entity_names, humanize
+
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def _read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _url(root: Path, rel: str | Path | None) -> str | None:
+    """A cache-busting URL for a file inside the project, or None if it is not there."""
+    if not rel:
+        return None
+    target = root / rel
+    if not target.is_file() or target.stat().st_size == 0:
+        return None
+    return f"/api/projects/{root.name}/file/{Path(rel).as_posix()}?v={target.stat().st_mtime_ns}"
+
+
+def _first(root: Path, *candidates: str | None) -> str | None:
+    for rel in candidates:
+        found = _url(root, rel)
+        if found:
+            return found
+    return None
+
+
+def _duration(path: Path) -> float | None:
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                             capture_output=True, text=True, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return round(float(out.stdout.strip()), 2)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _entities(root: Path, context: StoryContext, events: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    appears: dict[str, list[int]] = {}
+    for index, event in enumerate(events, 1):
+        ids = set(event.get("cast_ids") or []) | set(event.get("prop_ids") or []) | set(event_location_ids(context, event))
+        for cid in ids:
+            appears.setdefault(str(cid), []).append(index)
+
+    def card(cid: str, info: dict[str, Any], *extra: str | None) -> dict[str, Any]:
+        uploaded = bool(info.get("uploaded_base_identity"))
+        image = _first(root, info.get("reference_image"), *extra)
+        return {
+            "id": cid, "name": str(info.get("name") or cid), "description": str(info.get("description") or ""),
+            "imageUrl": image, "source": "Your photo" if uploaded else ("Generated" if image else None),
+            "moments": appears.get(cid, []),
+        }
+
+    return {
+        "cast": [card(cid, info, f"cast/composites/{cid}_ref.png") for cid, info in context.cast.items()],
+        "locations": [{**card(cid, info, f"locations/variants/{cid}_north_eye.png"),
+                       "tourUrl": _url(root, f"locations/{cid}_grid.png")} for cid, info in context.locations.items()],
+        "props": [card(cid, info, f"props/generated/{cid}.png") for cid, info in context.props.items()],
+    }
+
+
+def _moments(root: Path, context: StoryContext) -> list[dict[str, Any]]:
+    names = entity_names(context)
+    cut = set(read_cut(root) or [])
+    moments = []
+    for index, event in enumerate(context.events, 1):
+        cid = str(event.get("cid") or f"chr_{index:04d}")
+        seq = int(event.get("seq") or index)
+        clip_path = next((p for p in (root / f"video/clips/clip_{seq:04d}_{cid}.mp4", root / f"video/clips/{cid}.mp4") if p.is_file()), None)
+        dialogue = event.get("dialogue") if isinstance(event.get("dialogue"), list) else []
+        moments.append({
+            "id": cid, "seq": seq, "line": humanize(str(event.get("line") or ""), names),
+            "inCut": cid in cut,
+            "locationIds": event_location_ids(context, event),
+            "castIds": [str(c) for c in event.get("cast_ids") or []],
+            "frameUrl": _first(root, f"frames/composed/frame_{seq:04d}_{cid}.png", f"frames/composed/{cid}.png"),
+            "clipUrl": _url(root, clip_path.relative_to(root)) if clip_path else None,
+            "clipSec": _duration(clip_path) if clip_path else None,
+            "dialogue": [{"speaker": str(d.get("speaker_name") or d.get("speaker") or ""), "text": str(d.get("text") or "")}
+                         for d in dialogue if isinstance(d, dict) and d.get("text")],
+        })
+    return moments
+
+
+def _audio(root: Path) -> list[dict[str, Any]]:
+    from pipeline.media.audio_tracks import list_audio_tracks
+
+    try:
+        tracks = list_audio_tracks(root)
+    except Exception:
+        return []
+    return [{"id": t["track"], "kind": t.get("kind"), "name": t.get("name") or Path(t["path"]).name,
+             "url": _url(root, t["path"]), "durationSec": t.get("duration_sec"), "offsetSec": t.get("offset_sec") or 0}
+            for t in tracks]
+
+
+def _activity(root: Path, limit: int = 6) -> list[dict[str, str]]:
+    lines = []
+    path = root / "chat" / "transcript.jsonl"
+    if path.is_file():
+        for raw in path.read_text(encoding="utf-8").splitlines()[-200:]:
+            try:
+                message = json.loads(raw)
+            except ValueError:
+                continue
+            if message.get("role") in ("activity", "error") and message.get("content"):
+                text = str(message["content"]).splitlines()[0]
+                # A failure line can carry a whole command; the card shows what happened.
+                text = text.split(": Command '", 1)[0] if ": Command '" in text else text
+                lines.append({"text": text if len(text) <= 120 else text[:119] + "…", "at": message.get("at") or "",
+                              "tone": "bad" if message["role"] == "error" else "good"})
+    return lines[-limit:][::-1]
+
+
+def _references(root: Path) -> list[dict[str, str]]:
+    box = root / "references" / "dropbox"
+    if not box.is_dir():
+        return []
+    files = sorted((p for p in box.iterdir() if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)
+    kinds = {".mp3": "Track", ".wav": "Track", ".m4a": "Track", ".pdf": "Script", ".txt": "Script", ".md": "Script",
+             ".docx": "Script", ".mp4": "Clip", ".mov": "Clip"}
+    return [{"file": p.name, "kind": "Image" if p.suffix.lower() in IMAGE_EXT else kinds.get(p.suffix.lower(), "File"),
+             "url": _url(root, p.relative_to(root)) or ""} for p in files[:12]]
+
+
+def _final_cut(root: Path) -> dict[str, Any] | None:
+    export = root / "export"
+    films = sorted((p for p in export.glob("*.mp4") if p.is_file() and ".concat" not in p.name), key=lambda p: p.stat().st_mtime, reverse=True) if export.is_dir() else []
+    return {"url": _url(root, films[0].relative_to(root)), "durationSec": _duration(films[0]), "name": films[0].name} if films else None
+
+
+def studio_view(project_dir: Path | str) -> dict[str, Any]:
+    root = Path(project_dir).resolve()
+    manifest = _read_json(root / "project.json") or {}
+    meta = manifest.get("meta") if isinstance(manifest.get("meta"), dict) else {}
+    brief = meta.get("conversation_context") if isinstance(meta.get("conversation_context"), dict) else {}
+    context = load_story_context(root) if (root / "story_context.json").is_file() else None
+    moments = _moments(root, context) if context else []
+    return {
+        "brief": {
+            "name": manifest.get("name") or root.name,
+            "scope": manifest.get("scope"), "style": manifest.get("media_style"), "aspect": manifest.get("aspect_ratio"),
+            "premise": brief.get("premise") or (context.premise if context else "") or "",
+            "logline": (context.logline if context else "") or "",
+            "look": brief.get("look") or "",
+            "durationSec": brief.get("agreed_duration_seconds"),
+            "coverUrl": _first(root, "project_cover.png", "reports/project_cover.png"),
+        },
+        **(_entities(root, context, context.events) if context else {"cast": [], "locations": [], "props": []}),
+        "moments": moments,
+        "audio": _audio(root),
+        "finalCut": _final_cut(root),
+        "activity": _activity(root),
+        "references": _references(root),
+        # Comic pages appear once a comic stage renders them.
+        "comicPages": [],
+    }
+
+
+def _iso(timestamp: float) -> str:
+    from datetime import datetime, timezone
+
+    return datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat()
+
+
+def project_progress(view: dict[str, Any]) -> int:
+    """How far along the project is: story, references, frames, clips, final cut."""
+    moments = [m for m in view["moments"] if m["inCut"]] or view["moments"]
+    steps = [
+        bool(view["moments"]),
+        any(e["imageUrl"] for e in view["cast"] + view["locations"]),
+        bool(moments) and all(m["frameUrl"] for m in moments),
+        bool(moments) and all(m["clipUrl"] for m in moments),
+        bool(view["finalCut"]),
+    ]
+    return 20 * sum(steps)
+
+
+def workspace_snapshot(project_id: str, project_dir: Path | str) -> dict[str, Any]:
+    """Everything the studio shows for one project: its shelf card and its showcase."""
+    root = Path(project_dir).resolve()
+    view = studio_view(root)
+    manifest = _read_json(root / "project.json") or {}
+    created = (root / "project.json").stat().st_ctime if (root / "project.json").is_file() else root.stat().st_ctime
+    changed = max((p.stat().st_mtime for p in (root / "chat" / "transcript.jsonl", root / "project.json") if p.is_file()), default=created)
+    brief = view["brief"]
+    return {
+        "project": {
+            "id": project_id,
+            "name": brief["name"],
+            "description": brief["premise"] or brief["logline"],
+            "status": "complete" if view["finalCut"] else "in_production",
+            "progress": project_progress(view),
+            "createdAt": manifest.get("created_at") or _iso(created),
+            "updatedAt": _iso(changed),
+            # No cover yet: the first rendered frame makes the poster.
+            "coverImageUrl": brief["coverUrl"] or next((m["frameUrl"] for m in view["moments"] if m["frameUrl"]), None),
+            "mediaStyle": brief["style"],
+            "projectScope": brief["scope"],
+        },
+        "studio": view,
+    }

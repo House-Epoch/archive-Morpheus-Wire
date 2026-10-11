@@ -1,46 +1,53 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+const listen = (channel) => (callback) => {
+  const handler = (_event, data) => callback(data);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+};
+
+// Keep in step with ElectronAPI in src/app-globals.d.ts and the browser bridge in src/main.tsx.
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
+  // Dropped File objects no longer carry .path; Electron resolves it here.
+  getPathForFile: (file) => { try { return webUtils.getPathForFile(file) || ''; } catch { return ''; } },
+  selectFiles: () => ipcRenderer.invoke('dialog:selectFiles'),
   selectDirectory: () => ipcRenderer.invoke('dialog:selectDirectory'),
-  openInExplorer: (path) => ipcRenderer.invoke('shell:openInExplorer', path),
-  readProject: (projectDir) => ipcRenderer.invoke('project:read', projectDir),
-  getWorkspaceSnapshot: (projectDir) => ipcRenderer.invoke('project:workspace', projectDir),
-  initProject: (options) => ipcRenderer.invoke('project:init', options),
-  runPipelineStage: (projectDir, stage, runId, testModelOverride, mediaAuthorized = false) => ipcRenderer.invoke('pipeline:runStage', { projectDir, stage, runId, testModelOverride, mediaAuthorized }),
-  getGlobalModelConfig: () => ipcRenderer.invoke('outline:getGlobalModelConfig'),
-  getOutlineRunState: (projectDir) => ipcRenderer.invoke('outline:getRunState', { projectDir }),
-  getLocalRunState: (projectDir) => ipcRenderer.invoke('pipeline:getRunState', projectDir),
-  setGlobalModelConfig: (selection) => ipcRenderer.invoke('outline:setGlobalModelConfig', selection),
-  onGlobalModelConfigChanged: (callback) => {
-    const handler = (_event, data) => callback(data);
-    ipcRenderer.on('outline:globalModelConfigChanged', handler);
-    return () => ipcRenderer.removeListener('outline:globalModelConfigChanged', handler);
-  },
-  cancelOutlineRun: (runId) => ipcRenderer.invoke('outline:cancel', { runId }),
-  getCredentials: () => ipcRenderer.invoke('credentials:load'),
-  saveCredentials: (creds) => ipcRenderer.invoke('credentials:save', creds),
+  openInExplorer: (path) => ipcRenderer.invoke('shell:openInExplorer', { path }),
+
   listLocalProjects: () => ipcRenderer.invoke('project:listLocal'),
-  getAdaptersStatus: (live = false) => ipcRenderer.invoke('adapters:getStatus', live),
-  setPreferredLLM: (engine) => ipcRenderer.invoke('adapters:setLLM', engine),
-  testLLM: (engine) => ipcRenderer.invoke('adapters:testLLM', engine),
-  configHiggsfieldMCP: (options) => ipcRenderer.invoke('adapters:configMCP', options),
-  testHiggsfieldMCP: () => ipcRenderer.invoke('adapters:testMCP'),
-  getHiggsfieldCLIStatus: (live = false) => ipcRenderer.invoke('adapters:higgsfieldStatus', live),
+  readProject: (projectDir) => ipcRenderer.invoke('project:read', { projectDir }),
+  getWorkspaceSnapshot: (projectDir) => ipcRenderer.invoke('project:workspace', { projectDir }),
+  initProject: (options) => ipcRenderer.invoke('project:init', options),
+
+  chatModels: () => ipcRenderer.invoke('chat:models'),
+  chatHistory: (projectDir) => ipcRenderer.invoke('chat:history', { projectDir }),
+  chatAttach: (projectDir, files) => ipcRenderer.invoke('chat:attach', { projectDir, files }),
+  chatUpload: (projectDir, items) => ipcRenderer.invoke('chat:upload', { projectDir, items }),
+  chatSetCover: (projectDir, path) => ipcRenderer.invoke('chat:cover', { projectDir, path }),
+  chatRecord: (projectDir, content, role = 'activity', stage = '') => ipcRenderer.invoke('chat:record', { projectDir, content, role, stage }),
+  chatSend: (request) => ipcRenderer.invoke('chat:send', request),
+
+  runStage: (request) => ipcRenderer.invoke('pipeline:runStage', request),
+  getLocalRunState: (projectDir) => ipcRenderer.invoke('pipeline:getRunState', { projectDir }),
+  cancelStage: (runId) => ipcRenderer.invoke('pipeline:cancel', { runId }),
+  onPipelineProgress: listen('pipeline:progress'),
+  getStoryModel: () => ipcRenderer.invoke('story-model:get'),
+  setStoryModel: (selection) => ipcRenderer.invoke('story-model:set', selection),
+
+  cliSetupRecipes: () => ipcRenderer.invoke('adapters:setupRecipes'),
+  runCliSetup: (id, step) => ipcRenderer.invoke('adapters:setup', { id, step }),
+  testLLM: (engine) => ipcRenderer.invoke('adapters:testLLM', { engine }),
+  getHiggsfieldCLIStatus: (live = false) => ipcRenderer.invoke('adapters:higgsfieldStatus', { live }),
   getHiggsfieldAccount: () => ipcRenderer.invoke('adapters:higgsfieldAccount'),
-  getHiggsfieldCost: (route = 'initial_image') => ipcRenderer.invoke('adapters:higgsfieldCost', route),
   getHiggsfieldRoutes: () => ipcRenderer.invoke('adapters:higgsfieldRoutes'),
   authorizeHiggsfieldCLI: () => ipcRenderer.invoke('adapters:higgsfieldLogin'),
-  cancelHiggsfieldCLILogin: (sessionId) => ipcRenderer.invoke('adapters:higgsfieldCancel', sessionId),
-  onPipelineProgress: (callback) => {
-    const handler = (_event, data) => callback(data);
-    ipcRenderer.on('pipeline:progress', handler);
-    return () => ipcRenderer.removeListener('pipeline:progress', handler);
-  },
+  cancelHiggsfieldCLILogin: (sessionId) => ipcRenderer.invoke('adapters:higgsfieldCancel', { sessionId }),
+
   getSettings: () => ipcRenderer.invoke('settings:get'),
-  saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
+  saveSettings: (settings) => ipcRenderer.invoke('settings:save', { settings }),
   openSettingsFile: () => ipcRenderer.invoke('settings:openFile'),
-  relaunchServers: () => ipcRenderer.invoke('servers:relaunch'),
+  getEngineStatus: () => ipcRenderer.invoke('engine:status'),
+  setupEngine: () => ipcRenderer.invoke('engine:setup'),
   restartApp: () => ipcRenderer.invoke('app:restart'),
-  getServerStatus: () => ipcRenderer.invoke('servers:getStatus'),
 });

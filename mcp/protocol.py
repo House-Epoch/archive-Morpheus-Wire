@@ -40,6 +40,9 @@ class MCPToolDefinition:
 
         for p in self.parameters:
             prop: dict[str, Any] = {"type": p.type, "description": p.description}
+            if p.type == "array":
+                # Strict JSON Schema clients reject an array without its item type.
+                prop["items"] = {"type": "string"}
             if p.enum:
                 prop["enum"] = p.enum
             if p.default is not None:

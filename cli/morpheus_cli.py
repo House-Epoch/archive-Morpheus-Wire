@@ -10,6 +10,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -134,7 +135,8 @@ def cmd_rebuild(args: argparse.Namespace) -> int:
 
 
 def _local_failure_message(error: object) -> str:
-    text = str(error).strip()
+    # Subprocess tracebacks arrive colored; the creator reads plain text.
+    text = re.sub(r"\x1b\[[0-9;]*m", "", str(error)).strip()
     cause = text.splitlines()[-1] if text else type(error).__name__
     if '{"error"' in cause:
         try:
@@ -169,6 +171,10 @@ def cmd_run(args: argparse.Namespace) -> int:
             print(f"[{percent:>3}%] {msg}", flush=True)
 
     stage = args.stage.lower()
+    # Moments to render again even though media exists ("all" for every one).
+    requested = {m.strip() for m in (args.redo or "").split(",") if m.strip()}
+    redo_all = "all" in requested
+    redo = requested - {"all"}
     try:
         from core.file_lock import advisory_path_lock
         with advisory_path_lock(project_dir / "local_pipeline", timeout_seconds=0):
@@ -181,11 +187,13 @@ def cmd_run(args: argparse.Namespace) -> int:
             elif stage == "references":
                 res = asyncio.run(runner.run_render_references(on_progress))
             elif stage == "frames":
-                res = asyncio.run(runner.run_render_frames(on_progress))
+                res = asyncio.run(runner.run_render_frames(on_progress, force=redo_all, redo=redo))
             elif stage == "video":
-                res = asyncio.run(runner.run_render_video(on_progress))
+                res = asyncio.run(runner.run_render_video(on_progress, force=redo_all, redo=redo))
             elif stage == "stitch":
                 res = runner.run_stitch_video(progress_callback=on_progress)
+            elif stage == "voiceover":
+                res = runner.run_voiceover(on_progress)
             elif stage == "all":
                 res = asyncio.run(runner.run_full_pipeline(on_progress))
             else:
@@ -238,69 +246,6 @@ def cmd_local_run_state(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_question(args: argparse.Namespace) -> int:
-    """Run interactive discovery questionnaire for a project."""
-    from dataclasses import asdict
-    from core.questionnaire import QuestionnaireManager
-    project_dir = Path(args.project_dir).resolve()
-    qm = QuestionnaireManager(project_dir)
-    state = qm.load()
-
-    if args.json:
-        print(json.dumps(asdict(state), indent=2))
-        return 0
-
-    print("==================================================")
-    print("   Morpheus Creative Discovery Questionnaire")
-    print("==================================================")
-    
-    premise = input(f"1. What is the story/premise? [{state.premise or 'None'}]: ").strip()
-    if premise:
-        state.premise = premise
-
-    scope = input(f"2. Media format (film, short_story, comic, trailer) [{state.media_scope}]: ").strip()
-    if scope:
-        state.media_scope = scope
-
-    style = input(f"3. Visual style (e.g. live_clear, anime, neo_noir) [{state.visual_style}]: ").strip()
-    if style:
-        state.visual_style = style
-
-    ratio = input(f"4. Aspect ratio (16:9, 9:16, 2.39:1, 4:3) [{state.aspect_ratio}]: ").strip()
-    if ratio:
-        state.aspect_ratio = ratio
-
-    refs = input("5. Any visual reference image paths (comma-separated)? ").strip()
-    if refs:
-        ref_list = [r.strip() for r in refs.split(",") if r.strip()]
-        state.user_references.extend(ref_list)
-
-    qm.save(state)
-    print("\n[+] Questionnaire saved to questionnaire.json")
-    return 0
-
-
-def cmd_answer(args: argparse.Namespace) -> int:
-    """Programmatically submit questionnaire answers for autonomous agents."""
-    from dataclasses import asdict
-    from core.questionnaire import QuestionnaireManager
-    project_dir = Path(args.project_dir).resolve()
-    qm = QuestionnaireManager(project_dir)
-    updated = qm.update_answers(
-        premise=args.premise,
-        media_scope=args.scope,
-        visual_style=args.style,
-        aspect_ratio=args.aspect_ratio,
-        creative_freedom=args.freedom,
-        approved=args.approve if args.approve is not None else None,
-    )
-    if args.json:
-        print(json.dumps(asdict(updated), indent=2))
-    else:
-        print("[+] Questionnaire answers updated successfully.")
-    return 0
-
-
 def cmd_mcp(args: argparse.Namespace) -> int:
     """Start the Model Context Protocol stdio server."""
     from mcp.morpheus_mcp_server import MorpheusMCPServer
@@ -309,75 +254,52 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_chat(args: argparse.Namespace) -> int:
+    """Director chat: history, attachments and one turn through a local CLI."""
+    from pipeline.llm import director_chat as chat
+
+    try:
+        if args.chat_action == "models":
+            result: object = chat.catalog()
+        elif args.chat_action == "history":
+            result = {"messages": chat.history(Path(args.project_dir))}
+        elif args.chat_action == "attach":
+            result = {"attachments": chat.attach(Path(args.project_dir), args.files)}
+        elif args.chat_action == "cover":
+            result = chat.set_cover(Path(args.project_dir), args.path)
+        elif args.chat_action == "record":
+            result = {"message": chat.record(Path(args.project_dir), args.role, args.content, stage=args.stage or None)}
+        else:
+            try:
+                sys.stdin.reconfigure(encoding="utf-8")
+            except Exception:
+                pass
+            payload = json.loads(sys.stdin.read() or "{}")
+            result = chat.send(
+                Path(args.project_dir), provider_id=args.provider, model=args.model or "",
+                effort=args.effort or "", text=str(payload.get("text") or ""),
+                attachments=payload.get("attachments") or [], targets=payload.get("targets") or [],
+                timeout=float(args.timeout), continue_turn=bool(payload.get("continue")))
+    except chat.DirectorChatError as exc:
+        # A refused request is an answer, not a crash: the desktop app shows it.
+        print(json.dumps({"ok": False, "error": str(exc)}))
+        return 0
+    print(json.dumps(result if isinstance(result, dict) and "ok" in result else {"ok": True, **result}, ensure_ascii=False))
+    return 0
+
+
 def cmd_workspace(args: argparse.Namespace) -> int:
-    """Build and output WorkspaceSnapshot JSON for a local project directory."""
+    """Print what the studio shows for one local project."""
     from core.project_identity import inspect_project_directory
     inspection = inspect_project_directory(args.project_dir)
     if inspection["outcome"] != "ok":
         print("Project identity could not be verified: " + inspection["error"], file=sys.stderr)
         return 1
-    project_dir = Path(inspection["path"])
-    project_id = inspection["identity"]["projectId"]
-    from contextlib import redirect_stdout
-    # Existing projection helpers may log while importing or reading. Keep the
-    # IPC stdout channel a single JSON document, with diagnostics on stderr.
-    with redirect_stdout(sys.stderr):
-        from web.workspace_snapshot import build_workspace_snapshot
-        snapshot = build_workspace_snapshot(project_id, project_dir)
-    if snapshot.get("_incomplete"):
-        print("The saved workspace could not be assembled. Keep the project intact for recovery.", file=sys.stderr)
-        return 1
-    if not isinstance(snapshot.get("project"), dict) or snapshot["project"].get("id") != project_id:
-        print("Workspace identity does not match the selected project.", file=sys.stderr)
-        return 1
+    from pipeline.studio_view import workspace_snapshot
+
+    snapshot = workspace_snapshot(inspection["identity"]["projectId"], Path(inspection["path"]))
     snapshot["project"]["name"] = inspection["display"]["name"]
     print(json.dumps(snapshot, default=str))
-    return 0
-
-
-def cmd_config(args: argparse.Namespace) -> int:
-    """Manage local credentials and configuration in ~/.morpheuswire/credentials.json."""
-    from core.credentials import load_credentials, save_credentials, get_credentials_path
-
-    if args.action == "list" or not args.action:
-        creds = load_credentials()
-        safe = {}
-        for k, v in creds.items():
-            if len(v) > 8:
-                safe[k] = f"{v[:4]}...{v[-4:]}"
-            else:
-                safe[k] = "***"
-        if args.json:
-            print(json.dumps(safe, indent=2))
-        else:
-            print(f"Credentials file: {get_credentials_path()}")
-            for k, v in safe.items():
-                print(f"  {k}: {v}")
-        return 0
-
-    if args.action == "get":
-        if not args.key:
-            print("Error: Missing key name", file=sys.stderr)
-            return 1
-        creds = load_credentials()
-        val = creds.get(args.key, "")
-        if args.json:
-            print(json.dumps({args.key: val}))
-        else:
-            print(val)
-        return 0
-
-    if args.action == "set":
-        if not args.key or args.value is None:
-            print("Error: Key and value required for config set", file=sys.stderr)
-            return 1
-        save_credentials({args.key: args.value})
-        if args.json:
-            print(json.dumps({"ok": True, "key": args.key}))
-        else:
-            print(f"Saved {args.key} to {get_credentials_path()}")
-        return 0
-
     return 0
 
 
@@ -425,47 +347,9 @@ def cmd_settings(args: argparse.Namespace) -> int:
 
 
 
-def cmd_auth(args: argparse.Namespace) -> int:
-    """Sync credentials and licenses from Morpheus Wire cloud services."""
-    import urllib.request
-    from core.credentials import save_credentials
-
-    cloud_url = args.url or os.getenv("MORPHEUSWIRE_CLOUD_URL", "http://localhost:8000")
-    token = args.token or os.getenv("MORPHEUSWIRE_CLOUD_TOKEN")
-
-    req_url = f"{cloud_url.rstrip('/')}/api/keys/provision"
-    headers = {"Accept": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-
-    try:
-        req = urllib.request.Request(req_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            if isinstance(data, dict) and "keys" in data:
-                save_credentials(data["keys"])
-                if args.json:
-                    print(json.dumps({"ok": True, "synced": list(data["keys"].keys())}))
-                else:
-                    print(f"Successfully synced {len(data['keys'])} credentials from cloud service.")
-                return 0
-            else:
-                print(f"Unexpected response format: {data}", file=sys.stderr)
-                return 1
-    except Exception as exc:
-        print(f"Cloud sync error: {exc}", file=sys.stderr)
-        return 1
-
-
 def cmd_adapters(args: argparse.Namespace) -> int:
-    """Manage and inspect local CLI subscriptions and Higgsfield MCP settings."""
-    from pipeline.llm.local_cli_adapters import get_local_cli_manager
-    from pipeline.media.higgsfield_mcp_adapter import get_higgsfield_mcp_adapter
-
-    mgr = get_local_cli_manager()
-    mcp = get_higgsfield_mcp_adapter()
-
-    action = getattr(args, "adapter_action", "status")
+    """Inspect local CLI subscriptions and the official Higgsfield CLI."""
+    action = getattr(args, "adapter_action", None)
 
     if action == "higgsfield-status":
         from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
@@ -479,136 +363,22 @@ def cmd_adapters(args: argparse.Namespace) -> int:
         print(json.dumps(result) if args.json else f"Credits: {result['credits']}")
         return 0
 
-    if action == "higgsfield-cost":
-        from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
-        extra_args = []
-        for flag, value in (("--variant", args.variant), ("--resolution", args.resolution), ("--bitrate_mode", args.bitrate_mode), ("--duration", args.duration), ("--image-references", args.image_references), ("--mode", args.mode)):
-            if value is not None:
-                extra_args.extend([flag, str(value)])
-        result = HiggsfieldCLIAdapter().estimate_cost(model=args.model, prompt=args.prompt, extra_args=extra_args)
-        print(json.dumps(result) if args.json else f"Estimated credits: {result['credits']}")
-        return 0
-
     if action == "higgsfield-routes":
         from pipeline.media.higgsfield_routes import HIGGSFIELD_MEDIA_ROUTES
         print(json.dumps(HIGGSFIELD_MEDIA_ROUTES) if args.json else json.dumps(HIGGSFIELD_MEDIA_ROUTES, indent=2))
         return 0
 
-    if action == "status":
-        live = getattr(args, "live", False)
-        statuses = mgr.get_all_statuses(live_test=live)
-        if live:
-            mcp_conn = mcp.test_connection()
-            statuses["media_mcp_status"] = mcp_conn.to_dict()
-        else:
-            statuses["media_mcp_status"] = {
-                "enabled": mcp.is_enabled(),
-                "transport": mcp.get_transport(),
-                "connected": False,
-                "message": "Run with --live or 'adapters test-mcp' to probe connection",
-            }
-
-        if args.json:
-            print(json.dumps(statuses, indent=2))
-            return 0
-
-        print("==================================================")
-        print("  Morpheus Wire — Local Subscriptions & Adapters")
-        print("==================================================")
-        print(f"  Preferred LLM Engine: {statuses['preferred_engine'].upper()}")
-        print("\n  [LLM Reasoning CLIs ($0 API Cost)]")
-        for key, a in statuses["adapters"].items():
-            status_mark = "✔" if a["authenticated"] else ("!" if a["installed"] else "✘")
-            active_mark = " [ACTIVE]" if a["active"] else ""
-            print(f"    [{status_mark}] {a['display_name']}{active_mark}")
-            print(f"        Path:    {a['path'] or 'Not found'}")
-            print(f"        Status:  {a['message']}")
-            if a.get("latency_ms"):
-                print(f"        Latency: {a['latency_ms']}ms")
-
-        print("\n  [Media Generation — Higgsfield AI MCP]")
-        m_cfg = statuses.get("media_mcp", {})
-        enabled_str = "ENABLED" if m_cfg.get("enabled") else "DISABLED"
-        print(f"    Status:    {enabled_str}")
-        print(f"    Transport: {m_cfg.get('transport', 'stdio')}")
-        if m_cfg.get("transport") == "stdio":
-            print(f"    Command:   {m_cfg.get('command')}")
-        else:
-            print(f"    Endpoint:  {m_cfg.get('endpoint')}")
-        ms = statuses.get("media_mcp_status", {})
-        print(f"    Connected: {'Yes' if ms.get('connected') else 'No'}")
-        if ms.get("message"):
-            print(f"    Message:   {ms.get('message')}")
-        if ms.get("tools"):
-            print(f"    Tools:     {', '.join(ms.get('tools'))}")
-        print("==================================================")
-        return 0
-
-    if action == "set-llm":
-        try:
-            mgr.set_preferred_engine(args.engine)
-            if args.json:
-                print(json.dumps({"ok": True, "preferred_engine": args.engine}))
-            else:
-                print(f"[+] Preferred LLM engine set to: {args.engine}")
-            return 0
-        except Exception as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-
     if action == "test-llm":
-        engine = args.engine or mgr.get_preferred_engine()
-        if engine == "auto":
-            active = mgr.resolve_adapter()
-            engine = active.name if active else "grok"
-        res = mgr.test_adapter(engine)
+        from pipeline.llm.local_cli_adapters import get_local_cli_manager
+        res = get_local_cli_manager().test_adapter(args.engine)
         if args.json:
             print(json.dumps(res, indent=2))
         else:
-            print(f"Testing {res.get('display_name', engine)}...")
-            print(f"  Result:  {'PASS' if res.get('ok') else 'FAIL'}")
-            print(f"  Message: {res.get('message')}")
-            if res.get("latency_ms"):
-                print(f"  Latency: {res.get('latency_ms')}ms")
+            print(f"{res.get('display_name', args.engine)}: {'PASS' if res.get('ok') else 'FAIL'} - {res.get('message')}")
         return 0 if res.get("ok") else 1
 
-    if action == "config-mcp":
-        enabled = None
-        if args.enable:
-            enabled = True
-        elif args.disable:
-            enabled = False
-        new_cfg = mcp.update_config(
-            enabled=enabled,
-            transport=args.transport,
-            command=args.command,
-            endpoint=args.endpoint,
-            image_tool=args.image_tool,
-            video_tool=args.video_tool,
-        )
-        if args.json:
-            print(json.dumps({"ok": True, "config": new_cfg}))
-        else:
-            print("[+] Updated Higgsfield MCP configuration:")
-            for k, v in new_cfg.items():
-                print(f"    {k}: {v}")
-        return 0
-
-    if action == "test-mcp":
-        res = mcp.test_connection()
-        if args.json:
-            print(json.dumps(res.to_dict(), indent=2))
-        else:
-            print("Testing Higgsfield MCP Connection...")
-            print(f"  Connected: {'PASS' if res.connected else 'FAIL'}")
-            print(f"  Message:   {res.message}")
-            if res.latency_ms:
-                print(f"  Latency:   {res.latency_ms}ms")
-            if res.tools:
-                print(f"  Tools ({len(res.tools)}): {', '.join(res.tools)}")
-        return 0 if res.connected else 1
-
-    return 0
+    print("Choose an adapters action: test-llm, higgsfield-status, higgsfield-account, higgsfield-routes.", file=sys.stderr)
+    return 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -619,38 +389,13 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     # Adapters Subcommands
-    p_ad = subparsers.add_parser("adapters", help="Manage local subscriptions (Grok, Codex, Claude, Kimi, Higgsfield MCP)")
+    p_ad = subparsers.add_parser("adapters", help="Inspect local CLIs and the Higgsfield CLI")
     ad_subs = p_ad.add_subparsers(dest="adapter_action", required=False)
 
-    p_ad_status = ad_subs.add_parser("status", help="Show all local adapters status")
-    p_ad_status.add_argument("--live", action="store_true", help="Perform live connectivity probes")
-    p_ad_status.add_argument("--json", action="store_true", help="Output JSON")
-    p_ad_status.set_defaults(func=cmd_adapters)
-
-    p_ad_set = ad_subs.add_parser("set-llm", help="Set preferred local LLM engine")
-    p_ad_set.add_argument("engine", choices=["auto", "grok", "codex", "agy", "claude", "kimi"], help="Preferred engine")
-    p_ad_set.add_argument("--json", action="store_true", help="Output JSON")
-    p_ad_set.set_defaults(func=cmd_adapters)
-
     p_ad_test = ad_subs.add_parser("test-llm", help="Test a local LLM CLI connection")
-    p_ad_test.add_argument("engine", nargs="?", choices=["grok", "codex", "agy", "claude", "kimi"], help="Engine to test")
+    p_ad_test.add_argument("engine", choices=["grok", "codex", "agy", "claude", "kimi"], help="Engine to test")
     p_ad_test.add_argument("--json", action="store_true", help="Output JSON")
     p_ad_test.set_defaults(func=cmd_adapters)
-
-    p_ad_mcp = ad_subs.add_parser("config-mcp", help="Configure Higgsfield MCP subscription")
-    p_ad_mcp.add_argument("--enable", action="store_true", help="Enable Higgsfield MCP")
-    p_ad_mcp.add_argument("--disable", action="store_true", help="Disable Higgsfield MCP")
-    p_ad_mcp.add_argument("--transport", choices=["stdio", "sse"], help="MCP transport protocol")
-    p_ad_mcp.add_argument("--command", help="Stdio command line")
-    p_ad_mcp.add_argument("--endpoint", help="SSE/HTTP URL endpoint")
-    p_ad_mcp.add_argument("--image-tool", help="Custom image tool name")
-    p_ad_mcp.add_argument("--video-tool", help="Custom video tool name")
-    p_ad_mcp.add_argument("--json", action="store_true", help="Output JSON")
-    p_ad_mcp.set_defaults(func=cmd_adapters)
-
-    p_ad_test_mcp = ad_subs.add_parser("test-mcp", help="Test Higgsfield MCP connection")
-    p_ad_test_mcp.add_argument("--json", action="store_true", help="Output JSON")
-    p_ad_test_mcp.set_defaults(func=cmd_adapters)
 
     p_ad_higgs = ad_subs.add_parser("higgsfield-status", help="Inspect official Higgsfield CLI without exposing account data")
     p_ad_higgs.add_argument("--live", action="store_true", help="Read-only account connection check; no generation")
@@ -659,44 +404,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_ad_account = ad_subs.add_parser("higgsfield-account", help="Read official Higgsfield credit balance")
     p_ad_account.add_argument("--json", action="store_true", help="Output JSON")
     p_ad_account.set_defaults(func=cmd_adapters)
-    p_ad_cost = ad_subs.add_parser("higgsfield-cost", help="Read official Higgsfield generation estimate")
-    p_ad_cost.add_argument("model")
-    p_ad_cost.add_argument("--prompt", required=True)
-    p_ad_cost.add_argument("--variant")
-    p_ad_cost.add_argument("--resolution")
-    p_ad_cost.add_argument("--bitrate_mode")
-    p_ad_cost.add_argument("--duration", type=int)
-    p_ad_cost.add_argument("--image-references")
-    p_ad_cost.add_argument("--mode")
-    p_ad_cost.add_argument("--json", action="store_true", help="Output JSON")
-    p_ad_cost.set_defaults(func=cmd_adapters)
     p_ad_routes = ad_subs.add_parser("higgsfield-routes", help="Read Higgsfield-only media route mapping")
     p_ad_routes.add_argument("--json", action="store_true", help="Output JSON")
     p_ad_routes.set_defaults(func=cmd_adapters)
     p_ad.set_defaults(func=cmd_adapters)
 
-    # Question & Answer
-    p_q = subparsers.add_parser("question", help="Run interactive discovery questionnaire")
-    p_q.add_argument("project_dir", help="Path to project directory")
-    p_q.add_argument("--json", action="store_true", help="Output current questionnaire state as JSON")
-    p_q.set_defaults(func=cmd_question)
-
-    p_ans = subparsers.add_parser("answer", help="Programmatically submit questionnaire answers")
-    p_ans.add_argument("project_dir", help="Path to project directory")
-    p_ans.add_argument("--premise", help="Story premise / narrative intent")
-    p_ans.add_argument("--scope", choices=["film", "short_story", "comic", "trailer"])
-    p_ans.add_argument("--style", help="Visual style preset")
-    p_ans.add_argument("--aspect-ratio", help="e.g. 16:9, 9:16, 2.39:1")
-    p_ans.add_argument("--freedom", choices=["strict", "balanced", "creative"])
-    p_ans.add_argument("--approve", action=argparse.BooleanOptionalAction, default=None)
-    p_ans.add_argument("--json", action="store_true", help="Output result as JSON")
-    p_ans.set_defaults(func=cmd_answer)
-
     # Init
     p_init = subparsers.add_parser("init", help="Scaffold a new local project")
     p_init.add_argument("target_dir", nargs="?", default=None, help="Path to project directory (optional; defaults to projects/<slug>)")
     p_init.add_argument("--name", help="Human-readable project title")
-    p_init.add_argument("--scope", default="film", choices=["film", "short_story", "comic", "trailer"])
+    p_init.add_argument("--scope", default="film", choices=["film", "short_story", "comic", "trailer", "music_video"])
     p_init.add_argument("--style", default="live_clear", help="Media visual style preset")
     p_init.add_argument("--aspect-ratio", default="16:9")
     p_init.add_argument("--freedom", default="balanced", choices=["strict", "balanced", "creative"])
@@ -724,31 +441,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_ws.add_argument("project_dir", help="Path to project directory")
     p_ws.set_defaults(func=cmd_workspace)
 
-    # Config
-    p_cfg = subparsers.add_parser("config", help="Manage credentials in ~/.morpheuswire/credentials.json")
-    p_cfg.add_argument("action", nargs="?", default="list", choices=["list", "get", "set"])
-    p_cfg.add_argument("key", nargs="?", help="Setting/key name")
-    p_cfg.add_argument("value", nargs="?", help="Value to set")
-    p_cfg.add_argument("--json", action="store_true", help="Output JSON")
-    p_cfg.set_defaults(func=cmd_config)
-
-    # Auth
-    p_auth = subparsers.add_parser("auth", help="Authenticate and sync keys from Morpheus Cloud")
-    p_auth.add_argument("--url", help="Morpheus cloud service URL")
-    p_auth.add_argument("--token", help="Bearer token for cloud authentication")
-    p_auth.add_argument("--json", action="store_true", help="Output JSON")
-    p_auth.set_defaults(func=cmd_auth)
-
     # Run
     p_run = subparsers.add_parser("run", help="Execute an authoring or rendering stage")
     p_run.add_argument("project_dir", help="Path to project directory")
     p_run.add_argument(
         "--stage",
         required=True,
-        choices=["world", "scenes", "shots", "references", "frames", "video", "stitch", "all"],
+        choices=["world", "scenes", "shots", "references", "frames", "video", "voiceover", "stitch", "all"],
         help="Stage to execute",
     )
     p_run.add_argument("--json", action="store_true", help="Stream progress events as JSON lines")
+    p_run.add_argument("--redo", default="", help="Frames/video: comma-separated moment ids to render again, or 'all'")
     p_run.add_argument("--test-provider", help="Ephemeral Story Atom provider override for a bounded validation run")
     p_run.add_argument("--test-model", help="Exact provider model ID for an ephemeral validation run")
     p_run.add_argument("--test-effort", help="Provider effort for an ephemeral validation run")
@@ -766,6 +469,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_mcp = subparsers.add_parser("mcp", help="Run local Model Context Protocol stdio server")
     p_mcp.set_defaults(func=cmd_mcp)
 
+    # Director chat (one running conversation per local project)
+    p_chat = subparsers.add_parser("chat", help="Director chat for a local project")
+    chat_subs = p_chat.add_subparsers(dest="chat_action", required=True)
+    chat_subs.add_parser("models", help="List installed chat CLIs and their models")
+    p_chat_hist = chat_subs.add_parser("history", help="Print the project's chat transcript")
+    p_chat_hist.add_argument("project_dir")
+    p_chat_att = chat_subs.add_parser("attach", help="Copy files into the project's DropBox")
+    p_chat_att.add_argument("project_dir")
+    p_chat_att.add_argument("files", nargs="+")
+    p_chat_cover = chat_subs.add_parser("cover", help="Use a project image as the shelf cover")
+    p_chat_cover.add_argument("project_dir")
+    p_chat_cover.add_argument("path", help="Image path relative to the project")
+    p_chat_rec = chat_subs.add_parser("record", help="Append a studio activity line")
+    p_chat_rec.add_argument("project_dir")
+    p_chat_rec.add_argument("--role", default="activity", choices=["activity", "error"])
+    p_chat_rec.add_argument("--content", required=True)
+    p_chat_rec.add_argument("--stage", default="", help="The pipeline stage this line reports on")
+    p_chat_send = chat_subs.add_parser("send", help="Run one turn; reads {text, attachments, targets} JSON on stdin")
+    p_chat_send.add_argument("project_dir")
+    p_chat_send.add_argument("--provider", required=True, choices=["claude", "codex", "agy", "grok", "kimi"])
+    p_chat_send.add_argument("--model", default="")
+    p_chat_send.add_argument("--effort", default="")
+    p_chat_send.add_argument("--timeout", default="600")
+    p_chat.set_defaults(func=cmd_chat)
+
     # Settings (Local file settings in ~/.morpheuswire/settings.json)
     p_set = subparsers.add_parser("settings", help="Manage file-based settings in ~/.morpheuswire/settings.json")
     p_set.add_argument("action", nargs="?", default="get", choices=["get", "set", "path"])
@@ -780,12 +508,6 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    # The local runner has an explicit SQLite/filesystem configuration. Do not
-    # load hosted credentials or cloud endpoints into its provider subprocesses.
-    if args.func not in {cmd_init, cmd_rebuild, cmd_workspace, cmd_status, cmd_run, cmd_local_run_state}:
-        from dotenv import load_dotenv
-        load_dotenv(REPO_ROOT / ".env")
-        load_dotenv(REPO_ROOT / ".env.local", override=True)
     return args.func(args)
 
 

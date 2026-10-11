@@ -49,8 +49,9 @@ def test_cli_cast_route_builds_documented_command_and_persists_result(tmp_path):
     assert output.image_path == destination
     assert destination.read_bytes() == b"provider-image"
     args = json.loads(log.read_text(encoding="utf-8"))
-    assert args[:6] == ["generate", "create", "text2image_soul_v2", "--prompt", "live_clear person", "--aspect_ratio"]
-    assert args[6:] == ["9:16", "--wait", "--json"]
+    assert args[:6] == ["generate", "create", "gpt_image_2_5", "--prompt", "live_clear person", "--aspect_ratio"]
+    assert output.model_used == "gpt_image_2_5"
+    assert args[6:] == ["9:16", "--quality", "medium", "--wait", "--json"]
 
 
 def test_cli_location_route_maps_result_to_canonical_location_output(tmp_path):
@@ -130,3 +131,36 @@ def test_cli_generation_refuses_before_spawn_without_authorization(tmp_path, mon
             output_path=destination,
         )))
     assert calls == []
+
+
+def test_cli_video_sends_the_frame_then_every_planned_reference(tmp_path):
+    source = tmp_path / "provider.mp4"
+    source.write_bytes(b"provider-video")
+    frame = tmp_path / "frame.png"
+    frame.write_bytes(b"frame")
+    plates = []
+    for name in ("loc_market_grid.png", "loc_market_north_eye.png", "cast_a_ref.png"):
+        plates.append(tmp_path / name)
+        plates[-1].write_bytes(b"ref")
+    adapter, log = _fake_cli(tmp_path, source)
+    __import__("asyncio").run(adapter.generate(VideoClipInput(
+        frame_id="frame_2", dialogue_text="", motion_prompt="push in", frame_image_path=frame,
+        reference_images=[frame, *plates], output_dir=tmp_path, suggested_duration=5,
+    )))
+    args = json.loads(log.read_text(encoding="utf-8"))
+    sent = [args[i + 1] for i, a in enumerate(args) if a == "--image-references"]
+    assert sent == [str(frame), *map(str, plates)]
+
+
+def test_frames_render_at_high_quality_and_references_at_medium():
+    from pipeline.media.higgsfield_cli_adapter import quality_args
+    assert quality_args("gpt_image_2_5", "frame") == ["--quality", "high"]
+    assert quality_args("gpt_image_2_5", "reference") == ["--quality", "medium"]
+    assert quality_args("seedance_2_5", "frame") == []
+
+
+def test_every_real_life_style_leads_with_live_action():
+    from pipeline.handlers.models import LIVE_ACTION_STYLES
+    from pipeline.media_style import resolve_media_style_prefix
+    for style in LIVE_ACTION_STYLES:
+        assert resolve_media_style_prefix(None, style).startswith("live action"), style

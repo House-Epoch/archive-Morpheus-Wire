@@ -1,3 +1,0 @@
--- Historical production migration ledger alias. The schema change is kept in
--- 20260912182848_ms_chrono_response_publication.sql. This record preserves the version that was
--- also entered in the hosted Supabase migration history; do not replay it.

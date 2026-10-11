@@ -1,0 +1,674 @@
+"""Director chat: one running conversation per local project.
+
+The studio's chat is the driver of a project. Each turn is executed through the
+CLI the user picked (Claude Code, Codex, Gemini/agy, Grok or Kimi) with a
+context package rebuilt from the project folder, so switching models keeps the
+conversation. The transcript lives in ``<project>/chat/transcript.jsonl``.
+
+The director asks the studio to do work by ending its reply with a fenced
+``morpheus-actions`` JSON block. This module applies brief updates itself and
+returns stage requests to the caller (the desktop app), which runs free
+authoring stages immediately and gates paid media behind an approval card.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from pipeline.llm.local_cli_adapters import (
+    AgyCLIAdapter,
+    BaseCLIAdapter,
+    ClaudeCLIAdapter,
+    CodexCLIAdapter,
+    GrokCLIAdapter,
+    KimiCLIAdapter,
+    _terminate_cli_process,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+TRANSCRIPT = Path("chat") / "transcript.jsonl"
+DROPBOX = Path("references") / "dropbox"
+
+FREE_STAGES = ("world", "scenes", "shots", "stitch")
+PAID_STAGES = ("references", "frames", "video", "voiceover")
+# Trailer and music video are formats, not pipeline scopes yet: they are made as
+# short films (with narration or a master track), so the director never sets them.
+SCOPES = ("film", "short_story", "trailer", "music_video", "comic")
+
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
+VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv"}
+DOC_EXT = {".pdf", ".txt", ".md", ".fountain", ".fdx", ".docx", ".rtf"}
+MAX_ATTACHMENT_BYTES = 512 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Provider:
+    id: str
+    label: str
+    adapter: type[BaseCLIAdapter]
+    models: tuple[tuple[str, str], ...]
+    efforts: tuple[str, ...]
+    # Providers that take the prompt on stdin can carry a much larger context
+    # than those that only accept it as a command-line argument.
+    stdin_prompt: bool
+    tools: bool = False
+
+
+PROVIDERS: dict[str, Provider] = {
+    "claude": Provider("claude", "Claude Code", ClaudeCLIAdapter,
+                       (("claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-5-5", "Sonnet 5.5")),
+                       ("low", "medium", "high", "xhigh", "max"), stdin_prompt=True, tools=True),
+    "codex": Provider("codex", "Codex", CodexCLIAdapter,
+                      (("gpt-6.1-sol", "GPT-6.1 Sol"), ("gpt-6-luna", "GPT-6 Luna")),
+                      ("low", "medium", "high", "xhigh"), stdin_prompt=True),
+    "agy": Provider("agy", "Gemini CLI", AgyCLIAdapter,
+                    (("gemini-3.8-flash", "Gemini 3.8 Flash"),),
+                    ("low", "medium", "high"), stdin_prompt=False),
+    "grok": Provider("grok", "Grok CLI", GrokCLIAdapter,
+                     (("", "Grok (CLI default)"),),
+                     ("low", "medium", "high"), stdin_prompt=False),
+    "kimi": Provider("kimi", "Kimi Code", KimiCLIAdapter,
+                     (("", "Kimi (CLI default)"),),
+                     (), stdin_prompt=False),
+}
+
+STDIN_CONTEXT_CHARS = 60_000
+ARGV_CONTEXT_CHARS = 22_000
+
+
+class DirectorChatError(RuntimeError):
+    pass
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _require_project(root: Path) -> Path:
+    root = Path(root).resolve()
+    if not (root / "project.json").is_file():
+        raise DirectorChatError("Open an existing local project first.")
+    return root
+
+
+# ---------------------------------------------------------------------------
+# Catalog
+# ---------------------------------------------------------------------------
+
+def catalog() -> dict[str, Any]:
+    """Installed CLIs and the models/efforts the chat can drive through them."""
+    items = []
+    for provider in PROVIDERS.values():
+        binary = provider.adapter().locate_binary()
+        items.append({
+            "providerId": provider.id,
+            "label": provider.label,
+            "installed": bool(binary),
+            "path": binary or "",
+            "tools": provider.tools,
+            "efforts": list(provider.efforts),
+            "models": [{"modelId": mid, "label": label} for mid, label in provider.models],
+        })
+    return {"providers": items}
+
+
+def resolve_effort(provider: Provider, requested: str) -> str:
+    """Map the studio's Low/Med/High/Max onto what this CLI accepts."""
+    if not provider.efforts:
+        return ""
+    requested = (requested or "").lower()
+    if requested in provider.efforts:
+        return requested
+    if requested == "max":
+        return provider.efforts[-1]
+    return "medium" if "medium" in provider.efforts else provider.efforts[0]
+
+
+# ---------------------------------------------------------------------------
+# Transcript
+# ---------------------------------------------------------------------------
+
+def history(root: Path) -> list[dict[str, Any]]:
+    path = _require_project(root) / TRANSCRIPT
+    if not path.is_file():
+        return []
+    messages = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            messages.append(json.loads(line))
+        except ValueError:
+            continue  # A torn final line never hides the rest of the conversation.
+    return messages
+
+
+def record(root: Path, role: str, content: str, **extra: Any) -> dict[str, Any]:
+    if role not in {"user", "assistant", "activity", "error"}:
+        raise DirectorChatError(f"Unknown chat role: {role}")
+    root = _require_project(root)
+    message = {"id": f"msg_{uuid.uuid4().hex[:12]}", "role": role, "content": content, "at": _now(),
+               **{k: v for k, v in extra.items() if v not in (None, [], {})}}
+    path = root / TRANSCRIPT
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(message, ensure_ascii=False) + "\n")
+    return message
+
+
+# ---------------------------------------------------------------------------
+# Attachments (the DropBox)
+# ---------------------------------------------------------------------------
+
+def attachment_kind(name: str) -> str:
+    ext = Path(name).suffix.lower()
+    if ext in IMAGE_EXT:
+        return "image"
+    if ext in AUDIO_EXT:
+        return "audio"
+    if ext in VIDEO_EXT:
+        return "video"
+    if ext in DOC_EXT:
+        return "document"
+    return "file"
+
+
+def _safe_name(name: str) -> str:
+    stem = re.sub(r"[^A-Za-z0-9._ -]+", "_", Path(name).stem).strip(" ._") or "file"
+    return stem[:80] + Path(name).suffix.lower()[:10]
+
+
+def attach(root: Path, sources: list[str]) -> list[dict[str, Any]]:
+    """Copy dropped files into the project's DropBox and describe them."""
+    root = _require_project(root)
+    dropbox = root / DROPBOX
+    dropbox.mkdir(parents=True, exist_ok=True)
+    out = []
+    for raw in sources:
+        src = Path(raw)
+        if not src.is_file():
+            raise DirectorChatError(f"Not a file: {src.name}")
+        size = src.stat().st_size
+        if size > MAX_ATTACHMENT_BYTES:
+            raise DirectorChatError(f"{src.name} is larger than 512 MB.")
+        name = _safe_name(src.name)
+        target = dropbox / name
+        n = 2
+        while target.exists():
+            target = dropbox / f"{Path(name).stem}_{n}{Path(name).suffix}"
+            n += 1
+        shutil.copy2(src, target)
+        out.append({"name": target.name, "path": target.relative_to(root).as_posix(),
+                    "kind": attachment_kind(target.name), "size": size})
+    return out
+
+
+def set_cover(root: Path, relative_path: str) -> dict[str, Any]:
+    """Use an image already in the project as its 2:3 shelf cover."""
+    root = _require_project(root)
+    source = (root / relative_path).resolve()
+    if root not in source.parents or not source.is_file() or attachment_kind(source.name) != "image":
+        raise DirectorChatError("Choose an image inside this project for the cover.")
+    target = root / "project_cover.png"
+    try:
+        from PIL import Image
+
+        with Image.open(source) as image:
+            image.convert("RGB").save(target, format="PNG")
+    except Exception:
+        shutil.copy2(source, target)
+    return {"cover": target.name}
+
+
+# ---------------------------------------------------------------------------
+# Context
+# ---------------------------------------------------------------------------
+
+def _read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _clip(text: str, limit: int) -> str:
+    text = (text or "").strip()
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _story(root: Path) -> dict[str, Any]:
+    ctx = _read_json(root / "story_context.json")
+    return ctx if isinstance(ctx, dict) else {}
+
+
+def _entities(root: Path) -> dict[str, list[str]]:
+    ctx = _story(root)
+    out: dict[str, list[str]] = {}
+    for key in ("cast", "locations", "props"):
+        items = ctx.get(key)
+        # Story context keys entities by id; older files kept plain lists.
+        items = list(items.values()) if isinstance(items, dict) else items
+        names = []
+        for item in items or []:
+            if isinstance(item, dict):
+                label = item.get("name") or item.get("title") or item.get("cid") or ""
+                desc = item.get("description") or item.get("summary") or ""
+                names.append(f"{label}" + (f" — {_clip(str(desc), 140)}" if desc else ""))
+            elif isinstance(item, str):
+                names.append(item)
+        out[key] = names[:40]
+    return out
+
+
+def _references(root: Path) -> list[str]:
+    ref_dir = root / "references"
+    if not ref_dir.is_dir():
+        return []
+    files = [p for p in ref_dir.rglob("*") if p.is_file() and not p.name.startswith(".")]
+    files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return [p.relative_to(root).as_posix() for p in files[:60]]
+
+
+def _media_counts(root: Path) -> dict[str, int]:
+    def count(folder: str, exts: frozenset[str] | set[str], pattern: str = "*") -> int:
+        path = root / folder
+        return sum(1 for p in path.glob(pattern) if p.suffix.lower() in exts) if path.is_dir() else 0
+    return {
+        "cast_images": count("cast/composites", IMAGE_EXT),
+        "prop_images": count("props/generated", IMAGE_EXT),
+        "location_images": count("locations", IMAGE_EXT, "*_grid.*"),
+        "frames": count("frames/composed", IMAGE_EXT),
+        "video_clips": count("video/clips", VIDEO_EXT),
+    }
+
+
+def _moments(root: Path, limit: int = 80) -> list[str]:
+    """Story events as the director reads them: id, place in the cut, plain-language line."""
+    from pipeline.directing.cut import read_cut
+    from pipeline.directing.story_text import entity_names, humanize
+
+    ctx = _story(root)
+    names = entity_names(ctx)
+    cut = set(read_cut(root) or [])
+    lines = []
+    for event in (ctx.get("events") or [])[:limit]:
+        if not isinstance(event, dict):
+            continue
+        text = humanize(str(event.get("line") or ""), names)
+        mark = "* " if event.get("cid") in cut else ""
+        lines.append(f"{mark}{event.get('cid')}: {_clip(text, 160)}")
+    return lines
+
+
+def project_context(root: Path) -> str:
+    root = _require_project(root)
+    manifest = _read_json(root / "project.json") or {}
+    meta = manifest.get("meta") if isinstance(manifest.get("meta"), dict) else {}
+    brief = meta.get("conversation_context") if isinstance(meta.get("conversation_context"), dict) else {}
+    source = ""
+    for rel in ("source/source_script.txt", "source/raw_prompt.txt"):
+        if (root / rel).is_file():
+            source = (root / rel).read_text(encoding="utf-8", errors="replace")
+            break
+    phases = manifest.get("phases") or {}
+    lines = [
+        f"Project folder: {root}",
+        f"Name: {manifest.get('name') or 'Untitled'}",
+        f"Scope: {manifest.get('scope')}  Style: {manifest.get('media_style')}  Aspect: {manifest.get('aspect_ratio')}",
+        "Stages: " + ", ".join(f"{k}={(v or {}).get('status', 'pending')}" for k, v in phases.items()),
+    ]
+    if brief:
+        lines.append("Brief so far: " + json.dumps(brief, ensure_ascii=False))
+    if source.strip():
+        lines.append("Source text (excerpt):\n" + _clip(source, 3500))
+    ents = _entities(root)
+    for key, label in (("cast", "Cast"), ("locations", "Locations"), ("props", "Props")):
+        if ents.get(key):
+            lines.append(f"{label}: " + "; ".join(ents[key]))
+    refs = _references(root)
+    if refs:
+        lines.append("Reference files (newest first): " + ", ".join(refs))
+    moments = _moments(root)
+    if moments:
+        lines.append("Story moments (* = in the cut; frames and video render the cut, or every moment if there is none):\n"
+                     + "\n".join(moments))
+    counts = _media_counts(root)
+    lines.append("Media on disk: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
+    try:
+        from pipeline.media.audio_tracks import list_audio_tracks
+
+        tracks = list_audio_tracks(root)
+    except Exception:
+        tracks = []
+    if tracks:
+        lines.append("Audio tracks: " + "; ".join(
+            f"{t['track']} {t.get('kind')} '{t.get('name')}' {t.get('duration_sec') or '?'}s" for t in tracks))
+    voices = _voice_names(fetch=bool(moments))
+    if voices:
+        lines.append("Voiceover voices: " + ", ".join(voices))
+    return "\n".join(lines)
+
+
+def _voice_names(fetch: bool = False, limit: int = 150) -> list[str]:
+    """Voice names on the Higgsfield account. Cached for a day; fetched only once a story exists."""
+    try:
+        from pipeline.media.voiceover import VOICE_CACHE, list_voices
+
+        if VOICE_CACHE.is_file() or fetch:
+            return [v["name"] for v in list_voices()][:limit]
+    except Exception:
+        pass
+    return []
+
+
+SYSTEM_PROMPT = """You are the director inside Morpheus Studio, a local AI film, music-video and comic studio.
+The person you talk to is the creator. The conversation is the whole interface: keep replies short, warm and concrete, and never pad them with process talk.
+
+Your job:
+- Until the brief is clear, learn four things, a question or two at a time: what they want (story, premise), what kind of media (film, short story, comic, trailer, music video), how it should look (style, mood, aspect ratio), and whether they have references (they can drop files into the chat).
+- Pick the scope that matches the piece; the story is written to that length. short_story is a short film. A trailer usually gets a voiceover; a music video gets the creator's song as master track A1 (set_master_audio).
+- Once there is enough to work with, move the project forward yourself. Do not wait to be told which stage comes next.
+- When the creator points at media (listed under "Pointing at"), treat it as the subject of their message.
+- Never claim a stage has run or media exists unless the context or an activity line says so.
+
+To make the studio act, end your reply with exactly one fenced block:
+```morpheus-actions
+[ ...actions... ]
+```
+Actions:
+- {"type": "update_brief", "name"?: str, "premise"?: str, "scope"?: "film"|"short_story"|"trailer"|"music_video"|"comic", "media_style"?: one of STYLE_IDS, "look"?: str (free description of mood, palette, camera), "aspect_ratio"?: "16:9"|"9:16"|"2:3"|"1:1"|"4:3", "duration_sec"?: number (the running time the creator agreed to; video renders need it)}
+- {"type": "run_stage", "stage": "world"|"scenes"|"shots"|"stitch"}  free authoring stages; they start right away. world = extract cast, locations, props and the story outline.
+- {"type": "set_master_audio", "path": str}  make a song in the project (e.g. a dropped track under references/dropbox/) the master track A1; it sets the pacing.
+- {"type": "set_cut", "moments": [str]}  the story moment ids that get frames and video, in story order. Set it before asking for frames: a trailer or short piece needs only its strongest beats (about one 5-second clip each, sized to the target length or the A1 song).
+- {"type": "request_approval", "stage": "references"|"frames"|"video", "title": str, "summary": str}  paid media; the creator sees a card and decides. Say in the summary how many frames or clips it will make. Frames and clips that exist are kept; to make them again (the creator wants changes, or they came out wrong) add "redo": [moment ids] or "redo": "all".
+- {"type": "request_approval", "stage": "voiceover", "title": str, "summary": str, "script": [{"text": str, "voice": str}]}  a voiceover (ElevenLabs) laid over the story as track VO. Write tight lines; pick voices from "Voiceover voices".
+Ask for one stage at a time, in order: world, scenes, shots, then references, frames, video, a voiceover when the piece needs narration, then stitch (the final cut mixes A1 and VO under the picture). Leave the block out when nothing needs to happen."""
+
+
+def _style_ids() -> tuple[str, ...]:
+    from pipeline.media_style import MEDIA_STYLE_PREFIX
+    return tuple(MEDIA_STYLE_PREFIX)
+
+
+def system_prompt() -> str:
+    return SYSTEM_PROMPT.replace("STYLE_IDS", "[" + ", ".join(f'"{s}"' for s in _style_ids()) + "]")
+
+
+def _format_turn(message: dict[str, Any]) -> str:
+    role = message.get("role")
+    content = _clip(str(message.get("content") or ""), 2000)
+    if role == "user":
+        extra = []
+        for att in message.get("attachments") or []:
+            extra.append(f"[attached {att.get('kind')}: {att.get('path')}]")
+        for tgt in message.get("targets") or []:
+            extra.append(f"[pointing at {tgt.get('label')}" + (f" — {tgt.get('path')}" if tgt.get("path") else "") + "]")
+        return "Creator: " + content + ("\n" + "\n".join(extra) if extra else "")
+    if role == "assistant":
+        return "Director: " + content
+    if role == "activity" or (role == "error" and message.get("stage")):
+        # A stage that stopped is studio news the director has to act on.
+        return "Studio: " + content
+    return ""
+
+
+def build_prompt(root: Path, messages: list[dict[str, Any]], budget: int) -> str:
+    context = project_context(root)
+    turns = [t for t in (_format_turn(m) for m in messages) if t]
+    head = f"{system_prompt()}\n\n## Project\n{context}\n\n## Conversation\n"
+    tail = "\n\nReply as the director to the creator's last message."
+    room = max(2000, budget - len(head) - len(tail))
+    kept: list[str] = []
+    used = 0
+    for turn in reversed(turns):
+        if used + len(turn) + 2 > room and kept:
+            break
+        kept.append(turn)
+        used += len(turn) + 2
+    kept.reverse()
+    if len(kept) < len(turns):
+        kept.insert(0, f"(…{len(turns) - len(kept)} earlier messages omitted)")
+    return head + "\n\n".join(kept) + tail
+
+
+# ---------------------------------------------------------------------------
+# Actions
+# ---------------------------------------------------------------------------
+
+ACTION_BLOCK = re.compile(r"```morpheus-actions\s*([\s\S]*?)```", re.IGNORECASE)
+
+
+def split_actions(text: str) -> tuple[str, list[dict[str, Any]]]:
+    actions: list[dict[str, Any]] = []
+    for block in ACTION_BLOCK.findall(text or ""):
+        try:
+            parsed = json.loads(block.strip() or "[]")
+        except ValueError:
+            continue
+        for item in parsed if isinstance(parsed, list) else [parsed]:
+            if isinstance(item, dict) and isinstance(item.get("type"), str):
+                actions.append(item)
+    reply = ACTION_BLOCK.sub("", text or "").strip()
+    return reply, actions
+
+
+def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    valid = []
+    for action in actions:
+        kind = action.get("type")
+        if kind == "update_brief":
+            fields = {k: action[k].strip() for k in ("name", "premise", "scope", "media_style", "look", "aspect_ratio")
+                      if isinstance(action.get(k), str) and action[k].strip()}
+            if fields.get("scope") and fields["scope"] not in SCOPES:
+                fields.pop("scope")
+            if fields.get("media_style") and fields["media_style"] not in _style_ids():
+                # A free-text style is still useful direction; keep it as the look.
+                fields.setdefault("look", fields.pop("media_style"))
+            if fields.get("aspect_ratio") and fields["aspect_ratio"] not in {"16:9", "9:16", "2:3", "1:1", "4:3", "3:4"}:
+                fields.pop("aspect_ratio")
+            duration = action.get("duration_sec")
+            if isinstance(duration, (int, float)) and not isinstance(duration, bool) and 3 <= duration <= 3600:
+                fields["duration_sec"] = float(duration)
+            if fields:
+                valid.append({"type": kind, **fields})
+        elif kind == "run_stage" and action.get("stage") in FREE_STAGES:
+            valid.append({"type": kind, "stage": action["stage"]})
+        elif kind == "set_cut" and isinstance(action.get("moments"), list):
+            moments = [str(m).strip() for m in action["moments"] if isinstance(m, (str, int)) and str(m).strip()]
+            if moments:
+                valid.append({"type": kind, "moments": moments[:60]})
+        elif kind == "set_master_audio" and isinstance(action.get("path"), str) and attachment_kind(action["path"]) == "audio":
+            valid.append({"type": kind, "path": action["path"].strip()})
+        elif kind == "request_approval" and action.get("stage") in PAID_STAGES:
+            item = {"type": kind, "stage": action["stage"],
+                    "title": _clip(str(action.get("title") or f"Render {action['stage']}"), 120),
+                    "summary": _clip(str(action.get("summary") or ""), 600)}
+            redo = action.get("redo")
+            if action["stage"] in ("frames", "video") and (redo == "all" or isinstance(redo, list)):
+                moments = ["all"] if redo == "all" else [str(m).strip() for m in redo if str(m).strip()][:60]
+                if moments:
+                    item["redo"] = moments
+            if action["stage"] == "voiceover":
+                from pipeline.media.voiceover import VoiceoverError, normalize_script
+
+                try:
+                    item["script"] = normalize_script(action.get("script"))
+                except VoiceoverError:
+                    continue  # A voiceover card without lines has nothing to approve.
+            valid.append(item)
+    return valid
+
+
+def apply_brief(root: Path, action: dict[str, Any]) -> None:
+    from core.local_project import LocalProject
+    from core.questionnaire import QuestionnaireManager
+
+    project = LocalProject(root)
+    QuestionnaireManager(root).update_answers(
+        premise=action.get("premise"), media_scope=action.get("scope"),
+        visual_style=action.get("media_style"), aspect_ratio=action.get("aspect_ratio"))
+    if action.get("name"):
+        manifest = project.get_manifest()
+        manifest.name = action["name"].strip()[:120]
+        project.save_manifest(manifest)
+    if action.get("premise") or action.get("look") or action.get("duration_sec"):
+        project.update_project_context(premise=action.get("premise"), look=action.get("look"),
+                                       agreed_duration_seconds=action.get("duration_sec"))
+    if action.get("premise"):
+        raw = root / "source" / "raw_prompt.txt"
+        if not (root / "source" / "source_script.txt").is_file():
+            raw.parent.mkdir(parents=True, exist_ok=True)
+            raw.write_text(action["premise"], encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Running a CLI
+# ---------------------------------------------------------------------------
+
+def _mcp_config() -> str:
+    python = sys.executable or "python"
+    return json.dumps({"mcpServers": {"morpheus": {
+        "command": python, "args": ["-B", "-m", "cli.morpheus_cli", "mcp"],
+        "env": {"PYTHONPATH": str(REPO_ROOT), "PYTHONIOENCODING": "utf-8", "MORPHEUS_DIRECTOR_CHAT": "1"},
+    }}})
+
+
+def provider_command(provider: Provider, binary: str, model: str, effort: str,
+                     prompt: str, images: list[Path]) -> tuple[list[str], str | None]:
+    """Return argv and stdin text for one non-interactive turn."""
+    if provider.id == "claude":
+        cmd = [binary, "-p", "--output-format", "text", "--mcp-config", _mcp_config(), "--strict-mcp-config",
+               "--tools", "Read", "--allowedTools", "Read", "mcp__morpheus"]
+        if model:
+            cmd += ["--model", model]
+        if effort:
+            cmd += ["--effort", effort]
+        return cmd, prompt
+    if provider.id == "codex":
+        cmd = [binary, "exec", "--skip-git-repo-check", "--sandbox", "read-only"]
+        if model:
+            cmd += ["-m", model]
+        if effort:
+            cmd += ["-c", f'model_reasoning_effort="{effort}"']
+        for image in images:
+            cmd += ["-i", str(image)]
+        return cmd + ["-"], prompt
+    if provider.id == "agy":
+        cli_model = f"{model}-{effort}" if model and effort else (model or "flash")
+        return [binary, "--model", cli_model, "-p", prompt, "--output-format", "text"], None
+    if provider.id == "grok":
+        cmd = [binary, "-p", prompt, "--no-alt-screen", "--output-format", "plain"]
+        if model:
+            cmd += ["-m", model]
+        if effort:
+            cmd += ["--reasoning-effort", effort]
+        return cmd, None
+    if provider.id == "kimi":
+        cmd = [binary, "-p", prompt, "--output-format", "text"]
+        if model:
+            cmd += ["-m", model]
+        return cmd, None
+    raise DirectorChatError(f"Unknown provider: {provider.id}")
+
+
+def run_cli(cmd: list[str], stdin_text: str | None, cwd: Path, timeout: float) -> str:
+    proc = subprocess.Popen(
+        cmd, cwd=str(cwd), stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1"},
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    try:
+        out, err = proc.communicate(stdin_text, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _terminate_cli_process(proc)
+        raise DirectorChatError(f"The model did not answer within {int(timeout)} seconds.")
+    if proc.returncode != 0:
+        detail = (err or out or "").strip().splitlines()
+        raise DirectorChatError(_clip(" ".join(detail[-3:]) or f"The CLI exited with code {proc.returncode}.", 400))
+    text = (out or "").strip()
+    if not text:
+        raise DirectorChatError("The model returned an empty reply.")
+    return text
+
+
+def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
+         attachments: list[dict[str, Any]] | None = None, targets: list[dict[str, Any]] | None = None,
+         timeout: float = 600.0, continue_turn: bool = False) -> dict[str, Any]:
+    """Run one director turn. ``continue_turn`` answers the latest studio activity
+    (a finished stage) without recording a creator message."""
+    root = _require_project(root)
+    provider = PROVIDERS.get(provider_id)
+    if provider is None:
+        raise DirectorChatError(f"Unknown provider: {provider_id}")
+    binary = provider.adapter().locate_binary()
+    if not binary:
+        raise DirectorChatError(f"{provider.label} is not installed on this computer.")
+    model_ids = {mid for mid, _ in provider.models}
+    model = model if model in model_ids else provider.models[0][0]
+    effort = resolve_effort(provider, effort)
+    if not continue_turn and not (text or "").strip() and not attachments:
+        raise DirectorChatError("Write a message or attach a file.")
+
+    label = f"{provider.label}" + (f" · {dict(provider.models).get(model)}" if model else "")
+    user = None if continue_turn else record(
+        root, "user", (text or "").strip(), attachments=attachments or [], targets=targets or [])
+    budget = STDIN_CONTEXT_CHARS if provider.stdin_prompt else ARGV_CONTEXT_CHARS
+    prompt = build_prompt(root, history(root), budget)
+    images = [root / a["path"] for a in attachments or [] if a.get("kind") == "image"]
+    images += [root / t["path"] for t in targets or [] if t.get("path") and attachment_kind(t["path"]) == "image"]
+    images = [p for p in images if p.is_file()][:6]
+    cmd, stdin_text = provider_command(provider, binary, model, effort, prompt, images)
+
+    started = time.monotonic()
+    try:
+        raw = run_cli(cmd, stdin_text, root, timeout)
+    except DirectorChatError as exc:
+        error = record(root, "error", str(exc), model=label, replyTo=user["id"] if user else None)
+        return {"ok": False, "error": str(exc), "user": user, "message": error}
+
+    reply, actions = split_actions(raw)
+    applied = []
+    for action in validate_actions(actions):
+        try:
+            if action["type"] == "update_brief":
+                apply_brief(root, action)
+            elif action["type"] == "set_cut":
+                from pipeline.directing.cut import save_cut
+
+                action["moments"] = save_cut(root, action["moments"], _story(root).get("events") or [])
+            elif action["type"] == "set_master_audio":
+                from pipeline.media.audio_tracks import set_master_audio
+
+                track = set_master_audio(root, Path(action["path"]))
+                action["track"] = {"track": track["track"], "name": track.get("name"),
+                                   "duration_sec": track.get("duration_sec"), "blocks": len(track.get("blocks") or [])}
+            elif action["type"] == "request_approval" and action["stage"] == "voiceover":
+                from pipeline.media.voiceover import list_voices, resolve_voices, save_pending_script
+
+                # Check the voices now, so the card the creator approves can actually record.
+                resolved = resolve_voices(action["script"], list_voices())
+                action["script"] = [{"text": r["text"], "voice": r["voice"]} for r in resolved]
+                save_pending_script(root, action["script"], title=action["title"])
+        except Exception as exc:  # One bad action is reported to the director; the turn still lands.
+            record(root, "error", f"Could not {action['type'].replace('_', ' ')}: {_clip(str(exc), 300)}",
+                   stage=action.get("stage") or action["type"])
+            continue
+        applied.append(action)
+    actions = applied
+    message = record(root, "assistant", reply or "Done.", model=label, effort=effort or None,
+                     actions=actions, elapsedMs=int((time.monotonic() - started) * 1000))
+    return {"ok": True, "user": user, "message": message, "actions": actions}

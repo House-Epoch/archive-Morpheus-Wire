@@ -94,3 +94,25 @@ async def test_local_runner_orders_injected_directors_and_persists_receipts(tmp_
     assert video["receipt"]["operation"] == "generate_dialogue_video"
     execution = json.loads((tmp_path / "morpheus_director_execution.json").read_text(encoding="utf-8"))
     assert list(execution["stages"]) == ["frame_director", "video_director"]
+
+
+def test_reference_renders_keep_the_handoff_current_but_story_edits_do_not(tmp_path):
+    _project(tmp_path)
+    path = tmp_path / "story_context.json"
+    context = {**json.loads(path.read_text(encoding="utf-8")), "locations": {}, "props": {},
+               "cast": {"cast_a": {"cid": "cast_a", "name": "A"}}}
+    path.write_text(json.dumps(context), encoding="utf-8")
+    LocalPipelineRunner(tmp_path).run_stage_scenes()
+
+    # A references render attaches images to the story's entities.
+    context["cast"]["cast_a"]["reference_image"] = "cast/composites/cast_a_ref.png"
+    context["cast"]["cast_a"]["direction_variants"] = ["locations/variants/x.png"]
+    # Project settings are not story either.
+    context.update(scope="trailer", media_style="chiaroscuro_live", name="Renamed")
+    path.write_text(json.dumps(context), encoding="utf-8")
+    LocalPipelineRunner(tmp_path)._verify_handoff_current()
+
+    context["events"][0]["line"] = "rewritten"
+    path.write_text(json.dumps(context), encoding="utf-8")
+    with pytest.raises(LocalRunnerError, match="story changed"):
+        LocalPipelineRunner(tmp_path)._verify_handoff_current()

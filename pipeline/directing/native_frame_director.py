@@ -19,16 +19,13 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from pipeline.directing.story_context import (
-    StoryContext,
-    _resolve_cast_reference,
-    _resolve_location_reference,
-    _resolve_prop_reference,
-    load_story_context,
-)
+from pipeline.directing.cut import select_events
+from pipeline.directing.event_location import describe_references, event_location_id, reference_plan
+from pipeline.directing.story_text import entity_names, humanize, project_look
+from pipeline.media_style import resolve_media_style_prefix
+from pipeline.directing.story_context import StoryContext, load_story_context
 from pipeline.directing.storyboard_pdf import StoryboardPDFBuilder
 from pipeline.directing.visual_inspector import FrameInspectionResult, VisualInspector
-from pipeline.handlers import get_handler
 from pipeline.handlers.models import FrameInput, ImageEditInput
 
 logger = logging.getLogger("morpheus.directing.native_frame_director")
@@ -68,38 +65,8 @@ class NativeFrameDirector:
         self.storyboard_builder = StoryboardPDFBuilder(self.project_dir)
 
     def _select_ingredients(self, event: Dict[str, Any], context: StoryContext) -> List[Path]:
-        """Select visual reference ingredients for this event's participants."""
-        references: List[Path] = []
-        seen: set[str] = set()
-
-        def _add(rel_or_abs: Optional[str]) -> None:
-            if not rel_or_abs:
-                return
-            p = self.project_dir / rel_or_abs if not Path(rel_or_abs).is_absolute() else Path(rel_or_abs)
-            if p.is_file() and str(p) not in seen:
-                seen.add(str(p))
-                references.append(p)
-
-        # 1. Cast members
-        for c_id in event.get("cast_ids", []):
-            cast_data = context.cast.get(c_id, {})
-            ref_path = cast_data.get("reference_image") or _resolve_cast_reference(self.project_dir, c_id)
-            _add(ref_path)
-
-        # 2. Location
-        loc_id = event.get("location_id")
-        if loc_id:
-            loc_data = context.locations.get(loc_id, {})
-            ref_path = loc_data.get("reference_image") or _resolve_location_reference(self.project_dir, loc_id)
-            _add(ref_path)
-
-        # 3. Props
-        for p_id in event.get("prop_ids", []):
-            prop_data = context.props.get(p_id, {})
-            ref_path = prop_data.get("reference_image") or _resolve_prop_reference(self.project_dir, p_id)
-            _add(ref_path)
-
-        return references
+        """The still's references: where it opens, then who and what is in it."""
+        return [ref.path for ref in reference_plan(self.project_dir, context, event, opening_only=True)]
 
     def _synthesize_frame_prompt(
         self,
@@ -108,12 +75,12 @@ class NativeFrameDirector:
         prior_inspection: Optional[FrameInspectionResult] = None,
     ) -> str:
         """Compose rich cinematic image prompt incorporating narrative beat and prior visual memory."""
-        event_line = event.get("line", "").strip()
+        event_line = humanize(event.get("line", ""), entity_names(context)).strip()
         media_style = context.media_style or "live_clear"
         aspect_ratio = context.aspect_ratio or "16:9"
 
         # Resolve location context
-        loc_id = event.get("location_id")
+        loc_id = event_location_id(context, event)
         loc_info = context.locations.get(loc_id, {}) if loc_id else {}
         loc_name = loc_info.get("name", "")
         loc_desc = loc_info.get("description", "")
@@ -142,15 +109,13 @@ class NativeFrameDirector:
             if text:
                 dialogue_clause = f" Emotional beat: {speaker} speaking with measured intensity ('{text}')."
 
-        # Style descriptor
-        style_prefix = "cinematic film still, 35mm anamorphic photography, high fidelity, authentic color grade"
-        if "anime" in media_style.lower():
-            style_prefix = "cinematic anime film still, detailed key animation, rich lighting"
-        elif "noir" in media_style.lower():
-            style_prefix = "cinematic neo-noir film still, high-contrast chiaroscuro shadows, 35mm film grain"
+        # The project's style leads the prompt; live styles open with "live action".
+        style_prefix = resolve_media_style_prefix(None, media_style)
 
+        look = project_look(self.project_dir)
         prompt_parts = [
             style_prefix,
+            *([f"Look: {look}"] if look else []),
             f"Aspect ratio {aspect_ratio}.",
             f"Scene event: {event_line}.",
         ]
@@ -173,6 +138,9 @@ class NativeFrameDirector:
                 "Maintain consistent lighting key, color grading, weather reflections, and character wardrobe."
             )
 
+        prompt_parts.append(describe_references(reference_plan(self.project_dir, context, event, opening_only=True)))
+        # Image models paint any name they read as signage; keep the frame wordless.
+        prompt_parts.append("No legible text, lettering, captions or labels anywhere in the image.")
         return " ".join(prompt_parts)
 
     async def tune_frame_still(
@@ -185,15 +153,7 @@ class NativeFrameDirector:
         """Perform in-place image editing pass while it's cheaper before video generation."""
         edit_handler = self.edit_handler
         if edit_handler is None:
-            try:
-                edit_handler = get_handler(
-                    "image_edit",
-                    replicate_token=str(os.getenv("REPLICATE_API_TOKEN") or ""),
-                    xai_key=str(os.getenv("XAI_API_KEY") or ""),
-                )
-            except Exception as exc:
-                logger.warning("Could not initialize image_edit handler for tuning: %s", exc)
-                return None
+            return None  # No image-edit route: the still stays as rendered.
 
         try:
             prompt = (
@@ -223,6 +183,7 @@ class NativeFrameDirector:
         self,
         progress_callback: Optional[Callable[[str, int], None]] = None,
         force: bool = False,
+        redo: Optional[set[str]] = None,
         operation: str = "generate_cinematic_frame",
         tool_call_reason: str = "CHR is complete; generate the first cinematic still before video.",
     ) -> FrameDirectingReport:
@@ -232,13 +193,16 @@ class NativeFrameDirector:
         logger.info("Frame Director tool call: %s", tool_call_reason)
         start_time = time.time()
         context = load_story_context(self.project_dir)
-        events = context.events
+        events = select_events(self.project_dir, context.events)  # the director's cut, or every moment
         total = len(events)
         report = FrameDirectingReport(total_events=total)
 
         if total == 0:
             logger.warning("No story events found in %s/story_context.json", self.project_dir)
             return report
+        # Every still is grounded in its location; check them all before spending anything.
+        for event in events:
+            reference_plan(self.project_dir, context, event, opening_only=True)
 
         # Compile initial storyboard state
         pdf_path, page_paths = self.storyboard_builder.build_storyboard(context)
@@ -250,14 +214,8 @@ class NativeFrameDirector:
 
         # Ensure frame handler is initialized
         handler = self.handler
-        should_close_handler = False
         if handler is None:
-            handler = get_handler(
-                "frame",
-                replicate_token=str(os.getenv("REPLICATE_API_TOKEN") or ""),
-                xai_key=str(os.getenv("XAI_API_KEY") or ""),
-            )
-            should_close_handler = True
+            raise RuntimeError("No media handler is configured for this director.")
 
         prior_inspection: Optional[FrameInspectionResult] = None
 
@@ -284,7 +242,7 @@ class NativeFrameDirector:
                         compat_target.is_file() and compat_target.stat().st_size > 0
                     )
 
-                    if already_rendered and not force:
+                    if already_rendered and not force and cid not in (redo or ()):
                         active_file = canonical_target if canonical_target.is_file() else compat_target
                         rel_path = active_file.relative_to(self.project_dir).as_posix()
                         report.skipped.append(rel_path)
@@ -322,40 +280,20 @@ class NativeFrameDirector:
 
                     # 3. Generate Still
                     try:
-                        from pipeline.media.higgsfield_mcp_adapter import get_higgsfield_mcp_adapter
-                        mcp_adapter = get_higgsfield_mcp_adapter()
-                        produced_path = None
+                        frame_input = FrameInput(
+                            frame_id=cid,
+                            prompt=prompt,
+                            reference_images=references,
+                            output_dir=self.project_dir,
+                            reference_mode="frame",
+                        )
+                        output = await handler.generate(frame_input)
+                        produced = getattr(output, "image_path", None)
 
-                        if mcp_adapter.is_enabled():
-                            try:
-                                if progress_callback:
-                                    progress_callback(f"Rendering frame #{seq}/{total} via Higgsfield MCP subscription...", percent)
-                                await mcp_adapter.generate_frame(
-                                    prompt=prompt,
-                                    aspect_ratio=context.aspect_ratio or "16:9",
-                                    references=references,
-                                    output_path=canonical_target,
-                                )
-                                produced_path = canonical_target
-                            except Exception as mcp_err:
-                                logger.warning("Higgsfield MCP frame generation failed (%s), falling back to handler.", mcp_err)
-                                produced_path = None
+                        if not produced or not Path(produced).is_file():
+                            raise RuntimeError(f"Frame generator returned no valid image: {getattr(output, 'error', 'unknown error')}")
 
-                        if not produced_path:
-                            frame_input = FrameInput(
-                                frame_id=cid,
-                                prompt=prompt,
-                                reference_images=references,
-                                output_dir=self.project_dir,
-                                reference_mode="frame",
-                            )
-                            output = await handler.generate(frame_input)
-                            produced = getattr(output, "image_path", None)
-
-                            if not produced or not Path(produced).is_file():
-                                raise RuntimeError(f"Frame generator returned no valid image: {getattr(output, 'error', 'unknown error')}")
-
-                            produced_path = Path(produced).resolve()
+                        produced_path = Path(produced).resolve()
 
                         # Save to canonical and compat locations
                         if produced_path != canonical_target:

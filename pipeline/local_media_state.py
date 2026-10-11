@@ -38,6 +38,34 @@ def agreed_video_duration_seconds(project_root: Path) -> float:
     return value
 
 
+def _process_alive(pid: Any) -> bool:
+    """Whether the process that reserved a render is still running."""
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if pid == os.getpid():
+        return True
+    if os.name == "nt":
+        import ctypes
+
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def _in_flight(item: dict[str, Any]) -> bool:
+    """A reservation counts only while the process that made it is alive."""
+    return item.get("status") == "reserved" and _process_alive(item.get("pid"))
+
+
 class LocalMediaLedger:
     def __init__(self, project_dir: Path | str):
         self.root = Path(project_dir).resolve()
@@ -64,8 +92,13 @@ class LocalMediaLedger:
     def bind_handoff(self, handoff_sha256: str) -> dict[str, Any]:
         with advisory_path_lock(self.lock, timeout_seconds=0):
             state = self._load()
-            if state.get("handoff_sha256") and state["handoff_sha256"] != handoff_sha256:
-                raise LocalMediaStateError("Local media ledger is bound to a different CHR revision.")
+            previous = state.get("handoff_sha256")
+            if previous and previous != handoff_sha256:
+                # The story moved on. Finished media stays on record under the
+                # revision it was made for; a render still in flight blocks the move.
+                if any(_in_flight(item) for item in state["items"].values()):
+                    raise LocalMediaStateError("A render is still in progress for the previous story; wait for it to finish.")
+                state.setdefault("previous_handoffs", []).append(previous)
             state["handoff_sha256"] = handoff_sha256
             state["revision"] = int(state.get("revision", 0)) + 1
             self._save(state)
@@ -77,11 +110,12 @@ class LocalMediaLedger:
             if state.get("handoff_sha256") != handoff_sha256:
                 raise LocalMediaStateError("Media reservation rejected for stale CHR handoff.")
             item = state["items"].get(item_id)
-            if item and item.get("status") == "completed":
-                return item
-            if item and item.get("status") == "reserved":
+            if item and _in_flight(item):
                 raise LocalMediaStateError(f"Media item already reserved: {item_id}")
-            item = {"item_id": item_id, "quote": float(quote), "status": "reserved", "handoff_sha256": handoff_sha256}
+            # Rendering something again is a new spend; earlier results stay on record.
+            history = [*(item.get("history") or []), {k: v for k, v in item.items() if k != "history"}] if item else []
+            item = {"item_id": item_id, "quote": float(quote), "status": "reserved", "handoff_sha256": handoff_sha256, "pid": os.getpid(),
+                    **({"history": history} if history else {})}
             state["items"][item_id] = item
             self._save(state)
             return item
@@ -106,3 +140,13 @@ class LocalMediaLedger:
             self._save(state)
             return item
 
+    def fail(self, *, job_key: str, error: str) -> dict[str, Any] | None:
+        """Record that a reserved render did not produce its artifact."""
+        with advisory_path_lock(self.lock, timeout_seconds=0):
+            state = self._load()
+            item = state["items"].get(job_key)
+            if not item:
+                return None
+            item.update({"status": "failed", "error": str(error)[:1000]})
+            self._save(state)
+            return item

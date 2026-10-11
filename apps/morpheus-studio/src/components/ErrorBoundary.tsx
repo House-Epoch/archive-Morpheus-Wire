@@ -1,4 +1,3 @@
-import { getClientBuild, getClientUserId } from '../lib/clientIdentity';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 interface ErrorBoundaryProps {
@@ -16,9 +15,7 @@ interface ErrorBoundaryState {
  * white-screens the entire app with zero user feedback (the bundle is
  * still loaded, but `<App />` is replaced by an empty root in
  * production). The boundary keeps the page alive, surfaces the failure
- * to the user with a recovery action, and forwards the error to the
- * server-side telemetry sink so the failure is queryable in the
- * `screenwire_pipeline_events` table.
+ * to the user with a recovery action, and reports the error to the console.
  */
 /**
  * A failed `React.lazy` dynamic import (stale chunk 404 after a rolling
@@ -70,7 +67,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     // endpoint so the failure lands in screenwire_pipeline_events with
     // the full component stack.
     console.error('[ErrorBoundary] React render error:', error, errorInfo);
-    void reportClientError({
+    reportClientError({
       kind: 'react_render',
       message: error.message,
       stack: error.stack ?? null,
@@ -185,34 +182,10 @@ interface ClientErrorPayload {
   colno?: number | null;
 }
 
-/**
- * Best-effort POST to the gateway's durable client-error sink. Falls back
- * to console-only if the network is unreachable so reporting cannot make
- * the original UI failure worse.
- */
-export async function reportClientError(payload: ClientErrorPayload): Promise<void> {
-  try {
-    const body = JSON.stringify({
-      error_message: payload.message.slice(0, 2000),
-      error_stack: payload.stack ? payload.stack.slice(0, 10000) : null,
-      component_stack: payload.componentStack ? payload.componentStack.slice(0, 5000) : null,
-      url: typeof window !== 'undefined' ? window.location.href : null,
-      user_id: getClientUserId(),
-      metadata: {
-        build: getClientBuild(),
-        kind: payload.kind,
-        source: payload.source ?? null,
-        lineno: payload.lineno ?? null,
-        colno: payload.colno ?? null,
-      },
-    });
-    await fetch('/api/client-errors', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-      keepalive: true,
-    });
-  } catch {
-    // Telemetry must never break the UX — swallow the network error.
-  }
+/** Uncaught client errors go to the console, where the devtools and the log capture them. */
+export function reportClientError(payload: ClientErrorPayload): void {
+  console.error(`[studio] ${payload.kind}: ${payload.message}`, {
+    stack: payload.stack ?? undefined, componentStack: payload.componentStack ?? undefined,
+    source: payload.source ?? undefined, line: payload.lineno ?? undefined, column: payload.colno ?? undefined,
+  });
 }

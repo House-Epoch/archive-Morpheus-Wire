@@ -21,6 +21,8 @@ import math
 from pathlib import Path
 from typing import Any
 
+from pipeline.media.higgsfield_routes import HIGGSFIELD_MEDIA_ROUTES
+
 LOGGER = logging.getLogger("morpheuswire-composite")
 
 CAST_LABEL_SUFFIX = ", top right corner, black text, written in apostrophes, '{name}', with white background label"
@@ -315,7 +317,7 @@ def _build_composite_block(
         "composite_prompt": full_composite_prompt,
         "reference_files": active_refs,
         "model": "seedance_2_5",
-        "model_fallback": "grok_imagine",
+        "model_fallback": HIGGSFIELD_MEDIA_ROUTES["video"]["fallback"],
         "resolution": "480p",
         "bitrate_mode": "standard",
     }

@@ -8,6 +8,8 @@ const { runJsonProcess } = require('./local-projects.cjs');
 
 function createLocalPipeline({ python, cwd, database, verifyProject, finishCancelled }) {
   const active = new Map();
+  // How each project's last stage ended, so a chat opened later can report it.
+  const lastRuns = new Map();
   function record(value) {
     const line = JSON.stringify({ timestamp: new Date().toISOString(), operation: 'local_pipeline', ...value });
     console.info(line);
@@ -22,10 +24,11 @@ function createLocalPipeline({ python, cwd, database, verifyProject, finishCance
     if (inspection?.outcome !== 'ok') throw new Error('Open an existing local project first.');
     const saved = await runJsonProcess(python(), ['-B', '-m', 'cli.morpheus_cli', 'local-run-state', inspection.path], { cwd });
     const entry = [...active.entries()].find(([, item]) => item.projectDir === inspection.path);
-    return { ...saved, active_run: entry ? { run_id: entry[0], stage: entry[1].stage } : null };
+    return { ...saved, active_run: entry ? { run_id: entry[0], stage: entry[1].stage } : null,
+      last_run: lastRuns.get(inspection.path) ?? null };
   }
-  async function run({ projectDir, stage, runId, testModelOverride, mediaAuthorized = false }, onProgress = () => {}) {
-    const stages = new Set(['world', 'scenes', 'shots', 'references', 'frames', 'video', 'stitch', 'all']);
+  async function run({ projectDir, stage, runId, testModelOverride, mediaAuthorized = false, redo = [] }, onProgress = () => {}) {
+    const stages = new Set(['world', 'scenes', 'shots', 'references', 'frames', 'video', 'voiceover', 'stitch', 'all']);
     if (!stages.has(stage)) throw new Error('Choose a supported local pipeline stage.');
     const inspection = await verifyProject(projectDir);
     if (inspection?.outcome !== 'ok') throw new Error('Open an existing, valid local project before running a stage.');
@@ -37,6 +40,8 @@ function createLocalPipeline({ python, cwd, database, verifyProject, finishCance
     if (active.has(id)) throw new Error('This local run identifier is already active.');
     const args = ['-B', '-m', 'cli.morpheus_cli', 'run', inspection.path, '--stage', stage, '--json'];
     if (mediaAuthorized === true) args.push('--authorize-media');
+    const moments = (Array.isArray(redo) ? redo : []).filter(m => typeof m === 'string' && /^[\w-]{1,64}$/.test(m)).slice(0, 60);
+    if (moments.length && (stage === 'frames' || stage === 'video')) args.push('--redo', moments.join(','));
     if (testModelOverride) args.push('--test-provider', String(testModelOverride.providerId || ''),
       '--test-model', String(testModelOverride.modelId || ''), '--test-effort', String(testModelOverride.reasoningEffort || ''));
     return new Promise((resolve, reject) => {
@@ -84,7 +89,10 @@ function createLocalPipeline({ python, cwd, database, verifyProject, finishCance
           }
         }
         active.delete(id);
-        record({ run_id: id, stage, outcome: code === 0 && result?.ok ? 'succeeded' : item.cancelled ? 'cancelled' : 'failed', exit_code: code });
+        const outcome = code === 0 && result?.ok ? 'succeeded' : item.cancelled ? 'cancelled' : 'failed';
+        record({ run_id: id, stage, outcome, exit_code: code });
+        lastRuns.set(inspection.path, { run_id: id, stage, outcome, at: new Date().toISOString(),
+          error: outcome === 'failed' ? String(result?.error || diagnostics.trim().split('\n').pop() || `exit ${code}`).slice(0, 600) : null });
         if (item.cancelled && !(code === 0 && result?.ok)) return resolve({ ok: false, cancelled: true, stage, run_id: id });
         if (code !== 0) return reject(new Error(result?.error || diagnostics.trim() || `Local ${stage} failed (exit ${code}).`));
         if (bytes > 16 * 1024 * 1024 || !result?.ok) return reject(new Error(`Local ${stage} returned no valid completed result. Inspect the saved project run.`));

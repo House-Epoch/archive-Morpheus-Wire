@@ -1,3 +1,0 @@
--- Historical production migration ledger alias. The schema change is kept in
--- 20260914110000_automatic_continuation_reclaim_usage_fence.sql. This record preserves the version that was
--- also entered in the hosted Supabase migration history; do not replay it.

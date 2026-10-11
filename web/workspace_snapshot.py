@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from pipeline.directing.cut import read_cut
 from web.workspace_assets import project_file_url as _project_file_url
 from web.workspace_chat import _build_chat_history
 from web.workspace_concept import _build_creative_concept
@@ -285,6 +286,39 @@ def _build_dialogue_coverage(project_dir: Path) -> dict[str, Any] | None:
     }
 
 
+def _audio_tracks(project_dir: Path) -> list[dict[str, Any]]:
+    """The song (A1) and voiceover (VO) tracks the timeline shows and the cut mixes."""
+    try:
+        from pipeline.media.audio_tracks import list_audio_tracks
+
+        return [
+            {
+                "id": track["track"],
+                "kind": track.get("kind"),
+                "name": track.get("name") or Path(track["path"]).name,
+                "url": _project_file_url(project_dir, track["path"]),
+                "durationSec": track.get("duration_sec"),
+                "offsetSec": track.get("offset_sec") or 0,
+                "bpm": track.get("bpm"),
+            }
+            for track in list_audio_tracks(project_dir)
+        ]
+    except Exception as exc:  # A bad track never blocks opening the project.
+        logger.warning("audio track projection failed for %s: %s", project_dir, exc)
+        return []
+
+
+def _studio(project_dir: Path) -> dict[str, Any] | None:
+    """The showcase's view of the project's files (pipeline/studio_view.py)."""
+    try:
+        from pipeline.studio_view import studio_view
+
+        return studio_view(project_dir)
+    except Exception as exc:  # The rest of the workspace still opens.
+        logger.warning("studio view failed for %s: %s", project_dir, exc)
+        return None
+
+
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
     try:
         # Under file-first contract: check if derived SQLite indexes need self-healing from canonical files
@@ -495,6 +529,9 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "storyboardFrames": storyboard_frames,
             "timelineFrames": timeline_frames,
             "comicPages": comic_pages,
+            "audioTracks": _audio_tracks(project_dir),
+            "cut": read_cut(project_dir) or [],
+            "studio": _studio(project_dir),
             "beatFrameSets": beat_frame_sets,
             "timelineBeatSlots": [
                 {
@@ -571,6 +608,9 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "storyboardFrames": [],
             "timelineFrames": [],
             "comicPages": [],
+            "audioTracks": [],
+            "cut": [],
+            "studio": None,
             "beatFrameSets": [],
             "timelineBeatSlots": [],
             "dialogueBlocks": [],

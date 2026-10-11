@@ -116,8 +116,8 @@ describe('AnimatedLogo infinite loop', () => {
   });
 
   it('studio project chrome mounts the live icon, not the still snapshot', () => {
-    const desktopWorkspace = readFileSync(join(__dirname, 'LocalDesktopWorkspace.tsx'), 'utf8');
-    expect(desktopWorkspace).toContain('<Wordmark');
-    expect(desktopWorkspace).not.toContain('morpheus-icon-canonical.svg');
+    const topBar = readFileSync(join(__dirname, 'studio', 'StudioTopBar.tsx'), 'utf8');
+    expect(topBar).toContain('<AnimatedLogo');
+    expect(topBar).not.toContain('morpheus-icon-canonical.svg');
   });
 });

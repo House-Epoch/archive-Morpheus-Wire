@@ -500,7 +500,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "record-open":
             result = record_open(args.database, args.project_path, args.project_id)
         elif args.command == "get-global-model-config":
-            result = get_global_model_config(args.database)
+            # The studio offers exactly the selections Story Atom can run.
+            result = {**(get_global_model_config(args.database) or {}), "options": [
+                {"providerId": p, "modelId": m, "reasoningEffort": e} for p, m, e in sorted(SUPPORTED_OUTLINE_SELECTIONS)]}
         elif args.command == "set-global-model-config":
             result = set_global_model_config(args.database, args.provider_id, args.model_id, args.reasoning_effort, args.expected_revision)
         elif args.command == "begin-outline-run":

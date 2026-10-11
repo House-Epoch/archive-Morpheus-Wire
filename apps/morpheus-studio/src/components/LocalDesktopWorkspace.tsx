@@ -1,106 +1,154 @@
-import { lazy, Suspense, useLayoutEffect, useState } from 'react';
-import { Zap, Settings } from 'lucide-react';
-import { bridgeService } from '../services/bridge';
-import { setLocalOnlyProjectSurface } from '../services/projectSurface';
-import { useMorpheusStore } from '../store';
-import { HomeScreen } from './HomeScreen';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { projectFromSnapshot, useMorpheusStore } from '../store';
+import type { Project, WorkspaceSnapshot } from '../types';
 import { LoadingScreen } from './LoadingScreen';
-import { Wordmark } from './MorpheusLogo';
-import { LocalAdaptersModal } from './LocalAdaptersModal';
-import { LocalSettingsModal } from './LocalSettingsModal';
+import { ProjectShelf, type NewProjectRequest } from './studio/ProjectShelf';
+import { SettingsPage, type SettingsSection } from './studio/SettingsPage';
+import { Splash } from './studio/Splash';
+import { StudioTopBar } from './studio/StudioTopBar';
+import { queueFirstTurn } from './studio/directorTurns';
+import './studio/studio.css';
 
 const ProjectWorkspace = lazy(() =>
   import('./ProjectWorkspace').then((module) => ({ default: module.ProjectWorkspace })),
 );
 
+const SPLASH_MIN_MS = 1400;
+const LAST_PROJECT_KEY = 'morpheus.lastProjectPath';
+
+function readFileBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+    reader.onload = () => resolve(String(reader.result).split(',', 2)[1] ?? '');
+    reader.readAsDataURL(file);
+  });
+}
+
+function openedProject(snapshot: WorkspaceSnapshot, inspection: Extract<LocalProjectInspection, { outcome: 'ok' }>): Project {
+  return { ...projectFromSnapshot(snapshot.project), id: inspection.identity.projectId, name: inspection.display.name, localPath: inspection.path };
+}
+
+/**
+ * The desktop studio shell: splash, then the project shelf, a project's
+ * chat-driven workspace, or Settings — all under one top bar.
+ */
 export function LocalDesktopWorkspace() {
   const currentView = useMorpheusStore((state) => state.currentView);
-  const [ready, setReady] = useState(false);
-  const [showAdaptersModal, setShowAdaptersModal] = useState(false);
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const currentProject = useMorpheusStore((state) => state.currentProject);
+  const [splash, setSplash] = useState(true);
+  const [settings, setSettings] = useState<SettingsSection | null>(null);
+  const [showNew, setShowNew] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
-  useLayoutEffect(() => {
-    bridgeService.setLocalMode(true);
-    setLocalOnlyProjectSurface(true);
+  const openProject = useCallback((project: Project) => {
+    if (!project.localPath) { toast.error('This project has no folder on this computer.'); return; }
     const state = useMorpheusStore.getState();
-    state.selectProject(null);
-    state.setProjects([]);
-    state.setCurrentView('home');
-    setReady(true);
-    return () => {
-      setLocalOnlyProjectSurface(false);
-      bridgeService.setLocalMode(false);
-    };
+    state.clearSelection();
+    state.selectProject(project);
+    state.setCurrentView('project');
+    setSettings(null);
+    try { localStorage.setItem(LAST_PROJECT_KEY, project.localPath); } catch { /* best effort */ }
   }, []);
 
+  const openPath = useCallback(async (projectDir: string) => {
+    const api = window.electronAPI;
+    if (!api) return;
+    const inspection = await api.readProject(projectDir);
+    if (inspection?.outcome !== 'ok') throw new Error('That folder no longer holds a Morpheus project.');
+    const snapshot = await api.getWorkspaceSnapshot(inspection.path);
+    const project = openedProject(snapshot, inspection);
+    useMorpheusStore.getState().hydrateWorkspace({ ...snapshot, project: { ...snapshot.project, localPath: inspection.path } });
+    openProject(project);
+  }, [openProject]);
+
+  // Splash stays up briefly so the mark reads; optionally reopen the last project.
+  useEffect(() => {
+    const timer = window.setTimeout(async () => {
+      let reopen = false;
+      let last: string | null = null;
+      try { reopen = localStorage.getItem('morpheus.reopenLast') === '1'; last = localStorage.getItem(LAST_PROJECT_KEY); } catch { /* none */ }
+      if (reopen && last) await openPath(last).catch(() => undefined);
+      setSplash(false);
+    }, SPLASH_MIN_MS);
+    return () => window.clearTimeout(timer);
+  }, [openPath]);
+
+  const createProject = async (request: NewProjectRequest) => {
+    const api = window.electronAPI;
+    if (!api?.initProject) { setCreateError('Project creation is unavailable.'); return; }
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const name = request.name || 'Untitled';
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'untitled';
+      const sep = request.parentDir?.includes('\\') ? '\\' : '/';
+      const targetDir = request.parentDir ? `${request.parentDir.replace(/[\\/]+$/, '')}${sep}${slug}` : undefined;
+      const created = await api.initProject({ targetDir, name, scope: 'film', style: 'live_clear', prompt: request.brief.trim() || undefined });
+      const root = created?.targetDir || created?.root;
+      if (!root) throw new Error(created?.error || 'The project folder could not be created.');
+      const inspection = await api.readProject(root);
+      if (inspection?.outcome !== 'ok') throw new Error('The new project could not be verified. Its folder was kept.');
+      if (request.cover) {
+        try {
+          const upload = await api.chatUpload(inspection.path, [{ name: request.cover.name, data: await readFileBase64(request.cover) }]);
+          const coverPath = upload?.attachments?.[0]?.path;
+          if (coverPath) await api.chatSetCover(inspection.path, coverPath);
+        } catch {
+          toast.error('The cover could not be saved; the project was still created.');
+        }
+      }
+      queueFirstTurn(inspection.path, { text: request.brief, files: request.files });
+      const snapshot = await api.getWorkspaceSnapshot(inspection.path);
+      const project = openedProject(snapshot, inspection);
+      useMorpheusStore.getState().hydrateWorkspace({ ...snapshot, project: { ...snapshot.project, localPath: inspection.path } });
+      setShowNew(false);
+      openProject(project);
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const goProjects = () => {
+    const state = useMorpheusStore.getState();
+    state.clearSelection();
+    state.selectProject(null);
+    state.setCurrentView('home');
+    setSettings(null);
+  };
+
+  if (splash) return <Splash />;
+
+  const inProject = currentView === 'project' && Boolean(currentProject);
   return (
-    <div className="app local-desktop-shell">
-      <header className="local-desktop-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <Wordmark size={30} />
-          <span className="local-desktop-label">Local projects on this computer</span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {currentView === 'project' && <button type="button" className="btn btn-ghost" onClick={() => {
-            const state = useMorpheusStore.getState();
-            state.selectProject(null); state.setCurrentView('home');
-          }}>Projects</button>}
-          <button
-            type="button"
-            onClick={() => setShowSettingsModal(true)}
-            style={{
-              background: 'rgba(30, 41, 59, 0.7)',
-              border: '1px solid #334155',
-              color: '#cbd5e1',
-              padding: '6px 12px',
-              borderRadius: '8px',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
-            title="Configure file settings and relaunch local servers"
-          >
-            <span style={{ display: 'inline-block', width: '7px', height: '7px', borderRadius: '50%', backgroundColor: '#4ade80' }} />
-            <Settings size={14} />
-            <span>Settings & Servers</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowAdaptersModal(true)}
-            style={{
-              background: 'rgba(56, 189, 248, 0.12)',
-              border: '1px solid rgba(56, 189, 248, 0.35)',
-              color: '#38bdf8',
-              padding: '6px 12px',
-              borderRadius: '8px',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
-            title="Configure local model and media adapters"
-          >
-            <Zap size={14} />
-            <span>Local Providers</span>
-          </button>
-        </div>
-      </header>
-      {!ready ? <LoadingScreen message="Opening local workspace…" /> : (
-        <main className="main-content">
-          {currentView === 'project' ? (
-            <Suspense fallback={<LoadingScreen message="Opening local project…" />}>
+    <div className="app local-desktop-shell studio-shell">
+      <StudioTopBar
+        projectName={inProject && !settings ? currentProject?.name ?? null : null}
+        onProjects={goProjects}
+        onSettings={(section) => setSettings((section as SettingsSection) || 'models')}
+        settingsActive={Boolean(settings)}
+      />
+      <main className="studio-main">
+        {settings ? (
+          <SettingsPage section={settings} onSection={setSettings} onBack={() => setSettings(null)}
+            backLabel={inProject ? (currentProject?.name ?? 'Project') : 'Projects'} />
+        ) : null}
+        {/* The workspace stays mounted under Settings so a running stage keeps reporting. */}
+        <div className="studio-view" hidden={Boolean(settings)}>
+          {inProject ? (
+            <Suspense fallback={<LoadingScreen message="Opening project…" />}>
               <ProjectWorkspace />
             </Suspense>
-          ) : <HomeScreen localOnly />}
-        </main>
-      )}
-      <LocalAdaptersModal isOpen={showAdaptersModal} onClose={() => setShowAdaptersModal(false)} />
-      <LocalSettingsModal isOpen={showSettingsModal} onClose={() => setShowSettingsModal(false)} />
+          ) : (
+            <ProjectShelf onOpen={openProject} onCreate={(r) => void createProject(r)} creating={creating}
+              createError={createError} showNew={showNew} setShowNew={(open) => { setShowNew(open); if (!open) setCreateError(null); }} />
+          )}
+        </div>
+      </main>
     </div>
   );
 }

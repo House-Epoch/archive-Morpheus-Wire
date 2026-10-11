@@ -1,0 +1,156 @@
+"""Project audio tracks: the master song (A1) and the voiceover (VO).
+
+Tracks live in ``production_state.json`` under ``meta.audio_tracks`` so the
+workspace timeline can show them and the final stitch can mix them under the
+picture. A1 drives pacing (``audio_sync.register_master_audio``); VO is laid
+over the story and the music ducks underneath it.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+TRACK_KINDS = {"A1": "music", "VO": "voiceover"}
+
+
+class AudioTrackError(RuntimeError):
+    pass
+
+
+def _ffmpeg(name: str) -> str:
+    found = shutil.which(name)
+    if not found:
+        raise AudioTrackError(f"{name} is not installed or not on PATH.")
+    return found
+
+
+def probe_seconds(path: Path) -> float:
+    out = subprocess.run(
+        [_ffmpeg("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)],
+        capture_output=True, text=True, timeout=60,
+    )
+    try:
+        return float(json.loads(out.stdout)["format"]["duration"])
+    except (ValueError, KeyError, TypeError):
+        raise AudioTrackError(f"Could not read the duration of {path.name}.")
+
+
+def _has_audio_stream(path: Path) -> bool:
+    out = subprocess.run(
+        [_ffmpeg("ffprobe"), "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "json", str(path)],
+        capture_output=True, text=True, timeout=60,
+    )
+    try:
+        return bool(json.loads(out.stdout).get("streams"))
+    except ValueError:
+        return False
+
+
+def list_audio_tracks(project_root: Path) -> list[dict[str, Any]]:
+    from pipeline.storyatom.production_state import load_production_state
+
+    root = Path(project_root)
+    meta = (load_production_state(root) or {}).get("meta") or {}
+    tracks = dict(meta.get("audio_tracks") or {})
+    master = meta.get("master_audio")
+    if "A1" not in tracks and isinstance(master, dict) and master.get("path"):
+        tracks["A1"] = {"track": "A1", "kind": "music", "path": master["path"], "name": master.get("name"),
+                        "duration_sec": master.get("duration_sec"), "offset_sec": 0.0, "bpm": master.get("bpm")}
+    out = []
+    for track_id in ("A1", "VO"):
+        item = tracks.get(track_id)
+        if isinstance(item, dict) and item.get("path") and (root / item["path"]).is_file():
+            out.append({**item, "track": track_id})
+    return out
+
+
+def register_audio_track(project_root: Path, source: Path, *, track: str, name: str | None = None,
+                         offset_sec: float = 0.0, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Copy an audio file into ``media/audio`` and record it as a project track."""
+    from pipeline.storyatom.production_state import load_production_state, save_production_state
+
+    if track not in TRACK_KINDS:
+        raise AudioTrackError(f"Unknown track {track}; use A1 or VO.")
+    root = Path(project_root).resolve()
+    src = Path(source)
+    src = (src if src.is_absolute() else root / src).resolve()
+    if not src.is_file():
+        raise AudioTrackError(f"Audio file not found: {source}")
+    audio_dir = root / "media" / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    dest = audio_dir / src.name
+    if src != dest.resolve():
+        shutil.copy2(src, dest)
+    record = {
+        "track": track, "kind": TRACK_KINDS[track], "path": dest.relative_to(root).as_posix(),
+        "name": name or src.name, "duration_sec": round(probe_seconds(dest), 3), "offset_sec": float(offset_sec),
+        **(extra or {}),
+    }
+    state = load_production_state(root) or {}
+    meta = state.setdefault("meta", {})
+    meta.setdefault("audio_tracks", {})[track] = record
+    save_production_state(root, state)
+    return record
+
+
+def set_master_audio(project_root: Path, source: Path, *, bpm: float = 120.0) -> dict[str, Any]:
+    """Make a song the pacing spine (A1): slice it into blocks and register the track."""
+    from pipeline.media.audio_sync import register_master_audio
+
+    root = Path(project_root).resolve()
+    src = Path(source)
+    src = (src if src.is_absolute() else root / src).resolve()
+    if root not in src.parents or not src.is_file():
+        raise AudioTrackError("Choose an audio file inside this project.")
+    master = register_master_audio(root, src, bpm=bpm, scope="music_video")
+    track = register_audio_track(root, root / master["path"], track="A1", name=master.get("name"),
+                                 extra={"bpm": bpm, "blocks": len(master.get("blocks") or [])})
+    return {**track, "blocks": master.get("blocks") or []}
+
+
+def mix_tracks_under_video(video: Path, tracks: list[dict[str, Any]], project_root: Path, output: Path) -> Path:
+    """Lay A1 (music) and VO (voiceover) under a cut. Music ducks under the voice.
+
+    With A1 present the song replaces the clips' own audio; otherwise the clips'
+    audio is the bed. The result is trimmed to the picture.
+    """
+    root = Path(project_root)
+    by_id = {t["track"]: t for t in tracks}
+    if not by_id:
+        raise AudioTrackError("No audio tracks to mix.")
+    duration = probe_seconds(video)
+    cmd = [_ffmpeg("ffmpeg"), "-y", "-v", "error", "-i", str(video)]
+    inputs: dict[str, int] = {}
+    for track_id in ("A1", "VO"):
+        if track_id in by_id:
+            cmd += ["-i", str(root / by_id[track_id]["path"])]
+            inputs[track_id] = len(inputs) + 1
+    filters = []
+    bed = None
+    if "A1" in inputs:
+        filters.append(f"[{inputs['A1']}:a]atrim=0:{duration:.3f},asetpts=PTS-STARTPTS,volume=0.85[bed]")
+        bed = "[bed]"
+    elif _has_audio_stream(video):
+        filters.append("[0:a]volume=0.9[bed]")
+        bed = "[bed]"
+    if "VO" in inputs:
+        delay_ms = int(max(0.0, float(by_id["VO"].get("offset_sec") or 0.0)) * 1000)
+        filters.append(f"[{inputs['VO']}:a]adelay={delay_ms}|{delay_ms},volume=1.15,asplit=2[vo][vokey]")
+        if bed:
+            filters.append(f"{bed}[vokey]sidechaincompress=threshold=0.04:ratio=8:attack=15:release=450[ducked]")
+            filters.append("[ducked][vo]amix=inputs=2:duration=first:normalize=0[mix]")
+        else:
+            filters.append("[vokey]anullsink")
+            filters.append("[vo]apad[mix]")
+    else:
+        filters.append(f"{bed}anull[mix]")
+    cmd += ["-filter_complex", ";".join(filters), "-map", "0:v", "-map", "[mix]",
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", f"{duration:.3f}", "-movflags", "+faststart", str(output)]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    if proc.returncode != 0 or not output.is_file():
+        raise AudioTrackError(f"Audio mix failed: {proc.stderr.strip()[:600]}")
+    return output

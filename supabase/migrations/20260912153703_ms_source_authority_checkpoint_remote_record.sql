@@ -1,3 +1,0 @@
--- Historical production migration ledger alias. The schema change is kept in
--- 20260912151820_ms_source_authority_checkpoint.sql. This record preserves the version that was
--- also entered in the hosted Supabase migration history; do not replay it.

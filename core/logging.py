@@ -349,7 +349,9 @@ def configure_logging(service_name: str) -> logging.Logger:
 
     root.handlers.clear()
 
-    stream_handler = logging.StreamHandler(sys.stdout)
+    # stderr, never stdout: the desktop app reads each CLI command's single
+    # JSON answer from stdout, and a log line there corrupts it.
+    stream_handler = logging.StreamHandler(sys.stderr)
     stream_handler.setLevel(level)
     stream_handler.setFormatter(formatter)
     root.addHandler(stream_handler)

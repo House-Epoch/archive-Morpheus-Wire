@@ -19,10 +19,25 @@ HIGGSFIELD_MEDIA_ROUTES: dict[str, dict[str, Any]] = {
     "base_image_edit": {
         "model": "gpt_image_2_5",
         "variant": "flare",
-        "fallback": "nano_banana_2_lite",
-        "display_name": "GPT Image 2.5 (Flair variant)",
-        "fallback_display_name": "Nano Banana 2 Lite",
+        "fallback": "nano_banana_2_1",
+        "display_name": "GPT Image 2.5 (Flare)",
+        "fallback_display_name": "Nano Banana 2.1",
         "params": {"prompt": True, "image_references": "required", "variant": "flare"},
+    },
+    "comic_page": {
+        "model": "gpt_image_2_5",
+        "variant": "flare",
+        "fallback": "nano_banana_2_1",
+        "display_name": "GPT Image 2.5 (Flare) · 2:3 pages",
+        "fallback_display_name": "Nano Banana 2.1",
+        "params": {"prompt": True, "image_references": "optional", "aspect_ratio": "2:3"},
+    },
+    "voiceover": {
+        "model": "elevenlabs_v4",
+        "fallback": "elevenlabs_v4_turbo",
+        "display_name": "ElevenLabs Eleven v4",
+        "fallback_display_name": "Eleven v4 Turbo",
+        "params": {"dialogue": True, "voice": "required"},
     },
     "video": {
         "model": "seedance_2_5",

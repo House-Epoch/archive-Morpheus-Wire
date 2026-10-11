@@ -33,6 +33,25 @@ from pipeline.local_media_state import LocalMediaLedger
 
 logger = logging.getLogger("morpheus.local_runner")
 
+# What the story is. Project settings (name, scope, style, aspect) can change
+# without re-planning it.
+STORY_KEYS = ("synopsis", "logline", "premise", "aesthetic", "themes", "cast", "locations", "props", "events")
+# Renders attach these to cast, locations and props; they are not story.
+RENDER_FIELDS = frozenset({"reference_image", "direction_variants", "tour_family"})
+
+
+def story_digest(value: Any) -> str:
+    """Digest of the authored story, ignoring settings and media renders attach to it."""
+    def strip(item: Any) -> Any:
+        if isinstance(item, dict):
+            return {k: strip(v) for k, v in item.items() if k not in RENDER_FIELDS}
+        if isinstance(item, list):
+            return [strip(v) for v in item]
+        return item
+    story = {key: value.get(key) for key in STORY_KEYS} if isinstance(value, dict) else value
+    raw = json.dumps(strip(story), sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
 
 class LocalRunnerError(Exception):
     """Exception raised for errors in local pipeline execution."""
@@ -50,6 +69,7 @@ class LocalPipelineRunner:
             raise LocalRunnerError(f"Target directory {project_dir} is not an initialized Morpheus project.")
         self.project_dir = self.project.root
         self.outline_model_override = dict(outline_model_override or {})
+        self.media_authorized = bool(media_authorized)
         if media_authorized:
             os.environ["MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED"] = "1"
         if frame_director is None and video_director is None and reference_director is None and media_authorized:
@@ -93,15 +113,13 @@ class LocalPipelineRunner:
             raise LocalRunnerError("Story Atom outline/CHR handoff is empty; no Morpheus director run is authorized.")
         source_path = self.project_dir / "story_context.json"
         source_value = json.loads(source_path.read_text(encoding="utf-8")) if source_path.is_file() else context.to_dict()
-        context_bytes = json.dumps(source_value, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        import hashlib
         receipt = {
             "format": "morpheus.local_director_handoff/v1",
             "project_id": context.project_id,
             "source": "story_atom.wave_3_5_chr",
             "authority": "morpheus.directors_only",
             "context_path": "story_context.json",
-            "context_sha256": hashlib.sha256(context_bytes).hexdigest(),
+            "context_sha256": story_digest(source_value),
             "chronology_ids": [str(event.get("cid") or "") for event in context.events],
             "chronology_sequences": [int(event.get("seq") or index) for index, event in enumerate(context.events, 1)],
             "frame_director": {"status": "ready", "provider": "unconfigured_local_media"},
@@ -119,18 +137,16 @@ class LocalPipelineRunner:
     def _verify_handoff_current(self) -> Dict[str, Any]:
         target = self.project_dir / "morpheus_director_handoff.json"
         if not target.is_file():
-            raise LocalRunnerError("Missing CHR handoff receipt; refusing downstream media dispatch.")
+            raise LocalRunnerError("The story has not been handed to the directors yet; run scenes, then shots.")
         try:
             receipt = json.loads(target.read_text(encoding="utf-8"))
             source_path = self.project_dir / "story_context.json"
-            source_value = json.loads(source_path.read_text(encoding="utf-8"))
-            raw = json.dumps(source_value, sort_keys=True, separators=(",", ":")).encode()
-            current = hashlib.sha256(raw).hexdigest()
+            current = story_digest(json.loads(source_path.read_text(encoding="utf-8")))
         except (OSError, ValueError) as exc:
             raise LocalRunnerError("CHR handoff receipt or context is unreadable; refusing downstream media dispatch.") from exc
         expected = getattr(self, "_handoff_context_sha256", current)
         if receipt.get("context_sha256") != expected or (not hasattr(self, "_handoff_context_sha256") and current != expected):
-            raise LocalRunnerError("CHR handoff is stale: Story Atom context changed after the handoff checkpoint.")
+            raise LocalRunnerError("The story changed after scenes were planned; run scenes, then shots, again.")
         if receipt.get("source") != "story_atom.wave_3_5_chr":
             raise LocalRunnerError("CHR handoff has an invalid Story Atom source boundary.")
         return receipt
@@ -312,6 +328,7 @@ class LocalPipelineRunner:
         self,
         progress_callback: Optional[Callable[[str, int], None]] = None,
         force: bool = False,
+        redo: Optional[set[str]] = None,
     ) -> Dict[str, Any]:
         """Run Morpheus Frame Director after CHR, or record a truthful block."""
         self._prepare_local_execution()
@@ -331,7 +348,7 @@ class LocalPipelineRunner:
         frame_operation = "generate_cinematic_frame"
         frame_reason = "CHR is complete; generate the first cinematic still from Story Context and authored dialogue before video."
         report = await self.frame_director.run(
-            progress_callback=progress_callback, force=force,
+            progress_callback=progress_callback, force=force, redo=redo,
             operation=frame_operation, tool_call_reason=frame_reason,
         )
         result = report.to_dict() if hasattr(report, "to_dict") else dict(report)
@@ -347,6 +364,7 @@ class LocalPipelineRunner:
         self,
         progress_callback: Optional[Callable[[str, int], None]] = None,
         force: bool = False,
+        redo: Optional[set[str]] = None,
     ) -> Dict[str, Any]:
         """Run Morpheus Video Director after accepted Frame Director output."""
         self._prepare_local_execution()
@@ -374,7 +392,7 @@ class LocalPipelineRunner:
         video_operation = "generate_dialogue_video"
         video_reason = "Frame Director completed a durable still; use it as the grounded start image for the Video Director."
         report = await self.video_director.run(
-            progress_callback=progress_callback, force=force,
+            progress_callback=progress_callback, force=force, redo=redo,
             operation=video_operation, tool_call_reason=video_reason,
         )
         result = report.to_dict() if hasattr(report, "to_dict") else dict(report)
@@ -447,16 +465,42 @@ class LocalPipelineRunner:
             if proc.returncode != 0:
                 raise LocalRunnerError(f"ffmpeg video stitch failed: {proc.stderr[:1000]}")
 
+        concat_list.unlink(missing_ok=True)
+
+        # Lay the project's audio tracks under the cut: the song (A1) and the
+        # voiceover (VO), with the music ducking under the voice.
+        from pipeline.media.audio_tracks import list_audio_tracks, mix_tracks_under_video
+
+        tracks = list_audio_tracks(self.project_dir)
+        if tracks:
+            if progress_callback:
+                progress_callback("Mixing " + " + ".join(t["track"] for t in tracks) + " under the cut...", 80)
+            mixed = out_path.with_name(out_path.stem + ".mixed.mp4")
+            mix_tracks_under_video(out_path, tracks, self.project_dir, mixed)
+            mixed.replace(out_path)
+
         result = {
             "ok": True,
             "clips_count": len(clip_files),
             "output_path": str(out_path),
             "size_bytes": out_path.stat().st_size,
+            "audio_tracks": [t["track"] for t in tracks],
         }
         self.project.update_phase("export", "completed", details=result)
         if progress_callback:
             progress_callback(f"Stitched {len(clip_files)} clips to {out_path.name}", 100)
         return result
+
+    def run_voiceover(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
+        """Render the approved voiceover script (ElevenLabs via Higgsfield) onto the VO track."""
+        from pipeline.media.voiceover import generate_voiceover
+
+        if progress_callback:
+            progress_callback("Recording the voiceover...", 20)
+        result = generate_voiceover(self.project_dir, authorized=self.media_authorized)
+        if progress_callback:
+            progress_callback(f"Voiceover ready ({result['track']['duration_sec']:.1f}s)", 100)
+        return {"ok": True, "track": result["track"], "model": result["model"], "quoted_credits": result["quoted_credits"]}
 
     async def run_full_pipeline(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
         """Run the ordered local Story Atom -> references -> directors sequence."""

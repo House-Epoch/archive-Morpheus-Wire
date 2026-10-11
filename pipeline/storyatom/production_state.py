@@ -159,16 +159,6 @@ def load_production_state(project_dir: Path | str) -> dict[str, Any]:
                     root,
                     exc,
                 )
-            try:
-                from persistence.runtime import schedule_graph_snapshot_sync
-
-                schedule_graph_snapshot_sync(root, reason="dialogue_audit_reconcile")
-            except Exception:  # noqa: BLE001 - reconciliation remains valid locally
-                LOGGER.warning(
-                    "production_state_dialogue_reconcile_sync_schedule_failed path=%s",
-                    root,
-                    exc_info=True,
-                )
         return state
     # A project without production state has rendered nothing yet. The v5
     # backfill that used to seed this from a translated graph was retired on

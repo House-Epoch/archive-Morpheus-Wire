@@ -17,6 +17,7 @@ from pipeline.directing.native_video_director import NativeVideoDirector
 from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
 from pipeline.directing.story_context import load_story_context, save_story_context
 from pipeline.handlers.models import CastImageInput, LocationGridInput
+from pipeline.media_style import lead_with_media_style_prefix, resolve_media_style_prefix
 
 
 _UPLOAD_LOCK = ("Identity lock: the supplied reference image is the only source of truth "
@@ -24,7 +25,7 @@ _UPLOAD_LOCK = ("Identity lock: the supplied reference image is the only source 
 
 
 def _authored_reference_prompt(role: str, cid: str, value: dict[str, Any], *, uploaded: bool = False,
-                               parent: dict[str, Any] | None = None) -> str:
+                               parent: dict[str, Any] | None = None, media_style: str | None = None) -> str:
     """File-first adaptation of the baseline reference prompt contract.
 
     Only Story Context-authored fields are admitted; world labels and renderer
@@ -56,7 +57,9 @@ def _authored_reference_prompt(role: str, cid: str, value: dict[str, Any], *, up
         "location_tour": "Empty location only; preserve established architecture and lighting across every cell.",
     }.get(role, "Preserve authored identity and continuity.")
     suffix = f" {_UPLOAD_LOCK}" if uploaded else ""
-    return f"Morpheus {role} reference. Preserve authored identity and continuity. {body} {constraint} Do not add labels, UI, watermarks, or invented entities.{suffix}".strip()
+    prompt = f"Morpheus {role} reference. Preserve authored identity and continuity. {body} {constraint} Do not add labels, UI, watermarks, or invented entities.{suffix}".strip()
+    # The project's style leads every reference too; live styles open with "live action".
+    return lead_with_media_style_prefix(prompt, resolve_media_style_prefix(None, media_style))
 
 
 def create_higgsfield_directors(project_dir: Path | str) -> dict[str, Any]:
@@ -116,7 +119,7 @@ class HiggsfieldReferenceDirector:
                 existing = cast.get("reference_image")
                 if existing and (self.project_dir / existing).is_file():
                     rendered.append(str(existing)); continue
-                text = _authored_reference_prompt("cast", cid, cast, uploaded=bool(cast.get("uploaded_base_identity")))
+                text = _authored_reference_prompt("cast", cid, cast, uploaded=bool(cast.get("uploaded_base_identity")), media_style=context.media_style)
                 output = await self.adapter.generate(CastImageInput(
                     cast_id=cid, prompt=text,
                     media_style=context.media_style, output_dir=self.project_dir,
@@ -129,7 +132,7 @@ class HiggsfieldReferenceDirector:
                 existing = prop.get("reference_image")
                 if existing and (self.project_dir / existing).is_file():
                     rendered.append(str(existing)); continue
-                text = _authored_reference_prompt("prop", cid, prop, uploaded=bool(prop.get("uploaded_base_identity")))
+                text = _authored_reference_prompt("prop", cid, prop, uploaded=bool(prop.get("uploaded_base_identity")), media_style=context.media_style)
                 output = await self.adapter.generate(CastImageInput(
                     cast_id=cid, prompt=text,
                     media_style=context.media_style, output_dir=self.project_dir,
@@ -142,7 +145,7 @@ class HiggsfieldReferenceDirector:
                 existing = location.get("reference_image")
                 if existing and (self.project_dir / existing).is_file():
                     rendered.append(str(existing)); continue
-                text = _authored_reference_prompt("location_tour", cid, location, uploaded=bool(location.get("uploaded_base_identity")))
+                text = _authored_reference_prompt("location_tour", cid, location, uploaded=bool(location.get("uploaded_base_identity")), media_style=context.media_style)
                 output = await self.adapter.generate(LocationGridInput(
                     location_id=cid, prompt=text,
                     output_dir=self.project_dir))

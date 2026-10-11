@@ -539,6 +539,68 @@ class MorpheusMCPServer:
             )
         )
 
+        # Tool 14: Inspect a clip before a surgical edit
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_inspect_video_for_edit",
+                description="Sample timestamped stills from a project clip (saved under review/) so you can see where a requested change appears, then pass exact seconds to morpheus_surgical_video_edit.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="video_path", type="string", description="Clip path inside the project.", required=True),
+                    MCPToolParameter(name="request", type="string", description="The creator's edit request, for the record.", required=False, default=""),
+                    MCPToolParameter(name="interval_sec", type="number", description="Seconds between stills (default 1.0, at most 30 stills).", required=False, default=1.0),
+                ],
+                handler=self._tool_inspect_video_for_edit,
+            )
+        )
+
+        # Tool 15: Word-for-word dialogue check with local Whisper
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_review_dialogue",
+                description="Transcribe a project clip with a local Whisper model and check every scripted line word for word. Reports missing or garbled lines; errors if no Whisper model is installed.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="video_path", type="string", description="Clip path inside the project.", required=True),
+                    MCPToolParameter(name="expected_lines", type="array", description="Scripted lines that must be heard.", required=True),
+                ],
+                handler=self._tool_review_dialogue,
+            )
+        )
+
+        # Tool 16-18: Audio — voices, voiceover (ElevenLabs via Higgsfield), master track
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_list_voices",
+                description="List the ElevenLabs voices available on the creator's Higgsfield account (name, id, type) for voiceover scripts.",
+                parameters=[],
+                handler=self._tool_list_voices,
+            )
+        )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_generate_voiceover",
+                description="Render a voiceover script (lines with voice names) with ElevenLabs Eleven v4 through the Higgsfield CLI and lay it on the project's VO track. Spends credits: needs explicit media authorization (in the studio chat, request approval instead).",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="script", type="array", description="Lines as 'Voice: text' strings, or plain text lines.", required=True),
+                ],
+                handler=self._tool_generate_voiceover,
+            )
+        )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_set_master_audio",
+                description="Make an audio file inside the project the master track A1: BPM bar slicing into 30s blocks, registered for the timeline and the final mix.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="audio_path", type="string", description="Audio file path inside the project.", required=True),
+                    MCPToolParameter(name="bpm", type="number", description="Tempo in beats per minute (default 120).", required=False, default=120.0),
+                ],
+                handler=self._tool_set_master_audio,
+            )
+        )
+
     def _resolve_local_project(self, project_id_or_path: str) -> Any | None:
         """Resolve a local project from directory path or project ID."""
         from pathlib import Path
@@ -610,22 +672,8 @@ class MorpheusMCPServer:
             }
 
         if not self.supabase_url or not self.supabase_key:
-            return {
-                "status": "mock",
-                "project_id": project_id,
-                "name": "The Long Way Home",
-                "status": "generating_assets",
-                "progress": 50,
-                "premise": "Two friends take the long scenic route home along a river at dusk.",
-                "cast": [
-                    {"name": "Mina", "role": "Lead", "age": 17, "traits": "Guarded, observant"},
-                    {"name": "Riko", "role": "Companion", "age": 17, "traits": "Candid, playful"},
-                ],
-                "locations": [
-                    {"name": "Quiet River Path", "setting": "Exterior", "mood": "Dusk, reflective water"},
-                ],
-                "active_jobs": [{"job_key": "production_prepare", "status": "running", "progress": 50}],
-            }
+            # Never invent a project: an unknown id is an error the agent can act on.
+            return {"error": f"Project not found on this computer: {project_id}"}
 
         import httpx
         headers = {"Authorization": f"Bearer {self.supabase_key}", "apikey": self.supabase_key}
@@ -704,6 +752,12 @@ class MorpheusMCPServer:
         stage = args["stage"]
         budget = args.get("budget_override_credits", 0)
 
+        if os.environ.get("MORPHEUS_DIRECTOR_CHAT") == "1":
+            # In the studio chat, stages run through the app so the creator sees
+            # progress and approves paid media. Ask for them with chat actions.
+            return {"status": "use_chat_action",
+                    "message": "End your reply with a morpheus-actions block: run_stage for world/scenes/shots/stitch, "
+                               "request_approval for references/frames/video."}
         local_proj = self._resolve_local_project(project_id)
         if local_proj is not None:
             from pipeline.local_runner import LocalPipelineRunner
@@ -745,14 +799,8 @@ class MorpheusMCPServer:
             except Exception as exc:
                 return {"status": "failed", "error": str(exc)}
 
-        return {
-            "status": "dispatched",
-            "project_id": project_id,
-            "stage": stage,
-            "budget_credits": budget,
-            "dispatch_command_id": f"mcp-cmd-{os.urandom(4).hex()}",
-            "summary": f"Pipeline stage '{stage}' dispatched successfully for project '{project_id}'.",
-        }
+        # Nothing was dispatched; report that instead of a fabricated receipt.
+        return {"status": "error", "error": f"Project not found on this computer: {project_id}", "budget_credits": budget}
 
     async def _tool_stream_realization(self, args: dict[str, Any]) -> dict[str, Any]:
         project_id = args["project_id"]
@@ -969,6 +1017,9 @@ class MorpheusMCPServer:
         end_sec = float(args["end_sec"])
         model_id = args.get("model_id", "seedance_2_5")
         dry_run = bool(args.get("dry_run", False))
+        if os.environ.get("MORPHEUS_DIRECTOR_CHAT") == "1" and not dry_run:
+            # Paid re-renders need the creator's approval; plan only from chat.
+            dry_run = True
         from pipeline.media.clip_edit import edit_node_clip
         try:
             res = edit_node_clip(
@@ -987,6 +1038,73 @@ class MorpheusMCPServer:
             }
         except Exception as e:
             return {"error": f"Surgical video edit failed: {e}"}
+
+    async def _tool_inspect_video_for_edit(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from pipeline.media.video_review import VideoReviewError, inspect_video_for_edit
+        try:
+            return await asyncio.to_thread(
+                inspect_video_for_edit, local_proj.root, args["video_path"], args.get("request", ""),
+                float(args.get("interval_sec", 1.0)))
+        except VideoReviewError as exc:
+            return {"error": str(exc)}
+
+    async def _tool_review_dialogue(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        lines = args.get("expected_lines") or []
+        if isinstance(lines, str):
+            lines = [line for line in lines.splitlines() if line.strip()]
+        from pipeline.media.video_review import VideoReviewError, review_dialogue
+        try:
+            return await asyncio.to_thread(review_dialogue, local_proj.root, args["video_path"], list(lines))
+        except VideoReviewError as exc:
+            return {"error": str(exc)}
+
+    async def _tool_list_voices(self, args: dict[str, Any]) -> dict[str, Any]:
+        from pipeline.media.voiceover import VoiceoverError, list_voices
+        try:
+            return {"voices": await asyncio.to_thread(list_voices)}
+        except VoiceoverError as exc:
+            return {"error": str(exc)}
+
+    async def _tool_generate_voiceover(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        lines = []
+        for raw in args.get("script") or []:
+            text = str(raw)
+            voice, sep, rest = text.partition(":")
+            lines.append({"voice": voice.strip(), "text": rest.strip()} if sep and len(voice) < 40 else {"text": text})
+        if os.environ.get("MORPHEUS_DIRECTOR_CHAT") == "1":
+            return {"status": "use_chat_action",
+                    "message": "Voiceover spends credits. End your reply with a request_approval action for stage "
+                               "'voiceover' carrying this script; the creator clicks Render."}
+        from pipeline.media.voiceover import VoiceoverError, generate_voiceover
+        try:
+            return await asyncio.to_thread(
+                generate_voiceover, local_proj.root, script=lines,
+                authorized=os.environ.get("MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED") == "1")
+        except VoiceoverError as exc:
+            return {"error": str(exc)}
+
+    async def _tool_set_master_audio(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from pathlib import Path
+        from pipeline.media.audio_tracks import AudioTrackError, set_master_audio
+        try:
+            track = await asyncio.to_thread(set_master_audio, local_proj.root, Path(args["audio_path"]),
+                                            bpm=float(args.get("bpm") or 120.0))
+            return {"status": "registered", "track": track["track"], "duration_sec": track["duration_sec"],
+                    "blocks": len(track.get("blocks") or [])}
+        except (AudioTrackError, FileNotFoundError) as exc:
+            return {"error": str(exc)}
 
     async def run_stdio(self) -> None:
         """Standard IO JSON-RPC loop for Claude Desktop, Grok, and Kimi MCP clients."""

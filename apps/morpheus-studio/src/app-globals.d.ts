@@ -1,7 +1,3 @@
-// Build-time defines surfaced via vite.config.ts -> `define`.
-// CONCURRENCY_ROADMAP E3.
-declare const __APP_COMMIT__: string;
-
 type LocalProjectInspection =
   | {
       outcome: 'ok';
@@ -14,42 +10,108 @@ type LocalProjectInspection =
     }
   | { outcome: 'missing' | 'invalid' | 'conflict'; path: string; error: string; file?: string };
 
+interface DirectorChatAttachment { name: string; path: string; kind: 'image' | 'audio' | 'video' | 'document' | 'file'; size?: number }
+interface DirectorChatTarget { id: string; label: string; kind: string; path?: string; thumb?: string }
+/** How a project's last pipeline stage ended in this app session. */
+type LocalRunOutcome = { run_id: string; stage: string; outcome: 'succeeded' | 'failed' | 'cancelled'; at: string; error: string | null };
+
+type DirectorChatAction =
+  | { type: 'update_brief'; name?: string; premise?: string; scope?: string; media_style?: string; look?: string; aspect_ratio?: string }
+  | { type: 'run_stage'; stage: 'world' | 'scenes' | 'shots' | 'stitch' }
+  | { type: 'set_cut'; moments: string[] }
+  | { type: 'set_master_audio'; path: string; track?: { track: string; name?: string; duration_sec?: number; blocks?: number } }
+  | { type: 'request_approval'; stage: 'references' | 'frames' | 'video' | 'voiceover'; title: string; summary: string; script?: { text: string; voice?: string }[]; redo?: string[] };
+interface DirectorChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'activity' | 'error';
+  content: string;
+  at: string;
+  model?: string;
+  effort?: string;
+  attachments?: DirectorChatAttachment[];
+  targets?: DirectorChatTarget[];
+  actions?: DirectorChatAction[];
+  replyTo?: string;
+}
+interface DirectorChatProvider {
+  providerId: 'claude' | 'codex' | 'agy' | 'grok' | 'kimi';
+  label: string;
+  installed: boolean;
+  path: string;
+  tools: boolean;
+  efforts: string[];
+  models: { modelId: string; label: string }[];
+}
+
+interface StoryModelOption { providerId: string; modelId: string; reasoningEffort: string }
+interface StoryModelConfig extends Partial<StoryModelOption> { configRevision?: number; options: StoryModelOption[] }
+
+interface EngineStatus {
+  engine: { ok: boolean; python: string; version: string | null; managed: boolean; error?: string };
+  packaged: boolean;
+  projectsDir: string;
+  settingsPath: string;
+}
+
+// settings.json is free-form and versioned by the engine; readers check each field.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type StudioSettings = Record<string, any>;
+
+/** The studio's bridge to this computer. Electron: electron/preload.cjs. Browser: src/main.tsx. */
 interface ElectronAPI {
   isElectron: boolean;
+  getPathForFile: (file: File) => string;
+  selectFiles: () => Promise<string[]>;
   selectDirectory: () => Promise<string | null>;
   openInExplorer: (path: string) => Promise<boolean>;
+
+  listLocalProjects: () => Promise<import('./types').WorkspaceSnapshot['project'][]>;
   readProject: (projectDir: string) => Promise<LocalProjectInspection>;
   getWorkspaceSnapshot: (projectDir: string) => Promise<import('./types').WorkspaceSnapshot>;
-  initProject: (options: { targetDir?: string; name?: string; scope?: string; style?: string; prompt?: string }) => Promise<any>;
-  runPipelineStage: (projectDir: string, stage: string, runId?: string, testModelOverride?: { providerId: string; modelId: string; reasoningEffort: string }, mediaAuthorized?: boolean) => Promise<any>;
-  getGlobalModelConfig: () => Promise<any>;
-  getOutlineRunState: (projectDir: string) => Promise<any>;
-  getLocalRunState: (projectDir: string) => Promise<{ project_id: string; phases: Record<string, {status: string; updated_at?: string | null; error?: string | null; details?: {run_id?: string}}>; active_run: {run_id: string; stage: string} | null }>;
-  setGlobalModelConfig: (selection: { expectedRevision: number; providerId: string; modelId: string; reasoningEffort: string }) => Promise<any>;
-  onGlobalModelConfigChanged: (callback: (config: any) => void) => () => void;
-  cancelOutlineRun: (runId: string) => Promise<any>;
-  getCredentials: () => Promise<Record<string, string>>;
-  saveCredentials: (creds: Record<string, string>) => Promise<{ ok: boolean; path: string }>;
-  listLocalProjects: () => Promise<any[]>;
-  getAdaptersStatus: (live?: boolean) => Promise<any>;
-  setPreferredLLM: (engine: string) => Promise<{ ok: boolean; preferred_engine?: string }>;
-  testLLM: (engine: string) => Promise<{ ok: boolean; message: string; latency_ms?: number; [key: string]: any }>;
-  configHiggsfieldMCP: (options: {
-    enabled?: boolean;
-    transport?: string;
-    command?: string;
-    endpoint?: string;
-    imageTool?: string;
-    videoTool?: string;
-  }) => Promise<{ ok: boolean; config: any }>;
-  testHiggsfieldMCP: () => Promise<{ connected: boolean; message: string; latency_ms?: number; tools?: string[] }>;
+  initProject: (options: { targetDir?: string; name?: string; scope?: string; style?: string; prompt?: string }) => Promise<{ ok: boolean; targetDir: string; root: string; error?: string }>;
+
+  chatModels: () => Promise<{ ok: boolean; providers: DirectorChatProvider[] }>;
+  chatHistory: (projectDir: string) => Promise<{ ok: boolean; messages: DirectorChatMessage[] }>;
+  chatAttach: (projectDir: string, files: string[]) => Promise<{ ok: boolean; attachments?: DirectorChatAttachment[]; error?: string }>;
+  chatUpload: (projectDir: string, items: { name: string; data: string }[]) => Promise<{ ok: boolean; attachments?: DirectorChatAttachment[]; error?: string }>;
+  chatSetCover: (projectDir: string, path: string) => Promise<{ ok: boolean; cover?: string; error?: string }>;
+  chatRecord: (projectDir: string, content: string, role?: 'activity' | 'error', stage?: string) => Promise<{ ok: boolean; message?: DirectorChatMessage }>;
+  chatSend: (request: {
+    projectDir: string; provider: string; model: string; effort: string; text: string;
+    attachments: DirectorChatAttachment[]; targets: DirectorChatTarget[]; continue?: boolean;
+  }) => Promise<{ ok: boolean; error?: string; user?: DirectorChatMessage; message?: DirectorChatMessage; actions?: DirectorChatAction[] }>;
+
+  /** Run one pipeline stage. Paid stages need `authorized`; `redo` re-renders existing frames or clips. */
+  runStage: (request: { projectDir: string; stage: string; authorized?: boolean; redo?: string[] }) => Promise<{ ok: boolean; run_id?: string; cancelled?: boolean }>;
+  getLocalRunState: (projectDir: string) => Promise<{ project_id: string; phases: Record<string, { status: string; updated_at?: string | null; error?: string | null }>; active_run: { run_id: string; stage: string } | null; last_run: LocalRunOutcome | null }>;
+  cancelStage: (runId: string) => Promise<{ ok: boolean; message?: string }>;
+  onPipelineProgress: (callback: (data: { event: string; message: string; percent: number }) => void) => () => void;
+  getStoryModel: () => Promise<StoryModelConfig>;
+  setStoryModel: (selection: StoryModelOption & { expectedRevision: number }) => Promise<StoryModelConfig>;
+
+  cliSetupRecipes: () => Promise<Record<string, { label: string; canInstall: boolean; canUpdate: boolean; canLogin: boolean }>>;
+  runCliSetup: (id: string, step: 'install' | 'update' | 'login') => Promise<{ ok: boolean; id: string; step: string; exitCode?: number | null; timedOut?: boolean }>;
+  testLLM: (engine: string) => Promise<{ ok: boolean; message: string; latency_ms?: number }>;
   getHiggsfieldCLIStatus: (live?: boolean) => Promise<HiggsfieldCLIStatus>;
   getHiggsfieldAccount: () => Promise<{ credits: number; subscription_plan_type?: string | null }>;
-  getHiggsfieldCost: (route?: string) => Promise<{ model: string; credits: number; approximate: boolean }>;
-  getHiggsfieldRoutes: () => Promise<Record<string, any>>;
+  getHiggsfieldRoutes: () => Promise<Record<string, HiggsfieldRoute>>;
   authorizeHiggsfieldCLI: () => Promise<HiggsfieldLoginStatus>;
   cancelHiggsfieldCLILogin: (sessionId: string) => Promise<HiggsfieldLoginStatus>;
-  onPipelineProgress: (callback: (data: { event: string; message: string; percent: number }) => void) => () => void;
+
+  getSettings: () => Promise<StudioSettings>;
+  saveSettings: (settings: StudioSettings) => Promise<{ ok: boolean; path?: string }>;
+  openSettingsFile: () => Promise<{ ok: boolean; path?: string; error?: string }>;
+  getEngineStatus: () => Promise<EngineStatus>;
+  setupEngine: () => Promise<{ ok: boolean; exitCode?: number | null }>;
+  restartApp: () => Promise<void>;
+}
+
+interface HiggsfieldRoute {
+  model: string;
+  display_name: string;
+  fallback?: string;
+  fallback_display_name?: string;
+  params?: Record<string, string | number>;
 }
 
 interface HiggsfieldLoginStatus {

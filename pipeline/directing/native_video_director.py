@@ -20,15 +20,14 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from pipeline.directing.story_context import (
-    StoryContext,
-    _resolve_cast_reference,
-    _resolve_location_reference,
-    _resolve_prop_reference,
-    load_story_context,
+from pipeline.directing.cut import select_events
+from pipeline.directing.event_location import (
+    describe_references, reference_plan, reference_timeline,
 )
+from pipeline.directing.story_text import entity_names, humanize, project_look
+from pipeline.media_style import resolve_media_style_prefix
+from pipeline.directing.story_context import StoryContext, load_story_context
 from pipeline.directing.visual_inspector import VideoInspectionResult, VisualInspector
-from pipeline.handlers import get_handler
 from pipeline.handlers.models import VideoClipInput
 
 logger = logging.getLogger("morpheus.directing.native_video_director")
@@ -92,41 +91,16 @@ class NativeVideoDirector:
 
         return None
 
-    def _select_ingredients(self, event: Dict[str, Any], context: StoryContext) -> List[Path]:
-        """Select visual reference ingredients for character and location likeness."""
-        references: List[Path] = []
-        seen: set[str] = set()
+    def _select_ingredients(self, event: Dict[str, Any], context: StoryContext,
+                            frame: Optional[Path] = None) -> List[Path]:
+        """The clip's references in order: its opening frame, the full tour of every
+        place it passes through, then everyone and everything in it."""
+        return [ref.path for ref in reference_plan(self.project_dir, context, event, frame=frame, full_locations=True)]
 
-        def _add(rel_or_abs: Optional[str]) -> None:
-            if not rel_or_abs:
-                return
-            p = self.project_dir / rel_or_abs if not Path(rel_or_abs).is_absolute() else Path(rel_or_abs)
-            if p.is_file() and str(p) not in seen:
-                seen.add(str(p))
-                references.append(p)
-
-        for c_id in event.get("cast_ids", []):
-            cast_data = context.cast.get(c_id, {})
-            ref_path = cast_data.get("reference_image") or _resolve_cast_reference(self.project_dir, c_id)
-            _add(ref_path)
-
-        loc_id = event.get("location_id")
-        if loc_id:
-            loc_data = context.locations.get(loc_id, {})
-            ref_path = loc_data.get("reference_image") or _resolve_location_reference(self.project_dir, loc_id)
-            _add(ref_path)
-
-        for p_id in event.get("prop_ids", []):
-            prop_data = context.props.get(p_id, {})
-            ref_path = prop_data.get("reference_image") or _resolve_prop_reference(self.project_dir, p_id)
-            _add(ref_path)
-
-        return references
-
-    def _calculate_duration(self, dialogue_text: str) -> int:
-        """Calculate optimal clip duration based on dialogue and action floor."""
+    def _calculate_duration(self, dialogue_text: str, beat: Optional[float] = None) -> int:
+        """Clip length: the agreed running time shared across the cut, or long enough for its dialogue."""
         if not dialogue_text.strip():
-            return 4  # Standard default clip duration
+            return int(round(min(max(beat, 3), 10))) if beat else 4
 
         # Floor at 3.0 words per second + 1.2s buffer
         words = len(dialogue_text.split())
@@ -138,12 +112,11 @@ class NativeVideoDirector:
         event: Dict[str, Any],
         context: StoryContext,
         prior_inspection: Optional[VideoInspectionResult] = None,
+        frame: Optional[Path] = None,
+        duration: float = 4,
     ) -> str:
         """Compose cinematic motion and camera direction for this clip."""
-        event_line = event.get("line", "").strip()
-        loc_id = event.get("location_id")
-        loc_name = context.locations.get(loc_id, {}).get("name", "scene")
-
+        event_line = humanize(event.get("line", ""), entity_names(context)).strip()
         camera_moves = [
             "Slow, controlled push-in toward the subject with subtle handheld stabilization.",
             "Subtle tracking dolly following the character's movement with atmospheric depth.",
@@ -152,7 +125,10 @@ class NativeVideoDirector:
         ]
         cam_dir = camera_moves[event.get("seq", 1) % len(camera_moves)]
 
+        look = project_look(self.project_dir)
         motion_parts = [
+            resolve_media_style_prefix(None, context.media_style).replace("film still", "shot"),
+            *([f"Look: {look}"] if look else []),
             f"Cinematic camera: {cam_dir}",
             f"Subject movement: {event_line}.",
             "Environmental motion: realistic physics, subtle atmospheric ambient drift, light reflections shifting realistically on surfaces.",
@@ -164,7 +140,10 @@ class NativeVideoDirector:
                 "Ensure smooth visual pacing and match cutting momentum."
             )
 
-        return " ".join(motion_parts)
+        # Name every reference by file and say when each one is on screen.
+        plan = reference_plan(self.project_dir, context, event, frame=frame, full_locations=True)
+        motion_parts += [describe_references(plan), reference_timeline(plan, float(duration))]
+        return " ".join(part for part in motion_parts if part)
 
     def _resolve_media_style(self, context_style: str = "", override: Optional[str] = None) -> str:
         """Resolve routing media style based on preference or context."""
@@ -285,11 +264,7 @@ class NativeVideoDirector:
         # 4. Generate replacement segment
         handler = self.handler
         if handler is None:
-            handler = get_handler(
-                "video_clip",
-                replicate_token=str(os.getenv("REPLICATE_API_TOKEN") or ""),
-                xai_key=str(os.getenv("XAI_API_KEY") or ""),
-            )
+            raise RuntimeError("No media handler is configured for this director.")
 
         repair_style = self._resolve_media_style(override=model_preference)
         repair_input = VideoClipInput(
@@ -367,6 +342,7 @@ class NativeVideoDirector:
         self,
         progress_callback: Optional[Callable[[str, int], None]] = None,
         force: bool = False,
+        redo: Optional[set[str]] = None,
         operation: str = "generate_dialogue_video",
         tool_call_reason: str = "Frame Director completed a durable still; generate video.",
     ) -> VideoDirectingReport:
@@ -376,13 +352,22 @@ class NativeVideoDirector:
         logger.info("Video Director tool call: %s", tool_call_reason)
         start_time = time.time()
         context = load_story_context(self.project_dir)
-        events = context.events
+        events = select_events(self.project_dir, context.events)  # the director's cut, or every moment
         total = len(events)
         report = VideoDirectingReport(total_events=total)
 
         if total == 0:
             logger.warning("No story events found in %s/story_context.json", self.project_dir)
             return report
+        # The agreed running time is shared evenly across the moments in the cut.
+        try:
+            from pipeline.local_media_state import agreed_video_duration_seconds
+            beat: Optional[float] = agreed_video_duration_seconds(self.project_dir) / total
+        except Exception:
+            beat = None
+        # Every clip is grounded in its locations; check them all before spending anything.
+        for event in events:
+            reference_plan(self.project_dir, context, event, full_locations=True)
 
         if progress_callback:
             progress_callback(f"Starting Native Video Directing for {total} clips...", 0)
@@ -390,11 +375,7 @@ class NativeVideoDirector:
         # Ensure video clip handler is initialized
         handler = self.handler
         if handler is None:
-            handler = get_handler(
-                "video_clip",
-                replicate_token=str(os.getenv("REPLICATE_API_TOKEN") or ""),
-                xai_key=str(os.getenv("XAI_API_KEY") or ""),
-            )
+            raise RuntimeError("No media handler is configured for this director.")
 
         prior_inspection: Optional[VideoInspectionResult] = None
 
@@ -421,7 +402,7 @@ class NativeVideoDirector:
                         compat_target.is_file() and compat_target.stat().st_size > 0
                     )
 
-                    if already_rendered and not force:
+                    if already_rendered and not force and cid not in (redo or ()):
                         active_file = canonical_target if canonical_target.is_file() else compat_target
                         rel_path = active_file.relative_to(self.project_dir).as_posix()
                         report.skipped.append(rel_path)
@@ -455,58 +436,37 @@ class NativeVideoDirector:
                         if txt:
                             dialogue_lines.append(f"{spk}: {txt}")
                     dialogue_text = "\n".join(dialogue_lines)
-                    duration = self._calculate_duration(dialogue_text)
+                    duration = self._calculate_duration(dialogue_text, beat)
 
                     # 3. Select reference ingredients
-                    references = self._select_ingredients(event, context)
+                    references = self._select_ingredients(event, context, frame=still_path)
 
                     # 4. Synthesize motion prompt with prior inspection memory
-                    motion_prompt = self._synthesize_motion_prompt(event, context, prior_inspection)
+                    motion_prompt = self._synthesize_motion_prompt(event, context, prior_inspection,
+                                                                   frame=still_path, duration=duration)
 
                     if progress_callback:
                         progress_callback(f"Directing motion & rendering clip #{seq}/{total} ({cid})...", percent)
 
                     # 5. Generate Video Clip
                     try:
-                        from pipeline.media.higgsfield_mcp_adapter import get_higgsfield_mcp_adapter
-                        mcp_adapter = get_higgsfield_mcp_adapter()
-                        produced_path = None
+                        clip_input = VideoClipInput(
+                            frame_id=cid,
+                            dialogue_text=dialogue_text,
+                            motion_prompt=motion_prompt,
+                            frame_image_path=still_path,
+                            reference_images=references,
+                            suggested_duration=duration,
+                            media_style=self._resolve_media_style(context.media_style),
+                            output_dir=self.project_dir,
+                        )
+                        output = await handler.generate(clip_input)
+                        produced = getattr(output, "video_path", None)
 
-                        if mcp_adapter.is_enabled():
-                            try:
-                                if progress_callback:
-                                    progress_callback(f"Rendering clip #{seq}/{total} via Higgsfield MCP subscription...", percent)
-                                await mcp_adapter.generate_video_clip(
-                                    prompt=motion_prompt,
-                                    frame_image_path=still_path,
-                                    references=references,
-                                    suggested_duration=duration,
-                                    media_style=self._resolve_media_style(context.media_style),
-                                    output_path=canonical_target,
-                                )
-                                produced_path = canonical_target
-                            except Exception as mcp_err:
-                                logger.warning("Higgsfield MCP video generation failed (%s), falling back to handler.", mcp_err)
-                                produced_path = None
+                        if not produced or not Path(produced).is_file():
+                            raise RuntimeError(f"Video generator returned no valid clip: {getattr(output, 'error', 'unknown error')}")
 
-                        if not produced_path:
-                            clip_input = VideoClipInput(
-                                frame_id=cid,
-                                dialogue_text=dialogue_text,
-                                motion_prompt=motion_prompt,
-                                frame_image_path=still_path,
-                                reference_images=references,
-                                suggested_duration=duration,
-                                media_style=self._resolve_media_style(context.media_style),
-                                output_dir=self.project_dir,
-                            )
-                            output = await handler.generate(clip_input)
-                            produced = getattr(output, "video_path", None)
-
-                            if not produced or not Path(produced).is_file():
-                                raise RuntimeError(f"Video generator returned no valid clip: {getattr(output, 'error', 'unknown error')}")
-
-                            produced_path = Path(produced).resolve()
+                        produced_path = Path(produced).resolve()
 
                         # Save to canonical and compat locations
                         if produced_path != canonical_target:

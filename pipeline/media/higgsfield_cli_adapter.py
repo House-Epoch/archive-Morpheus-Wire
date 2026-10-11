@@ -27,7 +27,21 @@ from pipeline.handlers.models import (
     VideoClipOutput,
 )
 from pipeline.media.higgsfield_ratios import select_reference_ratio
+from pipeline.media.higgsfield_routes import HIGGSFIELD_MEDIA_ROUTES
+from pipeline.directing.event_location import SEEDANCE_MAX_REFERENCES
 from pipeline.local_media_state import LocalMediaLedger, LocalMediaStateError, agreed_video_duration_seconds
+
+
+# Image quality by purpose. GPT Image defaults to "low"; Soul renders at 2k.
+IMAGE_QUALITY = {
+    "gpt_image_2_5": {"frame": "high", "reference": "medium"},
+    "text2image_soul_v2": {"frame": "2k", "reference": "2k"},
+}
+
+
+def quality_args(model: str, purpose: str) -> list[str]:
+    quality = IMAGE_QUALITY.get(model, {}).get(purpose)
+    return ["--quality", quality] if quality else []
 
 
 class HiggsfieldCLIAdapter:
@@ -38,13 +52,14 @@ class HiggsfieldCLIAdapter:
     persists the returned ``result_url`` into the caller's canonical path.
     """
 
-    cast_model = "gpt_image_2_5"  # ChatGPT Image 2.5 Flare
-    cast_model_fallback = "nano_banana_2.1"
-    comic_model = "chatgpt_sunburst"
+    # Model ids come from the route table so the UI, docs and adapter agree.
+    cast_model = HIGGSFIELD_MEDIA_ROUTES["base_image_edit"]["model"]
+    cast_model_fallback = HIGGSFIELD_MEDIA_ROUTES["base_image_edit"]["fallback"]
+    comic_model = HIGGSFIELD_MEDIA_ROUTES["comic_page"]["model"]
     prop_model = "z_image"
-    location_model = "text2image_soul_v2"
-    video_model = "seedance_2_5"
-    video_model_fallback = "grok_imagine"
+    location_model = HIGGSFIELD_MEDIA_ROUTES["initial_image"]["model"]
+    video_model = HIGGSFIELD_MEDIA_ROUTES["video"]["model"]
+    video_model_fallback = HIGGSFIELD_MEDIA_ROUTES["video"]["fallback"]
     video_resolution = "480p"
     video_bitrate = "standard"
 
@@ -74,7 +89,7 @@ class HiggsfieldCLIAdapter:
             return {"success": False, "message": "Higgsfield CLI executable not found."}
         try:
             # Non-blocking browser spawn
-            subprocess.Popen([binary, "login", "--browser"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            subprocess.Popen([binary, "auth", "login"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             return {
                 "success": True,
                 "status": "browser_launched",
@@ -85,7 +100,8 @@ class HiggsfieldCLIAdapter:
 
     @staticmethod
     def _run(binary: str, args: list[str], timeout: int = 20) -> subprocess.CompletedProcess:
-        return subprocess.run([binary, *args], capture_output=True, text=True,
+        # The CLI never needs input; an inherited pipe can make it wait forever.
+        return subprocess.run([binary, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
             encoding="utf-8", errors="replace", timeout=timeout, shell=False,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
 
@@ -279,7 +295,7 @@ class HiggsfieldCLIAdapter:
             references = [inp.base_image] if inp.base_image else []
             model = "gpt_image_2_5" if inp.base_image else os.getenv("MORPHEUS_HIGGSFIELD_CAST_MODEL", self.cast_model)
             ratio = select_reference_ratio("cast", self._supported_ratios(model))["selected"]
-            extra = ["--aspect_ratio", str(inp.aspect_ratio or ratio)]
+            extra = ["--aspect_ratio", str(inp.aspect_ratio or ratio), *quality_args(model, "reference")]
             if inp.base_image:
                 extra.insert(0, "flare")
                 extra.insert(0, "--variant")
@@ -291,7 +307,7 @@ class HiggsfieldCLIAdapter:
             except Exception as exc:
                 ledger.fail(job_key=f"cast:{inp.cast_id}:{destination.name}", error=str(exc))
                 raise
-            return CastImageOutput(success=True, model_used=self.cast_model, elapsed_s=payload["_elapsed_s"], cast_id=inp.cast_id, image_path=path)
+            return CastImageOutput(success=True, model_used=model, elapsed_s=payload["_elapsed_s"], cast_id=inp.cast_id, image_path=path)
         if isinstance(inp, LocationGridInput):
             destination = inp.output_dir / "locations" / f"{inp.location_id}_grid.png"
             references = [inp.base_image] if inp.base_image else []
@@ -309,7 +325,7 @@ class HiggsfieldCLIAdapter:
         if isinstance(inp, FrameInput):
             destination = inp.output_dir / "frames" / "composed" / f"{inp.frame_id}.png"
             ratio = select_reference_ratio("location", self._supported_ratios("gpt_image_2_5"))["selected"]
-            extra = ["--variant", "flare", "--aspect_ratio", str(ratio)]
+            extra = ["--variant", "flare", "--aspect_ratio", str(ratio), *quality_args("gpt_image_2_5", "frame")]
             ledger, quote = self._prepare_submission(model="gpt_image_2_5", prompt=inp.prompt, extra_args=extra, destination=destination, job_key=f"frame:{inp.frame_id}:{destination.name}")
             try:
                 payload = self._create_image_job(model="gpt_image_2_5", prompt=inp.prompt, references=inp.reference_images, extra_args=extra)
@@ -323,8 +339,12 @@ class HiggsfieldCLIAdapter:
             if not inp.frame_image_path or not inp.frame_image_path.is_file():
                 raise ValueError("Higgsfield video requires the accepted Frame Director image.")
             destination = inp.output_dir / "video" / "clips" / f"{inp.frame_id}.mp4"
+            # The opening frame leads; the plan's locations, cast and props follow, up to the model's limit.
+            references = list(dict.fromkeys([inp.frame_image_path, *inp.reference_images]))[:SEEDANCE_MAX_REFERENCES]
             args = ["--resolution", "480p", "--bitrate_mode", "standard", "--duration", str(inp.suggested_duration),
-                    "--mode", "omni_reference", "--image-references", str(inp.frame_image_path)]
+                    "--mode", "omni_reference"]
+            for reference in references:
+                args += ["--image-references", str(reference)]
             prompt = inp.motion_prompt.strip()
             if inp.dialogue_text.strip():
                 prompt = f"{prompt}\nSpoken dialogue: {inp.dialogue_text.strip()}"

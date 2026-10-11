@@ -3,10 +3,13 @@ import { useEffect, useState } from 'react';
 // Shared motion preference for the brand animations (AnimatedLogo in
 // MorpheusLogo.tsx, MorpheusRibbonAnimation). Both ribbons are decorative and
 // hold their opening pose instead of spinning when the OS asks for less
-// motion. Lives here rather than beside either component so importing it
-// doesn't break react-refresh's "components only" rule on those files.
+// motion — or when the studio's own "Reduce motion" setting is on. Lives here
+// rather than beside either component so importing it doesn't break
+// react-refresh's "components only" rule on those files.
 
 const REDUCE_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+const STUDIO_SETTING_KEY = 'morpheus.reduceMotion';
+const STUDIO_SETTING_EVENT = 'morpheus:motion-changed';
 
 function matcher(): MediaQueryList | null {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -15,9 +18,28 @@ function matcher(): MediaQueryList | null {
   return window.matchMedia(REDUCE_MOTION_QUERY);
 }
 
+/** The studio's own Reduce motion setting, independent of the OS preference. */
+export function studioReducedMotion(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(STUDIO_SETTING_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setStudioReducedMotion(reduce: boolean): void {
+  try {
+    if (reduce) localStorage.setItem(STUDIO_SETTING_KEY, '1');
+    else localStorage.removeItem(STUDIO_SETTING_KEY);
+  } catch {
+    // Storage may be unavailable; the OS preference still applies.
+  }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(STUDIO_SETTING_EVENT));
+}
+
 /** One-shot snapshot. Prefer `useReducedMotion` inside components. */
 export function prefersReducedMotion(): boolean {
-  return matcher()?.matches ?? false;
+  return (matcher()?.matches ?? false) || studioReducedMotion();
 }
 
 /**
@@ -32,13 +54,16 @@ export function useReducedMotion(): boolean {
 
   useEffect(() => {
     const mql = matcher();
-    if (!mql) return;
-    const onChange = () => setReduced(mql.matches);
+    const onChange = () => setReduced(prefersReducedMotion());
     // Re-read on mount: the preference can change between the useState
     // initialiser and the effect running.
     onChange();
-    mql.addEventListener('change', onChange);
-    return () => mql.removeEventListener('change', onChange);
+    mql?.addEventListener('change', onChange);
+    window.addEventListener(STUDIO_SETTING_EVENT, onChange);
+    return () => {
+      mql?.removeEventListener('change', onChange);
+      window.removeEventListener(STUDIO_SETTING_EVENT, onChange);
+    };
   }, []);
 
   return reduced;

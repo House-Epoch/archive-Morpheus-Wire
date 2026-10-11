@@ -2863,7 +2863,7 @@ def generate_theatrical_movie_cover(
                 "--out",
                 str(cover_path),
                 "--model",
-                "gpt_image_2_5" if "flare" in model_preference else "nano_banana_2.1",
+                "gpt_image_2_5" if "flare" in model_preference else "nano_banana_2_1",
             ]
             res = subprocess.run(cmd, cwd=project_dir, capture_output=True, text=True, timeout=120)
             if res.returncode == 0 and cover_path.is_file() and cover_path.stat().st_size >= MIN_VALID_SIZE:
