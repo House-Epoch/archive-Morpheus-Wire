@@ -124,6 +124,7 @@ _MUTATING_PROJECT_TOOLS = {
     "audio_sync_timeline",
     "surgical_video_edit",
     "ingest_dropbox_reference",
+    "tune_frame_anchor",
     # Media-Tools surface (pipeline.llm.media_tools_agent)
     "edit_frame",
     "regenerate_frame",
@@ -199,6 +200,9 @@ READ_TOOLS: list[dict[str, Any]] = [
     _tool("read_edit_ledger", "Recent Morpheus edits recorded for this project.", {"limit": _INT}),
     _tool("compile_30s_composite", "Aggregate Story Atom scene beats into continuous 30-second generations with explicit [MM:SS-MM:SS] markers, scene actions, dialogue delivery, camera transitions, and inline asset tags [loc_...png] [cast_...tag-name.png], pruning reference attachments to active window.", {"target_block_sec": {"type": "number"}}),
     _tool("check_cover_ingredients", "Check whether the project has gathered enough ingredients (title, premise, lead cast, key location, visual style) to generate a theatrical movie cover image.", {}),
+    _tool("render_catalog_pdf", "Build the 6-up reference catalog PDF (cast, wardrobe, locations, props, dropbox plates) so one document carries the visual roll call.", {}),
+    _tool("render_storyboard_pdf", "Build the rolling 8-up storyboard PDF from story moments, including pending stills, so scene flow can be read as one sequence.", {}),
+    _tool("get_shot_continuity", "Read the previous shot's concluding observation, posture, and eyeline so the next prompt can open on that ending.", {"frame_id": _STR}),
 ]
 
 WRITE_TOOLS: list[dict[str, Any]] = [
@@ -218,6 +222,7 @@ WRITE_TOOLS: list[dict[str, Any]] = [
     _tool("surgical_video_edit", "Multimodal surgical video touchpoint editor: inspect a video clip, isolate a segment with 0.5s handles, send through Seed Diffuse 2.5 (seedance_2_5) video-to-video for corrections (swapping actors, wardrobe changes, fixing errors), and re-splice into the video without re-rendering the whole clip, preserving Track A1 audio.", {"video_path": _STR, "output_path": _STR, "edit_instruction": _STR, "start_sec": {"type": "number"}, "end_sec": {"type": "number"}, "model_id": _STR, "dry_run": _BOOL}, ("video_path", "output_path", "edit_instruction", "start_sec", "end_sec")),
     _tool("ingest_dropbox_reference", "Ingest a user-provided image/audio reference into project, assign to a character or location or prop node, generate .tag-<slug>.png name label, and bypass base image generation.", {"file_path": _STR, "name": _STR, "ref_type": _STR, "target_node_id": _STR, "always_include": _BOOL}, ("file_path",)),
     _tool("generate_project_cover", "Generate a theatrical movie cover image (2:3 aspect ratio) once enough story ingredients are established, saving to reports/project_cover.png.", {"title": _STR, "tagline": _STR, "visual_prompt": _STR, "aspect_ratio": _STR, "force_regenerate": _BOOL}),
+    _tool("tune_frame_anchor", "Record a difference-first image edit for one keyframe still before any video of that shot. Leads with the media-style sentence and states what must stay. Does not spend credits; after approval, run edit_frame with the returned prompt.", {"frame_id": _STR, "instruction": _STR}, ("frame_id", "instruction")),
 ]
 
 CEREMONY_TOOLS: list[dict[str, Any]] = [
@@ -1521,6 +1526,29 @@ def make_project_tool_executor(
         _record("generate_project_cover", ["reports/project_cover.png"], {"result": res})
         return _dumps(res)
 
+    def _render_catalog_pdf() -> str:
+        from pipeline.directing.visual_memory import render_reference_catalog
+
+        return _dumps(render_reference_catalog(project_root))
+
+    def _render_storyboard_pdf() -> str:
+        from pipeline.directing.visual_memory import render_storyboard_document
+
+        return _dumps(render_storyboard_document(project_root))
+
+    def _get_shot_continuity(frame_id: str = "") -> str:
+        from pipeline.directing.visual_memory import read_shot_continuity
+
+        return _dumps(read_shot_continuity(project_root, frame_id or ""))
+
+    def _tune_frame_anchor(frame_id: str, instruction: str) -> str:
+        from pipeline.directing.visual_memory import compose_frame_anchor
+
+        res = compose_frame_anchor(project_root, frame_id, instruction)
+        if res.get("status") == "planned":
+            _record("tune_frame_anchor", [frame_id], {"plan": res})
+        return _dumps(res)
+
     tool_map: dict[str, Callable[..., Any]] = {
         "get_project_index": lambda **kw: _get_project_index(),
         "query_graph_database": lambda **kw: _query_graph_database(kw["node_type"], kw.get("filters"), kw.get("max_results")),
@@ -1573,6 +1601,10 @@ def make_project_tool_executor(
         "surgical_video_edit": lambda **kw: _surgical_video_edit(kw["video_path"], kw["output_path"], kw["edit_instruction"], float(kw["start_sec"]), float(kw["end_sec"]), str(kw.get("model_id", "seedance_2_5")), bool(kw.get("dry_run", False))),
         "ingest_dropbox_reference": lambda **kw: _ingest_dropbox_reference(kw["file_path"], kw.get("name"), str(kw.get("ref_type", "cast")), kw.get("target_node_id"), bool(kw.get("always_include", False))),
         "check_cover_ingredients": lambda **kw: _check_cover_ingredients(),
+        "render_catalog_pdf": lambda **kw: _render_catalog_pdf(),
+        "render_storyboard_pdf": lambda **kw: _render_storyboard_pdf(),
+        "get_shot_continuity": lambda **kw: _get_shot_continuity(str(kw.get("frame_id") or "")),
+        "tune_frame_anchor": lambda **kw: _tune_frame_anchor(str(kw.get("frame_id") or ""), str(kw.get("instruction") or "")),
         "generate_project_cover": lambda **kw: _generate_project_cover(
             title=kw.get("title"),
             tagline=kw.get("tagline"),

@@ -227,6 +227,57 @@ def test_a_stopped_stage_reaches_the_director_but_turn_errors_do_not(project: Pa
     assert "did not answer" not in prompt
 
 
+def test_generate_cover_action_is_local_and_once(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert chat.validate_actions([
+        {"type": "generate_cover"},
+        {"type": "generate_cover", "force": True},
+        {"type": "generate_cover", "force": "yes"},
+    ]) == [{"type": "generate_cover"}, {"type": "generate_cover", "force": True}, {"type": "generate_cover"}]
+    with pytest.raises(chat.DirectorChatError):
+        chat.apply_generate_cover(project)
+
+    def fake_gen(root: Path, **kwargs: object) -> dict[str, str]:
+        assert kwargs.get("allow_remote") is False
+        dest = root / "reports" / "project_cover.png"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"\x89PNG\r\n" + b"x" * 32)
+        return {"cover_path": "reports/project_cover.png"}
+
+    monkeypatch.setattr("pipeline.project_cover.check_cover_ingredients", lambda root: {"ready": True, "score": 0.8, "message": "ready"})
+    monkeypatch.setattr("pipeline.project_cover.generate_theatrical_movie_cover", fake_gen)
+    stamped = chat.apply_generate_cover(project)
+    assert stamped["cover"] == "reports/project_cover.png"
+    assert chat.apply_generate_cover(project)["skipped"] == "present"
+    assert "skipped" not in chat.apply_generate_cover(project, force=True)
+
+
+def test_first_dropped_song_becomes_track_a1(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr("pipeline.media.audio_tracks.list_audio_tracks", lambda root: [])
+
+    def fake_set(root: Path, source: Path, bpm: float = 120.0) -> dict[str, object]:
+        calls.append(Path(source).as_posix())
+        return {"track": "A1", "name": "song.mp3", "blocks": [1]}
+
+    monkeypatch.setattr("pipeline.media.audio_tracks.set_master_audio", fake_set)
+    track = chat.adopt_dropped_audio(project, [{"kind": "audio", "path": "references/dropbox/song.mp3"}])
+    assert track is not None and track["name"] == "song.mp3"
+    assert calls[0].endswith("references/dropbox/song.mp3")
+    assert any("Track A1" in m["content"] for m in chat.history(project))
+    monkeypatch.setattr("pipeline.media.audio_tracks.list_audio_tracks", lambda root: [{"track": "A1"}])
+    assert chat.adopt_dropped_audio(project, [{"kind": "audio", "path": "references/dropbox/other.mp3"}]) is None
+    assert len(calls) == 1
+
+
+def test_director_prompt_states_cover_style_and_continuity(project: Path) -> None:
+    prompt = chat.system_prompt()
+    assert "generate_cover" in prompt
+    assert "media-style sentence" in prompt
+    context = chat.project_context(project)
+    assert "Media style prefix" in context
+    assert "Movie cover:" in context
+
+
 def test_brief_records_the_agreed_running_time(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from pipeline.local_media_state import agreed_video_duration_seconds
 

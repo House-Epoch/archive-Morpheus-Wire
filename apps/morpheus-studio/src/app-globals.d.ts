@@ -20,6 +20,7 @@ type DirectorChatAction =
   | { type: 'run_stage'; stage: 'world' | 'scenes' | 'shots' | 'stitch' }
   | { type: 'set_cut'; moments: string[] }
   | { type: 'set_master_audio'; path: string; track?: { track: string; name?: string; duration_sec?: number; blocks?: number } }
+  | { type: 'generate_cover'; force?: boolean; cover?: string; score?: number; skipped?: string }
   | { type: 'request_approval'; stage: 'references' | 'frames' | 'video' | 'voiceover'; title: string; summary: string; script?: { text: string; voice?: string }[]; redo?: string[] };
 interface DirectorChatMessage {
   id: string;

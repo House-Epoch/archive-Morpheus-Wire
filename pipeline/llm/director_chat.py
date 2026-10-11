@@ -348,6 +348,28 @@ def project_context(root: Path) -> str:
     counts = _media_counts(root)
     lines.append("Media on disk: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
     try:
+        from pipeline.media_style import resolve_media_style_prefix
+
+        prefix = resolve_media_style_prefix(None, str(manifest.get("media_style") or ""))
+        lines.append("Media style prefix (lead every new picture with this, then the shot): " + prefix.strip())
+    except Exception:
+        pass
+    try:
+        from pipeline.project_cover import check_cover_ingredients
+
+        cover = check_cover_ingredients(root)
+        present = _existing_cover(root)
+        lines.append(
+            f"Movie cover: score {cover.get('score')}/1.0"
+            + (" ready" if cover.get("ready") else f" missing {', '.join(cover.get('missing') or ['ingredients'])}")
+            + (f"; file {present}" if present else "; no poster file yet")
+        )
+    except Exception:
+        pass
+    for label, rel in (("Reference catalog", "references/catalog.pdf"), ("Storyboard PDF", "frames/storyboard.pdf")):
+        if (root / rel).is_file():
+            lines.append(f"{label}: {rel}")
+    try:
         from pipeline.media.audio_tracks import list_audio_tracks
 
         tracks = list_audio_tracks(root)
@@ -382,6 +404,9 @@ Your job:
 - Pick the scope that matches the piece; the story is written to that length. short_story is a short film. A trailer usually gets a voiceover; a music video gets the creator's song as master track A1 (set_master_audio).
 - Once there is enough to work with, move the project forward yourself. Do not wait to be told which stage comes next.
 - When the creator points at media (listed under "Pointing at"), treat it as the subject of their message.
+- Picture prompts lead with the media-style sentence in the project context. Never substitute the style slug. Lighting, palette, and time of day stay in the scene, not in that sentence.
+- When the question is about sequence, gaps, or what a shot should match, use the storyboard and catalog paths in the context. Open a new shot on the previous shot's ending when a continuity line is present.
+- Tune a keyframe still before asking to render video of that moment. A still edit is cheaper than a clip, and the still is the video model's first frame.
 - Never claim a stage has run or media exists unless the context or an activity line says so.
 
 To make the studio act, end your reply with exactly one fenced block:
@@ -391,7 +416,8 @@ To make the studio act, end your reply with exactly one fenced block:
 Actions:
 - {"type": "update_brief", "name"?: str, "premise"?: str, "scope"?: "film"|"short_story"|"trailer"|"music_video"|"comic", "media_style"?: one of STYLE_IDS, "look"?: str (free description of mood, palette, camera), "aspect_ratio"?: "16:9"|"9:16"|"2:3"|"1:1"|"4:3", "duration_sec"?: number (the running time the creator agreed to; video renders need it)}
 - {"type": "run_stage", "stage": "world"|"scenes"|"shots"|"stitch"}  free authoring stages; they start right away. world = extract cast, locations, props and the story outline.
-- {"type": "set_master_audio", "path": str}  make a song in the project (e.g. a dropped track under references/dropbox/) the master track A1; it sets the pacing.
+- {"type": "set_master_audio", "path": str}  make a song in the project (e.g. a dropped track under references/dropbox/) the master track A1; it sets the pacing. A dropped song with no A1 yet is registered automatically; use this when they want a different file to drive the cut.
+- {"type": "generate_cover"}  stamp the 2:3 shelf poster once the context says the movie cover is ready and no cover file is present. Add "force": true only when the creator asks for a new poster. This stamps local art and does not spend credits.
 - {"type": "set_cut", "moments": [str]}  the story moment ids that get frames and video, in story order. Set it before asking for frames: a trailer or short piece needs only its strongest beats (about one 5-second clip each, sized to the target length or the A1 song).
 - {"type": "request_approval", "stage": "references"|"frames"|"video", "title": str, "summary": str}  paid media; the creator sees a card and decides. Say in the summary how many frames or clips it will make. Frames and clips that exist are kept; to make them again (the creator wants changes, or they came out wrong) add "redo": [moment ids] or "redo": "all".
 - {"type": "request_approval", "stage": "voiceover", "title": str, "summary": str, "script": [{"text": str, "voice": str}]}  a voiceover (ElevenLabs) laid over the story as track VO. Write tight lines; pick voices from "Voiceover voices".
@@ -492,6 +518,11 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 valid.append({"type": kind, "moments": moments[:60]})
         elif kind == "set_master_audio" and isinstance(action.get("path"), str) and attachment_kind(action["path"]) == "audio":
             valid.append({"type": kind, "path": action["path"].strip()})
+        elif kind == "generate_cover":
+            item: dict[str, Any] = {"type": kind}
+            if action.get("force") is True:
+                item["force"] = True
+            valid.append(item)
         elif kind == "request_approval" and action.get("stage") in PAID_STAGES:
             item = {"type": kind, "stage": action["stage"],
                     "title": _clip(str(action.get("title") or f"Render {action['stage']}"), 120),
@@ -510,6 +541,53 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     continue  # A voiceover card without lines has nothing to approve.
             valid.append(item)
     return valid
+
+
+def _existing_cover(root: Path) -> str | None:
+    for rel in ("project_cover.png", "reports/project_cover.png"):
+        path = root / rel
+        if path.is_file() and path.stat().st_size > 0:
+            return rel
+    return None
+
+
+def apply_generate_cover(root: Path, *, force: bool = False) -> dict[str, Any]:
+    """Stamp the 2:3 shelf poster once ingredients are ready. Local art only."""
+    from pipeline.project_cover import check_cover_ingredients, generate_theatrical_movie_cover
+
+    root = _require_project(root)
+    check = check_cover_ingredients(root)
+    if not check.get("ready"):
+        raise DirectorChatError(str(check.get("message") or "Cover ingredients are not ready."))
+    existing = _existing_cover(root)
+    if existing and not force:
+        return {"cover": existing, "score": check.get("score"), "skipped": "present"}
+    result = generate_theatrical_movie_cover(root, force_regenerate=True, allow_remote=False)
+    return {"cover": result.get("cover_path") or "reports/project_cover.png", "score": check.get("score")}
+
+
+def adopt_dropped_audio(root: Path, attachments: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    """First dropped song becomes Track A1. Later drops stay in the dropbox."""
+    audios = [a for a in attachments or [] if a.get("kind") == "audio" and isinstance(a.get("path"), str)]
+    if not audios:
+        return None
+    from pipeline.media.audio_tracks import list_audio_tracks, set_master_audio
+
+    try:
+        if any(t.get("track") == "A1" for t in list_audio_tracks(root)):
+            return None
+    except Exception:
+        return None
+    try:
+        track = set_master_audio(root, Path(audios[0]["path"]))
+    except Exception as exc:
+        record(root, "activity", f"Dropped audio stayed in the dropbox. It is not Track A1 yet: {_clip(str(exc), 220)}")
+        return None
+    record(
+        root, "activity",
+        f"Dropped audio is Track A1 ({track.get('name') or 'master'}).",
+    )
+    return track
 
 
 def apply_brief(root: Path, action: dict[str, Any]) -> None:
@@ -626,6 +704,8 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
     label = f"{provider.label}" + (f" · {dict(provider.models).get(model)}" if model else "")
     user = None if continue_turn else record(
         root, "user", (text or "").strip(), attachments=attachments or [], targets=targets or [])
+    if not continue_turn:
+        adopt_dropped_audio(root, attachments)
     budget = STDIN_CONTEXT_CHARS if provider.stdin_prompt else ARGV_CONTEXT_CHARS
     prompt = build_prompt(root, history(root), budget)
     images = [root / a["path"] for a in attachments or [] if a.get("kind") == "image"]
@@ -656,6 +736,8 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
                 track = set_master_audio(root, Path(action["path"]))
                 action["track"] = {"track": track["track"], "name": track.get("name"),
                                    "duration_sec": track.get("duration_sec"), "blocks": len(track.get("blocks") or [])}
+            elif action["type"] == "generate_cover":
+                action.update(apply_generate_cover(root, force=bool(action.get("force"))))
             elif action["type"] == "request_approval" and action["stage"] == "voiceover":
                 from pipeline.media.voiceover import list_voices, resolve_voices, save_pending_script
 

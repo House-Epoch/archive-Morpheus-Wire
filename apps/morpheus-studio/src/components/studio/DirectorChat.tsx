@@ -241,7 +241,7 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
   // After a stage stops the director gets one turn to recover; a second stop in
   // a row waits for the creator instead of looping.
   const handleActions = useCallback(async (actions: DirectorChatAction[] = [], recovering = false) => {
-    if (actions.some((a) => a.type === 'update_brief' || a.type === 'set_master_audio' || a.type === 'set_cut')) {
+    if (actions.some((a) => a.type === 'update_brief' || a.type === 'set_master_audio' || a.type === 'set_cut' || a.type === 'generate_cover')) {
       window.dispatchEvent(new Event('morpheus:local-outline-accepted-change'));
     }
     const stage = actions.find((a): a is Extract<DirectorChatAction, { type: 'run_stage' }> => a.type === 'run_stage');

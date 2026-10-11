@@ -13,7 +13,7 @@ Morpheus Wire v2 is a chat-driven local studio. One running conversation per pro
 - **Actions, not claims**: the director ends a reply with a fenced `morpheus-actions` block:
   - `update_brief` — name, premise, scope, style id, free-text look, aspect ratio (applied immediately).
   - `run_stage` — free authoring stages `world`, `scenes`, `shots`, `stitch`; the app runs them with live progress and hands the result back for the next turn.
-  - `generate_cover` — generates official 2:3 project cover poster once ingredients threshold (premise, tone, cast, location) is satisfied.
+  - `generate_cover` — stamps the official 2:3 shelf poster once the ingredient score is ready. The chat path writes local poster art and does not spend credits. A dropped song with no master yet is registered as Track A1 before the director replies.
   - `set_master_audio` — designates an ingested track as Master Track A1 to drive pacing and cut rhythm.
   - `set_cut` — authoritative moment sequencing before shot framing.
   - `request_approval` — paid media stages `references`, `frames`, `video`, `voiceover`; the creator sees a card and clicks **Render**. Paid generation never starts without that click (`--authorize-media`).

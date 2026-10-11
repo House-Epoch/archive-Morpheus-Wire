@@ -69,6 +69,9 @@ def test_every_morpheus_read_tool_runs_against_the_shared_fixture(tmp_path: Path
         "read_edit_ledger": {"limit": 10},
         "compile_30s_composite": {"target_block_sec": 30.0},
         "check_cover_ingredients": {},
+        "render_catalog_pdf": {},
+        "render_storyboard_pdf": {},
+        "get_shot_continuity": {"frame_id": "frame_0001"},
     }
     offered = {str(spec["name"]) for spec in READ_TOOLS}
     assert set(arguments) == offered

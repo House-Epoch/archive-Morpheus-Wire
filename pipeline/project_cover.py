@@ -2701,6 +2701,10 @@ def check_cover_ingredients(project_dir: Path) -> dict[str, Any]:
         premise = skeleton_md[:400].strip()
     elif creative_md:
         premise = creative_md[:400].strip()
+    if not premise:
+        raw_prompt = project_dir / "source" / "raw_prompt.txt"
+        if raw_prompt.is_file():
+            premise = raw_prompt.read_text(encoding="utf-8").strip()[:400]
 
     cast_members: list[dict[str, Any]] = []
     locations: list[dict[str, Any]] = []
@@ -2804,6 +2808,7 @@ def generate_theatrical_movie_cover(
     aspect_ratio: str = "2:3",
     model_preference: str = "chatgpt_image_2_5_flare",
     force_regenerate: bool = True,
+    allow_remote: bool = True,
 ) -> dict[str, Any]:
     """Generate a theatrical movie cover (2:3 aspect ratio) and write reports/project_cover.png."""
     project_dir = Path(project_dir).resolve()
@@ -2851,7 +2856,7 @@ def generate_theatrical_movie_cover(
 
     skills_dir = project_cover_skills_dir()
     sw_fresh = skills_dir / "sw_fresh_generation"
-    if sw_fresh.is_file() and os.environ.get("SW_SERVER_URL"):
+    if allow_remote and sw_fresh.is_file() and os.environ.get("SW_SERVER_URL"):
         try:
             cmd = [
                 sys.executable,

@@ -600,6 +600,49 @@ class MorpheusMCPServer:
                 handler=self._tool_set_master_audio,
             )
         )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_render_catalog_pdf",
+                description="Build the 6-up reference catalog PDF of active cast, location, prop, and dropbox plates.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                ],
+                handler=self._tool_render_catalog_pdf,
+            )
+        )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_render_storyboard_pdf",
+                description="Build the rolling 8-up storyboard PDF, including pending stills.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                ],
+                handler=self._tool_render_storyboard_pdf,
+            )
+        )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_get_shot_continuity",
+                description="Read the previous shot's concluding observation so the next prompt can open on that ending.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="frame_id", type="string", description="Frame or moment id. Empty uses the latest inspection.", required=False, default=""),
+                ],
+                handler=self._tool_get_shot_continuity,
+            )
+        )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_tune_frame_anchor",
+                description="Record a difference-first keyframe edit before video. Does not spend credits.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="frame_id", type="string", description="Frame id whose still is the anchor.", required=True),
+                    MCPToolParameter(name="instruction", type="string", description="What changes, in the opening words.", required=True),
+                ],
+                handler=self._tool_tune_frame_anchor,
+            )
+        )
 
     def _resolve_local_project(self, project_id_or_path: str) -> Any | None:
         """Resolve a local project from directory path or project ID."""
@@ -986,6 +1029,34 @@ class MorpheusMCPServer:
             }
         except Exception as e:
             return {"error": f"Audio sync failed: {e}"}
+
+    async def _tool_render_catalog_pdf(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from pipeline.directing.visual_memory import render_reference_catalog
+        return render_reference_catalog(local_proj.root)
+
+    async def _tool_render_storyboard_pdf(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from pipeline.directing.visual_memory import render_storyboard_document
+        return render_storyboard_document(local_proj.root)
+
+    async def _tool_get_shot_continuity(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from pipeline.directing.visual_memory import read_shot_continuity
+        return read_shot_continuity(local_proj.root, str(args.get("frame_id") or ""))
+
+    async def _tool_tune_frame_anchor(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from pipeline.directing.visual_memory import compose_frame_anchor
+        return compose_frame_anchor(local_proj.root, str(args.get("frame_id") or ""), str(args.get("instruction") or ""))
 
     async def _tool_compile_30s_composite(self, args: dict[str, Any]) -> dict[str, Any]:
         project_id = args["project_path_or_id"]
