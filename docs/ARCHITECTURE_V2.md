@@ -13,32 +13,40 @@ Morpheus Wire v2 is a chat-driven local studio. One running conversation per pro
 - **Actions, not claims**: the director ends a reply with a fenced `morpheus-actions` block:
   - `update_brief` — name, premise, scope, style id, free-text look, aspect ratio (applied immediately).
   - `run_stage` — free authoring stages `world`, `scenes`, `shots`, `stitch`; the app runs them with live progress and hands the result back for the next turn.
-  - `request_approval` — paid media stages `references`, `frames`, `video`; the creator sees a card and clicks **Render**. Paid generation never starts without that click (`--authorize-media`).
+  - `generate_cover` — generates official 2:3 project cover poster once ingredients threshold (premise, tone, cast, location) is satisfied.
+  - `set_master_audio` — designates an ingested track as Master Track A1 to drive pacing and cut rhythm.
+  - `set_cut` — authoritative moment sequencing before shot framing.
+  - `request_approval` — paid media stages `references`, `frames`, `video`, `voiceover`; the creator sees a card and clicks **Render**. Paid generation never starts without that click (`--authorize-media`).
 - **CLI surface**: `python -m cli.morpheus_cli chat models|history|attach|cover|record|send`.
 - **Desktop/browser bridge**: `apps/morpheus-studio/electron/director-chat.cjs` is shared by the Electron main process and the Vite local-dev bridge (`/local-dev-ipc`), so the browser build exercises the same path.
 
 ## Core Operational Doctrines
 
-### 1. Conversational Intake (no scope lock)
+### 1. Conversational Intake & Cover Generation (no scope lock)
 - The onboarding scope wizard is retired. New projects start as `film` and the director records the real scope (`film`, `short_story`, `comic`, `trailer`) through `update_brief` as the conversation settles it.
 - **Wave 0–3.5 Continuity**: Story Atom Waves 0 through 3.5 run identically regardless of scope; only Wave 4 branches by deliverable.
+- **Movie Cover Generation in Chat**: As soon as sufficient ingredients are established in conversation, the Director proactively triggers `generate_cover` (`pipeline/project_cover.py`), establishing the project poster on the studio shelf.
 - Music video is not yet a pipeline scope; it is described in the brief and produced through the trailer/film path.
 
 ### 2. DropBox Intake & Direct Assignment
 - Files dropped or attached in the chat land in `<project>/references/dropbox/` (`director_chat.attach`) and are listed in every turn's context.
 - `core.visual_references.ingest_user_reference` binds user references to Story Atom nodes with `bypass_generation: True`.
 
-### 3. Name Tagging Doctrine
-- `core.visual_references.render_name_label` uses FFmpeg to burn `'<CharacterName>'` top-right (`box=1:boxcolor=white:boxborderw=14:x=w-tw-34:y=34`) onto a `.tag-<slug>.png` copy. Original uploads are never modified.
-- Generated cast sheets append: `, top right corner, black text, written in apostrophes, '<Name>', with white background label`.
+### 3. Name Tagging & Media Style Prefix Doctrines
+- **Name Tagging**: `core.visual_references.render_name_label` uses FFmpeg to burn `'<CharacterName>'` top-right (`box=1:boxcolor=white:boxborderw=14:x=w-tw-34:y=34`) onto a `.tag-<slug>.png` copy. Original uploads are never modified. Generated cast sheets append: `, top right corner, black text, written in apostrophes, '<Name>', with white background label`.
+- **Media Style Prefix**: Every frame and video prompt leads verbatim with `pipeline/media_style.py::resolve_media_style_prefix` across 11 canonical styles, scrubbed of scene-content leakages.
 
-### 4. Audio Driving Source, Bar Slicing & Waveform Sync
+### 4. Visual Memory Grids & Anchor-First Stills
+- **Multi-Up PDF Gridding**: 6-up Reference Catalog and rolling 8-up Storyboard PDFs feed vision LLMs complete visual memory across the timeline without hitting single-image API limits.
+- **Anchor-First Tuning Loop**: Creators lock composition and lighting on cheap blocking stills (`tune_frame_still`) before video generation; the approved still conditions video as `frame_image_path`.
+
+### 5. Audio Driving Source, Bar Slicing & Waveform Sync
 - `pipeline/media/audio_sync.py`: `register_master_audio` (track A1), `auto_slice_timeline_audio` (BPM and bar slicing into 30s blocks), and FFT onset fingerprinting with cross-correlation (`compute_audio_fingerprint`, `best_lag`, `nearest_peak`).
 
-### 5. 30-Second Timestamped Composite Clips
+### 6. 30-Second Timestamped Composite Clips
 - `pipeline/media/composite_prompt.py` (`compile_30s_composite_prompts`) aggregates beats into 30-second blocks formatted as `[00:00-00:08] SCENE: ... TRANSITION: ... [loc_...png] [cast_...tag-name.png]` with per-window reference budgets.
 
-### 6. Video Inspection, Surgical Edits & Dialogue Review
+### 7. Video Inspection, Surgical Edits & Dialogue Review
 - **Inspection**: `pipeline/media/video_review.py::inspect_video_for_edit` samples timestamped stills under `review/` so the multimodal director can pick exact seconds and the surface to change.
 - **Surgical edit**: `pipeline/media/clip_edit.py` — `plan_edit_segment` adds 0.5s handles, `cut_segment` crops, Seedance 2.5 (`seedance_2_5`, video-to-video) re-renders only the piece, `splice_segment` reinserts it and preserves track A1. From the chat, edits are planned (dry run) until the creator approves spending.
 - **Dialogue**: `video_review.review_dialogue` transcribes with a local Whisper model (`faster-whisper` or `openai-whisper`) and checks each scripted line word for word. Without Whisper installed it reports that instead of passing.
