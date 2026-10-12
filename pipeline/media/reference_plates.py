@@ -37,6 +37,9 @@ from pipeline.media.reference_determinism import is_reference_satisfied
 from pipeline.media_style import resolve_media_style_prefix
 
 NAME_TAG = ", top right corner, black text, written in apostrophes, '{name}', with white background label"
+# Live action: descriptive words about age and weathering must read as a real person, not exaggerated.
+REAL_PERSON = ("A real person photographed on set: natural human proportions, realistic skin tone and texture, "
+               "a believable face; never a caricature, sculpture, puppet or figurine")
 TOUR_ROWS = ("wide", "medium", "close")
 TOUR_ANGLES = ("high", "eye", "low")
 STYLE_NOTE = ("The image stamped STYLE REFERENCE is a palette, light and texture guide only: "
@@ -138,6 +141,7 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
     """Every plate in render order: first images before the edits made from them."""
     style = resolve_media_style_prefix(None, context.media_style)
     direction = notes(root)
+    live = style.lower().startswith("live action")
     landmarks = _landmarks(context)
     plates: list[Plate] = []
 
@@ -154,7 +158,8 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
                          "arms relaxed at the sides, head to feet in frame", cast.get("description"),
                          age.get("face"), age.get("build"), age.get("height"), age.get("hair") or cast.get("hair"),
                          f"eyes {cast['eyes']}" if cast.get("eyes") else "", f"skin {cast['skin']}" if cast.get("skin") else "",
-                         age.get("marks"), f"Fully clothed, wearing {clothing}", direction.get(cid),
+                         age.get("marks"), f"Fully clothed, wearing {clothing}", REAL_PERSON if live else "",
+                         direction.get(cid),
                          "Even soft light, plain light-grey studio background, no other people, no props")
             + NAME_TAG.format(name=name)))
         for age_id, other in ages[1:]:

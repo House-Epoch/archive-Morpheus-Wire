@@ -122,6 +122,7 @@ def test_people_are_clothed_and_a_named_landmark_is_shared(tmp_path: Path) -> No
     plates = {p.cid: p for p in plan_plates(tmp_path, ctx)}
     runner = plates["cast_runner"].prompt
     assert "standing upright" in runner and "Fully clothed" in runner and "a yellow oilskin coat" in runner
+    assert "never a caricature" in runner  # live-action style
     order = [p.cid for p in plan_plates(tmp_path, ctx)]
     assert order.index("loc_tower") < order.index("loc_rocks")
     assert plates["loc_rocks"].base == tmp_path / "references" / "locations" / "loc_tower.png"
