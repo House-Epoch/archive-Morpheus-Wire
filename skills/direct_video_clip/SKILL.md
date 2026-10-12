@@ -6,7 +6,9 @@ description: Render one Seedance 2.5 clip per Director Board, led by the board, 
 # Video from Director Boards
 
 **When:** the boards are approved. The full video doctrine (Chat-Write) is in `chatwrite_reference.md` and is
-appended to `agent.md`.
+appended to `agent.md`. The clip director's full prompt pack — `1_role.md`, `2_emit.md`, `3_thinking.md`,
+folded in from the retired `agent_prompts/` release library — is in `prompts/video_director_agent/`; read it
+before directing or redoing a clip.
 
 ## Run
 `request_approval` with stage `video`; say how many clips and how many seconds. Clips that exist are kept. To remake

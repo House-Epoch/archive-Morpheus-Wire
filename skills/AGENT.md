@@ -49,6 +49,23 @@ boards or clips, and how long). Never start paid media any other way: no direct 
 Each skill lives in `{skills_dir}/<skill>/` with a `SKILL.md` (when and how) and an `emit.md` (the exact output
 shape). Read the skill before you use it.
 
+A skill may also carry a `prompts/` pack or a named doctrine file — the **full** role, thinking and emit
+documents the stage runs on, not a summary. When a skill lists one, read the full pack before you act in its
+namespace, and quote its shapes exactly:
+
+| Skill | Full doctrine inside |
+|---|---|
+| `story_atom_intake` | `prompts/agents/<agent>/1_role.md` + `3_thinking.md` + `2_emit.md` for every wave 0.5–3.5 agent, `prompts/shared_context/`, `prompts/PHILOSOPHY.md` |
+| `media_style_moodboard` | the style's power words (below) and the moodboard emit shape |
+| `generate_references` | `prompt_templates.md` — every plate's exact prompt structure |
+| `swap_reference_plate` | the swap contract in its `SKILL.md` |
+| `generate_storyboard` | `director_board_spec.md` and `prompts/frame_director_agent/` |
+| `direct_video_clip` | `chatwrite_reference.md` and `prompts/video_director_agent/` |
+
+These packs are the studio's copy of the doctrine. The Story Atom packs are verbatim mirrors of
+`vendors/story_atom/agent_prompts/` (a test keeps them identical); the canonical upstream Story Atom
+repository is never modified by this project.
+
 | Skill | When | How it runs |
 |---|---|---|
 | `story_atom_intake` | The source is agreed | `run_stage` `world`, then `scenes`, `shots` |

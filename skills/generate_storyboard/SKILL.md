@@ -12,6 +12,15 @@ description: Render one Director Board per clip, a single 16:9 production spec i
 `request_approval` with stage `frames`. Boards already rendered are kept. To remake chosen boards:
 `"redo": ["board_02"]` (a moment id remakes the board that holds it; `"all"` remakes every board).
 
+## The full prompt pack
+
+- `director_board_spec.md` — the complete Director Board specification: required panels, the A1/C1 map
+  notation, the generation template, and the six validation tests. **Read it before planning or judging a
+  board**; the summary below is only the map.
+- `prompts/frame_director_agent/` — the frame director's full `1_role.md`, `2_emit.md`, `3_thinking.md` and
+  `4_renderer_prompt.md` (folded in from the retired `agent_prompts/` release library). It governs how one
+  frame is directed: sequential visual reality, model-aware generate/edit/reuse, and the emit contract.
+
 ## How boards are planned
 - One board is one clip. Consecutive moments of the cut share a board while they stay **contained**: the same
   place, the same story lane, no arc turn, at most six moments, and at most a **30-second ceiling**. The first

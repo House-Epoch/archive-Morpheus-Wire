@@ -8,6 +8,9 @@ description: Render every reference plate the story needs, once and deterministi
 **When:** after the moodboard is approved. Ported from the Story-Atom-native reference workflow (commit 69853a1c)
 onto the local Higgsfield CLI.
 
+**The full prompt structures** — every plate type's exact template, model, aspect and fallback — are in
+`prompt_templates.md`, transcribed from `pipeline/media/reference_plates.py`. Read it before directing plates.
+
 ## Run
 `request_approval` with stage `references`. Plates already on disk (decodable, over 10 KB) are never made again.
 To remake chosen plates after feedback: `"redo": ["cast_courier", "state_courier_wet"]` (or `"all"`).
