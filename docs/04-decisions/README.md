@@ -31,12 +31,18 @@ instructions and operation-specific reviewed contracts take precedence.
 - **ADR-006 Retire v5 authoring and the prompt library** (2026-09-03). Delete
   the in-process authoring engines, Stage 0–7 orchestrator, v3/v5 graph
   packages, and the `agent_prompts/` role library.
-  *Standing: PARTIAL.* v5 engines are gone; `agent_prompts/` survives as the
-  versioned Director-prompt release library (`ms.director-semantics-2.0.x`,
-  `ms.directors-1.x`, `ms.frame-director-turn-*`) loaded by
-  `pipeline/directing/prompts.py`. Static source-search absence does not establish
-  that an immutable release is unused by durable runs or cold recovery; inspect
-  those references before retiring a release.
+  *Standing: PARTIAL → SUPERSEDED AS A LOADER (2026-10-11).* v5 engines are
+  gone; the runtime loader `pipeline/directing/prompts.py` no longer exists, so
+  the release library (`ms.director-semantics-2.0.x`, `ms.directors-1.x`,
+  `ms.frame-director-turn-*`) was confirmed orphaned by source search and by the
+  missing loader. The two live agent packs (`frame_director_agent`,
+  `video_director_agent`) are folded into the skills as the operative doctrine —
+  `skills/generate_storyboard/prompts/frame_director_agent/` and
+  `skills/direct_video_clip/prompts/video_director_agent/` — with
+  `tests/test_story_atom_skill_prompts.py` keeping the copies byte-exact.
+  `agent_prompts/` is retained as an immutable historical archive (immutable
+  releases may still be referenced by durable runs or cold recovery); no runtime
+  code reads it, and new doctrine lands in the skills, not here.
 
 - **ADR-007 SpatialLang lane removed** (2026-09-03). The SpatialLang/native3d
   previz lane, `vendors/spatial_lang`, and pin checks are removed; only the
