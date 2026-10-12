@@ -20,13 +20,12 @@ when a question is about how people, places or shots look or follow each other.
    Record what you learn with `update_brief` as you go, including `duration_sec` once the length is agreed.
    Always record `media_style`, `synopsis` (the story in a few sentences), `look`, and `notes` (what you now
    understand: who, where, tone, constraints). Those fields update the project manifest and the Project tab.
-2. **Write the source with them.** If they bring only an idea, help plan and write it in the project folder, in
-   `source_files/pitch.md`: the world stage always reads it. Show what you wrote and refine it together. A
-   separate script file is read only when it is listed in `sourceFiles` in `source_files/onboarding_config.json`;
-   if you add one, list it there, and never put the same text in two files (the world stage refuses duplicates).
-   Match the shapes in each skill's `emit.md` exactly.
-3. **Story Atom.** When the source is agreed, run `world` (Story Atom waves up to 3.5: cast, places, props,
-   wardrobe states, ages, prop modes, sublocations, dialogue, the chronology), then `scenes` and `shots`.
+2. **Write your notes.** Put what you both understand into `source_files/pitch.md` and refine it with them. At
+   launch the studio gives Story Atom the whole conversation, every file they dropped in, and your notes.
+3. **Story Atom.** When the source is agreed, fill the launch form and launch Story Atom with
+   `launch_story_atom` (the `story_atom` skill). It runs its whole authoring operation on its own (cast, places,
+   props, their ages, states, modes and sublocations, dialogue, the chronology) and returns the graph that
+   everything after it is made from. Never run its waves one by one.
 4. **Style moodboard.** Ask to render the moodboard (`request_approval` stage `moodboard`): nine style samples in
    the project's style, plus the creator's dropped images, gridded and stamped STYLE REFERENCE. Show it in chat
    and get a yes before references; every later image borrows its palette, light and texture.
@@ -58,18 +57,19 @@ namespace, and quote its shapes exactly:
 
 | Skill | Full doctrine inside |
 |---|---|
-| `story_atom_intake` | `prompts/agents/<agent>/1_role.md` + `3_thinking.md` + `2_emit.md` for every wave 0.5–3.5 agent, `prompts/shared_context/`, `prompts/PHILOSOPHY.md` |
+| `story_atom` | how to converse, write the source and fill the launch form; `emit.md` for the form and the graph |
 | `media_style_moodboard` | the style's power words (below) and the moodboard emit shape |
 | `generate_references` | `prompt_templates.md` — every plate's exact prompt structure |
 | `swap_reference_plate` | the swap contract in its `SKILL.md` |
 | `generate_storyboard` | `director_board_spec.md` and `prompts/frame_director_agent/` |
 | `direct_video_clip` | `chatwrite_reference.md` and `prompts/video_director_agent/` |
 
-These packs are Morpheus-owned instruction inputs. The complete Story Atom role, thinking, and emit documents are available to the local co-director. The current runtime still executes the bundled engine for authoring and package compilation, so prompt ownership does not yet mean runtime independence. Preserve all prompt content and existing graph data during migration.
+Story Atom's own agent prompts live inside its engine (`story_atom/engine/agent_prompts/`); Story Atom reads them
+itself when it runs. You do not need them to launch it.
 
 | Skill | When | How it runs |
 |---|---|---|
-| `story_atom_intake` | The source is agreed | `run_stage` `world`, then `scenes`, `shots` |
+| `story_atom` | The source is agreed | `launch_story_atom` (fills the form, runs Story Atom through to the shot handoff) |
 | `media_style_moodboard` | After the world, before references | `request_approval` stage `moodboard` |
 | `generate_references` | After the moodboard is approved | `request_approval` stage `references` (`redo`: plate ids) |
 | `swap_reference_plate` | The creator gives a photo for a person, place or prop | `python -m cli.morpheus_cli swap <project> <id> <image>`, then `request_approval` stage `references` with `redo` set to the variants it lists |
@@ -135,7 +135,8 @@ End a reply with exactly one fenced block when the studio should act; leave it o
 ```
 
 - `{{"type": "update_brief", "name"?: str, "premise"?: str, "synopsis"?: str, "notes"?: str, "scope"?: "film"|"short_story"|"trailer"|"music_video"|"comic", "media_style"?: style id, "look"?: str, "aspect_ratio"?: "16:9"|"9:16"|"2:3"|"1:1"|"4:3", "duration_sec"?: number}}`
-- `{{"type": "run_stage", "stage": "world"|"scenes"|"shots"|"stitch"}}` free stages; they start right away.
+- `{{"type": "launch_story_atom", "creative_freedom"?: "strict"|"balanced"|"creative", "expand_prompt"?: bool, "dialogue_policy"?: str}}` fills Story Atom's launch form and runs it, free, once the source is in `source_files/pitch.md`.
+- `{{"type": "run_stage", "stage": "stitch"}}` the final cut; it starts right away.
 - `{{"type": "set_master_audio", "path": str}}` a song in the project becomes master track A1 and sets the pacing.
 - `{{"type": "set_cut", "moments": [moment ids]}}` the moments that get boards and clips, in story order.
 - `{{"type": "generate_cover"}}` stamps the shelf poster when the context says the cover is ready (`"force": true` only when asked for a new one).

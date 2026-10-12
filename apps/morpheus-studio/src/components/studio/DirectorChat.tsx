@@ -15,7 +15,7 @@ import { ChatResults } from './ChatResults';
  */
 
 const STAGE_LABEL: Record<string, string> = {
-  world: 'World', scenes: 'Scenes', shots: 'Shots', stitch: 'Final cut', moodboard: 'Style moodboard',
+  story: 'Story Atom', world: 'World', scenes: 'Scenes', shots: 'Shots', stitch: 'Final cut', moodboard: 'Style moodboard',
   references: 'Reference plates', frames: 'Director Boards', video: 'Video', voiceover: 'Voiceover',
 };
 // What a redo remakes, per paid stage.
@@ -244,9 +244,11 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
     if (actions.some((a) => a.type === 'update_brief' || a.type === 'set_master_audio' || a.type === 'set_cut' || a.type === 'generate_cover')) {
       window.dispatchEvent(new Event('morpheus:local-outline-accepted-change'));
     }
-    const stage = actions.find((a): a is Extract<DirectorChatAction, { type: 'run_stage' }> => a.type === 'run_stage');
+    // Launching Story Atom runs its whole authoring pass as one stage.
+    const stage = actions.some((a) => a.type === 'launch_story_atom') ? 'story'
+      : actions.find((a): a is Extract<DirectorChatAction, { type: 'run_stage' }> => a.type === 'run_stage')?.stage;
     if (!stage) return;
-    const outcome = await runStage(stage.stage, false);
+    const outcome = await runStage(stage, false);
     if (outcome === 'stopped' || (outcome === 'failed' && recovering)) return;
     // Hand the result back so the conversation keeps moving on its own.
     const next = await sendTurn({ text: '', attachments: [], targets: [], continue: true });

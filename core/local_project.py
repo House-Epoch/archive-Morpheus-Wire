@@ -61,7 +61,7 @@ class ProjectManifest:
 
 def _story_atom_store_type():
     """Load the repository-pinned Story Atom store without installing it."""
-    vendor = Path(__file__).resolve().parents[1] / "vendors" / "story_atom"
+    vendor = Path(__file__).resolve().parents[1] / "skills" / "story_atom" / "engine"
     if not (vendor / "storyatom" / "store" / "db.py").is_file():
         raise RuntimeError("The pinned Story Atom SQLite store is unavailable.")
     vendor_path = str(vendor)

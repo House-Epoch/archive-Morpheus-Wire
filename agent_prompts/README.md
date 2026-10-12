@@ -10,7 +10,7 @@ The operative doctrine lives in the skills, where agents actually read it:
 - `frame_director_agent/` → mirrored at `skills/generate_storyboard/prompts/frame_director_agent/`
 - `video_director_agent/` → mirrored at `skills/direct_video_clip/prompts/video_director_agent/`
 - The Chat-Write video doctrine → `skills/direct_video_clip/chatwrite_reference.md`
-- Story Atom wave prompts → `skills/story_atom_intake/prompts/` (mirrors `vendors/story_atom/agent_prompts/`)
+- Story Atom wave prompts → inside the Story Atom engine, `skills/story_atom/engine/agent_prompts/`
 
-The mirrors are kept byte-exact against these sources by `tests/test_story_atom_skill_prompts.py`.
+The director mirrors are kept byte-exact against these sources by `tests/test_skill_prompt_packs.py`.
 Edit the copies here only to preserve history; new or changed doctrine belongs in the skills.

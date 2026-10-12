@@ -39,7 +39,7 @@ instructions and operation-specific reviewed contracts take precedence.
   `video_director_agent`) are folded into the skills as the operative doctrine —
   `skills/generate_storyboard/prompts/frame_director_agent/` and
   `skills/direct_video_clip/prompts/video_director_agent/` — with
-  `tests/test_story_atom_skill_prompts.py` keeping the copies byte-exact.
+  `tests/test_skill_prompt_packs.py` keeping the copies byte-exact.
   `agent_prompts/` is retained as an immutable historical archive (immutable
   releases may still be referenced by durable runs or cold recovery); no runtime
   code reads it, and new doctrine lands in the skills, not here.

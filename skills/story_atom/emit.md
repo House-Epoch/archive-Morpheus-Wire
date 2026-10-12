@@ -1,16 +1,38 @@
-# Story Atom intake: shapes
+# Story Atom: shapes
 
-## `source_files/pitch.md` (you write it)
-Plain Markdown prose: the story as agreed. Title line, then the premise, the people, the places and the beats in
-order. No front matter.
+## `source_files/pitch.md` (your notes)
+Plain Markdown prose: the story as you and the creator understand it. A title line, then the premise, the people,
+the places, the beats in order, and a short notes section (tone, constraints, what must or must not happen). No
+front matter. Story Atom reads it beside the full conversation and the creator's uploads.
 
-## `source_files/onboarding_config.json` (only to add a source file)
-Add the relative path of any extra source document to `sourceFiles`; leave every other key as it is.
+## The launch form: `source_files/onboarding_config.json`
+The studio keeps it in step with the brief (`update_brief` sets `projectScope`, `mediaStyle`, `aspectRatio` and the
+`conversationContext`). `launch_story_atom` sets the rest before Story Atom runs:
+
+| Form field | Action field | Values |
+|---|---|---|
+| `creativeFreedom` | `creative_freedom` | `strict` (only what the source says), `balanced`, `creative` (Story Atom may invent) |
+| `expandPrompt` | `expand_prompt` | `true` when the source is a thin idea that Story Atom should expand first (not with `strict`) |
+| `dialoguePolicy` | `dialogue_policy` | how faithfully spoken lines follow the source, in words |
+
+`sourceFiles` and `source_files/source_index.json` are written by the studio at launch: your notes, the
+conversation (`source_files/conversation.md`) and every creator upload under `references/dropbox/`, each a
+canonical source. Do not edit them by hand.
 ```json
-{ "sourceFiles": ["source_files/pitch.md", "source_files/script.md"] }
+{
+  "projectScope": "trailer", "mediaStyle": "live_clear", "aspectRatio": "16:9",
+  "creativeFreedom": "balanced", "expandPrompt": false,
+  "dialoguePolicy": "Minor re-phrasing for natural delivery only.",
+  "sourceFiles": ["source_files/pitch.md", "source_files/conversation.md", "references/dropbox/script.pdf"],
+  "conversationContext": { "premise": "...", "agreed_duration_seconds": 8.0, "look": "..." }
+}
 ```
 
-## `story_context.json` (written by the world stage; read it, do not hand-edit)
+## The graph: `story_atom/proj_*/store.db`
+Story Atom's graph of record. Every later skill reads it: references build their prompts from its nodes, Director
+Boards take their moments, people, places, props, states and dialogue from it, and so does every clip.
+
+## `story_context.json` (written by Story Atom; read it, never hand-edit)
 ```json
 {
   "project_id": "proj_...", "name": "...", "scope": "trailer", "media_style": "chiaroscuro_live", "aspect_ratio": "16:9",

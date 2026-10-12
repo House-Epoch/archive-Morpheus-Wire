@@ -61,7 +61,7 @@ def test_generate_agent_md(sample_project: Path) -> None:
     assert "Conversation first." in content and "Director Boards" in content
     assert sample_project.resolve().as_posix() in content
     # Every skill is named with how it runs, and every power word is there.
-    for skill in ("story_atom_intake", "media_style_moodboard", "generate_references", "swap_reference_plate",
+    for skill in ("story_atom", "media_style_moodboard", "generate_references", "swap_reference_plate",
                   "generate_storyboard", "direct_video_clip"):
         assert f"`{skill}`" in content
     for words in ("live action, real life", "unreal video game asset render", "`anime`", "2D animation", "claymation"):

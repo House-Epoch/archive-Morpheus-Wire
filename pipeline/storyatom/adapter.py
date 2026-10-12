@@ -1,6 +1,6 @@
 """Subprocess adapter for the vendored story-atom authoring pipeline (v1.5 waves).
 
-Runtime code never imports from ``vendors/`` (the boundary codified in
+Runtime code never imports from the Story Atom engine (the boundary codified in
 ``core/vendor_pins.py``). The vendored ``storyatom``
 package therefore executes through the child-process wrapper:
 ``sys.executable -m pipeline.storyatom.local_cli``
@@ -36,7 +36,7 @@ from core.vendor_pins import (
     STORY_SUBMODULE,
     story_atom_installed_ref,
     submodule_initialized,
-    vendors_root,
+    story_atom_dir,
 )
 from core.windows_path import path_for_io, path_is_dir, path_is_file, path_read_text, path_write_bytes_atomic
 from pipeline.project_runtime_config import project_scopes_from_config, read_onboarding_config
@@ -967,11 +967,11 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         self.run_id = run_id or ""
 
     def vendor_dir(self) -> Path:
-        vendor = vendors_root(self.app_dir) / STORY_SUBMODULE
+        vendor = story_atom_dir(self.app_dir)
         package_init = vendor / "storyatom" / "__init__.py"
         if not package_init.is_file():
-            hint = "the vendored Story Atom copy is missing from this checkout" if not submodule_initialized(vendor) else "storyatom package directory is incomplete"
-            raise StoryAtomUnavailableError(f"vendors/{STORY_SUBMODULE} is not initialized at {vendor}; {hint}")
+            hint = "the story_atom skill engine is missing from this checkout" if not submodule_initialized(vendor) else "storyatom package directory is incomplete"
+            raise StoryAtomUnavailableError(f"the Story Atom engine is not at {vendor}; {hint}")
         return vendor
 
     def _invoke(self, args: Sequence[str], *, sandbox_root: Path, project_id: str, phases: Sequence[str] = ()) -> StoryAtomRunResult:

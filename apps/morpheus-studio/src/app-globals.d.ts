@@ -17,7 +17,8 @@ type LocalRunOutcome = { run_id: string; stage: string; outcome: 'succeeded' | '
 
 type DirectorChatAction =
   | { type: 'update_brief'; name?: string; premise?: string; synopsis?: string; notes?: string; scope?: string; media_style?: string; look?: string; aspect_ratio?: string }
-  | { type: 'run_stage'; stage: 'world' | 'scenes' | 'shots' | 'stitch' }
+  | { type: 'run_stage'; stage: 'story' | 'world' | 'scenes' | 'shots' | 'stitch' }
+  | { type: 'launch_story_atom'; creative_freedom?: 'strict' | 'balanced' | 'creative'; expand_prompt?: boolean; dialogue_policy?: string }
   | { type: 'set_cut'; moments: string[] }
   | { type: 'set_master_audio'; path: string; track?: { track: string; name?: string; duration_sec?: number; blocks?: number } }
   | { type: 'generate_cover'; force?: boolean; cover?: string; score?: number; skipped?: string }

@@ -42,7 +42,6 @@ ALLOWED_TRACKED_TOP_LEVEL = {
     "scripts",
     "skills",
     "tests",
-    "vendors",
 }
 
 REMOVED_COMPATIBILITY_SURFACES = {

@@ -28,19 +28,25 @@ This file keeps only the standing contract.
   records `danger-full-access` with approval policy `never`; the Codex process
   starts in the selected local project directory. These flags affect that CLI
   process only and do not change machine-wide Codex settings.
-- Story Atom is vendored as plain files in `vendors/story_atom`, tracked and edited in
-  this repository; there is no submodule and nothing is pushed to the Story Atom repo.
+- Story Atom is the `story_atom` skill: its engine is plain files in `skills/story_atom/engine`,
+  tracked and edited in this repository; there is no submodule and nothing is pushed to the
+  Story Atom repo. `skills/story_atom/STORY_ATOM_REF` records the upstream commit it started from.
 
 
-## Decoupling status
+## One skill, one launch
 
-The role, thinking, and emit prompt copies under `skills/story_atom_intake/prompts/` are Morpheus-owned inputs. The runtime is not yet independent: `pipeline.storyatom.local_cli` adds `vendors/story_atom` to `sys.path` and runs the vendor package; `SubprocessStoryAtomEngine` sets its working directory there; `pipeline.storyatom.skill_prompts` monkey-patches the vendor prompt loader and falls back to its prompts for waves not copied; `core.local_project` still reads vendor Store APIs; package recovery still uses vendor Store and handoff compilers.
+Story Atom runs whole. The director converses with the creator, records the project settings
+(`update_brief`), keeps notes in `source_files/pitch.md`, and launches with `launch_story_atom`.
+At launch the studio gathers the source (`pipeline/storyatom/sources.py`): the whole conversation
+(`source_files/conversation.md`), every document and image the creator dropped in
+(`references/dropbox/`) and the notes, each a canonical source in `source_files/source_index.json`.
+It writes the launch form (`source_files/onboarding_config.json`: scope, style, aspect, creative
+freedom, expand-prompt, dialogue policy) and runs the `story` stage: Story Atom's authoring pass
+through `pipeline.storyatom.local_cli` on the selected CLI model, then the scene and shot handoff.
+There are no per-wave skills and no Morpheus copies of Story Atom's agent prompts; the engine reads
+its own `agent_prompts/`. Everything after it (moodboard, reference plates built from the graph, the
+cut, Director Boards, video) reads the graph Story Atom returns.
 
-`pipeline/storyatom/v15_graph.py` already provides a Morpheus-owned, read-only SQLite projector for current nodes and can preserve the existing graph JSON boundary. The Store schema has been copied to `pipeline/storyatom/store_schema.sql`, and project graph reconstruction now locates that Morpheus-owned schema. No existing project database or media is migrated or rewritten by this extraction.
-
-Remaining cutover work: replace `pipeline.storyatom.adapter` stage execution with a Morpheus-owned CLI orchestrator that sends the full skill prompt documents to the configured CLI, validates complete structured responses, writes the compatible v1.5 Store and audit ledgers, and resumes safely from existing checkpoints. The existing `story_atom_intake` skill contains 23 of 36 vendor agent folders (world/outline through wave 3.5), plus the shared scope and creative-freedom packs. It lacks `scene_agent`, `cuts_agent`, `page_agent`, `beat_agent`, `panel_agent`, `frame_agent`, `blocking_agent`, `atmosphere_agent`, `sfx_agent`, `clip_planner_agent`, `video_acting_agent`, `video_motion_agent`, and `assistant_agent`. The storyboard and video skills have separate Morpheus director prompts, but these do not provide all missing graph-authoring roles. Decide which later stages stay Morpheus directors and which graph roles need owned skill packs and runtime contracts before removing the vendor. Replace package compilation with a Morpheus-owned implementation that preserves cast/reference, location tours, comic handoffs, v2 frame/clip semantics, gaps, scopes, and deterministic authoring revisions. Remove `skill_prompts.py` vendor fallback and the runtime vendor files only after the migrated consumers and old project fixtures are verified.
-
-Clarification required before runtime removal: does “remove vendor” mean remove the bundled Story Atom runtime code, or remove dependence on its upstream prompt repository while retaining the compatible runtime? Either path must preserve current project databases and handoff contracts. Full runtime replacement also needs Morpheus-owned prompts/contracts for the thirteen later graph-agent roles listed above.
 ## Semantic authority
 
 - `store.db` in the sandbox is the authoring authority; `project_graph.json`
@@ -64,9 +70,9 @@ Clarification required before runtime removal: does “remove vendor” mean rem
 
 ## Pin discipline
 
-- `vendors/STORY_ATOM_REF` records the upstream Story Atom commit the vendored copy
-  started from, and `vendors/story_atom/.story_atom_ref` stamps the same commit so
-  `core/vendor_pins.py` reports the copy as aligned. Morpheus changes to the vendor are
+- `skills/story_atom/STORY_ATOM_REF` records the upstream Story Atom commit the engine
+  started from, and `skills/story_atom/engine/.story_atom_ref` stamps the same commit so
+  `core/vendor_pins.py` reports the engine as aligned. Morpheus changes to the engine are
   ordinary commits here. To take newer upstream work, copy it in, update both files to
   the new upstream commit, and run the storyatom adapter and readiness tests.
 - The current local Codex transport extension changes only

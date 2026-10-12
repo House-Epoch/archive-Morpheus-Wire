@@ -5,7 +5,7 @@ deployment dates or proof that a remote service ran a given commit.
 
 ## Story Atom repository changes
 
-The vendor repository is `vendors/story_atom`, remote `houseepoch/story-atom`.
+Story Atom is the `story_atom` skill (`skills/story_atom/engine`), owned here; it started from `houseepoch/story-atom`.
 At audit start it was checked out at `89f5281` with local changes. Author and
 committer dates below match for the listed commits unless otherwise stated. This audit found these
 dates with relevant Story Atom changes from 2026-09-09 through 2026-10-09:

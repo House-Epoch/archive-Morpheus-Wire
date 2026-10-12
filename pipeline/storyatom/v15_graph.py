@@ -177,7 +177,7 @@ def store_node_cids(sandbox_dir: Path | str) -> set[str]:
 def store_current_nodes(sandbox_dir: Path | str) -> list[dict[str, Any]]:
     """Project current ``store.db`` rows without importing the vendor package.
 
-    Runtime code must not import ``vendors/story_atom``. The checkpoint schema
+    Runtime code must not import ``skills/story_atom/engine``. The checkpoint schema
     is stable (cid/type/fields/body/is_current); a dummy or locked file
     returns an empty list so callers stay on the packaged JSON.
     """

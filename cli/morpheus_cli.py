@@ -183,7 +183,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     try:
         from core.file_lock import advisory_path_lock
         with advisory_path_lock(project_dir / "local_pipeline", timeout_seconds=0):
-            if stage == "world":
+            if stage == "story":
+                res = runner.run_stage_story(on_progress)
+            elif stage == "world":
                 res = runner.run_stage_world(on_progress)
             elif stage == "scenes":
                 res = runner.run_stage_scenes(on_progress)
@@ -569,7 +571,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument(
         "--stage",
         required=True,
-        choices=["world", "scenes", "shots", "moodboard", "references", "frames", "video", "voiceover", "stitch", "all"],
+        choices=["story", "world", "scenes", "shots", "moodboard", "references", "frames", "video", "voiceover", "stitch", "all"],
         help="Stage to execute",
     )
     p_run.add_argument("--json", action="store_true", help="Stream progress events as JSON lines")

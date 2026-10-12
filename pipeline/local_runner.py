@@ -161,6 +161,14 @@ class LocalPipelineRunner:
         temporary.replace(target)
         return current["stages"][stage]
 
+    def run_stage_story(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
+        """The story_atom skill: Story Atom authors the whole graph from the form and the source, then the
+        chronology becomes the directors' handoff. One launch, no per-wave steps."""
+        world = self.run_stage_world(progress_callback)
+        scenes = self.run_stage_scenes(progress_callback)
+        shots = self.run_stage_shots(progress_callback)
+        return {"ok": True, "stage": "story", "world": world, "scenes": scenes, "shots": shots}
+
     def run_stage_world(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
         """Execute Stage 1: World building, Cast Roster, Locations, Chrono, DLGX (Waves 0.5 - 3.5)."""
         self._prepare_local_execution()

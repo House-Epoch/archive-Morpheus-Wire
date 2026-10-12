@@ -28,7 +28,7 @@ function createLocalPipeline({ python, cwd, database, verifyProject, finishCance
       last_run: lastRuns.get(inspection.path) ?? null };
   }
   async function run({ projectDir, stage, runId, testModelOverride, mediaAuthorized = false, redo = [] }, onProgress = () => {}) {
-    const stages = new Set(['world', 'scenes', 'shots', 'moodboard', 'references', 'frames', 'video', 'voiceover', 'stitch', 'all']);
+    const stages = new Set(['story', 'world', 'scenes', 'shots', 'moodboard', 'references', 'frames', 'video', 'voiceover', 'stitch', 'all']);
     if (!stages.has(stage)) throw new Error('Choose a supported local pipeline stage.');
     const inspection = await verifyProject(projectDir);
     if (inspection?.outcome !== 'ok') throw new Error('Open an existing, valid local project before running a stage.');

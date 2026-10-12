@@ -1,17 +1,11 @@
-"""Vendored Story Atom pin verification (filesystem-only).
+"""Where the Story Atom engine lives, and which upstream commit it started from.
 
-``vendors/story_atom`` is a plain copy of Story Atom, tracked and edited in this
-repository (no submodule). ``vendors/STORY_ATOM_REF`` records the upstream commit
-the copy started from, and ``vendors/story_atom/.story_atom_ref`` stamps it, so
-the runner can tell a known copy from a stale or partial one.
-
-Every probe here is a pure filesystem read — no git subprocess, no network —
-so the checks remain valid for offline unit tests that block all
-outbound sockets.
-
-Hash rule: pinned artifacts are compared with CRLF folded to LF so results
-are invariant to ``core.autocrlf`` checkouts on Windows. The recorded values
-equal SHA-256 over the git blob content of the text files.
+Story Atom is part of the ``story_atom`` skill: its engine is plain files in
+``skills/story_atom/engine``, tracked and edited in this repository. Nothing is
+pulled from or pushed to the Story Atom repo. ``skills/story_atom/STORY_ATOM_REF``
+records the upstream commit the engine started from, and the engine's
+``.story_atom_ref`` stamps it, so a known engine can be told from a partial one.
+Every probe is a filesystem read.
 """
 
 from __future__ import annotations
@@ -23,25 +17,9 @@ from pathlib import Path
 from typing import Any
 
 STORY_SUBMODULE = "story_atom"
-
-# The Story Atom commit this checkout is written against (Story Atom main).
-# story_atom had
-# no equivalent, so nothing at runtime could tell a correct vendor from a
-# stale one.
-#
-# That gap cost four days: a deploy variable pinned the image to a Story Atom
-# from before the per-scope pipelines existed, so every trailer `cut` and comic
-# `pages` job died on an argparse usage string while the repo, the submodule and
-# the Dockerfile all agreed on a vendor that had them.
-#
-# The pin then drifted a second time (2026-08-19, #530) when a bump moved the
-# submodule gitlink but not the Dockerfile ARG, this constant, or the restore
-# script default -- four hand-edited copies of one sha. There is now exactly
-# one authored copy, ``vendors/STORY_ATOM_REF``; the Dockerfile leaves its ARG
-# empty and ``scripts/restore_story_atom.sh`` reads the same file, so the only
-# thing left to keep in step is that file and the submodule gitlink, which
-# ``tests/test_story_atom_vendor_pin.py`` enforces.
-STORY_ATOM_PIN_FILE = "vendors/STORY_ATOM_REF"
+# The engine folder inside the skill, and the pin beside it.
+STORY_ATOM_ENGINE = Path("skills") / "story_atom" / "engine"
+STORY_ATOM_PIN_FILE = "skills/story_atom/STORY_ATOM_REF"
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -76,12 +54,13 @@ def default_app_dir() -> Path:
     return Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 
 
-def vendors_root(app_dir: Path | None = None) -> Path:
-    override = os.getenv("MORPHEUSWIRE_VENDORS_ROOT")
+def story_atom_dir(app_dir: Path | None = None) -> Path:
+    """The Story Atom engine: ``MORPHEUSWIRE_STORY_ATOM_DIR`` when set, else the skill's engine folder."""
+    override = os.getenv("MORPHEUSWIRE_STORY_ATOM_DIR")
     if override:
         return Path(override).resolve()
     base = Path(app_dir) if app_dir is not None else default_app_dir()
-    return base / "vendors"
+    return base / STORY_ATOM_ENGINE
 
 
 def lf_sha256(path: Path) -> str:
@@ -172,7 +151,7 @@ def story_atom_installed_ref(app_dir: Path | None = None) -> str:
     container it is the only answer that exists.
     """
     base = Path(app_dir).resolve() if app_dir is not None else default_app_dir()
-    submodule = vendors_root(base) / STORY_SUBMODULE
+    submodule = story_atom_dir(base)
     try:
         stamp = submodule / STORY_ATOM_REF_STAMP
         if stamp.is_file():
@@ -209,7 +188,7 @@ def _prompt_library_present(submodule: Path, package_present: bool) -> bool:
 
 def story_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
     base = Path(app_dir).resolve() if app_dir is not None else default_app_dir()
-    submodule = vendors_root(base) / STORY_SUBMODULE
+    submodule = story_atom_dir(base)
     package_present = (submodule / "storyatom" / "__init__.py").is_file()
     initialized = submodule_initialized(submodule)
     installed = story_atom_installed_ref(base)
@@ -230,7 +209,7 @@ def story_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
 def vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
     base = Path(app_dir).resolve() if app_dir is not None else default_app_dir()
     return {
-        "vendorsRoot": vendors_root(base).as_posix(),
+        "engineDir": story_atom_dir(base).as_posix(),
         "storyAtom": story_vendor_status(base),
     }
 
@@ -258,7 +237,7 @@ def vendor_lineage_summary(app_dir: Path | None = None) -> tuple[bool, str]:
             passed = False
             parts.append(
                 "story_atom drift: installed=%s expected=%s"
-                " (check vendors/STORY_ATOM_REF and any STORY_ATOM_REF deploy override)"
+                " (check skills/story_atom/STORY_ATOM_REF)"
                 % (installed[:12] or "?", STORY_ATOM_PINNED_REF[:12])
             )
         elif story["pinMatches"]:
@@ -286,5 +265,5 @@ __all__ = [
     "submodule_initialized",
     "vendor_lineage_summary",
     "vendor_status",
-    "vendors_root",
+    "story_atom_dir",
 ]

@@ -6,7 +6,7 @@ stages 1 and 3 when Story Atom authors, so the CLI testbed and
 ``reports/ensemble_run.json`` under-report cost and call counts.
 
 This module is pure I/O against the sandbox + ``reports/agent_outputs/`` â€”
-it never imports ``vendors/``.
+it never imports the Story Atom engine.
 """
 
 from __future__ import annotations
@@ -597,7 +597,7 @@ def write_agent_output_envelope(
         "call": asdict(call),
         "promptModules": [
             {
-                "path": f"vendors/story_atom/agent_prompts/agents/{call.role}",
+                "path": f"skills/story_atom/engine/agent_prompts/agents/{call.role}",
                 "sha256": call.stack_hash,
             }
         ],

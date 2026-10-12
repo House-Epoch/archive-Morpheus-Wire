@@ -147,25 +147,11 @@
           "**/*",
           "!**/__pycache__/**",
           "!**/*.pyc",
-          "!**/tests/**"
-        ]
-      },
-      {
-        "from": "../../vendors/story_atom",
-        "to": "backend/vendors/story_atom",
-        "filter": [
-          "**/*",
-          "!**/__pycache__/**",
-          "!**/*.pyc",
           "!**/tests/**",
-          "!samples/**",
-          "!docs/**",
+          "!story_atom/engine/samples/**",
+          "!story_atom/engine/docs/**",
           "!**/.git*"
         ]
-      },
-      {
-        "from": "../../vendors/STORY_ATOM_REF",
-        "to": "backend/vendors/STORY_ATOM_REF"
       },
       {
         "from": "../../requirements.txt",

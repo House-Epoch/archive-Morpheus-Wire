@@ -18,14 +18,14 @@ import pytest
 from pipeline.storyatom.adapter import WIRE_SCOPE_TO_STORYATOM, stage_phases
 
 
-VENDOR = Path(__file__).resolve().parents[1] / "vendors" / "story_atom"
+VENDOR = Path(__file__).resolve().parents[1] / "skills" / "story_atom" / "engine"
 POLICY = VENDOR / "storyatom" / "policy.py"
 
 _SKIP = pytest.mark.skipif(
     not POLICY.is_file(),
     reason=(
-        "vendors/story_atom/storyatom/policy.py is missing; the vendored "
-        "Story Atom copy is incomplete."
+        "skills/story_atom/engine/storyatom/policy.py is missing; the Story Atom "
+        "engine is incomplete."
     ),
 )
 

@@ -21,7 +21,7 @@ FIXTURE = (
 
 @pytest.fixture(autouse=True)
 def _no_vendor_root_override(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("MORPHEUSWIRE_VENDORS_ROOT", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_STORY_ATOM_DIR", raising=False)
 
 
 def test_v15_local_graph_fixture_present() -> None:

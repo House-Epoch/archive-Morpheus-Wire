@@ -217,7 +217,7 @@ def _ensure_packages_manifest(sandbox_dir: Path | str, *, scope: str | None = No
     try:
         import storyatom  # noqa: F401
     except ImportError:
-        vendor_path = Path(__file__).resolve().parents[3] / "vendors" / "story_atom"
+        vendor_path = Path(__file__).resolve().parents[3] / "skills" / "story_atom" / "engine"
         if (vendor_path / "storyatom").is_dir() and str(vendor_path) not in sys.path:
             sys.path.insert(0, str(vendor_path))
 

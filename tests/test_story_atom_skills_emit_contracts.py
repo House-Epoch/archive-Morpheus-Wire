@@ -76,7 +76,7 @@ def test_skills_directory_packaging() -> None:
     assert skills_dir.is_dir()
 
     expected_skills = [
-        "story_atom_intake",
+        "story_atom",
         "media_style_moodboard",
         "generate_references",
         "swap_reference_plate",

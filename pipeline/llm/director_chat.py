@@ -40,7 +40,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 TRANSCRIPT = Path("chat") / "transcript.jsonl"
 DROPBOX = Path("references") / "dropbox"
 
-FREE_STAGES = ("world", "scenes", "shots", "stitch")
+FREE_STAGES = ("story", "world", "scenes", "shots", "stitch")
+FREEDOMS = ("strict", "balanced", "creative")
 PAID_STAGES = ("moodboard", "references", "frames", "video", "voiceover")
 # Paid stages that can remake chosen items: plates, boards or clips (or "all").
 REDO_STAGES = ("moodboard", "references", "frames", "video")
@@ -506,6 +507,16 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 fields["duration_sec"] = float(duration)
             if fields:
                 valid.append({"type": kind, **fields})
+        elif kind == "launch_story_atom":
+            # The Story Atom launch form; scope, style and aspect come from update_brief.
+            form: dict[str, Any] = {"type": kind}
+            if str(action.get("creative_freedom") or "").strip().lower() in FREEDOMS:
+                form["creative_freedom"] = str(action["creative_freedom"]).strip().lower()
+            if isinstance(action.get("expand_prompt"), bool):
+                form["expand_prompt"] = action["expand_prompt"]
+            if isinstance(action.get("dialogue_policy"), str) and action["dialogue_policy"].strip():
+                form["dialogue_policy"] = _clip(action["dialogue_policy"].strip(), 400)
+            valid.append(form)
         elif kind == "run_stage" and action.get("stage") in FREE_STAGES:
             valid.append({"type": kind, "stage": action["stage"]})
         elif kind == "set_cut" and isinstance(action.get("moments"), list):
@@ -584,6 +595,23 @@ def adopt_dropped_audio(root: Path, attachments: list[dict[str, Any]] | None) ->
         f"Dropped audio is Track A1 ({track.get('name') or 'master'}).",
     )
     return track
+
+
+FORM_FIELDS = {"creative_freedom": "creativeFreedom", "expand_prompt": "expandPrompt", "dialogue_policy": "dialoguePolicy"}
+
+
+def apply_story_form(root: Path, action: dict[str, Any]) -> dict[str, Any]:
+    """Fill Story Atom's launch form and gather its source: the conversation, the notes, the uploads."""
+    from pipeline.storyatom.sources import assemble_sources
+
+    sources = assemble_sources(root)
+    path = root / "source_files" / "onboarding_config.json"
+    form = _read_json(path) or {}
+    for key, field_name in FORM_FIELDS.items():
+        if key in action:
+            form[field_name] = action[key]
+    path.write_text(json.dumps(form, indent=2, ensure_ascii=False), encoding="utf-8")
+    return {**{field_name: form.get(field_name) for field_name in FORM_FIELDS.values()}, "sources": sources}
 
 
 def apply_brief(root: Path, action: dict[str, Any]) -> None:
@@ -765,6 +793,8 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
         try:
             if action["type"] == "update_brief":
                 apply_brief(root, action)
+            elif action["type"] == "launch_story_atom":
+                action["form"] = apply_story_form(root, action)
             elif action["type"] == "set_cut":
                 from pipeline.directing.cut import save_cut
 
