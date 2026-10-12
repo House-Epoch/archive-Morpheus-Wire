@@ -99,7 +99,7 @@ class StoryContext:
     events: List[Dict[str, Any]] = field(default_factory=list)
     variants: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     dialogue: List[Dict[str, Any]] = field(default_factory=list)
-    # Derived from the project manifest's canonical media_style value.
+    # Creator-authored look, falling back to the registered media style prefix.
     media_style_prefix: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
@@ -316,8 +316,9 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
     project_name = manifest.get("name", root.name)
     scope = manifest.get("scope", "film")
     media_style = manifest.get("media_style", "live_clear")
+    from pipeline.directing.story_text import project_look
     from pipeline.media_style import resolve_media_style_prefix
-    media_style_prefix = resolve_media_style_prefix(None, str(media_style or ""))
+    media_style_prefix = project_look(root) or resolve_media_style_prefix(None, str(media_style or ""))
     aspect_ratio = manifest.get("aspect_ratio", "16:9")
 
     # Connect to Story Atom graph handle

@@ -346,6 +346,15 @@ class LocalPipelineRunner:
         save_story_context(self.project_dir, context)
         from pipeline.context_primer import ensure_reference_catalog_pdf
         ensure_reference_catalog_pdf(self.project_dir)
+        # The shelf poster is a local deterministic deliverable. Keep it after
+        # successful references so its title card can use the completed project
+        # context, without introducing another paid media request.
+        if not result["failed"]:
+            from pipeline.llm.director_chat import apply_generate_cover
+            try:
+                result["cover"] = {"status": "completed", **apply_generate_cover(self.project_dir)}
+            except Exception as exc:
+                result["cover"] = {"status": "failed", "error": str(exc)[:500]}
         status = "references_partial" if result["failed"] else "references_completed"
         self.project.update_phase("media", status, details={"references": result})
         if result["failed"]:

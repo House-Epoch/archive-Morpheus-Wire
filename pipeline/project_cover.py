@@ -2668,7 +2668,8 @@ def check_cover_ingredients(project_dir: Path) -> dict[str, Any]:
                 locations.append({"name": loc, "description": ""})
 
     media_style = onboarding.get("mediaStyle") or manifest.get("mediaStyle") or "live_clear"
-    style_prefix = resolve_media_style_prefix(onboarding.get("mediaStylePrefix") or "", media_style)
+    from pipeline.directing.story_text import project_look
+    style_prefix = project_look(project_dir) or resolve_media_style_prefix(onboarding.get("mediaStylePrefix") or "", media_style)
 
     title_ok = bool(has_valid_title)
     premise_ok = bool(premise and len(premise) > 10)
@@ -2738,8 +2739,10 @@ def generate_theatrical_movie_cover(
     ingredients = check.get("ingredients") or {}
 
     manifest = read_json_file(project_dir / "project_manifest.json", {})
+    project_state = read_json_file(project_dir / "project.json", {})
+    conversation = ((project_state.get("meta") or {}).get("conversation_context") or {})
     resolved_title = str(title or ingredients.get("title") or manifest.get("projectName") or project_dir.name).strip()
-    resolved_tagline = str(tagline or manifest.get("tagline") or "The Official Theatrical One-Sheet").strip()
+    resolved_tagline = str(tagline or manifest.get("tagline") or conversation.get("tagline") or "The Official Theatrical One-Sheet").strip()
     media_style = str(ingredients.get("visual_style") or "live_clear").strip()
     style_prefix = str(ingredients.get("style_prefix") or "").strip()
 
@@ -2768,7 +2771,8 @@ def generate_theatrical_movie_cover(
     full_prompt = (
         visual_prompt
         or f"{style_prefix} Theatrical movie poster key art for '{resolved_title}', {aspect_ratio} aspect ratio vertical one-sheet. "
-        f"Centered title typography '{resolved_title.upper()}', dramatic cinematic lighting, focal composition on {cast_names} against {loc_names}. "
+        f"Set the centered title exactly to '{resolved_title.upper()}' and the tagline exactly to '{resolved_tagline.upper()}'. "
+        f"Use dramatic cinematic lighting, with {cast_names} against {loc_names} as the focal composition. "
         f"Emotionally charged atmosphere, high polish, rich texture and grain, no garbled text."
     ).strip()
 
