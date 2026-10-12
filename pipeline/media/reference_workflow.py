@@ -12,11 +12,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
-from pipeline.media.billing import (
-    MediaItemBillingError,
-    MediaItemLease,
-    media_item_rate,
-    reserve_media_item,
+from pipeline.media.local_operations import (
+    LocalOperationError,
+    LocalOperationLease,
+    estimate_provider_cost,
+    start_local_operation,
 )
 from media.paths import (
     age_plate_is_base_alias,
@@ -38,13 +38,13 @@ from pipeline.handlers.models import (
     LocationGridInput,
     PROP_REFERENCE_ASPECT_RATIO,
 )
-from pipeline.handlers.replicate_recovery import ProviderOutcomeUncertain
+from pipeline.media.reference_determinism import is_reference_satisfied
 from pipeline.media.workflow import (
     AuthoringRevisionMismatchError,
     MediaWorkflowError,
-    SpendGrant,
+    ProviderApproval,
     WorkflowReport,
-    _authorized_plan,
+    _approved_operation_plan,
     _content_hash,
     _require_expected_authoring_revision,
 )
@@ -1438,7 +1438,7 @@ def _select_reference_tasks(
             )
             available = task.target.is_file() and current_tour_hash == current_hash
         else:
-            available = sa._artifact_available(task.cid, "image_artifact_id")
+            available = sa._artifact_available(task.cid, "image_artifact_id") or is_reference_satisfied(task.target)
         if available and not force and (
             task.role == "location_tour"
             or not _text(record.get("input_hash"))
@@ -1517,8 +1517,8 @@ async def run_reference_generation(
     handler: Any,
     only: Sequence[str] | None = None,
     force: bool = False,
-    require_spend: bool = True,
-    grant: SpendGrant | None = None,
+    require_approval: bool = True,
+    approval: ProviderApproval | None = None,
     expected_authoring_revision: str | None = None,
 ) -> WorkflowReport:
     """Render entity references and stamp them on their authored CIDs."""
@@ -1596,7 +1596,7 @@ async def run_reference_generation(
         tasks=pending,
     )
     if call_items:
-        plan = _authorized_plan(
+        plan = _approved_operation_plan(
             sa.project_dir,
             project_id=sa.project_dir.name,
             stage="references",
@@ -1604,11 +1604,11 @@ async def run_reference_generation(
             authoring_revision=(execution_revision or authoring_revision),
             items=call_items,
             clip_seconds=None,
-            require_spend=require_spend,
-            grant=grant,
+            require_approval=require_approval,
+            approval=approval,
         )
         report.plan_hash = plan.plan_hash
-        report.estimated_max_usd = plan.estimated_max_usd
+        report.estimated_provider_cost_usd = plan.estimated_provider_cost_usd
 
     async with AsyncExitStack() as stack:
         active_handler = await stack.enter_async_context(handler)
@@ -1724,12 +1724,12 @@ async def run_reference_generation(
                 report.skipped.append(task.cid)
                 continue
             task.target.parent.mkdir(parents=True, exist_ok=True)
-            lease = MediaItemLease(
+            lease = LocalOperationLease(
                 enabled=False,
                 item_id=task.cid,
                 stage="references",
             )
-            tour_leases: list[tuple[MediaItemLease, Path]] = []
+            tour_leases: list[tuple[LocalOperationLease, Path]] = []
             provider_completed = False
             try:
                 if task.role == "location_tour":
@@ -1776,8 +1776,8 @@ async def run_reference_generation(
                         staged.replace(task.target)
                     else:
                         staged.unlink(missing_ok=True)
-                    rate = media_item_rate("references")
-                    lease = await reserve_media_item(
+                    rate = estimate_provider_cost("references")
+                    lease = await start_local_operation(
                         project_dir=sa.project_dir,
                         stage="references",
                         item_id=f"reference:{task.role}:{task.cid}",
@@ -1787,9 +1787,7 @@ async def run_reference_generation(
                             task.role,
                             strict_agent_authority=strict_agent_authority,
                         ),
-                        provider=rate.provider,
-                        model=rate.model,
-                        max_cost_usd=rate.max_cost_usd,
+                        estimate=rate,
                         durable_artifact_path=task.target,
                         metadata={
                             "reference_id": task.cid,
@@ -1798,7 +1796,7 @@ async def run_reference_generation(
                     )
                     if lease.should_execute:
                         try:
-                            with lease.usage_context():
+                            with lease.operation_context():
                                 output = await active_handler.generate(
                                     CastImageInput(
                                         cast_id=task.cast_id,
@@ -1906,23 +1904,23 @@ async def run_reference_generation(
                 sa.save_production()
                 if tour_leases:
                     for tour_lease, tour_artifact in tour_leases:
-                        await tour_lease.settle(
+                        await tour_lease.complete(
                             artifact_content_hash=(
                                 tour_lease.reconciled_artifact_hash
                                 or _content_hash(tour_artifact)
                             ),
                         )
                 else:
-                    await lease.settle(
+                    await lease.complete(
                         artifact_content_hash=(
                             lease.reconciled_artifact_hash
                             or _content_hash(produced)
                         ),
                     )
-            except MediaItemBillingError:
+            except LocalOperationError:
                 if provider_completed:
                     LOGGER.warning(
-                        "media_item_settlement_deferred cid=%s",
+                        "local_operation_receipt_deferred cid=%s",
                         task.cid,
                         exc_info=True,
                     )
@@ -1930,16 +1928,12 @@ async def run_reference_generation(
                 raise
             except AuthoringRevisionMismatchError:
                 if lease.enabled and not provider_completed:
-                    await lease.release("authoring_revision_mismatch")
-                raise
-            except ProviderOutcomeUncertain:
-                # The provider may have accepted and billed the POST. Keep the
-                # lease until a fresh worker can reconcile that exact attempt.
+                    await lease.fail("authoring_revision_mismatch")
                 raise
             except Exception as exc:  # noqa: BLE001 - report each payable unit
                 if lease.enabled and not provider_completed:
                     try:
-                        await lease.release(f"{type(exc).__name__}: {exc}")
+                        await lease.fail(f"{type(exc).__name__}: {exc}")
                     except Exception:
                         pass
                 report.fail(task.cid, f"{type(exc).__name__}: {exc}")
@@ -2106,30 +2100,16 @@ def _stamp_location_tour(
 
 
 def _grid_handler_for(handler: Any) -> Any:
-    """Build the location-grid capability or fail before any provider call."""
+    """Require an explicitly supplied local location-grid capability."""
     if (
         str(getattr(handler, "handler_name", "") or "") == "location_grid"
         or bool(getattr(handler, "supports_location_grid", False))
     ):
         return handler
-    import os
-
-    from pipeline.handlers import get_handler
-
-    try:
-        shared_client = getattr(handler, "_client", None)
-        if shared_client is None and hasattr(handler, "client"):
-            shared_client = handler.client
-        return get_handler(
-            "location_grid",
-            replicate_token=str(os.getenv("REPLICATE_API_TOKEN") or ""),
-            xai_key=str(os.getenv("XAI_API_KEY") or ""),
-            http_client=shared_client,
-        )
-    except Exception as exc:
-        raise MediaWorkflowError(
-            f"location_grid_handler_unavailable: {type(exc).__name__}: {exc}"
-        ) from exc
+    raise MediaWorkflowError(
+        "location_grid_handler_unavailable: provide a local handler with "
+        "location-grid capability"
+    )
 
 
 async def _render_location_tour(
@@ -2139,7 +2119,7 @@ async def _render_location_tour(
     *,
     expected_authoring_revision: str | None = None,
     strict_agent_authority: bool = False,
-) -> tuple[Path, dict[str, str], list[tuple[MediaItemLease, Path]]]:
+) -> tuple[Path, dict[str, str], list[tuple[LocalOperationLease, Path]]]:
     jobs = task.grid_jobs
     if not jobs:
         raise MediaWorkflowError(
@@ -2153,7 +2133,7 @@ async def _render_location_tour(
         )
     first: Path | None = None
     segments: dict[str, str] = {}
-    leases: list[tuple[MediaItemLease, Path]] = []
+    leases: list[tuple[LocalOperationLease, Path]] = []
     for grid_role, template_type in jobs:
         _require_expected_authoring_revision(
             sa.project_dir, expected_authoring_revision
@@ -2204,8 +2184,8 @@ async def _render_location_tour(
             else:
                 backup.replace(expected)
                 restored_interrupted_backup = True
-        rate = media_item_rate("references")
-        lease = await reserve_media_item(
+        rate = estimate_provider_cost("references")
+        lease = await start_local_operation(
             project_dir=sa.project_dir,
             stage="references",
             item_id=(
@@ -2219,11 +2199,9 @@ async def _render_location_tour(
                 tour_family=family,
                 strict_agent_authority=strict_agent_authority,
             ),
-            provider=rate.provider,
-            model=rate.model,
-            max_cost_usd=rate.max_cost_usd,
+            estimate=rate,
             durable_artifact_path=expected,
-            recover_interrupted_reservation=restored_interrupted_backup,
+            recovery_requested=restored_interrupted_backup,
             metadata={
                 "reference_id": task.cid,
                 "reference_role": "location_tour",
@@ -2256,7 +2234,7 @@ async def _render_location_tour(
             sa.project_dir, expected_authoring_revision
         )
         try:
-            with lease.usage_context():
+            with lease.operation_context():
                 output = await handler.generate(payload)
             _require_expected_authoring_revision(
                 sa.project_dir, expected_authoring_revision
@@ -2279,7 +2257,7 @@ async def _render_location_tour(
             if had_previous and backup.is_file():
                 backup.replace(expected)
             try:
-                await lease.release("location_tour_provider_failed")
+                await lease.fail("location_tour_provider_failed")
             except Exception:
                 pass
             raise

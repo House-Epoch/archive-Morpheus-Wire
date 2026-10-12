@@ -93,32 +93,12 @@ def _hash(path: Path) -> str:
 
 
 async def _ensure_local(project_dir: Path, rels: list[str]) -> list[str]:
-    """Hydrate only the exact media inputs needed for this assembly."""
-    missing: list[str] = []
-    persistence = None
-    try:
-        from persistence import get_assets_persistence
-        persistence = get_assets_persistence()
-    except Exception:
-        persistence = None
-
-    for rel in dict.fromkeys(item for item in rels if item):
-        target = project_dir / rel
-        if target.is_file() and target.stat().st_size > 0:
-            continue
-        data = None
-        if persistence is not None:
-            try:
-                from pipeline.export_archives import read_project_export_asset
-                data = await read_project_export_asset(project_dir, rel, persistence)
-            except Exception:
-                data = None
-        if not data:
-            missing.append(rel)
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-    return missing
+    """Return missing media inputs without attempting remote hydration."""
+    return [
+        rel
+        for rel in dict.fromkeys(item for item in rels if item)
+        if not (project_dir / rel).is_file() or (project_dir / rel).stat().st_size == 0
+    ]
 
 
 def _comic_pages(
@@ -555,64 +535,6 @@ async def run_native_export(
     expected_authoring_revision: str | None = None,
     only_clip_ids: Sequence[str] | None = None,
 ) -> NativeExportReport:
-    from pipeline.production.runs import production_director_enabled
-
-    if production_director_enabled():
-        from persistence.runtime import get_persistence_client
-        from pipeline.production.output import ProductionOutput, ProductionOutputError
-        from pipeline.storyatom.adapter import current_authoring_revision
-        from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
-
-        user_id = os.environ.get('MORPHEUSWIRE_CURRENT_USER_ID', '').strip()
-        if not user_id:
-            raise ProductionOutputError('Authenticated worker identity is required for director output')
-        root = Path(project_dir)
-        def current_revision():
-            with story_atom_graph_read_scope():
-                return current_authoring_revision(
-                    root,
-                    expected_authoring_revision=expected_authoring_revision or None,
-                )
-        revision = await asyncio.to_thread(current_revision)
-        if not revision or expected_authoring_revision and expected_authoring_revision != revision:
-            raise ProductionOutputError('Current authored revision is required for director output')
-        service = ProductionOutput(get_persistence_client())
-        identity = {'project_id': root.name, 'user_id': user_id}
-        projection = await service.current(**identity, authoring_revision=revision, previews=False)
-        scopes = project_scopes_from_config(read_onboarding_config(root))
-        if projection is not None and any(scope in {"film", "short_story", "trailer"} for scope in scopes):
-            if "trailer" in scopes:
-                raise ProductionOutputError(
-                    'Configured trailer export requires a current authored cut-to-clip lane binding'
-                )
-            if only_clip_ids is not None and list(only_clip_ids) != [row['id'] for row in projection['clips']]:
-                raise ProductionOutputError('Final director output requires the entire accepted authored clip lane')
-            report = NativeExportReport(expected=['export:images','export:storyboard','export:clips','export:film'])
-            if 'comic' in scopes:
-                report.expected.append('export:comic')
-            for kind in ('images','storyboard','clips','film'):
-                item_id = 'export:' + kind
-                try:
-                    with tempfile.TemporaryDirectory(prefix='ms_worker_export_') as scratch:
-                        result = await service.export(**identity, projection=projection, kind=kind, destination=Path(scratch))
-                    report.cloud_exports.append({'kind': kind, 'artifact': result['artifact'], 'manifest': result['manifest']})
-                    report.completed.append(item_id)
-                except ProductionOutputError as exc:
-                    report.fail(item_id, str(exc))
-            if 'comic' in scopes:
-                sa = open_story_atom_graph(root)
-                if not sa.ready:
-                    report.fail('export:comic', 'current comic authoring graph is unavailable')
-                else:
-                    await _export_comic(sa, report, project_name=str(
-                        read_onboarding_config(root).get('projectName') or root.name).strip(),
-                        expected_authoring_revision=revision)
-                    sa.save_production()
-            return report
-        if any(scope in {"film", "short_story", "trailer"} for scope in scopes):
-            raise ProductionOutputError(
-                'Current Director output is required for a durable film export'
-            )
     sa = open_story_atom_graph(project_dir)
     if not sa.ready:
         raise RuntimeError(f"Story Atom graph is unavailable for {Path(project_dir)}")

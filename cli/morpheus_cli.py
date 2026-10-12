@@ -246,14 +246,6 @@ def cmd_local_run_state(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_mcp(args: argparse.Namespace) -> int:
-    """Start the Model Context Protocol stdio server."""
-    from mcp.morpheus_mcp_server import MorpheusMCPServer
-    server = MorpheusMCPServer()
-    asyncio.run(server.handler.run_stdio())
-    return 0
-
-
 def cmd_chat(args: argparse.Namespace) -> int:
     """Director chat: history, attachments and one turn through a local CLI."""
     from pipeline.llm import director_chat as chat
@@ -343,7 +335,42 @@ def cmd_settings(args: argparse.Namespace) -> int:
             print(f"Updated {key} = {saved_val}")
         return 0
 
+def cmd_prime(args: argparse.Namespace) -> int:
+    """Synchronize and assemble the 5 core project documents (agent.md, project_manifest.md, etc.)."""
+    from pipeline.context_primer import prepare_project_context
+    project_dir = Path(args.project_dir).resolve()
+    package = prepare_project_context(project_dir)
+    if getattr(args, "json", False):
+        print(json.dumps({
+            "ok": True,
+            "project_dir": str(package.project_dir),
+            "agent_md": str(package.agent_md_path),
+            "manifest_md": str(package.manifest_md_path),
+            "transcript": str(package.transcript_path),
+            "catalog_pdf": str(package.catalog_pdf_path) if package.catalog_pdf_path else None,
+            "storyboard_pdf": str(package.storyboard_pdf_path) if package.storyboard_pdf_path else None,
+            "priming_prompt_chars": len(package.priming_prompt),
+        }, indent=2))
+    else:
+        print(f"[+] Primed active context for: {package.project_dir}")
+        print(f"    - Agent instructions:  {package.agent_md_path.name}")
+        print(f"    - Project manifest:    {package.manifest_md_path.name}")
+        print(f"    - Chat transcript:     {package.transcript_path.name}")
+        print(f"    - Reference catalog:   {package.catalog_pdf_path.name if package.catalog_pdf_path else 'None'}")
+        print(f"    - Storyboard:          {package.storyboard_pdf_path.name if package.storyboard_pdf_path else 'None'}")
     return 0
+
+
+def cmd_session(args: argparse.Namespace) -> int:
+    """Launch a local CLI session inside the project directory with active context priming."""
+    from pipeline.context_primer import launch_cli_session
+    project_dir = Path(args.project_dir).resolve()
+    return launch_cli_session(
+        project_dir=project_dir,
+        engine=args.engine,
+        model=getattr(args, "model", "") or "",
+        interactive=True,
+    )
 
 
 
@@ -409,6 +436,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_ad_routes.set_defaults(func=cmd_adapters)
     p_ad.set_defaults(func=cmd_adapters)
 
+    # Prime (assemble/update 5 core context documents)
+    p_prime = subparsers.add_parser("prime", help="Assemble and prime active context documents (agent.md, project_manifest.md, etc.)")
+    p_prime.add_argument("project_dir", help="Path to project directory")
+    p_prime.add_argument("--json", action="store_true", help="Output JSON response")
+    p_prime.set_defaults(func=cmd_prime)
+
+    # Session (launch persistent local CLI inside project directory)
+    p_session = subparsers.add_parser("session", help="Launch a local CLI session primed with project active context")
+    p_session.add_argument("project_dir", help="Path to project directory")
+    p_session.add_argument("--engine", default="agy", choices=["agy", "claude", "codex", "grok", "kimi"], help="Local LLM CLI to drive")
+    p_session.add_argument("--model", default="", help="Specific model ID override for the CLI")
+    p_session.set_defaults(func=cmd_session)
+
     # Init
     p_init = subparsers.add_parser("init", help="Scaffold a new local project")
     p_init.add_argument("target_dir", nargs="?", default=None, help="Path to project directory (optional; defaults to projects/<slug>)")
@@ -464,10 +504,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_state.add_argument("--run-id", help="Only finalize a matching running phase after its process stops")
     p_state.add_argument("--outcome", choices=["cancelled", "failed"], default="failed")
     p_state.set_defaults(func=cmd_local_run_state)
-
-    # MCP Server
-    p_mcp = subparsers.add_parser("mcp", help="Run local Model Context Protocol stdio server")
-    p_mcp.set_defaults(func=cmd_mcp)
 
     # Director chat (one running conversation per local project)
     p_chat = subparsers.add_parser("chat", help="Director chat for a local project")

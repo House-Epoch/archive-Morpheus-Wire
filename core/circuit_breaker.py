@@ -1,7 +1,7 @@
 """Minimal async circuit breaker.
 
 The concurrency contract is documented in docs/README.md. Purpose: when
-a downstream (xAI, Replicate, Supabase REST) is failing at a sustained
+a downstream (e.g. xAI, Replicate) is failing at a sustained
 rate, stop hammering it with retries — fail fast for a cool-down window,
 then cautiously probe.
 
@@ -31,9 +31,7 @@ Usage:
 
 The breaker is intentionally tiny — one file, no deps beyond stdlib.
 Shared across a process (use `get_breaker(name)` below for the
-process-wide registry). Breaker state is per-worker; coordinating it
-across Railway worker replicas would require Supabase-backed state and
-is NOT part of this module.
+process-wide registry). Breaker state is held in-memory within the process.
 """
 
 from __future__ import annotations

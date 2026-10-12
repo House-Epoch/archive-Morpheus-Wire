@@ -61,17 +61,14 @@ class _ContentionTolerantRotatingFileHandler(RotatingFileHandler):
             self.handleError(record)
 
 # Pluggable persistent-event sink. When set, every log_event / log_exception
-# call with level >= WARNING is forwarded fire-and-forget into Supabase via
-# SupabasePersistence.append_pipeline_event. Defined as a callable so this
-# module has zero import dependency on persistence.runtime (persistence.runtime
-# imports core.logging; the reverse would be circular).
+# call with level >= WARNING is forwarded fire-and-forget into the persistent sink.
+# Defined as a callable so this module has zero import dependency on storage runtimes.
 _PERSIST_SINK: Callable[[dict[str, Any]], None] | None = None
 
 
 def set_persistent_event_sink(sink: Callable[[dict[str, Any]], None] | None) -> None:
     """Register (or clear) the write-through sink that forwards structured
-    log events to Supabase. Called once at worker/web startup after the
-    persistence client is ready."""
+    log events to persistence storage."""
     global _PERSIST_SINK
     _PERSIST_SINK = sink
 
@@ -322,9 +319,7 @@ class StructuredFormatter(logging.Formatter):
 
 
 def _quiet_http_client_loggers() -> None:
-    # httpx INFO is one line per Supabase poll (~2s). On Railway that flood
-    # hits the log rate limit and drops the pipeline errors we need
-    # (live 2026-08-12 worker: 65–68 messages dropped per burst).
+    # Quiet verbose HTTP polling loggers that flood stdout.
     for noisy in ("httpx", "httpcore", "httpcore.http11", "httpcore.connection"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 

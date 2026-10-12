@@ -33,7 +33,7 @@ FRAME_RENDER_SCOPES = frozenset({"film", "short_story", "music_video", "trailer"
 def project_render_scopes(project_dir: Path | str) -> tuple[str, ...]:
     """Active scope passes for one project, primary first.
 
-    Derived exactly as ``pipeline.media.items.paid_stages_for_job`` derives
+    Derived exactly as ``pipeline.media.items.provider_stages_for_job`` derives
     them, so a lane that prices work is the same lane that renders it.
     """
     config = read_onboarding_config(Path(project_dir)) or {}

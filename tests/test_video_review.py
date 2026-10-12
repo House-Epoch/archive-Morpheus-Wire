@@ -85,13 +85,10 @@ def test_review_dialogue_without_whisper_says_what_to_install(monkeypatch: pytes
         vr._default_transcriber()
 
 
-def test_mcp_never_invents_a_project(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_mcp_never_invents_a_project() -> None:
     from mcp.morpheus_mcp_server import MorpheusMCPServer
 
-    monkeypatch.delenv("SUPABASE_URL", raising=False)
-    monkeypatch.delenv("NEXT_PUBLIC_SUPABASE_URL", raising=False)
-    server = MorpheusMCPServer(supabase_url="", supabase_key="")
-    server.supabase_url = None
+    server = MorpheusMCPServer()
     context = asyncio.run(server._tool_get_project_context({"project_id": "nope"}))
     assert "error" in context and "Long Way Home" not in str(context)
     dispatched = asyncio.run(server._tool_dispatch_pipeline_stage({"project_id": "nope", "stage": "video_generation"}))
@@ -102,7 +99,7 @@ def test_chat_mcp_routes_stages_through_actions(monkeypatch: pytest.MonkeyPatch)
     from mcp.morpheus_mcp_server import MorpheusMCPServer
 
     monkeypatch.setenv("MORPHEUS_DIRECTOR_CHAT", "1")
-    server = MorpheusMCPServer(supabase_url="", supabase_key="")
+    server = MorpheusMCPServer()
     result = asyncio.run(server._tool_dispatch_pipeline_stage({"project_id": "x", "stage": "video_generation"}))
     assert result["status"] == "use_chat_action"
     tools = {t["name"]: t for t in (d.to_mcp_schema() for d in server.handler.tools.values())}

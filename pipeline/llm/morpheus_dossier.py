@@ -97,7 +97,7 @@ def capture_quote(
     if not parsed:
         return
     if name in QUOTE_TOOLS:
-        cost = parsed.get("cost") if isinstance(parsed.get("cost"), dict) else (parsed if "credits_billed" in parsed else None)
+        cost = parsed.get("cost") if isinstance(parsed.get("cost"), dict) else (parsed if "estimated_usd" in parsed or "total_usd" in parsed else None)
         if isinstance(cost, dict):
             captured_cost.clear()
             captured_cost.update(cost)
@@ -400,17 +400,18 @@ def investigate(
             dossier.quoted_call = {"tool": "estimate_edit_cost", "arguments": {"node_id": dossier.entities[0]}}
             quoted = f"a change to {dossier.label(dossier.entities[0])} and what it forces to redraw"
     if quoted and dossier.cost:
-        credits = dossier.cost.get("credits_billed")
+        estimate = dossier.cost.get("estimated_usd", dossier.cost.get("total_usd"))
         dossier.steps.append(
-            f"Step 5 — Quote: ~{credits} credit(s) to {quoted}"
+            f"Step 5 — Provider-cost estimate: ~${float(estimate):.2f} for {quoted}"
             + (f"; executes with {QUOTE_EXECUTES_WITH[dossier.quoted_call['tool']]} using the same arguments" if dossier.quoted_call.get("tool") in QUOTE_EXECUTES_WITH else "")
         )
     elif dossier.change_kind == "text":
-        redraw = dossier.impact_cost.get("credits_billed") if dossier.impact_cost else None
+        redraw = (dossier.impact_cost.get("estimated_usd", dossier.impact_cost.get("total_usd"))
+                  if dossier.impact_cost else None)
         dossier.steps.append(
-            "Step 5 — Quote: a text edit costs nothing; apply it with update_graph_node."
+            "Step 5 — Estimate: a text edit has no media-provider cost; apply it with update_graph_node."
             + (
-                f" If the look changes, redrawing what shows {dossier.label(dossier.entities[0])} later would be ~{redraw} credit(s); that is a separate, optional job."
+                f" If the look changes, redrawing what shows {dossier.label(dossier.entities[0])} later has an estimated provider cost of ~${float(redraw):.2f}; that is separate and optional."
                 if redraw
                 else ""
             )

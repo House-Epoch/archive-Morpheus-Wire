@@ -1,7 +1,7 @@
 """Lightweight in-memory request metrics for the web gateway.
 
 Tracks request counts, error rates, and latency percentiles in sliding
-time windows.  Designed for single-replica Railway deployments; the
+time windows. Designed for local deployments; the
 data is process-local and resets on restart — no external dependencies.
 
 Usage:

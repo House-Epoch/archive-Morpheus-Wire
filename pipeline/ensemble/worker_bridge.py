@@ -246,10 +246,10 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
         return plan
 
     if targeted_media_retry:
-        from pipeline.media.items import paid_stage_scopes_for_job
+        from pipeline.media.items import provider_stage_scopes_for_job
 
         render_by_stage = {"references": "references", "pages": "pages"}
-        for stage, stage_only in paid_stage_scopes_for_job(
+        for stage, stage_only in provider_stage_scopes_for_job(
             args.project_dir,
             operation,
             only=requested_only,

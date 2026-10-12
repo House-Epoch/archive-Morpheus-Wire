@@ -5,23 +5,23 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Sequence
 
-from pipeline.media.billing import (
-    MediaItemBillingError,
-    MediaItemLease,
-    media_item_rate,
-    reserve_media_item,
+from pipeline.media.local_operations import (
+    LocalOperationError,
+    LocalOperationLease,
+    estimate_provider_cost,
+    start_local_operation,
 )
-from pipeline.ensemble.spend import MediaSpendPlan, finalize_spend_plan
+from pipeline.ensemble.operation_plan import ProviderOperationPlan, finalize_operation_plan
 from pipeline.handlers.models import RestyleImageInput
 from pipeline.media_style import resolve_media_style_prefix
 from pipeline.media.workflow import (
     AuthoringRevisionMismatchError,
     MediaWorkflowError,
-    SpendGrant,
+    ProviderApproval,
     WorkflowReport,
     _content_hash,
     _require_expected_authoring_revision,
-    _require_plan_authorization,
+    _require_operation_approval,
 )
 from pipeline.storyatom.graph_handle import StoryAtomGraph, open_story_atom_graph
 
@@ -91,14 +91,14 @@ def _restyle_target(
     return target_style, target_prefix, authoring_hash
 
 
-def _finalize_restyle_spend_plan(
+def _finalize_restyle_operation_plan(
     sa: StoryAtomGraph,
     payable_paths: Sequence[str],
     *,
     authoring_revision: str,
     authoring_hash: str,
-) -> MediaSpendPlan:
-    return finalize_spend_plan(
+) -> ProviderOperationPlan:
+    return finalize_operation_plan(
         project_id=sa.project_dir.name,
         stage="restyle",
         authoring_hash=authoring_hash,
@@ -107,18 +107,17 @@ def _finalize_restyle_spend_plan(
     )
 
 
-def build_restyle_spend_plan(
+def build_restyle_operation_plan(
     project_dir: Path | str,
     *,
     only: Sequence[str] | None = None,
     expected_authoring_revision: str | None = None,
     target_media_style: str | None = None,
-) -> MediaSpendPlan:
+) -> ProviderOperationPlan:
     """Seal the exact revision/path plan used by the native restyle executor.
 
-    The style-change endpoint uses this before queueing ``media_restyle`` so its
-    gate voucher, database authorization, and credit hold cover byte-for-byte
-    the same unit set the worker will enforce.
+    The plan hashes the exact source revision and local artifact set so the
+    approval applies only to the work the executor will perform.
     """
     authoring_revision = _require_expected_authoring_revision(
         project_dir, expected_authoring_revision
@@ -139,7 +138,7 @@ def build_restyle_spend_plan(
     _require_expected_authoring_revision(
         sa.project_dir, expected_authoring_revision
     )
-    return _finalize_restyle_spend_plan(
+    return _finalize_restyle_operation_plan(
         sa,
         payable_paths,
         authoring_revision=authoring_revision,
@@ -152,8 +151,8 @@ async def run_media_restyle(
     *,
     handler: Any,
     only: Sequence[str] | None = None,
-    require_spend: bool = True,
-    grant: SpendGrant | None = None,
+    require_approval: bool = True,
+    approval: ProviderApproval | None = None,
     expected_authoring_revision: str | None = None,
 ) -> WorkflowReport:
     authoring_revision = _require_expected_authoring_revision(
@@ -193,20 +192,20 @@ async def run_media_restyle(
     _require_expected_authoring_revision(
         sa.project_dir, expected_authoring_revision
     )
-    plan = _finalize_restyle_spend_plan(
+    plan = _finalize_restyle_operation_plan(
         sa,
         payable_paths,
         authoring_revision=authoring_revision,
         authoring_hash=authoring_hash,
     )
-    plan = _require_plan_authorization(
+    plan = _require_operation_approval(
         sa.project_dir,
         plan,
-        require_spend=require_spend,
-        grant=grant,
+        require_approval=require_approval,
+        approval=approval,
     )
     report.plan_hash = plan.plan_hash
-    report.estimated_max_usd = plan.estimated_max_usd
+    report.estimated_provider_cost_usd = plan.estimated_provider_cost_usd
 
     pictures = {picture.cid: picture for picture in sa.pictures()}
     page_ids = {
@@ -220,21 +219,19 @@ async def run_media_restyle(
             records = by_path[rel]
             source = sa.project_dir / rel
             staged = source.with_name(f"{source.stem}.restyled{source.suffix}")
-            lease = MediaItemLease(enabled=False, item_id=rel, stage="restyle")
+            lease = LocalOperationLease(enabled=False, item_id=rel, stage="restyle")
             provider_completed = False
             _require_expected_authoring_revision(
                 sa.project_dir, expected_authoring_revision
             )
             try:
-                rate = media_item_rate("restyle")
-                lease = await reserve_media_item(
+                rate = estimate_provider_cost("restyle")
+                lease = await start_local_operation(
                     project_dir=sa.project_dir,
                     stage="restyle",
                     item_id=f"restyle:{rel}",
                     input_hash=f"{plan.authoring_hash}:{rel}",
-                    provider=rate.provider,
-                    model=rate.model,
-                    max_cost_usd=rate.max_cost_usd,
+                    estimate=rate,
                     durable_artifact_path=rel,
                     metadata={
                         "artifact_path": rel,
@@ -242,7 +239,7 @@ async def run_media_restyle(
                     },
                 )
                 if lease.should_execute:
-                    with lease.usage_context():
+                    with lease.operation_context():
                         output = await handler.generate(
                             RestyleImageInput(
                                 source_path=source,
@@ -295,23 +292,23 @@ async def run_media_restyle(
                         # hash that would silently authorize another paid draw.
                         row.pop("input_hash", None)
                 sa.save_production()
-                await lease.settle(
+                await lease.complete(
                     artifact_content_hash=(
                         lease.reconciled_artifact_hash or _content_hash(source)
                     ),
                 )
-            except MediaItemBillingError:
+            except LocalOperationError:
                 staged.unlink(missing_ok=True)
                 raise
             except AuthoringRevisionMismatchError:
                 if lease.enabled and not provider_completed:
-                    await lease.release("authoring_revision_mismatch")
+                    await lease.fail("authoring_revision_mismatch")
                 staged.unlink(missing_ok=True)
                 raise
             except Exception as exc:  # noqa: BLE001 - preserve original on failure
                 if lease.enabled and not provider_completed:
                     try:
-                        await lease.release(f"{type(exc).__name__}: {exc}")
+                        await lease.fail(f"{type(exc).__name__}: {exc}")
                     except Exception:
                         pass
                 staged.unlink(missing_ok=True)
@@ -327,4 +324,5 @@ async def run_media_restyle(
     return report
 
 
-__all__ = ["build_restyle_spend_plan", "run_media_restyle"]
+__all__ = ["build_restyle_operation_plan", "run_media_restyle"]
+

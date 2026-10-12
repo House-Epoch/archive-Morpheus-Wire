@@ -1,25 +1,19 @@
-"""What a paid media stage will render, enumerated from the Story Atom graph.
+"""What a provider operation will render, enumerated from Story Atom.
 
-One list, one place. Pricing, authorization and execution all read this, so the
-plan cannot describe different work than the renderer performs — which is how
-the entire cast once rendered outside the authorized plan: the priced set walked
-`cast.states` while the renderer walked `ages[].states`, and nothing compared
-them.
+One local work list keeps provider-cost estimates and execution aligned.
 
 The item id format is kept byte-identical to the graph-v5 planner it replaces
 (``cast:…:base``, ``prop:…``, ``frame:…``, ``page:…``, ``clip:…``) so a plan
 built here is directly comparable to one built there while both exist.
 
-Why this had to move off graph-v5, concretely: on 2026-08-11 the comic branch
-could not approve its entity gate at all. Story Atom had authored 2 cast, 5
-locations and 3 props; the translated v5 copy carried **none** of them, so
-`build_spend_plan` raised "references plan has no payable items" and the gate
-returned 409. The story was there; only the copy being priced was empty.
+The item ids are stable project identifiers. They are not account, wallet, or
+payment records.
 """
 
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any, Sequence
 
 from pipeline.storyatom.graph_handle import StoryAtomGraph
@@ -202,14 +196,13 @@ def expected_items(
         # reporting paths refuse to invent a cut at all (see
         # media_runtime._clip_packages_expected_but_absent and
         # storyatom.recovery._clips); this one survives solely because the gate
-        # must price something before the thing being priced exists, and it
-        # retires with the hold itself (core/spend_guard.py).
+        # retires with the legacy preflight check.
         return tuple(f"clip_ceiling:{unit.cid}" for unit in sa.frames() if keep(unit.cid))
 
     return ()
 
 
-def paid_stages_for_job(project_dir: Any, job_name: str) -> tuple[str, ...]:
+def provider_stages_for_job(project_dir: Any, job_name: str) -> tuple[str, ...]:
     """The paid stages one pipeline job renders, for this project's scope mix.
 
     Same answer as the graph-v5 helper it replaces, reached without the graph:
@@ -252,7 +245,7 @@ def paid_stages_for_job(project_dir: Any, job_name: str) -> tuple[str, ...]:
     return tuple(stages)
 
 
-def paid_stage_scopes_for_job(
+def provider_stage_scopes_for_job(
     project_dir: Any,
     job_name: str,
     *,
@@ -265,7 +258,7 @@ def paid_stage_scopes_for_job(
     narrowly scoped references plan before the job's own stage, then retain the
     caller's failed-item scope for the primary media plan.
     """
-    stages = list(paid_stages_for_job(project_dir, job_name))
+    stages = list(provider_stages_for_job(project_dir, job_name))
     scopes: list[tuple[str, tuple[str, ...] | None]] = []
     package_kinds = {
         "frames": {"frame"},
@@ -392,16 +385,20 @@ def job_ceiling_usd(
     *,
     only: Sequence[str] | None = None,
 ) -> float | None:
-    """Worst-case spend for one job, priced off Story Atom.
+    """Provider-cost estimate for one job, based on Story Atom's work set.
 
     ``None`` means "cannot price from Story Atom" — the caller should fall back
     rather than treat it as free. A stage that legitimately renders nothing for
     this scope contributes 0 and does not make the whole job unpriceable; that
     distinction is what let a comic be refused for having no frames to draw.
     """
-    from pipeline.ensemble.spend import SpendAuthorizationError, build_spend_plan
+    from pipeline.ensemble.operation_plan import (
+        OperationApprovalRequired,
+        finalize_operation_plan,
+    )
+    from pipeline.storyatom.packages import PackageReadError
 
-    stage_scopes = paid_stage_scopes_for_job(project_dir, job_name, only=only)
+    stage_scopes = provider_stage_scopes_for_job(project_dir, job_name, only=only)
     if not stage_scopes:
         return 0.0
     total = 0.0
@@ -409,46 +406,33 @@ def job_ceiling_usd(
     complete_stages = 0
     for stage, stage_only in stage_scopes:
         try:
-            plan = build_spend_plan(
-                None,
-                stage,
-                project_dir=project_dir,
-                only=stage_only,
-            )
-        except Exception as exc:
-            from pipeline.ensemble.spend import _price
-            from pipeline.storyatom.packages import PackageReadError
-
-            if not isinstance(exc, (SpendAuthorizationError, PackageReadError)):
-                raise
-            # An unscoped comic page plan legitimately becomes empty after all
-            # authored pages are durable/current. Keep that completion local to
-            # this stage: carrying one shared boolean into a later failed stage
-            # could incorrectly price an unreadable/incomplete lane as free.
-            #
-            # The same is true of a scoped recovery prerequisite: a one-frame
-            # retry may list already-rendered cast/prop/place bindings. Those
-            # stages have nothing left to pay and must not reject the frame.
-            floor = expected_items(
+            items = expected_items(sa, stage, only=stage_only)
+        except PackageReadError:
+            items = expected_items(
                 sa, stage, only=stage_only, use_packages=False
             )
-            if floor:
-                total += round(float(_price(stage)) * len(floor), 6)
-                priced_any = True
-                continue
-            stage_complete = not floor and (
-                stage_only is not None
-                or (
-                    stage == "pages"
-                    and stage_only is None
-                    and bool(sa.pages())
-                )
+        if not items:
+            stage_complete = stage_only is not None or (
+                stage == "pages" and stage_only is None and bool(sa.pages())
             )
             if stage_complete:
                 complete_stages += 1
                 continue
             return None
-        total += float(plan.estimated_max_usd or 0.0)
+        clip_seconds = (
+            {item: 6.0 for item in items} if stage == "clips" else None
+        )
+        try:
+            plan = finalize_operation_plan(
+                project_id=Path(project_dir).name,
+                stage=stage,
+                authoring_hash=sa.authoring_hash(stage),
+                items=items,
+                clip_seconds=clip_seconds,
+            )
+        except OperationApprovalRequired:
+            return None
+        total += plan.estimated_provider_cost_usd
         priced_any = True
     if priced_any:
         return round(total, 6)
@@ -458,6 +442,6 @@ def job_ceiling_usd(
 __all__ = [
     "expected_items",
     "job_ceiling_usd",
-    "paid_stage_scopes_for_job",
-    "paid_stages_for_job",
+    "provider_stage_scopes_for_job",
+    "provider_stages_for_job",
 ]

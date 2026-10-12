@@ -1,8 +1,8 @@
 """Local Pipeline Runner for Morpheus Wire.
 
 Executes Story Atom through installed provider CLIs, preserving project data
-in local SQLite and files without Supabase workers or queues. Provider inference
-uses the CLI's account connection. Media submission requires separate authority.
+in local SQLite and files. Provider inference uses the CLI's account connection.
+Media submission requires separate authority.
 """
 
 from __future__ import annotations
@@ -70,13 +70,6 @@ class LocalPipelineRunner:
         self.project_dir = self.project.root
         self.outline_model_override = dict(outline_model_override or {})
         self.media_authorized = bool(media_authorized)
-        if media_authorized:
-            os.environ["MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED"] = "1"
-        if frame_director is None and video_director is None and reference_director is None and media_authorized:
-            from pipeline.media.higgsfield_local_directors import create_higgsfield_directors
-            directors = create_higgsfield_directors(self.project_dir)
-            reference_director = directors["references"]
-            frame_director, video_director = directors["frame"], directors["video"]
         self.reference_director = reference_director
         self.frame_director = frame_director
         self.video_director = video_director
@@ -84,8 +77,6 @@ class LocalPipelineRunner:
     def _prepare_local_execution(self) -> None:
         """Select local persistence without granting media spending authority."""
         os.environ["MORPHEUSWIRE_LOCAL_PIPELINE_EXECUTION"] = "1"
-        os.environ["MORPHEUSWIRE_SERVICE_ROLE"] = "local"
-        os.environ["MORPHEUSWIRE_REQUIRE_CLOUD_STORAGE"] = "0"
 
     def _require_local_media_authorization(self) -> None:
         # Local OAuth is account connectivity, not approval to spend. The

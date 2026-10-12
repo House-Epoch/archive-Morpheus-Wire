@@ -1,11 +1,10 @@
 """Cross-service correlation tracing.
 
-A shared correlation id threads every request from the gateway through the
-pipeline_events row, the dispatched job payload and the worker logs, so an
-operator can jump from a truncated UI row to the full trace in Railway stdout
+A shared correlation id threads every request from the pipeline through
+pipeline events, dispatched jobs, and logs, so an operator or developer
+can jump from an event to the full trace in stdout or log files
 with one grep. Pure stdlib: importable at any point during boot without
-creating cycles. Lived in pipeline/graph/api.py until 2026-09-03, when the
-graph package it shared a file with was retired.
+creating cycles.
 """
 
 from __future__ import annotations
@@ -21,18 +20,13 @@ from typing import Any
 # Cross-Service Correlation Tracing (Pillar 1.3)
 # ============================================================================
 #
-# A shared correlation_id (UUID4) threads through every request from the web
-# gateway -> pipeline_events row -> dispatched job payload -> worker logs.
-# Operators use the ID to jump from a truncated 4000-char SQL row in the UI to
-# the full stack trace in Railway stdout:
+# A shared correlation_id (UUID4) threads through every request from the UI
+# through pipeline events, dispatched job payloads, and logs.
 #
-#     grep <correlation_id> <railway_stdout_log>
-#
-# This module is imported by the gateway, the sidecar and the worker
-# so both services speak the same tracing vocabulary. It intentionally has no
-# dependency on core.logging or persistence.runtime: it is pure stdlib so
-# it can be imported at any point during boot without creating cycles. See
-# docs/01-architecture/Observability.md for the operator drill.
+# This module is imported across the pipeline and services
+# so all components speak the same tracing vocabulary. It intentionally has no
+# dependency on logging runtimes or external persistence: it is pure stdlib so
+# it can be imported at any point during boot without creating cycles.
 
 # ContextVar-backed trace state. Empty string means "not set" (ContextVar
 # treats LookupError as not-configured; we use "" instead so every call site
@@ -125,7 +119,7 @@ def bind_correlation_id(
 
     Backwards compatibility:
       * Trusted server-side callers (worker job claim re-binding from a
-        Supabase-DB-stored payload) can opt back in by setting the env
+        stored job payload) can opt back in by setting the env
         var ``MORPHEUSWIRE_TRUST_CLIENT_CORRELATION_ID=1`` OR by passing
         a value AFTER setting that flag in process startup.
       * Public function signature is unchanged.
@@ -133,9 +127,9 @@ def bind_correlation_id(
     raw = correlation_id.strip() if isinstance(correlation_id, str) else ""
     # Always mint a fresh server-owned ID; only override when trust is
     # explicitly enabled AND a non-empty value was provided. The ``trusted``
-    # kwarg is the server-internal escape hatch the worker uses when
+    # kwarg is the internal escape hatch the worker uses when
     # re-binding from a job payload that was previously written to
-    # morpheuswire_pipeline_jobs by the gateway — that value is server-owned
+    # pipeline jobs — that value is server-owned
     # by construction (it never crossed an untrusted boundary), so honoring
     # it here preserves the cross-service trace chain.
     if (TRUST_CLIENT_CORRELATION_ID or trusted) and raw:
@@ -276,7 +270,7 @@ class CorrelationLogFilter(logging.Filter):
             return True
         record.msg = f"[cid={cid}] {existing}"
         # Also surface on the record itself so downstream handlers that
-        # serialize record.__dict__ (Railway stdout, file handler) see it.
+        # serialize record.__dict__ (stdout, file handler) see it.
         record.correlation_id = cid
         return True
 

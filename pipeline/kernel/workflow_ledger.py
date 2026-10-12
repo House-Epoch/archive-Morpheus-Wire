@@ -594,8 +594,8 @@ class LocalWorkflowLedger:
             "platform": platform.platform(),
             "python": sys.version.split()[0],
             "processId": os.getpid(),
-            "revision": os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT_SHA") or "",
-            "railwayEnvironment": os.getenv("RAILWAY_ENVIRONMENT_NAME") or "",
+            "revision": os.getenv("GIT_COMMIT_SHA") or "",
+            "environment": os.getenv("MORPHEUS_ENVIRONMENT", "local"),
         }
         now = _utc_now()
         with self._connect() as connection:

@@ -102,7 +102,7 @@ def _safe_lf_sha256(path: Path) -> str:
 def submodule_initialized(submodule_dir: Path) -> bool:
     """True when the vendor tree is usable at runtime.
 
-    Real git submodule checkouts have a ``.git`` pointer. Docker/Railway images
+    Real git submodule checkouts have a ``.git`` pointer. Container/packaged images
     intentionally strip nested ``.git`` after cloning the pin, so a populated
     package tree (``storyatom/__init__.py`` or SpatialLang markers) also counts
     as initialized for runtime probes.

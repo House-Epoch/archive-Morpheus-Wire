@@ -61,11 +61,11 @@ def configure_otel(
         resource_attrs: dict[str, Any] = {
             "service.name": os.getenv("OTEL_SERVICE_NAME") or service_name,
             "service.version": service_version,
-            "deployment.environment": os.getenv("RAILWAY_ENVIRONMENT_NAME", "development"),
+            "deployment.environment": os.getenv("MORPHEUS_ENVIRONMENT", "development"),
         }
-        railway_replica = os.getenv("RAILWAY_REPLICA_ID")
-        if railway_replica:
-            resource_attrs["service.instance.id"] = railway_replica
+        instance_id = os.getenv("MORPHEUS_INSTANCE_ID")
+        if instance_id:
+            resource_attrs["service.instance.id"] = instance_id
 
         extra_attrs = os.getenv("OTEL_RESOURCE_ATTRIBUTES", "")
         for pair in extra_attrs.split(","):

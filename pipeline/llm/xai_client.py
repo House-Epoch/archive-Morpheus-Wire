@@ -465,10 +465,7 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(Path(__file__).resolve().parent.parent / ".env")
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
-# Admin Console usage tracking — imported lazily inside the tracking helper
-# to avoid any circular import risk during bootstrap and to make the
-# dependency optional for local dev environments that don't have Supabase
-# creds (core.usage_tracking.get_usage_tracker() returns None in that case).
+# Usage tracking is optional in the standalone local application.
 try:  # pragma: no cover - exercised via integration
     from core.usage_tracking import (
         estimate_token_cost,
@@ -482,10 +479,15 @@ except Exception:  # noqa: BLE001 — tracking is advisory
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
 
-# Phase B.3 consolidation entrypoint — owns attribution + fire-and-forget
-# scheduling so this module only forwards xAI response + metadata.
-from core.cost_tracking import get_cost_tracker  # noqa: E402
-_COST_TRACKER = get_cost_tracker()
+# Cost records were owned by the retired hosted backend. Keep provider usage
+# metadata available to local callbacks without requiring that backend.
+_COST_TRACKER = None
+try:  # pragma: no cover - optional compatibility for external deployments
+    from core.cost_tracking import get_cost_tracker  # type: ignore[import-not-found]
+
+    _COST_TRACKER = get_cost_tracker()
+except ImportError:
+    pass
 
 # ── Provider selection ───────────────────────────────────────────────────────
 # The pipeline historically spoke only to xAI (Grok) over an OpenAI-compatible
@@ -666,15 +668,16 @@ def _track_xai_usage(
         metadata=metadata,
     )
     context = get_current_context() if get_current_context is not None else None
-    _COST_TRACKER.record_xai(
-        response=response,
-        model=model,
-        request_kind=request_kind,
-        cache_key=cache_key,
-        metadata=completed,
-        context=context,
-        provider=provider,
-    )
+    if _COST_TRACKER is not None:
+        _COST_TRACKER.record_xai(
+            response=response,
+            model=model,
+            request_kind=request_kind,
+            cache_key=cache_key,
+            metadata=completed,
+            context=context,
+            provider=provider,
+        )
     return completed
 
 

@@ -13,8 +13,8 @@ from pipeline.directing.visual_memory import (
     render_reference_catalog,
     render_storyboard_document,
 )
-from pipeline.llm.morpheus_agent import MORPHEUS_CORE_PROMPT_PATH
-from pipeline.llm.project_tools import make_project_tool_executor
+
+MORPHEUS_CORE_PROMPT_PATH = Path(__file__).resolve().parents[1] / "pipeline" / "llm" / "prompts" / "m_core.md"
 
 
 def _png(path: Path, color: tuple[int, int, int]) -> None:
@@ -90,15 +90,19 @@ def test_mcp_exposes_the_visual_memory_tools() -> None:
     } <= names
 
 
-def test_project_tool_executor_runs_the_memory_reads(tmp_path: Path) -> None:
-    execute = make_project_tool_executor(
-        project_root=tmp_path,
-        repo_root=Path(__file__).resolve().parents[1],
-        skills_dir=tmp_path / "skills",
-    )
-    catalog = json.loads(execute("render_catalog_pdf", "{}"))
-    board = json.loads(execute("render_storyboard_pdf", "{}"))
-    continuity = json.loads(execute("get_shot_continuity", json.dumps({"frame_id": "chr_0001"})))
+def test_mcp_runs_the_visual_memory_reads(tmp_path: Path) -> None:
+    import asyncio
+    server = MorpheusMCPServer()
+    (tmp_path / "project.json").write_text(json.dumps({"name": "Test Project"}), encoding="utf-8")
+    
+    catalog_res = asyncio.run(server.handler.tools["morpheus_render_catalog_pdf"].handler({"project_path_or_id": str(tmp_path)}))
+    board_res = asyncio.run(server.handler.tools["morpheus_render_storyboard_pdf"].handler({"project_path_or_id": str(tmp_path)}))
+    continuity_res = asyncio.run(server.handler.tools["morpheus_get_shot_continuity"].handler({"project_path_or_id": str(tmp_path), "frame_id": "chr_0001"}))
+    
+    catalog = catalog_res
+    board = board_res
+    continuity = continuity_res
+    
     assert catalog["status"] == "empty"
     assert board["status"] == "empty"
     assert continuity["opening_anchor"] == ""

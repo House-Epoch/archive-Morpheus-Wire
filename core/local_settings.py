@@ -30,9 +30,6 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "servers": {
         "vitePort": 5173,
         "viteHost": "127.0.0.1",
-        "sidecarPort": 8002,
-        "sidecarHost": "127.0.0.1",
-        "sidecarEnabled": False,
         "pythonPath": "auto",
         "relaunchTimeoutSeconds": 15,
     },

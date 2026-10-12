@@ -457,7 +457,7 @@ async def run_entity_swap(
 
     async def _edit(prompt: str, images: list[Path], cid: str, lease: Any) -> Path:
         request = ImageEditInput(frame_id=cid, prompt=prompt, images=images, output_dir=sa.project_dir)
-        context = lease.usage_context() if lease is not None and hasattr(lease, "usage_context") else None
+        context = lease.operation_context() if lease is not None and hasattr(lease, "usage_context") else None
         if context is not None:
             with context:
                 output = await handler.generate(request)
@@ -539,14 +539,14 @@ async def run_entity_swap(
                     )
                 if publish is not None:
                     publish(rel)
-                if lease is not None and hasattr(lease, "settle"):
-                    await lease.settle(artifact_content_hash=content_hash)
+                if lease is not None and hasattr(lease, "complete"):
+                    await lease.complete(artifact_content_hash=content_hash)
             except Exception as exc:  # noqa: BLE001 - one shot must not kill the recast
-                if lease is not None and not provider_completed and hasattr(lease, "release"):
+                if lease is not None and not provider_completed and hasattr(lease, "fail"):
                     try:
-                        await lease.release(f"{type(exc).__name__}: {exc}")
+                        await lease.fail(f"{type(exc).__name__}: {exc}")
                     except Exception:  # noqa: BLE001
-                        LOGGER.exception("entity_swap_release_failed frame=%s", edit.picture_cid)
+                        LOGGER.exception("entity_swap_operation_failure_receipt_failed frame=%s", edit.picture_cid)
                 LOGGER.warning("entity_swap_failed cid=%s", edit.picture_cid, exc_info=True)
                 out.failed[edit.picture_cid] = f"{type(exc).__name__}: {exc}"
 
@@ -603,10 +603,10 @@ async def run_entity_swap_lane(
     expected_authoring_revision: str | None = None,
     publish: Callable[[str], None] | None = None,
 ):
-    """The worker lane: plan, price as frames, reserve per edit, swap, settle."""
+    """The local lane: estimate frames, record each operation, and swap."""
     from pipeline.media.workflow import (
         WorkflowReport,
-        _authorized_plan,
+        _approved_operation_plan,
         _record,
         _reserve_picture_item,
     )
@@ -630,7 +630,7 @@ async def run_entity_swap_lane(
         _record(sa, report)
         return report
 
-    spend_plan = _authorized_plan(
+    operation_plan = _approved_operation_plan(
         root,
         project_id=root.name,
         stage="frames",
@@ -638,11 +638,11 @@ async def run_entity_swap_lane(
         authoring_revision=_text(expected_authoring_revision),
         items=[f"frame:{cid}" for cid in plan.frame_ids],
         clip_seconds=None,
-        require_spend=require_spend,
-        grant=grant,
+        require_approval=require_spend,
+        approval=grant,
     )
-    report.plan_hash = spend_plan.plan_hash
-    report.estimated_max_usd = spend_plan.estimated_max_usd
+    report.plan_hash = operation_plan.plan_hash
+    report.estimated_provider_cost_usd = operation_plan.estimated_provider_cost_usd
 
     async def _reserve(unit: PictureUnit, target: Path):
         return await _reserve_picture_item(sa, unit, stage="frames", target=target, video=False)

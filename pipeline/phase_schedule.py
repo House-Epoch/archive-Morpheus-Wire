@@ -29,12 +29,8 @@ STATUS -- READ BEFORE USING ``Rung.phase``
 The ``phase=`` integers below are the **target** ladder, not what production
 writes today. The flip has NOT happened:
 
-* jobs are still spawned with the old numbers (``web/sidecar_app.py``),
-* 63 numeric branches across 8 files still test the old numbers -- 23 of them in
-  ``workers/supabase_pipeline_worker.py``, including ``_artifact_progress`` and
-  ``_required_gate_fact``, which decide which package kinds render and bill,
-* ``supabase/migrations/20260817100814_renumber_pipeline_phase_ladder.sql`` is
-  written but deliberately NOT applied.
+* legacy jobs used the earlier phase numbers,
+* older phase schedules maintained numeric branch maps.
 
 ``target_phase == 4`` means Entity References in production and Script Authoring
 here. Moving those branches non-atomically would mis-render and mis-bill live
@@ -124,9 +120,8 @@ V5_ENTRY_JOB = "skeleton_generation"
 # authoring, so script takes the rung v5 used for the writer and everything
 # between shifts down one -- closing the hole at 2 and the collision at 5.
 #
-# These integers are what the migration writes to `target_phase` for Story Atom
-# projects (supabase/migrations/20260817100814_renumber_pipeline_phase_ladder.sql).
-# Rows written before that migration are resolved through `PRE_RENUMBER_PHASE`.
+# These integers are what the target schema writes to `target_phase` for Story Atom
+# projects. Rows written before that revision are resolved through `PRE_RENUMBER_PHASE`.
 
 _SETUP = Rung(
     key="setup",

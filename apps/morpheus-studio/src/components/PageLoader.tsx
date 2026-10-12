@@ -3,15 +3,14 @@ import { LoadingScreen } from './LoadingScreen';
 
 // Standard loading + error surface for in-app page transitions.
 //
-// Project open can take 20-60 s on cold backends while the runtime
-// container spawns and the scaffold hydrate pulls from Supabase. The
-// workspace components render immediately on currentProject change —
+// Project open can take several seconds while local project files are read.
+// The workspace components render immediately on currentProject change —
 // without a placeholder they were mounting empty DetailPanel /
 // AgentChat / TimelineBar shells, which looked frozen.
 //
 // Variants:
 //   <PageLoader kicker="Morpheus" title="Opening your project"
-//               message="Spinning up the runtime and hydrating from Supabase." />
+//               message="Opening your local project." />
 //     → delegates to LoadingScreen (branded toroidal ribbon splash)
 //
 //   <PageLoader variant="error" kicker="Morpheus" title="Couldn't load"

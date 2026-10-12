@@ -56,53 +56,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 async def _run(args: argparse.Namespace) -> dict[str, object]:
-    # Web/worker project hydration deliberately keeps large media in Storage.
-    # A provider operation needs its exact visual inputs locally, so hydrate
-    # only those asset kinds here instead of depending on a retired runtime's
-    # broad project download side effect.
-    input_kinds = {
-        "references": ["cast_asset", "location_asset", "prop_asset"],
-        "frames": ["cast_asset", "location_asset", "prop_asset"],
-        "pages": ["cast_asset", "location_asset", "prop_asset"],
-        "clips": ["cast_asset", "location_asset", "prop_asset", "frame_image"],
-        "restyle": ["cast_asset", "location_asset", "prop_asset", "frame_image", "comic_page"],
-        "swap": ["cast_asset", "prop_asset", "frame_image"],
-    }.get(args.render)
-    if input_kinds:
-        try:
-            from persistence import get_assets_persistence
-
-            persistence = get_assets_persistence()
-            if persistence is not None:
-                await persistence.hydrate_project_tree(
-                    args.project_dir.name,
-                    args.project_dir.parent,
-                    scaffold_only=False,
-                    asset_kinds=input_kinds,
-                )
-        except Exception as exc:  # noqa: BLE001 - workflow reports named missing inputs
-            print(f"[media] targeted input hydration failed: {type(exc).__name__}: {exc}", flush=True)
-
     if args.render == "export":
         from pipeline.media.export import run_native_export
-        from pipeline.storyatom.live_terminal_bind import verify_native_export_terminal
 
         expected_revision = str(args.expected_authoring_revision or "").strip() or None
-        report = await run_native_export(
+        return (await run_native_export(
             args.project_dir,
             expected_authoring_revision=expected_revision,
             only_clip_ids=args.only or None,
-        )
-        if not report.failed:
-            try:
-                await verify_native_export_terminal(
-                    args.project_dir, report,
-                    expected_authoring_revision=expected_revision,
-                )
-            except Exception as exc:  # noqa: BLE001 - terminal output is fail-closed
-                report.fail("export:terminal_bind", "terminal_bind_missing_artifacts: "
-                            + f"{type(exc).__name__}: {exc}")
-        return report.to_dict()
+        )).to_dict()
 
     # The paid clip executor must never be the thing that discovers Video v2 is
     # unauthored. Production normally reaches here after the worker's dedicated
@@ -190,31 +152,22 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    try:
-        report = asyncio.run(_run(args))
-        print(json.dumps(report, indent=2, ensure_ascii=False), flush=True)
-        leftover = report.get("leftover") if isinstance(report.get("leftover"), list) else []
-        failed = report.get("failed") if isinstance(report.get("failed"), list) else []
-        leftover_ids = {
-            str(item).strip() for item in leftover if str(item).strip()
-        }
-        genuine_failed = [
-            item
-            for item in failed
-            if not (
-                isinstance(item, dict)
-                and str(item.get("id") or "").strip() in leftover_ids
-            )
-        ]
-        return 0 if not genuine_failed else 1
-    finally:
-        try:
-            from core.usage_tracking import flush_usage_tracker_sync
-            flushed = flush_usage_tracker_sync()
-            if flushed:
-                print(f"[usage] flushed {flushed} pending cost row(s)", flush=True)
-        except Exception:
-            pass
+    report = asyncio.run(_run(args))
+    print(json.dumps(report, indent=2, ensure_ascii=False), flush=True)
+    leftover = report.get("leftover") if isinstance(report.get("leftover"), list) else []
+    failed = report.get("failed") if isinstance(report.get("failed"), list) else []
+    leftover_ids = {
+        str(item).strip() for item in leftover if str(item).strip()
+    }
+    genuine_failed = [
+        item
+        for item in failed
+        if not (
+            isinstance(item, dict)
+            and str(item.get("id") or "").strip() in leftover_ids
+        )
+    ]
+    return 0 if not genuine_failed else 1
 
 
 if __name__ == "__main__":

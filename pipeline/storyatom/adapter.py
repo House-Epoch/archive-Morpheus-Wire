@@ -3,7 +3,7 @@
 Runtime code never imports from ``vendors/`` (the boundary codified in
 ``core/vendor_pins.py``). The vendored ``storyatom``
 package therefore executes through the child-process wrapper:
-``sys.executable -m pipeline.storyatom.hosted_cli``
+``sys.executable -m pipeline.storyatom.local_cli``
 with ``cwd`` inside the submodule and an **absolute**
 ``STORYATOM_SANDBOX_ROOT`` pointing at ``<project_dir>/story_atom`` so project
 sandboxes never pollute the vendored checkout.
@@ -1024,7 +1024,7 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             env["XAI_API_KEY"] = env["DEEPSEEK_API"] = env["OPENAI_API"] = gateway.token
         env["MORPHEUSWIRE_STORYATOM_PROVIDER_ID"] = str(self.model_selection.get("providerId") or "")
         env["MORPHEUSWIRE_STORYATOM_MODEL_ID"] = str(self.model_selection.get("modelId") or "")
-        command = [sys.executable, "-m", "pipeline.storyatom.hosted_cli", *[str(item) for item in args]]
+        command = [sys.executable, "-m", "pipeline.storyatom.local_cli", *[str(item) for item in args]]
         logger.info(
             "storyatom subprocess: %s (cwd=%s, sandbox env key STORYATOM_SANDBOX_ROOT, provider keys forwarded by name: XAI_API_KEY=%s DEEPSEEK_API=%s)",
             " ".join(command[:4]), vendor,

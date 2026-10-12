@@ -13,7 +13,7 @@ Three workflows, one shape:
 * ``run_edit_media``       — one existing artifact, re-rendered under an operation
 
 **Costing is structural here, not procedural.** ``_render`` is private and takes
-an already-authorized :class:`MediaSpendPlan` as a required argument, so there
+an already-authorized :class:`ProviderOperationPlan` as a required argument, so there
 is no ordering a caller can choose that reaches a provider without one. That is
 a direct response to how the previous arrangement failed: a render branch was
 added ahead of the spend check and simply ``return``-ed before reaching it, so
@@ -38,22 +38,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from pipeline.media.billing import (
-    MediaItemBillingError,
-    MediaItemLease,
-    media_item_rate,
-    reserve_media_item,
+from pipeline.media.local_operations import (
+    LocalOperationError,
+    LocalOperationLease,
+    estimate_provider_cost,
+    start_local_operation,
 )
-from pipeline.ensemble.spend import (
-    MediaSpendPlan,
-    SpendAuthorizationError,
-    authorize_spend_plan,
-    finalize_spend_plan,
-    persist_spend_plan,
-    require_spend_authorization,
-    spend_authorization_required,
+from pipeline.ensemble.operation_plan import (
+    OperationApprovalRequired,
+    ProviderApproval,
+    ProviderOperationPlan,
+    finalize_operation_plan,
+    require_operation_approval,
 )
-from pipeline.graph.progress_markers import emit_activity
+from pipeline.graph.progress import emit_activity
 from pipeline.storyatom.graph_handle import (
     PictureUnit,
     StoryAtomGraph,
@@ -206,15 +204,6 @@ def _require_expected_authoring_revision(
     return current
 
 
-@dataclass(frozen=True, slots=True)
-class SpendGrant:
-    """An operator's authorization to spend, carried from the gate approval."""
-
-    actor_id: str
-    max_usd: float
-    idempotency_key: str
-
-
 @dataclass
 class WorkflowReport:
     """What one workflow run planned, drew, skipped and failed."""
@@ -228,7 +217,7 @@ class WorkflowReport:
     failed: list[dict[str, str]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     plan_hash: str = ""
-    estimated_max_usd: float = 0.0
+    estimated_provider_cost_usd: float = 0.0
 
     @property
     def complete(self) -> bool:
@@ -262,7 +251,7 @@ class WorkflowReport:
             "failed": list(self.failed),
             "notes": list(self.notes),
             "planHash": self.plan_hash,
-            "estimatedMaxUsd": self.estimated_max_usd,
+            "estimatedMaxUsd": self.estimated_provider_cost_usd,
         }
         # A plain partial provider failure has no Story Atom leftovers, but it
         # still owes the wrapper exact retry scope. Previously these fields
@@ -344,7 +333,7 @@ def _pending_units(
     return pending
 
 
-def _authorized_plan(
+def _approved_operation_plan(
     project_dir: Path | str,
     *,
     project_id: str,
@@ -353,17 +342,11 @@ def _authorized_plan(
     authoring_revision: str = "",
     items: Sequence[str],
     clip_seconds: dict[str, float] | None,
-    require_spend: bool,
-    grant: SpendGrant | None,
-) -> MediaSpendPlan:
-    """Price this run and prove it is authorized, before any provider is touched.
-
-    Raises :class:`SpendAuthorizationError` rather than returning an unusable
-    plan: the caller has nothing sensible to do with "priced but not allowed",
-    and every path that could swallow that distinction has historically become
-    a way to render for free.
-    """
-    plan = finalize_spend_plan(
+    require_approval: bool,
+    approval: ProviderApproval | None,
+) -> ProviderOperationPlan:
+    """Estimate and locally approve this exact operation before provider access."""
+    plan = finalize_operation_plan(
         project_id=project_id,
         stage=stage,
         authoring_hash=authoring_hash,
@@ -371,44 +354,28 @@ def _authorized_plan(
         items=items,
         clip_seconds=clip_seconds,
     )
-    return _require_plan_authorization(
+    return _require_operation_approval(
         project_dir,
         plan,
-        require_spend=require_spend,
-        grant=grant,
+        require_approval=require_approval,
+        approval=approval,
     )
 
 
-def _require_plan_authorization(
+def _require_operation_approval(
     project_dir: Path | str,
-    plan: MediaSpendPlan,
+    plan: ProviderOperationPlan,
     *,
-    require_spend: bool,
-    grant: SpendGrant | None,
-) -> MediaSpendPlan:
-    """Persist and authorize an already-finalized plan before provider access."""
-    persist_spend_plan(project_dir, plan)
-    from pipeline.media.billing import per_item_media_billing_enabled
-
-    if per_item_media_billing_enabled():
-        # Gate/retry consent lives in the execution-authorization table. Each
-        # provider call reserves its own item immediately before execution.
-        return plan
-    if not require_spend or not spend_authorization_required():
-        return plan
-    if grant is not None:
-        # Authorize the plan built right here. A plan authorized under a
-        # different hash would not match this run, and the gate would reject it
-        # for the wrong reason.
-        authorize_spend_plan(
-            project_dir,
-            plan,
-            actor_id=grant.actor_id,
-            max_usd=grant.max_usd,
-            idempotency_key=grant.idempotency_key,
-        )
-    require_spend_authorization(project_dir, plan)
-    return plan
+    require_approval: bool,
+    approval: ProviderApproval | None,
+) -> ProviderOperationPlan:
+    """Check local approval without storing account charges or balances."""
+    del project_dir
+    return require_operation_approval(
+        plan,
+        require_approval=require_approval,
+        approval=approval,
+    )
 
 
 def _dialogue_row_words(row: dict[str, Any]) -> tuple[str, str, str]:
@@ -575,7 +542,7 @@ def _page_references(sa: StoryAtomGraph, panels: Sequence[PictureUnit]) -> list[
 
 async def _render_pages(
     sa: StoryAtomGraph,
-    plan: MediaSpendPlan,
+    plan: ProviderOperationPlan,
     pages: Sequence[dict[str, Any]],
     *,
     handler: Any,
@@ -592,22 +559,20 @@ async def _render_pages(
             page_id = str(page.get("cid") or "").strip()
             target = out_dir / f"{page_id}.png"
             panels = sa.panels_for_page(page_id)
-            lease = MediaItemLease(enabled=False, item_id=page_id, stage="pages")
+            lease = LocalOperationLease(enabled=False, item_id=page_id, stage="pages")
             provider_completed = False
             try:
                 if not panels:
                     raise MediaWorkflowError(f"{page_id} declares no panels")
                 prompt = _page_prompt(sa, page, panels)
                 references = _page_references(sa, panels)
-                rate = media_item_rate("pages")
-                lease = await reserve_media_item(
+                rate = estimate_provider_cost("pages")
+                lease = await start_local_operation(
                     project_dir=sa.project_dir,
                     stage="pages",
                     item_id=f"page:{page_id}",
                     input_hash=sa.page_input_hash(page_id),
-                    provider=rate.provider,
-                    model=rate.model,
-                    max_cost_usd=rate.max_cost_usd,
+                    estimate=rate,
                     durable_artifact_path=_rel(sa.project_dir, target),
                     metadata={
                         "page_id": page_id,
@@ -615,7 +580,7 @@ async def _render_pages(
                     },
                 )
                 if lease.should_execute:
-                    with lease.usage_context():
+                    with lease.operation_context():
                         output = await handler.generate(
                             FrameInput(
                                 frame_id=f"{page_id}_page",
@@ -661,15 +626,15 @@ async def _render_pages(
                     return
                 if publish is not None:
                     publish(rel)
-                await lease.settle(
+                await lease.complete(
                     artifact_content_hash=(
                         lease.reconciled_artifact_hash or _content_hash(target)
                     ),
                 )
-            except MediaItemBillingError:
+            except LocalOperationError:
                 if provider_completed:
                     LOGGER.warning(
-                        "media_item_settlement_deferred cid=%s",
+                        "local_operation_receipt_deferred cid=%s",
                         page_id,
                         exc_info=True,
                     )
@@ -678,10 +643,10 @@ async def _render_pages(
             except Exception as exc:  # noqa: BLE001 - one page must not kill siblings
                 if lease.enabled and not provider_completed:
                     try:
-                        await lease.release(f"{type(exc).__name__}: {exc}")
+                        await lease.fail(f"{type(exc).__name__}: {exc}")
                     except Exception:
                         LOGGER.exception(
-                            "media_item_reservation_release_failed item=%s",
+                            "local_operation_failure_receipt_failed item=%s",
                             lease.item_id,
                         )
                 LOGGER.warning("media_workflow_page_failed cid=%s", page_id, exc_info=True)
@@ -695,32 +660,12 @@ async def _checkpoint_page(
     rel: str,
     report: WorkflowReport,
 ) -> bool:
-    """Make one paid page durable before another provider call can begin."""
+    """Persist a rendered page checkpoint in the local project files."""
     try:
         if not _record(sa, report):
             detail = "durable page checkpoint failed: production state could not be saved"
             report.fail(page_id, detail)
             return False
-        from persistence import get_assets_persistence
-
-        persistence = get_assets_persistence()
-        if persistence is None:
-            return True
-        page_path = sa.project_dir / rel
-        state_path = sa.project_dir / "graph" / "production_state.json"
-        # Publish media first, then the state that points at it. Both live in
-        # Supabase/Object Storage, so a whole worker redeploy can hydrate the
-        # exact checkpoint rather than buying the page again.
-        await persistence.ensure_asset_synced(
-            sa.project_dir,
-            rel,
-            local_path=page_path,
-        )
-        await persistence.ensure_asset_synced(
-            sa.project_dir,
-            "graph/production_state.json",
-            local_path=state_path,
-        )
         return True
     except Exception as exc:  # noqa: BLE001 - do not spend past a failed checkpoint
         detail = f"durable page checkpoint failed: {type(exc).__name__}: {exc}"
@@ -742,17 +687,15 @@ async def _reserve_picture_item(
     target: Path,
     video: bool,
     duration_seconds: float | None = None,
-) -> MediaItemLease:
-    rate = media_item_rate(stage, duration_seconds=duration_seconds)
+) -> LocalOperationLease:
+    rate = estimate_provider_cost(stage, duration_seconds=duration_seconds)
     prefix = "clip" if video else "frame"
-    return await reserve_media_item(
+    return await start_local_operation(
         project_dir=sa.project_dir,
         stage=stage,
         item_id=f"{prefix}:{unit.cid}",
         input_hash=sa.unit_input_hash(unit, video=video),
-        provider=rate.provider,
-        model=rate.model,
-        max_cost_usd=rate.max_cost_usd,
+        estimate=rate,
         durable_artifact_path=_rel(sa.project_dir, target),
         metadata={
             "picture_id": unit.cid,
@@ -767,7 +710,7 @@ async def _reserve_picture_item(
 
 async def _render_images(
     sa: StoryAtomGraph,
-    plan: MediaSpendPlan,
+    plan: ProviderOperationPlan,
     units: Sequence[PictureUnit],
     *,
     handler: Any,
@@ -788,7 +731,7 @@ async def _render_images(
         for unit in units:
             target = out_dir / f"{unit.cid}.png"
             prompt = sa.frame_generation_prompt(unit)
-            lease = MediaItemLease(enabled=False, item_id=unit.cid, stage="frames")
+            lease = LocalOperationLease(enabled=False, item_id=unit.cid, stage="frames")
             provider_completed = False
             try:
                 if not prompt.strip():
@@ -801,7 +744,7 @@ async def _render_images(
                     video=False,
                 )
                 if lease.should_execute:
-                    with lease.usage_context():
+                    with lease.operation_context():
                         output = await handler.generate(
                             FrameInput(
                                 frame_id=unit.cid,
@@ -837,15 +780,15 @@ async def _render_images(
                 if publish is not None:
                     publish(rel)
                 _record(sa, report)
-                await lease.settle(
+                await lease.complete(
                     artifact_content_hash=(
                         lease.reconciled_artifact_hash or _content_hash(target)
                     ),
                 )
-            except MediaItemBillingError:
+            except LocalOperationError:
                 if provider_completed:
                     LOGGER.warning(
-                        "media_item_settlement_deferred cid=%s",
+                        "local_operation_receipt_deferred cid=%s",
                         unit.cid,
                         exc_info=True,
                     )
@@ -854,10 +797,10 @@ async def _render_images(
             except Exception as exc:  # noqa: BLE001 - one unit must not kill the run
                 if lease.enabled and not provider_completed:
                     try:
-                        await lease.release(f"{type(exc).__name__}: {exc}")
+                        await lease.fail(f"{type(exc).__name__}: {exc}")
                     except Exception:
                         LOGGER.exception(
-                            "media_item_reservation_release_failed item=%s",
+                            "local_operation_failure_receipt_failed item=%s",
                             lease.item_id,
                         )
                 LOGGER.warning("media_workflow_image_failed cid=%s", unit.cid, exc_info=True)
@@ -883,7 +826,7 @@ def _version_aside(target: Path) -> Path | None:
 
 async def _render_clips(
     sa: StoryAtomGraph,
-    plan: MediaSpendPlan,
+    plan: ProviderOperationPlan,
     units: Sequence[PictureUnit],
     *,
     handler: Any,
@@ -950,7 +893,7 @@ async def _render_clips(
                 dialogue_text,
                 stated_seconds,
             )
-            lease = MediaItemLease(enabled=False, item_id=unit.cid, stage="clips")
+            lease = LocalOperationLease(enabled=False, item_id=unit.cid, stage="clips")
             provider_completed = False
             try:
                 if not motion.strip():
@@ -970,7 +913,7 @@ async def _render_clips(
                     duration_seconds=requested_seconds,
                 )
                 if lease.should_execute:
-                    with lease.usage_context():
+                    with lease.operation_context():
                         output = await handler.generate(
                             VideoClipInput(
                                 frame_id=unit.cid,
@@ -1063,15 +1006,15 @@ async def _render_clips(
                 if publish is not None:
                     publish(rel)
                 _record(sa, report)
-                await lease.settle(
+                await lease.complete(
                     artifact_content_hash=(
                         lease.reconciled_artifact_hash or _content_hash(target)
                     ),
                 )
-            except MediaItemBillingError:
+            except LocalOperationError:
                 if provider_completed:
                     LOGGER.warning(
-                        "media_item_settlement_deferred cid=%s",
+                        "local_operation_receipt_deferred cid=%s",
                         unit.cid,
                         exc_info=True,
                     )
@@ -1080,10 +1023,10 @@ async def _render_clips(
             except Exception as exc:  # noqa: BLE001 - one unit must not kill the run
                 if lease.enabled and not provider_completed:
                     try:
-                        await lease.release(f"{type(exc).__name__}: {exc}")
+                        await lease.fail(f"{type(exc).__name__}: {exc}")
                     except Exception:
                         LOGGER.exception(
-                            "media_item_reservation_release_failed item=%s",
+                            "local_operation_failure_receipt_failed item=%s",
                             lease.item_id,
                         )
                 LOGGER.warning("media_workflow_clip_failed cid=%s", unit.cid, exc_info=True)
@@ -1112,8 +1055,8 @@ async def _run(
     units: Sequence[PictureUnit],
     only: Sequence[str] | None,
     force: bool,
-    require_spend: bool,
-    grant: SpendGrant | None,
+    require_approval: bool,
+    approval: ProviderApproval | None,
     publish: Callable[[str], None] | None,
     sa: StoryAtomGraph,
 ) -> WorkflowReport:
@@ -1140,18 +1083,18 @@ async def _run(
     from pipeline.media.items import expected_items
 
     payable_items = expected_items(sa, stage, only=report.planned)
-    plan = _authorized_plan(
+    plan = _approved_operation_plan(
         sa.project_dir,
         project_id=Path(sa.project_dir).name,
         stage=stage,
         authoring_hash=sa.authoring_hash(stage),
         items=payable_items,
         clip_seconds=clip_seconds,
-        require_spend=require_spend,
-        grant=grant,
+        require_approval=require_approval,
+        approval=approval,
     )
     report.plan_hash = plan.plan_hash
-    report.estimated_max_usd = plan.estimated_max_usd
+    report.estimated_provider_cost_usd = plan.estimated_provider_cost_usd
 
     if video:
         await _render_clips(sa, plan, pending, handler=handler, report=report, publish=publish)
@@ -1166,8 +1109,8 @@ async def run_image_generation(
     handler: Any,
     only: Sequence[str] | None = None,
     force: bool = False,
-    require_spend: bool = True,
-    grant: SpendGrant | None = None,
+    require_approval: bool = True,
+    approval: ProviderApproval | None = None,
     publish: Callable[[str], None] | None = None,
     expected_authoring_revision: str | None = None,
 ) -> WorkflowReport:
@@ -1201,8 +1144,8 @@ async def run_image_generation(
             handler=handler,
             only=only,
             force=force,
-            require_spend=require_spend,
-            grant=grant,
+            require_approval=require_approval,
+            approval=approval,
             publish=publish,
         )
     file_revision = ""
@@ -1227,8 +1170,8 @@ async def run_image_generation(
         units=units,
         only=only,
         force=force,
-        require_spend=require_spend,
-        grant=grant,
+        require_approval=require_approval,
+        approval=approval,
         publish=publish,
         sa=sa,
     )
@@ -1243,8 +1186,8 @@ async def _run_package_family(
     handler: Any,
     only: Sequence[str] | None,
     force: bool,
-    require_spend: bool,
-    grant: SpendGrant | None,
+    require_approval: bool,
+    approval: ProviderApproval | None,
     publish: Callable[[str], None] | None,
 ) -> WorkflowReport:
     """Plan, authorize, and execute one authoritative package family."""
@@ -1348,7 +1291,7 @@ async def _run_package_family(
             report.notes.append("no valid clip package reached spend authorization")
             return report
     item_ids = tuple(f"{item.kind}:{item.identity}" for item in payable)
-    plan = _authorized_plan(
+    plan = _approved_operation_plan(
         project_dir,
         project_id=Path(project_dir).name,
         stage=stage,
@@ -1356,11 +1299,11 @@ async def _run_package_family(
         authoring_revision=authority.authoring_revision or registry.authoring_revision,
         items=item_ids,
         clip_seconds=clip_seconds or None,
-        require_spend=require_spend,
-        grant=grant,
+        require_approval=require_approval,
+        approval=approval,
     )
     report.plan_hash = plan.plan_hash
-    report.estimated_max_usd = plan.estimated_max_usd
+    report.estimated_provider_cost_usd = plan.estimated_provider_cost_usd
 
     async def generate(name: str, payload: Any) -> Any:
         async with handler:
@@ -1427,8 +1370,8 @@ async def run_clip_generation(
     handler: Any,
     only: Sequence[str] | None = None,
     force: bool = False,
-    require_spend: bool = True,
-    grant: SpendGrant | None = None,
+    require_approval: bool = True,
+    approval: ProviderApproval | None = None,
     publish: Callable[[str], None] | None = None,
     expected_authoring_revision: str | None = None,
 ) -> WorkflowReport:
@@ -1462,8 +1405,8 @@ async def run_clip_generation(
             handler=handler,
             only=only,
             force=force,
-            require_spend=require_spend,
-            grant=grant,
+            require_approval=require_approval,
+            approval=approval,
             publish=publish,
         )
     sa = open_story_atom_graph(project_dir)
@@ -1479,8 +1422,8 @@ async def run_clip_generation(
         units=units,
         only=only,
         force=force,
-        require_spend=require_spend,
-        grant=grant,
+        require_approval=require_approval,
+        approval=approval,
         publish=publish,
         sa=sa,
     )
@@ -1492,8 +1435,8 @@ async def run_page_generation(
     handler: Any,
     only: Sequence[str] | None = None,
     force: bool = False,
-    require_spend: bool = True,
-    grant: SpendGrant | None = None,
+    require_approval: bool = True,
+    approval: ProviderApproval | None = None,
     publish: Callable[[str], None] | None = None,
     expected_authoring_revision: str | None = None,
 ) -> WorkflowReport:
@@ -1518,8 +1461,8 @@ async def run_page_generation(
             handler=handler,
             only=only,
             force=force,
-            require_spend=require_spend,
-            grant=grant,
+            require_approval=require_approval,
+            approval=approval,
             publish=publish,
         )
     page_file_revision = ""
@@ -1558,18 +1501,18 @@ async def run_page_generation(
 
     from pipeline.media.items import expected_items
 
-    plan = _authorized_plan(
+    plan = _approved_operation_plan(
         sa.project_dir,
         project_id=Path(sa.project_dir).name,
         stage="pages",
         authoring_hash=sa.authoring_hash("pages"),
         items=expected_items(sa, "pages", only=report.planned),
         clip_seconds=None,
-        require_spend=require_spend,
-        grant=grant,
+        require_approval=require_approval,
+        approval=approval,
     )
     report.plan_hash = plan.plan_hash
-    report.estimated_max_usd = plan.estimated_max_usd
+    report.estimated_provider_cost_usd = plan.estimated_provider_cost_usd
     await _render_pages(sa, plan, pending, handler=handler, report=report, publish=publish)
     return report
 
@@ -1579,9 +1522,10 @@ __all__ = [
     "IMAGE_REL_DIR",
     "PAGE_REL_DIR",
     "MediaWorkflowError",
-    "SpendGrant",
+    "ProviderApproval",
     "WorkflowReport",
     "run_clip_generation",
     "run_image_generation",
     "run_page_generation",
 ]
+

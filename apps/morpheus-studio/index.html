@@ -163,15 +163,13 @@
       })();
     </script>
     <!--
-      A5 (CONCURRENCY_ROADMAP.md) — stale-bundle autoreload.
+      Stale-bundle autoreload.
       Vite stamps content-hashed asset URLs into this HTML at build
-      time. After a Railway rolling deploy, an open tab keeps running
-      its previous bundle in memory, but the *server* now serves a
+      time. After a new local build is installed, an open window keeps running
+      its previous bundle in memory, but the app now serves a
       different index.html that references a different /assets/index-*.js
       hash. Without intervention the stale bundle persists for the life
-      of the tab — that's how the 25s ATTEMPT_TIMEOUT_MS bug bit a user
-      this session even though the new 75s code was already deployed.
-      Every 60s, fetch the current index.html, extract the hashed
+      of the window. Every 60s, fetch the current index.html, extract the hashed
       bundle URL, and compare to what THIS document loaded. Mismatch ->
       reload once. Idempotent: the freshly-loaded HTML matches itself,
       so no loop. Skipped in dev (Vite serves /src/main.tsx directly,

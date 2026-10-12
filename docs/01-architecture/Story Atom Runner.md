@@ -9,7 +9,7 @@ This file keeps only the standing contract.
 
 - Runtime code never imports from `vendors/` (enforced by
   `core/vendor_pins.py`). Story Atom executes as a child process:
-  `sys.executable -m pipeline.storyatom.hosted_cli`, whose wrapper invokes the
+  `sys.executable -m pipeline.storyatom.local_cli`, which invokes the
   vendored engine, with `cwd` inside the submodule and an
   absolute `STORYATOM_SANDBOX_ROOT` pointing at `<project_dir>/story_atom`, so
   project sandboxes never pollute the vendored checkout.

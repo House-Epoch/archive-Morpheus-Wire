@@ -168,7 +168,6 @@ class ProjectCoverContext:
     log_warn: Callable[[str], None]
     yellow: str = ""
     build_project_cover_summary: Callable[[Path], dict[str, Any]] | None = None
-    sync_outputs: Callable[[Path, str], None] | None = None
 
 
 def build_project_cover_context(
@@ -191,11 +190,6 @@ def build_project_cover_context(
         log_ok=log_ok,
         log_warn=log_warn,
         yellow=yellow,
-        sync_outputs=lambda project_dir, status: sync_project_cover_outputs(
-            project_dir,
-            status=status,
-            log_warn=log_warn,
-        ),
     )
 
 
@@ -2204,69 +2198,6 @@ def _run_cover_coro(factory: Callable[[], Any], *, timeout_seconds: float = 90.0
         raise error[0]
 
 
-def sync_project_cover_outputs(
-    project_dir: Path,
-    *,
-    status: str,
-    log_warn: Callable[[str], None],
-) -> None:
-    try:
-        from persistence import get_assets_persistence, get_projects_persistence
-    except Exception as exc:
-        log_warn(f"Project cover persistence import skipped: {exc}")
-        return
-
-    async def sync_all() -> None:
-        persistence = get_assets_persistence()
-        if persistence is None:
-            return
-        for rel in (
-            "reports/project_cover.png",
-            "reports/project_cover_summary.md",
-            "reports/project_cover_meta.json",
-            "project_manifest.json",
-        ):
-            path = project_dir / rel
-            if not path.exists() or not path.is_file():
-                continue
-            await persistence.ensure_asset_synced(
-                project_dir,
-                rel,
-                local_path=path,
-                metadata={"source": "project_cover", "status": status},
-            )
-
-    async def stamp_listing() -> None:
-        projects = get_projects_persistence()
-        if projects is None:
-            return
-        project_id = project_dir.name
-        await projects.update_user_project_listing_fields(
-            project_id,
-            {"cover_image_url": f"/bridge/projects/{project_id}/cover"},
-        )
-
-    try:
-        _run_cover_coro(sync_all)
-    except Exception as exc:
-        log_warn(f"Project cover Supabase sync skipped: {exc}")
-    try:
-        _run_cover_coro(stamp_listing)
-    except Exception as exc:
-        log_warn(f"Project cover listing URL stamp skipped: {exc}")
-
-
-def _publish_existing_cover(project_dir: Path, context: ProjectCoverContext) -> None:
-    """Stamp Storage + listing URL when a valid poster is already on disk."""
-    if context.sync_outputs is None or not project_cover_is_valid(project_dir):
-        return
-    status = project_cover_generation_status(project_dir) or "generated"
-    try:
-        context.sync_outputs(project_dir, status)
-    except Exception as exc:
-        context.log_warn(f"Project cover listing publish skipped: {exc}")
-
-
 def run_project_cover_subprocess(
     cmd: list[str],
     *,
@@ -2307,7 +2238,6 @@ def generate_project_cover_art(
         and cover_path.stat().st_size >= MIN_VALID_SIZE
     ):
         context.log_ok("User-uploaded project cover already present; skipping generated cover")
-        _publish_existing_cover(project_dir, context)
         return
 
     existing_status = project_cover_generation_status(project_dir)
@@ -2320,7 +2250,6 @@ def generate_project_cover_art(
             or refresh_for_new_references
         ):
             context.log_ok("Project cover artwork already present; skipping duplicate cover generation")
-            _publish_existing_cover(project_dir, context)
             return
 
     lock_path = acquire_project_cover_generation_lock(
@@ -2345,7 +2274,6 @@ def generate_project_cover_art(
                 or refresh_for_new_references
             ):
                 context.log_ok("Project cover artwork already present; skipping duplicate cover generation")
-                _publish_existing_cover(project_dir, context)
                 return
 
         if context.build_project_cover_summary is not None:
@@ -2510,8 +2438,6 @@ def generate_project_cover_art(
                 status="generated_with_warning",
                 error=error_detail or f"cover_generation_returncode_{result.returncode}",
             )
-            if context.sync_outputs:
-                context.sync_outputs(project_dir, "generated_with_warning")
             context.log_warn("Project cover command returned nonzero after writing a valid cover; keeping cover")
             return
         if result.returncode != 0 or not cover_valid:
@@ -2531,8 +2457,6 @@ def generate_project_cover_art(
                 status="fallback",
                 error=error_detail or reason,
             )
-            if context.sync_outputs:
-                context.sync_outputs(project_dir, "fallback")
             context.log_ok("Project cover fallback artwork saved")
             return
 
@@ -2544,8 +2468,6 @@ def generate_project_cover_art(
             model="google/nano-banana-2-lite -> google/nano-banana-pro",
             status="generated",
         )
-        if context.sync_outputs:
-            context.sync_outputs(project_dir, "generated")
         context.log_ok("Project cover artwork generated")
     finally:
         release_project_cover_generation_lock(lock_path, log_warn=context.log_warn)
@@ -2621,7 +2543,6 @@ def launch_project_cover_after_references(
                 reason="reference_build_cover_missing",
                 context=context,
             )
-        _publish_existing_cover(project_dir, context)
     except Exception:
         # Cover must never fail the paid references operation.
         return
@@ -2636,7 +2557,6 @@ def ensure_project_cover_art(
 ) -> None:
     if project_cover_is_valid(project_dir):
         context.log_ok("Project cover artwork already present; skipping cover heal")
-        _publish_existing_cover(project_dir, context)
         return
     context.log(f"Project cover missing after {reason}; generating cover artwork now...")
     try:
@@ -2667,8 +2587,6 @@ def ensure_project_cover_art(
             status="fallback",
             error=str(exc),
         )
-        if context.sync_outputs:
-            context.sync_outputs(project_dir, "fallback")
         context.log_ok("Project cover fallback artwork saved")
 
 
@@ -2898,10 +2816,6 @@ def generate_theatrical_movie_cover(
         project_obj["aspectRatio"] = aspect_ratio
         (project_dir / "project_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
-    try:
-        sync_project_cover_outputs(project_dir, status="generated", log_warn=lambda msg: None)
-    except Exception:
-        pass
 
     return {
         "status": "succeeded",

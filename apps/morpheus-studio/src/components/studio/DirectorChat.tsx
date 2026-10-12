@@ -225,8 +225,6 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
       setStageRun(null);
       announceStageRun({ active: false, stage });
       window.dispatchEvent(new Event('morpheus:local-outline-accepted-change'));
-      // A paid render spends credits; let the top bar re-read the balance.
-      if (authorized) window.dispatchEvent(new Event('morpheus:credits-refresh'));
       await refresh();
     }
     return outcome;
@@ -490,7 +488,7 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
                         </ol>
                       ) : null}
                       <p className="studio-approval-meta">
-                        {STAGE_LABEL[a.stage]}{a.redo?.length ? ` · redoes ${a.redo.includes('all') ? 'all of them' : `${a.redo.length} ${a.redo.length === 1 ? 'moment' : 'moments'}`}` : ''} · {a.stage === 'voiceover' ? 'ElevenLabs on your Higgsfield credits' : 'renders on your Higgsfield credits'}
+                        {STAGE_LABEL[a.stage]}{a.redo?.length ? ` · redoes ${a.redo.includes('all') ? 'all of them' : `${a.redo.length} ${a.redo.length === 1 ? 'moment' : 'moments'}`}` : ''} · local provider operation
                       </p>
                       {state ? (
                         <span className="studio-approval-state"><Check size={13} aria-hidden="true" />{state === 'approved' ? 'Approved' : 'Not now'}</span>

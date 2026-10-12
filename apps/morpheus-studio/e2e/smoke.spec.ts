@@ -30,8 +30,6 @@ async function mockUnauthenticatedRuntime(page: Page) {
     body: JSON.stringify({
       authEnabled: false,
       localDevAuth: false,
-      supabaseUrl: '',
-      supabaseAnonKey: '',
       supportEmail: 'support@morpheuswire.io',
     }),
   }));

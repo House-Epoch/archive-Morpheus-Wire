@@ -1,16 +1,12 @@
-"""Shared export archive assembly for web routes and the terminal CLI.
+"""Local export archive assembly for Studio and the terminal CLI.
 
-One zip-assembly path serves both delivery surfaces: the Studio web routes
-(which read assets from the local project dir with a Supabase storage
-fallback) and the terminal envelope (which walks the project dir and the
-Story Atom graph directly, no web stack). Partial archives are never silent — every archive
-embeds an index JSON recording each missing entry, and ``strict`` assembly
-deletes the archive and raises instead of shipping a partial.
+Assets are read only from the project directory. Partial archives are never
+silent — every archive embeds an index JSON recording each missing entry, and
+``strict`` assembly removes the archive and raises instead of shipping a partial.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 import zipfile
@@ -56,43 +52,12 @@ def resolve_project_asset(project_dir: Path, rel_path: str | None) -> Path | Non
 async def read_project_export_asset(
     project_dir: Path,
     rel_path: str | None,
-    persistence: Any,
-    *,
-    should_persist_rel_path: Callable[[str], bool] | None = None,
-    log_exception: Callable[..., None] | None = None,
 ) -> bytes | None:
-    """Read one export asset: local project file first, Supabase storage fallback."""
-    if not rel_path:
-        return None
-    normalized = Path(str(rel_path).split("?", 1)[0]).as_posix().lstrip("./")
+    """Read an export asset from the local project directory only."""
     target = resolve_project_asset(project_dir, rel_path)
-    if target is None:
-        return None
-    if target.exists() and target.is_file():
+    if target is not None and target.is_file():
         return target.read_bytes()
-    if persistence is None:
-        return None
-    if should_persist_rel_path is not None and not should_persist_rel_path(normalized):
-        return None
-    try:
-        row = await persistence.get_asset_by_rel_path(Path(project_dir).name, normalized)
-        if not row:
-            return None
-        bucket = str(row.get("storage_bucket") or "").strip()
-        object_path = str(row.get("storage_object_path") or "").strip()
-        if not bucket or not object_path:
-            return None
-        return await persistence.download_storage_object(bucket, object_path)
-    except Exception as exc:  # noqa: BLE001 - remote export fallback is advisory
-        if log_exception is not None:
-            log_exception(
-                "FrameExport",
-                "frame_export_asset_read_failed",
-                exc,
-                project_id=Path(project_dir).name,
-                asset_path=normalized,
-            )
-        return None
+    return None
 
 
 def project_disk_reader(project_dir: Path) -> AssetReader:

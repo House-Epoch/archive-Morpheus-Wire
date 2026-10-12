@@ -21,11 +21,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping
 
-from pipeline.media.billing import (
-    MediaItemBillingError,
-    MediaItemLease,
-    media_item_rate,
-    reserve_media_item,
+from pipeline.media.local_operations import (
+    LocalOperationError,
+    LocalOperationLease,
+    estimate_provider_cost,
+    start_local_operation,
 )
 from core.windows_path import path_for_io, path_write_bytes_atomic
 from media.paths import (
@@ -40,7 +40,7 @@ from pipeline.ensemble.edit_presets import (
     age_of_life_label,
     outfit_change_prompt,
 )
-from pipeline.graph.progress_markers import emit_activity
+from pipeline.graph.progress import emit_activity
 from pipeline.handlers.models import (
     COMIC_PAGE_MODEL,
     CastImageInput,
@@ -183,30 +183,13 @@ def _provider_failure_retryable(value: Any) -> bool:
 
 
 def _keep_reservation_on_failure(exc: BaseException) -> bool:
-    """A cancelled attempt keeps its media reservation (D-16, Reliability Contract rule 1).
-
-    A Stop arrives as ``CancelledError`` while the provider call may already
-    have returned. Releasing here handed the credits back before the worker's
-    cancel settlement could bill the clips and frames that did land, so
-    delivered work went unbilled and the healer re-rendered it on the next
-    attempt. The worker settles or releases the reservation from the
-    durable state; the executor only records that it stepped aside.
-    """
-    from pipeline.handlers.replicate_recovery import ProviderOutcomeUncertain
-
-    return isinstance(exc, (asyncio.CancelledError, ProviderOutcomeUncertain))
+    """Keep the local operation marked started when cancellation is ambiguous."""
+    return isinstance(exc, asyncio.CancelledError)
 
 
 def _provider_failure_cause(value: Any) -> str:
-    from core.replicate_retry_window import is_provider_transient_text
-
-    message = str(value or getattr(value, "error", "") or "")
-    # Providers can flag a transport failure structurally without including a
-    # rate-limit phrase in their public error text. Treat that explicit signal
-    # exactly like the known high-demand responses so the sidecar's bounded
-    # retry window can requeue only the unfinished package instead of leaving
-    # the project stopped after its first attempt.
-    if _provider_failure_retryable(value) or is_provider_transient_text(message):
+    """Classify retryability from a provider's structured local result."""
+    if _provider_failure_retryable(value):
         return "provider_transient"
     return "retryable"
 
@@ -396,7 +379,7 @@ def _grid_group_records(registry: PackageRegistry, item: PlannedItem) -> list[st
     ]
 
 
-def _billing_stage(kind: str) -> str:
+def _operation_stage(kind: str) -> str:
     if kind in _REFERENCE_KINDS:
         return "references"
     return {
@@ -433,7 +416,7 @@ def _package_uses_provider(
     return True
 
 
-def _billing_item_id(items: Sequence[PlannedItem]) -> str:
+def _operation_item_id(items: Sequence[PlannedItem]) -> str:
     first = items[0]
     if first.kind == "prop_variant":
         return f"prop_grid:{str(first.package.get('prop_id') or '').strip()}"
@@ -450,7 +433,7 @@ def _billing_item_id(items: Sequence[PlannedItem]) -> str:
     return f"{prefix}:{first.identity}"
 
 
-def _billing_input_hash(items: Sequence[PlannedItem]) -> str:
+def _operation_input_hash(items: Sequence[PlannedItem]) -> str:
     payload = "\n".join(
         f"{item.identity}:{item.package_hash}:{item.bindings.digest}"
         for item in items
@@ -458,7 +441,7 @@ def _billing_input_hash(items: Sequence[PlannedItem]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _billing_artifact_rel(items: Sequence[PlannedItem]) -> str:
+def _operation_artifact_rel(items: Sequence[PlannedItem]) -> str:
     first = items[0]
     package = first.package
     if first.kind == "prop_variant":
@@ -496,11 +479,11 @@ async def _reserve_package_item(
     root: Path,
     items: Sequence[PlannedItem],
     packages_by_id: Mapping[str, Mapping[str, Any]],
-) -> MediaItemLease:
+) -> LocalOperationLease:
     first = items[0]
-    stage = _billing_stage(first.kind)
+    stage = _operation_stage(first.kind)
     if not stage or not _package_uses_provider(first, packages_by_id):
-        return MediaItemLease(
+        return LocalOperationLease(
             enabled=False,
             item_id=first.identity,
             stage=stage,
@@ -511,17 +494,15 @@ async def _reserve_package_item(
 
         measured = billed_clip_seconds(first.package)
         duration = measured if measured > 0 else None
-    rate = media_item_rate(stage, duration_seconds=duration)
-    return await reserve_media_item(
+    rate = estimate_provider_cost(stage, duration_seconds=duration)
+    return await start_local_operation(
         project_dir=root,
         stage=stage,
-        item_id=_billing_item_id(items),
-        input_hash=_billing_input_hash(items),
-        provider=rate.provider,
-        model=rate.model,
-        max_cost_usd=rate.max_cost_usd,
-        durable_artifact_path=_billing_artifact_rel(items),
-        recover_interrupted_reservation=(
+        item_id=_operation_item_id(items),
+        input_hash=_operation_input_hash(items),
+        estimate=rate,
+        durable_artifact_path=_operation_artifact_rel(items),
+        recovery_requested=(
             str(
                 os.getenv("MORPHEUSWIRE_RECOVER_INTERRUPTED_MEDIA_RESERVATIONS")
                 or ""
@@ -547,7 +528,7 @@ def _package_artifact_rels(items: Sequence[PlannedItem]) -> list[str]:
             )
             for item in items
         ]
-    shared = _billing_artifact_rel(items)
+    shared = _operation_artifact_rel(items)
     return [shared for _item in items]
 
 
@@ -566,7 +547,7 @@ def _stamp_reconciled_package_items(
             )
         extra: dict[str, Any] = {
             "artifact_content_hash": _artifact_content_hash(root, artifact),
-            "billing_crash_reconciled": True,
+            "operation_crash_reconciled": True,
         }
         if item.kind in _REFERENCE_KINDS:
             extra.update(
@@ -1058,7 +1039,7 @@ def _copy_verified_output(root: Path, source: Any, rel: str, *, kind: str) -> st
     dest.parent.mkdir(parents=True, exist_ok=True)
     if source_path != dest:
         # Temp file + rename: a kill mid-copy used to leave a truncated
-        # frame or clip at the canonical path, which billing then treated as
+        # frame or clip at the canonical path, which operation reconciliation then treated as
         # the durable artifact and charged for (2026-09-04 audit, D-19).
         path_write_bytes_atomic(dest, source_path.read_bytes())
     if not dest.is_file() or dest.stat().st_size <= 0:
@@ -2554,25 +2535,25 @@ async def execute_packages(
             )
             save_production_state(root, state)
             try:
-                await lease.settle(
+                await lease.complete(
                     artifact_content_hash=(
                         lease.reconciled_artifact_hash
                         or _artifact_content_hash(
                             root,
-                            _billing_artifact_rel(executing),
+                            _operation_artifact_rel(executing),
                         )
                     ),
                 )
-            except MediaItemBillingError:
+            except LocalOperationError:
                 LOGGER.warning(
-                    "media_item_settlement_deferred identities=%s",
+                    "local_operation_receipt_deferred identities=%s",
                     [row.identity for row in executing],
                     exc_info=True,
                 )
             return executing, artifacts
 
         try:
-            with lease.usage_context():
+            with lease.operation_context():
                 if group_ids:
                     rendered = await _execute_reference_grid_group(
                         root,
@@ -2624,13 +2605,13 @@ async def execute_packages(
                 )
                 raise
             try:
-                await lease.release(
+                await lease.fail(
                     f"{type(exc).__name__}: {exc}",
                     metadata={"package_ids": [row.identity for row in executing]},
                 )
             except Exception:
                 LOGGER.exception(
-                    "media_item_reservation_release_failed item=%s",
+                    "local_operation_failure_receipt_failed item=%s",
                     lease.item_id,
                 )
             raise
@@ -2640,15 +2621,15 @@ async def execute_packages(
         # reconciled from the same item/input key without another provider call.
         save_production_state(root, state)
         try:
-            await lease.settle(
+            await lease.complete(
                 artifact_content_hash=_artifact_content_hash(
                     root,
-                    _billing_artifact_rel(executing),
+                    _operation_artifact_rel(executing),
                 ),
             )
-        except MediaItemBillingError:
+        except LocalOperationError:
             LOGGER.warning(
-                "media_item_settlement_deferred identities=%s",
+                "local_operation_receipt_deferred identities=%s",
                 [row.identity for row in executing],
                 exc_info=True,
             )
