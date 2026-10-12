@@ -24,11 +24,7 @@
     "build:exe": "npm run build:electron && npx electron-builder --win nsis",
     "lint": "eslint .",
     "test": "vitest run src --configLoader runner",
-    "preview": "vite preview --configLoader runner",
-    "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui",
-    "test:e2e:smoke": "playwright test --grep @smoke",
-    "test:e2e:report": "playwright show-report"
+    "preview": "vite preview --configLoader runner"
   },
   "dependencies": {
     "lucide-react": "^0.562.0",
@@ -41,7 +37,6 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
-    "@playwright/test": "^1.60.0",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
@@ -92,6 +87,90 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
-    }
+    },
+    "extraResources": [
+      {
+        "from": "../../cli",
+        "to": "backend/cli",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/tests/**"
+        ]
+      },
+      {
+        "from": "../../core",
+        "to": "backend/core",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/tests/**"
+        ]
+      },
+      {
+        "from": "../../mcp",
+        "to": "backend/mcp",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/tests/**"
+        ]
+      },
+      {
+        "from": "../../pipeline",
+        "to": "backend/pipeline",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/tests/**"
+        ]
+      },
+      {
+        "from": "../../media",
+        "to": "backend/media",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/tests/**"
+        ]
+      },
+      {
+        "from": "../../skills",
+        "to": "backend/skills",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/tests/**"
+        ]
+      },
+      {
+        "from": "../../vendors/story_atom",
+        "to": "backend/vendors/story_atom",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/tests/**",
+          "!samples/**",
+          "!docs/**",
+          "!**/.git*"
+        ]
+      },
+      {
+        "from": "../../vendors/STORY_ATOM_REF",
+        "to": "backend/vendors/STORY_ATOM_REF"
+      },
+      {
+        "from": "../../requirements.txt",
+        "to": "backend/requirements.txt"
+      }
+    ],
+    "electronDist": "node_modules/electron/dist"
   }
 }

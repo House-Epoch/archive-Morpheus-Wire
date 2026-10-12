@@ -1,27 +1,23 @@
 ---
 name: media_style_moodboard
-description: Discovers project visual style DNA, enforces mandatory power words, generates 9-12 SOL style samples, stitches them into a grid, and stamps the diagonal 'STYLE REFERENCE' watermark.
+description: Render the project's STYLE REFERENCE moodboard (nine Soul samples plus the creator's images) that every later image borrows its palette, light and texture from.
 ---
 
-# Media Style Discovery & Moodboard Watermarking Skill
+# Style moodboard
 
-This skill anchors the project's visual style before reference plate generation.
+**When:** in the configuration phase, after the world is written and before any reference plate. Once the media
+style and the look are agreed in the brief.
 
-## 1. Mandatory Power Words Doctrine
-Every visual prompt must enforce the required power words:
-- **Photographic / Real Life**: MUST include `"live action"`, `"real life"`, detailed lens, and optical texture.
-- **3D Render**: MUST include `"3D computer generated graphic art, unreal video game asset render"`.
-- **Anime**: MUST specifically declare `"anime"`, detailing specific sub-genre and lighting characteristics.
-- **2D Animation**: MUST include `"2D animation"`.
-- **Claymation**: MUST include `"claymation"` with plasticine fingerprint impressions.
+## Run
+`request_approval` with stage `moodboard`. The creator approves the card; the studio renders it.
+To make it again after feedback: `request_approval` stage `moodboard` with `"redo": "all"` (update the brief's
+`look` first so the new samples follow the feedback).
 
-## 2. Moodboard Generation Workflow
-1. Synthesize style prompt with power words and project tone.
-2. Ingest dropped creator reference images into `references/dropbox/`.
-3. Generate 9 to 12 stylistic sample variations using SOL (`text2image_soul_v2`).
-4. Stitch the samples into a 3x3 or 3x4 grid image: `references/moodboard_grid.png`.
-5. Apply the diagonal watermark across the entire image center:
-   - Text: **`STYLE REFERENCE`**
-   - Angle: $\sim -35^\circ$
-   - Typography: Bold heavy sans-serif in solid black with prominent white outline.
-   - Purpose: Directs downstream models to borrow color palette, lighting keys, and atmosphere without copying literal content.
+## What it makes
+- Nine Soul 2 (`text2image_soul_v2`, 2k, 16:9) samples in the project's media style and look: the world, a
+  portrait, materials, key light and palette, action, an interior, a hero object, people in the setting, a quiet frame.
+- Up to three images the creator dropped into the chat join the grid: they are the style to match.
+- The grid is stamped diagonally, edge to edge, **STYLE REFERENCE** in bold black with a white outline, so no model
+  mistakes it for content. Every later edit and every Director Board carries it as a style-only reference.
+
+Show it in chat and get a yes before asking for references.

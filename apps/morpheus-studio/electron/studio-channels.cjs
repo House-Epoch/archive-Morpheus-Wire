@@ -143,6 +143,13 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
 
     'adapters:setupRecipes': () => recipeSummary(),
     'adapters:setup': ({ id, step }) => runSetup(String(id), String(step)),
+    // Sign-in state of each agent CLI, and the long-lived credentials kept in ~/.morpheuswire/cli.env.
+    'adapters:cliAuth': () => engine(['-m', 'cli.morpheus_cli', 'adapters', 'cli-auth', '--json'], { timeoutMs: 120000 }),
+    'adapters:saveCredential': ({ key, value }) => {
+      if (typeof value !== 'string' || !value.trim()) throw new Error('Paste the token first.');
+      return engine(['-m', 'cli.morpheus_cli', 'adapters', 'save-credential', '--key', String(key)], { input: value });
+    },
+    'adapters:forgetCredential': ({ key }) => engine(['-m', 'cli.morpheus_cli', 'adapters', 'forget-credential', '--key', String(key)]),
     'adapters:testLLM': ({ engine: provider }) => engine(['-m', 'cli.morpheus_cli', 'adapters', 'test-llm', String(provider), '--json'], { timeoutMs: 120000 }),
     'adapters:higgsfieldStatus': ({ live } = {}) => higgsfield.status(live === true),
     'adapters:higgsfieldAccount': () => engine(['-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-account', '--json']),

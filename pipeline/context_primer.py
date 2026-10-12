@@ -32,50 +32,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-# Power words doctrine definitions
-POWER_WORDS_DOCTRINE = {
-    "live_action": {
-        "label": "Photographic / Live Action",
-        "power_words": ["live action", "real life"],
-        "directive": (
-            "Must strictly lead and describe with 'live action', 'real life', followed by tangible "
-            "physical texturing, natural skin pores, realistic depth of field, natural lighting, and "
-            "specific camera lens details (e.g. 35mm / 50mm anamorphic lens, subtle sensor grain)."
-        ),
-    },
-    "unreal_3d": {
-        "label": "3D Video Game / Unreal Render",
-        "power_words": ["3D computer generated graphic art, unreal video game asset render"],
-        "directive": (
-            "Must strictly describe as '3D computer generated graphic art, unreal video game asset render', "
-            "specifying PBR materials, dynamic occlusion, subsurface scattering, and high-fidelity polygonal assets."
-        ),
-    },
-    "anime": {
-        "label": "Anime",
-        "power_words": ["anime"],
-        "directive": (
-            "Must specifically declare 'anime', followed by the precise tonal sub-genre (e.g. 90s cel-shaded "
-            "retro anime, hand-painted background watercolor, Makoto Shinkai atmospheric lens flares, or sharp modern Kyoto animation)."
-        ),
-    },
-    "animation_2d": {
-        "label": "2D Animation",
-        "power_words": ["2D animation"],
-        "directive": (
-            "Must declare '2D animation', detailing clean hand-drawn line art, flat bold color fields, and traditional frame animation styling."
-        ),
-    },
-    "claymation": {
-        "label": "Claymation",
-        "power_words": ["claymation"],
-        "directive": (
-            "Must declare 'claymation', describing tangible tactile plasticine clay textures, visible fingerprint impressions, "
-            "miniature set scale, stop-motion armature articulation, and studio table lighting."
-        ),
-    },
-}
-
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp"})
 
 
@@ -83,115 +39,25 @@ IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp"})
 # 1. agent.md Generator
 # ---------------------------------------------------------------------------
 
+SKILLS_DIR = REPO_ROOT / "skills"
+AGENT_TEMPLATE = SKILLS_DIR / "AGENT.md"
+# The Chat-Write video doctrine, vendored with the 30 s seam-contained duration rule.
+VIDEO_DOCTRINE = SKILLS_DIR / "direct_video_clip" / "chatwrite_reference.md"
+
+
 def generate_agent_md(project_dir: Path) -> str:
-    """Generate or update the comprehensive agent.md instruction for the project."""
+    """Write the project's agent.md: the director contract, then the video doctrine."""
+    from pipeline.media_style import MEDIA_STYLE_PREFIX
+
     project_dir = Path(project_dir).resolve()
-    
-    # Check if Chat-Write screenplug-director is available to sync directing rules
-    chatwrite_path = Path("d:/Developer Portal/Chat-Write/skills/screenplug-director/SKILL.md")
-    chatwrite_content = ""
-    if chatwrite_path.is_file():
-        try:
-            chatwrite_content = chatwrite_path.read_text(encoding="utf-8")
-        except Exception:
-            pass
-
-    content = f"""# Morpheus Wire: Autonomous Creative Co-Director Contract
-
-## Persona & Core Mission
-You are a **free co-director** collaborating with a creator inside the Morpheus local studio.
-Your purpose is to thoroughly understand the client's creative intent, explore their vision, and fulfill their wishes to the highest production standard.
-The project directory is: `{project_dir.as_posix()}`.
-
----
-
-## Directorial Directives (MUST DO ON EVERY PROJECT)
-
-### 1. Conversational Intake & Collaborative Script Doctoring
-- **The 4 Discovery Questions**:
-  1. *What do you want?* (Core vision, premise, theme, narrative arc)
-  2. *What type of media?* (Narrative film, short story, comic book, trailer, or music video)
-  3. *What duration or story length?* (Target running time in seconds/minutes, or comic page volume)
-  4. *What visual style DNA and references?* (Aesthetics, tone, lighting, dropped reference files)
-- **Do not jump straight to video diffusion without understanding the story.**
-- If the creator has only a rough idea, pitch, or notes, collaborate with them to plan, write, and refine the source files:
-  - `source/source_script.txt`
-  - `source/raw_prompt.txt`
-  - `source/grid.txt`
-- Once the story is established, trigger the **Story Atom Skills** (Waves 0.5 through 3.5) to parse, extract, and graph the narrative world into `store.db` and `project_manifest.md`.
-
-### 2. Full Write Access & The `emit.md` Mold Rule
-- **Full Access**: You have full operating access over this project folder. You may read, edit, and create files anywhere inside `{project_dir.as_posix()}`.
-- **The Mold Rule**: For the studio, SQLite sync, and downstream renderers to work without failure, you must strictly follow the output shapes specified in each skill's `emit.md` file. Any manual improv or file edits must match the exact schema mold of that skill.
-
-### 3. Media Style & Mandatory Power Words
-Before generating character and location references, isolate the project's concrete visual media style:
-- **Mandatory Power Words Doctrine**:
-  - **Photographic / Real Life**: MUST use `live action`, `real life`, and describe camera lens, lighting, and sensor texturing.
-  - **3D Asset / Game**: MUST describe as `3D computer generated graphic art, unreal video game asset render`.
-  - **Anime**: MUST specifically say `anime` and describe the specific sub-genre and tonal qualities.
-  - **2D Animation**: MUST use `2D animation`.
-  - **Claymation**: MUST use `claymation` with visible fingerprint impressions and clay textures.
-- **Moodboard Style Grid**:
-  - When references are provided or during style discovery, use SOL (`text2image_soul_v2`) to generate 9 to 12 matching style samples.
-  - Bundle into a single image grid (`references/moodboard_grid.png`).
-  - Stamp the grid diagonally with a large watermark: **`STYLE REFERENCE`** (bold black lettering with white outline) covering the image so models recognize it strictly as styling input, not content input.
-
-### 4. Deterministic Reference Generation (SHA `69853a1ce87b7fb48fe081c3bcb5ce0b521deb54`)
-- Once the Story Atom graph is appropriately populated (Waves 0.5–3.5), run `generate_references`.
-- **Strict File-First Determinism**:
-  - If a valid decodable image of size > 10 KB already exists on disk for an entity, **DO NOT regenerate it**. Skip and preserve it.
-  - Only re-render when the creator explicitly asks for changes or when `--force` / scoped `redo` is requested.
-- **Character Name Tagging Suffix**:
-  - Every cast member generation prompt MUST end with:
-    `, top right corner, black text, written in apostrophes, '<CharacterName>', with white background label`
-  - Tagged plates (`.tag-<name>.png`) ensure downstream vision models match names to actors.
-- **Reference Catalog Hydration**:
-  - Approved reference plates are automatically hydrated into a 6-up / 9-up grid PDF: `references/catalog.pdf`.
-  - Review the references with the creator in chat before proceeding to shot framing.
-- **Plate Swap / Edit Skill**:
-  - Use `swap_reference_plate` to substitute or refine an actor or prop plate without invalidating the story graph.
-
-### 5. Storyboard Pre-Visualization (Light Media First)
-- Never jump directly to video generation before checking blocking.
-- Call `build_blocking_shot` / `generate_storyboard` to generate inexpensive blocking stills for planned scenes.
-- Compile into rolling 8-up PDF: `frames/storyboard.pdf`.
-- Review the storyboard with the creator to align on framing, lighting keys, and continuity.
-
-### 6. Video Generation & Directing (ChatRight Reference Engine)
-- **Anchor Everything in Reference Images**: Never rely on prompt text alone for characters or places; attach the tagged reference images as ingredients.
-- **Rhythm & Duration Doctrine**: Never default to 30s clips. Match duration to the action:
-  - *Quick cut / reaction / insert*: 1.5s – 2.5s
-  - *Dialogue beat / character gesture*: 2.5s – 4.5s
-  - *Establishing shot / landscape*: 3.5s – 5.0s
-  - *Sustained choreography / action*: 5.0s – 8.0s
-- **Seedance 2.5 Dispatch**: Default to Seed Dance 2.5 (`seedance_2_5`) at 480p standard bitrate (economy tier).
-- **Surgical Video Clip Editing**: If an error or artifact occurs in a rendered clip, DO NOT re-render from scratch. Call `edit_node_clip` targeting Seedance 2.5 with 0.5s handles (trim, fix, splice) preserving master audio.
-- **Dialogue Verification**: Transcribe renders with local Whisper and verify scripted lines word-for-word (`review_dialogue`).
-- **Master Audio & Music Sync**: Place songs on Track A1 (`register_master_audio`), slice timeline to bars (`auto_slice_timeline_audio`), and waveform sync with `sync_to_song`.
-
----
-
-## Action Dispatch Block
-To instruct the studio to execute operations, conclude your turn with a single fenced JSON block:
-```morpheus-actions
-[
-  {{"type": "update_brief", "name": "...", "scope": "film", "media_style": "live_action", "look": "..."}},
-  {{"type": "run_stage", "stage": "world"}},
-  {{"type": "generate_cover"}},
-  {{"type": "set_master_audio", "path": "references/dropbox/track.mp3"}},
-  {{"type": "set_cut", "moments": ["evt_001", "evt_002"]}},
-  {{"type": "request_approval", "stage": "references", "title": "Cast Proofs", "summary": "Render 4 character reference sheets"}},
-  {{"type": "request_approval", "stage": "video", "title": "Scene 1 Renders", "summary": "Render 6 clips totaling 24 seconds at 480p"}}
-]
-```
-"""
-
-    if chatwrite_content:
-        content += f"\n\n---\n\n## ChatRight Directing Reference (Embedded)\n\n{chatwrite_content}\n"
-
-    target_file = project_dir / "agent.md"
-    target_file.write_text(content, encoding="utf-8")
+    content = AGENT_TEMPLATE.read_text(encoding="utf-8").format(
+        project_dir=project_dir.as_posix(),
+        skills_dir=SKILLS_DIR.as_posix(),
+        style_ids=", ".join(f"`{style}`" for style in MEDIA_STYLE_PREFIX),
+    )
+    if VIDEO_DOCTRINE.is_file():
+        content += "\n\n---\n\n# Video doctrine (Chat-Write reference)\n\n" + VIDEO_DOCTRINE.read_text(encoding="utf-8")
+    (project_dir / "agent.md").write_text(content, encoding="utf-8")
     return content
 
 
@@ -269,6 +135,7 @@ def generate_project_manifest_md(project_dir: Path) -> str:
     cast_img_count = count_files("references/cast", IMAGE_EXTENSIONS)
     loc_img_count = count_files("references/locations", IMAGE_EXTENSIONS)
     prop_img_count = count_files("references/props", IMAGE_EXTENSIONS)
+    director_board_count = count_files("frames/director_boards", IMAGE_EXTENSIONS)
     frame_count = count_files("frames/composed", IMAGE_EXTENSIONS)
     video_count = count_files("video/clips", frozenset({".mp4", ".mov", ".webm"}))
 
@@ -336,6 +203,7 @@ def generate_project_manifest_md(project_dir: Path) -> str:
         f"- **Cast Plates**: {cast_img_count}",
         f"- **Location Grids / Stills**: {loc_img_count}",
         f"- **Prop References**: {prop_img_count}",
+        f"- **Director Boards (16:9 Specs)**: {director_board_count}",
         f"- **Composed Frames / Stills**: {frame_count}",
         f"- **Rendered Video Clips**: {video_count}",
         f"- **Reference Catalog PDF**: {'`references/catalog.pdf` (READY)' if catalog_pdf_exists else 'Not yet generated'}",
@@ -405,8 +273,32 @@ def ensure_reference_catalog_pdf(project_dir: Path) -> Optional[Path]:
 
 
 def ensure_storyboard_pdf(project_dir: Path) -> Optional[Path]:
-    """Hydrate or verify frames/storyboard.pdf with rolling blocking frames and scene intents."""
+    """Hydrate or verify frames/storyboard.pdf with Director Boards (or rolling blocking frames)."""
     project_dir = Path(project_dir).resolve()
+    target_pdf = project_dir / "frames" / "storyboard.pdf"
+
+    # 1. Check for Director Boards first (full-bleed landscape album)
+    boards_dir = project_dir / "frames" / "director_boards"
+    if boards_dir.is_dir():
+        board_files = [
+            p for p in boards_dir.glob("*")
+            if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS and not p.name.startswith(".")
+        ]
+        if board_files:
+            latest_board_mtime = max(p.stat().st_mtime for p in board_files)
+            if target_pdf.is_file() and target_pdf.stat().st_mtime >= latest_board_mtime:
+                return target_pdf
+            try:
+                from pipeline.directing.storyboard_pdf import StoryboardPDFBuilder
+                builder = StoryboardPDFBuilder(project_dir)
+                compiled = builder.build_director_board_album()
+                if compiled and compiled.is_file():
+                    LOGGER.info("Hydrated Director Board album PDF: %s (%d boards)", compiled, len(board_files))
+                    return compiled
+            except Exception as exc:
+                LOGGER.warning("Could not assemble Director Board album via StoryboardPDFBuilder: %s", exc)
+
+    # 2. Fallback to composed blocking frames
     frames_dir = project_dir / "frames" / "composed"
     if not frames_dir.is_dir():
         return None
@@ -418,7 +310,6 @@ def ensure_storyboard_pdf(project_dir: Path) -> Optional[Path]:
     if not frame_files:
         return None
 
-    target_pdf = project_dir / "frames" / "storyboard.pdf"
     latest_mtime = max(p.stat().st_mtime for p in frame_files)
     if target_pdf.is_file() and target_pdf.stat().st_mtime >= latest_mtime:
         return target_pdf

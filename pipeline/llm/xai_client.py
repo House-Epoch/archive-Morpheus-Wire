@@ -21,6 +21,9 @@ from jsonschema.exceptions import SchemaError, ValidationError
 
 logger = logging.getLogger("pipeline.llm.xai_client")
 
+# Pinned rather than "grok-latest", which xAI moves to its newest model.
+DEFAULT_TEXT_MODEL = "grok-4.7"
+
 # Markdown fences Grok sometimes wraps JSON in despite strict json_schema mode.
 # Strip these before handing the payload to json.loads.
 _JSON_FENCE_RE = re.compile(
@@ -465,29 +468,28 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(Path(__file__).resolve().parent.parent / ".env")
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
-# Usage tracking is optional in the standalone local application.
-try:  # pragma: no cover - exercised via integration
-    from core.usage_tracking import (
-        estimate_token_cost,
-        extract_usage_from_response,
-        get_current_context,
-        get_usage_tracker,
-    )
-except Exception:  # noqa: BLE001 — tracking is advisory
-    estimate_token_cost = None  # type: ignore[assignment]
-    extract_usage_from_response = None  # type: ignore[assignment]
-    get_current_context = None  # type: ignore[assignment]
-    get_usage_tracker = None  # type: ignore[assignment]
 
-# Cost records were owned by the retired hosted backend. Keep provider usage
-# metadata available to local callbacks without requiring that backend.
-_COST_TRACKER = None
-try:  # pragma: no cover - optional compatibility for external deployments
-    from core.cost_tracking import get_cost_tracker  # type: ignore[import-not-found]
+def extract_usage_from_response(response: Any) -> dict[str, int]:
+    """Token counts from an OpenAI-compatible response (dict or SDK object)."""
+    usage = response.get("usage") if isinstance(response, dict) else getattr(response, "usage", None)
 
-    _COST_TRACKER = get_cost_tracker()
-except ImportError:
-    pass
+    def field(source: Any, key: str) -> int:
+        value = source.get(key) if isinstance(source, dict) else getattr(source, key, None)
+        try:
+            return int(value or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    prompt_details = (usage.get("prompt_tokens_details") if isinstance(usage, dict)
+                      else getattr(usage, "prompt_tokens_details", None)) if usage is not None else None
+    output_details = (usage.get("completion_tokens_details") if isinstance(usage, dict)
+                      else getattr(usage, "completion_tokens_details", None)) if usage is not None else None
+    return {
+        "input_tokens": field(usage, "prompt_tokens"),
+        "output_tokens": field(usage, "completion_tokens"),
+        "reasoning_tokens": field(output_details, "reasoning_tokens"),
+        "cached_input_tokens": field(prompt_details, "cached_tokens"),
+    }
 
 # ── Provider selection ───────────────────────────────────────────────────────
 # The pipeline historically spoke only to xAI (Grok) over an OpenAI-compatible
@@ -549,12 +551,8 @@ def _build_provider_profile(provider: str | None) -> "_ProviderProfile":
             supports_vision=False,
             min_max_tokens=int(os.getenv("MORPHEUSWIRE_DEEPSEEK_MIN_MAX_TOKENS", "16000")),
         )
-    # Single xAI model surface, pinned to core.financials.DEFAULT_TEXT_MODEL.
-    # `grok-latest` floats to xAI's newest release, which is how the default
-    # surface was billed at the wrong card (2026-09-04 audit, M-1). The
-    # pinned model honours strict json_schema and is multimodal.
-    from core.financials import DEFAULT_TEXT_MODEL
-
+    # Single xAI model surface, pinned: `grok-latest` floats to xAI's newest
+    # release. The pinned model honours strict json_schema and is multimodal.
     return _ProviderProfile(
         name="xai",
         label="xai",
@@ -654,31 +652,13 @@ def _track_xai_usage(
     metadata: dict[str, Any] | None = None,
     provider: str = "xai",
 ) -> dict[str, Any]:
-    """Record token usage for a completed chat call (xAI or DeepSeek).
-
-    Thin shim around :meth:`core.cost_tracking.CostTracker.record_xai` —
-    Phase B.3 consolidated the attribution-resolution + fire-and-forget
-    scheduling boilerplate into ``core/cost_tracking.py``. This function
-    stays so existing call sites don't have to change.
-    """
-    completed = _completed_usage_metadata(
+    """The usage record for a completed chat call (xAI or DeepSeek), for local callbacks."""
+    return _completed_usage_metadata(
         response,
         provider=provider,
         model=model,
         metadata=metadata,
     )
-    context = get_current_context() if get_current_context is not None else None
-    if _COST_TRACKER is not None:
-        _COST_TRACKER.record_xai(
-            response=response,
-            model=model,
-            request_kind=request_kind,
-            cache_key=cache_key,
-            metadata=completed,
-            context=context,
-            provider=provider,
-        )
-    return completed
 
 
 def _numeric_field(value: Any, key: str) -> float | None:
@@ -741,16 +721,7 @@ def _completed_usage_metadata(
 ) -> dict[str, Any]:
     """Build the content-free per-call metering record used by DB and reports."""
     completed = dict(metadata or {})
-    usage = (
-        extract_usage_from_response(response)
-        if extract_usage_from_response is not None
-        else {
-            "input_tokens": 0,
-            "output_tokens": 0,
-            "reasoning_tokens": 0,
-            "cached_input_tokens": 0,
-        }
-    )
+    usage = extract_usage_from_response(response)
     completed.update(usage)
     usage_container = (
         response.get("usage") if isinstance(response, dict) else getattr(response, "usage", None)
@@ -770,15 +741,9 @@ def _completed_usage_metadata(
     completed["response_id"] = str(response_id or "")
     reported_cost = _provider_reported_cost_usd(response)
     provider_ticks = _provider_cost_ticks(response)
-    estimated = 0.0
-    if estimate_token_cost is not None:
-        estimated = estimate_token_cost(provider=provider, model=model, **usage)
-    completed["estimated_cost_usd"] = float(estimated)
     completed["provider_reported_cost_usd"] = reported_cost
     completed["provider_cost_ticks"] = provider_ticks
-    completed["cost_source"] = (
-        "provider_reported" if reported_cost is not None else "rate_card_estimate"
-    )
+    completed["cost_source"] = "provider_reported" if reported_cost is not None else "unreported"
     return completed
 
 
@@ -792,20 +757,6 @@ def _notify_usage_callback(
         callback(dict(usage))
     except Exception as exc:  # noqa: BLE001 — observability cannot fail a model call
         logger.debug("usage_callback_failed: %s", exc)
-
-
-def _agent_usage_context_kwargs() -> dict[str, Any]:
-    if get_current_context is None:
-        return {}
-    context = get_current_context()
-    return {
-        "project_id": context.project_id,
-        "team_id": context.team_id,
-        "user_id": context.user_id,
-        "run_id": context.run_id,
-        "phase": context.phase,
-        "creative_freedom_tier": context.tier,
-    }
 
 
 def _request_usage_metadata(
@@ -892,12 +843,7 @@ def _api_response_summary(response: Any) -> dict[str, Any]:
                 return dumped
         except Exception:  # noqa: BLE001 - capture is best effort
             pass
-    usage: dict[str, Any] = {}
-    if extract_usage_from_response is not None:
-        try:
-            usage = extract_usage_from_response(response)
-        except Exception:
-            usage = {}
+    usage: dict[str, Any] = extract_usage_from_response(response)
     summary: dict[str, Any] = {
         "id": getattr(response, "id", None),
         "model": getattr(response, "model", None),
@@ -1642,7 +1588,6 @@ class XAIClient(_BaseXAIClient):
                 structured_output=structured_text,
             ),
             metadata=usage_metadata,
-            **_agent_usage_context_kwargs(),
         ) as agent_run:
             response = await self._chat_create(**request)
             completed_usage = _track_xai_usage(
@@ -1745,7 +1690,6 @@ class XAIClient(_BaseXAIClient):
                 structured_output=True,
             ),
             metadata=usage_metadata,
-            **_agent_usage_context_kwargs(),
         ) as agent_run:
             response = await self._chat_create(**request)
             completed_usage = _track_xai_usage(
@@ -2002,7 +1946,6 @@ class SyncXAIClient(_BaseXAIClient):
                 structured_output=structured_text,
             ),
             metadata=usage_metadata,
-            **_agent_usage_context_kwargs(),
         ) as agent_run:
             response = self._chat_create(**request)
             completed_usage = _track_xai_usage(
@@ -2105,7 +2048,6 @@ class SyncXAIClient(_BaseXAIClient):
                 structured_output=True,
             ),
             metadata=usage_metadata,
-            **_agent_usage_context_kwargs(),
         ) as agent_run:
             response = self._chat_create(**request)
             completed_usage = _track_xai_usage(

@@ -21,7 +21,7 @@ type DirectorChatAction =
   | { type: 'set_cut'; moments: string[] }
   | { type: 'set_master_audio'; path: string; track?: { track: string; name?: string; duration_sec?: number; blocks?: number } }
   | { type: 'generate_cover'; force?: boolean; cover?: string; score?: number; skipped?: string }
-  | { type: 'request_approval'; stage: 'references' | 'frames' | 'video' | 'voiceover'; title: string; summary: string; script?: { text: string; voice?: string }[]; redo?: string[] };
+  | { type: 'request_approval'; stage: 'moodboard' | 'references' | 'frames' | 'video' | 'voiceover'; title: string; summary: string; script?: { text: string; voice?: string }[]; redo?: string[] };
 interface DirectorChatMessage {
   id: string;
   role: 'user' | 'assistant' | 'activity' | 'error';
@@ -90,9 +90,12 @@ interface ElectronAPI {
   getStoryModel: () => Promise<StoryModelConfig>;
   setStoryModel: (selection: StoryModelOption & { expectedRevision: number }) => Promise<StoryModelConfig>;
 
-  cliSetupRecipes: () => Promise<Record<string, { label: string; canInstall: boolean; canUpdate: boolean; canLogin: boolean }>>;
-  runCliSetup: (id: string, step: 'install' | 'update' | 'login') => Promise<{ ok: boolean; id: string; step: string; exitCode?: number | null; timedOut?: boolean }>;
+  cliSetupRecipes: () => Promise<Record<string, { label: string; canInstall: boolean; canUpdate: boolean; canLogin: boolean; canToken?: boolean }>>;
+  runCliSetup: (id: string, step: 'install' | 'update' | 'login' | 'token') => Promise<{ ok: boolean; id: string; step: string; exitCode?: number | null; timedOut?: boolean }>;
   testLLM: (engine: string) => Promise<{ ok: boolean; message: string; latency_ms?: number }>;
+  getCliAuth: () => Promise<CliAuthStatus>;
+  saveCliCredential: (key: string, value: string) => Promise<{ ok: boolean; key: string; store: string }>;
+  forgetCliCredential: (key: string) => Promise<{ ok: boolean; key: string; store: string }>;
   getHiggsfieldCLIStatus: (live?: boolean) => Promise<HiggsfieldCLIStatus>;
   getHiggsfieldAccount: () => Promise<{ credits: number; subscription_plan_type?: string | null }>;
   getHiggsfieldRoutes: () => Promise<Record<string, HiggsfieldRoute>>;
@@ -105,6 +108,11 @@ interface ElectronAPI {
   getEngineStatus: () => Promise<EngineStatus>;
   setupEngine: () => Promise<{ ok: boolean; exitCode?: number | null }>;
   restartApp: () => Promise<void>;
+}
+
+interface CliAuthStatus {
+  store: string;
+  clis: Record<string, { installed: boolean; signed_in: boolean | null; detail: string; saved: string[]; login: string }>;
 }
 
 interface HiggsfieldRoute {

@@ -20,20 +20,6 @@ _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
 @pytest.fixture(autouse=True)
-def _reset_usage_context():
-    """Keep request/job attribution ContextVars isolated between tests."""
-    try:
-        from core.usage_tracking import CURRENT_CONTEXT, UsageContext
-        token = CURRENT_CONTEXT.set(UsageContext())
-        try:
-            yield
-        finally:
-            CURRENT_CONTEXT.reset(token)
-    except ModuleNotFoundError:
-        yield
-
-
-@pytest.fixture(autouse=True)
 def _deny_network_by_default(request, monkeypatch):
     """Block outbound sockets and HTTP unless the run or the test opts in."""
     if _ALLOW_NETWORK or any(request.node.get_closest_marker(m) for m in ("live", "network", "e2e")):

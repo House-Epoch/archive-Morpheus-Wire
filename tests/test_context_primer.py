@@ -14,7 +14,6 @@ from pipeline.context_primer import (
     ensure_storyboard_pdf,
     prepare_project_context,
     assemble_priming_prompt,
-    POWER_WORDS_DOCTRINE,
 )
 
 
@@ -58,18 +57,20 @@ def sample_project(tmp_path: Path) -> Path:
 
 def test_generate_agent_md(sample_project: Path) -> None:
     content = generate_agent_md(sample_project)
-    assert "Morpheus Wire: Autonomous Creative Co-Director Contract" in content
-    assert "free co-director" in content
-    assert "The 4 Discovery Questions" in content
-    assert "The Mold Rule" in content
-    assert "Mandatory Power Words Doctrine" in content
-    assert "live action" in content
-    assert "unreal video game asset render" in content
-    assert "anime" in content
-    assert "2D animation" in content
-    assert "claymation" in content
-    assert "Deterministic Reference Generation" in content
-    assert "ChatRight Directing Reference" in content
+    # The director contract: conversation first, then the order of stages and approvals.
+    assert "Conversation first." in content and "Director Boards" in content
+    assert sample_project.resolve().as_posix() in content
+    # Every skill is named with how it runs, and every power word is there.
+    for skill in ("story_atom_intake", "media_style_moodboard", "generate_references", "swap_reference_plate",
+                  "generate_storyboard", "direct_video_clip"):
+        assert f"`{skill}`" in content
+    for words in ("live action, real life", "unreal video game asset render", "`anime`", "2D animation", "claymation"):
+        assert words in content
+    # Clips are seam-contained, 30 s at most; the protocol is the one the studio accepts.
+    assert "30-second ceiling" in content and '"stage": "moodboard"' in content
+    assert "generate_cover" in content and "{{" not in content
+    # The Chat-Write video doctrine rides along.
+    assert "Video doctrine (Chat-Write reference)" in content
     assert (sample_project / "agent.md").is_file()
 
 

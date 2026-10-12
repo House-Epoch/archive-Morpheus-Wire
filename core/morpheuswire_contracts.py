@@ -297,7 +297,7 @@ def reconcile_project_selection(
 
     Lives in ``core`` rather than beside the other onboarding-config readers
     because ``persistence`` restores the selection during hydration, and
-    persistence may only import persistence or core
+    local persistence may only import core
     (tests/test_module_boundaries).
     """
     if not isinstance(local, dict):

@@ -39,6 +39,19 @@ HIGGSFIELD_MEDIA_ROUTES: dict[str, dict[str, Any]] = {
         "fallback_display_name": "Eleven v4 Turbo",
         "params": {"dialogue": True, "voice": "required"},
     },
+    "director_board": {
+        "model": "gpt_image_2_5",
+        "variant": "flare",
+        "fallback": "nano_banana_2_1",
+        "display_name": "GPT Image 2.5 (Flare) · 16:9 Director Board",
+        "fallback_display_name": "Nano Banana 2.1",
+        "params": {
+            "prompt": True,
+            "image_references": "required",
+            "variant": "flare",
+            "aspect_ratio": "16:9",
+        },
+    },
     "video": {
         "model": "seedance_2_5",
         "fallback": "grok_video_v15",
@@ -53,6 +66,8 @@ def route_for_media(*, has_base_image: bool, media_kind: str) -> dict[str, Any]:
     """Return a copy of the exact Higgsfield route for a media operation."""
     if media_kind == "video":
         key = "video"
+    elif media_kind == "director_board":
+        key = "director_board"
     elif media_kind == "image":
         key = "base_image_edit" if has_base_image else "initial_image"
     else:

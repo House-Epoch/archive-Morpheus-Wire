@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, ChevronLeft, ExternalLink, Link2, RefreshCw, Terminal } from 'lucide-react';
+import { Check, ChevronLeft, ExternalLink, KeyRound, Link2, RefreshCw, Terminal } from 'lucide-react';
 import { useChatModel, type ChatEffort } from '../../store/chatModel';
 import { setStudioReducedMotion, studioReducedMotion } from '../../lib/reducedMotion';
 import { CliSetupButton } from './CliSetupButton';
@@ -56,7 +56,10 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
   const { selection, providers, loaded, loadProviders, setSelection } = useChatModel();
   const [tests, setTests] = useState<Record<string, { ok: boolean; message: string } | 'running'>>({});
   const [timeout, setTimeoutValue] = useState('');
+  const [auth, setAuth] = useState<CliAuthStatus | null>(null);
+  const readAuth = useCallback(() => window.electronAPI?.getCliAuth?.().then(setAuth).catch(() => setAuth(null)), []);
   useEffect(() => { if (!loaded) void loadProviders(); }, [loaded, loadProviders]);
+  useEffect(() => { void readAuth(); }, [readAuth]);
   useEffect(() => { setTimeoutValue(String(settings?.llm?.timeoutSeconds ?? 600)); }, [settings?.llm?.timeoutSeconds]);
   const installed = providers.filter((p) => p.installed);
   const current = providers.find((p) => p.providerId === selection.provider);
@@ -108,11 +111,12 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
       <section className="studio-card is-list">
         <div className="studio-card-head">
           <h2>CLIs on this computer</h2>
-          <button type="button" className="studio-btn-ghost" onClick={() => void loadProviders()}><RefreshCw size={14} aria-hidden="true" />Rescan</button>
+          <button type="button" className="studio-btn-ghost" onClick={() => { void loadProviders(); void readAuth(); }}><RefreshCw size={14} aria-hidden="true" />Rescan</button>
         </div>
         {!loaded ? <p className="studio-faint">Looking for installed CLIs…</p> : null}
         {providers.map((p) => {
           const result = tests[p.providerId];
+          const signedIn = auth?.clis[p.providerId]?.signed_in;
           return (
             <div key={p.providerId} className={`studio-list-row${p.installed ? '' : ' is-muted'}`} data-testid="settings-cli-row">
               <span className="studio-list-icon" aria-hidden="true"><Terminal size={16} /></span>
@@ -122,7 +126,13 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
                 {result && result !== 'running' ? <small className={result.ok ? 'is-good' : 'is-bad'}>{result.message}</small> : null}
               </div>
               <span className={`studio-tag ${p.installed ? 'is-good' : ''}`}>{p.installed ? (p.tools ? 'Found · tools' : 'Found') : 'Not installed'}</span>
-              <CliSetupButton id={p.providerId} installed={p.installed} onDone={() => void loadProviders()} />
+              {p.installed && auth ? (
+                <span className={`studio-tag ${signedIn ? 'is-good' : signedIn === false ? 'is-bad' : ''}`} data-testid="settings-cli-auth"
+                  title={auth.clis[p.providerId]?.detail}>
+                  {signedIn ? 'Signed in' : signedIn === false ? 'Signed out' : 'Sign-in unknown'}
+                </span>
+              ) : null}
+              <CliSetupButton id={p.providerId} installed={p.installed} onDone={() => { void loadProviders(); void readAuth(); }} />
               {p.installed ? (
                 <button type="button" className="studio-btn-ghost" disabled={result === 'running'} onClick={() => void test(p.providerId)}>
                   {result === 'running' ? 'Testing…' : 'Test'}
@@ -132,8 +142,58 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
           );
         })}
       </section>
+      <ClaudeTokenCard auth={auth} onChange={() => void readAuth()} />
       <StoryModelCard />
     </div>
+  );
+}
+
+const CLAUDE_TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN';
+
+/** Claude's browser sign-in can lapse; a long-lived token saved here keeps every launch signed in. */
+function ClaudeTokenCard({ auth, onChange }: { auth: CliAuthStatus | null; onChange: () => void }) {
+  const api = window.electronAPI;
+  const [value, setValue] = useState('');
+  const [state, setState] = useState<string | null>(null);
+  const claude = auth?.clis.claude;
+  if (!api?.saveCliCredential || !claude?.installed) return null;
+  const saved = claude.saved.includes(CLAUDE_TOKEN);
+  const act = async (work: () => Promise<unknown>, done: string) => {
+    setState('Working…');
+    try { await work(); setValue(''); setState(done); onChange(); }
+    catch (error) { setState(error instanceof Error ? error.message : 'That did not work.'); }
+  };
+  return (
+    <section className="studio-card" data-testid="settings-claude-token">
+      <h2><KeyRound size={15} aria-hidden="true" /> Keep Claude signed in</h2>
+      <p className="studio-faint">
+        Claude's browser sign-in can expire. A long-lived token from <code>claude setup-token</code> keeps the director
+        signed in on every launch. It is stored only for your Windows user in <code>{auth?.store}</code>.
+      </p>
+      {saved ? (
+        <div className="studio-row">
+          <span className="studio-good"><Check size={13} aria-hidden="true" /> Token saved</span>
+          <button type="button" className="studio-btn-ghost" onClick={() => void act(() => api.forgetCliCredential(CLAUDE_TOKEN), 'Token removed')}>Forget</button>
+        </div>
+      ) : (
+        <>
+          <div className="studio-row">
+            <span>1. Create a token (opens a window and your browser)</span>
+            <button type="button" className="studio-btn-ghost" onClick={() => void act(() => api.runCliSetup('claude', 'token'), 'Paste the token below')}>Get token</button>
+          </div>
+          <div className="studio-row">
+            <label htmlFor="st-claude-token">2. Paste it here</label>
+            <span className="studio-inline">
+              <input id="st-claude-token" type="password" autoComplete="off" spellCheck={false} value={value}
+                placeholder="sk-ant-oat…" onChange={(e) => setValue(e.target.value)} />
+              <button type="button" className="studio-btn-primary" disabled={!value.trim()}
+                onClick={() => void act(() => api.saveCliCredential(CLAUDE_TOKEN, value), 'Token saved')}>Save</button>
+            </span>
+          </div>
+        </>
+      )}
+      {state ? <p className="studio-faint" role="status">{state}</p> : null}
+    </section>
   );
 }
 

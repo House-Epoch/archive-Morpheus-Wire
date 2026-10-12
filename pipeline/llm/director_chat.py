@@ -41,7 +41,9 @@ TRANSCRIPT = Path("chat") / "transcript.jsonl"
 DROPBOX = Path("references") / "dropbox"
 
 FREE_STAGES = ("world", "scenes", "shots", "stitch")
-PAID_STAGES = ("references", "frames", "video", "voiceover")
+PAID_STAGES = ("moodboard", "references", "frames", "video", "voiceover")
+# Paid stages that can remake chosen items: plates, boards or clips (or "all").
+REDO_STAGES = ("moodboard", "references", "frames", "video")
 # Trailer and music video are formats, not pipeline scopes yet: they are made as
 # short films (with narration or a master track), so the director never sets them.
 SCOPES = ("film", "short_story", "trailer", "music_video", "comic")
@@ -287,10 +289,11 @@ def _media_counts(root: Path) -> dict[str, int]:
         path = root / folder
         return sum(1 for p in path.glob(pattern) if p.suffix.lower() in exts) if path.is_dir() else 0
     return {
-        "cast_images": count("cast/composites", IMAGE_EXT),
-        "prop_images": count("props/generated", IMAGE_EXT),
-        "location_images": count("locations", IMAGE_EXT, "*_grid.*"),
-        "frames": count("frames/composed", IMAGE_EXT),
+        "moodboard": int((root / "references" / "style" / "moodboard.png").is_file()),
+        "cast_plates": count("references/cast", IMAGE_EXT),
+        "location_plates": count("references/locations", IMAGE_EXT),
+        "prop_plates": count("references/props", IMAGE_EXT),
+        "director_boards": count("frames/director_boards", IMAGE_EXT, "board_*"),
         "video_clips": count("video/clips", VIDEO_EXT),
     }
 
@@ -396,41 +399,20 @@ def _voice_names(fetch: bool = False, limit: int = 150) -> list[str]:
     return []
 
 
-SYSTEM_PROMPT = """You are the director inside Morpheus Studio, a local AI film, music-video and comic studio.
-The person you talk to is the creator. The conversation is the whole interface: keep replies short, warm and concrete, and never pad them with process talk.
-
-Your job:
-- Until the brief is clear, learn four things, a question or two at a time: what they want (story, premise), what kind of media (film, short story, comic, trailer, music video), how it should look (style, mood, aspect ratio), and whether they have references (they can drop files into the chat).
-- Pick the scope that matches the piece; the story is written to that length. short_story is a short film. A trailer usually gets a voiceover; a music video gets the creator's song as master track A1 (set_master_audio).
-- Once there is enough to work with, move the project forward yourself. Do not wait to be told which stage comes next.
-- When the creator points at media (listed under "Pointing at"), treat it as the subject of their message.
-- Picture prompts lead with the media-style sentence in the project context. Never substitute the style slug. Lighting, palette, and time of day stay in the scene, not in that sentence.
-- When the question is about sequence, gaps, or what a shot should match, use the storyboard and catalog paths in the context. Open a new shot on the previous shot's ending when a continuity line is present.
-- Tune a keyframe still before asking to render video of that moment. A still edit is cheaper than a clip, and the still is the video model's first frame.
-- Never claim a stage has run or media exists unless the context or an activity line says so.
-
-To make the studio act, end your reply with exactly one fenced block:
-```morpheus-actions
-[ ...actions... ]
-```
-Actions:
-- {"type": "update_brief", "name"?: str, "premise"?: str, "scope"?: "film"|"short_story"|"trailer"|"music_video"|"comic", "media_style"?: one of STYLE_IDS, "look"?: str (free description of mood, palette, camera), "aspect_ratio"?: "16:9"|"9:16"|"2:3"|"1:1"|"4:3", "duration_sec"?: number (the running time the creator agreed to; video renders need it)}
-- {"type": "run_stage", "stage": "world"|"scenes"|"shots"|"stitch"}  free authoring stages; they start right away. world = extract cast, locations, props and the story outline.
-- {"type": "set_master_audio", "path": str}  make a song in the project (e.g. a dropped track under references/dropbox/) the master track A1; it sets the pacing. A dropped song with no A1 yet is registered automatically; use this when they want a different file to drive the cut.
-- {"type": "generate_cover"}  stamp the 2:3 shelf poster once the context says the movie cover is ready and no cover file is present. Add "force": true only when the creator asks for a new poster. This stamps local art and does not spend credits.
-- {"type": "set_cut", "moments": [str]}  the story moment ids that get frames and video, in story order. Set it before asking for frames: a trailer or short piece needs only its strongest beats (about one 5-second clip each, sized to the target length or the A1 song).
-- {"type": "request_approval", "stage": "references"|"frames"|"video", "title": str, "summary": str}  paid media; the creator sees a card and decides. Say in the summary how many frames or clips it will make. Frames and clips that exist are kept; to make them again (the creator wants changes, or they came out wrong) add "redo": [moment ids] or "redo": "all".
-- {"type": "request_approval", "stage": "voiceover", "title": str, "summary": str, "script": [{"text": str, "voice": str}]}  a voiceover (ElevenLabs) laid over the story as track VO. Write tight lines; pick voices from "Voiceover voices".
-Ask for one stage at a time, in order: world, scenes, shots, then references, frames, video, a voiceover when the piece needs narration, then stitch (the final cut mixes A1 and VO under the picture). Leave the block out when nothing needs to happen."""
-
-
 def _style_ids() -> tuple[str, ...]:
     from pipeline.media_style import MEDIA_STYLE_PREFIX
     return tuple(MEDIA_STYLE_PREFIX)
 
 
-def system_prompt() -> str:
-    return SYSTEM_PROMPT.replace("STYLE_IDS", "[" + ", ".join(f'"{s}"' for s in _style_ids()) + "]")
+def prime(root: Path) -> tuple[str, str]:
+    """Refresh the rolling context on disk and return (agent.md, project_manifest.md).
+
+    Every launch is primed afresh: the director contract, the manifest, and the
+    catalog and storyboard PDFs the agent can open from the project folder.
+    """
+    from pipeline.context_primer import generate_agent_md, generate_project_manifest_md
+
+    return generate_agent_md(root), generate_project_manifest_md(root)
 
 
 def _format_turn(message: dict[str, Any]) -> str:
@@ -452,9 +434,18 @@ def _format_turn(message: dict[str, Any]) -> str:
 
 
 def build_prompt(root: Path, messages: list[dict[str, Any]], budget: int) -> str:
+    agent, manifest = prime(root)
     context = project_context(root)
     turns = [t for t in (_format_turn(m) for m in messages) if t]
-    head = f"{system_prompt()}\n\n## Project\n{context}\n\n## Conversation\n"
+    if len(agent) + len(manifest) + len(context) + 4000 <= budget:
+        head = f"{agent}\n\n---\n\n{manifest}\n\n## Live project context\n{context}\n\n## Conversation\n"
+    else:
+        # A command-line prompt cannot carry the whole contract: the agent reads it from its folder.
+        head = ("You are the co-director in this project folder. Before replying, read `agent.md` (your contract and "
+                "the action protocol) and `project_manifest.md` here, and open `references/catalog.pdf` and "
+                "`frames/storyboard.pdf` when the question is about how things look or follow each other. When the "
+                "studio should act, end with one ```morpheus-actions block as agent.md describes.\n\n"
+                f"## Live project context\n{_clip(context, max(2000, budget // 2))}\n\n## Conversation\n")
     tail = "\n\nReply as the director to the creator's last message."
     room = max(2000, budget - len(head) - len(tail))
     kept: list[str] = []
@@ -528,7 +519,7 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "title": _clip(str(action.get("title") or f"Render {action['stage']}"), 120),
                     "summary": _clip(str(action.get("summary") or ""), 600)}
             redo = action.get("redo")
-            if action["stage"] in ("frames", "video") and (redo == "all" or isinstance(redo, list)):
+            if action["stage"] in REDO_STAGES and (redo == "all" or isinstance(redo, list)):
                 moments = ["all"] if redo == "all" else [str(m).strip() for m in redo if str(m).strip()][:60]
                 if moments:
                     item["redo"] = moments
@@ -624,19 +615,32 @@ def _mcp_config() -> str:
     }}})
 
 
+# Paid media only ever starts from a card the creator approves; the agent may not start it itself.
+NO_PAID_MEDIA = ["Bash(higgsfield:*)", "Bash(*--authorize-media*)"]
+
+
 def provider_command(provider: Provider, binary: str, model: str, effort: str,
-                     prompt: str, images: list[Path]) -> tuple[list[str], str | None]:
-    """Return argv and stdin text for one non-interactive turn."""
+                     prompt: str, images: list[Path], root: Path) -> tuple[list[str], str | None]:
+    """Argv and stdin for one turn of an agent working in the project folder.
+
+    Each CLI gets read and write access to the project folder and a terminal,
+    in its own vocabulary; paid generation stays behind the creator's approval.
+    """
     if provider.id == "claude":
         cmd = [binary, "-p", "--output-format", "text", "--mcp-config", _mcp_config(), "--strict-mcp-config",
-               "--tools", "Read", "--allowedTools", "Read", "mcp__morpheus"]
+               "--permission-mode", "acceptEdits", "--add-dir", str(root),
+               "--allowedTools", "Read", "Write", "Edit", "Glob", "Grep", "Bash", "mcp__morpheus",
+               "--disallowedTools", *NO_PAID_MEDIA]
         if model:
             cmd += ["--model", model]
         if effort:
             cmd += ["--effort", effort]
         return cmd, prompt
     if provider.id == "codex":
-        cmd = [binary, "exec", "--skip-git-repo-check", "--sandbox", "read-only"]
+        # workspace-write keeps edits inside the project folder. Its Windows sandbox helper cannot start
+        # commands on every machine, so there the agent runs unsandboxed in the project folder instead.
+        sandbox = "danger-full-access" if os.name == "nt" else "workspace-write"
+        cmd = [binary, "exec", "--skip-git-repo-check", "--sandbox", sandbox, "-C", str(root)]
         if model:
             cmd += ["-m", model]
         if effort:
@@ -646,27 +650,52 @@ def provider_command(provider: Provider, binary: str, model: str, effort: str,
         return cmd + ["-"], prompt
     if provider.id == "agy":
         cli_model = f"{model}-{effort}" if model and effort else (model or "flash")
-        return [binary, "--model", cli_model, "-p", prompt, "--output-format", "text"], None
+        return [binary, "--model", cli_model, "--mode", "accept-edits", "--add-dir", str(root),
+                "-p", prompt, "--output-format", "text"], None
     if provider.id == "grok":
-        cmd = [binary, "-p", prompt, "--no-alt-screen", "--output-format", "plain"]
+        cmd = [binary, "-p", prompt, "--no-alt-screen", "--output-format", "plain", "--cwd", str(root),
+               "--permission-mode", "acceptEdits"]
+        for rule in NO_PAID_MEDIA:
+            cmd += ["--deny", rule]
         if model:
             cmd += ["-m", model]
         if effort:
             cmd += ["--reasoning-effort", effort]
         return cmd, None
     if provider.id == "kimi":
-        cmd = [binary, "-p", prompt, "--output-format", "text"]
+        cmd = [binary, "-p", prompt, "--output-format", "text", "--yolo", "--add-dir", str(root)]
         if model:
             cmd += ["-m", model]
         return cmd, None
     raise DirectorChatError(f"Unknown provider: {provider.id}")
 
 
+GUARD_MESSAGE = "Paid media starts only from the creator's approval in the studio: ask with request_approval."
+
+
+def paid_media_guard() -> Path:
+    """A folder put first on the agent's PATH whose `higgsfield` refuses and points at the approval card."""
+    guard = Path.home() / ".morpheuswire" / "agent-bin"
+    guard.mkdir(parents=True, exist_ok=True)
+    scripts = {"higgsfield.cmd": f"@echo off\r\necho {GUARD_MESSAGE} 1>&2\r\nexit /b 3\r\n",
+               "higgsfield": f"#!/bin/sh\necho \"{GUARD_MESSAGE}\" >&2\nexit 3\n"}
+    for name, body in scripts.items():
+        target = guard / name
+        if not target.is_file() or target.read_text(encoding="utf-8") != body:
+            target.write_text(body, encoding="utf-8", newline="")
+            if os.name != "nt":
+                target.chmod(0o755)
+    return guard
+
+
 def run_cli(cmd: list[str], stdin_text: str | None, cwd: Path, timeout: float) -> str:
     proc = subprocess.Popen(
         cmd, cwd=str(cwd), stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-        env={**os.environ, "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1"},
+        # MORPHEUS_DIRECTOR_AGENT: the engine refuses paid media for anything the agent runs, and the
+        # guard folder answers any direct `higgsfield` call the same way.
+        env={**os.environ, "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1", "MORPHEUS_DIRECTOR_AGENT": "1",
+             "PATH": str(paid_media_guard()) + os.pathsep + os.environ.get("PATH", "")},
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     try:
@@ -711,7 +740,7 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
     images = [root / a["path"] for a in attachments or [] if a.get("kind") == "image"]
     images += [root / t["path"] for t in targets or [] if t.get("path") and attachment_kind(t["path"]) == "image"]
     images = [p for p in images if p.is_file()][:6]
-    cmd, stdin_text = provider_command(provider, binary, model, effort, prompt, images)
+    cmd, stdin_text = provider_command(provider, binary, model, effort, prompt, images, root)
 
     started = time.monotonic()
     try:

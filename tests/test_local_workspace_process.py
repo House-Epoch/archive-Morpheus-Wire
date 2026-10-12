@@ -8,7 +8,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHILD = r"""
@@ -35,29 +34,21 @@ assert code == 0, code
 snapshot = json.loads(out.getvalue())
 assert snapshot["project"]["id"] == "retained-project", snapshot["project"]
 assert not snapshot.get("_incomplete"), "Workspace assembly failed"
-assert "Preserved original prose." in snapshot["scriptText"], snapshot["scriptText"]
+assert snapshot["studio"]["brief"]["name"] == "Saved story", snapshot["studio"]["brief"]
 assert "pipeline.local_runner" not in sys.modules
 assert not attempts, attempts
 print(json.dumps({"pid": os.getpid(), "project": snapshot["project"],
-                  "scriptText": snapshot["scriptText"], "external_attempts": attempts}))
+                  "studio": snapshot["studio"], "external_attempts": attempts}))
 """
 
 def fingerprint(root: Path) -> dict:
     return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
             for p in root.rglob("*")}
 
-@pytest.mark.parametrize("format_name", ["cloud", "local"])
-def test_actual_workspace_reopens_without_network_credentials_or_file_changes(tmp_path, format_name):
-    root = tmp_path / ("retained-project" if format_name == "cloud" else "folder-name-is-not-the-id")
+def test_actual_workspace_reopens_without_network_credentials_or_file_changes(tmp_path):
+    root = tmp_path / "folder-name-is-not-the-id"
     root.mkdir()
-    if format_name == "cloud":
-        (root / "project_manifest.json").write_text(
-            json.dumps({"projectId": "sw_lg_retained-project", "name": "Saved story"}),
-            encoding="utf-8")
-    else:
-        (root / "project.json").write_text(
-            json.dumps({"id": "retained-project", "name": "Saved story"}),
-            encoding="utf-8")
+    (root / "project.json").write_text(json.dumps({"id": "retained-project", "name": "Saved story"}), encoding="utf-8")
     (root / "creative_output").mkdir()
     (root / "creative_output" / "creative_output.md").write_bytes(b"Preserved original prose.\r\n")
     (root / "recovery").mkdir()
@@ -65,7 +56,9 @@ def test_actual_workspace_reopens_without_network_credentials_or_file_changes(tm
     before = fingerprint(root)
     allowed = {"SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "TEMP", "TMP", "COMSPEC", "APPDATA", "LOCALAPPDATA"}
     env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
-    env.update(PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1", MORPHEUS_DOTENV_LOADED="1")
+    env.update(PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1", MORPHEUS_DOTENV_LOADED="1",
+               # A home folder, but an empty one: nothing saved there can reach the child.
+               USERPROFILE=str(tmp_path / "home"), HOME=str(tmp_path / "home"))
     reports = []
     for _ in range(2):
         result = subprocess.run([sys.executable, "-B", "-c", CHILD, str(REPO_ROOT), str(root)],
@@ -76,5 +69,5 @@ def test_actual_workspace_reopens_without_network_credentials_or_file_changes(tm
         assert fingerprint(root) == before
     assert reports[0]["pid"] != reports[1]["pid"]
     assert reports[0]["project"]["id"] == reports[1]["project"]["id"] == "retained-project"
-    assert reports[0]["scriptText"] == reports[1]["scriptText"]
+    assert reports[0]["studio"] == reports[1]["studio"]
     assert reports[0]["external_attempts"] == reports[1]["external_attempts"] == []

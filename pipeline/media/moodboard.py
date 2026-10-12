@@ -176,19 +176,48 @@ def _fit_and_crop(img: Image.Image, target_w: int, target_h: int) -> Image.Image
     return resized.crop((left, top, left + target_w, top + target_h))
 
 
-def generate_and_save_moodboard(
-    project_dir: Path,
-    style_samples: Sequence[Image.Image],
-    output_filename: str = "moodboard_grid.png",
-    watermark: bool = True,
-) -> Path:
-    """Assemble samples, apply watermark, and save to <project_dir>/references/<output_filename>."""
-    project_dir = Path(project_dir).resolve()
-    ref_dir = project_dir / "references"
-    ref_dir.mkdir(parents=True, exist_ok=True)
+# The skill: nine Soul samples of the project's style, stamped as one grid.
+SAMPLE_SUBJECTS = (
+    "a wide establishing view of the story's world",
+    "a close portrait of a main character",
+    "a detail study of materials, surfaces and textures",
+    "a study of the key light and the palette",
+    "a moment of action and movement",
+    "an interior space",
+    "a hero object in close-up",
+    "people moving through the setting",
+    "a quiet atmospheric frame",
+)
+_DROPPED = (".png", ".jpg", ".jpeg", ".webp")
 
-    grid_image = stitch_moodboard_grid(style_samples, watermark=watermark)
-    out_path = ref_dir / output_filename
-    grid_image.save(out_path, format="PNG", optimize=True)
-    LOGGER.info("Saved watermarked moodboard grid: %s (%dx%d)", out_path, grid_image.width, grid_image.height)
-    return out_path
+
+def render_moodboard(project_dir: Path, adapter: Any, *, style: str, look: str, premise: str,
+                     redo: bool = False, progress: Any = None) -> dict[str, Any]:
+    """The media-style moodboard skill. Kept once made unless asked again."""
+    from pipeline.media.reference_plates import moodboard
+    from pipeline.media.reference_determinism import is_reference_satisfied
+    from pipeline.media_style import resolve_media_style_prefix
+
+    root = Path(project_dir).resolve()
+    target = moodboard(root)
+    if is_reference_satisfied(target) and not redo:
+        return {"made": [], "kept": [str(target.relative_to(root).as_posix())]}
+    prefix = resolve_media_style_prefix(None, style)
+    samples_dir = target.parent / "samples"
+    samples: list[Path] = []
+    for index, subject in enumerate(SAMPLE_SUBJECTS, 1):
+        if progress:
+            progress(f"Style sample {index}/{len(SAMPLE_SUBJECTS)}", int(90 * index / len(SAMPLE_SUBJECTS)))
+        destination = samples_dir / f"sample_{index:02d}.png"
+        prompt = f"{prefix} {look} {subject}, from a story about: {premise}. No text, no logos, no watermark."
+        samples.append(adapter.render_image(model="text2image_soul_v2", prompt=prompt.strip(), destination=destination,
+                                            job_key=f"moodboard:{index}", extra_args=["--aspect_ratio", "16:9"],
+                                            fallback="z_image", fallback_args=["--aspect_ratio", "16:9"]))
+    # The creator's own references join the grid: they are the style to match.
+    dropped = sorted(p for p in (root / "references" / "dropbox").glob("*") if p.suffix.lower() in _DROPPED)[:3]
+    images = [Image.open(p) for p in [*dropped, *samples]]
+    grid = stitch_moodboard_grid(images, columns=3 if len(images) <= 9 else 4)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    grid.save(target, format="PNG", optimize=True)
+    grid.save(target.with_suffix(".pdf"), format="PDF", resolution=150)
+    return {"made": [target.relative_to(root).as_posix()], "kept": [], "samples": len(samples), "creator_references": len(dropped)}

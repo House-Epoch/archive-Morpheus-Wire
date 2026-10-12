@@ -1,32 +1,31 @@
-# Output Shapes: Storyboard Pre-Vis (emit.md)
+# Director Boards: shapes
 
-Outputs produced or updated by this skill:
+Written by the stage; `python -m cli.morpheus_cli boards <project> --json` prints the same data before rendering.
 
-## 1. Composed Frame Files
-`<project_dir>/frames/composed/frame_<number>.png` (PNG images matching project aspect ratio).
+```
+frames/
+├── director_boards/
+│   ├── board_01.png                 # the board, 16:9, 4k
+│   ├── board_01.json                # the board's data (below)
+│   ├── board_01.video_prompt.txt    # written when its clip is rendered
+│   └── cells/board_01_S01.png … board_01_S06.png   # the six storyboard frames
+└── storyboard.pdf                   # every board, one per page
+```
 
-## 2. Storyboard PDF Deliverable
-`<project_dir>/frames/storyboard.pdf` (Paged US-Letter PDF with 6-up / 8-up cells).
-
-## 3. Shot Metadata Schema (`frames/frame_<id>.json`)
+## `board_NN.json`
 ```json
 {
-  "frame_id": "frame_0001",
-  "scene_id": "scene_001",
-  "shot_number": 1,
-  "timestamp": "00:00 - 00:03",
-  "duration_sec": 3.0,
-  "blocking": "Elena enters frame left walking toward center; holding plasma torch low at right hip",
-  "dialogue": [
-    {
-      "speaker": "Elena",
-      "line": "Power's still on in here."
-    }
+  "id": "board_01", "index": 1, "moments": ["chr_0002", "chr_0007"], "duration": 10.0,
+  "place": "the night market", "place_description": "...", "lighting": "...",
+  "cast": [{ "letter": "A", "id": "cast_courier", "name": "The Courier", "state": "rain-soaked", "description": "..." }],
+  "props": [{ "id": "prop_ai_voice_core", "name": "the AI voice core", "state": "active" }],
+  "shots": [
+    { "id": "S01", "start": 0.0, "end": 1.67, "moment": "chr_0002", "action": "...",
+      "size": "wide establishing", "angle": "eye level", "movement": "slow push-in", "camera": "C1",
+      "positions": ["A1"], "dialogue": [{ "speaker": "The Courier", "line": "...", "voice": "breathless whisper", "on_screen": "yes" }],
+      "continuity": "The Courier: rain-soaked" }
   ],
-  "image_path": "frames/composed/frame_0001.png",
-  "references_attached": [
-    "references/cast/cast_elena.tag-elena.png",
-    "references/locations/loc_control_room.png"
-  ]
+  "references": ["references/cast/state_courier_wet.png", "references/locations/loc_night_market.png",
+                 "references/locations/loc_night_market_tour.png", "references/style/moodboard.png"]
 }
 ```

@@ -294,3 +294,52 @@ class StoryboardPDFBuilder:
             else None,
             "pdf_path": str(self.pdf_path.relative_to(self.project_dir).as_posix() if self.pdf_path.is_file() else None),
         }
+
+    def build_director_board_album(self) -> Optional[Path]:
+        """Compile all 16:9 Director Boards into the master storyboard.pdf album.
+
+        Each page is a full-bleed landscape Director Board serving as the complete
+        production contract for a single clip.
+        """
+        boards_dir = self.frames_dir / "director_boards"
+        if not boards_dir.is_dir():
+            return None
+
+        board_files = sorted(
+            [
+                p for p in boards_dir.glob("*.png")
+                if p.is_file() and p.stat().st_size > 0 and not p.name.startswith(".")
+            ] + [
+                p for p in boards_dir.glob("*.jpg")
+                if p.is_file() and p.stat().st_size > 0 and not p.name.startswith(".")
+            ],
+            key=lambda x: x.name,
+        )
+
+        if not board_files:
+            return None
+
+        page_images: List[Image.Image] = []
+        for bf in board_files:
+            try:
+                img = Image.open(bf)
+                if img.mode != "RGB":
+                    img = img.convert("RGB")
+                page_images.append(img)
+            except Exception as exc:
+                logger.warning("Could not read Director Board image %s: %s", bf, exc)
+
+        if not page_images:
+            return None
+
+        self.pdf_path.parent.mkdir(parents=True, exist_ok=True)
+        page_images[0].save(
+            self.pdf_path,
+            "PDF",
+            resolution=150.0,
+            save_all=True,
+            append_images=page_images[1:],
+        )
+        logger.info("Compiled %d-page Director Board album to %s", len(page_images), self.pdf_path)
+        return self.pdf_path
+

@@ -686,115 +686,6 @@ def _storyatom_call_wave(raw: dict[str, Any]) -> str:
     return str(raw.get("wave") or request_meta.get("wave") or "")
 
 
-def _record_storyatom_billing_row(
-    raw: dict[str, Any],
-    *,
-    identity: str,
-    stage: str,
-    project_id: str | None = None,
-    output_asset_path: str | None = None,
-) -> None:
-    """Emit one morpheuswire_token_usage row for a harvested Story Atom call.
-
-    Story Atom keeps its own complete, per-call, rate-card-priced accounting in
-    ``story_atom/<pid>/usage.json`` -- and it stopped there. Nothing bridged it
-    into the billing tables, so every outline was free: a live 4-beat comic
-    outline measured 12 xai/grok-4.3 calls, 77,704 tokens and $0.039746 across
-    36 invoice lines, while the wallet and admin console both read $0.
-
-    Called once per NEWLY harvested call. Rows already in
-    ``already_response_ids`` never reach here, so a resumed run cannot bill the
-    same call twice.
-    """
-    try:
-        from core.usage_tracking import record_token_usage_sync
-    except Exception:  # noqa: BLE001 - billing is advisory, never break a harvest
-        return
-
-    provider, model = _split_provider_model(raw)
-    if not model:
-        return
-
-    provider_ticks: int | None = None
-    for key in ("provider_cost_ticks", "cost_in_usd_ticks"):
-        if raw.get(key) is None:
-            continue
-        try:
-            provider_ticks = max(0, int(raw[key]))
-        except (TypeError, ValueError):
-            continue
-        break
-    provider_reported: float | None = None
-    if raw.get("provider_reported_cost_usd") is not None:
-        try:
-            provider_reported = max(0.0, float(raw["provider_reported_cost_usd"]))
-        except (TypeError, ValueError):
-            pass
-    if provider_reported is None and provider_ticks is not None:
-        provider_reported = provider_ticks / TICKS_PER_USD
-    # Story Atom's own estimate is kept as metadata only. Morpheus re-prices
-    # every harvested row from its rate card (estimated_cost_usd=None below):
-    # the vendor's calculator has no OpenAI table and reported gpt-5.6-sol
-    # calls at $0.00 with a "no rate table" note, and it prices every Grok
-    # call at the env-configured model's rate whatever model actually
-    # answered (2026-09-04 Production Audit, M-2 / M-3). A 0.0 estimate was
-    # indistinguishable from a priced row, so the unpriced warning never fired.
-    vendor_estimate: float | None = None
-    if raw.get("total_cost_usd") is not None:
-        try:
-            vendor_estimate = max(0.0, float(raw["total_cost_usd"]))
-        except (TypeError, ValueError):
-            vendor_estimate = None
-    vendor_pricing_note = str(raw.get("pricing_note") or "").strip() or None
-
-    def _int(key: str, *alts: str) -> int:
-        for candidate in (key, *alts):
-            try:
-                value = int(raw.get(candidate) or 0)
-            except (TypeError, ValueError):
-                continue
-            if value:
-                return value
-        return 0
-
-    provider_usage = raw.get("usage_raw") or (raw.get("provider_usage") or {}).get("raw") or {}
-    details = provider_usage.get("prompt_tokens_details") or provider_usage.get("input_tokens_details") or {}
-    cache_writes = int(raw.get("cache_write_tokens") or details.get("cache_write_tokens") or 0)
-    try:
-        record_token_usage_sync(
-            provider=provider,
-            model=model,
-            request_kind="chat",
-            input_tokens=_int("input_tokens"),
-            output_tokens=_int("output_tokens"),
-            reasoning_tokens=_int("reasoning_tokens"),
-            cached_input_tokens=_int("cache_hit_tokens", "cached_input_tokens"),
-            cache_write_tokens=cache_writes,
-            project_id=str(project_id or "").strip() or None,
-            request_id=identity,
-            # None: Morpheus prices the row from its own rate card (M-2/M-3).
-            estimated_cost_usd=None,
-            provider_reported_cost_usd=provider_reported,
-            provider_cost_ticks=provider_ticks,
-            metadata={
-                "source": "storyatom_harvest",
-                "stage": stage,
-                "role": str(raw.get("role") or ""),
-                "wave": _storyatom_call_wave(raw),
-                "story_atom_estimate_usd": vendor_estimate,
-                "story_atom_pricing_note": vendor_pricing_note,
-                # Failed-attempt settlement charges only provider calls whose
-                # outputs survived in durable Storage.  Story Atom's harvested
-                # call produces this content-free metrics envelope; without the
-                # path the durable-output matcher cannot connect the call to
-                # the uploaded artifact and refunds real provider spend.
-                "output_asset_path": str(output_asset_path or "").strip(),
-            },
-        )
-    except Exception:  # noqa: BLE001 - never fail the pipeline on cost tracking
-        return
-
-
 def harvest_storyatom_usage(
     project_dir: Path | str,
     *,
@@ -835,7 +726,6 @@ def harvest_storyatom_usage(
 
     seen = set(already_response_ids or ())
     calls_out: list[Any] = []
-    pending_billing: list[tuple[dict[str, Any], str, Any]] = []
     raw_calls = usage.get("calls") if isinstance(usage.get("calls"), list) else []
     identities = _usage_call_identities_for_calls(raw_calls)
     sequence = int(next_sequence)
@@ -872,25 +762,10 @@ def harvest_storyatom_usage(
         summary["harvested"] += 1
         wave = _storyatom_call_wave(raw)
         if allowed is not None and wave not in allowed:
-            # The provider call remains in operational observability, but it is
-            # not eligible for wallet settlement. A checkpointed retry may not
-            # charge work from behind its durable semantic frontier.
+            # A checkpointed retry may not redo work from behind its durable
+            # semantic frontier.
             summary["frontierViolations"].append(
                 {"identity": identity, "wave": wave, "role": str(raw.get("role") or "")}
-            )
-        else:
-            pending_billing.append((raw, identity, call))
-
-    # Settlement is all-or-nothing for an invocation. A mixed usage delta must
-    # not charge its authorized rows and then fail the gate on a replayed row.
-    if not summary["frontierViolations"]:
-        for raw, identity, call in pending_billing:
-            _record_storyatom_billing_row(
-                raw,
-                identity=identity,
-                stage=stage,
-                project_id=root.name,
-                output_asset_path=call.output_artifact_path,
             )
 
     # Copy usage snapshot into reports for testbed field inventory.

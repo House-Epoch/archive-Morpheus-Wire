@@ -11,6 +11,20 @@ export function ChatResults({ kind, studio }: { kind: ResultKind; studio: Studio
   const pointed = (id: string) => (Array.isArray(selected) && selected.some((i) => i.id === id) ? ' is-pointed' : '');
   const point = (item: SelectedItem) => (e: MouseEvent) => { if (e.shiftKey) { e.preventDefault(); toggle(item, true); } };
 
+  if (kind === 'style') {
+    const url = studio.brief.moodboardUrl;
+    if (!url) return null;
+    return (
+      <div className="studio-results is-cards">
+        <button type="button" className={`studio-result-card is-board${pointed('style:moodboard')}`}
+          onClick={point({ type: 'storyboard', id: 'style:moodboard', name: 'Style moodboard' })} title="Shift-click to point the director at this">
+          <img src={url} alt="Style reference moodboard" className="is-wide" />
+          <span><b>Style reference</b><small>Every later image borrows its palette, light and texture</small></span>
+        </button>
+      </div>
+    );
+  }
+
   if (kind === 'world') {
     const cards = [
       ...studio.cast.map((e) => ({ e, type: 'cast' as const })),
@@ -43,6 +57,24 @@ export function ChatResults({ kind, studio }: { kind: ResultKind; studio: Studio
           <img src={poster} alt="" />
           <span><Play size={16} aria-hidden="true" />{studio.finalCut.name} · {clock(studio.finalCut.durationSec ?? 0)} — open Video to watch</span>
         </div>
+      </div>
+    );
+  }
+
+  const boards = (studio.boards ?? []).filter((b) => b.imageUrl);
+  if (kind === 'frames' && boards.length) {
+    return (
+      <div className="studio-results is-cards">
+        {boards.slice(0, 4).map((b) => {
+          const id = `board:${b.id}`;
+          return (
+            <button key={b.id} type="button" className={`studio-result-card is-board${pointed(id)}`}
+              onClick={point({ type: 'storyboard', id, name: `Board ${b.index}` })} title="Shift-click to point the director at this board">
+              <img src={b.imageUrl ?? ''} alt={`Director Board ${b.index}`} className="is-wide" />
+              <span><b>Board {String(b.index).padStart(2, '0')} · {b.place}</b><small>{clock(b.durationSec)} · {b.cells.length} shots</small></span>
+            </button>
+          );
+        })}
       </div>
     );
   }

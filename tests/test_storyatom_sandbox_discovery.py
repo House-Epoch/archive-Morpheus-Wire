@@ -20,18 +20,20 @@ def test_find_sandbox_dir_ignores_a_graph_file_removed_during_hydration(
     replaced_file = hydrating_graph / "generation_packages.json"
     replaced_file.write_text("{}", encoding="utf-8")
 
-    original_stat = Path.stat
+    import core.storyatom_paths as paths
+
+    original_stat = paths.path_stat
     replaced_stat_calls = 0
 
-    def stat_with_hydration_race(self: Path, *args, **kwargs):
+    def stat_with_hydration_race(path, *args, **kwargs):
         nonlocal replaced_stat_calls
-        if self == replaced_file:
+        if Path(path) == replaced_file:
+            # The file vanished after its existence check: every stat of it now fails.
             replaced_stat_calls += 1
-            if replaced_stat_calls >= 2:
-                raise FileNotFoundError(str(self))
-        return original_stat(self, *args, **kwargs)
+            raise FileNotFoundError(str(path))
+        return original_stat(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "stat", stat_with_hydration_race)
+    monkeypatch.setattr(paths, "path_stat", stat_with_hydration_race)
 
     assert find_sandbox_dir(tmp_path) == stable
     assert replaced_stat_calls >= 2

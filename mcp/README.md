@@ -1,40 +1,31 @@
-# Morpheus Bidirectional LLM Driver & MCP Plugin
+# Local Morpheus Wire MCP
 
-This package provides a bidirectional integration between Morpheus Wire and major commercial LLMs:
-- **Anthropic Claude** (Claude Desktop, Claude Code, Claude Pro/Team)
-- **OpenAI ChatGPT** (Custom GPTs, GPT Actions, ChatGPT Plus/Pro)
-- **xAI Grok** (Grok 4.7 tool calling & SuperGrok subscription)
-- **Moonshot Kimi** (Kimi K1 / Kimi Chat)
+The Morpheus MCP server is a local standard-I/O process for MCP clients such as
+Claude Desktop and Claude Code. It reads local Morpheus project directories and
+invokes the local pipeline; it does not expose an HTTP endpoint or require a
+hosted Morpheus service, account, or database.
 
-## How It Works
+## Local tools
 
-### Direction 1: Morpheus as MCP Server (External AI -> Morpheus)
-Enables Claude Desktop, ChatGPT, Grok, or Kimi to inspect your screenplay, discover characters, direct camera lenses/lighting, and dispatch rendering stages directly in the cloud.
+- `morpheus_get_project_context` reads the selected local project's source,
+  Story Atom state, entities, and current operation status.
+- Story Atom tools inspect and update the project's local narrative records.
+- `morpheus_direct_framing` records framing direction in the project context.
+- `morpheus_dispatch_pipeline_stage` invokes local authoring stages. Paid media
+  remains subject to the Studio's explicit approval card and provider route.
+- `morpheus_stream_realization` reports operation events from the selected
+  project's local state.
+- Audio, reference, frame, video review, and export tools operate on local
+  project files and configured command-line providers.
 
-#### Available Tools
-1. `morpheus_get_project_context`: Inspect current project state, screenplay, cast, locations, and active workers.
-2. `morpheus_propose_story_delta`: Stage changes to characters, locations, dialogue, or beats.
-3. `morpheus_direct_framing`: Direct cinematic shot size, camera angle, lens intent, and lighting mood.
-4. `morpheus_dispatch_pipeline_stage`: Trigger `production_prepare`, `frame_generation`, or `video_generation`.
-5. `morpheus_stream_realization`: Query progressive run events and entity discovery.
+## Configure a local MCP client
 
-### Direction 2: Native Subscription as Pipeline Driver (Morpheus -> External AI)
-Allows Morpheus pipeline workers to route reasoning tasks (character extraction, story bible compilation, scene decomposition) through the user's active personal subscription via MCP:
-- Cost: **$0.00 in cloud API credits** (uses personal subscription).
-- Fallback: Automatically falls back to Grok 4.7 API via xAI if subscription host is offline.
+Use the included `claude_desktop_config.json` as a starting point. Ensure
+`python` resolves to the same local environment used by Morpheus Studio, then
+restart the MCP client. The server communicates over its child-process
+standard input and output; no port or web address is configured.
 
-## Setup Instructions
-
-### 1. Claude Desktop
-Add the contents of `claude_desktop_config.json` to your Claude Desktop config file:
-- **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
-- **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
-
-### 2. ChatGPT (Custom GPT / Actions)
-1. Go to ChatGPT -> My GPTs -> Create a GPT.
-2. Under "Actions", click "Create new action".
-3. Import the OpenAPI 3.1 schema generated from `chatgpt_adapter.py`.
-4. Point server URL to your Morpheus deployment.
-
-### 3. Grok 4.7 & Kimi
-Use `grok_adapter.py` or `kimi_adapter.py` to register tool calling definitions into the respective SDK client or agent environment.
+Provider authentication belongs to each installed provider CLI. Morpheus does
+not store hosted account credentials or provider subscription keys in the MCP
+configuration. Paid image, video, and voice operations require the creator's
+explicit approval in Morpheus Studio.

@@ -32,13 +32,13 @@ from __future__ import annotations
 # blocks, acting, and camera context.
 MEDIA_STYLE_PREFIX = {
     "new_digital_anime":  "anime modern, a high-fidelity, polished 2D digital anime illustration aesthetic with clean, defined linework, smooth gradient shading, and advanced photorealistic material rendering. ",
-    "live_retro_grain":   "live action, a cinematic film still from a vintage 35mm motion picture: fine analog grain, anamorphic lens character, motivated practical light. ",
-    "chiaroscuro_live":   "live action, a cinematic film still from a high-contrast 35mm motion picture: crushed blacks, a single motivated key light, subtle grain. ",
-    "chiaroscuro_3d":     "3D computer generated graphic art, unreal-style game-play render, high-contrast aesthetic with crushed black levels. ",
+    "live_retro_grain":   "live action, real life, a cinematic film still from a vintage 35mm motion picture: fine analog grain, anamorphic lens character, motivated practical light. ",
+    "chiaroscuro_live":   "live action, real life, a cinematic film still from a high-contrast 35mm motion picture: crushed blacks, a single motivated key light, subtle grain. ",
+    "chiaroscuro_3d":     "3D computer generated graphic art, unreal video game asset render: physically based materials, ray-traced global illumination, high-contrast lighting with crushed black levels. ",
     "chiaroscuro_anime":  "anime modern, high-fidelity polished 2D digital anime illustration aesthetic, high-contrast rendering. ",
     "black_ink_anime":    "anime, gritty 2D cel-shaded animation aesthetic with thick, variable-weight black ink outlines, set against a stylized retro broadcast film grain. ",
-    "live_soft_light":    "live action, a cinematic film still from a 35mm motion picture: shallow depth of field, soft motivated light, gentle grain, a warm studio grade. ",
-    "live_clear":         "live action, a cinematic film still from a modern digital motion picture: crisp large-format sensor clarity, natural motivated light, a restrained filmic grade, lived-in faces and surfaces, never a studio portrait or a product photograph. ",
+    "live_soft_light":    "live action, real life, a cinematic film still from a 35mm motion picture: shallow depth of field, soft motivated light, gentle grain, a warm studio grade. ",
+    "live_clear":         "live action, real life, a cinematic film still from a modern digital motion picture: crisp large-format sensor clarity, natural motivated light, a restrained filmic grade, lived-in faces and surfaces, never a studio portrait or a product photograph. ",
     "claymation":         "claymation, handcrafted stop-motion clay animation aesthetic with sculpted plasticine surfaces, subtle thumbprint texture, and miniature practical-set depth. ",
     "2d_animation":       "2D animation, clean flat-color cel animation aesthetic with confident uniform linework, simple graphic shapes, and smooth painted backgrounds. ",
     "western_comic":      "western comic, inked comic-book illustration aesthetic with bold variable-weight outlines, expressive hatching, and flat halftone-accented color fills. ",

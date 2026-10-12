@@ -15,18 +15,6 @@ instructions and operation-specific reviewed contracts take precedence.
   *Standing: active.* `pipeline/phase_schedule.py` still carries the retired v5
   ladder as display metadata only.
 
-- **ADR-002 Supabase is the only durable state** (2026-09-03). Anything a second
-  request, pod or process must see lives in Postgres or Storage; pod disk is a
-  rebuildable per-attempt cache.
-  *Standing: active.* See Reliability Contract rule 9.
-
-- **ADR-003 Gateway reads, worker writes, no sidecar** (2026-09-03). The gateway
-  is a stateless edge; the worker is the only process that renders, authors or
-  writes project state.
-  *Standing: DRIFTED.* A `web/sidecar_*` process family (~40 modules) now
-  exists and does project reads/writes. This ADR no longer describes the
-  runtime; treat citations as historical until re-adjudicated.
-
 - **ADR-004 Verifiers are advisory** (2026-09-01). Whisper checks, Story Atom
   problem reports and continuity validators annotate and offer re-roll; they
   never fail a job, delete a paid artifact, or hold a project at
@@ -71,11 +59,6 @@ instructions and operation-specific reviewed contracts take precedence.
   Morpheus story edit is a patch set under `asks/`, applied to `store.db`
   before a wave runs; `project_graph.json` is Story Atom's projection.
   *Standing: active.*
-
-- **ADR-011 One runtime architecture** (2026-09-10). Local, staging and
-  production are placements of one architecture; a local Generate click means
-  the same thing as production. No local-only execution path.
-  *Standing: active* (`core/local_execution.py`).
 
 - **ADR-012 Comic panel and page direction** (2026-09-10). Comics are not a
   film pipeline with pages for frames; `chr_` stays the canonical spine.

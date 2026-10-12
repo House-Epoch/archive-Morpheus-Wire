@@ -10,6 +10,8 @@ const RECIPES = {
     install: 'irm https://claude.ai/install.ps1 | iex',
     update: 'claude update',
     login: 'claude auth login',
+    // A long-lived subscription token; the studio saves it so Claude stays signed in.
+    token: 'claude setup-token',
   },
   codex: {
     label: 'Codex',
@@ -30,7 +32,7 @@ const RECIPES = {
 
 function recipeSummary() {
   return Object.fromEntries(Object.entries(RECIPES).map(([id, r]) => [id, {
-    label: r.label, canInstall: Boolean(r.install), canUpdate: Boolean(r.update), canLogin: Boolean(r.login),
+    label: r.label, canInstall: Boolean(r.install), canUpdate: Boolean(r.update), canLogin: Boolean(r.login), canToken: Boolean(r.token),
   }]));
 }
 
@@ -38,6 +40,17 @@ function recipeSummary() {
 function setupScript(id, step) {
   const recipe = RECIPES[id];
   if (!recipe) throw new Error('Unknown CLI.');
+  if (step === 'token') {
+    if (!recipe.token) throw new Error(`${recipe.label} has no long-lived token.`);
+    return [
+      "$Host.UI.RawUI.WindowTitle = 'Morpheus - " + recipe.label + " token'",
+      `Write-Host 'Creating a long-lived ${recipe.label} token - finish in your browser.' -ForegroundColor Cyan`,
+      recipe.token,
+      "Write-Host ''",
+      "Write-Host 'Copy the token above into Morpheus Settings > Models, then press Enter to close.' -ForegroundColor Green",
+      "[void](Read-Host)",
+    ].join('\n');
+  }
   const first = step === 'install' ? recipe.install : step === 'update' ? recipe.update : null;
   if (step !== 'login' && !first) throw new Error(`${recipe.label} has to be installed from its vendor first.`);
   const lines = [
@@ -63,6 +76,19 @@ function setupScript(id, step) {
   return lines.join('\n');
 }
 
+// Variables a Claude Code session leaves behind when it starts the studio. A CLI
+// that inherits them borrows that session's sign-in, which stops working the
+// moment the session ends; every CLI must run as the person instead.
+const HOST_SESSION = /^(CLAUDECODE|CLAUDE_CODE_(?!OAUTH_TOKEN$)\w+|CLAUDE_AGENT_SDK\w*|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_PREVIEW\w*)$/;
+
+function userEnv(env = process.env) {
+  const out = { ...env };
+  const leaked = 'CLAUDECODE' in out || 'CLAUDE_CODE_SESSION_ID' in out;
+  for (const key of Object.keys(out)) if (HOST_SESSION.test(key)) delete out[key];
+  if (leaked) delete out.ANTHROPIC_BASE_URL;
+  return out;
+}
+
 function encode(script) {
   return Buffer.from(script, 'utf16le').toString('base64');
 }
@@ -73,17 +99,17 @@ function encode(script) {
  */
 function runSetup(id, step, { spawnProcess = spawn, timeoutMs = 20 * 60 * 1000 } = {}) {
   if (process.platform !== 'win32') return Promise.reject(new Error('One-click setup is available on Windows.'));
-  if (!['install', 'update', 'login'].includes(step)) return Promise.reject(new Error('Unknown setup step.'));
+  if (!['install', 'update', 'login', 'token'].includes(step)) return Promise.reject(new Error('Unknown setup step.'));
   let script;
   try { script = setupScript(id, step); } catch (error) { return Promise.reject(error); }
   return new Promise((resolve, reject) => {
     // detached + not hidden gives the shell its own visible console window.
     const child = spawnProcess('powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encode(script)],
-      { detached: true, windowsHide: false, stdio: 'ignore' });
+      { detached: true, windowsHide: false, stdio: 'ignore', env: userEnv() });
     const timer = setTimeout(() => resolve({ ok: false, id, step, timedOut: true }), timeoutMs);
     child.once('error', (error) => { clearTimeout(timer); reject(new Error(`Setup could not start: ${error.message}`)); });
     child.once('exit', (code) => { clearTimeout(timer); resolve({ ok: code === 0, id, step, exitCode: code }); });
   });
 }
 
-module.exports = { RECIPES, recipeSummary, setupScript, runSetup };
+module.exports = { RECIPES, recipeSummary, setupScript, runSetup, userEnv };

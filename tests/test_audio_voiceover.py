@@ -140,7 +140,7 @@ def test_mcp_voiceover_routes_through_chat_approval(project: Path, monkeypatch: 
     from mcp.morpheus_mcp_server import MorpheusMCPServer
 
     monkeypatch.setenv("MORPHEUS_DIRECTOR_CHAT", "1")
-    server = MorpheusMCPServer(supabase_url="", supabase_key="")
+    server = MorpheusMCPServer()
     names = set(server.handler.tools)
     assert {"morpheus_list_voices", "morpheus_generate_voiceover", "morpheus_set_master_audio"} <= names
     result = asyncio.run(server._tool_generate_voiceover({"project_path_or_id": str(project), "script": ["Grady: Run."]}))

@@ -22,7 +22,6 @@ def test_load_default_settings(tmp_path: Path):
 
     assert loaded["version"] == 1
     assert loaded["servers"]["vitePort"] == 5173
-    assert loaded["servers"]["sidecarPort"] == 8002
     assert loaded["llm"]["providerId"] == "agy"
     assert loaded["llm"]["modelId"] == "gemini-3.8-flash"
     assert loaded["llm"]["reasoningEffort"] == "high"
@@ -38,13 +37,11 @@ def test_get_and_set_nested_setting(tmp_path: Path):
     # Test setting values
     set_nested_setting("servers.vitePort", 5174, target_path=target)
     set_nested_setting("llm.reasoningEffort", "medium", target_path=target)
-    set_nested_setting("servers.sidecarEnabled", "true", target_path=target)
 
     # Test reading back
     data = load_settings(target_path=target)
     assert get_nested_setting("servers.vitePort", data) == 5174
     assert get_nested_setting("llm.reasoningEffort", data) == "medium"
-    assert get_nested_setting("servers.sidecarEnabled", data) is True
 
 
 def test_resolve_python_path():

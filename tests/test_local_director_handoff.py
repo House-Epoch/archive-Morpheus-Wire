@@ -53,47 +53,44 @@ def test_local_runner_persists_ordered_chr_handoff_without_story_atom_waves(tmp_
 
 
 @pytest.mark.asyncio
-async def test_local_runner_refuses_unconfigured_media_without_provider_call(tmp_path):
+async def test_paid_stages_refuse_without_the_creators_go_ahead(tmp_path):
     _project(tmp_path)
     runner = LocalPipelineRunner(tmp_path)
     runner.run_stage_scenes()
     runner.run_stage_shots()
-    with pytest.raises(LocalRunnerError, match="No provider job was submitted"):
-        await runner.run_render_frames()
-    with pytest.raises(LocalRunnerError, match="completed Frame Director"):
-        await runner.run_render_video()
+    for stage in (runner.run_moodboard, runner.run_render_references, runner.run_render_frames, runner.run_render_video):
+        with pytest.raises(LocalRunnerError, match="No provider job was submitted"):
+            await stage()
 
 
 @pytest.mark.asyncio
-async def test_local_runner_orders_injected_directors_and_persists_receipts(tmp_path):
+async def test_boards_then_clips_run_in_order_and_persist_receipts(tmp_path, monkeypatch):
+    from pipeline.directing import director_boards
+    from pipeline.media import higgsfield_cli_adapter
+
     _project(tmp_path)
     calls = []
 
-    class FakeDirector:
-        def __init__(self, name):
-            self.name = name
+    def fake(name):
+        def run(root, context, adapter, *, redo=(), progress=None):
+            calls.append((name, tuple(redo)))
+            return {"made": [f"{name}_01"], "kept": [], "failed": []}
+        return run
 
-        async def run(self, **kwargs):
-            calls.append(self.name)
-            return {"rendered": [f"{self.name}_001"]}
-
-    runner = LocalPipelineRunner(
-        tmp_path,
-        frame_director=FakeDirector("frame"),
-        video_director=FakeDirector("video"),
-    )
+    monkeypatch.setattr(director_boards, "render_boards", fake("boards"))
+    monkeypatch.setattr(director_boards, "render_clips", fake("clips"))
+    monkeypatch.setattr(higgsfield_cli_adapter, "HiggsfieldCLIAdapter", lambda: object())
+    runner = LocalPipelineRunner(tmp_path, media_authorized=True)
     runner.run_stage_scenes()
     runner.run_stage_shots()
-    frame = await runner.run_render_frames()
-    video = await runner.run_render_video()
+    frames = await runner.run_render_frames()
+    video = await runner.run_render_video(redo={"board_01"})
 
-    assert calls == ["frame", "video"]
-    assert frame["receipt"]["status"] == "completed"
-    assert frame["receipt"]["operation"] == "generate_cinematic_frame"
-    assert video["receipt"]["prior_stage"] == "frame_director"
-    assert video["receipt"]["operation"] == "generate_dialogue_video"
+    assert calls == [("boards", ()), ("clips", ("board_01",))]
+    assert frames["made"] == ["boards_01"] and video["made"] == ["clips_01"]
     execution = json.loads((tmp_path / "morpheus_director_execution.json").read_text(encoding="utf-8"))
     assert list(execution["stages"]) == ["frame_director", "video_director"]
+    assert execution["stages"]["video_director"]["status"] == "completed"
 
 
 def test_reference_renders_keep_the_handoff_current_but_story_edits_do_not(tmp_path):
@@ -116,3 +113,14 @@ def test_reference_renders_keep_the_handoff_current_but_story_edits_do_not(tmp_p
     path.write_text(json.dumps(context), encoding="utf-8")
     with pytest.raises(LocalRunnerError, match="story changed"):
         LocalPipelineRunner(tmp_path)._verify_handoff_current()
+
+
+def test_only_an_approved_stage_opens_the_media_gate(tmp_path, monkeypatch):
+    import os
+
+    _project(tmp_path)
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED", raising=False)
+    LocalPipelineRunner(tmp_path)._prepare_local_execution()
+    assert os.environ.get("MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED") is None
+    LocalPipelineRunner(tmp_path, media_authorized=True)._prepare_local_execution()
+    assert os.environ.get("MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED") == "1"

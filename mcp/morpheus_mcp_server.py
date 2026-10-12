@@ -452,11 +452,11 @@ class MorpheusMCPServer:
             )
         )
 
-        # Tool 12: Compile 30s Composite Prompts
+        # Tool 12: Director Board plan
         self.handler.register_tool(
             MCPToolDefinition(
-                name="morpheus_compile_30s_composite",
-                description="Aggregate Story Atom scenes/beats into continuous 30-second video generations with timestamp markers [MM:SS-MM:SS], transitions, dialogue, inline asset tags [loc_...png] [cast_...tag-name.png], and pruned active reference budgets.",
+                name="morpheus_plan_director_boards",
+                description="Plan the Director Boards: the cut's moments grouped into seam-contained clips (one place, one lane, one beat; up to 30s, never padded), each with six timed shots, cast states, props, references, and the board and clip prompts. Free; renders nothing.",
                 parameters=[
                     MCPToolParameter(
                         name="project_path_or_id",
@@ -464,15 +464,8 @@ class MorpheusMCPServer:
                         description="Target project ID or folder path.",
                         required=True,
                     ),
-                    MCPToolParameter(
-                        name="target_block_sec",
-                        type="number",
-                        description="Target block length in seconds (default 30.0).",
-                        required=False,
-                        default=30.0,
-                    ),
                 ],
-                handler=self._tool_compile_30s_composite,
+                handler=self._tool_plan_director_boards,
             )
         )
 
@@ -1000,23 +993,19 @@ class MorpheusMCPServer:
         from pipeline.directing.visual_memory import compose_frame_anchor
         return compose_frame_anchor(local_proj.root, str(args.get("frame_id") or ""), str(args.get("instruction") or ""))
 
-    async def _tool_compile_30s_composite(self, args: dict[str, Any]) -> dict[str, Any]:
-        project_id = args["project_path_or_id"]
-        local_proj = self._resolve_local_project(project_id)
+    async def _tool_plan_director_boards(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
         if local_proj is None:
-            return {"error": f"Local project not found at: {project_id}"}
-        target_sec = float(args.get("target_block_sec", 30.0))
-        from pipeline.media.composite_prompt import compile_30s_composite_prompts
-        try:
-            blocks = compile_30s_composite_prompts(local_proj.root, target_block_sec=target_sec)
-            return {
-                "status": "compiled",
-                "blocks_count": len(blocks),
-                "blocks": blocks,
-                "message": f"Compiled {len(blocks)} continuous 30-second composite blocks with active asset pruning and transitions.",
-            }
-        except Exception as e:
-            return {"error": f"Composite prompt compilation failed: {e}"}
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from dataclasses import asdict
+        from pipeline.directing.director_boards import board_prompt, clip_prompt, clip_seconds, plan_boards
+        from pipeline.directing.story_context import load_story_context
+
+        context = load_story_context(local_proj.root)
+        boards = plan_boards(local_proj.root, context)
+        return {"boards": [{**asdict(b), "clip_seconds": clip_seconds(b),
+                            "board_prompt": board_prompt(local_proj.root, context, b),
+                            "clip_prompt": clip_prompt(local_proj.root, context, b)} for b in boards]}
 
     async def _tool_surgical_video_edit(self, args: dict[str, Any]) -> dict[str, Any]:
         project_id = args["project_path_or_id"]
@@ -1150,5 +1139,7 @@ class MorpheusMCPServer:
 
 
 if __name__ == "__main__":
+    from core import cli_credentials
+    cli_credentials.apply()
     server = MorpheusMCPServer()
     asyncio.run(server.run_stdio())

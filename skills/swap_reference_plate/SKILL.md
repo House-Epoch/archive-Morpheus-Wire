@@ -1,20 +1,22 @@
 ---
 name: swap_reference_plate
-description: Swaps or edits an entity's reference plate, updates tagged variants, and re-hydrates the reference catalog PDF without invalidating the Story Atom graph.
+description: Use the creator's own photo or image as a reference plate, then remake the plates edited from it so the likeness carries through.
 ---
 
-# Swap Reference Plate Skill
+# Swap a reference plate
 
-Allows the creator or agent to substitute or refine an actor, location, or prop plate directly.
+**When:** the creator drops a photo of an actor, a location or an object and wants it used, or wants a plate
+replaced by an image they have.
 
-## Workflow
-1. Identify the target entity (`entity_id`, e.g. `cast_mei` or `loc_tea_house`).
-2. Specify the replacement image file (e.g. from `references/dropbox/my_photo.png` or newly generated still).
-3. If the entity is a character:
-   - Burn the character name label onto `<name>.tag-<slug>.png` using `core.visual_references.render_name_label`.
-4. Copy/move the new plate into the canonical path: `references/<kind>/<entity_id>.png`.
-5. Update `graph/production_state.json` with the new image reference.
-6. Re-hydrate `references/catalog.pdf` so vision models receive the updated actor likeness in active context.
+## Run
+1. Put their image in as the plate (free, no generation):
+   `python -m cli.morpheus_cli swap <project> <plate_id> <image_path>`
+   `plate_id` is a person, place, prop or variant id (`cast_courier`, `loc_night_market`, `state_courier_wet`…);
+   the image is usually under `references/dropbox/`.
+2. The command prints the plates edited from that one (`redo`). If there are any, ask to remake them:
+   `request_approval` stage `references` with `"redo": [those ids]`.
+3. Boards already rendered with the old likeness: offer `request_approval` stage `frames` with `redo` set to the
+   boards that show it.
 
-## CLI Invocation
-`python -m pipeline.media.cli --project-dir <project_dir> --render swap --only <entity_id> --new-reference <path>`
+A person photo has no name tag; say so if the person shares scenes with others, and offer to remake their first
+plate from the photo instead (`redo` with their id after the swap keeps the photo as the base).

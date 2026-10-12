@@ -1,36 +1,25 @@
-# Output Shapes: Reference Generation (emit.md)
+# Reference plates: shapes
 
-Outputs produced or updated by this skill:
+Written by the stage. A plate's file name is its story id; the id is also what `redo` takes.
 
-## 1. Directory Structure
 ```
-<project_dir>/references/
+references/
 ├── cast/
-│   ├── cast_mei.png               # Base portrait (Soul 2)
-│   ├── cast_mei.tag-mei.png       # Name-labeled plate
-│   └── variants/
-│       └── cast_mei_age_25.png    # Variant (GPT Image 2.5 Flare)
-├── locations/
-│   ├── loc_tea_house.png          # Primary environment plate
-│   └── grids/
-│       └── loc_tea_house_radial.png # Degree tour grid
+│   ├── cast_courier.png                 # first image, name-tagged, 3:4
+│   ├── age_courier_teen.png             # another age, edited from cast_courier.png
+│   └── state_courier_wet.png            # a wardrobe/condition state, edited from cast_courier.png
 ├── props/
-│   └── prop_bronze_mirror.png     # Prop render
-└── catalog.pdf                    # 6-up / 9-up high-res contact sheet PDF
+│   ├── prop_ai_voice_core.png           # first image, 1:1
+│   └── mode_voice_core_active.png       # a mode, edited from the prop's plate
+├── locations/
+│   ├── loc_night_market.png             # wide establishing plate, 16:9
+│   ├── subloc_night_market_voice_stall.png
+│   ├── loc_night_market_tour.png        # 3×3 shot-spectrum sheet
+│   └── views/loc_night_market_<wide|medium|close>_<high|eye|low>.png
+├── style/moodboard.png                  # from media_style_moodboard
+├── notes.json                           # you write it: {"cast_old_keeper": "navy wool coat"}, added to that plate's prompt
+├── dropbox/                             # the creator's dropped files
+└── catalog.pdf                          # contact sheet of every plate, rebuilt after the stage
 ```
 
-## 2. Production State Stamp (`graph/production_state.json`)
-```json
-{
-  "artifacts": {
-    "cast_mei": {
-      "kind": "cast_image",
-      "path": "references/cast/cast_mei.png",
-      "labeled_path": "references/cast/cast_mei.tag-mei.png",
-      "model": "text2image_soul_v2",
-      "status": "completed",
-      "timestamp": "2026-10-12T02:00:00Z"
-    }
-  }
-}
-```
+`story_context.json` then points each person, place and prop's `reference_image` at its first image.

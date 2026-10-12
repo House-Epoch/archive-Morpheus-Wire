@@ -15,6 +15,7 @@ from typing import Any
 from pipeline.directing.cut import read_cut
 from pipeline.directing.event_location import event_location_ids
 from pipeline.directing.story_context import StoryContext, load_story_context
+from pipeline.directing.story_nodes import variants
 from pipeline.directing.story_text import entity_names, humanize
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
@@ -61,30 +62,65 @@ def _entities(root: Path, context: StoryContext, events: list[dict[str, Any]]) -
         for cid in ids:
             appears.setdefault(str(cid), []).append(index)
 
-    def card(cid: str, info: dict[str, Any], *extra: str | None) -> dict[str, Any]:
+    def card(cid: str, info: dict[str, Any], kind: str, prefixes: tuple[str, ...], *legacy: str) -> dict[str, Any]:
         uploaded = bool(info.get("uploaded_base_identity"))
-        image = _first(root, info.get("reference_image"), *extra)
+        image = _first(root, f"references/{kind}/{cid}.png", info.get("reference_image"), *legacy)
         return {
             "id": cid, "name": str(info.get("name") or cid), "description": str(info.get("description") or ""),
             "imageUrl": image, "source": "Your photo" if uploaded else ("Generated" if image else None),
             "moments": appears.get(cid, []),
+            # Ages and wardrobe states, prop modes, places inside a place: each edited from the first image.
+            "variants": [{"id": vid, "name": str(node.get("name") or node.get("band") or vid),
+                          "imageUrl": _url(root, f"references/{kind}/{vid}.png")}
+                         for prefix in prefixes for vid, node in variants(root, prefix, cid)],
         }
 
     return {
-        "cast": [card(cid, info, f"cast/composites/{cid}_ref.png") for cid, info in context.cast.items()],
-        "locations": [{**card(cid, info, f"locations/variants/{cid}_north_eye.png"),
-                       "tourUrl": _url(root, f"locations/{cid}_grid.png")} for cid, info in context.locations.items()],
-        "props": [card(cid, info, f"props/generated/{cid}.png") for cid, info in context.props.items()],
+        # Older projects kept their plates in cast/, locations/ and props/; they still show.
+        "cast": [card(cid, info, "cast", ("age_", "state_"), f"cast/composites/{cid}_ref.png") for cid, info in context.cast.items()],
+        "locations": [{**card(cid, info, "locations", ("subloc_",), f"locations/variants/{cid}_north_eye.png"),
+                       "tourUrl": _first(root, f"references/locations/{cid}_tour.png", f"locations/{cid}_grid.png")}
+                      for cid, info in context.locations.items()],
+        "props": [card(cid, info, "props", ("mode_",), f"props/generated/{cid}.png") for cid, info in context.props.items()],
     }
 
 
-def _moments(root: Path, context: StoryContext) -> list[dict[str, Any]]:
+def _boards(root: Path) -> list[dict[str, Any]]:
+    """Rendered Director Boards: the board, its six storyboard cells and its clip."""
+    from pipeline.directing.director_boards import Board, Shot, clip_path
+
+    out = []
+    for spec in sorted((root / "frames" / "director_boards").glob("board_*.json")):
+        data = _read_json(spec)
+        if not isinstance(data, dict):
+            continue
+        board = Board(**{**data, "shots": [Shot(**shot) for shot in data.get("shots") or []]})
+        clip = clip_path(root, board)
+        out.append({
+            "id": board.id, "index": board.index, "place": board.place, "durationSec": board.duration,
+            "moments": board.moments, "imageUrl": _url(root, board.image(root).relative_to(root)),
+            "clipUrl": _url(root, clip.relative_to(root)) if clip.is_file() else None,
+            "clipSec": _duration(clip) if clip.is_file() else None,
+            "cells": [{"shot": shot.id, "moment": shot.moment, "start": shot.start, "end": shot.end, "action": shot.action,
+                       "url": _url(root, cell.relative_to(root))} for shot, cell in zip(board.shots, board.cells(root))],
+        })
+    return out
+
+
+def _moments(root: Path, context: StoryContext, boards: list[dict[str, Any]]) -> list[dict[str, Any]]:
     names = entity_names(context)
     cut = set(read_cut(root) or [])
+    # Where each moment sits on its board: its first cell, and its span inside the board's clip.
+    on_board: dict[str, dict[str, Any]] = {}
+    for board in boards:
+        for cell in board["cells"]:
+            spot = on_board.setdefault(cell["moment"], {"board": board, "cell": cell["url"], "start": cell["start"], "end": cell["end"]})
+            spot["end"] = cell["end"]
     moments = []
     for index, event in enumerate(context.events, 1):
         cid = str(event.get("cid") or f"chr_{index:04d}")
         seq = int(event.get("seq") or index)
+        spot = on_board.get(cid)
         clip_path = next((p for p in (root / f"video/clips/clip_{seq:04d}_{cid}.mp4", root / f"video/clips/{cid}.mp4") if p.is_file()), None)
         dialogue = event.get("dialogue") if isinstance(event.get("dialogue"), list) else []
         moments.append({
@@ -92,9 +128,13 @@ def _moments(root: Path, context: StoryContext) -> list[dict[str, Any]]:
             "inCut": cid in cut,
             "locationIds": event_location_ids(context, event),
             "castIds": [str(c) for c in event.get("cast_ids") or []],
-            "frameUrl": _first(root, f"frames/composed/frame_{seq:04d}_{cid}.png", f"frames/composed/{cid}.png"),
-            "clipUrl": _url(root, clip_path.relative_to(root)) if clip_path else None,
-            "clipSec": _duration(clip_path) if clip_path else None,
+            "boardId": spot["board"]["id"] if spot else None,
+            "frameUrl": (spot or {}).get("cell") or _first(root, f"frames/composed/frame_{seq:04d}_{cid}.png", f"frames/composed/{cid}.png"),
+            # A board's clip is shared by its moments; each plays from its own start inside it.
+            **({"clipUrl": spot["board"]["clipUrl"], "clipSec": round(spot["end"] - spot["start"], 2), "clipStart": spot["start"]}
+               if spot and spot["board"]["clipUrl"] else
+               {"clipUrl": _url(root, clip_path.relative_to(root)) if clip_path else None,
+                "clipSec": _duration(clip_path) if clip_path else None, "clipStart": 0.0}),
             "dialogue": [{"speaker": str(d.get("speaker_name") or d.get("speaker") or ""), "text": str(d.get("text") or "")}
                          for d in dialogue if isinstance(d, dict) and d.get("text")],
         })
@@ -154,7 +194,8 @@ def studio_view(project_dir: Path | str) -> dict[str, Any]:
     meta = manifest.get("meta") if isinstance(manifest.get("meta"), dict) else {}
     brief = meta.get("conversation_context") if isinstance(meta.get("conversation_context"), dict) else {}
     context = load_story_context(root) if (root / "story_context.json").is_file() else None
-    moments = _moments(root, context) if context else []
+    boards = _boards(root)
+    moments = _moments(root, context, boards) if context else []
     return {
         "brief": {
             "name": manifest.get("name") or root.name,
@@ -164,9 +205,11 @@ def studio_view(project_dir: Path | str) -> dict[str, Any]:
             "look": brief.get("look") or "",
             "durationSec": brief.get("agreed_duration_seconds"),
             "coverUrl": _first(root, "project_cover.png", "reports/project_cover.png"),
+            "moodboardUrl": _url(root, "references/style/moodboard.png"),
         },
         **(_entities(root, context, context.events) if context else {"cast": [], "locations": [], "props": []}),
         "moments": moments,
+        "boards": boards,
         "audio": _audio(root),
         "finalCut": _final_cut(root),
         "activity": _activity(root),

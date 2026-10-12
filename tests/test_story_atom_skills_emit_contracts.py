@@ -6,11 +6,7 @@ from pathlib import Path
 import pytest
 
 from core.local_project import LocalProject
-from pipeline.media.composite_prompt import (
-    compile_30s_composite_prompts,
-    format_cast_prompt_label,
-    build_blocking_shot,
-)
+from pipeline.media.reference_plates import NAME_TAG
 from pipeline.media.audio_sync import (
     register_master_audio,
     auto_slice_timeline_audio,
@@ -20,7 +16,7 @@ from pipeline.media.clip_edit import (
     plan_edit_segment,
     inspect_video_for_touchpoint,
 )
-from pipeline.media.power_words import enforce_power_words, validate_prompt_power_words
+from pipeline.media_style import MEDIA_STYLE_PREFIX
 from pipeline.context_primer import prepare_project_context
 
 
@@ -106,26 +102,11 @@ def test_skills_directory_packaging() -> None:
 
 def test_cast_emit_contract_and_prompt_formatting() -> None:
     cast_name = "Elena Vance"
-    label_suffix = format_cast_prompt_label(cast_name)
+    label_suffix = NAME_TAG.format(name=cast_name)
     assert "Elena Vance" in label_suffix
     assert "written in apostrophes, 'Elena Vance'" in label_suffix
     assert "top right corner" in label_suffix
     assert "white background label" in label_suffix
-
-
-def test_blocking_shot_contract() -> None:
-    shot = build_blocking_shot(
-        scene_summary="Elena inspects the broken console",
-        characters=[{"name": "Elena", "cid": "cast_elena"}],
-        location="Control Room",
-        props=["Plasma Torch"],
-        aspect_ratio="16:9",
-    )
-    assert shot["kind"] == "storyboard_blocking"
-    assert "Elena" in shot["prompt"]
-    assert "Control Room" in shot["prompt"]
-    assert "Plasma Torch" in shot["prompt"]
-    assert shot["aspect_ratio"] == "16:9"
 
 
 def test_surgical_video_edit_planning() -> None:
@@ -138,12 +119,19 @@ def test_surgical_video_edit_planning() -> None:
     assert plan["fix_end"] == 3.5
 
 
-def test_power_words_integration() -> None:
-    raw_prompt = "A high-speed cybernetic chase across elevated highways"
-    enriched = enforce_power_words(raw_prompt, "unreal_3d")
-    valid, missing = validate_prompt_power_words(enriched, "unreal_3d")
-    assert valid is True
-    assert "unreal video game asset render" in enriched
+def test_every_style_opens_with_its_power_words() -> None:
+    """Live action says so (with camera and texture), 3D is an unreal asset render, and so on."""
+    power = {
+        "live_": ("live action, real life",), "chiaroscuro_live": ("live action, real life",),
+        "chiaroscuro_3d": ("3D computer generated graphic art, unreal video game asset render",),
+        "anime": ("anime",), "claymation": ("claymation",), "2d_animation": ("2D animation",),
+    }
+    for style, prefix in MEDIA_STYLE_PREFIX.items():
+        for key, words in power.items():
+            if style.startswith(key) or style == key or (key == "anime" and "anime" in style):
+                assert prefix.startswith(words), style
+    for live in ("live_clear", "live_soft_light", "live_retro_grain", "chiaroscuro_live"):
+        assert "film still" in MEDIA_STYLE_PREFIX[live] and "grain" in MEDIA_STYLE_PREFIX[live] or "sensor" in MEDIA_STYLE_PREFIX[live]
 
 
 def test_project_context_priming_integration(story_project: LocalProject) -> None:

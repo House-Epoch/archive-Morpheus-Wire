@@ -164,3 +164,13 @@ def test_every_real_life_style_leads_with_live_action():
     from pipeline.media_style import resolve_media_style_prefix
     for style in LIVE_ACTION_STYLES:
         assert resolve_media_style_prefix(None, style).startswith("live action"), style
+
+
+def test_every_style_carries_its_power_words():
+    from pipeline.media_style import MEDIA_STYLE_PREFIX
+    power = {"live_": "live action, real life", "_3d": "unreal video game asset render", "anime": "anime",
+             "2d_animation": "2D animation", "claymation": "claymation"}
+    for style, prefix in MEDIA_STYLE_PREFIX.items():
+        for marker, words in power.items():
+            if marker in style:
+                assert prefix.startswith(words) or words in prefix, (style, words)

@@ -1,17 +1,12 @@
-# Output Shapes: Swap Reference Plate (emit.md)
+# Swap a reference plate: shapes
 
-Receipt returned and files modified:
+`python -m cli.morpheus_cli swap <project> <plate_id> <image>` prints one JSON line:
 
-## Receipt Schema
 ```json
-{
-  "ok": true,
-  "action": "swap_reference_plate",
-  "entity_id": "cast_mei",
-  "previous_path": "references/cast/cast_mei.bak.png",
-  "new_path": "references/cast/cast_mei.png",
-  "labeled_path": "references/cast/cast_mei.tag-mei.png",
-  "catalog_pdf_updated": true,
-  "timestamp": "2026-10-12T02:00:00Z"
-}
+{ "ok": true, "plate": "references/cast/cast_courier.png", "redo": ["age_courier_teen", "state_courier_wet"] }
 ```
+
+- `plate`: where the image now lives (converted to RGB PNG, replacing the old plate).
+- `redo`: the plates made from it, to remake with `request_approval` stage `references`.
+
+On a bad id or unreadable image it exits 1 with `Error: …` on stderr and changes nothing.

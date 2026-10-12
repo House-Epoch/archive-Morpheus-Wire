@@ -1,23 +1,15 @@
-# Output Shapes: Media Style Moodboard (emit.md)
+# Style moodboard: shapes
 
-Outputs produced or updated by this skill:
+Written by the stage; never hand-made.
 
-## 1. `references/moodboard_grid.png`
-- A uniform 3x3 (1440x810 px) or 3x4 (1440x1080 px) contact sheet.
-- Diagonal `STYLE REFERENCE` watermark stamped across the center in bold black with white stroke.
-- Encoded as 24-bit PNG or high-quality JPEG.
-
-## 2. Updated `project.json` Brief Section
-```json
-{
-  "media_style": "live_action",
-  "meta": {
-    "style_dna": {
-      "power_words": ["live action", "real life"],
-      "moodboard_path": "references/moodboard_grid.png",
-      "lens_spec": "35mm anamorphic, f/2.0, subtle sensor grain",
-      "palette": "nocturnal teal and amber, wet asphalt reflections"
-    }
-  }
-}
 ```
+references/style/
+├── moodboard.png          # the stamped STYLE REFERENCE grid (3 columns up to 9 images, 4 above)
+├── moodboard.pdf          # the same grid as a PDF
+└── samples/
+    ├── sample_01.png      # Soul 2 samples, 16:9
+    └── … sample_09.png
+```
+
+Creator images come from `references/dropbox/` (first three images, by name). The moodboard is kept once made:
+a decodable PNG over 10 KB is never rendered again unless redone.

@@ -11,7 +11,7 @@ from core.morpheuswire_contracts import (
     derive_output_size_from_frame_budget,
     normalize_frame_budget,
     # Re-exported: these live in core because `persistence` restores the
-    # selection during hydration and may only import persistence or core
+    # selection during hydration and may only import core local services
     # (tests/test_module_boundaries). Pipeline callers keep importing them
     # from here, next to the other onboarding-config readers.
     onboarding_selection_recorded,  # noqa: F401

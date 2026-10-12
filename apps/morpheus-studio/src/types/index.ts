@@ -42,17 +42,31 @@ export interface Project {
   localPath?: string;
 }
 
-export interface StudioEntity { id: string; name: string; description: string; imageUrl: string | null; source: string | null; moments: number[]; tourUrl?: string | null }
+export interface StudioEntity {
+  id: string; name: string; description: string; imageUrl: string | null; source: string | null; moments: number[]; tourUrl?: string | null;
+  /** Ages and wardrobe states, prop modes, places inside a place. */
+  variants?: { id: string; name: string; imageUrl: string | null }[];
+}
+
+/** One Director Board: a clip's full production spec, its six storyboard cells, and the clip it led. */
+export interface StudioBoard {
+  id: string; index: number; place: string; durationSec: number; moments: string[];
+  imageUrl: string | null; clipUrl: string | null; clipSec: number | null;
+  cells: { shot: string; moment: string; start: number; end: number; action: string; url: string | null }[];
+}
 
 export interface StudioMoment {
   id: string; seq: number; line: string; inCut: boolean; locationIds: string[]; castIds: string[];
   frameUrl: string | null; clipUrl: string | null; clipSec: number | null; dialogue: { speaker: string; text: string }[];
+  /** The board this moment is on, and where it starts inside that board's clip. */
+  boardId?: string | null; clipStart?: number;
 }
 
 export interface StudioView {
-  brief: { name: string; scope: string | null; style: string | null; aspect: string | null; premise: string; logline: string; look: string; durationSec: number | null; coverUrl: string | null };
+  brief: { name: string; scope: string | null; style: string | null; aspect: string | null; premise: string; logline: string; look: string; durationSec: number | null; coverUrl: string | null; moodboardUrl?: string | null };
   cast: StudioEntity[]; locations: StudioEntity[]; props: StudioEntity[];
   moments: StudioMoment[];
+  boards?: StudioBoard[];
   audio: { id: string; kind?: string; name: string; url: string | null; durationSec?: number | null; offsetSec?: number }[];
   finalCut: { url: string | null; durationSec: number | null; name: string } | null;
   activity: { text: string; at: string; tone: 'good' | 'bad' }[];

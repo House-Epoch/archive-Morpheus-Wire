@@ -1,29 +1,32 @@
 ---
 name: generate_storyboard
-description: Generates inexpensive blocking stills for planned scenes and compiles a rolling 8-up storyboard PDF to ground video diffusion and align with the creator.
+description: Render one Director Board per clip, a single 16:9 production spec image with six timed shots, a top-down map, character sheets, environment, props, lighting and constraints, and cut its six frames out as the storyboard.
 ---
 
-# Storyboard Pre-Visualization Skill (Light Media First)
+# Director Boards
 
-Establishes camera framing, staging, character positions, and lighting keys using cheap image generation before committing to video diffusion.
+**When:** the references are approved and the cut is chosen (`set_cut`). Check the plan first; it is free:
+`python -m cli.morpheus_cli boards <project>`.
 
-## Workflow
-1. **Blocking Still Generation (`build_blocking_shot`)**:
-   - Compiles scene intent, active characters, location, and style DNA into an image prompt.
-   - Dispatches image generation targeting `gpt_image_2_5` or `z_image`.
-   - Stills land in `<project_dir>/frames/composed/frame_<id>.png`.
-2. **Storyboard PDF Assembly (`storyboard.pdf`)**:
-   - Compiles all blocking stills into a rolling 8-up PDF: `<project_dir>/frames/storyboard.pdf`.
-   - Each cell carries:
-     - Still image thumbnail
-     - Shot identifier & timestamp range
-     - Frame-relative blocking notes (left, center, right, eyelines)
-     - Spoken dialogue lines verbatim
-3. **Interactive Review**:
-   - Showcase blocking stills to the creator in chat.
-   - Steer composition, camera movement, or character poses before generating video.
-4. **Grounding Downstream Video**:
-   - ByteDance Seed Dance 2.5 consumes the approved blocking still (`storyboard_frame`), anchoring horizon line, eyelines, and character appearance.
+## Run
+`request_approval` with stage `frames`. Boards already rendered are kept. To remake chosen boards:
+`"redo": ["board_02"]` (a moment id remakes the board that holds it; `"all"` remakes every board).
 
-## CLI Invocation
-`python -m cli.morpheus_cli run <project_dir> --stage frames`
+## How boards are planned
+- One board is one clip. Consecutive moments of the cut share a board while they stay **contained**: the same
+  place, the same story lane, no arc turn, at most six moments, and at most a **30-second ceiling**. The first
+  natural seam ends the board. Clips are never padded toward 30 seconds.
+- Each moment's time is its share of the agreed running time (`duration_sec` in the brief).
+- Six shots S01–S06 across the board's moments, every moment at least one, with timestamps, coverage (size,
+  angle, movement), camera IDs C1–C6, character positions A1…, dialogue (speaker, line, delivery), and continuity
+  tags (each person's wardrobe state for that moment).
+
+## How a board is rendered
+One generation: ChatGPT Image 2.5 **Sunburst** (`gpt_image_2_5`, variant `sunburst`, quality high, 4k, 16:9; Nano
+Banana 2.1 if it fails). Its prompt is the Director Board template plus the board's data, in a fixed layout: header
+band, six frames in two rows of three, then the map, character sheets, environment, props, lighting and global
+constraints. It carries every reference its clip uses (at most 13): each person in the state the moment calls for,
+prop modes, the place, its tour and sublocations, and the moodboard.
+
+After rendering, the six frames are cut out as the storyboard cells, and `frames/storyboard.pdf` is rebuilt.
+Show the boards in chat and get approval before video.

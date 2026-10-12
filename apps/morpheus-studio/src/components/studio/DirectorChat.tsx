@@ -15,9 +15,11 @@ import { ChatResults } from './ChatResults';
  */
 
 const STAGE_LABEL: Record<string, string> = {
-  world: 'World', scenes: 'Scenes', shots: 'Shots', stitch: 'Final cut',
-  references: 'Cast & location images', frames: 'Storyboard frames', video: 'Video', voiceover: 'Voiceover',
+  world: 'World', scenes: 'Scenes', shots: 'Shots', stitch: 'Final cut', moodboard: 'Style moodboard',
+  references: 'Reference plates', frames: 'Director Boards', video: 'Video', voiceover: 'Voiceover',
 };
+// What a redo remakes, per paid stage.
+const REDO_UNIT: Record<string, string> = { references: 'plate', frames: 'board', video: 'clip' };
 const STARTERS = ['Music video from a track', 'Short film from a script', 'Comic book', 'Trailer'];
 const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
 
@@ -407,11 +409,22 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
     if (kind) latestResult.set(kind, m.id);
   }
   // Decisions live in the transcript as activity lines, so cards keep them across reloads.
+  // A decision belongs to the latest card with its title shown before it, so asking
+  // again for the same stage makes a fresh card rather than one already decided.
   const recorded = new Map<string, 'approved' | 'declined'>();
+  const openCards = new Map<string, string>();
   for (const m of messages) {
+    if (m.role === 'assistant') {
+      (m.actions ?? []).forEach((a, i) => { if (a.type === 'request_approval') openCards.set(a.title, `${m.id}:${i}`); });
+      continue;
+    }
     if (m.role !== 'activity') continue;
     const hit = /^(Approved|Not now): (.+)\.$/.exec(m.content);
-    if (hit) recorded.set(hit[2], hit[1] === 'Approved' ? 'approved' : 'declined');
+    const card = hit ? openCards.get(hit[2]) : undefined;
+    if (hit && card) {
+      recorded.set(card, hit[1] === 'Approved' ? 'approved' : 'declined');
+      openCards.delete(hit[2]);
+    }
   }
 
   return (
@@ -476,7 +489,7 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
                 <div className="studio-msg-text">{renderText(message.content)}</div>
                 {approvals.map((a, i) => {
                   const key = `${message.id}:${i}`;
-                  const state = decided[key] ?? recorded.get(a.title);
+                  const state = decided[key] ?? recorded.get(key);
                   const stale = message.id !== lastAssistantId && !state;
                   return (
                     <div key={key} className="studio-approval" data-testid="chat-approval">
@@ -488,7 +501,7 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
                         </ol>
                       ) : null}
                       <p className="studio-approval-meta">
-                        {STAGE_LABEL[a.stage]}{a.redo?.length ? ` · redoes ${a.redo.includes('all') ? 'all of them' : `${a.redo.length} ${a.redo.length === 1 ? 'moment' : 'moments'}`}` : ''} · local provider operation
+                        {STAGE_LABEL[a.stage]}{a.redo?.length ? ` · redoes ${a.redo.includes('all') ? 'all of them' : `${a.redo.length} ${REDO_UNIT[a.stage] ?? 'item'}${a.redo.length === 1 ? '' : 's'}`}` : ''} · uses Higgsfield credits
                       </p>
                       {state ? (
                         <span className="studio-approval-state"><Check size={13} aria-hidden="true" />{state === 'approved' ? 'Approved' : 'Not now'}</span>

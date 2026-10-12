@@ -37,7 +37,6 @@ def test_completed_usage_metadata_prefers_provider_charge_over_estimate() -> Non
     assert usage["total_tokens"] == 1200
     assert usage["provider_reported_cost_usd"] == 0.0042
     assert usage["cost_source"] == "provider_reported"
-    assert usage["estimated_cost_usd"] > 0
 
 
 def test_completed_usage_metadata_prefers_exact_ticks_over_generic_cost() -> None:

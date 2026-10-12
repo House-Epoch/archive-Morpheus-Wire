@@ -1,50 +1,27 @@
-# Output Shapes: Story Atom Intake (emit.md)
+# Story Atom intake: shapes
 
-Any manual edits or automated authoring for this skill must strictly conform to the following schema molds:
+## `source_files/pitch.md` (you write it)
+Plain Markdown prose: the story as agreed. Title line, then the premise, the people, the places and the beats in
+order. No front matter.
 
-## 1. `story_context.json`
+## `source_files/onboarding_config.json` (only to add a source file)
+Add the relative path of any extra source document to `sourceFiles`; leave every other key as it is.
+```json
+{ "sourceFiles": ["source_files/pitch.md", "source_files/script.md"] }
+```
+
+## `story_context.json` (written by the world stage; read it, do not hand-edit)
 ```json
 {
-  "cast": {
-    "cast_<slug>": {
-      "cid": "cast_<slug>",
-      "name": "Character Name",
-      "description": "Visual identity description, age, clothing, physical traits",
-      "age_id": "age_<slug>"
-    }
-  },
-  "locations": {
-    "loc_<slug>": {
-      "cid": "loc_<slug>",
-      "name": "Location Name",
-      "description": "Architecture, environment, lighting, atmosphere",
-      "sublocations": ["subloc_<slug>"]
-    }
-  },
-  "props": {
-    "prop_<slug>": {
-      "cid": "prop_<slug>",
-      "name": "Prop Name",
-      "description": "Physical appearance, materials, scale, function"
-    }
-  },
+  "project_id": "proj_...", "name": "...", "scope": "trailer", "media_style": "chiaroscuro_live", "aspect_ratio": "16:9",
+  "cast":      { "cast_courier": { "cid": "cast_courier", "name": "The Courier", "description": "...", "age_id": "age_courier_adult",
+                                   "eyes": "...", "hair": "...", "skin": "...", "clothing": "...", "role": "...", "reference_image": "references/cast/cast_courier.png" } },
+  "locations": { "loc_night_market": { "cid": "loc_night_market", "name": "the night market", "description": "...", "lighting": "..." } },
+  "props":     { "prop_ai_voice_core": { "cid": "prop_ai_voice_core", "name": "the AI voice core", "description": "..." } },
   "events": [
-    {
-      "cid": "evt_<number>",
-      "line": "Verbatim screenplay action line or narrative sentence",
-      "characters": ["cast_<slug>"],
-      "location": "loc_<slug>"
-    }
+    { "cid": "chr_0002", "seq": 2, "line": "cast_courier unlatches the jig to extract prop_ai_voice_core at subloc_night_market_voice_stall",
+      "location_id": null, "participants": ["cast_courier", "subloc_night_market_voice_stall", "prop_ai_voice_core"],
+      "cast_ids": ["cast_courier"], "prop_ids": ["prop_ai_voice_core"], "dialogue": [{ "cid": "dlg_0001" }], "movement_notes": "" }
   ]
 }
 ```
-
-## 2. `project_manifest.md`
-Must begin with:
-`# Project Manifest: <Project Name>`
-followed by:
-- `## Configuration` (`Scope`, `Visual Media Style`, `Aspect Ratio`, `Creative Freedom`)
-- `## Stage Statuses` (all 8 stages listed)
-- `## Story Atom Entities Roster` (cast, locations, props)
-- `## Timeline & Cut Sequence`
-- `## Media Assets on Disk`

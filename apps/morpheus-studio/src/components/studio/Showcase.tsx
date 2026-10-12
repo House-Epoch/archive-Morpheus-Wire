@@ -171,6 +171,15 @@ function EntityCard({ entity, type, ratio, note }: { entity: StudioEntity; type:
         {entity.source ? <span className={`sc-badge${entity.source === 'Your photo' ? ' is-yours' : ''}`}>{entity.source}</span> : null}
       </span>
       <span className="sc-entity-text"><b>{entity.name}</b><span>{note}</span></span>
+      {entity.variants?.length ? (
+        <span className="sc-variants">
+          {entity.variants.map((v) => (
+            <span key={v.id} className="sc-variant" title={v.name}>
+              {v.imageUrl ? <img src={v.imageUrl} alt={v.name} /> : <span className="sc-variant-none" aria-label={`${v.name}, not rendered yet`} />}
+            </span>
+          ))}
+        </span>
+      ) : null}
     </button>
   );
 }
@@ -185,7 +194,8 @@ function WorldTab({ studio, onAdd }: { studio: StudioView; onAdd: () => void }) 
     { id: 'props', label: 'Props', items: studio.props },
   ];
   const total = groups.reduce((n, g) => n + g.items.length, 0);
-  if (!total) return <p className="sc-empty">Cast, locations and props appear here once the director builds the world.</p>;
+  const moodboard = studio.brief.moodboardUrl;
+  if (!total && !moodboard) return <p className="sc-empty">Cast, locations and props appear here once the director builds the world.</p>;
   return (
     <div className="sc-stack">
       <div className="sc-toolbar">
@@ -198,6 +208,12 @@ function WorldTab({ studio, onAdd }: { studio: StudioView; onAdd: () => void }) 
         </div>
         <button type="button" className="sc-btn" onClick={onAdd}><Plus size={14} aria-hidden="true" />Add reference</button>
       </div>
+      {moodboard && filter === 'all' ? (
+        <section className="sc-group">
+          <h2 className="sc-eyebrow">Style</h2>
+          <figure className="sc-moodboard"><img src={moodboard} alt="Style reference moodboard" /></figure>
+        </section>
+      ) : null}
       {groups.filter((g) => g.items.length && (filter === 'all' || filter === g.id)).map((g) => (
         <section key={g.id} className="sc-group">
           <h2 className="sc-eyebrow">{g.label}</h2>
@@ -246,7 +262,7 @@ function MediaTab({ studio }: { studio: StudioView }) {
             <figure key={p.id} className="sc-page"><img src={p.imageUrl} alt={`Page ${p.number}`} /><figcaption>Page {p.number}</figcaption></figure>
           ))}
         </div>
-      ) : !moments.length ? <p className="sc-empty">Frames appear here once the director boards the story.</p> : groups.map((g, gi) => {
+      ) : studio.boards?.length ? <Boards studio={studio} /> : !moments.length ? <p className="sc-empty">Frames appear here once the director boards the story.</p> : groups.map((g, gi) => {
         const done = g.items.every(({ m }) => m.frameUrl);
         const some = g.items.some(({ m }) => m.frameUrl);
         return (
@@ -278,6 +294,50 @@ function MediaTab({ studio }: { studio: StudioView }) {
   );
 }
 
+/** Each Director Board, then the six storyboard cells cut from it. */
+function Boards({ studio }: { studio: StudioView }) {
+  const { ring, point } = usePointing();
+  const boards = studio.boards ?? [];
+  const starts = boards.map((_, i) => boards.slice(0, i).reduce((t, b) => t + b.durationSec, 0));
+  return (
+    <>
+      {boards.map((b, bi) => {
+        const id = `board:${b.id}`;
+        return (
+          <section key={b.id} className="sc-group" data-testid="director-board">
+            <div className="sc-group-head">
+              <h2>Board {String(b.index).padStart(2, '0')} · {b.place}</h2>
+              <span className="sc-mono sc-faint">{clock(starts[bi])}–{clock(starts[bi] + b.durationSec)}</span>
+              <span className={`sc-tag ${b.clipUrl ? 'is-good' : b.imageUrl ? 'is-accent' : ''}`}>{b.clipUrl ? 'Clip ready' : b.imageUrl ? 'Boarded' : 'Boarding'}</span>
+            </div>
+            {b.imageUrl ? (
+              <button type="button" className={`sc-board${ring(id)}`} onClick={point({ type: 'storyboard', id, name: `Board ${b.index}` })}
+                title="Shift-click to point the director at this board">
+                <img src={b.imageUrl} alt={`Director Board ${b.index}`} />
+              </button>
+            ) : <Shimmer ratio="16 / 9" label="Board not rendered yet" />}
+            <div className="sc-grid-3">
+              {b.cells.map((c) => {
+                const cellId = `frame:${b.id}:${c.shot}`;
+                return (
+                  <div key={c.shot} className="sc-frame">
+                    {c.url ? (
+                      <button type="button" className={`sc-frame-img${ring(cellId)}`} onClick={point({ type: 'storyboard', id: cellId, name: `${b.id} ${c.shot}` })}>
+                        <img src={c.url} alt={`${c.shot}`} />
+                      </button>
+                    ) : <Shimmer ratio="16 / 9" />}
+                    <div className="sc-frame-cap"><span className="sc-mono sc-faint">{c.shot} · {clock(starts[bi] + c.start)}</span><span>{c.action}</span></div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
 // ---------------------------------------------------------------------------
 
 function VideoTab({ studio, onReveal }: { studio: StudioView; onReveal: (url: string) => void }) {
@@ -290,8 +350,10 @@ function VideoTab({ studio, onReveal }: { studio: StudioView; onReveal: (url: st
   const finalCut = studio.finalCut?.url ?? null;
   const firstClip = moments.findIndex((m) => m.clipUrl);
   // What plays: the final cut, or one clip at a time from the timeline.
-  const [source, setSource] = useState<{ url: string; offset: number } | null>(null);
-  const playing = source ?? (finalCut ? { url: finalCut, offset: 0 } : firstClip >= 0 ? { url: moments[firstClip].clipUrl!, offset: starts[firstClip] } : null);
+  // A board's clip is shared by its moments: `seek` is where a moment starts inside it.
+  const [source, setSource] = useState<{ url: string; offset: number; seek: number } | null>(null);
+  const at = (i: number) => ({ url: moments[i].clipUrl!, offset: starts[i] - (moments[i].clipStart ?? 0), seek: moments[i].clipStart ?? 0 });
+  const playing = source ?? (finalCut ? { url: finalCut, offset: 0, seek: 0 } : firstClip >= 0 ? at(firstClip) : null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [time, setTime] = useState(0);
   const poster = moments.find((m) => m.frameUrl)?.frameUrl ?? undefined;
@@ -302,11 +364,16 @@ function VideoTab({ studio, onReveal }: { studio: StudioView; onReveal: (url: st
   const head = Math.min(1, (playing ? playing.offset + time : 0) / total);
 
   const playClip = (i: number) => {
-    const url = moments[i].clipUrl;
-    if (!url) return;
-    setSource({ url, offset: starts[i] });
-    setTime(0);
-    window.setTimeout(() => void videoRef.current?.play().catch(() => undefined), 0);
+    if (!moments[i].clipUrl) return;
+    const next = at(i);
+    setSource(next);
+    setTime(next.seek);
+    window.setTimeout(() => {
+      const video = videoRef.current;
+      if (!video) return;
+      if (video.readyState > 0) video.currentTime = next.seek;
+      void video.play().catch(() => undefined);
+    }, 0);
   };
 
   if (!moments.length) return <p className="sc-empty">The cut appears here once clips render.</p>;
@@ -315,8 +382,14 @@ function VideoTab({ studio, onReveal }: { studio: StudioView; onReveal: (url: st
       <div className="sc-player">
         {playing ? (
           <video ref={videoRef} key={playing.url} src={playing.url} poster={poster} controls preload="metadata"
+            onLoadedMetadata={(e) => { if (playing.seek) e.currentTarget.currentTime = playing.seek; }}
             onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-            onEnded={() => { if (!source || finalCut) return; const next = moments.findIndex((m, i) => i > moments.findIndex((x) => x.clipUrl === source.url) && m.clipUrl); if (next >= 0) playClip(next); }} />
+            onEnded={() => {
+              if (!source || finalCut) return;
+              const last = moments.map((m) => m.clipUrl).lastIndexOf(source.url);
+              const next = moments.findIndex((m, i) => i > last && m.clipUrl && m.clipUrl !== source.url);
+              if (next >= 0) playClip(next);
+            }} />
         ) : (
           <div className="sc-player-empty">
             {poster ? <img src={poster} alt="" /> : null}
@@ -385,7 +458,7 @@ export function Showcase({ onAddReference }: { onAddReference?: () => void }) {
   const [tab, setTab] = useState<Tab>('project');
   const counts = useMemo(() => studio ? {
     world: studio.cast.length + studio.locations.length + studio.props.length,
-    media: studio.moments.filter((m) => m.frameUrl).length,
+    media: studio.boards?.length ? studio.boards.length : studio.moments.filter((m) => m.frameUrl).length,
     video: studio.moments.filter((m) => m.clipUrl).length + (studio.finalCut ? 1 : 0),
   } : { world: 0, media: 0, video: 0 }, [studio]);
   const reveal = (url: string) => {

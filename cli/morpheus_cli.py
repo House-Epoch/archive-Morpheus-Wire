@@ -157,6 +157,11 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 2
     model_override = ({"providerId": args.test_provider, "modelId": args.test_model,
                        "reasoningEffort": args.test_effort} if all(override_values) else None)
+    if args.authorize_media and os.environ.get("MORPHEUS_DIRECTOR_AGENT") == "1":
+        # The director agent proposes paid media; only the creator's approval card starts it.
+        print("Paid media starts only from the creator's approval in the studio; ask with request_approval.",
+              file=sys.stderr)
+        return 3
     try:
         runner = LocalPipelineRunner(project_dir, outline_model_override=model_override,
                                      media_authorized=bool(args.authorize_media))
@@ -184,8 +189,10 @@ def cmd_run(args: argparse.Namespace) -> int:
                 res = runner.run_stage_scenes(on_progress)
             elif stage == "shots":
                 res = runner.run_stage_shots(on_progress)
+            elif stage == "moodboard":
+                res = asyncio.run(runner.run_moodboard(on_progress, redo=requested))
             elif stage == "references":
-                res = asyncio.run(runner.run_render_references(on_progress))
+                res = asyncio.run(runner.run_render_references(on_progress, redo=requested))
             elif stage == "frames":
                 res = asyncio.run(runner.run_render_frames(on_progress, force=redo_all, redo=redo))
             elif stage == "video":
@@ -335,6 +342,41 @@ def cmd_settings(args: argparse.Namespace) -> int:
             print(f"Updated {key} = {saved_val}")
         return 0
 
+def cmd_boards(args: argparse.Namespace) -> int:
+    """Print the Director Board plan: free, renders nothing."""
+    from dataclasses import asdict
+    from pipeline.directing.director_boards import board_prompt, clip_prompt, clip_seconds, plan_boards
+    from pipeline.directing.story_context import load_story_context
+
+    root = Path(args.project_dir).resolve()
+    context = load_story_context(root)
+    boards = plan_boards(root, context)
+    if args.json:
+        print(json.dumps([{**asdict(b), "clip_seconds": clip_seconds(b), "board_prompt": board_prompt(root, context, b),
+                           "clip_prompt": clip_prompt(root, context, b)} for b in boards], ensure_ascii=False))
+        return 0
+    for b in boards:
+        print(f"{b.id}  {clip_seconds(b)}s  {b.place}  moments {', '.join(b.moments)}  references {len(b.references)}")
+        for shot in b.shots:
+            print(f"    {shot.id} {shot.start:5.1f}-{shot.end:5.1f}s  {shot.size}, {shot.angle}: {shot.action[:90]}")
+    return 0
+
+
+def cmd_swap(args: argparse.Namespace) -> int:
+    """Use the creator's image as a reference plate; list the plates to redo from it."""
+    from pipeline.directing.story_context import load_story_context
+    from pipeline.media.reference_plates import swap_plate
+
+    root = Path(args.project_dir).resolve()
+    try:
+        result = swap_plate(root, load_story_context(root), args.plate_id, Path(args.image).resolve())
+    except (ValueError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"ok": True, **result}))
+    return 0
+
+
 def cmd_prime(args: argparse.Namespace) -> int:
     """Synchronize and assemble the 5 core project documents (agent.md, project_manifest.md, etc.)."""
     from pipeline.context_primer import prepare_project_context
@@ -404,7 +446,26 @@ def cmd_adapters(args: argparse.Namespace) -> int:
             print(f"{res.get('display_name', args.engine)}: {'PASS' if res.get('ok') else 'FAIL'} - {res.get('message')}")
         return 0 if res.get("ok") else 1
 
-    print("Choose an adapters action: test-llm, higgsfield-status, higgsfield-account, higgsfield-routes.", file=sys.stderr)
+    if action == "cli-auth":
+        from core import cli_credentials
+        result = cli_credentials.status()
+        print(json.dumps(result) if args.json else "\n".join(
+            f"{name}: {({True: 'signed in', False: 'not signed in'}).get(info.get('signed_in'), 'unknown')} ({info.get('detail')})"
+            for name, info in result["clis"].items()))
+        return 0
+
+    if action in ("save-credential", "forget-credential"):
+        from core import cli_credentials
+        if action == "save-credential":
+            # The secret arrives on stdin only, never on the command line.
+            cli_credentials.save(args.key, sys.stdin.read())
+        else:
+            cli_credentials.forget(args.key)
+        print(json.dumps({"ok": True, "key": args.key, "store": str(cli_credentials.store_path())}))
+        return 0
+
+    print("Choose an adapters action: test-llm, cli-auth, save-credential, forget-credential, higgsfield-status, "
+          "higgsfield-account, higgsfield-routes.", file=sys.stderr)
     return 1
 
 
@@ -423,6 +484,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_ad_test.add_argument("engine", choices=["grok", "codex", "agy", "claude", "kimi"], help="Engine to test")
     p_ad_test.add_argument("--json", action="store_true", help="Output JSON")
     p_ad_test.set_defaults(func=cmd_adapters)
+
+    p_ad_auth = ad_subs.add_parser("cli-auth", help="Sign-in state of each agent CLI (no secrets)")
+    p_ad_auth.add_argument("--json", action="store_true", help="Output JSON")
+    p_ad_auth.set_defaults(func=cmd_adapters)
+    from core.cli_credentials import KEYS as _CREDENTIAL_KEYS
+    for name, text in (("save-credential", "Save a long-lived CLI credential read from stdin"),
+                       ("forget-credential", "Remove a saved CLI credential")):
+        p_cred = ad_subs.add_parser(name, help=text)
+        p_cred.add_argument("--key", required=True, choices=sorted(_CREDENTIAL_KEYS))
+        p_cred.set_defaults(func=cmd_adapters)
 
     p_ad_higgs = ad_subs.add_parser("higgsfield-status", help="Inspect official Higgsfield CLI without exposing account data")
     p_ad_higgs.add_argument("--live", action="store_true", help="Read-only account connection check; no generation")
@@ -443,6 +514,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_prime.set_defaults(func=cmd_prime)
 
     # Session (launch persistent local CLI inside project directory)
+    p_boards = subparsers.add_parser("boards", help="Show the Director Board plan (free; renders nothing)")
+    p_boards.add_argument("project_dir")
+    p_boards.add_argument("--json", action="store_true", help="Output JSON with board and clip prompts")
+    p_boards.set_defaults(func=cmd_boards)
+
+    p_swap = subparsers.add_parser("swap", help="Use an image as a reference plate and list what to redo")
+    p_swap.add_argument("project_dir")
+    p_swap.add_argument("plate_id", help="Person, place, prop or variant id (e.g. cast_courier, state_courier_wet)")
+    p_swap.add_argument("image", help="Path to the image to use")
+    p_swap.set_defaults(func=cmd_swap)
+
     p_session = subparsers.add_parser("session", help="Launch a local CLI session primed with project active context")
     p_session.add_argument("project_dir", help="Path to project directory")
     p_session.add_argument("--engine", default="agy", choices=["agy", "claude", "codex", "grok", "kimi"], help="Local LLM CLI to drive")
@@ -487,11 +569,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument(
         "--stage",
         required=True,
-        choices=["world", "scenes", "shots", "references", "frames", "video", "voiceover", "stitch", "all"],
+        choices=["world", "scenes", "shots", "moodboard", "references", "frames", "video", "voiceover", "stitch", "all"],
         help="Stage to execute",
     )
     p_run.add_argument("--json", action="store_true", help="Stream progress events as JSON lines")
-    p_run.add_argument("--redo", default="", help="Frames/video: comma-separated moment ids to render again, or 'all'")
+    p_run.add_argument("--redo", default="", help="References, boards or video: comma-separated ids to render again, or 'all'")
     p_run.add_argument("--test-provider", help="Ephemeral Story Atom provider override for a bounded validation run")
     p_run.add_argument("--test-model", help="Exact provider model ID for an ephemeral validation run")
     p_run.add_argument("--test-effort", help="Provider effort for an ephemeral validation run")
@@ -542,6 +624,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Every agent CLI the engine launches signs in as the user, from their saved credentials.
+    from core import cli_credentials
+    cli_credentials.apply()
     parser = build_parser()
     args = parser.parse_args(argv)
     return args.func(args)

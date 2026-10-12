@@ -62,26 +62,24 @@ class LocalPipelineRunner:
     """Synchronous & async execution engine for local project directories."""
 
     def __init__(self, project_dir: Path | str, *, outline_model_override: dict[str, str] | None = None,
-                 frame_director: Any | None = None, video_director: Any | None = None,
-                 media_authorized: bool = False, reference_director: Any | None = None):
+                 media_authorized: bool = False):
         self.project = LocalProject(project_dir)
         if not self.project.exists():
             raise LocalRunnerError(f"Target directory {project_dir} is not an initialized Morpheus project.")
         self.project_dir = self.project.root
         self.outline_model_override = dict(outline_model_override or {})
         self.media_authorized = bool(media_authorized)
-        self.reference_director = reference_director
-        self.frame_director = frame_director
-        self.video_director = video_director
 
     def _prepare_local_execution(self) -> None:
-        """Select local persistence without granting media spending authority."""
+        """Select local persistence; open the media gate only for a stage the creator approved."""
         os.environ["MORPHEUSWIRE_LOCAL_PIPELINE_EXECUTION"] = "1"
+        if self.media_authorized:
+            # Approval arrives as --authorize-media for this one stage process; the adapter checks it.
+            os.environ["MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED"] = "1"
 
     def _require_local_media_authorization(self) -> None:
-        # Local OAuth is account connectivity, not approval to spend. The
-        # legacy handlers can fall back to paid APIs, so do not invoke them
-        # before there is an explicit local request/budget/receipt contract.
+        # Signing in to Higgsfield is account connectivity, not approval to
+        # spend: every paid stage needs the creator's explicit go-ahead.
         raise LocalRunnerError(
             "Local media submission is unavailable: Higgsfield account sign-in "
             "does not authorize paid generation. No provider job was submitted."
@@ -113,8 +111,8 @@ class LocalPipelineRunner:
             "context_sha256": story_digest(source_value),
             "chronology_ids": [str(event.get("cid") or "") for event in context.events],
             "chronology_sequences": [int(event.get("seq") or index) for index, event in enumerate(context.events, 1)],
-            "frame_director": {"status": "ready", "provider": "unconfigured_local_media"},
-            "video_director": {"status": "blocked_until_frames", "provider": "unconfigured_local_media"},
+            "frame_director": {"status": "ready", "provider": "higgsfield_cli"},
+            "video_director": {"status": "blocked_until_frames", "provider": "higgsfield_cli"},
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
         LocalMediaLedger(self.project_dir).bind_handoff(receipt["context_sha256"])
@@ -304,96 +302,90 @@ class LocalPipelineRunner:
             progress_callback("Morpheus Frame Director checkpoint ready; Story Atom shot waves skipped.", 65)
         return {"ok": True, "stage": "shots", **details, "summary": self.project.get_summary()}
 
-    async def run_render_references(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
-        """Generate Story Atom references before Frame Director dispatch."""
+    async def run_moodboard(self, progress_callback: Optional[Callable[[str, int], None]] = None,
+                            redo: Optional[set[str]] = None) -> Dict[str, Any]:
+        """The media-style moodboard skill: a stamped STYLE REFERENCE grid every later render borrows from."""
         self._prepare_local_execution()
-        if self.reference_director is None:
+        if not self.media_authorized:
+            self._require_local_media_authorization()
+        import asyncio as _asyncio
+        from pipeline.directing.story_text import project_look
+        from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
+        from pipeline.media.moodboard import render_moodboard
+
+        manifest = self.project.get_manifest()
+        context = (manifest.meta or {}).get("conversation_context") or {}
+        result = await _asyncio.to_thread(
+            render_moodboard, self.project_dir, HiggsfieldCLIAdapter(), style=manifest.media_style or "live_clear",
+            look=project_look(self.project_dir), premise=str(context.get("premise") or manifest.name),
+            redo=bool(redo), progress=progress_callback)
+        return {"ok": True, "stage": "moodboard", **result}
+
+    async def run_render_references(self, progress_callback: Optional[Callable[[str, int], None]] = None,
+                                    redo: Optional[set[str]] = None) -> Dict[str, Any]:
+        """The generate-references skill: every missing plate, deterministically (pipeline/media/reference_plates.py)."""
+        self._prepare_local_execution()
+        if not self.media_authorized:
             self._require_local_media_authorization()
         if self.project.get_manifest().phases.get("world", {}).get("status") != "completed":
             raise LocalRunnerError("Reference generation requires completed Story Atom authoring.")
-        result = await self.reference_director.run(progress_callback=progress_callback)
+        import asyncio as _asyncio
+        from pipeline.directing.story_context import save_story_context
+        from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
+        from pipeline.media.reference_plates import plate, render_plates
+
+        context = load_story_context(self.project_dir)
+        result = await _asyncio.to_thread(render_plates, self.project_dir, context, HiggsfieldCLIAdapter(),
+                                          redo=redo or (), progress=progress_callback)
+        # Point the story context at each entity's first image for every downstream reader.
+        for kind, items in (("cast", context.cast), ("props", context.props), ("locations", context.locations)):
+            for cid, info in items.items():
+                if plate(self.project_dir, kind, cid).is_file():
+                    info["reference_image"] = plate(self.project_dir, kind, cid).relative_to(self.project_dir).as_posix()
+        save_story_context(self.project_dir, context)
+        from pipeline.context_primer import ensure_reference_catalog_pdf
+        ensure_reference_catalog_pdf(self.project_dir)
+        if result["failed"] and not result["made"] and not result["kept"]:
+            raise LocalRunnerError("No reference could be rendered: " + result["failed"][0]["error"])
         self.project.update_phase("media", "references_completed", details={"references": result})
         return {"ok": True, "stage": "references", **result}
 
-    async def run_render_frames(
-        self,
-        progress_callback: Optional[Callable[[str, int], None]] = None,
-        force: bool = False,
-        redo: Optional[set[str]] = None,
-    ) -> Dict[str, Any]:
-        """Run Morpheus Frame Director after CHR, or record a truthful block."""
-        self._prepare_local_execution()
-        if self.project.get_manifest().phases.get("shots", {}).get("status") != "handoff_ready":
-            raise LocalRunnerError("Frame Director requires the Morpheus CHR handoff checkpoint first.")
-        self._verify_handoff_current()
-        handoff = {"handoff_path": str(self.project_dir / "morpheus_director_handoff.json"),
-                   "handoff": self._verify_handoff_current()}
-        if self.frame_director is None:
-            receipt = self._persist_director_execution(
-                "frame_director", "blocked",
-                reason="No local non-paid frame provider is configured; no provider job was submitted.",
-                handoff_path=handoff["handoff_path"],
-            )
-            self.project.update_phase("media", "blocked", details={"frame_director": receipt})
-            raise LocalRunnerError("Frame Director unavailable: no local non-paid media provider is configured. No provider job was submitted.")
-        frame_operation = "generate_cinematic_frame"
-        frame_reason = "CHR is complete; generate the first cinematic still from Story Context and authored dialogue before video."
-        report = await self.frame_director.run(
-            progress_callback=progress_callback, force=force, redo=redo,
-            operation=frame_operation, tool_call_reason=frame_reason,
-        )
-        result = report.to_dict() if hasattr(report, "to_dict") else dict(report)
-        receipt = self._persist_director_execution(
-            "frame_director", "completed", handoff_path=handoff["handoff_path"], result=result,
-            operation=frame_operation,
-            tool_call_reason=frame_reason,
-        )
-        self.project.update_phase("media", "frames_completed", details={"frame_director": receipt})
-        return {"ok": True, "stage": "frames", "director": "frame", "receipt": receipt}
+    async def run_render_frames(self, progress_callback: Optional[Callable[[str, int], None]] = None,
+                                force: bool = False, redo: Optional[set[str]] = None) -> Dict[str, Any]:
+        """The storyboard skill: one Director Board per contained clip, its six frames cut out as cells."""
+        return await self._run_boards_stage("frames", "render_boards", progress_callback, redo)
 
-    async def run_render_video(
-        self,
-        progress_callback: Optional[Callable[[str, int], None]] = None,
-        force: bool = False,
-        redo: Optional[set[str]] = None,
-    ) -> Dict[str, Any]:
-        """Run Morpheus Video Director after accepted Frame Director output."""
+    async def run_render_video(self, progress_callback: Optional[Callable[[str, int], None]] = None,
+                               force: bool = False, redo: Optional[set[str]] = None) -> Dict[str, Any]:
+        """The video skill: one Seedance clip per Director Board, led by the board."""
+        return await self._run_boards_stage("video", "render_clips", progress_callback, redo)
+
+    async def _run_boards_stage(self, stage: str, operation: str, progress_callback: Optional[Callable[[str, int], None]],
+                                redo: Optional[set[str]]) -> Dict[str, Any]:
         self._prepare_local_execution()
+        if not self.media_authorized:
+            self._require_local_media_authorization()
+        if self.project.get_manifest().phases.get("shots", {}).get("status") != "handoff_ready":
+            raise LocalRunnerError("Director Boards need the story's shot checkpoint first.")
+        handoff_path = str(self.project_dir / "morpheus_director_handoff.json")
         self._verify_handoff_current()
-        execution_path = self.project_dir / "morpheus_director_execution.json"
-        if not execution_path.is_file():
-            raise LocalRunnerError("Video Director requires a completed Frame Director dispatch first.")
-        try:
-            execution = json.loads(execution_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise LocalRunnerError("Video Director receipt is unreadable; refusing an unordered dispatch.") from exc
-        frame_receipt = (execution.get("stages") or {}).get("frame_director") or {}
-        if frame_receipt.get("status") != "completed":
-            raise LocalRunnerError("Video Director requires completed Frame Director output; no provider job was submitted.")
-        handoff = {"handoff_path": str(self.project_dir / "morpheus_director_handoff.json"),
-                   "handoff": self._verify_handoff_current()}
-        if self.video_director is None:
-            receipt = self._persist_director_execution(
-                "video_director", "blocked",
-                reason="No local non-paid video provider is configured; no provider job was submitted.",
-                handoff_path=handoff["handoff_path"], prior_stage="frame_director",
-            )
-            self.project.update_phase("media", "blocked", details={"video_director": receipt})
-            raise LocalRunnerError("Video Director unavailable: no local non-paid media provider is configured. No provider job was submitted.")
-        video_operation = "generate_dialogue_video"
-        video_reason = "Frame Director completed a durable still; use it as the grounded start image for the Video Director."
-        report = await self.video_director.run(
-            progress_callback=progress_callback, force=force, redo=redo,
-            operation=video_operation, tool_call_reason=video_reason,
-        )
-        result = report.to_dict() if hasattr(report, "to_dict") else dict(report)
-        receipt = self._persist_director_execution(
-            "video_director", "completed", handoff_path=handoff["handoff_path"], prior_stage="frame_director", result=result,
-            operation=video_operation,
-            tool_call_reason=video_reason,
-        )
-        self.project.update_phase("media", "video_completed", details={"video_director": receipt})
-        return {"ok": True, "stage": "video", "director": "video", "receipt": receipt}
+        import asyncio as _asyncio
+        from pipeline.directing import director_boards
+        from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
+
+        context = load_story_context(self.project_dir)
+        result = await _asyncio.to_thread(getattr(director_boards, operation), self.project_dir, context,
+                                          HiggsfieldCLIAdapter(), redo=redo or (), progress=progress_callback)
+        if stage == "frames":
+            from pipeline.context_primer import ensure_storyboard_pdf
+            ensure_storyboard_pdf(self.project_dir)
+        if result["failed"] and not result["made"] and not result["kept"]:
+            raise LocalRunnerError(f"No {stage} could be rendered: " + result["failed"][0]["error"])
+        director = "frame_director" if stage == "frames" else "video_director"
+        receipt = self._persist_director_execution(director, "completed", handoff_path=handoff_path, result=result,
+                                                   operation=operation)
+        self.project.update_phase("media", f"{stage}_completed", details={director: receipt})
+        return {"ok": True, "stage": stage, **result}
 
     def run_stitch_video(self, output_name: str = "final_film.mp4", progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
         """Stitch all rendered clips in the project into a single deliverable MP4."""
@@ -494,14 +486,15 @@ class LocalPipelineRunner:
         return {"ok": True, "track": result["track"], "model": result["model"], "quoted_credits": result["quoted_credits"]}
 
     async def run_full_pipeline(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
-        """Run the ordered local Story Atom -> references -> directors sequence."""
-        if self.reference_director is None or self.frame_director is None or self.video_director is None:
+        """Run the ordered sequence: story, moodboard, references, Director Boards, clips."""
+        if not self.media_authorized:
             self._require_local_media_authorization()
         if self.project.get_manifest().phases.get("world", {}).get("status") != "completed":
             self.run_stage_world(progress_callback)
         self.run_stage_scenes(progress_callback)
         self.run_stage_shots(progress_callback)
+        moodboard = await self.run_moodboard(progress_callback)
         references = await self.run_render_references(progress_callback)
         frames = await self.run_render_frames(progress_callback)
         video = await self.run_render_video(progress_callback)
-        return {"ok": True, "stage": "all", "references": references, "frames": frames, "video": video}
+        return {"ok": True, "stage": "all", "moodboard": moodboard, "references": references, "frames": frames, "video": video}

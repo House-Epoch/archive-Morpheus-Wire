@@ -99,22 +99,38 @@ def test_errors_are_not_sent_back_as_context(project: Path) -> None:
 
 
 def test_provider_commands_carry_model_and_effort() -> None:
+    root = Path("D:/films/neon")
     claude = chat.PROVIDERS["claude"]
-    cmd, stdin = chat.provider_command(claude, "claude", "claude-opus-5-5", "high", "PROMPT", [])
+    cmd, stdin = chat.provider_command(claude, "claude", "claude-opus-5-5", "high", "PROMPT", [], root)
     assert stdin == "PROMPT" and "PROMPT" not in cmd
     assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5"
     assert cmd[cmd.index("--effort") + 1] == "high"
     assert "--strict-mcp-config" in cmd
 
     codex = chat.PROVIDERS["codex"]
-    cmd, stdin = chat.provider_command(codex, "codex", "gpt-6.1-sol", "low", "PROMPT", [Path("a.png")])
+    cmd, stdin = chat.provider_command(codex, "codex", "gpt-6.1-sol", "low", "PROMPT", [Path("a.png")], root)
     assert cmd[-1] == "-" and stdin == "PROMPT"
     assert 'model_reasoning_effort="low"' in cmd
     assert cmd[cmd.index("-i") + 1] == "a.png"
 
     agy = chat.PROVIDERS["agy"]
-    cmd, stdin = chat.provider_command(agy, "agy", "gemini-3.8-flash", "high", "PROMPT", [])
+    cmd, stdin = chat.provider_command(agy, "agy", "gemini-3.8-flash", "high", "PROMPT", [], root)
     assert stdin is None and cmd[cmd.index("--model") + 1] == "gemini-3.8-flash-high"
+
+
+def test_every_agent_works_in_the_project_folder_but_cannot_start_paid_media() -> None:
+    root = Path("D:/films/neon")
+    commands = {pid: chat.provider_command(provider, pid, "", "", "PROMPT", [], root)[0]
+                for pid, provider in chat.PROVIDERS.items()}
+    claude = commands["claude"]
+    assert claude[claude.index("--permission-mode") + 1] == "acceptEdits"
+    assert {"Write", "Edit", "Bash"} <= set(claude) and "Bash(higgsfield:*)" in claude
+    assert commands["codex"][commands["codex"].index("--sandbox") + 1] in ("workspace-write", "danger-full-access")
+    assert commands["codex"][commands["codex"].index("-C") + 1] == str(root)
+    assert commands["agy"][commands["agy"].index("--mode") + 1] == "accept-edits"
+    grok = commands["grok"]
+    assert grok[grok.index("--cwd") + 1] == str(root) and "Bash(higgsfield:*)" in grok
+    assert "--yolo" in commands["kimi"]
 
 
 def test_effort_mapping() -> None:
@@ -192,9 +208,9 @@ def test_context_names_entities_and_lists_story_moments(project: Path) -> None:
     context = chat.project_context(project)
     assert "Cast: The Courier — A runner" in context
     assert "chr_0001: The Courier runs through the market past the stall 1" in context
-    (project / "cast" / "composites").mkdir(parents=True)
-    (project / "cast" / "composites" / "cast_courier_ref.png").write_bytes(b"png")
-    assert "cast_images=1" in chat.project_context(project)
+    (project / "references" / "cast").mkdir(parents=True)
+    (project / "references" / "cast" / "cast_courier.png").write_bytes(b"png")
+    assert "cast_plates=1" in chat.project_context(project)
 
 
 def test_set_cut_keeps_existing_moments_in_story_order(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -269,10 +285,15 @@ def test_first_dropped_song_becomes_track_a1(project: Path, monkeypatch: pytest.
     assert len(calls) == 1
 
 
-def test_director_prompt_states_cover_style_and_continuity(project: Path) -> None:
-    prompt = chat.system_prompt()
-    assert "generate_cover" in prompt
-    assert "media-style sentence" in prompt
+def test_every_turn_is_primed_with_the_contract_and_the_manifest(project: Path) -> None:
+    chat.record(project, "user", "hello")
+    prompt = chat.build_prompt(project, chat.history(project), chat.STDIN_CONTEXT_CHARS)
+    assert "the creator's co-director" in prompt and "generate_cover" in prompt
+    assert (project / "agent.md").is_file() and (project / "project_manifest.md").is_file()
+    assert "Creator: hello" in prompt
+    # A command-line prompt points the agent at the files instead of carrying them.
+    short = chat.build_prompt(project, chat.history(project), chat.ARGV_CONTEXT_CHARS)
+    assert "read `agent.md`" in short and "Creator: hello" in short and len(short) <= chat.ARGV_CONTEXT_CHARS
     context = chat.project_context(project)
     assert "Media style prefix" in context
     assert "Movie cover:" in context
@@ -287,3 +308,15 @@ def test_brief_records_the_agreed_running_time(project: Path, monkeypatch: pytes
     assert valid == [{"type": "update_brief", "duration_sec": 20.0}]
     chat.apply_brief(project, valid[0])
     assert agreed_video_duration_seconds(project) == 20.0
+
+
+def test_a_direct_higgsfield_call_from_the_agent_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+    import subprocess
+
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    guard = chat.paid_media_guard()
+    name = "higgsfield.cmd" if os.name == "nt" else "higgsfield"
+    result = subprocess.run([str(guard / name), "generate", "create", "seedance_2_5"], capture_output=True, text=True)
+    assert result.returncode == 3 and "request_approval" in result.stderr

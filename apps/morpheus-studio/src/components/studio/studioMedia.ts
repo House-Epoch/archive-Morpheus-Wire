@@ -11,6 +11,7 @@ export function studioMedia(studio: StudioView | null | undefined): Map<string, 
   studio.cast.forEach((e) => add({ type: 'cast', id: e.id, name: e.name }, e.imageUrl));
   studio.locations.forEach((e) => add({ type: 'location', id: e.id, name: e.name }, e.imageUrl, e.tourUrl || e.imageUrl));
   studio.props.forEach((e) => add({ type: 'prop', id: e.id, name: e.name }, e.imageUrl));
+  studio.boards?.forEach((b) => add({ type: 'storyboard', id: `board:${b.id}`, name: `Board ${b.index}` }, b.imageUrl));
   studio.moments.forEach((m) => {
     if (m.frameUrl) add({ type: 'storyboard', id: `frame:${m.id}`, name: `Frame ${m.seq}` }, m.frameUrl);
     if (m.clipUrl) add({ type: 'frame', id: `clip:${m.id}`, name: `Clip ${m.seq}` }, m.frameUrl, m.clipUrl);
@@ -36,11 +37,12 @@ export function clock(seconds: number): string {
 }
 
 /** Which finished stage a chat activity line reports, if it made media worth showing. */
-export type ResultKind = 'world' | 'frames' | 'clips' | 'film';
+export type ResultKind = 'style' | 'world' | 'frames' | 'clips' | 'film';
 
 export function resultKind(content: string): ResultKind | null {
-  if (content.startsWith('Cast & location images finished')) return 'world';
-  if (content.startsWith('Storyboard frames finished')) return 'frames';
+  if (content.startsWith('Style moodboard finished')) return 'style';
+  if (content.startsWith('Reference plates finished') || content.startsWith('Cast & location images finished')) return 'world';
+  if (content.startsWith('Director Boards finished') || content.startsWith('Storyboard frames finished')) return 'frames';
   if (content.startsWith('Video finished')) return 'clips';
   if (content.startsWith('Final cut finished')) return 'film';
   return null;

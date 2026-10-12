@@ -283,6 +283,43 @@ class HiggsfieldCLIAdapter:
         ledger.reserve(job_key, handoff_sha256=handoff, quote=quote)
         return ledger, float(quote)
 
+    def render_image(self, *, model: str, prompt: str, destination: Path, job_key: str,
+                     references: list[Path] | tuple[Path, ...] = (), extra_args: list[str] | None = None,
+                     fallback: str | None = None, fallback_args: list[str] | None = None) -> Path:
+        """One image through the CLI: reserve on the ledger, render, save, receipt. Tries `fallback` once."""
+        attempts = [(model, list(extra_args or []))] + ([(fallback, list(fallback_args or []))] if fallback else [])
+        last: Exception | None = None
+        for attempt_model, args in attempts:
+            ledger, quote = self._prepare_submission(model=attempt_model, prompt=prompt, extra_args=args,
+                                                     destination=destination, job_key=job_key)
+            try:
+                payload = self._create_image_job(model=attempt_model, prompt=prompt, references=list(references), extra_args=args)
+                path = self._persist_result(payload["_result_url"], destination)
+                self._complete_submission(ledger, job_key, path, quote, {"kind": job_key.split(":", 1)[0], "model": attempt_model})
+                return path
+            except Exception as exc:  # noqa: BLE001 - one fallback model, then report
+                ledger.fail(job_key=job_key, error=str(exc))
+                last = exc
+        raise RuntimeError(f"{job_key} could not be rendered: {last}")
+
+    def render_video(self, *, prompt: str, destination: Path, job_key: str, references: list[Path] | tuple[Path, ...],
+                     duration: int) -> Path:
+        """One Seedance omni-reference clip: the references in order (the Director Board first), 480p economy."""
+        model = os.getenv("MORPHEUS_HIGGSFIELD_VIDEO_MODEL", "seedance_2_5")
+        args = ["--resolution", "480p", "--bitrate_mode", "standard", "--duration", str(int(duration)), "--mode", "omni_reference"]
+        for reference in list(dict.fromkeys(references))[:SEEDANCE_MAX_REFERENCES]:
+            args += ["--image-references", str(reference)]
+        ledger, quote = self._prepare_submission(model=model, prompt=prompt, extra_args=args, destination=destination,
+                                                 job_key=job_key, duration_seconds=int(duration))
+        try:
+            payload = self._create_video_job(model=model, prompt=prompt, extra_args=args)
+            path = self._persist_result(payload["_result_url"], destination)
+            self._complete_submission(ledger, job_key, path, quote, {"kind": "video", "model": model})
+            return path
+        except Exception as exc:
+            ledger.fail(job_key=job_key, error=str(exc))
+            raise
+
     @staticmethod
     def _complete_submission(ledger: LocalMediaLedger, job_key: str, artifact: Path, quote: float, metadata: dict[str, Any]) -> None:
         ledger.checkpoint(job_key, artifact=artifact, metadata={"quoted_credits": quote, **metadata})
