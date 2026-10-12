@@ -18,7 +18,6 @@ ALLOWED_TRACKED_TOP_LEVEL = {
     ".github",
     ".gitignore",
     ".ignore",
-    ".gitmodules",
     ".pre-commit-config.yaml",
     ".vscode",
     "LICENSE",

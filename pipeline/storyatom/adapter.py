@@ -970,7 +970,7 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         vendor = vendors_root(self.app_dir) / STORY_SUBMODULE
         package_init = vendor / "storyatom" / "__init__.py"
         if not package_init.is_file():
-            hint = "run `git submodule update --init` to fetch the vendored storyatom package" if not submodule_initialized(vendor) else "storyatom package directory is incomplete"
+            hint = "the vendored Story Atom copy is missing from this checkout" if not submodule_initialized(vendor) else "storyatom package directory is incomplete"
             raise StoryAtomUnavailableError(f"vendors/{STORY_SUBMODULE} is not initialized at {vendor}; {hint}")
         return vendor
 

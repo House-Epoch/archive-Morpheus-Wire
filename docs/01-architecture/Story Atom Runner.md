@@ -28,9 +28,8 @@ This file keeps only the standing contract.
   records `danger-full-access` with approval policy `never`; the Codex process
   starts in the selected local project directory. These flags affect that CLI
   process only and do not change machine-wide Codex settings.
-- The submodule is `vendors/story_atom` (see `.gitmodules`). If
-  `vendors/story_atom/storyatom/__init__.py` is missing, run
-  `git submodule update --init`.
+- Story Atom is vendored as plain files in `vendors/story_atom`, tracked and edited in
+  this repository; there is no submodule and nothing is pushed to the Story Atom repo.
 
 ## Semantic authority
 
@@ -55,10 +54,11 @@ This file keeps only the standing contract.
 
 ## Pin discipline
 
-- `vendors/STORY_ATOM_REF` owns the authored pin; `core/vendor_pins.py` verifies
-  it against the submodule. Bump it with
-  `scripts/bump_story_atom.py`, run the storyatom adapter/readiness tests,
-  and record what changed in the commit message.
+- `vendors/STORY_ATOM_REF` records the upstream Story Atom commit the vendored copy
+  started from, and `vendors/story_atom/.story_atom_ref` stamps the same commit so
+  `core/vendor_pins.py` reports the copy as aligned. Morpheus changes to the vendor are
+  ordinary commits here. To take newer upstream work, copy it in, update both files to
+  the new upstream commit, and run the storyatom adapter and readiness tests.
 - The current local Codex transport extension changes only
   `storyatom/config.py` and `storyatom/llm/client.py` in the checked-out vendor.
   It is an uncommitted working-tree patch against the existing pin, adapted

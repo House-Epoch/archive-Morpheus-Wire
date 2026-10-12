@@ -24,8 +24,8 @@ POLICY = VENDOR / "storyatom" / "policy.py"
 _SKIP = pytest.mark.skipif(
     not POLICY.is_file(),
     reason=(
-        "vendors/story_atom is not checked out; run "
-        "`git submodule update --init` to exercise this contract."
+        "vendors/story_atom/storyatom/policy.py is missing; the vendored "
+        "Story Atom copy is incomplete."
     ),
 )
 

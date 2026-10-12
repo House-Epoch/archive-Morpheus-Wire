@@ -1,12 +1,9 @@
-"""Vendor submodule pin verification (filesystem-only).
+"""Vendored Story Atom pin verification (filesystem-only).
 
-``vendors/`` holds git submodules that track a dedicated ``morpheus`` branch
-on each upstream repository (see ``.gitmodules`` and ``docs/01-architecture/Story Atom Runner.md``).
-Runtime code never imports from ``vendors/``: story-atom supplies
-the directing shape encoded natively in ``pipeline/ensemble/spec.py``. The
-submodules exist so vendor code pins and updates independently in git, and so
-the terminal testbed can prove the runtime boundary matches the pinned vendor
-commit.
+``vendors/story_atom`` is a plain copy of Story Atom, tracked and edited in this
+repository (no submodule). ``vendors/STORY_ATOM_REF`` records the upstream commit
+the copy started from, and ``vendors/story_atom/.story_atom_ref`` stamps it, so
+the runner can tell a known copy from a stale or partial one.
 
 Every probe here is a pure filesystem read — no git subprocess, no network —
 so the checks remain valid for offline unit tests that block all

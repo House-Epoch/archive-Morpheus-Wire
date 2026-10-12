@@ -1,4 +1,0 @@
-[submodule "vendors/story_atom"]
-	path = vendors/story_atom
-	url = https://github.com/House-Epoch/story-atom.git
-	branch = main
