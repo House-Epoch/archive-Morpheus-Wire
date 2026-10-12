@@ -84,6 +84,48 @@ def test_generate_project_manifest_md(sample_project: Path) -> None:
     assert (sample_project / "project_manifest.md").is_file()
 
 
+def test_manifest_lists_variants_dialogue_and_wave_provenance(tmp_path: Path) -> None:
+    proj_dir = tmp_path / "manifest_variants_project"
+    LocalProject.initialize(
+        target_dir=proj_dir,
+        name="Variant Story",
+        scope="trailer",
+        media_style="live_action",
+        aspect_ratio="16:9",
+    )
+    story_ctx = {
+        "cast": {"cast_courier": {"name": "The Courier", "cid": "cast_courier",
+                                  "description": "A quiet fixer",
+                                  "reference_image": "references/cast/cast_courier.png"}},
+        "locations": {}, "props": {},
+        "events": [{"cid": "chr_0002", "line": "The courier unlatches the jig."}],
+        "variants": {
+            "state_courier_wet": {"cid": "state_courier_wet", "kind": "wardrobe_state",
+                                  "owner": "cast_courier", "name": "rain-soaked",
+                                  "applies": ["chr_0002"]},
+            "subloc_market_stall": {"cid": "subloc_market_stall", "kind": "sublocation",
+                                    "owner": "loc_market", "name": "the voice stall", "applies": []},
+        },
+        "dialogue": [
+            {"cid": "dlg_0001", "kind": "dialogue", "speaker_id": "cast_courier",
+             "speaker_name": "The Courier", "text": "Keep your voice down.",
+             "delivery": "low, urgent", "tone": "", "on_screen": True, "moments": ["chr_0002"]},
+        ],
+    }
+    (proj_dir / "story_context.json").write_text(json.dumps(story_ctx, indent=2), encoding="utf-8")
+
+    content = generate_project_manifest_md(proj_dir)
+    assert "## Variants (authored by waves ≤3.5)" in content
+    assert "Wardrobe / condition states (1)" in content
+    assert "`state_courier_wet` of `cast_courier` — rain-soaked; applies: chr_0002" in content
+    assert "Sublocations (1)" in content
+    assert "## Dialogue Roster (1 lines)" in content
+    assert "**The Courier** (on screen, low, urgent) @ chr_0002" in content
+    assert "## Wave Provenance (world stage: Story Atom waves 0.5–3.5)" in content
+    # Cast entries point at their plates.
+    assert "ref: `references/cast/cast_courier.png`" in content
+
+
 def test_storyboard_pdf_generation(sample_project: Path) -> None:
     pdf_path = ensure_storyboard_pdf(sample_project)
     assert pdf_path is not None
