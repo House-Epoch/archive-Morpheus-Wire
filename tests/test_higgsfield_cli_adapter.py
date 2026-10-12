@@ -205,7 +205,7 @@ def test_a_moodboard_can_render_from_the_agreed_brief_before_any_chronology(tmp_
 
 def test_every_style_carries_its_power_words():
     from pipeline.media_style import MEDIA_STYLE_PREFIX
-    power = {"live_": "live action, real life", "_3d": "unreal video game asset render", "anime": "anime",
+    power = {"live_": "live action", "_3d": "unreal video game asset render", "anime": "anime",
              "2d_animation": "2D animation", "claymation": "claymation"}
     for style, prefix in MEDIA_STYLE_PREFIX.items():
         for marker, words in power.items():

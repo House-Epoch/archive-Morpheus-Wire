@@ -16,8 +16,8 @@ first image with GPT Image 2.5 so the likeness holds. Layout under
     props/<mode_id>.png           modes (docked, active, ...), from the base
     locations/<loc_id>.png        wide establishing plate
     locations/<subloc_id>.png     places inside it, from its plate
-    locations/<loc_id>_tour.png   3x3 shot spectrum, from its plate
-    locations/views/<loc_id>_<row>_<angle>.png   the tour's nine cells
+    locations/<loc_id>_tour.png   2x3 degree-view tour (21:9), from its plate
+    locations/views/<loc_id>_<rad|orb>_<bearing>.png   the tour's six views
     style/moodboard.png           the STYLE REFERENCE grid (moodboard skill)
     notes.json                    the director's notes per plate id, added to that plate's prompt
 
@@ -40,14 +40,13 @@ from pipeline.media.reference_prompts import (
     location_prompt,
     location_tour_prompt,
     plate_style,
+    tour_cells,
     prop_prompt,
 )
 from pipeline.media.reference_tagger import stamp_reference_label
 from pipeline.media_style import resolve_media_style_prefix
 
 NAME_TAG = ", top right corner, black text, written in apostrophes, '{name}', with white background label"
-TOUR_ROWS = ("wide", "medium", "close")
-TOUR_ANGLES = ("high", "eye", "low")
 STYLE_NOTE = ("The image stamped STYLE REFERENCE is a palette, light and texture guide only: "
               "never copy its content or its stamp.")
 
@@ -63,9 +62,13 @@ def tour(root: Path, location_id: str) -> Path:
 
 
 def tour_views(root: Path, location_id: str) -> list[Path]:
-    return [root / "references" / "locations" / "views" / f"{location_id}_{row}_{angle}.png"
-            for row in TOUR_ROWS for angle in TOUR_ANGLES]
+    """The tour's six cut views on disk, in bearing order."""
+    views = root / "references" / "locations" / "views"
+    return sorted(views.glob(f"{location_id}_rad_*.png")) + sorted(views.glob(f"{location_id}_orb_*.png"))
 
+
+def _tour_targets(root: Path, location_id: str, view_ids: list[str]) -> list[Path]:
+    return [root / "references" / "locations" / "views" / f"{location_id}_{view_id}.png" for view_id in view_ids]
 
 def moodboard(root: Path) -> Path:
     return root / "references" / "style" / "moodboard.png"
@@ -139,16 +142,17 @@ def _edit_args(ratio: str) -> list[str]:
     return ["--variant", "flare", "--aspect_ratio", ratio, "--quality", "medium"]
 
 
-def _cut_tour(location_id: str, root: Path) -> Callable[[Path], None]:
+def _cut_tour(location_id: str, root: Path, view_ids: list[str]) -> Callable[[Path], None]:
+    """Cut the 2x3 tour sheet into its six views, row-major, named by bearing."""
     def cut(grid_path: Path) -> None:
         from PIL import Image
 
         image = Image.open(grid_path)
         width, height = image.size
-        for index, target in enumerate(tour_views(root, location_id)):
+        for index, target in enumerate(_tour_targets(root, location_id, view_ids)):
             row, col = divmod(index, 3)
             target.parent.mkdir(parents=True, exist_ok=True)
-            image.crop((col * width // 3, row * height // 3, (col + 1) * width // 3, (row + 1) * height // 3)).save(target)
+            image.crop((col * width // 3, row * height // 2, (col + 1) * width // 3, (row + 1) * height // 2)).save(target)
     return cut
 
 
@@ -236,10 +240,11 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
                 prompt=location_prompt(style, sub, note=direction.get(sub_id, ""), parent=name,
                                        parent_description=str(location.get("description") or "")),
                 label=str(sub.get("name") or name)))
+        view_ids = [view_id for view_id, _ in tour_cells(location)]
         plates.append(Plate(
             key=f"tour:{cid}", kind="locations", cid=f"{cid}_tour", path=tour(root, cid), model=GPT,
-            args=_edit_args("1:1"), fallback=NANO, fallback_args=["--aspect_ratio", "1:1"], base=base,
-            after=_cut_tour(cid, root), prompt=location_tour_prompt(style, name), label=name))
+            args=_edit_args("21:9"), fallback=NANO, fallback_args=["--aspect_ratio", "21:9"], base=base,
+            after=_cut_tour(cid, root, view_ids), prompt=location_tour_prompt(style, location), label=name))
     return plates
 
 

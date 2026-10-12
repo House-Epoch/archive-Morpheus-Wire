@@ -14,8 +14,8 @@ references/
 ├── locations/
 │   ├── loc_night_market.png             # wide establishing plate, 16:9
 │   ├── subloc_night_market_voice_stall.png
-│   ├── loc_night_market_tour.png        # 3×3 shot-spectrum sheet
-│   └── views/loc_night_market_<wide|medium|close>_<high|eye|low>.png
+│   ├── loc_night_market_tour.png        # 2×3 degree-view tour, 21:9
+│   └── views/loc_night_market_<rad|orb>_<000|060|120|180|240|300>.png
 ├── style/moodboard.png                  # from media_style_moodboard
 ├── notes.json                           # you write it: {"cast_old_keeper": "navy wool coat"}, added to that plate's prompt
 ├── dropbox/                             # the creator's dropped files

@@ -1,6 +1,6 @@
 ---
 name: generate_references
-description: Render every reference plate the story needs, once and deterministically: people with their ages and wardrobe states, props with their modes, places with their sublocations and a shot-spectrum tour.
+description: Render every reference plate the story needs, once and deterministically: people with their ages and wardrobe states, props with their modes, places with their sublocations and a six-view tour.
 ---
 
 # Reference plates
@@ -25,8 +25,8 @@ To remake chosen plates after feedback: `"redo": ["cast_courier", "state_courier
   - ages (`age_*`) and wardrobe or condition states (`state_*`) of a person;
   - modes of a prop (`mode_*`: docked, active, broken…);
   - places inside a place (`subloc_*`);
-  - each place's **shot-spectrum tour**: one 3×3 sheet (rows wide, medium, close; columns high, eye, low), cut into
-    nine views.
+  - each place's **tour**: its six authored 60° views (radial or orbital) on one 21:9 2×3 sheet, cut into six
+    views named by bearing.
 - **People base plates are identity plates** (safe undergarments, neutral pose); wardrobe comes from
   their state plates.
 - **Name tags.** After rendering, Morpheus stamps a deterministic text label on cast, prop, location, and

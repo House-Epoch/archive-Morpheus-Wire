@@ -125,7 +125,8 @@ def test_a_creators_photo_becomes_the_plate_and_lists_what_to_redo(tmp_path: Pat
 def test_plates_follow_the_sep_1_program_style_then_lead_then_graph(tmp_path: Path) -> None:
     """Each plate: the style's plate sentence, the role's lead instruction, then the authored fields."""
     from pipeline.media.reference_plates import plan_plates
-    from pipeline.media.reference_prompts import CAST_BASE_LEAD, LOCATION_LEAD, PLATE_STYLE, PROP_LEAD
+    from pipeline.media.reference_prompts import CAST_BASE_LEAD, LOCATION_LEAD, PROP_LEAD
+    from pipeline.media_style import MEDIA_STYLE_PREFIX
 
     nodes = {
         "spc_human": {"name": "human", "general": "an ordinary adult human", "female": "a female human body"},
@@ -142,7 +143,7 @@ def test_plates_follow_the_sep_1_program_style_then_lead_then_graph(tmp_path: Pa
     ctx.locations = {"loc_dock": {"cid": "loc_dock", "name": "the dry dock", "description": "a recessed concrete chamber",
                                   "orbital": {"000": "the mouth"}}}
     plates = {p.cid: p for p in plan_plates(tmp_path, ctx)}
-    style = PLATE_STYLE["live_clear"].strip()
+    style = MEDIA_STYLE_PREFIX["live_clear"].strip()
 
     cast = plates["cast_runner"].prompt.split("\n")
     assert cast[0] == style and cast[1] == CAST_BASE_LEAD
@@ -174,3 +175,24 @@ def test_a_note_directs_its_plate_and_a_named_landmark_is_shared(tmp_path: Path)
     assert plates["loc_rocks"].base == tmp_path / "references" / "locations" / "loc_tower.png"
     assert plates["loc_tower"].base is None
 
+
+
+def test_a_place_tour_is_its_six_authored_degree_views_on_a_2x3_sheet(tmp_path: Path) -> None:
+    from pipeline.media.reference_plates import plan_plates, tour_views
+
+    ctx = _project(tmp_path, seconds=6, events=[_event(1, "loc_market")], nodes={})
+    views = {f"{b:03d}": f"view {b}" for b in range(0, 360, 60)}
+    ctx.locations = {"loc_dock": {"cid": "loc_dock", "name": "the dry dock", "orbital": views, "has_exterior": True}}
+    item = {p.key: p for p in plan_plates(tmp_path, ctx)}["tour:loc_dock"]
+    assert "--aspect_ratio" in item.args and item.args[item.args.index("--aspect_ratio") + 1] == "21:9"
+    assert "orbital (from outside looking in) degree views on a 21:9 2x3 grid" in item.prompt
+    assert "[top left cell: orbital 000° (from outside looking in) — view 0]" in item.prompt
+    assert "[bottom right cell: orbital 300° (from outside looking in) — view 300]" in item.prompt
+
+    from PIL import Image
+    sheet = tmp_path / "references" / "locations" / "loc_dock_tour.png"
+    sheet.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (630, 270)).save(sheet)
+    item.after(sheet)
+    assert [p.name for p in tour_views(tmp_path, "loc_dock")] == [f"loc_dock_orb_{b:03d}.png" for b in range(0, 360, 60)]
+    assert Image.open(tour_views(tmp_path, "loc_dock")[0]).size == (210, 135)

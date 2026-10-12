@@ -388,7 +388,7 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
         f"GLOBAL CONSTRAINTS: aspect 16:9, target duration {board.duration:.1f}s, {FRAME_RATE} fps, style: {style.strip()} "
         "Depth cues: foreground, midground, background layering.",
         "INVARIANTS: no character jumps between frames, no prop or layout drift, identical IDs in every panel.",
-        "The reference images are the cast (name-tagged), the props, the place, its shot-spectrum tour and a STYLE "
+        "The reference images are the cast (name-tagged), the props, the place, its six-view tour and a STYLE "
         "REFERENCE grid (palette, light and texture only; never copy its content or its stamp).",
     ]
     return "\n".join(lines)
@@ -598,7 +598,7 @@ def clip_prompt(root: Path, context: StoryContext, board: Board) -> str:
     for n, ref in enumerate(board.references, 2):
         name = Path(ref).name
         kind = ("STYLE REFERENCE: palette, light and texture only" if "style" in ref else
-                "the shot-spectrum tour of the place" if name.endswith("_tour.png") else
+                "the place's six-view tour" if name.endswith("_tour.png") else
                 "a person, matched by the name tag (the tag never appears)" if "/cast/" in ref else
                 "a prop" if "/props/" in ref else "the place")
         refs.append(f"Image {n} ({name}) is {kind}.")

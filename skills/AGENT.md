@@ -99,7 +99,7 @@ sheets; the environment in perspective; props and their states; a lighting and m
 (aspect, duration, frame rate, style, depth cues). IDs never change between panels; nobody jumps, nothing drifts.
 
 Each board is one ChatGPT Image 2.5 Sunburst generation carrying every reference its clip uses: the cast in the
-wardrobe state each moment calls for, the place, its shot-spectrum tour and sublocations, prop modes and the
+wardrobe state each moment calls for, the place, its six-view tour and sublocations, prop modes and the
 moodboard. Its six frames are cut out as the storyboard cells.
 
 **Duration and containment.** One board is one clip, up to a 30-second ceiling. A clip lasts as long as one

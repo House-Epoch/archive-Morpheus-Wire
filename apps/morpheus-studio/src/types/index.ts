@@ -5,7 +5,7 @@ export type ProjectScope = 'film' | 'short_story' | 'comic' | 'trailer' | 'music
 
 export type MediaStyle =
   | 'new_digital_anime' | 'live_retro_grain' | 'chiaroscuro_live' | 'chiaroscuro_3d' | 'chiaroscuro_anime'
-  | 'black_ink_anime' | 'live_soft_light' | 'live_clear' | 'claymation' | 'stop_motion_miniature' | '2d_animation' | 'western_comic';
+  | 'black_ink_anime' | 'live_soft_light' | 'live_clear' | 'claymation' | '2d_animation' | 'western_comic';
 
 /** The looks a project can have; each has style art the shelf falls back to without a cover. */
 export const MEDIA_STYLES: { id: MediaStyle; name: string; thumbnailUrl: string }[] = [
@@ -18,7 +18,6 @@ export const MEDIA_STYLES: { id: MediaStyle; name: string; thumbnailUrl: string 
   { id: 'live_soft_light', name: 'Live Soft Light', thumbnailUrl: '/media-styles/live_soft_light.jpg' },
   { id: 'live_clear', name: 'Live Clear', thumbnailUrl: '/media-styles/live_clear.jpg' },
   { id: 'claymation', name: 'Claymation', thumbnailUrl: '/media-styles/claymation.jpg' },
-  { id: 'stop_motion_miniature', name: 'Stop-Motion Miniature', thumbnailUrl: '/media-styles/claymation.jpg' },
   { id: '2d_animation', name: '2D Animation', thumbnailUrl: '/media-styles/2d_animation.jpg' },
   { id: 'western_comic', name: 'Western Comic', thumbnailUrl: '/media-styles/western_comic.jpg' },
 ];

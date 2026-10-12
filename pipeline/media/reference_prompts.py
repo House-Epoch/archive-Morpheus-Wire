@@ -19,29 +19,11 @@ from typing import Any, Mapping
 from pipeline.ensemble.edit_presets import age_change_prompt, outfit_change_prompt
 from pipeline.media_style import compose_generation_prompt
 
-# The media-style sentence that leads a plate, per style, from the same Sep 1 release; these were
-# written for identity plates on a plain background. The 3D sentence carries the power words
-# "unreal video game asset render" in place of Sep 1's "unreal-style game-play render".
-PLATE_STYLE = {
-    "new_digital_anime":  "anime modern, a high-fidelity, polished 2D digital anime illustration aesthetic with clean, defined linework, smooth gradient shading, and advanced photorealistic material rendering. ",
-    "live_retro_grain":   "live action, refined fine-grain vintage analog film emulation. ",
-    "chiaroscuro_live":   "live action, high-contrast cinematic film aesthetic with crushed black levels and a subtle 35mm film grain. ",
-    "chiaroscuro_3d":     "3D computer generated graphic art, unreal video game asset render, high-contrast aesthetic with crushed black levels. ",
-    "chiaroscuro_anime":  "anime modern, high-fidelity polished 2D digital anime illustration aesthetic, high-contrast rendering. ",
-    "black_ink_anime":    "anime, gritty 2D cel-shaded animation aesthetic with thick, variable-weight black ink outlines, set against a stylized retro broadcast film grain. ",
-    "live_soft_light":    "live action, 35mm cinematic film aesthetic with shallow depth of field, gentle film grain, and a vintage studio grade. ",
-    "live_clear":         "live action, modern digital photography aesthetic captured with ultra-sharp clinical resolution and pristine clarity. ",
-    "claymation":         "claymation, handcrafted stop-motion clay animation aesthetic with sculpted plasticine surfaces, subtle thumbprint texture, and miniature practical-set depth. ",
-    "2d_animation":       "2D animation, clean flat-color cel animation aesthetic with confident uniform linework, simple graphic shapes, and smooth painted backgrounds. ",
-    "western_comic":      "western comic, inked comic-book illustration aesthetic with bold variable-weight outlines, expressive hatching, and flat halftone-accented color fills. ",
-}
-
-
 def plate_style(media_style: str) -> str:
-    """The plate's style sentence; a style outside the table falls back to the studio's sentence."""
+    """The chosen media style's sentence (the Sep 1 enum in ``pipeline.media_style``)."""
     from pipeline.media_style import resolve_media_style_prefix
 
-    return (PLATE_STYLE.get(str(media_style or "").strip()) or resolve_media_style_prefix(None, media_style)).strip()
+    return resolve_media_style_prefix(None, media_style).strip()
 
 
 # Lead instructions per role, verbatim from the Sep 1 program.
@@ -54,13 +36,6 @@ CAST_STATE_LEAD = "One full-body wardrobe/state identity reference, same person 
 PROP_LEAD = "One clear object identity reference, square composition, no people, plain background."
 PROP_MODE_LEAD = "One clear object-state identity reference, square composition, no people, plain background."
 LOCATION_LEAD = "One empty wide establishing identity reference, landscape 16:9, no people."
-# The 3x3 shot-spectrum sheet is the current tour; Sep 1 toured places on a 2x3 degree-view grid.
-LOCATION_TOUR_LEAD = (
-    "One 3 by 3 sheet of nine equal views of this same location: rows are wide, medium, close; "
-    "columns are high, eye-level, low-angle. Preserve identical architecture, materials and authored geometry. "
-    "Empty of people; no labels or text."
-)
-
 # Detail keys, verbatim from the Sep 1 program.
 GENERATED_DETAIL_KEYS = (
     "name", "label", "description", "appearance", "physical_description", "wardrobe",
@@ -111,7 +86,7 @@ def detail_lines(row: Mapping[str, Any], keys: tuple[str, ...]) -> list[str]:
         if isinstance(value, (dict, list)):
             continue
         if value not in (None, "", [], {}):
-            lines.append(f"{key.replace('_', ' ')}: {value}")
+            lines.append(f"{key.replace('_', ' ')}: {str(value).strip().rstrip('.')}")
     return lines
 
 
@@ -235,5 +210,59 @@ def location_prompt(style: str, place: Mapping[str, Any], *, note: str = "", lan
     return compose_generation_prompt(style, LOCATION_LEAD, body)
 
 
-def location_tour_prompt(style: str, name: str) -> str:
-    return compose_generation_prompt(style, LOCATION_TOUR_LEAD, f"name: {name}")
+# Story Atom authors a place as six 60° views: radial (camera in the middle looking out) or orbital
+# (camera outside looking in). Those six are the tour, in 2x3 row-major order (the Sep 1 tour).
+DEGREE_BEARINGS = ("000", "060", "120", "180", "240", "300")
+DEGREE_CELL_SLOTS = ("top left", "top middle", "top right", "bottom left", "bottom center", "bottom right")
+
+
+def _bearing(value: Any) -> str:
+    token = _text(value)
+    if token.startswith(("rad_", "orb_")):
+        token = token.split("_", 1)[1]
+    return f"{int(token):03d}" if token.isdigit() else token
+
+
+def _bag(raw: Any) -> dict[str, str]:
+    return {_bearing(k): _text(v) for k, v in raw.items() if _text(v) and _bearing(k)} if isinstance(raw, dict) else {}
+
+
+def tour_family(place: Mapping[str, Any]) -> str:
+    """Which wrap the tour is drawn for: interior (radial) wins unless the place is exterior-only."""
+    radial, orbital = _bag(place.get("radial")), _bag(place.get("orbital"))
+    if radial and orbital:
+        return "orbital" if place.get("has_exterior") and not place.get("has_interior") else "radial"
+    if radial or orbital:
+        return "radial" if radial else "orbital"
+    return "orbital" if "orbital" in _text(place.get("wrap")).lower() else "radial"
+
+
+def tour_cells(place: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """The six ``(view_id, prose)`` cells in 2x3 order; bearings without authored prose keep an empty prose."""
+    family = tour_family(place)
+    prefix = "rad" if family == "radial" else "orb"
+    bag = _bag(place.get(family))
+    return [(f"{prefix}_{bearing}", bag.get(bearing, "")) for bearing in DEGREE_BEARINGS]
+
+
+def degree_cell_clause(cells: list[tuple[str, str]]) -> str:
+    parts = []
+    for index, (view_id, prose) in enumerate(cells[:6]):
+        family = "radial" if view_id.startswith("rad_") else "orbital"
+        sense = "from the centre looking out" if family == "radial" else "from outside looking in"
+        parts.append(f"[{DEGREE_CELL_SLOTS[index]} cell: {family} {_bearing(view_id)}° ({sense})"
+                     + (f" — {prose}]" if prose else "]"))
+    return ", ".join(parts)
+
+
+def location_tour_prompt(style: str, place: Mapping[str, Any], *, parent: str = "", parent_description: str = "") -> str:
+    """The tour sheet: the place's details, then its six degree views on one 21:9 2x3 grid."""
+    details = detail_lines(place, PLACE_DETAIL_KEYS)
+    if parent:
+        details.insert(0, f"Main location: {parent}" + (f" — {parent_description}" if parent_description else ""))
+    wrap = ("orbital (from outside looking in)" if tour_family(place) == "orbital"
+            else "radial (from the centre looking out)")
+    details.append(f"Tour this place as the authored Story Atom {wrap} degree views on a 21:9 2x3 grid. "
+                   "Segment and label each cell. " + degree_cell_clause(tour_cells(place))
+                   + ". Preserve layout identity across the cells. No people")
+    return compose_generation_prompt(style, "", ". ".join(details))

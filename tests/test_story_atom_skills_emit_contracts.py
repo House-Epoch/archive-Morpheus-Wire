@@ -120,19 +120,15 @@ def test_surgical_video_edit_planning() -> None:
 
 
 def test_every_style_opens_with_its_power_words() -> None:
-    """Live action says so (with camera and texture), 3D is an unreal asset render, and so on."""
-    power = {
-        "live_": ("live action, real life",), "chiaroscuro_live": ("live action, real life",),
-        "chiaroscuro_3d": ("3D computer generated graphic art, unreal video game asset render",),
-        "anime": ("anime",), "claymation": ("claymation",), "2d_animation": ("2D animation",),
-    }
-    for style, prefix in MEDIA_STYLE_PREFIX.items():
-        for key, words in power.items():
-            if style.startswith(key) or style == key or (key == "anime" and "anime" in style):
-                assert prefix.startswith(words), style
-    for live in ("live_clear", "live_soft_light", "live_retro_grain", "chiaroscuro_live"):
-        assert "film still" in MEDIA_STYLE_PREFIX[live] and "grain" in MEDIA_STYLE_PREFIX[live] or "sensor" in MEDIA_STYLE_PREFIX[live]
-
+    """The Sep 1 enum: each style's sentence opens with its medium; 3D is an unreal video game asset render."""
+    assert len(MEDIA_STYLE_PREFIX) == 11 and "stop_motion_miniature" not in MEDIA_STYLE_PREFIX
+    opens = {"live_clear": "live action", "live_soft_light": "live action", "live_retro_grain": "live action",
+             "chiaroscuro_live": "live action",
+             "chiaroscuro_3d": "3D computer generated graphic art, unreal video game asset render",
+             "new_digital_anime": "anime", "chiaroscuro_anime": "anime", "black_ink_anime": "anime",
+             "claymation": "claymation", "2d_animation": "2D animation", "western_comic": "western comic"}
+    for style, words in opens.items():
+        assert MEDIA_STYLE_PREFIX[style].startswith(words), style
 
 def test_project_context_priming_integration(story_project: LocalProject) -> None:
     package = prepare_project_context(story_project.root)

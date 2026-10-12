@@ -47,6 +47,10 @@ Soul Cinematic, 16:9; a sublocation, or a place that names another place, is a G
 - Details: `name, label, description`; a sublocation leads with `Main location: <name> — <description>`; a place
   sharing a landmark adds `Where <landmark> is in view it is exactly the <landmark> in the reference image`.
 
-## Places: shot-spectrum tour (`loc_<id>_tour.png`)
-GPT Image 2.5 edit of the place plate, cut into nine views. This is the current tour; Sep 1 toured places on a 2×3
-grid of degree views instead.
+## Places: the tour (`loc_<id>_tour.png`, cut into `views/<loc>_<rad|orb>_<bearing>.png`)
+GPT Image 2.5 edit of the place plate, 21:9, cut into six views. Story Atom authors each place as six 60° views:
+`radial` (from the centre looking out) or `orbital` (from outside looking in); interior wins when both exist, unless
+the place is exterior-only. No lead instruction; the details are the place's fields, then:
+`Tour this place as the authored Story Atom <wrap> degree views on a 21:9 2x3 grid. Segment and label each cell.
+[top left cell: orbital 000° (from outside looking in) — <authored view>], … [bottom right cell: … 300° …].
+Preserve layout identity across the cells. No people`

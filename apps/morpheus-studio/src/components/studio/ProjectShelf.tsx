@@ -18,7 +18,7 @@ function typeLabel(project: Project) {
 function posterFor(project: Project): string {
   if (project.coverImageUrl) return project.coverImageUrl;
   const style = MEDIA_STYLES.find((s) => s.id === project.mediaStyle);
-  return style?.thumbnailUrl && ['/media-styles/claymation.jpg', '/media-styles/stop_motion_miniature.jpg', '/media-styles/2d_animation.jpg', '/media-styles/western_comic.jpg'].indexOf(style.thumbnailUrl) < 0
+  return style?.thumbnailUrl && ['/media-styles/claymation.jpg', '/media-styles/2d_animation.jpg', '/media-styles/western_comic.jpg'].indexOf(style.thumbnailUrl) < 0
     ? style.thumbnailUrl : '/media-styles/live_clear.jpg';
 }
 

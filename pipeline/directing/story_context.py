@@ -316,9 +316,9 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
     project_name = manifest.get("name", root.name)
     scope = manifest.get("scope", "film")
     media_style = manifest.get("media_style", "live_clear")
-    from pipeline.directing.story_text import project_look
     from pipeline.media_style import resolve_media_style_prefix
-    media_style_prefix = project_look(root) or resolve_media_style_prefix(None, str(media_style or ""))
+    # The chosen style's sentence leads; the creator's look is direction, never a replacement.
+    media_style_prefix = resolve_media_style_prefix(None, str(media_style or ""))
     aspect_ratio = manifest.get("aspect_ratio", "16:9")
 
     # Connect to Story Atom graph handle
@@ -627,14 +627,9 @@ def load_story_context(project_dir: Path | str, *, refresh: bool = False) -> Sto
             if manifest_path.is_file():
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                 context.media_style = str(manifest.get("media_style") or "live_clear")
-                from pipeline.directing.story_text import project_look
                 from pipeline.media_style import resolve_media_style_prefix
-                # The project conversation's authored look is the canonical
-                # prompt prefix. Preserve it when rehydrating the cache; the
-                # style slug is only the fallback for projects without custom
-                # look prose.
-                context.media_style_prefix = project_look(root) or resolve_media_style_prefix(
-                    context.media_style_prefix, context.media_style)
+                # The chosen style's sentence leads; the look is direction, never a replacement.
+                context.media_style_prefix = resolve_media_style_prefix(None, context.media_style)
             return context
         except Exception as exc:
             logger.warning("Failed to parse %s: %s. Re-extracting.", target, exc)
