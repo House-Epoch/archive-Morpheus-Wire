@@ -115,6 +115,8 @@ def generate_project_manifest_md(project_dir: Path) -> str:
         prop_list = list(prop_items)
 
     events_list = story_ctx.get("events") or []
+    variants_map = story_ctx.get("variants") or {}
+    dialogue_roster = story_ctx.get("dialogue") or []
 
     # Read cut moments
     cut_path = project_dir / "story" / "cut.json"
@@ -168,7 +170,8 @@ def generate_project_manifest_md(project_dir: Path) -> str:
         if isinstance(c, dict):
             c_name = c.get("name") or c.get("cid") or "Unknown"
             c_desc = str(c.get("description") or c.get("summary") or "")[:120]
-            lines.append(f"  - `{c.get('cid', 'cast')}`: **{c_name}**" + (f" — {c_desc}" if c_desc else ""))
+            c_ref = f" — ref: `{c['reference_image']}`" if c.get("reference_image") else ""
+            lines.append(f"  - `{c.get('cid', 'cast')}`: **{c_name}**" + (f" — {c_desc}" if c_desc else "") + c_ref)
         elif isinstance(c, str):
             lines.append(f"  - {c}")
 
@@ -198,6 +201,52 @@ def generate_project_manifest_md(project_dir: Path) -> str:
         "## Timeline & Cut Sequence",
         f"- **Total Story Events**: {len(events_list)}",
         f"- **Moments in Cut ({len(cut_moments)})**: {', '.join(cut_moments[:20]) if cut_moments else 'All moments active'}",
+    ])
+
+    # Wave ≤3.5 variants: wardrobe states, ages, prop modes, sublocations, state triggers
+    if isinstance(variants_map, dict) and variants_map:
+        kind_labels = {
+            "wardrobe_state": "Wardrobe / condition states",
+            "age": "Ages of life",
+            "prop_mode": "Prop modes",
+            "sublocation": "Sublocations",
+            "state_trigger": "State triggers",
+        }
+        lines.extend(["", "## Variants (authored by waves ≤3.5)"])
+        for kind, label in kind_labels.items():
+            entries = [v for v in variants_map.values() if isinstance(v, dict) and v.get("kind") == kind]
+            if not entries:
+                continue
+            lines.append(f"- **{label} ({len(entries)})**:")
+            for v in entries[:20]:
+                applies_to = ", ".join(map(str, (v.get("applies") or [])[:6]))
+                suffix = f"; applies: {applies_to}" if applies_to else ""
+                owner_id = v.get("owner") or "?"
+                v_name = v.get("name") or ""
+                lines.append(f"  - `{v.get('cid')}` of `{owner_id}`" + (f" — {v_name}" if v_name else "") + suffix)
+
+    # Dialogue roster
+    if dialogue_roster:
+        lines.extend(["", f"## Dialogue Roster ({len(dialogue_roster)} lines)"])
+        for d in dialogue_roster[:40]:
+            if not isinstance(d, dict):
+                continue
+            speaker = d.get("speaker_name") or d.get("speaker_id") or "?"
+            screen = "on screen" if d.get("on_screen") else "off screen / narration"
+            delivery = f", {d['delivery']}" if d.get("delivery") else ""
+            moments = ", ".join(map(str, (d.get("moments") or [])[:4]))
+            at = f" @ {moments}" if moments else ""
+            text = str(d.get("text") or "")[:100]
+            lines.append(f"- `{d.get('cid')}` — **{speaker}** ({screen}{delivery}){at}: \"{text}\"")
+
+    lines.extend([
+        "",
+        "## Wave Provenance (world stage: Story Atom waves 0.5–3.5)",
+        "- `0.5` expand → `exp_` · `1` synopsis/aesthetic/visuals/cultures/species → `syn_ aes_ vis_ cul_ spc_`",
+        "- `2` cast/locations/props → `cast_ age_ loc_ subloc_ prop_ mode_` · `2.2` body roster → `xtr_ crd_`",
+        "- `2.5` dialogue → `dlg_` · `2.7` thematics/choreography → `nar_ ke_ cfl_ thm_ cho_`",
+        "- `3` chronology/relations/factions/lore → `chr_ lane_ rel_ fac_ lore_` · `3.2` expanded dialogue → `dlgx_`",
+        "- `3.4` arcs → `arc_` · `3.5` viewer/movement/states/presence → `vw_ mov_ state_ state_trigger_`",
         "",
         "## Media Assets on Disk",
         f"- **Cast Plates**: {cast_img_count}",

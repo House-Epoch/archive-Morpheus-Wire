@@ -88,6 +88,8 @@ class StoryContext:
     locations: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     props: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     events: List[Dict[str, Any]] = field(default_factory=list)
+    variants: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    dialogue: List[Dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -109,6 +111,8 @@ class StoryContext:
             locations=data.get("locations", {}),
             props=data.get("props", {}),
             events=data.get("events", []),
+            variants=data.get("variants", {}),
+            dialogue=data.get("dialogue", []),
         )
 
 
@@ -200,6 +204,80 @@ def _resolve_prop_reference(root: Path, prop_id: str) -> Optional[str]:
             if f.is_file():
                 return f.relative_to(root).as_posix()
     return None
+
+
+def _variant_kind(cid: str) -> Optional[str]:
+    # Order matters: "state_trigger_" starts with "state_".
+    for prefix, kind in (
+        ("state_trigger_", "state_trigger"),
+        ("state_", "wardrobe_state"),
+        ("age_", "age"),
+        ("mode_", "prop_mode"),
+        ("subloc_", "sublocation"),
+    ):
+        if cid.startswith(prefix):
+            return kind
+    return None
+
+
+def _extract_variants(root: Path) -> Dict[str, Dict[str, Any]]:
+    """The wave ≤3.5 variant nodes: wardrobe states, ages, prop modes, sublocations, state triggers.
+
+    Read straight from the graph store so this works whether the graph handle or the DB
+    fallback produced the rest of the context. Each entry names its owner and the moments
+    it ``applies`` to — the data the references stage and the boards pick variants by.
+    """
+    from pipeline.directing.story_nodes import applies, load_nodes, owner
+
+    out: Dict[str, Dict[str, Any]] = {}
+    for cid, node in sorted(load_nodes(root).items()):
+        kind = _variant_kind(cid)
+        if not kind:
+            continue
+        entry: Dict[str, Any] = {
+            "cid": cid,
+            "kind": kind,
+            "owner": owner(node),
+            "name": str(node.get("name") or ""),
+            "applies": sorted(applies(node)),
+        }
+        for key in ("description", "wardrobe", "condition", "band", "appearance",
+                    "face", "build", "height", "hair", "marks", "lighting", "trigger"):
+            if node.get(key):
+                entry[key] = node[key]
+        out[cid] = entry
+    return out
+
+
+def _extract_dialogue_roster(root: Path, events_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Every spoken line in the world, with delivery and the moments it attaches to."""
+    from pipeline.directing.story_nodes import load_nodes
+
+    moment_map: Dict[str, List[str]] = {}
+    for event in events_list:
+        for line in event.get("dialogue") or []:
+            if isinstance(line, dict) and line.get("id"):
+                moment_map.setdefault(str(line["id"]), []).append(str(event.get("cid") or ""))
+
+    roster: List[Dict[str, Any]] = []
+    for cid, node in sorted(load_nodes(root).items()):
+        if not (cid.startswith("dlg_") or cid.startswith("dlgx_")):
+            continue
+        text = str(node.get("text") or node.get("line") or node.get("source_quote") or "").strip()
+        if not text:
+            continue
+        roster.append({
+            "cid": cid,
+            "kind": "expanded_dialogue" if cid.startswith("dlgx_") else "dialogue",
+            "speaker_id": str(node.get("speaker") or ""),
+            "speaker_name": str(node.get("speaker_display") or node.get("speaker") or ""),
+            "text": text,
+            "delivery": str(node.get("delivery") or ""),
+            "tone": str(node.get("tone") or ""),
+            "on_screen": bool(node.get("on_screen", not node.get("narration"))),
+            "moments": moment_map.get(cid, []),
+        })
+    return roster
 
 
 def extract_story_context(project_dir: Path | str) -> StoryContext:
@@ -361,6 +439,8 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
         locations=loc_map,
         props=prop_map,
         events=events_list,
+        variants=_extract_variants(root),
+        dialogue=_extract_dialogue_roster(root, events_list),
     )
 
     # Cache to story_context.json
