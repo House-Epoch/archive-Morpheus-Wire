@@ -112,6 +112,7 @@ def test_a_creators_photo_becomes_the_plate_and_lists_what_to_redo(tmp_path: Pat
 
     nodes = {"state_runner_wet": {"cast_id": "cast_runner", "name": "rain-soaked"}}
     ctx = _project(tmp_path, seconds=6, events=[_event(1, "loc_market")], nodes=nodes)
+    ctx.variants = {"state_runner_wet": {**nodes["state_runner_wet"], "owner": "cast_runner"}}
     photo = tmp_path / "references" / "dropbox" / "actor.jpg"
     _png(photo)
     result = swap_plate(tmp_path, ctx, "cast_runner", photo)
@@ -121,59 +122,45 @@ def test_a_creators_photo_becomes_the_plate_and_lists_what_to_redo(tmp_path: Pat
         swap_plate(tmp_path, ctx, "cast_nobody", photo)
 
 
-def test_a_person_plate_carries_the_authored_age_body(tmp_path: Path) -> None:
+def test_plates_follow_the_sep_1_program_style_then_lead_then_graph(tmp_path: Path) -> None:
+    """Each plate: the style's plate sentence, the role's lead instruction, then the authored fields."""
     from pipeline.media.reference_plates import plan_plates
+    from pipeline.media.reference_prompts import CAST_BASE_LEAD, LOCATION_LEAD, PLATE_STYLE, PROP_LEAD
 
-    nodes = {"age_runner_adult": {
-        "band": "adult",
-        "build": "lean through the waist",
-        "height": "171 cm",
-        "face": "long oval face",
-        "hair": "cut just below the jaw. Colour belongs to cast_runner.",
-        "marks": "freckle cluster beneath the left eye",
-        "edges": [{"type": "belongs_to", "to": "cast_runner"}],
-    }}
+    nodes = {
+        "spc_human": {"name": "human", "general": "an ordinary adult human", "female": "a female human body"},
+        "state_runner_wet": {"cast_id": "cast_runner", "name": "rain-soaked",
+                             "wardrobe": {"top": "oilskin coat", "footwear": "rubber boots"}, "condition": "soaked"},
+    }
     ctx = _project(tmp_path, seconds=6, events=[_event(1, "loc_market")], nodes=nodes)
-    ctx.cast = {"cast_runner": {
-        "cid": "cast_runner", "name": "The Runner", "gender": "female",
-        "description": "harbor engineer", "eyes": "grey-green", "hair": "dark ash brown", "skin": "freckled beige",
-    }}
-    prompt = {p.cid: p for p in plan_plates(tmp_path, ctx)}["cast_runner"].prompt
-    assert prompt.lower().startswith("live action")
-    assert "minimal neutral clothing" in prompt
-    assert prompt.index("Full-body shot") < prompt.index("Subject:")
-    assert prompt.index("Subject:") < prompt.index("build=lean through the waist")
-    assert "build=lean through the waist" in prompt
-    assert "height=171 cm" in prompt
-    assert "face=long oval face" in prompt
-    assert "marks=freckle cluster beneath the left eye" in prompt
-    assert "eyes=grey-green" in prompt
-    assert "belongs to cast_runner" not in prompt
+    ctx.variants = {"state_runner_wet": {**nodes["state_runner_wet"], "owner": "cast_runner"}}
+    ctx.cast = {"cast_runner": {"cid": "cast_runner", "name": "The Runner", "gender": "female", "genotype": "spc_human",
+                                "description": "harbor engineer", "hair": "dark ash brown",
+                                "color": {"skin": "freckled beige", "eyes": "grey-green"}}}
+    ctx.props = {"prop_core": {"cid": "prop_core", "name": "the voice core", "description": "a brass sphere",
+                               "function": "speaks"}}
+    ctx.locations = {"loc_dock": {"cid": "loc_dock", "name": "the dry dock", "description": "a recessed concrete chamber",
+                                  "orbital": {"000": "the mouth"}}}
+    plates = {p.cid: p for p in plan_plates(tmp_path, ctx)}
+    style = PLATE_STYLE["live_clear"].strip()
+
+    cast = plates["cast_runner"].prompt.split("\n")
+    assert cast[0] == style and cast[1] == CAST_BASE_LEAD
+    assert cast[2].startswith("name: The Runner. description: harbor engineer. hair: dark ash brown")
+    assert "Species: human. an ordinary adult human. a female human body" in cast[2]
+    assert "Coloring: skin: freckled beige, eyes: grey-green" in cast[2]
+
+    state = plates["state_runner_wet"].prompt
+    assert "wardrobe: top: oilskin coat, footwear: rubber boots" in state and "condition: soaked" in state
+
+    prop = plates["prop_core"].prompt.split("\n")
+    assert prop[1] == PROP_LEAD and prop[2] == "name: the voice core. description: a brass sphere. function: speaks"
+
+    place = plates["loc_dock"].prompt.split("\n")
+    assert place[1] == LOCATION_LEAD and place[2] == "name: the dry dock. description: a recessed concrete chamber"
 
 
-def test_a_place_plate_carries_the_authored_orbital(tmp_path: Path) -> None:
-    from pipeline.media.reference_plates import plan_plates
-
-    ctx = _project(tmp_path, seconds=6, events=[_event(1, "loc_market")], nodes={})
-    ctx.locations = {"loc_dock": {
-        "cid": "loc_dock", "name": "the dry dock",
-        "description": "a recessed concrete chamber",
-        "facing": "toward the sea gate",
-        "orbital": {"000": "the mouth between concrete abutments", "180": "the landward apron"},
-    }}
-    prompt = {p.cid: p for p in plan_plates(tmp_path, ctx)}["loc_dock"].prompt
-    assert prompt.lower().startswith("live action")
-    assert "One empty wide establishing identity reference" in prompt
-    assert "Location reference grid" not in prompt
-    assert prompt.index("One empty wide establishing") < prompt.index("Subject:")
-    assert prompt.index("Subject:") < prompt.index("bearing_000=")
-    assert "bearing_000=the mouth between concrete abutments" in prompt
-    assert "bearing_180=the landward apron" in prompt
-    assert "facing=toward the sea gate" in prompt
-    assert "a recessed concrete chamber" in prompt
-
-
-def test_people_are_clothed_and_a_named_landmark_is_shared(tmp_path: Path) -> None:
+def test_a_note_directs_its_plate_and_a_named_landmark_is_shared(tmp_path: Path) -> None:
     from pipeline.media.reference_plates import plan_plates
 
     ctx = _project(tmp_path, seconds=6, events=[_event(1, "loc_market")], nodes={})
@@ -181,10 +168,9 @@ def test_people_are_clothed_and_a_named_landmark_is_shared(tmp_path: Path) -> No
     (tmp_path / "references").mkdir(exist_ok=True)
     (tmp_path / "references" / "notes.json").write_text('{"cast_runner": "a yellow oilskin coat"}', encoding="utf-8")
     plates = {p.cid: p for p in plan_plates(tmp_path, ctx)}
-    runner = plates["cast_runner"].prompt
-    assert "minimal neutral clothing" in runner and "a yellow oilskin coat" in runner
-    assert "never a caricature" in runner  # live-action style
+    assert plates["cast_runner"].prompt.endswith("Director note: a yellow oilskin coat")
     order = [p.cid for p in plan_plates(tmp_path, ctx)]
     assert order.index("loc_tower") < order.index("loc_rocks")
     assert plates["loc_rocks"].base == tmp_path / "references" / "locations" / "loc_tower.png"
     assert plates["loc_tower"].base is None
+

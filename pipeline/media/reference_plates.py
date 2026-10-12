@@ -39,6 +39,7 @@ from pipeline.media.reference_prompts import (
     cast_state_prompt,
     location_prompt,
     location_tour_prompt,
+    plate_style,
     prop_prompt,
 )
 from pipeline.media.reference_tagger import stamp_reference_label
@@ -153,10 +154,15 @@ def _cut_tour(location_id: str, root: Path) -> Callable[[Path], None]:
 
 def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
     """Every plate in render order: first images before the edits made from them."""
-    style = resolve_media_style_prefix(context.media_style_prefix, context.media_style)
+    # The style's own plate sentence leads every plate, power words first (the Sep 1 program). The
+    # creator's free-text look reaches plates through the moodboard, never in place of the style.
+    style = plate_style(context.media_style)
     direction = notes(root)
     live = style.lower().startswith("live action")
     landmarks = _landmarks(context)
+    from pipeline.directing.story_nodes import load_nodes
+
+    nodes = load_nodes(root)  # species and carried props resolve against the graph
     plates: list[Plate] = []
 
     for cid, cast in context.cast.items():
@@ -169,7 +175,7 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
             key=f"cast:{cid}", kind="cast", cid=cid, path=base, model=SOUL_CINEMA,
             args=["--aspect_ratio", "3:4", "--quality", "2k"],
             fallback=Z_IMAGE, fallback_args=["--aspect_ratio", "3:4"],
-            prompt=cast_base_prompt(style, cast, age, note=direction.get(cid, ""), live=live),
+            prompt=cast_base_prompt(style, cast, age, note=direction.get(cid, ""), live=live, nodes=nodes),
             label=name))
         for age_id, other in ages:
             if age_id == primary_age_id:
@@ -182,16 +188,20 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
             plates.append(Plate(
                 key=f"cast:{state_id}", kind="cast", cid=state_id, path=plate(root, "cast", state_id), model=GPT,
                 args=_edit_args("3:4"), fallback=NANO, fallback_args=["--aspect_ratio", "3:4"], base=base,
-                prompt=cast_state_prompt(style, name, state, note=direction.get(state_id, "")), label=name))
+                prompt=cast_state_prompt(style, name, state, note=direction.get(state_id, ""), nodes=nodes),
+                label=name))
 
     for cid, prop in context.props.items():
         name = str(prop.get("name") or cid)
         base = plate(root, "props", cid)
+        modes = "; ".join(f"{m.get('name') or mid}: {m.get('appearance') or m.get('description') or ''}".strip(": ")
+                          for mid, m in _context_variants(context, "mode_", cid))
         plates.append(Plate(
             key=f"prop:{cid}", kind="props", cid=cid, path=base, model=Z_IMAGE, args=["--aspect_ratio", "1:1"],
             fallback=SOUL_CINEMA, fallback_args=["--aspect_ratio", "1:1", "--quality", "2k"],
             prompt=prop_prompt(style, name, str(prop.get("description") or ""),
-                               function=str(prop.get("function") or ""), note=direction.get(cid, "")), label=name))
+                               function=str(prop.get("function") or ""), note=direction.get(cid, ""), modes=modes),
+            label=name))
         for mode_id, mode in _context_variants(context, "mode_", cid):
             plates.append(Plate(
                 key=f"prop:{mode_id}", kind="props", cid=mode_id, path=plate(root, "props", mode_id), model=GPT,
@@ -223,7 +233,8 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
             plates.append(Plate(
                 key=f"location:{sub_id}", kind="locations", cid=sub_id, path=plate(root, "locations", sub_id), model=GPT,
                 args=_edit_args("16:9"), fallback=NANO, fallback_args=["--aspect_ratio", "16:9"], base=base,
-                prompt=location_prompt(style, sub, note=direction.get(sub_id, ""), parent=name),
+                prompt=location_prompt(style, sub, note=direction.get(sub_id, ""), parent=name,
+                                       parent_description=str(location.get("description") or "")),
                 label=str(sub.get("name") or name)))
         plates.append(Plate(
             key=f"tour:{cid}", kind="locations", cid=f"{cid}_tour", path=tour(root, cid), model=GPT,

@@ -5,15 +5,11 @@ description: Render every reference plate the story needs, once and deterministi
 
 # Reference plates
 
-**When:** after the moodboard is approved. Morpheus owns the prompt program and templates; it does not
-load a runtime from the Story Atom repository.
-
-**Prompt construction is a program, not a paraphrase.** `pipeline/media/reference_prompts.py`
-builds every plate prompt from the graph the way Morpheus did at the PR 596 merge: the media-style
-sentence, then the matching section of `pipeline/prompts/R_templates/ref_cast.md`, `ref_loc.md` or
-`ref_prop.md`, then the labeled fields that node actually authored (for a person: genotype, color,
-and the primary `age_` build, height, face, hair and marks). `prompt_templates.md` describes that
-program. Read the program before directing plates.
+**When:** after the moodboard is approved. The chat calls this whole skill with one action:
+`request_approval` with stage `references`. It is entirely programmatic: it reads the Story Atom graph and builds
+every plate's prompt with the same program Morpheus Wire used on Sep 1 2026 (the release that ran with this Story
+Atom engine): the media-style sentence, the role's lead instruction (base plate, age, state, prop, mode, place),
+then the fields the graph authored. `prompt_templates.md` is that program, plate by plate.
 
 ## Run
 `request_approval` with stage `references`. Existing valid plates are preserved. A plate without a matching
@@ -31,12 +27,13 @@ To remake chosen plates after feedback: `"redo": ["cast_courier", "state_courier
   - places inside a place (`subloc_*`);
   - each place's **shot-spectrum tour**: one 3×3 sheet (rows wide, medium, close; columns high, eye, low), cut into
     nine views.
+- **People base plates are identity plates** (safe undergarments, neutral pose); wardrobe comes from
+  their state plates.
 - **Name tags.** After rendering, Morpheus stamps a deterministic text label on cast, prop, location, and
   tour-view plates. The image model is not asked to draw labels.
 - Every prompt leads with the project's media-style sentence and its power words.
 - **Shared landmarks.** A place whose name names another place (the rocks *below the lighthouse*) is edited from
   that place's plate, so the landmark is identical in both.
-- **People are always upright and clothed**: their story wardrobe, or practical clothes that suit them.
 
 **Directing a plate.** Write what should change into `references/notes.json` (plate id → direction); the note is
 added to that plate's prompt. Then `request_approval` stage `references` with `redo` set to those ids.
