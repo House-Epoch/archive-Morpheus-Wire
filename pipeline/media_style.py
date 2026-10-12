@@ -40,6 +40,7 @@ MEDIA_STYLE_PREFIX = {
     "live_soft_light":    "live action, real life, a cinematic film still from a 35mm motion picture: shallow depth of field, soft motivated light, gentle grain, a warm studio grade. ",
     "live_clear":         "live action, real life, a cinematic film still from a modern digital motion picture: crisp large-format sensor clarity, natural motivated light, a restrained filmic grade, lived-in faces and surfaces, never a studio portrait or a product photograph. ",
     "claymation":         "claymation, handcrafted stop-motion clay animation aesthetic with sculpted plasticine surfaces, subtle thumbprint texture, and miniature practical-set depth. ",
+    "stop_motion_miniature": "handcrafted stop-motion miniature animation, practical miniature-set depth, tactile painted surfaces and paper-sky materials. ",
     "2d_animation":       "2D animation, clean flat-color cel animation aesthetic with confident uniform linework, simple graphic shapes, and smooth painted backgrounds. ",
     "western_comic":      "western comic, inked comic-book illustration aesthetic with bold variable-weight outlines, expressive hatching, and flat halftone-accented color fills. ",
 }

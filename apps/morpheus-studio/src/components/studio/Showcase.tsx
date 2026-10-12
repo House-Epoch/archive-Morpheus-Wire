@@ -10,7 +10,7 @@ type Tab = 'project' | 'world' | 'media' | 'video';
 type Filter = 'all' | 'cast' | 'locations' | 'props';
 
 const STYLE_LABEL: Record<string, string> = {
-  chiaroscuro_live: 'Neon noir', live_clear: 'Live action', western_comic: 'Western comic', anime: 'Anime',
+  chiaroscuro_live: 'Neon noir', live_clear: 'Live action', stop_motion_miniature: 'Stop-motion miniature', western_comic: 'Western comic', anime: 'Anime',
 };
 const SCOPE_LABEL: Record<string, string> = {
   film: 'Film', short_story: 'Short film', trailer: 'Trailer', music_video: 'Music video', comic: 'Comic',

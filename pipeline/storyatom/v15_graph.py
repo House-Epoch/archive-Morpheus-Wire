@@ -362,10 +362,28 @@ def _merge_missing_store_nodes(
     return merged
 
 
-def refresh_project_graph_if_store_ahead(sandbox_dir: Path | str) -> dict[str, Any] | None:
+def _normalise_scope(scope: Any) -> str | None:
+    value = str(scope or "").strip().lower()
+    return value if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", value) else None
+
+
+def _project_scope_for_sandbox(sandbox_dir: Path | str) -> str | None:
+    """Read the active Morpheus media scope that owns this sandbox view."""
+    project_manifest = Path(sandbox_dir).parent.parent / "project.json"
+    try:
+        manifest = json.loads(project_manifest.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    return _normalise_scope(manifest.get("scope"))
+
+
+def refresh_project_graph_if_store_ahead(
+    sandbox_dir: Path | str, scope: str | None = None
+) -> dict[str, Any] | None:
     """Rewrite ``project_graph.json`` when ``store.db`` holds more authored nodes."""
     sandbox = Path(sandbox_dir)
-    packaged = _load_packaged_graph_files(sandbox)
+    active_scope = _normalise_scope(scope) or _project_scope_for_sandbox(sandbox)
+    packaged = _load_packaged_graph_files(sandbox, active_scope)
     unfinished = store_unfinished_authoring_calls(sandbox)
     if packaged is not None and unfinished is not None:
         packaged = {**packaged, 'unfinished_authoring_calls': unfinished}
@@ -377,6 +395,15 @@ def refresh_project_graph_if_store_ahead(sandbox_dir: Path | str) -> dict[str, A
     if not store_is_ahead(packaged, store_cids) and not (packaged is None and unfinished):
         return packaged
     store_nodes = store_current_nodes(sandbox)
+    if active_scope:
+        # A scoped project graph must not replace Story Atom's unscoped outline
+        # snapshot. Keep the package's authored edges and merge any missing
+        # current store records into this read model; Story Atom owns package
+        # writes for the scoped export.
+        projected = _merge_missing_store_nodes(packaged or graph_from_store_nodes([]), store_nodes)
+        if unfinished is not None:
+            projected["unfinished_authoring_calls"] = unfinished
+        return _with_map_leaves(projected, sandbox)
     packaged_counts = authored_prefix_counts(_node_cids(packaged))
     store_counts = authored_prefix_counts(store_cids)
     if (
@@ -522,9 +549,24 @@ def _with_map_leaves(
     return merged
 
 
-def _load_packaged_graph_files(sandbox_dir: Path | str) -> dict[str, Any] | None:
-    """Pick the richest packaged JSON: media leaves, else most authored nodes."""
+def _load_packaged_graph_files(
+    sandbox_dir: Path | str, scope: str | None = None
+) -> dict[str, Any] | None:
+    """Prefer the active scope's package, then media leaves/richest graph."""
     graph_dir = path_for_io(Path(sandbox_dir) / "graph", force=True)
+    active_scope = _normalise_scope(scope)
+    if active_scope:
+        scoped_path = graph_dir / f"project_graph.{active_scope}.json"
+        if scoped_path.is_file():
+            try:
+                payload = json.loads(scoped_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                payload = None
+            if isinstance(payload, dict) and payload.get("nodes"):
+                # This scoped export belongs to the current Morpheus project.
+                # The unscoped file remains the outline checkpoint and must not
+                # win simply because it was written by an earlier wave.
+                return _with_map_leaves(payload, sandbox_dir)
     candidates = [graph_dir / "project_graph.json"]
     candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
     sb = Path(sandbox_dir)
@@ -559,7 +601,9 @@ def _load_packaged_graph_files(sandbox_dir: Path | str) -> dict[str, Any] | None
     return _with_map_leaves(selected or fallback, sandbox_dir)
 
 
-def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
+def load_project_graph(
+    sandbox_dir: Path | str, scope: str | None = None
+) -> dict[str, Any] | None:
     """Load the sandbox package, falling back to a scope-suffixed export.
 
     Story Atom writes ``project_graph.json`` and a scoped sibling
@@ -580,13 +624,14 @@ def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
     rows in either JSON sibling, so stage 4 re-ran and the render never fired.
     """
     sandbox = Path(sandbox_dir)
+    active_scope = _normalise_scope(scope) or _project_scope_for_sandbox(sandbox)
     cache = _GRAPH_READ_SCOPE_CACHE.get()
-    cache_key = str(sandbox.resolve())
+    cache_key = f"{sandbox.resolve()}::{active_scope or ''}"
     if cache is not None and cache_key in cache:
         return cache[cache_key]
 
-    refreshed = refresh_project_graph_if_store_ahead(sandbox)
-    graph = refreshed if refreshed is not None else _load_packaged_graph_files(sandbox)
+    refreshed = refresh_project_graph_if_store_ahead(sandbox, active_scope)
+    graph = refreshed if refreshed is not None else _load_packaged_graph_files(sandbox, active_scope)
     graph = _with_map_leaves(graph, sandbox)
     if cache is not None:
         cache[cache_key] = graph

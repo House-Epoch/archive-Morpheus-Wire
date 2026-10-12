@@ -387,6 +387,18 @@ class LocalProject:
 
     def get_story_graph(self) -> Optional[Dict[str, Any]]:
         """Retrieve the canonical story graph authored by Story Atom."""
+        # A project may retain a generic outline graph alongside scope-specific
+        # Story Atom exports. Readers must honor the active project scope so a
+        # stale generic snapshot cannot hide the authored trailer/film graph.
+        try:
+            from core.storyatom_paths import resolve_story_atom_graph_path
+
+            scoped = resolve_story_atom_graph_path(self.root)
+            if scoped is not None:
+                return json.loads(scoped.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+
         candidates = [
             *sorted((self.root / "story_atom").glob("**/project_graph*.json")),
             *sorted((self.root / "storyatom").glob("**/project_graph*.json")),
@@ -477,6 +489,11 @@ class LocalProject:
         (self.graph_dir / "project_graph.json").write_text(
             json.dumps(graph_payload, indent=2), encoding="utf-8"
         )
+        try:
+            from core.storyatom_paths import resolve_story_atom_graph_path
+            active_story_graph = resolve_story_atom_graph_path(self.root)
+        except Exception:
+            active_story_graph = None
         sandbox_dirs = list(self.storyatom_dir.glob("proj_*"))
         if not sandbox_dirs:
             try:
@@ -486,6 +503,15 @@ class LocalProject:
                 sandbox_dirs = []
         for s_dir in sandbox_dirs:
             try:
+                scoped_source = (
+                    active_story_graph is not None
+                    and active_story_graph.parent == s_dir / "graph"
+                    and active_story_graph.name != "project_graph.json"
+                )
+                if scoped_source:
+                    # A scope export is authoritative for its medium. Keep the
+                    # generic sibling intact; it may be a separate outline.
+                    continue
                 (s_dir / "graph").mkdir(parents=True, exist_ok=True)
                 (s_dir / "graph" / "project_graph.json").write_text(
                     json.dumps(graph_payload, indent=2), encoding="utf-8"

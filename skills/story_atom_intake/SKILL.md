@@ -33,10 +33,7 @@ stay readable throughout it.
 
 ## The full prompt packs
 
-This skill carries the Morpheus-owned prompt corpus for waves 0.5–3.5 under `prompts/` — every included agent's
-full `1_role.md`, `2_emit.md` and `3_thinking.md`, plus `shared_context/` (scope and creative-freedom packs)
-and `PHILOSOPHY.md`. **Read the agent's three documents before you author in its namespace**; the summaries
-below are only the map. The packs are Morpheus-owned copies of the Story Atom prompt doctrine. This skill includes 23 of the 36 graph-agent folders present in the current runtime. Later graph roles for scenes, beats, pages/panels, frames/blocking, atmosphere, sound effects, and layered video directing are currently loaded from the bundled runtime. The storyboard and video director skills are separate Morpheus-local operations and do not replace those graph roles.
+This skill carries Morpheus-owned prompt packs under `prompts/`: all 36 graph-agent folders in the local Story Atom source, with each agent's complete `1_role.md`, `2_emit.md` and `3_thinking.md`, plus `shared_context/` and `PHILOSOPHY.md`. The three agent documents were checked byte-for-byte against their source copies. **Read the agent's three documents before you author in its namespace**; the summaries below are only the map. The prompt loader prefers these Morpheus copies. The bundled engine still provides graph scheduling, validation, resumable calls, SQLite writes, and package compilation.
 
 | Wave | Agents (`prompts/agents/<name>/`) | Authors |
 |---|---|---|
@@ -50,8 +47,13 @@ below are only the map. The packs are Morpheus-owned copies of the Story Atom pr
 | 3.2 | `dlgx_agent` | `dlgx_` — expanded dialogue (creative-freedom gate) |
 | 3.4 | `arc_agent` | `arc_` |
 | 3.5 | `viewer_agent`, `movement_action_agent`, `states_agent`, `presence_agent` | `vw_`, `mov_`, `state_` + `state_trigger_`, presence `applies` patches |
+| 4 | `scene_agent`, `cuts_agent`, `page_agent` | `scene_` for film, `cut_` for trailer, `page_` for comic |
+| 5 | `beat_agent`, `panel_agent` | `beat_`/`evt_` for film, `panel_` for comic |
+| 6 | `frame_agent` | `frame_` |
+| 7 | `blocking_agent`, `atmosphere_agent`, `sfx_agent` | `position`/`bearing`, `light`/`weather`, `sound` patches |
+| 9–11 | `clip_planner_agent`, `video_acting_agent`, `video_motion_agent` | Layered plans on the video mailbox |
 
-Waves 4+ (scenes, beats, frames, blocking, video) currently run in the `scenes` and `shots` stages through the same bundled runtime. Move those instructions and execution contracts into Morpheus-owned skills before removing that runtime. Existing authored handoff JSON remains readable by Morpheus.
+`assistant_agent` is retained as a full source prompt pack but is not scheduled in the current v1.5 agent roster. Downstream graph roles run only when their stage schedules them; having their prompt packs here does not mean the world stage invokes them. The storyboard and video director skills remain separate Morpheus-local operations and do not replace these graph roles. Existing authored handoff JSON remains readable by Morpheus.
 
 ## What the world holds
 - cast (`cast_*`), places (`loc_*`), props (`prop_*`), and the moments in order (`chr_*`);

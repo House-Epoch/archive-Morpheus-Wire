@@ -149,12 +149,78 @@ def apply_graph_edit(
         raise GraphEditError(f"could not write {path}: {exc}") from exc
 
     try:
-        from core.local_project import LocalProject
+        from core.local_project import LocalProject, _story_atom_store_type
+        from core.storyatom_paths import find_story_atom_sandbox
+
         lp = LocalProject(project_dir)
+        sandbox = find_story_atom_sandbox(project_dir)
+        if sandbox is not None:
+            Store = _story_atom_store_type()
+            manifest = lp.get_manifest()
+            run = f"morpheus_edit_{_timestamp()}"
+            changed_nodes = {
+                str(node.get("cid")): node
+                for node in edited.get("nodes") or []
+                if isinstance(node, dict) and str(node.get("cid") or "") in changed
+            }
+            old_edges = {
+                (str(edge.get("from_cid") or ""), str(edge.get("to_cid") or ""), str(edge.get("type") or ""),
+                 edge.get("span_from"), edge.get("span_to"))
+                for edge in payload.get("edges") or [] if isinstance(edge, dict)
+            }
+            new_edges = [
+                edge for edge in edited.get("edges") or []
+                if isinstance(edge, dict) and
+                (str(edge.get("from_cid") or ""), str(edge.get("to_cid") or ""), str(edge.get("type") or ""),
+                 edge.get("span_from"), edge.get("span_to")) not in old_edges
+            ]
+            with Store.open(sandbox, manifest.id) as store:
+                for cid, node in changed_nodes.items():
+                    fields = node.get("fields") if isinstance(node.get("fields"), dict) else {}
+                    raw_tags = node.get("tags") if isinstance(node.get("tags"), dict) else fields.get("tags")
+                    tags = raw_tags if isinstance(raw_tags, dict) else {}
+                    node["guid"] = store.write_node(
+                        cid=cid,
+                        type=str(node.get("type") or cid.split("_", 1)[0]),
+                        wave=str(node.get("wave") or tags.get("wave") or "1"),
+                        authored_by=f"agent:{actor}",
+                        run=run,
+                        fields=fields,
+                        body=str(node.get("body") or ""),
+                        scope=str(node.get("scope") or tags.get("scope") or "") or None,
+                        tags={str(k): str(v) for k, v in tags.items() if isinstance(v, (str, int, float, bool))},
+                    )
+                for edge in new_edges:
+                    span = None
+                    if edge.get("span_from") is not None and edge.get("span_to") is not None:
+                        span = (int(edge["span_from"]), int(edge["span_to"]))
+                    store.write_edge(
+                        from_cid=str(edge.get("from_cid") or ""),
+                        to_cid=str(edge.get("to_cid") or ""),
+                        type=str(edge.get("type") or "related_to"),
+                        authored_by=f"agent:{actor}",
+                        run=run,
+                        evidence=str(edge.get("evidence") or ""),
+                        span=span,
+                    )
+
+            # The graph file is written first and remains the inspectable source.
+            # Versioned Store writes above retain the prior node fields and patch
+            # receipts without rebuilding away completed authoring history.
+            tmp.write_text(json.dumps(edited, ensure_ascii=False, indent=2, sort_keys=False), encoding="utf-8")
+            os.replace(tmp, path)
         lp.export_canonical_files()
-        lp.rebuild_all_indexes()
+        try:
+            from pipeline.directing.story_context import extract_story_context
+            extract_story_context(project_dir)
+            # This updates the derived project.sqlite3 in place; it does not
+            # recreate either database or discard authoring and patch history.
+            if lp.db_path.is_file():
+                lp.sync_to_sqlite()
+        except Exception:
+            LOGGER.warning("Could not refresh derived project context after graph edit", exc_info=True)
     except Exception:
-        LOGGER.warning("Could not sync canonical files and rebuild indexes after graph edit", exc_info=True)
+        LOGGER.warning("Could not sync canonical files and versioned Story Atom indexes after graph edit", exc_info=True)
 
     LOGGER.info(
         "story_graph_edited path=%s backup=%s actor=%s reason=%s cids=%s",

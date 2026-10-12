@@ -8,9 +8,20 @@ lets graph editing and hydration agree on the exact file they mean.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from core.windows_path import path_for_io, path_is_dir, path_is_file, path_stat
+
+
+def _active_scope(project_dir: Path | str) -> str | None:
+    """Return a safe media-scope token from the Morpheus project manifest."""
+    try:
+        manifest = json.loads((Path(project_dir) / "project.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    scope = str(manifest.get("scope") or "").strip().lower()
+    return scope if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", scope) else None
 
 
 def find_story_atom_sandbox(project_dir: Path | str) -> Path | None:
@@ -35,6 +46,15 @@ def find_story_atom_sandbox(project_dir: Path | str) -> Path | None:
             try:
                 if path_is_file(path):
                     newest = max(newest, path_stat(path).st_mtime)
+            except OSError:
+                continue
+        try:
+            scoped_graphs = list(path_for_io(graph).glob("project_graph.*.json"))
+        except OSError:
+            scoped_graphs = []
+        for path in scoped_graphs:
+            try:
+                newest = max(newest, path_stat(path).st_mtime)
             except OSError:
                 continue
         store_path = child / "store.db"
@@ -94,6 +114,16 @@ def resolve_story_atom_graph_path(project_dir: Path | str) -> Path | None:
     sandbox = find_story_atom_sandbox(project_dir)
     if sandbox is not None:
         graph_dir = sandbox / "graph"
+        scope = _active_scope(project_dir)
+        if scope:
+            scoped = graph_dir / f"project_graph.{scope}.json"
+            if path_is_file(scoped):
+                try:
+                    payload = json.loads(scoped.read_text(encoding="utf-8"))
+                except (OSError, UnicodeError, json.JSONDecodeError):
+                    payload = None
+                if isinstance(payload, dict) and payload.get("nodes"):
+                    return scoped
         candidates.append(graph_dir / "project_graph.json")
         candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
 

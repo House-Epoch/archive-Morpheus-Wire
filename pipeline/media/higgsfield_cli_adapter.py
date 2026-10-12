@@ -45,6 +45,10 @@ IMAGE_QUALITY = {
 }
 
 
+class HiggsfieldProviderError(RuntimeError):
+    """The provider/model failed to return a usable generation result."""
+
+
 def quality_args(model: str, purpose: str) -> list[str]:
     quality = IMAGE_QUALITY.get(model, {}).get(purpose)
     return ["--quality", quality] if quality else []
@@ -262,12 +266,15 @@ class HiggsfieldCLIAdapter:
         started = time.monotonic()
         response = self._run(binary, args, timeout=1800)
         if response.returncode:
-            raise RuntimeError(f"Higgsfield CLI generation failed (exit {response.returncode}).")
+            raise HiggsfieldProviderError(f"Higgsfield CLI generation failed (exit {response.returncode}).")
         try:
             payload = json.loads(response.stdout)
         except ValueError as exc:
-            raise RuntimeError("Higgsfield CLI generation returned invalid JSON.") from exc
-        result_url = self._result_url(payload)
+            raise HiggsfieldProviderError("Higgsfield CLI generation returned invalid JSON.") from exc
+        try:
+            result_url = self._result_url(payload)
+        except RuntimeError as exc:
+            raise HiggsfieldProviderError("Higgsfield CLI generation returned no usable result.") from exc
         normalized = payload[0] if isinstance(payload, list) else payload
         normalized["_elapsed_s"] = time.monotonic() - started
         normalized["_result_url"] = result_url
@@ -312,28 +319,52 @@ class HiggsfieldCLIAdapter:
                 path = self._persist_result(payload["_result_url"], destination)
                 self._complete_submission(ledger, job_key, path, quote, {"kind": job_key.split(":", 1)[0], "model": attempt_model})
                 return path
-            except Exception as exc:  # noqa: BLE001 - one fallback model, then report
+            except HiggsfieldProviderError as exc:
                 ledger.fail(job_key=job_key, error=str(exc))
                 last = exc
+            except Exception as exc:  # local failures must not trigger another paid render
+                ledger.fail(job_key=job_key, error=str(exc))
+                raise
         raise RuntimeError(f"{job_key} could not be rendered: {last}")
 
     def render_video(self, *, prompt: str, destination: Path, job_key: str, references: list[Path] | tuple[Path, ...],
                      duration: int) -> Path:
         """One Seedance omni-reference clip: the references in order (the Director Board first), 480p economy."""
         model = os.getenv("MORPHEUS_HIGGSFIELD_VIDEO_MODEL", "seedance_2_5")
-        args = ["--resolution", "480p", "--bitrate_mode", "standard", "--duration", str(int(duration)), "--mode", "omni_reference"]
-        for reference in list(dict.fromkeys(references))[:SEEDANCE_MAX_REFERENCES]:
-            args += ["--image-references", str(reference)]
-        ledger, quote = self._prepare_submission(model=model, prompt=prompt, extra_args=args, destination=destination,
-                                                 job_key=job_key, duration_seconds=int(duration))
-        try:
-            payload = self._create_video_job(model=model, prompt=prompt, extra_args=args)
-            path = self._persist_result(payload["_result_url"], destination)
-            self._complete_submission(ledger, job_key, path, quote, {"kind": "video", "model": model})
+        selected_references = list(dict.fromkeys(references))[:SEEDANCE_MAX_REFERENCES]
+        shared = ["--resolution", "480p", "--duration", str(int(duration))]
+        primary_args = [*shared, "--bitrate_mode", "standard", "--mode", "omni_reference"]
+        for reference in selected_references:
+            primary_args += ["--image-references", str(reference)]
+        # Grok Video 1.5 accepts references, resolution and duration. It does
+        # not expose Seedance's mode or bitrate parameters.
+        fallback_args = list(shared)
+        for reference in selected_references:
+            fallback_args += ["--image-references", str(reference)]
+        attempts = [(model, primary_args)]
+        if model != self.video_model_fallback:
+            attempts.append((self.video_model_fallback, fallback_args))
+        last: Exception | None = None
+        for attempt_model, args in attempts:
+            ledger, quote = self._prepare_submission(model=attempt_model, prompt=prompt, extra_args=args,
+                destination=destination, job_key=job_key, duration_seconds=int(duration))
+            try:
+                payload = self._create_video_job(model=attempt_model, prompt=prompt, extra_args=args)
+            except HiggsfieldProviderError as exc:
+                ledger.fail(job_key=job_key, error=str(exc))
+                last = exc
+                continue
+            except Exception as exc:  # local failures must not trigger another paid render
+                ledger.fail(job_key=job_key, error=str(exc))
+                raise
+            try:
+                path = self._persist_result(payload["_result_url"], destination)
+            except Exception as exc:
+                ledger.fail(job_key=job_key, error=str(exc))
+                raise
+            self._complete_submission(ledger, job_key, path, quote, {"kind": "video", "model": attempt_model})
             return path
-        except Exception as exc:
-            ledger.fail(job_key=job_key, error=str(exc))
-            raise
+        raise RuntimeError(f"{job_key} could not be rendered: {last}")
 
     @staticmethod
     def _complete_submission(ledger: LocalMediaLedger, job_key: str, artifact: Path, quote: float, metadata: dict[str, Any]) -> None:
@@ -419,12 +450,15 @@ class HiggsfieldCLIAdapter:
         started = time.monotonic()
         response = self._run(binary, ["generate", "create", model, "--prompt", prompt, *extra_args, "--wait", "--json"], timeout=1800)
         if response.returncode:
-            raise RuntimeError(f"Higgsfield CLI video generation failed (exit {response.returncode}).")
+            raise HiggsfieldProviderError(f"Higgsfield CLI video generation failed (exit {response.returncode}).")
         try:
             payload = json.loads(response.stdout)
         except ValueError as exc:
-            raise RuntimeError("Higgsfield CLI video generation returned invalid JSON.") from exc
-        result_url = self._result_url(payload)
+            raise HiggsfieldProviderError("Higgsfield CLI video generation returned invalid JSON.") from exc
+        try:
+            result_url = self._result_url(payload)
+        except RuntimeError as exc:
+            raise HiggsfieldProviderError("Higgsfield CLI video generation returned no usable result.") from exc
         normalized = payload[0] if isinstance(payload, list) else payload
         normalized["_elapsed_s"] = time.monotonic() - started
         normalized["_result_url"] = result_url

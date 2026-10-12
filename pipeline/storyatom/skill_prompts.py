@@ -1,10 +1,12 @@
-"""Point Story Atom's prompt loader at the studio skill packs.
+"""Point Story Atom's prompt loader at the Morpheus-owned skill packs.
 
 The vendored Story Atom package is not edited. Before its CLI starts, the local
-entry point swaps in a prompt set that reads ``skills/story_atom_intake/prompts``
-whenever that pack has the file, and falls back to the vendor pack for later
-waves the skill does not carry. Role, thinking and emit stay three files; the
-vendor still seats them in its own segments. This only chooses which copy.
+entry point swaps in a prompt set that prefers the corresponding files under
+``skills/story_atom_intake/prompts``. All 36 source graph-agent folders now have
+complete Morpheus copies of their role, thinking and emit documents; a future
+source agent without a matching skill folder still falls back to the vendor.
+The vendor continues to seat those documents and run the graph engine. This
+module only chooses which prompt copy the runtime reads.
 """
 from __future__ import annotations
 
