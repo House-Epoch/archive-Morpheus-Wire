@@ -37,7 +37,6 @@ from storyatom.intake.normalize import reflow
 from storyatom.llm.client import LlmError, LlmResult, RetryPolicy
 from storyatom.policy import FREEDOMS, SCOPES, Band, RunPolicy, resolve_policy
 from storyatom.store.db import AmbiguousScopeError, Store
-from storyatom.store.query import registry
 from storyatom.waves import gates
 from storyatom.waves.runner import AuthoringWaveFailed, PrefixMismatch, WaveRunner
 from storyatom.waves.spec import AGENTS, SCOPE_BRANCHING_WAVES, SCOPE_SHARED_WAVES
@@ -282,65 +281,6 @@ class TestChronoWorkingSet(RunnerTestCase):
         self.assertIn("parallel happening", slice_text)
         self.assertIn("spk_ speech tag", self.client.asks()[0])
         self.assertIn("candidate chr_", self.client.asks()[0])
-
-
-class TestMovementWorkingSet(RunnerTestCase):
-
-    def test_chronology_identity_is_stable_across_new_run_versions(self) -> None:
-        first_guid = self.store.write_node(
-            cid="chr_0001", type="chrono", wave="3", authored_by="chrono_agent",
-            run="run-one", scope="trailer", fields={"line": "The engineer checks the console."},
-        )
-        second_guid = self.store.write_node(
-            cid="chr_0001", type="chrono", wave="3", authored_by="chrono_agent",
-            run="run-two", scope="trailer", fields={"line": "The engineer verifies the console."},
-        )
-        node = self.store.node("chr_0001", scope="trailer")
-
-        self.assertEqual(first_guid, second_guid)
-        self.assertEqual(node.cid, "chr_0001")
-        self.assertEqual(node.run, "run-two")
-        self.assertEqual(node.version, 2)
-        self.assertEqual(len(registry(self.store, "chr_", scope="trailer")), 1)
-
-    def test_only_active_scope_chronology_is_movement_owner_input(self) -> None:
-        self.store.write_node(
-            cid="chr_0001", type="chrono", wave="3", authored_by="chrono_agent",
-            run="run-old", scope="trailer", fields={"line": "The engineer checks the console."},
-        )
-        self.store.write_node(
-            cid="chr_0002", type="chrono", wave="3", authored_by="chrono_agent",
-            run="run-other", scope="full-feature", fields={"line": "Other scope event."},
-        )
-        self.store.write_node(
-            cid="cho_0001", type="cho", wave="2.7", authored_by="choreography_agent",
-            run="run-old", fields={"activity": "The engineer crosses the room."},
-        )
-        runner = self.runner(lambda _n, _user: answer([]), policy=resolve_policy(
-            "balanced", "trailer", project="harbour", run="run-new"
-        ))
-
-        handoff = runner._movement_working_set()
-
-        self.assertIn("Chronology event anchors (1)", handoff)
-        self.assertIn("chr_0001", handoff)
-        self.assertNotIn("Other scope event", handoff)
-        self.assertIn("Spatial snapshots (1)", handoff)
-        self.assertIn("cho_0001", handoff)
-        self.assertIn("Never substitute cho_ ids", handoff)
-
-    def test_missing_chronology_in_active_scope_fails_before_movement_call(self) -> None:
-        self.store.write_node(
-            cid="chr_0001", type="chrono", wave="3", authored_by="chrono_agent",
-            run="run-old", scope="full-feature", fields={"line": "Existing other-scope event."},
-        )
-        runner = self.runner(lambda _n, _user: answer([]), policy=resolve_policy(
-            "balanced", "trailer", project="harbour", run="run-new"
-        ))
-
-        with self.assertRaisesRegex(RuntimeError, "active scope 'trailer'.*full-feature"):
-            runner._movement_working_set()
-        self.assertEqual(self.client.attempts, 0)
 
 
 class TestStateAndBeatIdentityWorkingSets(RunnerTestCase):

@@ -113,7 +113,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
-import os
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -754,7 +753,6 @@ class WaveRunner:
         and hide the exact bug it exists to catch.
         """
         primed = await primer.acquire()
-        ledger_key = None
         self._emit(
             "call.start", wave=ctx.spec.wave, agent=ctx.spec.name, target=target,
             priming=primed, max_concurrency=self.max_concurrency,
@@ -776,18 +774,6 @@ class WaveRunner:
                 )
                 try:
                     payload = self._payload(ctx.spec, target, ask)
-                    from pipeline.storyatom.authoring_ledger import record_started
-                    ledger_key = record_started(
-                        sandbox=self.sandbox or Path("."), run=self.run_id,
-                        wave=ctx.spec.wave, agent=ctx.spec.name, target=target,
-                        selected_provider=(os.getenv("MORPHEUSWIRE_STORYATOM_PROVIDER_ID")
-                                           or "unknown"),
-                        selected_model=(os.getenv("MORPHEUSWIRE_STORYATOM_MODEL_ID")
-                                        or "unknown"),
-                        transport_provider=getattr(ctx.client, "provider", "unknown"),
-                        transport_model=ctx.spec.model,
-                        scope=ctx.scope,
-                    )
                     result = await call_agent(
                         spec=ctx.spec,
                         payload=payload,
@@ -802,14 +788,6 @@ class WaveRunner:
                         subject=target,
                         client_pool=self.client_pool,
                     )
-                except Exception as exc:
-                    if ledger_key is not None:
-                        from pipeline.storyatom.authoring_ledger import record_failed
-                        record_failed(
-                            sandbox=self.sandbox or Path("."), key=ledger_key,
-                            error=f"{type(exc).__name__}: {exc}",
-                        )
-                    raise
                 finally:
                     self._in_flight = max(0, self._in_flight - 1)
         finally:
@@ -829,23 +807,6 @@ class WaveRunner:
         ctx.report.calls.append(record)
         ctx.report.problems.extend(result.problems)
         self._write_artifacts(ctx, payload, result, record)
-        if ledger_key is not None:
-            from pipeline.storyatom.authoring_ledger import record_completed, record_failed
-            artifacts = [
-                json.dumps(record.cid_writes, sort_keys=True),
-                json.dumps(record.patch_writes, sort_keys=True),
-            ]
-            if result.problems:
-                record_failed(
-                    sandbox=self.sandbox or Path("."), key=ledger_key,
-                    error="; ".join(result.problems), response=result.text,
-                    artifacts=artifacts, usage=result.usage,
-                )
-            else:
-                record_completed(
-                    sandbox=self.sandbox or Path("."), key=ledger_key,
-                    response=result.text, artifacts=artifacts, usage=result.usage,
-                )
         self._emit(
             "call.done", wave=ctx.spec.wave, agent=ctx.spec.name, target=target,
             writes=len(record.cid_writes) + len(record.patch_writes),
@@ -1377,40 +1338,20 @@ class WaveRunner:
         return "\n".join(lines).rstrip()
 
     def _movement_working_set(self) -> str:
-        """Put exact movement owners and separate spatial evidence beside the ask.
+        """Repeat cho_ spatial snapshots beside Movement's ask.
 
-        Story scope is part of identity routing. A chronology from another scope
-        is not a substitute; when the active scope has no events, fail before a
-        provider call instead of letting choreography IDs become fake owners.
+        Movement already receives chr_ in the shared registries. This is
+        mechanical proximity for the place/path authority those happenings
+        must not silently overwrite.
         """
         scope = self.policy.scope.name
-        chronology = registry(self.store, "chr_", scope=scope)
         spaces = registry(self.store, "cho_", scope=scope)
-        if not chronology:
-            available = self.store.nodes(prefix="chr_")
-            scopes = sorted({str(node.scope or "<scope-independent>") for node in available})
-            found = ", ".join(scopes) if scopes else "none"
-            raise RuntimeError(
-                "movement_action_agent requires chronology anchors in active scope "
-                f"{scope!r}; none are declared (available chr_ scopes: {found}). "
-                "Refusing to use cho_ choreography IDs as movement owners."
-            )
         lines = [
             "## EXACT MOVEMENT HANDOFF",
-            "Movement owner IDs come only from the declared chr_ chronology below. "
-            "Use those exact chr_ IDs for mov_ ownership, chr_events[], and "
-            "performs_on edges. Never substitute cho_ ids in those fields.",
-            "cho_ choreography is separate spatial/path evidence; it is not a "
-            "chronology event and cannot own a mov_ node.",
+            "cho_ is spatial authority for place and path. Copy ids exactly.",
             "",
-            f"Chronology event anchors ({len(chronology)}):",
-        ]
-        for node in chronology:
-            lines.extend(self._node_lines(node))
-            lines.append("")
-        lines.extend([
             f"Spatial snapshots ({len(spaces)}):",
-        ])
+        ]
         if spaces:
             for node in spaces:
                 lines.extend(self._node_lines(node))

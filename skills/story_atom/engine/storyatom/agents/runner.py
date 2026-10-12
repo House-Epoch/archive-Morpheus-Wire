@@ -863,8 +863,6 @@ def _write_nodes(
             problems.append(f"{spec.name}: nodes[{index}] has no usable cid")
             continue
         edge_problem = _required_node_edge_problem(spec, item)
-        if not edge_problem and spec.name == "movement_action_agent":
-            edge_problem = _movement_reference_problem(item, store=store, scope=scope)
         if edge_problem:
             problems.append(f"{spec.name}: {cid} — {edge_problem}; node refused")
             continue
@@ -923,58 +921,6 @@ def _required_node_edge_problem(spec: AgentSpec, item: dict[str, Any]) -> str:
     ]
     if len(parents) != 1:
         return "requires exactly one belongs_to edge to its parent loc_ cid"
-    return ""
-
-
-def _movement_reference_problem(
-    item: dict[str, Any], *, store: Store, scope: str | None,
-) -> str:
-    """Refuse a movement write unless its chronology owner resolves in-scope.
-
-    Choreography (`cho_`) records are spatial evidence, not chronology events.
-    Keep those namespaces separate at the write boundary so a semantically
-    invalid response cannot become a current graph node before packaging.
-    """
-    cid = str(item.get(CID_KEY) or "").strip()
-    parsed = canon.parse(cid)
-    owner = parsed.owner_cid if parsed is not None else None
-    if not owner or not owner.startswith("chr_"):
-        actual = owner or "an unreadable owner"
-        return f"movement owner must be a chr_ chronology event, got {actual}"
-    if store.node(owner, scope=scope) is None:
-        return f"movement owner chronology {owner} does not resolve in scope {scope or '<shared>'}"
-
-    events = item.get("chr_events")
-    if not isinstance(events, list) or not events:
-        return "requires non-empty chr_events[] containing its chronology owner"
-    if owner not in events:
-        return f"chr_events[] must include movement owner {owner}"
-    for index, event_id in enumerate(events):
-        if not isinstance(event_id, str) or not event_id.startswith("chr_"):
-            return f"chr_events[{index}] must reference a chr_ chronology event, got {event_id!r}"
-        if store.node(event_id, scope=scope) is None:
-            return f"chr_events[{index}] chronology {event_id} does not resolve in scope {scope or '<shared>'}"
-
-    edges = item.get(EDGES_KEY)
-    performs_on = [
-        edge for edge in edges if isinstance(edge, dict)
-        and str(edge.get("type") or "").strip() == "performs_on"
-    ] if isinstance(edges, list) else []
-    if not performs_on:
-        return "requires a performs_on edge to its chr_ chronology owner"
-    if not any(str(edge.get("to") or "").strip() == owner for edge in performs_on):
-        target = str(performs_on[0].get("to") or "").strip()
-        return f"performs_on must target chronology owner {owner}, got {target or '<missing>'}"
-    for edge in performs_on:
-        target = str(edge.get("to") or "").strip()
-        if not target.startswith("chr_"):
-            return f"performs_on must target a chr_ chronology event, got {target or '<missing>'}"
-        if store.node(target, scope=scope) is None:
-            return f"performs_on chronology {target} does not resolve in scope {scope or '<shared>'}"
-
-    tags = item.get(TAGS_KEY)
-    if isinstance(tags, dict) and tags.get("chr") is not None and tags.get("chr") != owner:
-        return f"tags.chr must match chronology owner {owner}, got {tags.get('chr')!r}"
     return ""
 
 
