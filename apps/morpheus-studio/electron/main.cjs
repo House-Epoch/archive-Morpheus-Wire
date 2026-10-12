@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, session, Menu, protocol } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session, Menu, protocol, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -15,6 +15,23 @@ const LOCAL_WORKSPACE_DATABASE = process.env.MORPHEUS_LOCAL_WORKSPACE_DB ||
 
 function loadLocalSettings() {
   try { return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch { return {}; }
+}
+
+function saveWindowState(bounds, maximized) {
+  // Merge into the existing settings file; never clobber other keys.
+  const settings = loadLocalSettings();
+  settings.electron = {
+    ...(settings.electron || {}),
+    windowWidth: Math.round(bounds.width),
+    windowHeight: Math.round(bounds.height),
+    windowX: Math.round(bounds.x),
+    windowY: Math.round(bounds.y),
+    windowMaximized: Boolean(maximized),
+  };
+  try {
+    fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
+    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2), 'utf8');
+  } catch {}
 }
 
 const repoRoot = backendRoot({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, devRoot: path.resolve(__dirname, '../../..') });
@@ -76,7 +93,16 @@ handleTrusted('settings:openFile', async () => {
   shell.showItemInFolder(SETTINGS_FILE);
   return { ok: true, path: SETTINGS_FILE };
 });
-handleTrusted('app:restart', () => { app.relaunch(); app.exit(0); });
+// One restart path for the menu and the renderer: stop the studio channels
+// (engine processes, MCP sessions), then relaunch the whole app. Everything the
+// app spawned comes back fresh because each channel starts its own process.
+async function restartApp() {
+  try { await studio.dispose(); } catch {}
+  app.relaunch();
+  app.exit(0);
+}
+
+handleTrusted('app:restart', () => { restartApp(); });
 
 // ---------------------------------------------------------------------------
 // Window
@@ -84,13 +110,31 @@ handleTrusted('app:restart', () => { app.relaunch(); app.exit(0); });
 function createWindow() {
   const appIconPath = resolveAppIcon();
   const settings = loadLocalSettings();
+  const saved = settings?.electron || {};
+  // Restore the previous position only when it lands on a display that exists.
+  const position = {};
+  if (Number.isFinite(saved.windowX) && Number.isFinite(saved.windowY)) {
+    const rect = { x: saved.windowX, y: saved.windowY, width: saved.windowWidth || 1440, height: saved.windowHeight || 920 };
+    const onScreen = screen.getAllDisplays().some((d) => {
+      const a = d.workArea;
+      return rect.x < a.x + a.width && rect.x + rect.width > a.x && rect.y < a.y + a.height && rect.y + rect.height > a.y;
+    });
+    if (onScreen) { position.x = saved.windowX; position.y = saved.windowY; }
+  }
   mainWindow = new BrowserWindow({
-    width: settings?.electron?.windowWidth || 1440,
-    height: settings?.electron?.windowHeight || 920,
+    width: saved.windowWidth || 1440,
+    height: saved.windowHeight || 920,
+    ...position,
     minWidth: 1024,
     minHeight: 700,
     title: 'Morpheus Studio',
     backgroundColor: '#060b12',
+    // Native framed window: the caption bar carries minimize, maximize/restore
+    // and close with the platform's spacing, and the menu bar stays visible.
+    frame: true,
+    titleBarStyle: 'default',
+    autoHideMenuBar: false,
+    show: false,
     ...(appIconPath ? { icon: appIconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -103,6 +147,14 @@ function createWindow() {
       // needs its media requests redirected to local files.
       webSecurity: app.isPackaged,
     },
+  });
+  if (saved.windowMaximized) mainWindow.maximize();
+  // Paint only when the UI is ready, so the window never flashes a blank frame.
+  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  // Remember the frame for the next launch (and for Restart).
+  mainWindow.on('close', () => {
+    if (!mainWindow) return;
+    saveWindowState(mainWindow.getNormalBounds(), mainWindow.isMaximized());
   });
   if (appIconPath && typeof mainWindow.setIcon === 'function') {
     try { mainWindow.setIcon(appIconPath); } catch {}
@@ -132,11 +184,14 @@ function buildAppMenu() {
     { label: 'File', submenu: [
       { label: 'Open Settings File…', click: () => { if (fs.existsSync(SETTINGS_FILE)) shell.showItemInFolder(SETTINGS_FILE); } },
       { type: 'separator' },
+      // Relaunches the Electron app and every process it drives (engine
+      // channels, MCP sessions); each starts fresh on the way back up.
+      { label: 'Restart Morpheus Studio', accelerator: 'CmdOrCtrl+Shift+R', click: () => { restartApp(); } },
+      { type: 'separator' },
       { role: 'quit' },
     ] },
     { label: 'View', submenu: [
       { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => mainWindow?.webContents.reload() },
-      { label: 'Restart Morpheus', accelerator: 'CmdOrCtrl+Shift+R', click: () => { app.relaunch(); app.exit(0); } },
       { type: 'separator' },
       { role: 'toggleDevTools' },
       { type: 'separator' },
