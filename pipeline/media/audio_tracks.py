@@ -112,6 +112,63 @@ def set_master_audio(project_root: Path, source: Path, *, bpm: float = 120.0) ->
     return {**track, "blocks": master.get("blocks") or []}
 
 
+def compose_timed_voiceover(project_root: Path, lines: list[dict[str, Any]], *, duration_sec: float,
+                            output: Path) -> Path:
+    """Place already generated line assets at their authored seconds on a silent master track."""
+    root = Path(project_root).resolve()
+    if not lines or duration_sec <= 0:
+        raise AudioTrackError("A timed voiceover needs at least one line and a positive duration.")
+    ordered = sorted(lines, key=lambda line: float(line["start_sec"]))
+    if any(float(line["start_sec"]) < 0 or float(line["start_sec"]) >= duration_sec for line in ordered):
+        raise AudioTrackError("A voiceover cue falls outside the agreed video duration.")
+    if any(float(right["start_sec"]) <= float(left["start_sec"])
+           for left, right in zip(ordered, ordered[1:])):
+        raise AudioTrackError("Timed voiceover cues must have unique increasing start times.")
+    output = Path(output).resolve()
+    if root not in output.parents:
+        raise AudioTrackError("Timed voiceover output must stay inside the project audio directory.")
+    for line in ordered:
+        path = Path(line["path"])
+        if not path.is_absolute():
+            path = root / path
+        path = path.resolve()
+        if root not in path.parents or not path.is_file():
+            raise AudioTrackError(f"Voiceover line audio is missing or outside the project: {path.name}")
+    for index, line in enumerate(ordered):
+        if index + 1 < len(ordered):
+            cue_end = float(ordered[index + 1]["start_sec"])
+        else:
+            cue_end = duration_sec
+        line_duration = float(line.get("duration_sec") or 0.0)
+        if line_duration <= 0 or float(line["start_sec"]) + line_duration > cue_end + 0.05:
+            raise AudioTrackError("A narration line overlaps the next cue or exceeds the agreed cut duration.")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [_ffmpeg("ffmpeg"), "-y", "-v", "error", "-f", "lavfi", "-i",
+           f"anullsrc=channel_layout=stereo:sample_rate=44100:duration={duration_sec:.3f}"]
+    for line in ordered:
+        path = Path(line["path"])
+        if not path.is_absolute():
+            path = root / path
+        cmd += ["-i", str(path)]
+    filters = ["[0:a]anull[base]"]
+    labels = ["[base]"]
+    for index, line in enumerate(ordered, 1):
+        delay = round(float(line["start_sec"]) * 1000)
+        label = f"vo{index}"
+        filters.append(f"[{index}:a]aformat=sample_rates=44100:channel_layouts=stereo,"
+                       f"atrim=duration={float(line['duration_sec']):.3f},adelay=delays={delay}|{delay}[{label}]")
+        labels.append(f"[{label}]")
+    filters.append("".join(labels) + f"amix=inputs={len(labels)}:duration=first:normalize=0,"
+                   "alimiter=limit=0.95[mix]")
+    cmd += ["-filter_complex", ";".join(filters), "-map", "[mix]", "-c:a", "libmp3lame",
+            "-q:a", "2", "-t", f"{duration_sec:.3f}", str(output)]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    if proc.returncode != 0 or not output.is_file():
+        raise AudioTrackError(f"Timed voiceover assembly failed: {proc.stderr.strip()[:600]}")
+    return output
+
+
 def mix_tracks_under_video(video: Path, tracks: list[dict[str, Any]], project_root: Path, output: Path) -> Path:
     """Lay A1 (music) and VO (voiceover) under a cut. Music ducks under the voice.
 

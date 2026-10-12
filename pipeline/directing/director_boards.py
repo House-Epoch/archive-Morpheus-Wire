@@ -203,6 +203,8 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
     events = select_events(root, context.events)
     names = entity_names(context)
     seconds = moment_seconds(root, len(events))
+    event_indices = {str(event.get("cid") or ""): i for i, event in enumerate(events)}
+    scheduled_voiceover = _scheduled_voiceover(root)
     boards = []
     for index, block in enumerate(_blocks(root, context, events, seconds), 1):
         duration = seconds * len(block)
@@ -252,9 +254,24 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
         per_moment = [SHOTS_PER_BOARD // len(block) + (1 if i < SHOTS_PER_BOARD % len(block) else 0) for i in range(len(block))]
         shots: list[Shot] = []
         t = 0.0
+        block_start = event_indices[str(block[0].get("cid") or "")] * seconds
         for m_index, (event, count) in enumerate(zip(block, per_moment)):
             dialogue = _dialogue(root, event, names)
+            moment_start = event_indices[str(event.get("cid") or "")] * seconds - block_start
+            for line_index, item in enumerate(dialogue):
+                cue = scheduled_voiceover.get(item["cid"])
+                if item["on_screen"] == "no" and cue is not None:
+                    cue_start = float(cue["start_sec"])
+                    cue_moment = str(cue["moment_id"])
+                    expected_start = event_indices.get(cue_moment)
+                    if cue_moment != str(event.get("cid")) or expected_start is None:
+                        raise ValueError(f"Voiceover cue {item['cid']} is assigned to a different or missing story moment.")
+                    if not moment_start - 0.05 <= cue_start - block_start < moment_start + seconds:
+                        raise ValueError(f"Voiceover cue {item['cid']} does not fall within its story moment.")
+                    dialogue[line_index] = {**item, "timing_start_sec": cue_start - block_start,
+                                            "moment_end_sec": moment_start + seconds}
             dialogue_offset = 0
+            shot_dialogue = dialogue
             line = humanize(str(event.get("line") or ""), names)
             notes = humanize(str(event.get("movement_notes") or ""), names).strip().rstrip(".")
             beats = [line.rstrip("."), *([notes] if notes else []),
@@ -263,8 +280,8 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
                 n = len(shots)
                 size, angle, movement = COVERAGE[n % len(COVERAGE)]
                 length = seconds / count
-                line_count = len(dialogue) // count + int(part < len(dialogue) % count)
-                speech = dialogue[dialogue_offset:dialogue_offset + line_count]
+                line_count = len(shot_dialogue) // count + int(part < len(shot_dialogue) % count)
+                speech = shot_dialogue[dialogue_offset:dialogue_offset + line_count]
                 dialogue_offset += line_count
                 in_moment = [c for c in cast_ids if c in (event.get("cast_ids") or [])]
                 shots.append(Shot(
@@ -284,6 +301,26 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
     return boards
 
 
+def _scheduled_voiceover(root: Path) -> dict[str, dict[str, Any]]:
+    """Read explicit narrator cue starts from the pending creator-review script."""
+    path = root / "media" / "audio" / "voiceover_script.json"
+    try:
+        lines = json.loads(path.read_text(encoding="utf-8")).get("lines") or []
+    except (OSError, ValueError, TypeError):
+        return {}
+    out = {}
+    for item in lines:
+        if not isinstance(item, dict) or not item.get("dialogue_id") or not item.get("moment_id"):
+            continue
+        try:
+            start = float(item["start_sec"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if math.isfinite(start) and start >= 0:
+            out[str(item["dialogue_id"])] = {"start_sec": start, "moment_id": str(item["moment_id"])}
+    return out
+
+
 def validate_coverage(root: Path, context: StoryContext, boards: list[Board]) -> dict[str, Any]:
     """Every agreed cut moment and utterance, exactly once and in order."""
     events = select_events(root, context.events)
@@ -295,7 +332,9 @@ def validate_coverage(root: Path, context: StoryContext, boards: list[Board]) ->
     names = entity_names(context)
     for event in events:
         actual = [d for b in boards for s in b.shots if s.moment == event["cid"] for d in s.dialogue]
-        if actual != _dialogue(root, event, names):
+        actual_core = [{key: d.get(key, "") for key in ("cid", "speaker", "line", "voice", "on_screen")}
+                       for d in actual]
+        if actual_core != _dialogue(root, event, names):
             raise ValueError(f"Dialogue coverage differs from the source for {event['cid']}.")
     for board in boards:
         clip_seconds(board)
@@ -321,7 +360,8 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
         "", "STORYBOARD (six frames, two rows of three):",
     ]
     for shot in board.shots:
-        speech = " ".join(f"{d['speaker']}: \"{d['line']}\"" for d in shot.dialogue)
+        speech = " ".join(f"{d['speaker']}: \"{d['line']}\"" for d in shot.dialogue
+                           if "timing_start_sec" not in d)
         lines.append(f"- {shot.id} [{_clock(shot.start)}–{_clock(shot.end)}] {shot.size}, {shot.angle}, camera {shot.camera} "
                      f"{shot.movement}. Action: {shot.action}."
                      + (f" Positions: {', '.join(shot.positions)}." if shot.positions else "")
@@ -329,6 +369,11 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
                      + (f" Continuity: {shot.continuity}." if shot.continuity else ""))
         if shot.direction:
             lines.append(shot.direction["renderer_prompt"])
+    timed_voiceover = [d for shot in board.shots for d in shot.dialogue if "timing_start_sec" in d]
+    if timed_voiceover:
+        lines += ["", "OFF-SCREEN NARRATION CUES (cue each line at its story moment; audio is mixed separately):"]
+        lines.extend(f"- {_clock(d['timing_start_sec'])} to {_clock(d['moment_end_sec'])}: "
+                     f"{d['speaker']}: \"{d['line']}\"" for d in timed_voiceover)
     lines += [
         "", "ATTACHED INGREDIENTS, IN PROVIDER INPUT ORDER:",
         *[f"Image {index}: {Path(ref).name} ({ref})" for index, ref in enumerate(board.references, 1)],
@@ -562,12 +607,20 @@ def clip_prompt(root: Path, context: StoryContext, board: Board) -> str:
     for shot in board.shots:
         lines.append(f"[{_clock(shot.start)}–{_clock(shot.end)}] {shot.id}: {shot.size}, {shot.angle}, {shot.movement}. {shot.action}.")
         for d in shot.dialogue:
+            if "timing_start_sec" in d:
+                continue
             where = "on screen, lips synced" if d["on_screen"] == "yes" else "voiceover, off screen"
             lines.append(f"    {d['speaker']} ({where}{'; ' + d['voice'] if d['voice'] else ''}) says: \"{d['line']}\"")
-    spoken = [d for shot in board.shots for d in shot.dialogue]
+    timed_voiceover = [d for shot in board.shots for d in shot.dialogue if "timing_start_sec" in d]
+    if timed_voiceover:
+        lines.append("OFF-SCREEN VOICEOVER CUES (separate timed track; do not synthesize audio in the clip):")
+        lines.extend(f"[{_clock(d['timing_start_sec'])}–{_clock(d['moment_end_sec'])}] "
+                     f"{d['speaker']}: \"{d['line']}\"" for d in timed_voiceover)
+    spoken = [d for shot in board.shots for d in shot.dialogue if "timing_start_sec" not in d]
     if spoken:
         lines.append("Every quoted line is spoken in full, in this order, by the named speaker, in the voice described.")
-    lines.append("Keep the world alive behind the action: background movement, weather and light, ambient sound. "
+    lines.append("Keep the world alive behind the action: background movement, weather and light. "
+                 "Do not generate speech, narration, music or sound effects; audio is handled as a separate track. "
                  "No on-screen text, captions, subtitles or watermarks.")
     return "\n".join(lines)
 
@@ -576,9 +629,11 @@ def clip_task(root: Path, board: Board, revision: str) -> dict[str, Any]:
     from pipeline.directing.director_runtime import reference_library
     context_id = f"context_clip_{board.id}_{revision[:16]}"
     library = reference_library(root, [board.image(root).relative_to(root).as_posix(), *board.references])
-    timing = [{"utterance_id": f"utterance_{board.id}_{s.id}_{n}", "start_ms": round(s.start * 1000),
-               "end_ms": round(s.end * 1000), "delivery": d["voice"] or "natural delivery"}
-              for s in board.shots for n, d in enumerate(s.dialogue, 1)]
+    timing = [{"utterance_id": f"utterance_{board.id}_{d['cid']}",
+               "start_ms": round(float(d.get("timing_start_sec", s.start)) * 1000),
+               "end_ms": round(float(d.get("moment_end_sec", s.end)) * 1000),
+               "delivery": d["voice"] or "natural delivery"}
+              for s in board.shots for d in s.dialogue]
     locked = {"schema_version": "1.0.0", "decision_id": "direction_clip_" + board.id,
               "clip_id": "clip_" + board.id, "revision": _revision_stamp(revision),
               "context_manifest_id": context_id, "look_snapshot_id": "look_" + board.plan_revision,

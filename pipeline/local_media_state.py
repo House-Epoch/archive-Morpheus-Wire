@@ -132,7 +132,8 @@ class LocalMediaLedger:
             self._save(state)
             return state
 
-    def reserve(self, item_id: str, *, handoff_sha256: str, quote: float, cap: float | None = None) -> dict[str, Any]:
+    def reserve(self, item_id: str, *, handoff_sha256: str, quote: float, cap: float | None = None,
+                metadata: dict[str, Any] | None = None) -> dict[str, Any]:
         with advisory_path_lock(self.lock, timeout_seconds=0):
             state = self._load()
             if state.get("handoff_sha256") != handoff_sha256:
@@ -143,6 +144,7 @@ class LocalMediaLedger:
             # Rendering something again is a new spend; earlier results stay on record.
             history = [*(item.get("history") or []), {k: v for k, v in item.items() if k != "history"}] if item else []
             item = {"item_id": item_id, "quote": float(quote), "status": "reserved", "handoff_sha256": handoff_sha256, "pid": os.getpid(),
+                    **({"metadata": metadata} if metadata is not None else {}),
                     **({"history": history} if history else {})}
             state["items"][item_id] = item
             self._save(state)
@@ -151,6 +153,18 @@ class LocalMediaLedger:
     def current_handoff(self) -> str:
         with advisory_path_lock(self.lock, timeout_seconds=0):
             return str(self._load().get("handoff_sha256") or "")
+
+    def get(self, item_id: str) -> dict[str, Any] | None:
+        """Return a snapshot of one ledger item for safe resume decisions."""
+        with advisory_path_lock(self.lock, timeout_seconds=0):
+            item = self._load().get("items", {}).get(item_id)
+            return json.loads(json.dumps(item)) if isinstance(item, dict) else None
+
+    def items_snapshot(self) -> dict[str, dict[str, Any]]:
+        """Return a detached snapshot of the ledger items for reconciliation decisions."""
+        with advisory_path_lock(self.lock, timeout_seconds=0):
+            items = self._load().get("items", {})
+            return json.loads(json.dumps(items)) if isinstance(items, dict) else {}
 
     def handoff_kind(self) -> str:
         """``chr`` once the chronology is bound. Older ledgers with only a hash are chronology bindings."""
@@ -176,7 +190,7 @@ class LocalMediaLedger:
             self._save(state)
             return item
 
-    def fail(self, *, job_key: str, error: str) -> dict[str, Any] | None:
+    def fail(self, *, job_key: str, error: str, metadata: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """Record that a reserved render did not produce its artifact."""
         with advisory_path_lock(self.lock, timeout_seconds=0):
             state = self._load()
@@ -184,5 +198,7 @@ class LocalMediaLedger:
             if not item:
                 return None
             item.update({"status": "failed", "error": str(error)[:1000]})
+            if metadata is not None:
+                item["metadata"] = metadata
             self._save(state)
             return item

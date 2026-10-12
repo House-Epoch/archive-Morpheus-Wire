@@ -57,7 +57,7 @@ HIGGSFIELD_MEDIA_ROUTES: dict[str, dict[str, Any]] = {
         "fallback": "grok_video_v15",
         "display_name": "Seedance 2.5",
         "fallback_display_name": "Grok Video 1.5",
-        "params": {"prompt": True, "resolution": "480p", "bitrate_mode": "standard"},
+        "params": {"prompt": True, "resolution": "480p", "bitrate_mode": "standard", "generate_audio": False},
     },
 }
 

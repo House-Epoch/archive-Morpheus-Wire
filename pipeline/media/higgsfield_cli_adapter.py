@@ -333,7 +333,8 @@ class HiggsfieldCLIAdapter:
         model = os.getenv("MORPHEUS_HIGGSFIELD_VIDEO_MODEL", "seedance_2_5")
         selected_references = list(dict.fromkeys(references))[:SEEDANCE_MAX_REFERENCES]
         shared = ["--resolution", "480p", "--duration", str(int(duration))]
-        primary_args = [*shared, "--bitrate_mode", "standard", "--mode", "omni_reference"]
+        primary_args = [*shared, "--bitrate_mode", "standard", "--mode", "omni_reference",
+                        "--generate_audio", "false"]
         for reference in selected_references:
             primary_args += ["--image-references", str(reference)]
         # Grok Video 1.5 accepts references, resolution and duration. It does
@@ -425,7 +426,7 @@ class HiggsfieldCLIAdapter:
             # The opening frame leads; the plan's locations, cast and props follow, up to the model's limit.
             references = list(dict.fromkeys([inp.frame_image_path, *inp.reference_images]))[:SEEDANCE_MAX_REFERENCES]
             args = ["--resolution", "480p", "--bitrate_mode", "standard", "--duration", str(inp.suggested_duration),
-                    "--mode", "omni_reference"]
+                    "--mode", "omni_reference", "--generate_audio", "false"]
             for reference in references:
                 args += ["--image-references", str(reference)]
             prompt = inp.motion_prompt.strip()
