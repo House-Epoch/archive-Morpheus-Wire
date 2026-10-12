@@ -10,10 +10,17 @@ Morpheus Wire v2 is a chat-driven local studio. One running conversation per pro
 
 - **One conversation per project**: `pipeline/llm/director_chat.py` keeps the transcript in `<project>/chat/transcript.jsonl` and rebuilds a context package on every turn (brief, stage status, source excerpt, cast/locations/props, reference files, media counts, recent turns). Switching CLI or model keeps the conversation.
 - **Local CLIs, user subscriptions**: turns run through the CLI chosen in the top bar — Claude Code (`claude`), Codex (`codex`), Gemini/Antigravity (`agy`), Grok (`grok`), Kimi Code (`kimi`) — with an effort level (Low/Med/High/Max mapped to what each CLI accepts). Claude Code also gets the Morpheus MCP tools (`--mcp-config`, `--strict-mcp-config`).
+- **Persistent Context Priming & Terminal Access**:
+  - The CLI launches the LLM into the project root (`cd <project_dir>`). The LLM has terminal access, but is primed on each launch with active context:
+    1. `agent.md`: Co-Director persona, skill contracts, `emit.md` output shapes, and ChatRight video directing rules.
+    2. `project_manifest.md`: Story Atom entities, current stage status, timeline cut, and settings.
+    3. `chat/transcript.jsonl`: The running conversation history.
+    4. `reference_catalog.pdf`: Hydrated 6-up / 9-up image grid of all approved references.
+    5. `storyboard.pdf`: Rolling 8-up storyboard PDF with current blocking frames.
 - **Actions, not claims**: the director ends a reply with a fenced `morpheus-actions` block:
   - `update_brief` — name, premise, scope, style id, free-text look, aspect ratio (applied immediately).
   - `run_stage` — free authoring stages `world`, `scenes`, `shots`, `stitch`; the app runs them with live progress and hands the result back for the next turn.
-  - `generate_cover` — stamps the official 2:3 shelf poster once the ingredient score is ready. The chat path writes local poster art and does not spend credits. A dropped song with no master yet is registered as Track A1 before the director replies.
+  - `generate_cover` — stamps the official 2:3 shelf poster once the ingredient score is ready.
   - `set_master_audio` — designates an ingested track as Master Track A1 to drive pacing and cut rhythm.
   - `set_cut` — authoritative moment sequencing before shot framing.
   - `request_approval` — paid media stages `references`, `frames`, `video`, `voiceover`; the creator sees a card and clicks **Render**. Paid generation never starts without that click (`--authorize-media`).
@@ -22,19 +29,26 @@ Morpheus Wire v2 is a chat-driven local studio. One running conversation per pro
 
 ## Core Operational Doctrines
 
-### 1. Conversational Intake & Cover Generation (no scope lock)
-- The onboarding scope wizard is retired. New projects start as `film` and the director records the real scope (`film`, `short_story`, `comic`, `trailer`) through `update_brief` as the conversation settles it.
+### 1. Conversational Intake, Co-Director Persona & Cover Generation
+- The onboarding scope wizard is retired. The AI operates as a **Free Co-Director** who converses with the creator to understand intent, helps write and refine source files (`source/source_script.txt`, `source/grid.txt`), and dynamically updates scope (`film`, `short_story`, `comic`, `trailer`).
 - **Wave 0–3.5 Continuity**: Story Atom Waves 0 through 3.5 run identically regardless of scope; only Wave 4 branches by deliverable.
 - **Movie Cover Generation in Chat**: As soon as sufficient ingredients are established in conversation, the Director proactively triggers `generate_cover` (`pipeline/project_cover.py`), establishing the project poster on the studio shelf.
-- Music video is not yet a pipeline scope; it is described in the brief and produced through the trailer/film path.
 
-### 2. DropBox Intake & Direct Assignment
-- Files dropped or attached in the chat land in `<project>/references/dropbox/` (`director_chat.attach`) and are listed in every turn's context.
-- `core.visual_references.ingest_user_reference` binds user references to Story Atom nodes with `bypass_generation: True`.
-
-### 3. Name Tagging & Media Style Prefix Doctrines
-- **Name Tagging**: `core.visual_references.render_name_label` uses FFmpeg to burn `'<CharacterName>'` top-right (`box=1:boxcolor=white:boxborderw=14:x=w-tw-34:y=34`) onto a `.tag-<slug>.png` copy. Original uploads are never modified. Generated cast sheets append: `, top right corner, black text, written in apostrophes, '<Name>', with white background label`.
+### 2. Mood Board Style Grid & Media Style Power Words
+- **Early Intake Mood Board**: If references are dropped during intake, Soul 2 (`text2image_soul_v2` / `SOL`) generates 9-12 matching stylistic sample images arranged in a grid with a large, slanted diagonal watermark across the center: **`STYLE REFERENCE`** (bold black lettering with white outline). This conditions diffusion models to borrow lighting and mood without copying content literally.
+- **Media Style Power Words**: Visual prompts strictly enforce required power words:
+  - Real / Photographic: `"live action"`, `"real life"`, detailed camera/lens/texturing.
+  - 3D: `"3D computer generated graphic art, unreal video game asset render"`.
+  - Anime: `"anime"` followed by specific tonal qualities.
+  - 2D: `"2D animation"`.
+  - Claymation: `"claymation"`.
 - **Media Style Prefix**: Every frame and video prompt leads verbatim with `pipeline/media_style.py::resolve_media_style_prefix` across 11 canonical styles, scrubbed of scene-content leakages.
+
+### 3. DropBox Intake & Deterministic Reference Skills (SHA 69853a1)
+- Files dropped in chat land in `<project>/references/dropbox/` and are listed in every turn's context.
+- **Deterministic Reference Generation**: Resurrecting operations from commit `69853a1ce87b7fb48fe081c3bcb5ce0b521deb54`, reference generation (`skills/generate_references`) is deterministic—if a valid, decodable image of size >10 KB exists on disk, it is preserved and skipped.
+- **Name Tagging Doctrine**: `core.visual_references.render_name_label` uses FFmpeg to burn `'<CharacterName>'` top-right onto a `.tag-<slug>.png` copy. Generated cast sheets append: `, top right corner, black text, written in apostrophes, '<Name>', with white background label`.
+- `core.visual_references.ingest_user_reference` binds user references to Story Atom nodes with `bypass_generation: True`.
 
 ### 4. Visual Memory Grids & Anchor-First Stills
 - **Multi-Up PDF Gridding**: 6-up Reference Catalog and rolling 8-up Storyboard PDFs feed vision LLMs complete visual memory across the timeline without hitting single-image API limits.
