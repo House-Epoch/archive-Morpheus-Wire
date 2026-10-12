@@ -16,26 +16,10 @@ _CONFIGURED: set[str] = set()
 _ROOT_CONFIGURED = False
 
 
-def uvicorn_logging_config(service_name: str) -> dict[str, Any]:
-    """Carry actual severity in JSON rather than letting stderr imply error."""
-    return {
-        "version": 1, "disable_existing_loggers": False,
-        "formatters": {"structured": {"()": StructuredFormatter,
-            "service_name": service_name, "as_json": True}},
-        "handlers": {"console": {"class": "logging.StreamHandler",
-            "formatter": "structured", "stream": "ext://sys.stdout"}},
-        "loggers": {
-            "uvicorn": {"handlers": ["console"], "level": "INFO", "propagate": False},
-            "uvicorn.error": {"handlers": ["console"], "level": "INFO", "propagate": False},
-            "uvicorn.access": {"handlers": ["console"], "level": "INFO", "propagate": False},
-        },
-    }
-
-
 class _ContentionTolerantRotatingFileHandler(RotatingFileHandler):
-    """Keep logging when another Windows process owns the rollover file.
+    """Keep logging when another local process owns the rollover file.
 
-    Gateway, sidecar, and worker processes can share the same runtime log.
+    Local CLI, Studio, and worker processes can share the same runtime log.
     ``RotatingFileHandler`` closes its stream and then renames the file; on
     Windows another process's open handle can make that rename fail with
     ``WinError 32``. A rollover miss should not print an internal logging
